@@ -489,6 +489,7 @@ internal class LpPropagator(
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         boundTarget: BigFraction? = null,
         strictMarginColumn: Int = -1,
+        allowBoundReconstruction: Boolean = true,
     ): CertifiedLpResult? =
         solveOwned {
             val profile = effort()
@@ -500,12 +501,14 @@ internal class LpPropagator(
                 claim = claim,
                 boundTarget = boundTarget,
                 strictMarginColumn = strictMarginColumn,
+                allowBoundReconstruction = allowBoundReconstruction,
             ).also { solved = true }
         }
 
     fun solvePartialConflict(
         token: ExecutionControl = cancellation,
         strictMarginColumn: Int = -1,
+        allowBoundReconstruction: Boolean = true,
     ): CertifiedLpResult? =
         solveOwned {
             val profile = effort()
@@ -514,6 +517,7 @@ internal class LpPropagator(
                 strictMarginColumn = strictMarginColumn,
                 continuationLimits = profile.continuation,
                 observer = certificationObserver,
+                allowBoundReconstruction = allowBoundReconstruction,
             ).also { solved = true }
         }
 

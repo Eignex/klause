@@ -619,14 +619,45 @@ class IncrementalLiraCoreTest {
         var spentWork = 0L
         var workLimit = Long.MAX_VALUE
         val stop = ExecutionControl(Cancellation { spentWork >= workLimit })
-        val context = missingBoundSideContext { injectRejection }
+        val context = LpSolveContext(
+            engineFactory = TrackingLpFactory { solver, allowance ->
+                solver.resolveBounds(allowance)?.let { res ->
+                    if (!injectRejection) {
+                        res
+                    } else {
+                        FloatLpResult(
+                            basis = Basis(IntArray(0), emptyArray()),
+                            objective = 0.0,
+                            duals = DoubleArray(res.duals.size) { 1.0 },
+                            primal = DoubleArray(res.primal.size),
+                            optimal = true,
+                            exactState = res.exactState,
+                        )
+                    }
+                }
+            },
+        )
         val lp = LpPropagator(
             policy = object : LpSearchPolicy {
                 override val eagerAssertionScopes: Boolean get() = false
             },
             solveContext = context,
             cancellation = stop,
-            certificationObserver = meteredWorkObserver { spentWork += it },
+            certificationObserver = object : LpCertificationObserver {
+                override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
+                    if (cost is LpCertifierCost.Metered) spentWork += cost.work
+                }
+
+                override fun observeExactInput(accepted: Boolean) = Unit
+                override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+                override fun observeBasisVerification(metrics: ExactBasisMetrics) {
+                    spentWork += metrics.work
+                }
+
+                override fun observeContinuation(metrics: ExactContinuationMetrics) {
+                    spentWork += metrics.work
+                }
+            },
         )
         IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading, solveContext = { context }).use { core ->
             val x = core.addRealVariable()
@@ -666,7 +697,7 @@ class IncrementalLiraCoreTest {
             val oneRejectionWork = spentWork
             assertTrue(oneRejectionWork > 0L)
             spentWork = 0L
-            workLimit = oneRejectionWork * (STRICT_MARGIN_BOUND_BACKOFF_THRESHOLD + 6L)
+            workLimit = oneRejectionWork * 14L
 
             for (step in 1..checks) {
                 val lit = Lit.make(step, true)
@@ -729,7 +760,24 @@ class IncrementalLiraCoreTest {
     @Test
     fun `complete check should refute strict boundary contradiction and recover interior points while backed off`() {
         var injectRejection = true
-        val context = missingBoundSideContext { injectRejection }
+        val context = LpSolveContext(
+            engineFactory = TrackingLpFactory { solver, allowance ->
+                solver.resolveBounds(allowance)?.let { res ->
+                    if (!injectRejection) {
+                        res
+                    } else {
+                        FloatLpResult(
+                            basis = Basis(IntArray(0), emptyArray()),
+                            objective = 0.0,
+                            duals = DoubleArray(res.duals.size) { 1.0 },
+                            primal = DoubleArray(res.primal.size),
+                            optimal = true,
+                            exactState = res.exactState,
+                        )
+                    }
+                }
+            },
+        )
         val lp = LpPropagator(
             policy = object : LpSearchPolicy {
                 override val eagerAssertionScopes: Boolean get() = false
@@ -846,14 +894,47 @@ class IncrementalLiraCoreTest {
         var spentWork = 0L
         var workLimit = Long.MAX_VALUE
         val stop = ExecutionControl(Cancellation { spentWork >= workLimit })
-        val context = missingBoundSideContext(disableRecovery = true) { injectRejection }
+        val context = LpSolveContext(
+            engineFactory = TrackingLpFactory { solver, allowance ->
+                solver.resolveBounds(allowance)?.let { res ->
+                    if (!injectRejection) {
+                        res
+                    } else {
+                        FloatLpResult(
+                            basis = Basis(IntArray(0), emptyArray()),
+                            objective = 0.0,
+                            duals = DoubleArray(res.duals.size) { 1.0 },
+                            primal = DoubleArray(res.primal.size),
+                            optimal = true,
+                            exactState = res.exactState,
+                        )
+                    }
+                }
+            },
+            refinementLimits = LpRefinementLimits(maxRounds = 0, maxCoordinates = 0),
+            exactContinuationLimits = ExactContinuationLimits(maxRows = 0, maxColumns = 0),
+        )
         val lp = LpPropagator(
             policy = object : LpSearchPolicy {
                 override val eagerAssertionScopes: Boolean get() = false
             },
             solveContext = context,
             cancellation = stop,
-            certificationObserver = meteredWorkObserver { spentWork += it },
+            certificationObserver = object : LpCertificationObserver {
+                override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
+                    if (cost is LpCertifierCost.Metered) spentWork += cost.work
+                }
+
+                override fun observeExactInput(accepted: Boolean) = Unit
+                override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
+                override fun observeBasisVerification(metrics: ExactBasisMetrics) {
+                    spentWork += metrics.work
+                }
+
+                override fun observeContinuation(metrics: ExactContinuationMetrics) {
+                    spentWork += metrics.work
+                }
+            },
         )
         IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading, solveContext = { context }).use { core ->
             val x = core.addRealVariable()
@@ -892,7 +973,7 @@ class IncrementalLiraCoreTest {
             val oneCompleteWork = spentWork
             assertTrue(oneCompleteWork > 0L)
             spentWork = 0L
-            workLimit = oneCompleteWork * (STRICT_MARGIN_BOUND_BACKOFF_THRESHOLD + 6L)
+            workLimit = oneCompleteWork * 12L
 
             for (step in 1..checks) {
                 val lit = Lit.make(step, true)
@@ -951,48 +1032,4 @@ class IncrementalLiraCoreTest {
             )
         }
     }
-
-    private fun meteredWorkObserver(onWork: (Long) -> Unit): LpCertificationObserver =
-        object : LpCertificationObserver {
-        override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-            if (cost is LpCertifierCost.Metered) onWork(cost.work)
-        }
-
-        override fun observeExactInput(accepted: Boolean) = Unit
-        override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
-        override fun observeBasisVerification(metrics: ExactBasisMetrics) = onWork(metrics.work)
-        override fun observeContinuation(metrics: ExactContinuationMetrics) = onWork(metrics.work)
-    }
-
-    private fun missingBoundSideContext(
-        disableRecovery: Boolean = false,
-        active: () -> Boolean,
-    ): LpSolveContext = LpSolveContext(
-        engineFactory = TrackingLpFactory { solver, allowance ->
-            solver.resolveBounds(allowance)?.let { res ->
-                if (!active()) {
-                    res
-                } else {
-                    FloatLpResult(
-                        basis = Basis(IntArray(0), emptyArray()),
-                        objective = 0.0,
-                        duals = DoubleArray(res.duals.size) { 1.0 },
-                        primal = DoubleArray(res.primal.size),
-                        optimal = true,
-                        exactState = res.exactState,
-                    )
-                }
-            }
-        },
-        refinementLimits = if (disableRecovery) {
-            LpRefinementLimits(maxRounds = 0, maxCoordinates = 0)
-        } else {
-            LpRefinementLimits()
-        },
-        exactContinuationLimits = if (disableRecovery) {
-            ExactContinuationLimits(maxRows = 0, maxColumns = 0)
-        } else {
-            ExactContinuationLimits()
-        },
-    )
 }

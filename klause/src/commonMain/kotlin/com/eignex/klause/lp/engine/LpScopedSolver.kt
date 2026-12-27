@@ -59,6 +59,7 @@ internal class LpScopedSolver(
         (lastFloatTermination == LpFloatTermination.WORK || lastFloatTermination == LpFloatTermination.PIVOTS)
     private var lastPartialModel: ExactLpModel? = null
     private var lastPartialStrictMarginColumn: Int = -1
+    private var lastPartialAllowBoundReconstruction: Boolean = true
     private var lastPartialPolicy: LpCertificationPolicy? = null
     private var lastPartialResult: CertifiedLpResult? = null
     private var partialBoundDimensionDeclinedRevision: Long = -1L
@@ -322,6 +323,7 @@ internal class LpScopedSolver(
         completeUnbounded: Boolean = true,
         boundTarget: BigFraction? = null,
         strictMarginColumn: Int = -1,
+        allowBoundReconstruction: Boolean = true,
     ): CertifiedLpResult? {
         requireAvailable()
         if (closed || token()) {
@@ -394,6 +396,7 @@ internal class LpScopedSolver(
             reconstructionLimits = context.reconstructionLimits(working, certWork),
             basisLimits = context.basisLimits.fundedFor(certWork),
             boundTarget = if (escalatedMarginBound) boundTarget ?: BigFraction.ZERO else boundTarget,
+            allowBoundReconstruction = allowBoundReconstruction,
             tuning = context.tuning,
         )
         observation?.finish(certified, certified.certificationReused)
@@ -410,6 +413,7 @@ internal class LpScopedSolver(
         strictMarginColumn: Int = -1,
         continuationLimits: ExactContinuationLimits = this.continuationLimits,
         observer: LpCertificationObserver? = null,
+        allowBoundReconstruction: Boolean = true,
     ): CertifiedLpResult? {
         requireAvailable()
         if (closed || token()) {
@@ -422,7 +426,7 @@ internal class LpScopedSolver(
             clearPartialCache()
             return settledWithoutFloat(it)
         }
-        reusedPartialResult(strictMarginColumn)?.let { return settledWithoutFloat(it) }
+        reusedPartialResult(strictMarginColumn, allowBoundReconstruction)?.let { return settledWithoutFloat(it) }
         val float = LpPhaseTimer(observer.takeUnless { context.numericalDeductions }, LpSolvePhase.SCOPED_FLOAT)
         val attempt = solveFloat(null, token)
         lastFloatTermination?.let { float.finish(it.name, lastMetrics.workOps, lastMetrics.pivots) }
@@ -437,7 +441,7 @@ internal class LpScopedSolver(
                     floatRes.primal[strictMarginColumn] > lpIntegralityTolerance(context.feasibilityTolerance))
             ) {
                 val quick = CertifiedLpResult(floatRes, null, null, null, null, false, { null })
-                rememberPartialResult(state.model, strictMarginColumn, quick)
+                rememberPartialResult(state.model, strictMarginColumn, quick, allowBoundReconstruction = true)
                 lastResult = quick
                 return quick
             }
@@ -445,7 +449,9 @@ internal class LpScopedSolver(
         } else {
             LpClaim.CONTRADICTION
         }
-        if (claim == LpClaim.BOUND && floatRes != null && partialBoundDimensionDeclined()) {
+        if (claim == LpClaim.BOUND && floatRes != null &&
+            (!allowBoundReconstruction || partialBoundDimensionDeclined())
+        ) {
             return solveDirectPartialBound(attempt.first, floatRes, strictMarginColumn, observer, token)
         }
         val working = requireNotNull(state.ownerWorkingModel())
@@ -480,7 +486,7 @@ internal class LpScopedSolver(
             partialBoundDimensionDeclinedCoords = limits.maxCoordinates
             partialBoundDimensionDeclinedEntries = limits.maxEntries
         }
-        rememberPartialResult(state.model, strictMarginColumn, certified)
+        rememberPartialResult(state.model, strictMarginColumn, certified, allowBoundReconstruction = true)
         lastResult = certified
         return certified
     }
@@ -496,11 +502,12 @@ internal class LpScopedSolver(
         this, refinementCache, limits, workLimit, iterationLimit, preparationWork, lastMetrics,
     )
 
-    private fun reusedPartialResult(strictMarginColumn: Int): CertifiedLpResult? {
+    private fun reusedPartialResult(strictMarginColumn: Int, allowBoundReconstruction: Boolean): CertifiedLpResult? {
         if (pendingFloat != null || state.conflict != null ||
             context.certificationPolicy !== ProductionLpCertificationPolicy ||
             lastPartialModel !== state.model ||
             lastPartialStrictMarginColumn != strictMarginColumn ||
+            (allowBoundReconstruction && !lastPartialAllowBoundReconstruction) ||
             lastPartialPolicy !== context.certificationPolicy
         ) {
             return null
@@ -563,7 +570,7 @@ internal class LpScopedSolver(
         if (bound != null) {
             checkedResults.remember(working, certified, context.certificationPolicy)
         }
-        rememberPartialResult(state.model, strictMarginColumn, certified)
+        rememberPartialResult(state.model, strictMarginColumn, certified, allowBoundReconstruction = false)
         lastResult = certified
         return certified
     }
@@ -594,6 +601,7 @@ internal class LpScopedSolver(
     private fun clearPartialCache() {
         lastPartialModel = null
         lastPartialStrictMarginColumn = -1
+        lastPartialAllowBoundReconstruction = true
         lastPartialPolicy = null
         lastPartialResult = null
     }
@@ -602,6 +610,7 @@ internal class LpScopedSolver(
         model: ExactLpModel,
         strictMarginColumn: Int,
         result: CertifiedLpResult,
+        allowBoundReconstruction: Boolean,
     ) {
         val refuting = result.verdict == LpVerdict.INFEASIBLE ||
             (strictMarginColumn >= 0 && result.lowerBound?.let { it >= BigFraction.ZERO } == true)
@@ -610,6 +619,7 @@ internal class LpScopedSolver(
         ) {
             lastPartialModel = model
             lastPartialStrictMarginColumn = strictMarginColumn
+            lastPartialAllowBoundReconstruction = allowBoundReconstruction
             lastPartialPolicy = context.certificationPolicy
             lastPartialResult = result
         } else {
