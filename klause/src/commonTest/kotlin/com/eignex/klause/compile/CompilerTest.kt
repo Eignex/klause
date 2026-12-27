@@ -32,6 +32,7 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.schema.BoolHandle
 import com.eignex.klause.schema.CampaignSchema
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.abs
@@ -54,7 +55,6 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -374,55 +374,65 @@ class CompilerTest {
     }
 
     @Test
-    fun `boolean cardinality should fold vacuous and impossible bounds`() {
-        class Vacuous : VariableSchema() {
-            val b by boolVar()
-            val c1 by constraint { atMost(2, b) }
-            val c2 by constraint { atLeast(-1, b) }
-        }
-
-        class ImpossibleAtLeast : VariableSchema() {
-            val b by boolVar()
-            val c by constraint { atLeast(2, b) }
-        }
-
-        class ImpossibleAtMost : VariableSchema() {
-            val b by boolVar()
-            val c by constraint { atMost(-1, b) }
-        }
-
-        class EmptyRange : VariableSchema() {
-            val b by boolVar()
-            val c by constraint { CardinalityExpr(listOf(b.toExpr()), min = 2, max = 1) }
-        }
-
-        class Reified : VariableSchema() {
-            val b by boolVar()
-            val ok by boolVar()
-            val bad by boolVar()
-            val c1 by constraint { ok iff atMost(2, b) }
-            val c2 by constraint { bad iff atLeast(2, b) }
-        }
-
-        assertIs<SolveResult.Sat>(
-            BacktrackSolver(Vacuous().compile().problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+    fun `boolean cardinality should accept vacuous bounds`() {
+        val cases = listOf(
+            "atMost above arity" to { b: BoolHandle -> atMost(2, b) },
+            "atLeast below zero" to { b: BoolHandle -> atLeast(-1, b) },
         )
-        assertIs<SolveResult.Unsat>(
-            BacktrackSolver(ImpossibleAtLeast().compile().problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        )
-        assertIs<SolveResult.Unsat>(
-            BacktrackSolver(ImpossibleAtMost().compile().problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        )
-        assertIs<SolveResult.Unsat>(
-            BacktrackSolver(EmptyRange().compile().problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        )
+        for ((label, build) in cases) {
+            val schema = object : VariableSchema() {
+                val b by boolVar()
+                val c by constraint { build(b) }
+            }
 
-        val reified = Reified().compile()
-        val assignment = assertIs<SolveResult.Sat>(
-            BacktrackSolver(reified.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        ).assignment
-        assertTrue(assignment.boolValue(reified.boolVarIdByName.getValue("ok")))
-        assertFalse(assignment.boolValue(reified.boolVarIdByName.getValue("bad")))
+            val result = BacktrackSolver(schema.compile().problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+            assertIs<SolveResult.Sat>(result, label)
+        }
+    }
+
+    @Test
+    fun `boolean cardinality should reject impossible bounds`() {
+        val cases = listOf(
+            "atLeast above arity" to { b: BoolHandle -> atLeast(2, b) },
+            "atMost below zero" to { b: BoolHandle -> atMost(-1, b) },
+            "inverted range" to { b: BoolHandle ->
+                CardinalityExpr(listOf(b.toExpr()), min = 2, max = 1)
+            },
+        )
+        for ((label, build) in cases) {
+            val schema = object : VariableSchema() {
+                val b by boolVar()
+                val c by constraint { build(b) }
+            }
+
+            val result = BacktrackSolver(schema.compile().problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+            assertIs<SolveResult.Unsat>(result, label)
+        }
+    }
+
+    @Test
+    fun `reified boolean cardinality should fold vacuous and impossible bounds`() {
+        val cases = listOf(
+            Triple("vacuous atMost", { b: BoolHandle -> atMost(2, b) }, true),
+            Triple("impossible atLeast", { b: BoolHandle -> atLeast(2, b) }, false),
+        )
+        for ((label, build, expected) in cases) {
+            val schema = object : VariableSchema() {
+                val b by boolVar()
+                val flag by boolVar()
+                val c by constraint { flag iff build(b) }
+            }
+
+            val compiled = schema.compile()
+            val assignment = assertIs<SolveResult.Sat>(
+                BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+                label,
+            ).assignment
+
+            assertEquals(expected, assignment.boolValue(compiled.boolVarIdByName.getValue("flag")), label)
+        }
     }
 
     @Test
