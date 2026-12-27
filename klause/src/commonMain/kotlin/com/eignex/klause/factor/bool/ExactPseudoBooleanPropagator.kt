@@ -433,8 +433,11 @@ internal class ExactPseudoBooleanPropagator(
                 return falsePremises(state, it, excludeIdx = -1, atTrail = -1)
             }
         }
-        val auxReason = if (auxBoolVar < 0) Lit.NONE else
-            if (state.boolAssignedAt(auxBoolVar)) Lit.make(auxBoolVar, !state.boolValueAt(auxBoolVar)) else Lit.NONE
+        val auxReason = if (auxBoolVar < 0 || !state.boolAssignedAt(auxBoolVar)) {
+            Lit.NONE
+        } else {
+            Lit.make(auxBoolVar, !state.boolValueAt(auxBoolVar))
+        }
         return pbFalseFormAntecedents(state, literals, -1, auxReason)
     }
 
