@@ -39,6 +39,16 @@ internal object SymmetryBreaking {
         val reals: IntArray,
     )
 
+    private class DiscoveredSymmetries(
+        val generators: List<FullPerm>,
+        val intSwaps: List<Pair<Int, Int>>,
+        val boolSwaps: List<Pair<Int, Int>>,
+    ) {
+        companion object {
+            val EMPTY = DiscoveredSymmetries(emptyList(), emptyList(), emptyList())
+        }
+    }
+
     fun sourceExaminesOnMatrix(matrix: PresolveMatrix): Boolean =
         (matrix.numBoolVars > 0 || matrix.numIntVars > 0) &&
             (matrix.numRealVars > 0 || (0 until matrix.numIntVars).any { !matrix.columns.isIntClosed(it) })
@@ -206,8 +216,8 @@ internal object SymmetryBreaking {
             } else {
                 // Coupled discrete-real symmetries move reals alongside discrete columns; emit only scalar
                 // orders so open and polynomial routes never receive propagator-only SymmetryHandling factors.
-                val gens = findGenerators(view, active, heldInts, heldBools, heldReals, control, objective = null)
-                added.addAll(scalarTotalOrders(view, gens, heldInts, heldBools, objective = null, control))
+                val discovered = findGenerators(view, active, heldInts, heldBools, heldReals, control, objective = null)
+                added.addAll(scalarTotalOrders(view, discovered, heldInts, heldBools, objective = null, control))
             }
             added.addAll(breakValueSymmetry(view, active, heldInts, control, chainPrecedence = false))
             extra = added
@@ -296,12 +306,12 @@ internal object SymmetryBreaking {
         val variableHeldInts = if (objective == null) heldInts else active.heldInts(emptySet())
         val variableHeldBools = if (objective == null) heldBools else active.heldBools(emptySet())
         val variableHeldReals = if (objective == null) heldReals else active.heldReals(emptySet())
-        val generators = findGenerators(
+        val discovered = findGenerators(
             problem, active, variableHeldInts, variableHeldBools, variableHeldReals, cancellation, objective,
         )
         val scalarLex = scalarTotalOrders(
             problem,
-            generators,
+            discovered,
             variableHeldInts,
             variableHeldBools,
             objective,
@@ -311,7 +321,7 @@ internal object SymmetryBreaking {
             problem, active, heldInts, cancellation, chainPrecedence = true,
         )
         val extra = ArrayList<Factor>()
-        if (generators.isNotEmpty()) {
+        if (discovered.generators.isNotEmpty()) {
             val order = objective?.let { cost ->
                 val nInt = problem.numIntVars
                 (0 until nInt + problem.numBoolVars).sortedBy { v ->
@@ -320,7 +330,7 @@ internal object SymmetryBreaking {
                     coefficient == 0L
                 }.toIntArray()
             }
-            extra.add(SymmetryHandling(generators.map { it.ints to it.bools }, order))
+            extra.add(SymmetryHandling(discovered.generators.map { it.ints to it.bools }, order))
         }
         extra.addAll(scalarLex)
         extra.addAll(valuePins)
@@ -829,9 +839,9 @@ internal object SymmetryBreaking {
         return roundCost
     }
 
-    // Individualization–refinement over the unified bool+int+real+factor colouring. Unlike single transpositions
-    // this finds composite symmetries and ones mixing bool, int and real variables; every returned FullPerm
-    // is a verified full automorphism whose discrete projection moves at least one integer or Boolean column.
+    // Individualization–refinement over the unified bool+int+real+factor colouring. Pure single-variable discrete
+    // swaps are verified directly without full permutation allocation and emitted as scalar orders; remaining
+    // composite or coupled generators are discovered over non-singleton blocks with step-0 profile filtering.
     @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
     private fun findGenerators(
         problem: Problem,
@@ -841,14 +851,14 @@ internal object SymmetryBreaking {
         heldRealVars: Set<Int>,
         cancellation: ExecutionControl = ExecutionControl.Never,
         objective: LinearObjective? = null,
-    ): List<FullPerm> {
+    ): DiscoveredSymmetries {
         val nInt = problem.numIntVars
         val nBool = problem.numBoolVars
         val nReal = problem.numRealVars
-        if (nInt + nBool == 0 || cancellation()) return emptyList()
+        if (nInt + nBool == 0 || cancellation()) return DiscoveredSymmetries.EMPTY
 
         if (!cancellation.fitsSymmetryWork(saturatedMul(generatorRoundCost(problem), SYMMETRY_KEY_WORK_WEIGHT))) {
-            return emptyList()
+            return DiscoveredSymmetries.EMPTY
         }
 
         val seedIntBase = Array(nInt) { v ->
@@ -873,14 +883,14 @@ internal object SymmetryBreaking {
         }
 
         // Singleton discrete seeds cannot share a discrete orbit; avoid keying and refining asymmetric costs.
-        if (seedIntBase.toSet().size == nInt && seedBoolBase.toSet().size == nBool) return emptyList()
+        if (seedIntBase.toSet().size == nInt && seedBoolBase.toSet().size == nBool) return DiscoveredSymmetries.EMPTY
 
         // Base equitable partition: only same-colour variables can be interchangeable.
-        val incidence = SymmetryIncidence.build(problem, cancellation) ?: return emptyList()
+        val incidence = SymmetryIncidence.build(problem, cancellation) ?: return DiscoveredSymmetries.EMPTY
         val partition = RefinementPartition.equitable(
             problem, seedIntBase, seedBoolBase, seedRealBase, cancellation, incidence,
-        ) ?: return emptyList()
-        if (cancellation()) return emptyList()
+        ) ?: return DiscoveredSymmetries.EMPTY
+        if (cancellation()) return DiscoveredSymmetries.EMPTY
 
         val cells = MutableIntObjectMap<MutableList<Int>>()
         for (v in 0 until nInt) if (v !in heldIntVars) cells.getOrPut(partition.cellOf[v]) { ArrayList() }.add(v)
@@ -890,10 +900,11 @@ internal object SymmetryBreaking {
         val cellMembers = ArrayList<MutableList<Int>>(cells.size)
         cells.forEach { _, members -> if (members.size >= 2) cellMembers.add(members) }
         // Without a candidate discrete cell no discrete generator exists, so no factor is ever keyed.
-        if (cellMembers.isEmpty()) return emptyList()
+        if (cellMembers.isEmpty()) return DiscoveredSymmetries.EMPTY
 
-        if (cancellation.stoppedAfter(incidence.totalVars.toLong() + incidence.arcs)) return emptyList()
-        val components = incidence.components()
+        if (cancellation.stoppedAfter(incidence.totalVars.toLong() + incidence.arcs)) return DiscoveredSymmetries.EMPTY
+        val blocks = incidence.nonSingletonBlocks(partition)
+        val baseNumCells = partition.numCells
         val verifier = SparseAutomorphismVerifier(
             problem = problem,
             incidence = incidence,
@@ -904,69 +915,167 @@ internal object SymmetryBreaking {
         )
 
         val gens = ArrayList<FullPerm>()
+        val intSwaps = ArrayList<Pair<Int, Int>>()
+        val boolSwaps = ArrayList<Pair<Int, Int>>()
         val discreteCount = nInt + nBool
         for (members in cellMembers) {
             if (cancellation()) break
             val sorted = members.sorted()
             val r = sorted[0]
-            val rComp = components.compOf[r]
-            val rCompVars = components.compVars[rComp]
-            val refProfile = SplitProfile.recorder()
-            val refLeaf = refineComponentToDiscrete(
-                partition, rCompVars, rComp, components.compOf, r, cancellation, refProfile,
-            ) ?: continue
-            // Disjoint set over this cell's members tracks r's orbit under generators found so far, so
-            // a member already in the orbit is skipped (it would only re-derive an existing element).
             val index = MutableIntIntMap()
             sorted.forEachIndexed { i, g -> index.put(g, i) }
             val orbit = IntDisjointSet(sorted.size)
+            val rIdx = index.getOrDefault(r, 0)
+
+            // Stage 1: verify direct single-variable swaps cheaply without full permutation arrays or refinement.
+            val remaining = IntArrayList()
             for (v in sorted) {
                 if (cancellation()) break
                 if (v == r) continue
-                if (orbit.connected(index.getOrDefault(r, 0), index.getOrDefault(v, 0))) continue
-                val vComp = components.compOf[v]
-                val sameComp = vComp == rComp
-                if (!sameComp && (
-                        components.compVars[vComp].size != rCompVars.size ||
-                            components.compFactorCounts[vComp] != components.compFactorCounts[rComp]
+                val vIdx = index.getOrDefault(v, 0)
+                if (orbit.connected(rIdx, vIdx)) continue
+                if (verifier.verifySingleDiscreteSwap(r, v, cancellation)) {
+                    if (r < nInt) intSwaps.add(r to v) else boolSwaps.add((r - nInt) to (v - nInt))
+                    orbit.union(rIdx, vIdx)
+                } else {
+                    if (cancellation()) break
+                    remaining.add(v)
+                }
+            }
+            if (cancellation() || remaining.isEmpty()) continue
+
+            // Stage 2: run step-0 refinement on `r` and filter candidates before deeper discretization.
+            val rBlock = blocks.compOf[r]
+            val rBlockVars = blocks.compVars[rBlock]
+            val step0Profile = SplitProfile.recorder()
+            val step0Ref = refineStep0(partition, rBlockVars, rBlock, blocks.compOf, r, cancellation, step0Profile)
+                ?: continue
+
+            val candidates = IntArrayList()
+            for (i in 0 until remaining.size) {
+                if (cancellation()) break
+                val v = remaining[i]
+                val vIdx = index.getOrDefault(v, 0)
+                if (orbit.connected(rIdx, vIdx)) continue
+                val vBlock = blocks.compOf[v]
+                val sameBlock = vBlock == rBlock
+                if (!sameBlock && (
+                        blocks.compVars[vBlock].size != rBlockVars.size ||
+                            blocks.compFactorCounts[vBlock] != blocks.compFactorCounts[rBlock]
                         )
                 ) {
                     continue
                 }
-                val leaf = refineComponentToDiscrete(
-                    partition, components.compVars[vComp], vComp, components.compOf, v, cancellation,
+                val vStep0 = refineStep0(
+                    partition, blocks.compVars[vBlock], vBlock, blocks.compOf, v, cancellation, step0Profile.matcher(),
+                ) ?: if (cancellation()) break else continue
+                if (step0Ref.discreteLeaf != null && vStep0.discreteLeaf != null) {
+                    val perm = verifier.verify(step0Ref.discreteLeaf, vStep0.discreteLeaf, sameBlock, cancellation)
+                    if (perm != null) {
+                        gens.add(perm)
+                        unionMovedOrbit(verifier.movedVerts, discreteCount, nInt, perm, index, orbit)
+                    } else if (cancellation()) {
+                        break
+                    }
+                } else {
+                    candidates.add(v)
+                }
+            }
+            if (cancellation() || candidates.isEmpty()) continue
+
+            // Stage 3: complete discretization only when candidates survive step 0 without becoming discrete.
+            val refProfile = SplitProfile.recorder()
+            val refLeaf = refineBlockToDiscrete(
+                partition, rBlockVars, rBlock, blocks.compOf, baseNumCells, r, cancellation, refProfile,
+            ) ?: continue
+            for (i in 0 until candidates.size) {
+                if (cancellation()) break
+                val v = candidates[i]
+                if (orbit.connected(rIdx, index.getOrDefault(v, 0))) continue
+                val vBlock = blocks.compOf[v]
+                val sameBlock = vBlock == rBlock
+                val leaf = refineBlockToDiscrete(
+                    partition, blocks.compVars[vBlock], vBlock, blocks.compOf, baseNumCells, v, cancellation,
                     refProfile.matcher(),
                 ) ?: if (cancellation()) break else continue
-                val perm = verifier.verify(refLeaf, leaf, sameComp, cancellation)
+                val perm = verifier.verify(refLeaf, leaf, sameBlock, cancellation)
                 if (perm == null) {
                     if (cancellation()) break
                     continue
                 }
                 gens.add(perm)
-                val moved = verifier.movedVerts
-                for (i in 0 until moved.size) {
-                    val g = moved[i]
-                    if (g >= discreteCount) continue
-                    val gi = index.getOrDefault(g, -1)
-                    if (gi < 0) continue
-                    val img = if (g < nInt) perm.ints[g] else nInt + perm.bools[g - nInt]
-                    val imgi = index.getOrDefault(img, -1)
-                    if (imgi >= 0) orbit.union(gi, imgi)
-                }
+                unionMovedOrbit(verifier.movedVerts, discreteCount, nInt, perm, index, orbit)
             }
         }
-        return gens
+        return DiscoveredSymmetries(gens, intSwaps, boolSwaps)
     }
 
-    // Individualizes `firstIndiv`, then the lowest vertex in the earliest non-singleton cell intersecting this
-    // component until every vertex of `compVars` is singleton. Unrelated components never refine, and the
-    // partition's undo trail restores the base equitable state in O(moved) time before returning.
-    @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
-    private fun refineComponentToDiscrete(
+    @Suppress("LongParameterList")
+    private fun unionMovedOrbit(
+        moved: IntArrayList,
+        discreteCount: Int,
+        nInt: Int,
+        perm: FullPerm,
+        index: MutableIntIntMap,
+        orbit: IntDisjointSet,
+    ) {
+        for (i in 0 until moved.size) {
+            val g = moved[i]
+            if (g >= discreteCount) continue
+            val gi = index.getOrDefault(g, -1)
+            if (gi < 0) continue
+            val img = if (g < nInt) perm.ints[g] else nInt + perm.bools[g - nInt]
+            val imgi = index.getOrDefault(img, -1)
+            if (imgi >= 0) orbit.union(gi, imgi)
+        }
+    }
+
+    private class Step0Outcome(val discreteLeaf: IntArray?)
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun refineStep0(
         partition: RefinementPartition,
-        compVars: IntArray,
-        compId: Int,
-        compOf: IntArray,
+        blockVars: IntArray,
+        blockId: Int,
+        blockOf: IntArray,
+        firstIndiv: Int,
+        cancellation: ExecutionControl,
+        profile: SplitProfile,
+    ): Step0Outcome? {
+        val mark = partition.checkpoint()
+        try {
+            if (cancellation()) return null
+            if (partition.cellLen[partition.cellOf[firstIndiv]] <= 1) return null
+            partition.individualize(firstIndiv)
+            if (partition.refine(cancellation, profile, blockId, blockOf) != RefineStatus.EQUITABLE) return null
+            if (!profile.matchesEnd()) return null
+            var allSingleton = true
+            for (g in blockVars) {
+                if (partition.cellLen[partition.cellOf[g]] > 1) {
+                    allSingleton = false
+                    break
+                }
+            }
+            if (!allSingleton) return Step0Outcome(null)
+            val sortedLeaf = IntArrayList(blockVars.size)
+            sortedLeaf.addAll(blockVars)
+            sortedLeaf.sortByIntKey { partition.cellStart[partition.cellOf[it]] }
+            return Step0Outcome(sortedLeaf.toIntArray())
+        } finally {
+            partition.restoreTo(mark)
+        }
+    }
+
+    // Individualizes `firstIndiv`, then prioritizes newly-split and smallest non-singleton cells within this
+    // non-singleton block until every vertex of `blockVars` is singleton. Unrelated blocks never refine, and
+    // the partition's undo trail restores the base equitable state in O(moved) time before returning.
+    @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
+    private fun refineBlockToDiscrete(
+        partition: RefinementPartition,
+        blockVars: IntArray,
+        blockId: Int,
+        blockOf: IntArray,
+        baseNumCells: Int,
         firstIndiv: Int,
         cancellation: ExecutionControl,
         profile: SplitProfile,
@@ -976,25 +1085,37 @@ internal object SymmetryBreaking {
             if (cancellation()) return null
             if (partition.cellLen[partition.cellOf[firstIndiv]] <= 1) return null
             partition.individualize(firstIndiv)
-            if (partition.refine(cancellation, profile, compId, compOf) != RefineStatus.EQUITABLE) return null
+            if (partition.refine(cancellation, profile, blockId, blockOf) != RefineStatus.EQUITABLE) return null
 
             val pending = IntArrayList()
-            for (g in compVars) {
+            for (g in blockVars) {
                 if (partition.cellLen[partition.cellOf[g]] > 1) pending.add(g)
             }
             while (pending.size > 0) {
                 if (cancellation()) return null
                 cancellation.charge(pending.size.toLong())
+                var bestIsNew = false
+                var bestLen = Int.MAX_VALUE
                 var bestStart = Int.MAX_VALUE
                 var chosen = -1
                 var nextPending = 0
                 for (i in 0 until pending.size) {
                     val g = pending[i]
                     val cid = partition.cellOf[g]
-                    if (partition.cellLen[cid] > 1) {
+                    val len = partition.cellLen[cid]
+                    if (len > 1) {
                         pending[nextPending++] = g
+                        val isNew = cid >= baseNumCells
                         val start = partition.cellStart[cid]
-                        if (start < bestStart || (start == bestStart && g < chosen)) {
+                        val better = chosen < 0 ||
+                            (isNew && !bestIsNew) ||
+                            (isNew == bestIsNew && (
+                                len < bestLen ||
+                                    (len == bestLen && (start < bestStart || (start == bestStart && g < chosen)))
+                                ))
+                        if (better) {
+                            bestIsNew = isNew
+                            bestLen = len
                             bestStart = start
                             chosen = g
                         }
@@ -1005,11 +1126,11 @@ internal object SymmetryBreaking {
                 val targetCid = partition.cellOf[chosen]
                 if (!profile.accept(targetCid)) return null
                 partition.individualize(chosen)
-                if (partition.refine(cancellation, profile, compId, compOf) != RefineStatus.EQUITABLE) return null
+                if (partition.refine(cancellation, profile, blockId, blockOf) != RefineStatus.EQUITABLE) return null
             }
             if (!profile.matchesEnd()) return null
-            val sortedLeaf = IntArrayList(compVars.size)
-            sortedLeaf.addAll(compVars)
+            val sortedLeaf = IntArrayList(blockVars.size)
+            sortedLeaf.addAll(blockVars)
             sortedLeaf.sortByIntKey { partition.cellStart[partition.cellOf[it]] }
             return sortedLeaf.toIntArray()
         } finally {
@@ -1017,8 +1138,8 @@ internal object SymmetryBreaking {
         }
     }
 
-    // Verifies candidate component permutations using only the factors incident to moved columns, avoiding
-    // full-model structural keying and array allocation for rejected candidates.
+    // Verifies candidate block permutations and direct single-variable swaps using only the factors incident
+    // to moved columns, avoiding full-model structural keying and array allocation for rejected candidates.
     private class SparseAutomorphismVerifier(
         private val problem: Problem,
         private val incidence: SymmetryIncidence,
@@ -1039,6 +1160,24 @@ internal object SymmetryBreaking {
         private var stamp = 0
         val movedVerts = IntArrayList()
         private val affectedFactors = ArrayList<Factor>()
+
+        fun verifySingleDiscreteSwap(a: Int, b: Int, cancellation: ExecutionControl): Boolean {
+            if (!matchesPair(a, b)) return false
+            movedVerts.clear()
+            movedVerts.add(a)
+            movedVerts.add(b)
+            val checkCost = collectAffectedFactors()
+            if (cancellation.stoppedAfter(checkCost + 2L)) return false
+            setImage(a, b)
+            setImage(b, a)
+            val ok = PresolveShared.matchesMultiset(
+                affectedFactors,
+                PresolveShared.structuralKeyMultiset(affectedFactors),
+            ) { it.remap(mapping) }
+            setImage(a, a)
+            setImage(b, b)
+            return ok
+        }
 
         @Suppress("ReturnCount")
         fun verify(
@@ -1159,26 +1298,35 @@ internal object SymmetryBreaking {
 
     // When every adjacent single discrete transposition of an orbit is realised by a verified full automorphism
     // (fixing all other discrete variables, while possibly permuting coupled real variables), `o₀ ≤ o₁ ≤ …` is
-    // sound and strictly stronger than the generator lex. Lockstep discrete orbits fail and stay with generator lex.
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList")
+    // sound and strictly stronger than the generator lex. Lockstep discrete orbits keep any direct transposition
+    // subgroups and leave remaining composite actions to generator lex.
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth")
     private fun scalarTotalOrders(
         problem: Problem,
-        generators: List<FullPerm>,
+        discovered: DiscoveredSymmetries,
         heldIntVars: Set<Int>,
         heldBoolVars: Set<Int>,
         objective: LinearObjective? = null,
         cancellation: ExecutionControl = ExecutionControl.Never,
     ): List<Factor> {
-        // Skips building incidence or structural keys when there is nothing to order.
-        if (generators.isEmpty()) return emptyList()
+        val generators = discovered.generators
+        if (generators.isEmpty() && discovered.intSwaps.isEmpty() && discovered.boolSwaps.isEmpty()) return emptyList()
         val nInt = problem.numIntVars
         val nBool = problem.numBoolVars
         val dsInt = IntDisjointSet(nInt)
         val dsBool = IntDisjointSet(nBool)
         val intTranspositions = IntDisjointSet(nInt)
         val boolTranspositions = IntDisjointSet(nBool)
-        val intSwapEdges = ArrayList<Pair<Int, Int>>()
-        val boolSwapEdges = ArrayList<Pair<Int, Int>>()
+        val intSwapEdges = ArrayList<Pair<Int, Int>>(discovered.intSwaps.size)
+        val boolSwapEdges = ArrayList<Pair<Int, Int>>(discovered.boolSwaps.size)
+        for ((a, b) in discovered.intSwaps) {
+            dsInt.union(a, b)
+            intSwapEdges.add(a to b)
+        }
+        for ((a, b) in discovered.boolSwaps) {
+            dsBool.union(a, b)
+            boolSwapEdges.add(a to b)
+        }
         for (g in generators) {
             for (v in g.ints.indices) if (g.ints[v] != v) dsInt.union(v, g.ints[v])
             for (v in g.bools.indices) if (g.bools[v] != v) dsBool.union(v, g.bools[v])
@@ -1218,24 +1366,42 @@ internal object SymmetryBreaking {
             return ok
         }
         val extra = ArrayList<Factor>()
+        val coveredInts = BooleanArray(nInt)
         for (orbit in dsInt.groups()) {
             if (orbit.size < 2 || orbit.any { it in heldIntVars }) continue
             val o = orbit.sorted()
             val allConnected = (0 until o.size - 1).all { intTranspositions.connected(o[it], o[it + 1]) }
             if (allConnected || (0 until o.size - 1).all { swapAuto(isInt = true, o[it], o[it + 1]) }) {
+                for (v in o) coveredInts[v] = true
                 for (j in 0 until o.size - 1) {
                     extra.add(Linear(intArrayOf(1, -1), intArrayOf(o[j], o[j + 1]), LinearOp.LE, 0))
                 }
             }
         }
+        for (group in intTranspositions.groups()) {
+            if (group.size < 2 || group.any { it in heldIntVars || coveredInts[it] }) continue
+            val o = group.sorted()
+            for (j in 0 until o.size - 1) {
+                extra.add(Linear(intArrayOf(1, -1), intArrayOf(o[j], o[j + 1]), LinearOp.LE, 0))
+            }
+        }
+        val coveredBools = BooleanArray(nBool)
         for (orbit in dsBool.groups()) {
             if (orbit.size < 2 || orbit.any { it in heldBoolVars }) continue
             val o = orbit.sorted()
             val allConnected = (0 until o.size - 1).all { boolTranspositions.connected(o[it], o[it + 1]) }
             if (allConnected || (0 until o.size - 1).all { swapAuto(isInt = false, o[it], o[it + 1]) }) {
+                for (v in o) coveredBools[v] = true
                 for (j in 0 until o.size - 1) {
                     extra.add(Clause(intArrayOf(Lit.make(o[j], false), Lit.make(o[j + 1], true))))
                 }
+            }
+        }
+        for (group in boolTranspositions.groups()) {
+            if (group.size < 2 || group.any { it in heldBoolVars || coveredBools[it] }) continue
+            val o = group.sorted()
+            for (j in 0 until o.size - 1) {
+                extra.add(Clause(intArrayOf(Lit.make(o[j], false), Lit.make(o[j + 1], true))))
             }
         }
         return extra
