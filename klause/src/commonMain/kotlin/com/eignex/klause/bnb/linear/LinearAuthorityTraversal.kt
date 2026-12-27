@@ -6,8 +6,8 @@ import com.eignex.klause.bnb.BnbBranchChild
 import com.eignex.klause.bnb.BnbBranchSource
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbIncumbentCheck
+import com.eignex.klause.bnb.BnbLpAdapter
 import com.eignex.klause.bnb.BnbNode
-import com.eignex.klause.bnb.BnbNodeAdapter
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.BnbTuning
@@ -47,7 +47,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.floor
 
-// `BnbNodeAdapter` bridging both positive-tolerance numerical MIP (`NumericalLinearSearch`) and
+// `BnbLpAdapter` bridging both positive-tolerance numerical MIP (`NumericalLinearSearch`) and
 // exact linear authority (`LinearAuthority`) onto `com.eignex.klause.bnb.BnbEngine`.
 //
 // Owns no open-node tree or branching heuristics of its own; `BnbEngine` owns the open-node tree,
@@ -72,7 +72,7 @@ internal class LinearAuthorityTraversal(
     private val numerical: NumericalLinearSearch? = null,
     private val onNodeCheck: () -> Boolean = { true },
     private val tuning: BnbTuning = BnbTuning.DEFAULT,
-) : BnbNodeAdapter, AutoCloseable {
+) : BnbLpAdapter, AutoCloseable {
     private val booleanCoordinates = source.coordinates.asSequence()
         .filter { it.kind == SourceCoordinate.Kind.Boolean }.map { it.id }.sorted().toList().toIntArray()
     private val integerCoordinates = source.coordinates.asSequence()
@@ -253,7 +253,7 @@ internal class LinearAuthorityTraversal(
         false -> null
     }
 
-    override fun preLpBranch(node: BnbNode, stop: ExecutionControl): BnbBranch? {
+    override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): BnbBranch? {
         val condition = conditionOf(node)
         for (id in booleanCoordinates) {
             if (!condition.bools.containsKey(id)) {

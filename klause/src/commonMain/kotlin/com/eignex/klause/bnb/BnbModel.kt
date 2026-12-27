@@ -469,19 +469,102 @@ internal fun effectiveDualBound(raw: Double, integralObjective: Boolean, tol: Do
     return if (ceiled.isFinite()) ceiled else raw
 }
 
-// Pluggable problem-specific adapter for `BnbEngine`. Implemented by finite CP-LP search,
-// open/numerical MIP search, and spatial B&B for nonlinear reals.
-internal interface BnbNodeAdapter {
+internal interface BnbBranchColumns {
     val numColumns: Int
-    val integralObjective: Boolean
-    val numericalMode: Boolean
 
     fun columnKind(column: Int): BnbColumnKind
     fun columnLower(column: Int): Double
     fun columnUpper(column: Int): Double
+}
 
-    // Synchronize domain propagator and LP state to `node`, applying its box updates and local rows.
+internal sealed interface BnbNodeAdapter {
+    val integralObjective: Boolean
+
+    // Synchronize domain and theory state to the active path.
     fun syncToNode(node: BnbNode, stop: ExecutionControl): BnbPropagationOutcome
+
+    // Optional extra branching candidates or pre-branching checks (e.g. unassigned Booleans outside LP).
+    fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): BnbBranch? = null
+
+    // Build a single tightened child for probe-discovered domain tightenings, updating any
+    // adapter-specific node state. Return `null` when the adapter cannot tighten in place and
+    // prefers falling back to a normal split.
+    fun applyDomainTightenings(node: BnbNode, boundChanges: List<BnbBoundChange>): BnbBranchChild? =
+        BnbBranchChild(
+            boundChanges = boundChanges,
+            adapterState = node.adapterState,
+            preferred = true,
+            dualBoundCap = node.dualBoundCap,
+        )
+
+    // Standing external incumbent cutoff in minimized working units, or +Infinity if none.
+    fun externalIncumbentCutoff(): Double = Double.POSITIVE_INFINITY
+
+    // Standing exact external incumbent cutoff in minimized working units, or null if unavailable.
+    fun externalIncumbentExactCutoff(): BigFraction? = null
+
+    // Whether a satisfaction-only search can stop immediately once an incumbent witness is accepted.
+    fun isSatisfactionComplete(): Boolean = false
+
+    // Notify adapter whenever the engine's persistent global dual bound improves.
+    fun onDualBoundImproved(bound: Double, exactBound: BigFraction?) {}
+
+    // Notify adapter whenever a strictly better incumbent is accepted.
+    fun onIncumbentFound(objective: Double, exactObjective: BigFraction?, witness: Any) {}
+
+    // Whether `bound` closes the configured optimality gap against `incumbent`.
+    fun closesGap(
+        incumbent: Double,
+        exactIncumbent: BigFraction?,
+        bound: Double,
+        exactBound: BigFraction?,
+    ): Boolean = false
+
+    // Called when a node is closed (infeasible, bound-pruned, or optimal leaf).
+    fun onNodeClosed(node: BnbNode, prunedByBound: Boolean, exactEvidence: Any?) {}
+
+    // Called when a node is split into children.
+    fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {}
+
+    // Called at restart boundaries to exchange global state (cuts, clauses, root bounds) at level 0.
+    fun onRestart(stop: ExecutionControl = ExecutionControl.Never) {}
+
+    // Full in-root restart: re-runs level-0 root propagation, bounded root probing, and additional root cuts.
+    fun onInRootRestart(stop: ExecutionControl = ExecutionControl.Never): BnbInRootRestartOutcome =
+        BnbInRootRestartOutcome().also { onRestart(stop) }
+
+    // Whether early search has learned clauses, bounds, cuts, or an incumbent worth reprocessing at root.
+    fun shouldTriggerInRootRestart(): Boolean = false
+
+    // Sync unconditional global bounds and cuts published directly to a shared parallel B&B tree.
+    fun syncFromSharedTree(shared: BnbSharedTree, slotId: Int, stop: ExecutionControl): Boolean = true
+
+    // Whether global level-0 state (e.g. imported clauses or bounds) proved the root infeasible.
+    fun isRootInfeasible(): Boolean = false
+
+    // Whether peer clauses or bounds imported into this adapter may rely on the pool's standing cutoff.
+    fun mayDependOnExternalCutoff(): Boolean = false
+
+    // Called once at the root node after its unconditional LP bound and root cuts are recorded,
+    // before reduced-cost fixing or branching, to import peer clauses at level 0.
+    fun importRootClauses(stop: ExecutionControl): BnbPropagationOutcome = BnbPropagationOutcome.Consistent()
+
+    // Whether learned level-0 fixings or imported root bounds are ready to prune open tree nodes.
+    fun hasPendingRootReprocess(): Boolean = false
+
+    // Whether `node` contradicts level-0 bounds currently standing at root (called after `onRestart`).
+    fun isNodeRefutedAtRoot(node: BnbNode): Boolean = false
+
+    // Reprocessed root LP dual bound computed during `onRestart`, or null when unchanged.
+    fun consumeRestartDualBound(): Pair<Double, BigFraction?>? = null
+
+    // Attach the engine's pseudocost store so adapters performing custom splits (such as spatial
+    // continuous branching) can read learned pseudocosts alongside the engine's discrete brancher.
+    fun attachPseudocosts(store: PseudocostStore) {}
+}
+
+internal interface BnbLpAdapter : BnbNodeAdapter, BnbBranchColumns {
+    val numericalMode: Boolean
 
     // Solve the node LP warm-started from `warm`.
     fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult
@@ -573,86 +656,7 @@ internal interface BnbNodeAdapter {
         preferUpper: Boolean,
     ): List<BnbBranchChild>
 
-    // Optional extra branching candidates or pre-branching checks (e.g. unassigned Booleans outside LP).
-    fun preLpBranch(node: BnbNode, stop: ExecutionControl): BnbBranch? = null
-
     // Fallback branch when no fractional LP integer/Boolean columns exist yet the node cannot be
     // closed by bound (for example, unfixed non-LP CP variables, spatial real boxes, or fallback LPs).
     fun fallbackBranch(node: BnbNode, result: BnbNodeLpResult.Optimal, stop: ExecutionControl): BnbBranch? = null
-
-    // Build a single tightened child for probe-discovered domain tightenings, updating any
-    // adapter-specific node state. Return `null` when the adapter cannot tighten in place and
-    // prefers falling back to a normal split.
-    fun applyDomainTightenings(node: BnbNode, boundChanges: List<BnbBoundChange>): BnbBranchChild? =
-        BnbBranchChild(
-            boundChanges = boundChanges,
-            adapterState = node.adapterState,
-            preferred = true,
-            dualBoundCap = node.dualBoundCap,
-        )
-
-    // Standing external incumbent cutoff in minimized working units, or +Infinity if none.
-    fun externalIncumbentCutoff(): Double = Double.POSITIVE_INFINITY
-
-    // Standing exact external incumbent cutoff in minimized working units, or null if unavailable.
-    fun externalIncumbentExactCutoff(): BigFraction? = null
-
-    // Whether a satisfaction-only search can stop immediately once an incumbent witness is accepted.
-    fun isSatisfactionComplete(): Boolean = false
-
-    // Notify adapter whenever the engine's persistent global dual bound improves.
-    fun onDualBoundImproved(bound: Double, exactBound: BigFraction?) {}
-
-    // Notify adapter whenever a strictly better incumbent is accepted.
-    fun onIncumbentFound(objective: Double, exactObjective: BigFraction?, witness: Any) {}
-
-    // Whether `bound` closes the configured optimality gap against `incumbent`.
-    fun closesGap(
-        incumbent: Double,
-        exactIncumbent: BigFraction?,
-        bound: Double,
-        exactBound: BigFraction?,
-    ): Boolean = false
-
-    // Called when a node is closed (infeasible, bound-pruned, or optimal leaf).
-    fun onNodeClosed(node: BnbNode, prunedByBound: Boolean, exactEvidence: Any?) {}
-
-    // Called when a node is split into children.
-    fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {}
-
-    // Called at restart boundaries to exchange global state (cuts, clauses, root bounds) at level 0.
-    fun onRestart(stop: ExecutionControl = ExecutionControl.Never) {}
-
-    // Full in-root restart: re-runs level-0 root propagation, bounded root probing, and additional root cuts.
-    fun onInRootRestart(stop: ExecutionControl = ExecutionControl.Never): BnbInRootRestartOutcome =
-        BnbInRootRestartOutcome().also { onRestart(stop) }
-
-    // Whether early search has learned clauses, bounds, cuts, or an incumbent worth reprocessing at root.
-    fun shouldTriggerInRootRestart(): Boolean = false
-
-    // Sync unconditional global bounds and cuts published directly to a shared parallel B&B tree.
-    fun syncFromSharedTree(shared: BnbSharedTree, slotId: Int, stop: ExecutionControl): Boolean = true
-
-    // Whether global level-0 state (e.g. imported clauses or bounds) proved the root infeasible.
-    fun isRootInfeasible(): Boolean = false
-
-    // Whether peer clauses or bounds imported into this adapter may rely on the pool's standing cutoff.
-    fun mayDependOnExternalCutoff(): Boolean = false
-
-    // Called once at the root node after its unconditional LP bound and root cuts are recorded,
-    // before reduced-cost fixing or branching, to import peer clauses at level 0.
-    fun importRootClauses(stop: ExecutionControl): BnbPropagationOutcome = BnbPropagationOutcome.Consistent()
-
-    // Whether learned level-0 fixings or imported root bounds are ready to prune open tree nodes.
-    fun hasPendingRootReprocess(): Boolean = false
-
-    // Whether `node` contradicts level-0 bounds currently standing at root (called after `onRestart`).
-    fun isNodeRefutedAtRoot(node: BnbNode): Boolean = false
-
-    // Reprocessed root LP dual bound computed during `onRestart`, or null when unchanged.
-    fun consumeRestartDualBound(): Pair<Double, BigFraction?>? = null
-
-    // Attach the engine's pseudocost store so adapters performing custom splits (such as spatial
-    // continuous branching) can read learned pseudocosts alongside the engine's discrete brancher.
-    fun attachPseudocosts(store: PseudocostStore) {}
 }

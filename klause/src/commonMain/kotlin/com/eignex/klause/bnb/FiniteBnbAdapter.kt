@@ -150,7 +150,7 @@ internal class FiniteBnbAdapter(
     private val lastPublishedLo: LongArray = LongArray(problem.numIntVars) { problem.rootIntDomain(it).min },
     private val lastPublishedHi: LongArray = LongArray(problem.numIntVars) { problem.rootIntDomain(it).max },
     initialPeerDeductions: Boolean = false,
-) : BnbNodeAdapter, CutSharing, AutoCloseable {
+) : BnbLpAdapter, CutSharing, AutoCloseable {
 
     private val cpTrail = BnbCpTrail(session, rootCpLevel, ::applyCpStep)
     private val baseRelaxation: LpRelaxation = relaxation

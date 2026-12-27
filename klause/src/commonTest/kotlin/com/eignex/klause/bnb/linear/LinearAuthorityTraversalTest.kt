@@ -163,7 +163,7 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
         ).use { adapter ->
             val node = rootNode(id = 0L)
             repeat(65) {
-                val branch = assertNotNull(adapter.preLpBranch(node, ExecutionControl.Never))
+                val branch = assertNotNull(adapter.beforeEvaluation(node, ExecutionControl.Never))
                 assertEquals(2, branch.children.size)
             }
             assertNull(adapter.allocationStop)
@@ -182,11 +182,11 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
             incumbent = { null },
         ).use { adapter ->
             val node = rootNode(id = 0L)
-            val first = assertNotNull(adapter.preLpBranch(node, ExecutionControl.Never))
+            val first = assertNotNull(adapter.beforeEvaluation(node, ExecutionControl.Never))
             assertEquals(2, first.children.size)
             assertNull(adapter.allocationStop)
 
-            val second = assertNotNull(adapter.preLpBranch(node, ExecutionControl.Never))
+            val second = assertNotNull(adapter.beforeEvaluation(node, ExecutionControl.Never))
             assertTrue(second.children.isEmpty())
             assertEquals(TerminationReason.BudgetExhausted, adapter.allocationStop)
         }
