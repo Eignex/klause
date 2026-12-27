@@ -14,7 +14,6 @@ import com.eignex.klause.presolve.REAL_ELIM_DEKKER_MAX
 import com.eignex.klause.presolve.REAL_ELIM_DEKKER_MIN
 import com.eignex.klause.presolve.REAL_ELIM_DOUBLETON_MAX_RATIO
 import com.eignex.klause.presolve.REAL_ELIM_MAX_MULTIPLIER
-import com.eignex.klause.presolve.REAL_ELIM_MAX_TOL_FACTOR
 import com.eignex.klause.presolve.REAL_ELIM_MIN_PIVOT_ABS
 import com.eignex.klause.presolve.REAL_ELIM_PIVOT_RATIO
 import com.eignex.klause.presolve.REAL_ELIM_SHIFT_ERROR_FRACTION
@@ -25,6 +24,7 @@ import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
+import com.eignex.klause.util.NO_SCALING_MIN_MAGNITUDE
 import com.eignex.klause.util.VELTKAMP_SPLIT
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayDeque
@@ -852,7 +852,7 @@ internal object RealLinearElimination {
             val ac = abs(defCoeffs[k])
             if (ac > defMaxAbs) defMaxAbs = ac
         }
-        val defEquil = maxOf(1.0, defMaxAbs)
+        val defEquil = sourceRowEquilScale(defMaxAbs)
         val out = ArrayList<RewrittenTarget>(maxOf(0, liveSlots.size - 1))
         val pivotRef = Term.ofRealVar(r)
 
@@ -879,8 +879,9 @@ internal object RealLinearElimination {
                 if (!ac.isFinite()) return null
                 if (ac > oldMaxAbs) oldMaxAbs = ac
             }
-            val oldEquil = maxOf(1.0, oldMaxAbs)
-            if (abs(mult) * defEquil > REAL_ELIM_MAX_TOL_FACTOR * oldEquil) return null
+            val oldEquil = sourceRowEquilScale(oldMaxAbs)
+            val scaledDefEquil = abs(mult) * defEquil
+            if (!scaledDefEquil.isFinite() || scaledDefEquil > oldEquil) return null
             val scaleLimit = maxOf(NO_SCALING_MAX_MAGNITUDE, oldMaxAbs)
 
             val rhsShift = mult * defRhs
@@ -1006,7 +1007,17 @@ internal object RealLinearElimination {
                     }
                 }
             }
-            if (outSize > 0 && maxOf(1.0, newMaxAbs) < oldEquil / REAL_ELIM_MAX_TOL_FACTOR) return null
+            if (outSize == 0) {
+                val combinedSlack = 2.0 * (oldEquil + scaledDefEquil) * columns.absTolerance
+                if ((qRow.hasLower && newLo > 0.0 && newLo <= combinedSlack) ||
+                    (qRow.hasUpper && newHi < 0.0 && -newHi <= combinedSlack)
+                ) {
+                    return null
+                }
+            } else {
+                val newEquil = targetRowEquilLower(newMaxAbs)
+                if (newEquil < oldEquil || scaledDefEquil > newEquil) return null
+            }
             val rewritten = MatrixRow.ofDouble(
                 refs = if (outSize == outRefs.size) outRefs else outRefs.copyOf(outSize),
                 coeffs = if (outSize == outCoeffs.size) outCoeffs else outCoeffs.copyOf(outSize),
@@ -1017,6 +1028,12 @@ internal object RealLinearElimination {
         }
         return out
     }
+
+    private fun sourceRowEquilScale(maxAbs: Double): Double =
+        if (maxAbs in NO_SCALING_MIN_MAGNITUDE..NO_SCALING_MAX_MAGNITUDE) 1.0 else maxOf(1.0, maxAbs)
+
+    private fun targetRowEquilLower(maxAbs: Double): Double =
+        if (maxAbs in NO_SCALING_MIN_MAGNITUDE..NO_SCALING_MAX_MAGNITUDE) 1.0 else maxAbs
 
     private fun maxAbsColumnBound(ref: Int, columns: MatrixColumns): Double = when {
         Term.isBool(ref) -> 1.0

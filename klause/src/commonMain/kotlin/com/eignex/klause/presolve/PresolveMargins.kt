@@ -38,10 +38,6 @@ internal const val REAL_ELIM_MIN_PIVOT_ABS: Double = 1e-12
 // equality; bounds the transferred tolerance width relative to the surviving column's own bound slack.
 internal const val REAL_ELIM_DOUBLETON_MAX_RATIO: Double = 100.0
 
-// Maximum factor by which a real equality substitution may amplify the defining row's equilibrated residual
-// or shrink a target row's equilibrated scale, preserving feasibility tolerances across rewritten rows.
-internal const val REAL_ELIM_MAX_TOL_FACTOR: Double = 100.0
-
 // Maximum substitution multiplier `|a_{qr} / a_r|` admitted when substituting a real equality into
 // another row; caps numerical amplification and prevents catastrophic cancellation.
 internal const val REAL_ELIM_MAX_MULTIPLIER: Double = 1e3

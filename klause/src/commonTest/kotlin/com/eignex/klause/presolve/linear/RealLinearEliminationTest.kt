@@ -533,4 +533,23 @@ class RealLinearEliminationTest {
         assertEquals(listOf(BigFraction.MINUS_ONE, BigFraction.ONE), liftedReals)
         assertEquals(listOf(BigFraction.ZERO), liftedInts)
     }
+
+    @Test
+    fun `real equality substitution preserves defining-row feasibility slack against target scale shrinkage`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
+            realRow(intArrayOf(0, 1), doubleArrayOf(10.0, 11.0), LinearOp.GE, 8e-6),
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, -1.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 0.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine,+strengthen").withEffort(maxRounds = 2),
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertEquals(2, prepared.problem.factors.size)
+    }
 }
