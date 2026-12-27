@@ -38,3 +38,12 @@ internal const val MAX_IMPLICATION_BITS: Int = 4096
 // Boolean hints read from a partial point; exceeding skips phase hints and keeps baseline branching polarity.
 internal const val MAX_POINT_HINT_ENTRIES: Int = 65_536
 internal const val MAX_POINT_HINT_BITS: Int = 4096
+
+// Strict-margin bound escalation backoff on repeated MISSING_BOUND_SIDE rejections: consecutive failures before
+// backing off optional bound escalations, initial skip interval, and maximum skip interval. Backing off skips
+// optional partial strict-margin bound certification and initial bound escalation on complete checks while keeping
+// complete-check zero-margin bound proofs and regular Farkas refutations intact; periodic re-probing and any
+// certified strict-margin bound reset backoff.
+internal const val STRICT_MARGIN_BOUND_BACKOFF_THRESHOLD: Int = 4
+internal const val STRICT_MARGIN_BOUND_BACKOFF_INITIAL: Int = 4
+internal const val STRICT_MARGIN_BOUND_BACKOFF_MAX: Int = 256
