@@ -40,6 +40,7 @@ import com.eignex.klause.lp.engine.exactEntries
 import com.eignex.klause.lp.engine.exactModel
 import com.eignex.klause.portfolio.isLinearBnbModel
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.atomIdOf
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
@@ -889,6 +890,224 @@ class BnbEngineTest {
             val outcome = adapter.syncToNode(child, stop)
 
             assertIs<BnbPropagationOutcome.Indeterminate>(outcome)
+        }
+    }
+
+    @Test
+    fun `plunge resumes after non stolen open heap pop once plunge limit is reached`() {
+        val visited = ArrayList<String>()
+        val adapter = object : IntegerNodeAdapter(numColumns = 1, upper = 1.0) {
+            override fun relaxation(node: BnbNode): BnbNodeLpResult {
+                val label = node.adapterState as? String ?: "root"
+                visited.add(label)
+                return when (label) {
+                    "root" -> relaxationOptimum(0.0, doubleArrayOf(0.5))
+                    "A" -> relaxationOptimum(10.0, doubleArrayOf(0.5))
+                    "A1" -> relaxationOptimum(10.0, doubleArrayOf(0.5))
+                    "B" -> relaxationOptimum(1.0, doubleArrayOf(0.5))
+                    else -> BnbNodeLpResult.Infeasible(exactCertified = false)
+                }
+            }
+
+            override fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck {
+                val label = node.adapterState as? String ?: "root"
+                val children = when (label) {
+                    "root" -> listOf(
+                        BnbBranchChild(adapterState = "A", preferred = true, estimatedBound = 10.0),
+                        BnbBranchChild(adapterState = "B", preferred = false, estimatedBound = 1.0),
+                    )
+                    "A" -> listOf(
+                        BnbBranchChild(adapterState = "A1", preferred = true, estimatedBound = 10.0),
+                        BnbBranchChild(adapterState = "A2", preferred = false, estimatedBound = 10.0),
+                    )
+                    "A1" -> listOf(
+                        BnbBranchChild(adapterState = "A1L", preferred = true, estimatedBound = 10.0),
+                        BnbBranchChild(adapterState = "A1R", preferred = false, estimatedBound = 10.0),
+                    )
+                    "B" -> listOf(
+                        BnbBranchChild(adapterState = "B1", preferred = true, estimatedBound = 20.0),
+                        BnbBranchChild(adapterState = "B2", preferred = false, estimatedBound = 5.0),
+                    )
+                    else -> return BnbIncumbentCheck.Infeasible
+                }
+                return BnbIncumbentCheck.NeedsBranching(BnbBranch(children, BnbBranchSource.ADAPTER))
+            }
+
+            override fun children(node: BnbNode): List<BnbBranchChild> = emptyList()
+        }
+
+        val config = BnbConfig(
+            branchingMode = BnbBranchingMode.FIRST_FRACTIONAL,
+            plungeLimit = 2,
+            inRootRestarts = false,
+            rootCutRounds = false,
+        )
+        BnbEngine(adapter, config).use { engine ->
+            assertIs<BnbTerminal.Infeasible>(engine.run(ExecutionControl.Never))
+        }
+        val bIndex = visited.indexOf("B")
+        val b1Index = visited.indexOf("B1")
+        assertTrue(bIndex >= 0, "expected B to be visited, got $visited")
+        assertEquals(bIndex + 1, b1Index, "expected B to plunge directly into B1, got $visited")
+    }
+
+    @Test
+    fun `interrupted compaction after pop does not leave recorded path ahead of solver`() {
+        val model = boxedRealModel()
+        val root = rootNode()
+        numericalDriver(model).use { driver ->
+            val rootLp = driver.assertOptimum(-4.0, root, warm = null)
+            val childA = childNode(
+                id = 2L,
+                parent = root,
+                warm = rootLp,
+                localRow = ExactLpNumber.of(1L),
+                boundChanges = listOf(BnbBoundChange(0, upper = true, ExactLpNumber.of(2L))),
+            )
+            val childB = childNode(
+                id = 3L,
+                parent = root,
+                warm = rootLp,
+                localRow = ExactLpNumber.of(3L),
+            )
+            val descendantA = BnbNode(
+                id = 4L,
+                parent = childA,
+                depth = 2,
+                boundChanges = listOf(BnbBoundChange(0, upper = true, ExactLpNumber.of(3L))),
+                localRows = emptyList(),
+                dualBound = -4.0,
+                exactDualBound = null,
+                warmBasis = null,
+                branchColumn = -1,
+                branchUpper = false,
+                branchFraction = Double.NaN,
+                parentLpObjective = -1.0,
+                estimate = -1.0,
+            )
+
+            driver.assertOptimum(-1.0, childA, warm = rootLp.basis)
+            assertEquals(1, driver.solver.state.depth)
+
+            val stopAfterPop = ExecutionControl { driver.solver.state.depth == 0 }
+            assertNull(driver.syncTo(childB, stop = stopAfterPop))
+            assertEquals(0, driver.solver.state.depth)
+            assertEquals(1, driver.syncedPathSize)
+
+            driver.assertOptimum(-1.0, descendantA, warm = null)
+        }
+    }
+
+    @Test
+    fun `path transition handles deep descent sibling switch ancestor jump and cross subtree move`() {
+        fun link(id: Long, parent: BnbNode) = BnbNode(
+            id = id, parent = parent, depth = parent.depth + 1,
+            boundChanges = emptyList(), localRows = emptyList(),
+            dualBound = 0.0, exactDualBound = null, warmBasis = null,
+            branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
+            parentLpObjective = 0.0, estimate = 0.0,
+        )
+        val chain = ArrayList<BnbNode>(2_001)
+        var cursor = rootNode(id = 0L)
+        chain.add(cursor)
+        for (depth in 1..2_000) {
+            cursor = link(depth.toLong(), cursor)
+            chain.add(cursor)
+        }
+        val currentPath = ArrayList<BnbNode>()
+        val pending = ArrayList<BnbNode>()
+
+        for (i in chain.indices) {
+            assertEquals(i, computePathTransition(currentPath, chain[i], pending))
+            assertEquals(listOf(chain[i]), pending)
+            currentPath.add(chain[i])
+        }
+
+        assertEquals(chain.size, computePathTransition(currentPath, chain.last(), pending))
+        assertTrue(pending.isEmpty())
+
+        val deepSibling = link(5_000L, chain[1_999])
+        assertEquals(2_000, computePathTransition(currentPath, deepSibling, pending))
+        assertEquals(listOf(deepSibling), pending)
+
+        assertEquals(501, computePathTransition(currentPath, chain[500], pending))
+        assertTrue(pending.isEmpty())
+
+        val branch1 = link(5_001L, chain[500])
+        val branch2 = link(5_002L, branch1)
+        assertEquals(501, computePathTransition(currentPath, branch2, pending))
+        assertEquals(listOf(branch2, branch1), pending)
+
+        val otherRoot = rootNode(id = 9_999L)
+        assertEquals(0, computePathTransition(currentPath, otherRoot, pending))
+        assertEquals(listOf(otherRoot), pending)
+    }
+
+    @Test
+    fun `cp trail and lp driver stay synchronized across descent sibling switch and backtrack`() {
+        val problem = intProblem(arrayOf(IntDomain(0, 10))).bake()
+        val session = PropagationSession(problem, ExecutionControl.Never)
+        val trail = BnbCpTrail(session, rootLevel = 0) { step ->
+            for (change in step.boundChanges) {
+                if (!session.pinIntBound(change.column, change)) return@BnbCpTrail false
+            }
+            true
+        }
+        val model = exactModel(
+            listOf(exactColumn(0L, 10L), exactColumn(0L, integral = false)),
+            matrix = listOf(exactEntries(1L)),
+            rhs = longArrayOf(10L),
+            costs = longArrayOf(-1L, 0L),
+        )
+        val root = rootNode(id = 0L)
+        val left = BnbNode(
+            id = 1L, parent = root, depth = 1,
+            boundChanges = listOf(BnbBoundChange(0, upper = true, ExactLpNumber.of(6L))),
+            localRows = emptyList(), dualBound = -10.0, exactDualBound = null, warmBasis = null,
+            branchColumn = 0, branchUpper = true, branchFraction = 0.5, parentLpObjective = -10.0, estimate = -10.0,
+        )
+        val leftChild = BnbNode(
+            id = 2L, parent = left, depth = 2,
+            boundChanges = listOf(BnbBoundChange(0, upper = true, ExactLpNumber.of(3L))),
+            localRows = emptyList(), dualBound = -6.0, exactDualBound = null, warmBasis = null,
+            branchColumn = 0, branchUpper = true, branchFraction = 0.5, parentLpObjective = -6.0, estimate = -6.0,
+        )
+        val right = BnbNode(
+            id = 3L, parent = root, depth = 1,
+            boundChanges = listOf(BnbBoundChange(0, upper = false, ExactLpNumber.of(7L))),
+            localRows = emptyList(), dualBound = -10.0, exactDualBound = null, warmBasis = null,
+            branchColumn = 0, branchUpper = false, branchFraction = 0.5, parentLpObjective = -10.0, estimate = -10.0,
+        )
+        numericalDriver(model).use { driver ->
+            assertEquals(true, trail.syncTo(root, ExecutionControl.Never))
+            assertEquals(10L, session.intDomain(0).max)
+            driver.assertOptimum(-10.0, root, warm = null)
+
+            assertEquals(true, trail.syncTo(left, ExecutionControl.Never))
+            assertEquals(1, trail.sharedNodes)
+            assertEquals(6L, session.intDomain(0).max)
+            driver.assertOptimum(-6.0, left, warm = null)
+            assertEquals(1, driver.lastSharedNodes)
+
+            assertEquals(true, trail.syncTo(leftChild, ExecutionControl.Never))
+            assertEquals(2, trail.sharedNodes)
+            assertEquals(3L, session.intDomain(0).max)
+            driver.assertOptimum(-3.0, leftChild, warm = null)
+            assertEquals(2, driver.lastSharedNodes)
+
+            assertEquals(true, trail.syncTo(right, ExecutionControl.Never))
+            assertEquals(1, trail.sharedNodes)
+            assertEquals(7L, session.intDomain(0).min)
+            assertEquals(10L, session.intDomain(0).max)
+            driver.assertOptimum(-10.0, right, warm = null)
+            assertEquals(1, driver.lastSharedNodes)
+
+            assertEquals(true, trail.syncTo(root, ExecutionControl.Never))
+            assertEquals(1, trail.sharedNodes)
+            assertEquals(0L, session.intDomain(0).min)
+            assertEquals(10L, session.intDomain(0).max)
+            driver.assertOptimum(-10.0, root, warm = null)
+            assertEquals(1, driver.lastSharedNodes)
         }
     }
 
