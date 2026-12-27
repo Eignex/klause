@@ -105,4 +105,23 @@ class RoutingPreparationScopeTest {
         val open = assertIs<NativeEvidence.Open>(execution.evidence)
         assertIs<OpenTheoryResult.Unknown>(assertIs<OpenTheoryExecution.Satisfy>(open.execution).result)
     }
+
+    @Test
+    fun `non reproducible routing preparation should amortize deadline polling`() {
+        val file = sourceFile(
+            ".smt2",
+            "(declare-const x (_ BitVec 12)) (declare-const y (_ BitVec 12)) " +
+                "(assert (= (bvmul x y) (_ bv35 12))) (check-sat)",
+        )
+        var polls = 0
+        val context = RunContext(CliOptions(engine = "cp"), deadline = Cancellation {
+            polls++
+            false
+        })
+
+        val loaded = SmtLibMode.newSession().load(file.absolutePath, context)
+
+        assertNotNull(loaded.sourceInvocation)
+        assertTrue(polls < 100, "expected bounded polling during SMT routing, observed $polls polls")
+    }
 }

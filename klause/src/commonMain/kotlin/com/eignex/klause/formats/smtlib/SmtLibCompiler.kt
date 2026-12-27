@@ -10,6 +10,7 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.lowering.CnfLowering
 import com.eignex.klause.lowering.IntComb
+import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
 internal fun smtUnsupported(msg: String): Nothing = throw UnsupportedSmtException(msg)
@@ -246,7 +247,10 @@ internal object Compiler {
         private fun build(includeObjective: Boolean): SmtLibProblem {
             inferBounds()
             retainDeclarationBounds()
-            for (a in asserts) assert(a)
+            for (a in asserts) {
+                sourceCancellation.polynomialSourceCheckpoint(1)
+                assert(a)
+            }
             lowerOpenIteChains()
             val compiledObjective = if (includeObjective) objectiveSpec?.let { (t, _) ->
                 if (isRealExpr(t)) realObjective(t, false) else linearObjective(t, false)
@@ -254,7 +258,7 @@ internal object Compiler {
             lowerOpenIteChains() // an objective term can open chains of its own
             conditionalEqualities.expandPending(this)
             val removed = conditionalEqualities.retainNeededDefinitions(
-                factors, intNames.values, boolNames.values, compiledObjective,
+                factors, intNames.values, boolNames.values, compiledObjective, sourceCancellation,
             )
             val objective = compactConditionalColumns(removed, compiledObjective)
             val model = Problem(
@@ -285,6 +289,7 @@ internal object Compiler {
             val mapping = IntArray(nextInt) { -1 }
             val retained = ArrayList<PresolveDomain>()
             for (variable in mapping.indices) {
+                sourceCancellation.polynomialSourceCheckpoint(1)
                 if (variable !in removed.ints) {
                     mapping[variable] = retained.size
                     retained.add(intDomains[variable])
@@ -292,10 +297,12 @@ internal object Compiler {
             }
             var retainedBooleans = 0
             val boolMapping = IntArray(nextBool) { variable ->
+                sourceCancellation.polynomialSourceCheckpoint(1)
                 if (variable in removed.bools) -1 else retainedBooleans++
             }
             val remap = VarRemap(boolMapping, mapping)
             for (index in factors.indices) {
+                sourceCancellation.polynomialSourceCheckpoint(1)
                 val factor = factors[index]
                 if (factor.variables.ints.isNotEmpty() || factor.variables.boolVars.isNotEmpty()) {
                     check(factor.variables.ints.all { mapping[it] >= 0 })

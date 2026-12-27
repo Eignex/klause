@@ -135,58 +135,80 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
     private val divRemCache = HashMap<Pair<List<SExpr>, List<SExpr>>, Pair<List<SExpr>, List<SExpr>>>()
     private val zero = atom("false")
     private val one = atom("true")
+    private val atomAssert = atom("assert")
+    private val atomDeclareConst = atom("declare-const")
+    private val atomBool = atom("Bool")
+    private val atomInt = atom("Int")
+    private val atomEq = atom("=")
+    private val atomNot = atom("not")
+    private val atomAnd = atom("and")
+    private val atomOr = atom("or")
+    private val atomXor = atom("xor")
+    private val atomIte = atom("ite")
+    private val atomImplies = atom("=>")
+    private val atomLet = atom("let")
+    private val atomPlus = atom("+")
+    private val atomMinus = atom("-")
+    private val atomTimes = atom("*")
+    private val atomZero = atom("0")
+    private val atomOne = atom("1")
     private val gates = object : BitVectorGates<SExpr> {
         override val zero get() = this@SmtBitVectorReducer.zero
         override val one get() = this@SmtBitVectorReducer.one
         override fun step() {
             chargeEncodingWork(1)
         }
-        override fun not(value: SExpr): SExpr = checked {
-            when (value) {
+        override fun not(value: SExpr): SExpr {
+            chargeEncodingWork(1)
+            return when (value) {
                 zero -> one
                 one -> zero
                 else -> negated[value] ?: if (head(value) == "not") {
                     (value as SExpr.SList).items[1]
                 } else {
-                    gate("not", value).also { result -> negated[result] = value }
+                    gate1(atomNot, value).also { result -> negated[result] = value }
                 }
             }
         }
-        override fun and(left: SExpr, right: SExpr): SExpr = checked {
-            when {
+        override fun and(left: SExpr, right: SExpr): SExpr {
+            chargeEncodingWork(1)
+            return when {
                 left == zero || right == zero || isComplement(left, right) -> zero
                 left == one -> right
                 right == one || left == right -> left
-                else -> commutativeGate("and", left, right)
+                else -> commutativeGate(atomAnd, left, right)
             }
         }
-        override fun or(left: SExpr, right: SExpr): SExpr = checked {
-            when {
+        override fun or(left: SExpr, right: SExpr): SExpr {
+            chargeEncodingWork(1)
+            return when {
                 left == one || right == one || isComplement(left, right) -> one
                 left == zero -> right
                 right == zero || left == right -> left
-                else -> commutativeGate("or", left, right)
+                else -> commutativeGate(atomOr, left, right)
             }
         }
-        override fun xor(left: SExpr, right: SExpr): SExpr = checked {
-            when {
+        override fun xor(left: SExpr, right: SExpr): SExpr {
+            chargeEncodingWork(1)
+            return when {
                 left == right -> zero
                 isComplement(left, right) -> one
                 left == zero -> right
                 right == zero -> left
                 left == one -> not(right)
                 right == one -> not(left)
-                else -> commutativeGate("xor", left, right)
+                else -> commutativeGate(atomXor, left, right)
             }
         }
-        override fun ite(condition: SExpr, yes: SExpr, no: SExpr): SExpr = checked {
-            when {
+        override fun ite(condition: SExpr, yes: SExpr, no: SExpr): SExpr {
+            chargeEncodingWork(1)
+            return when {
                 condition == one -> yes
                 condition == zero -> no
                 yes == no -> yes
                 yes == one && no == zero -> condition
                 yes == zero && no == one -> not(condition)
-                else -> gate("ite", condition, yes, no)
+                else -> gate3(atomIte, condition, yes, no)
             }
         }
     }
@@ -198,7 +220,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             when (expression) {
                 is SExpr.Atom -> {
                     val symbol = polynomialSymbol(expression.text)
-                    reserved.add(symbol)
+                    if (symbol.startsWith(BV_PREFIX)) reserved.add(symbol)
                     if (symbol == "log") hasLog = true
                     if (expression.text == "let") hasLet = true
                     if (symbol == "BitVec" || expression.text.startsWith("#b") ||
@@ -253,7 +275,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                         record("=", emptyList(), listOf(left, right), bool(one))
                         return
                     }
-                    output.add(form("assert", form("=", scalar(left), scalar(right))))
+                    output.add(form1(atomAssert, form2(atomEq, scalar(left), scalar(right))))
                     return
                 }
                 "=>" -> if (expression.items.size >= 3) {
@@ -283,11 +305,11 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
                             }
                             return
                         }
-                        val eq = form("=", scalar(left), scalar(right))
+                        val eq = form2(atomEq, scalar(left), scalar(right))
                         if (premiseGuards.isEmpty()) {
-                            output.add(form("assert", eq))
+                            output.add(form1(atomAssert, eq))
                         } else {
-                            output.add(form("assert", form("=>", *(premiseGuards + eq).toTypedArray())))
+                            output.add(form1(atomAssert, form("=>", *(premiseGuards + eq).toTypedArray())))
                         }
                         return
                     }
@@ -295,7 +317,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             }
         }
         val value = evaluate(expression, visibleVersion)
-        output.add(form("assert", scalar(value)))
+        output.add(form1(atomAssert, scalar(value)))
     }
 
     private fun emitBitwiseEquality(left: List<SExpr>, right: List<SExpr>) {
@@ -305,14 +327,14 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             val b = right[index]
             if (a == b) continue
             if ((a == zero && b == one) || (a == one && b == zero) || isComplement(a, b)) {
-                output.add(form("assert", zero))
+                output.add(form1(atomAssert, zero))
                 return
             }
         }
         for (index in left.indices) {
             val a = left[index]
             val b = right[index]
-            if (a != b) output.add(form("assert", form("=", a, b)))
+            if (a != b) output.add(form1(atomAssert, form2(atomEq, a, b)))
         }
     }
 
@@ -323,14 +345,14 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             val b = right[index]
             if (a == b) continue
             if ((a == zero && b == one) || (a == one && b == zero) || isComplement(a, b)) {
-                output.add(form("assert", form("not", guard)))
+                output.add(form1(atomAssert, form1(atomNot, guard)))
                 return
             }
         }
         for (index in left.indices) {
             val a = left[index]
             val b = right[index]
-            if (a != b) output.add(form("assert", form("=>", guard, form("=", a, b))))
+            if (a != b) output.add(form1(atomAssert, form2(atomImplies, guard, form2(atomEq, a, b))))
         }
     }
 
@@ -838,13 +860,16 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             cancellation.polynomialSourceCheckpoint(1)
             if (bit == zero) return@mapIndexedNotNull null
             val weight = atom((BIG_ONE shl i).toString())
-            val term = if (bit == one) weight else form("*", weight, form("ite", bit, atom("1"), atom("0")))
-            if (signed && i == bits.lastIndex) form("-", term) else term
+            val term = if (bit == one) weight else form2(atomTimes, weight, form3(atomIte, bit, atomOne, atomZero))
+            if (signed && i == bits.lastIndex) form1(atomMinus, term) else term
         }
         return when (summands.size) {
-            0 -> atom("0")
+            0 -> atomZero
             1 -> summands[0]
-            else -> form("+", *summands.toTypedArray())
+            else -> SExpr.SList(buildList(summands.size + 1) {
+                add(atomPlus)
+                addAll(summands)
+            })
         }
     }
 
@@ -920,12 +945,12 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         return circuit.equal(left, right)
     }
 
-    private fun commutativeGate(operator: String, left: SExpr, right: SExpr): SExpr =
-        if (left is SExpr.Atom && right is SExpr.Atom && left.text > right.text) gate(operator, right, left)
-        else gate(operator, left, right)
+    private fun commutativeGate(operator: SExpr.Atom, left: SExpr, right: SExpr): SExpr =
+        if (left is SExpr.Atom && right is SExpr.Atom && left.text > right.text) gate2(operator, right, left)
+        else gate2(operator, left, right)
 
     private fun isComplement(left: SExpr, right: SExpr): Boolean =
-        negated[left] == right || negated[right] == left
+        negated.isNotEmpty() && (negated[left] == right || negated[right] == left)
 
     private fun canonicalOperands(operator: String, operands: List<List<SExpr>>): List<List<SExpr>> {
         if (operands.size != 2 || operator !in COMMUTATIVE_BINARY_OPS) return operands
@@ -948,24 +973,31 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
     private fun exprKey(expression: SExpr): Any =
         if (expression is SExpr.Atom) expression.text else SmtExpressionIdentity(expression)
 
-    private fun gate(operator: String, vararg arguments: SExpr): SExpr {
-        cancellation.polynomialSourceCheckpoint(1)
-        val key = GateKey(
-            operator,
-            exprKey(arguments[0]),
-            arguments.getOrNull(1)?.let(::exprKey),
-            arguments.getOrNull(2)?.let(::exprKey),
-        )
+    private fun gate1(operator: SExpr.Atom, arg0: SExpr): SExpr {
+        val key = GateKey(operator.text, exprKey(arg0))
         return gateCache.getOrPut(key) {
-            val result = fresh("Bool")
-            output.add(form("assert", form("=", result, form(operator, *arguments))))
+            val result = freshBool()
+            output.add(form1(atomAssert, form2(atomEq, result, form1(operator, arg0))))
             result
         }
     }
 
-    private fun checked(operation: () -> SExpr): SExpr {
-        chargeEncodingWork(1)
-        return operation()
+    private fun gate2(operator: SExpr.Atom, arg0: SExpr, arg1: SExpr): SExpr {
+        val key = GateKey(operator.text, exprKey(arg0), exprKey(arg1))
+        return gateCache.getOrPut(key) {
+            val result = freshBool()
+            output.add(form1(atomAssert, form2(atomEq, result, form2(operator, arg0, arg1))))
+            result
+        }
+    }
+
+    private fun gate3(operator: SExpr.Atom, arg0: SExpr, arg1: SExpr, arg2: SExpr): SExpr {
+        val key = GateKey(operator.text, exprKey(arg0), exprKey(arg1), exprKey(arg2))
+        return gateCache.getOrPut(key) {
+            val result = freshBool()
+            output.add(form1(atomAssert, form2(atomEq, result, form3(operator, arg0, arg1, arg2))))
+            result
+        }
     }
 
     private fun chargeEncodingWork(units: Long) {
@@ -985,7 +1017,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
             is Value.Bits -> value.copy(domains = value.domains + domains)
             is Value.Scalar -> {
                 val bindings = domains.map { expression -> SExpr.SList(listOf(atom(freshName()), expression)) }
-                value.copy(expression = form("let", SExpr.SList(bindings), value.expression))
+                value.copy(expression = form2(atomLet, SExpr.SList(bindings), value.expression))
             }
         }
     }
@@ -999,7 +1031,9 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
     }
 
     private fun assertGuarded(assertion: SExpr, activation: SExpr?) {
-        output.add(form("assert", if (activation == null) assertion else form("ite", activation, assertion, one)))
+        output.add(
+            form1(atomAssert, if (activation == null) assertion else form3(atomIte, activation, assertion, one)),
+        )
     }
 
     private fun containsLog(expression: SExpr): Boolean {
@@ -1027,9 +1061,9 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         )
         return scalarObservationCache.getOrPut(key) {
             val name = fresh(scalar.type.name)
-            val equality = form("=", name, scalar.expression)
+            val equality = form2(atomEq, name, scalar.expression)
             if (effectiveActivation != null) assertGuarded(equality, effectiveActivation)
-            else output.add(form("assert", equality))
+            else output.add(form1(atomAssert, equality))
             Value.Scalar(name, scalar.type)
         }
     }
@@ -1056,16 +1090,25 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
         checks.add(SmtBitVectorCheck(operator, indices, arguments.map(::coordinate), coordinate(result)))
     }
 
-    private fun fresh(sort: String): SExpr.Atom = atom(freshName()).also {
-        output.add(form("declare-const", it, atom(sort)))
+    private fun freshBool(): SExpr.Atom = atom(freshName()).also {
+        output.add(form2(atomDeclareConst, it, atomBool))
+    }
+
+    private fun fresh(sort: String): SExpr.Atom {
+        if (sort == "Bool") return freshBool()
+        val sortAtom = if (sort == "Int") atomInt else atom(sort)
+        return atom(freshName()).also { output.add(form2(atomDeclareConst, it, sortAtom)) }
     }
 
     private fun freshName(): String {
         cancellation.polynomialSourceCheckpoint(1)
-        if (nextName == Int.MAX_VALUE) {
-            throw PolynomialSourceRepresentationDeclined("bitvector coordinates exceed representable count")
+        while (true) {
+            if (nextName == Int.MAX_VALUE) {
+                throw PolynomialSourceRepresentationDeclined("bitvector coordinates exceed representable count")
+            }
+            val candidate = "$BV_PREFIX${nextName++}"
+            if (reserved.isEmpty() || candidate !in reserved) return candidate
         }
-        return generateSequence { "@klause.bv.${nextName++}" }.first(reserved::add)
     }
 
     private fun requireType(value: Value, expected: Type) {
@@ -1118,10 +1161,18 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, private val c
 
     private fun atom(text: String): SExpr.Atom = SExpr.Atom(text)
 
+    private fun form1(operator: SExpr, a: SExpr): SExpr.SList = SExpr.SList(listOf(operator, a))
+
+    private fun form2(operator: SExpr, a: SExpr, b: SExpr): SExpr.SList = SExpr.SList(listOf(operator, a, b))
+
+    private fun form3(operator: SExpr, a: SExpr, b: SExpr, c: SExpr): SExpr.SList =
+        SExpr.SList(listOf(operator, a, b, c))
+
     private fun form(operator: String, vararg arguments: SExpr): SExpr.SList =
         SExpr.SList(listOf(atom(operator)) + arguments)
 
     private companion object {
+        const val BV_PREFIX = "@klause.bv."
         val COMMUTATIVE_BINARY_OPS = setOf(
             "=", "distinct",
             "bvand", "bvor", "bvxor", "bvnand", "bvnor", "bvxnor",

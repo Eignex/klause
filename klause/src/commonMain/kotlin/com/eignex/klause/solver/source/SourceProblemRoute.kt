@@ -162,7 +162,9 @@ internal fun Problem.pipelineRoute(
             SourceProblemRoute.Finite(this, requireNotNull(prepared.componentPlan), prepared)
         }
     }
-    val source = if (spatialSource != null || requiresPolynomialCompletion(selection)) {
+    val source = if (spatialSource != null ||
+        requiresPolynomialCompletion(selection, cancellation = preparationCancellation)
+    ) {
         null
     } else {
         prepareExecutionPlan(this, null, false, false, providers, selection, preparationCancellation)
@@ -233,9 +235,14 @@ internal fun Problem.pipelineRoute(
     val finiteCompletion = nativeFiniteAfterBounds || (
         finiteIntegerRanges &&
             !realCost &&
-            routed.requiresPolynomialCompletion(projections) && finite.finiteRealCompletionSupported(finiteProjections)
+            routed.requiresPolynomialCompletion(projections, cancellation = preparationStop) &&
+            finite.finiteRealCompletionSupported(finiteProjections)
         )
-    val requiresPolynomial = routed.requiresPolynomialCompletion(projections, preferFinite = finiteCompletion)
+    val requiresPolynomial = routed.requiresPolynomialCompletion(
+        projections,
+        preferFinite = finiteCompletion,
+        cancellation = preparationStop,
+    )
     val arithmeticStop = if (requiresPolynomial) {
         polynomialCancellation
     } else {
@@ -329,7 +336,7 @@ private fun Problem.routeIntegerRealImage(
 ): SourceProblemRoute? {
     // A real objective can approach an unattained boundary of a mixed product. Polynomial
     // optimization handles these limits and returns its witness directly in source coordinates.
-    val polynomial = realCost && image.requiresPolynomialCompletion(projections)
+    val polynomial = realCost && image.requiresPolynomialCompletion(projections, cancellation = preparationCancellation)
     if (polynomial) {
         if (image.numIntVars != numIntVars || image.numRealVars != numRealVars) return null
     } else if (!image.finiteRealCompletionSupported(projections)) {

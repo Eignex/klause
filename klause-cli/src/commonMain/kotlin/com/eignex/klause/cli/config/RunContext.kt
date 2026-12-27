@@ -19,6 +19,7 @@ import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.process.printErrorLine
 import com.eignex.util.process.processProperty
 import kotlin.time.Duration.Companion.milliseconds
@@ -142,8 +143,9 @@ internal class RunContext(
     fun routingCancellation(): ExecutionControl = routingToken
 
     // Required admission observes the containing stop while retaining the shared routing work ledger.
+    // Non-reproducible runs bind bounded polling so tight lowering loops amortize wall-clock checks.
     fun routingPreparationCancellation(): RoutingPreparationScope = RoutingPreparationScope(
-        invocationStop,
+        if (reproducible) invocationStop else invocationStop.withBoundedPolling(),
         routingToken.accounting,
     )
 

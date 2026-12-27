@@ -40,7 +40,7 @@ internal fun prepareNativeSource(
     formula: AttachedSourceFormula,
     stop: ExecutionControl,
 ): SourceProblemRoute {
-    if (stop()) return request.declined()
+    if (stop()) return request.declined(stopReason(stop))
     val visits = when (formula) {
         is AttachedSourceFormula.Linear -> error("linear sources prepare their source-unit execution view")
         is AttachedSourceFormula.Polynomial -> formula.problem.totalRealCount.toLong() + formula.problem.totalBoolCount
@@ -48,7 +48,7 @@ internal fun prepareNativeSource(
         is AttachedSourceFormula.Functions -> formula.problem.numericCount.toLong() + formula.problem.boolCount
     }
     stop.charge(visits)
-    if (stop()) return request.declined()
+    if (stop()) return request.declined(stopReason(stop))
     val route = when (formula) {
         is AttachedSourceFormula.Linear -> error("linear sources prepare their source-unit execution view")
 
@@ -62,19 +62,23 @@ internal fun prepareNativeSource(
             request.maximize,
         )
 
-        is AttachedSourceFormula.IntegerPolynomial -> SourceProblemRoute.IntegerPolynomial(
-            NonlinearIntegerTheoryRequest(
-                formula.problem,
-                formula.problem.prepareExecutionPlan().bindObjective(request),
-            ),
-        )
+        is AttachedSourceFormula.IntegerPolynomial -> {
+            val plan = formula.problem.prepareExecutionPlan(stop)
+                ?: return request.declined(stopReason(stop))
+            SourceProblemRoute.IntegerPolynomial(
+                NonlinearIntegerTheoryRequest(
+                    formula.problem,
+                    plan.bindObjective(request),
+                ),
+            )
+        }
 
         is AttachedSourceFormula.Functions -> SourceProblemRoute.Functions(
             TranscendentalTheoryRequest(formula.problem,
                 formula.problem.prepareExecutionPlan(request.providers, stop).bindObjective(request)),
         )
     }
-    return if (stop()) request.declined() else route
+    return if (stop()) request.declined(stopReason(stop)) else route
 }
 
 internal fun PreparedSourcePlan.bindObjective(request: SourceSetupRequest): PreparedSourcePlan = when {

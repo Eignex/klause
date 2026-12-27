@@ -20,6 +20,7 @@ internal fun Compiler.Builder.assert(top: SExpr) = withScopedBindings {
     val work = ArrayDeque<AssertionFrame>()
     work.addLast(AssertionFrame.Visit(top))
     while (work.isNotEmpty()) {
+        sourceCancellation.polynomialSourceCheckpoint(1)
         var node = when (val frame = work.removeLast()) {
             is AssertionFrame.Visit -> frame.expression
             is AssertionFrame.PopScope -> {

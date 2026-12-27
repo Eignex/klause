@@ -28,6 +28,7 @@ import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.conditionedLinearSupported
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.pollStop
 
 /** Execution data selected from a source, before any mutable search state is allocated. */
 enum class PreparedExecutionKind {
@@ -445,7 +446,11 @@ internal fun Problem.prepareExecutionPlan(
     cancellation: ExecutionControl = ExecutionControl.Never,
 ): PreparedSourcePlan {
     projections.requireSource(this)
-    if (requiresPolynomialCompletion(projections, preferFinite)) {
+    val needsPolynomial = requiresPolynomialCompletion(projections, preferFinite, cancellation)
+    if (cancellation()) {
+        return interruptedPreparationPlan(original, objective, maximize, projections)
+    }
+    if (needsPolynomial) {
         return preparePolynomialExecutionPlan(
             original = original,
             objective = objective,
@@ -457,48 +462,69 @@ internal fun Problem.prepareExecutionPlan(
     }
     val ownership = componentPlan(projections, preferFinite, cancellation)
     if (cancellation() || ownership.encodingDecline == EncoderDecline.RESOURCE) {
-        return PreparedSourcePlan(
-            original, PreparedExecution.Declined(this, PreparedPlanDecline.RESOURCE),
-            listOf(
-                ExecutionComponentDescriptor(
-                    "interrupted-preparation",
-                    ComponentResponsibility.UNPLACED,
-                    ComponentIndices.range(numFactors),
-                    ComponentIndices.range(numIntVars),
-                    ComponentIndices.range(numRealVars),
-                    ComponentIndices.range(numBoolVars),
-                    unavailableContract(
-                        ExecutionDeclineCause.PREPARATION,
-                        "interrupted-preparation",
-                        PreparedPlanDecline.RESOURCE,
-                        ownership.encodingFailure,
-                    ),
-                ),
-            ),
-            original.numBoolVars, original.numIntVars, original.numRealVars, objective, maximize,
-            factorProjections = projections,
-        )
+        return interruptedPreparationPlan(original, objective, maximize, projections, ownership.encodingFailure)
     }
     return preparedWithComponents(ownership, original, objective, maximize)
 }
 
+private fun Problem.interruptedPreparationPlan(
+    original: Problem,
+    objective: LinearObjective?,
+    maximize: Boolean,
+    projections: PreparedFactorProjections,
+    encodingFailure: EncoderFailure? = null,
+): PreparedSourcePlan = PreparedSourcePlan(
+    original, PreparedExecution.Declined(this, PreparedPlanDecline.RESOURCE),
+    listOf(
+        ExecutionComponentDescriptor(
+            "interrupted-preparation",
+            ComponentResponsibility.UNPLACED,
+            ComponentIndices.range(numFactors),
+            ComponentIndices.range(numIntVars),
+            ComponentIndices.range(numRealVars),
+            ComponentIndices.range(numBoolVars),
+            unavailableContract(
+                ExecutionDeclineCause.PREPARATION,
+                "interrupted-preparation",
+                PreparedPlanDecline.RESOURCE,
+                encodingFailure,
+            ),
+        ),
+    ),
+    original.numBoolVars, original.numIntVars, original.numRealVars, objective, maximize,
+    factorProjections = projections,
+)
+
 internal fun Problem.requiresPolynomialCompletion(
     projections: PreparedFactorProjections,
     preferFinite: Boolean = false,
+    cancellation: ExecutionControl = ExecutionControl.Never,
 ): Boolean {
-    val openInteger = (0 until numIntVars).any { !intBounds.hasLower(it) || !intBounds.hasUpper(it) }
-    return factors.indices.any { index ->
+    var openInteger = false
+    for (id in 0 until numIntVars) {
+        if (cancellation.pollStop()) return false
+        if (!intBounds.hasLower(id) || !intBounds.hasUpper(id)) {
+            openInteger = true
+            break
+        }
+    }
+    for (index in factors.indices) {
+        if (cancellation.pollStop()) return false
         val factor = factors[index]
         val hasDiscretePropagation = factor.variables.reals.isEmpty() &&
             projections.capabilities(index).propagation != PropagationCapability.UNSUPPORTED
-        if (hasDiscretePropagation && !openInteger) return@any false
-        !projections.encoder(index, EncodingTarget.LINEAR).enforcesSource &&
+        if (hasDiscretePropagation && !openInteger) continue
+        if (!projections.encoder(index, EncodingTarget.LINEAR).enforcesSource &&
             !(openInteger && projections.conditionedLinearSupported(index)) &&
             (projections.encoder(index, EncodingTarget.POLYNOMIAL).enforcesSource ||
                 (factor is RealFunction && semantics.effective.feasibilityTolerance?.isExact == false)) &&
             (!hasDiscretePropagation || factor.intVars.any { !intBounds.hasLower(it) || !intBounds.hasUpper(it) }) &&
             (!preferFinite || !finiteRealFactorSupported(index, projections))
+        ) {
+            return true
+        }
     }
+    return false
 }
 
 internal fun Problem.preparedWithComponents(
@@ -641,7 +667,7 @@ internal fun Problem.preparePolynomialExecutionPlan(
             finiteFactors,
             boundedIntegers,
             emptyList(),
-            (0 until numBoolVars).toList(),
+            ComponentIndices.range(numBoolVars),
             finiteComponentContract(
                 finiteFactors,
                 boundedIntegers,
@@ -649,15 +675,17 @@ internal fun Problem.preparePolynomialExecutionPlan(
                 polynomial != null,
                 exactNeighborhood = false,
                 projections = projections,
-                enforcingFactors = polynomial?.encodingAttributions?.map { it.sourceFactorIndex }?.toSet().orEmpty(),
+                enforcingFactors = polynomial?.encodingAttributions
+                    ?.mapTo(HashSet()) { it.sourceFactorIndex }.orEmpty(),
             ),
         ),
         ExecutionComponentDescriptor(
             "polynomial-real",
             ComponentResponsibility.COMPLETION,
-            factors.indices.filter { it !in finiteIndices },
+            if (finiteIndices.isEmpty()) ComponentIndices.range(numFactors)
+            else ComponentIndices.select(numFactors) { it !in finiteIndices },
             emptyList(),
-            (0 until numRealVars).toList(),
+            ComponentIndices.range(numRealVars),
             execution = if (polynomial != null) {
                 checkedCompletionContract(ProcedureCompleteness.DECISION)
             } else {
@@ -671,7 +699,7 @@ internal fun Problem.preparePolynomialExecutionPlan(
                 "unplaced-polynomial-integer",
                 ComponentResponsibility.UNPLACED,
                 emptyList(),
-                (0 until numIntVars).filter { it !in boundedIntegers },
+                ComponentIndices.select(numIntVars) { it !in bounded },
                 emptyList(),
             ),
         )
@@ -714,26 +742,41 @@ internal fun PolynomialRealProblem.prepareExecutionPlan(
 ).preparePolynomialExecutionPlan(formula, original = this, cancellation = cancellation)
 
 /** Preserve nonlinear integer source syntax and its exact declaration-to-numeric projection. */
-fun NonlinearIntegerProblem.prepareExecutionPlan(): PreparedSourcePlan = PreparedSourcePlan(
-    this,
-    PreparedExecution.NonlinearInteger(this),
-    listOf(
-        ExecutionComponentDescriptor(
-            "polynomial-integer",
-            ComponentResponsibility.COMPLETION,
-            emptyList(),
-            integerCoordinates,
-            (0 until numericCount).filter { it !in integerCoordinates },
-            (0 until boolCount).toList(),
-            nonlinearIntegerExecutionContract(),
+fun NonlinearIntegerProblem.prepareExecutionPlan(): PreparedSourcePlan =
+    requireNotNull(prepareExecutionPlan(ExecutionControl.Never))
+
+internal fun NonlinearIntegerProblem.prepareExecutionPlan(
+    cancellation: ExecutionControl,
+): PreparedSourcePlan? {
+    if (cancellation()) return null
+    val isInteger = BooleanArray(numericCount)
+    for (coordinate in integerCoordinates) {
+        if (cancellation.pollStop()) return null
+        if (coordinate in isInteger.indices) isInteger[coordinate] = true
+    }
+    val continuousCoordinates = ComponentIndices.select(numericCount) { !isInteger[it] }
+    if (cancellation()) return null
+    return PreparedSourcePlan(
+        this,
+        PreparedExecution.NonlinearInteger(this),
+        listOf(
+            ExecutionComponentDescriptor(
+                "polynomial-integer",
+                ComponentResponsibility.COMPLETION,
+                emptyList(),
+                integerCoordinates,
+                continuousCoordinates,
+                ComponentIndices.range(boolCount),
+                nonlinearIntegerExecutionContract(),
+            ),
         ),
-    ),
-    boolCount,
-    integerCoordinates.size,
-    realCoordinates.size,
-    integerCoordinates = integerCoordinates,
-    realCoordinates = realCoordinates,
-)
+        boolCount,
+        integerCoordinates.size,
+        realCoordinates.size,
+        integerCoordinates = integerCoordinates,
+        realCoordinates = realCoordinates,
+    )
+}
 
 /** Prepare native finite relations beside exact, incomplete function completion. */
 fun TranscendentalProblem.prepareExecutionPlan(

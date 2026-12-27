@@ -10,8 +10,10 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
+import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.trueLit
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayDeque
 
 internal class SmtLibConditionalEquality(private val workLimit: Int = CONDITIONAL_EQUALITY_WORK_LIMIT) {
@@ -141,6 +143,7 @@ internal class SmtLibConditionalEquality(private val workLimit: Int = CONDITIONA
         sourceIntegers: Collection<Int>,
         sourceBooleans: Collection<Int>,
         objective: LinearObjectiveSpec?,
+        cancellation: ExecutionControl = ExecutionControl.Never,
     ): UnusedColumns {
         if (definitions.isEmpty()) return UnusedColumns(emptySet(), emptySet())
         val owners = HashMap<Factor, Owner>()
@@ -150,6 +153,7 @@ internal class SmtLibConditionalEquality(private val workLimit: Int = CONDITIONA
         fun own(owner: Owner, parts: List<Factor>, inputBooleans: Set<Int> = emptySet()) {
             ownedFactors[owner] = parts
             for (factor in parts) {
+                cancellation.polynomialSourceCheckpoint(1)
                 owners[factor] = owner
                 reifiedBoolVar(factor)?.let { aux ->
                     if (aux !in inputBooleans) booleanOwners[aux] = owner
@@ -157,15 +161,18 @@ internal class SmtLibConditionalEquality(private val workLimit: Int = CONDITIONA
             }
         }
         for ((variable, definition) in definitions) {
+            cancellation.polynomialSourceCheckpoint(1)
             val inputBooleans = definition.guards.mapTo(HashSet()) { Lit.variable(it) }
             own(integerOwners.getValue(variable), definition.factors, inputBooleans)
         }
         for ((variable, parts) in booleanDefinitions) {
+            cancellation.polynomialSourceCheckpoint(1)
             val owner = Owner(variable, integer = false)
             booleanOwners[variable] = owner
             own(owner, parts)
         }
         for (factor in factors) {
+            cancellation.polynomialSourceCheckpoint(1)
             val aux = reifiedBoolVar(factor)
             if (aux != null && factor !in owners && aux !in booleanOwners) {
                 val owner = Owner(aux, integer = false)
@@ -189,8 +196,12 @@ internal class SmtLibConditionalEquality(private val workLimit: Int = CONDITIONA
         objective?.boolWeightValues?.forEachIndexed { variable, weight ->
             if (weight != 0L) need(booleanOwners[variable])
         }
-        for (factor in factors) if (factor !in owners) read(factor)
+        for (factor in factors) {
+            cancellation.polynomialSourceCheckpoint(1)
+            if (factor !in owners) read(factor)
+        }
         while (pending.isNotEmpty()) {
+            cancellation.polynomialSourceCheckpoint(1)
             ownedFactors.getValue(pending.removeFirst()).forEach(::read)
         }
         factors.removeAll { factor -> owners[factor]?.let { it !in retained } == true }
@@ -217,6 +228,7 @@ internal class SmtLibConditionalEquality(private val workLimit: Int = CONDITIONA
         definitionsClosed = true
         val replaced = HashSet<Factor>()
         for ((key, equality) in pendingEqualities.entries.toList().asReversed()) {
+            builder.sourceCancellation.polynomialSourceCheckpoint(1)
             val expanded = expand(key.variable, key.value, builder) ?: continue
             if (expanded == equality.literal) continue
             val clauses = listOf(
