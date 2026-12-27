@@ -33,17 +33,8 @@ object LocalSearchCatalog {
     private fun SourceDrivenStrategy.withRestart(restart: RestartPolicy): SourceDrivenStrategy =
         copy(schedule = schedule.copy(restart = restart))
 
-    private fun cblsRecipe(
-        label: String,
-        restart: RestartPolicy,
-        seedImplicitOnRestart: Boolean = false,
-        make: () -> SourceDrivenStrategy,
-    ) = LocalSearchRecipe(
-        label,
-        make().withRestart(restart),
-        optimizeStrategy = make().withRestart(restart),
-        seedImplicitOnRestart = seedImplicitOnRestart,
-    )
+    private fun cblsRecipe(label: String, restart: RestartPolicy, make: () -> SourceDrivenStrategy) =
+        LocalSearchRecipe(label, make().withRestart(restart), optimizeStrategy = make().withRestart(restart))
 
     private fun make(arm: LocalSearchArm): LocalSearchRecipe = when (arm) {
         LocalSearchArm.CblsFixed -> cblsRecipe(arm.label, FixedCadenceRestart()) { Cbls(tabu = cblsTabu()) }
@@ -52,9 +43,7 @@ object LocalSearchCatalog {
             cblsRecipe(arm.label, ilsBasin()) { Cbls(stallSwapCap = 16, tabu = cblsTabu()) }
 
         LocalSearchArm.CblsSmoothIlsBasin ->
-            cblsRecipe(arm.label, ilsBasin(), seedImplicitOnRestart = true) {
-                Cbls(smoothProb = 0.4, smoothFactor = 0.8, tabu = cblsTabu())
-            }
+            cblsRecipe(arm.label, ilsBasin()) { Cbls(smoothProb = 0.4, smoothFactor = 0.8, tabu = cblsTabu()) }
 
         LocalSearchArm.CblsPrimaryPlateauIlsBasin -> cblsRecipe(arm.label, ilsBasin()) {
             Cbls(stallSwapCap = 16, tabu = cblsTabu()).also { it.prioritizePrimaryRepairs = true }
