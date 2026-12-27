@@ -135,6 +135,70 @@ internal class NumericalLinearLp(
         )
     }
 
+    /**
+     * Single bounded local cut round at a non-root tree node in float-only mode. Appends scoped rows at
+     * the node's pushed scope (depth 1) so the next node's `pop(0)` automatically retires them.
+     */
+    fun separateNodeCuts(
+        rows: List<ExactRationalInequality>,
+        initial: NumericalLinearLpResult.Optimal,
+        maxCuts: Int,
+        cancellation: ExecutionControl,
+    ): NumericalLinearLpResult {
+        if (maxCuts <= 0 || cancellation()) return initial
+        val retained = region?.takeIf { it.rows === rows } ?: return initial
+        return budget.resumeSparse(retained.admission, cancellation) { _, active ->
+            currentStop = active
+            val owner = retained.solver
+            if (owner.state.depth <= 0 || owner.floatPaused || active()) return@resumeSparse initial
+            val workingModel = owner.state.ownerWorkingModel() ?: return@resumeSparse initial
+            val baseLimit = (budget.lpTuning.cut.modelCutWorkLimit / 4L).coerceAtLeast(1L)
+            val workLimit = budget.funding?.availableWork?.let { minOf(it, baseLimit) } ?: baseLimit
+            if (workLimit <= 0L) return@resumeSparse initial
+            val cuts = ModelCutSeparator.separate(
+                exactModel = owner.state.model,
+                lpModel = workingModel,
+                basis = initial.basis,
+                primal = initial.point,
+                numericalMode = true,
+                globalBoundsOnly = false,
+                maxCuts = maxCuts,
+                workLimit = workLimit,
+                stop = active,
+                onWork = { units -> budget.observe(floatWork = units) },
+                feasibilityTolerance = budget.context.feasibilityTolerance,
+                tuning = budget.lpTuning.cut,
+                live = initial.basis?.let(owner::liveTableauRowSource),
+            )
+            if (cuts.isEmpty() || active()) return@resumeSparse initial
+            val scopedRows = cuts.map { it.toScopedRow(nextCutRowId++) }
+            if (!owner.append(emptyList(), scopedRows, scoped = true, token = active) || active()) {
+                return@resumeSparse initial
+            }
+            val available = budget.funding?.availableWork ?: policy.floating?.work
+            if (available != null && available <= 0L) return@resumeSparse initial
+            val allowance = if (budget.funding != null) policy.funded(checkNotNull(available)) else policy.floating
+            val warm = initial.basis?.adaptedTo(owner.state.model)
+            val solved = if (warm != null) {
+                owner.solveRefinementFloat(warm, active, allowance ?: LpFloatAllowance(0L, 0))
+            } else {
+                owner.solveFloat(warm = null, token = active, allowance = allowance)
+            }
+            budget.observe(floatWork = owner.lastMetrics.workOps)
+            when (owner.lastFloatTermination) {
+                LpFloatTermination.INFEASIBLE_CANDIDATE -> NumericalLinearLpResult.Infeasible
+                LpFloatTermination.OPTIMAL_CANDIDATE -> solved?.second
+                    ?.takeIf { it.optimal && it.objective.isFinite() }
+                    ?.let {
+                        NumericalLinearLpResult.Optimal(
+                            it.objective, it.primal, it.duals, it.basis, owner.lastMetrics.pivots,
+                        )
+                    } ?: initial
+                else -> initial
+            }
+        } ?: initial
+    }
+
     private fun rootCutPoint(result: NumericalLinearLpResult.Optimal): RootCutPoint<NumericalLinearLpResult> =
         RootCutPoint(result, result.bound, result.point, result.basis)
 

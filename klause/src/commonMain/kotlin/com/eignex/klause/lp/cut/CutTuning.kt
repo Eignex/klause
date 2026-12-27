@@ -44,10 +44,12 @@ internal data class CutTuning(
 
     // Model cuts: separation and selection. Near-parallel cuts above derived `modelCutMaxCosine` (`1 -
     // cutPoolMinOrthogonality`) are skipped; rows wider than max row width are skipped; exceeding row, pair, divisor,
-    // candidate, cut, or derived work caps stops that loop for the current call and returns cuts found so far.
+    // column-degree, candidate, cut, or derived work caps stops that loop for the current call and returns cuts found
+    // so far.
     val modelCutMaxMirRows: Int = 512,
     val modelCutMaxRowWidth: Int = 128,
     val modelCutMaxPairRows: Int = 64,
+    val modelCutMaxColPairDegree: Int = 16,
     val modelCutMaxDivisorsPerRow: Int = 4,
     val modelCutMaxCandidates: Int = 64,
     val modelCutMaxCuts: Int = 16,
@@ -105,6 +107,7 @@ internal data class CutTuning(
         require(modelCutMaxMirRows >= 0) { "modelCutMaxMirRows must be >= 0" }
         require(modelCutMaxRowWidth >= 0) { "modelCutMaxRowWidth must be >= 0" }
         require(modelCutMaxPairRows >= 0) { "modelCutMaxPairRows must be >= 0" }
+        require(modelCutMaxColPairDegree >= 0) { "modelCutMaxColPairDegree must be >= 0" }
         require(modelCutMaxDivisorsPerRow >= 0) { "modelCutMaxDivisorsPerRow must be >= 0" }
         require(modelCutMaxCandidates >= 0) { "modelCutMaxCandidates must be >= 0" }
         require(modelCutMaxCuts >= 0) { "modelCutMaxCuts must be >= 0" }

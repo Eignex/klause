@@ -1020,7 +1020,15 @@ class BnbEngineTest {
             )
         }
 
-        val sliced = finiteSearch(problem, objective, LpConfig.AUTO, params).use { search ->
+        val tightSliceConfig = BnbConfig(tuning = BnbTuning(bnbLpWorkPerNode = 200L))
+        val sliced = FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = params,
+            lpConfig = LpConfig.AUTO,
+            solveContext = LpSolveContext.finite(true),
+            bnbConfig = tightSliceConfig,
+        ).use { search ->
             var pausedSlices = 0
             var done: MinimizeResult? = null
             repeat(200) {

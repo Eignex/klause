@@ -115,6 +115,31 @@ class RevisedSimplexWorkTest {
         assertTrue(trace.workOps > 0L)
     }
 
+    @Test
+    fun `hypersparse pivots should charge proportional to support rather than dense basis times updates`() {
+        // 80 independent 2-variable blocks (m = 80, nnzB ~ 160): each pivot touches only a 1-row block.
+        val blocks = 80
+        val model = LpBuilder().apply {
+            for (b in 0 until blocks) {
+                val x = addVar(0L, 10L, cost = 1L)
+                val y = addVar(0L, 10L, cost = 2L)
+                addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 3L)
+            }
+        }.build(Sense.MINIMIZE)
+        RevisedSimplex(model).use { solver ->
+            solver.enableProgressTrace(profile = true)
+            val result = assertNotNull(solver.solve())
+            assertTrue(result.optimal)
+            val trace = assertNotNull(solver.progressTrace)
+            val pivotBtrans = trace.basisSolves[SimplexBasisOperation.PIVOTAL_BTRAN] ?: 0
+            val pivotBtranWork = trace.basisWork[SimplexBasisOperation.PIVOTAL_BTRAN] ?: 0L
+            assertTrue(pivotBtrans >= blocks / 2)
+            // Dense worst-case would charge >= nnzB + updateCount * m (~1600+ ops/BTRAN).
+            val avgBtranWork = pivotBtranWork / maxOf(1, pivotBtrans)
+            assertTrue(avgBtranWork < 80L, "expected hypersparse per-BTRAN work < 80, got $avgBtranWork")
+        }
+    }
+
     private fun replayTrace(): WorkTrace {
         val model = pivotingModel()
         val solver = RevisedSimplex(model, refactorUpdateLimit = 1)

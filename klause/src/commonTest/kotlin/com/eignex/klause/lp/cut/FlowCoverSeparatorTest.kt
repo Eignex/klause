@@ -4,9 +4,14 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Cut
+import com.eignex.klause.lp.engine.LpBuilder
+import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.RevisedSimplex
+import com.eignex.klause.lp.engine.Sense
+import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
@@ -103,5 +108,122 @@ class FlowCoverSeparatorTest {
         val cuts = FlowCoverSeparator().separate(ctx)
 
         assertTrue(cuts.isEmpty())
+    }
+
+    @Test
+    fun `flow cover should separate continuous fixed charge rows with real flows and boolean indicators`() {
+        // 3 continuous flows y_0, y_1, y_2 in [0, 3], 3 Boolean indicators x_0, x_1, x_2:
+        // y_j - 3*x_j <= 0 and y_0 + y_1 + y_2 <= 4; maximize Σ y_j - Σ x_j.
+        val factors = arrayOf<Factor>(
+            Linear.real(
+                intVars = IntArray(0),
+                intCoeffs = DoubleArray(0),
+                realVars = intArrayOf(0),
+                realCoeffs = doubleArrayOf(1.0),
+                op = LinearOp.LE,
+                bound = 0.0,
+                boolLits = intArrayOf(Lit.make(0, true)),
+                boolCoeffs = doubleArrayOf(-3.0),
+            ),
+            Linear.real(
+                intVars = IntArray(0),
+                intCoeffs = DoubleArray(0),
+                realVars = intArrayOf(1),
+                realCoeffs = doubleArrayOf(1.0),
+                op = LinearOp.LE,
+                bound = 0.0,
+                boolLits = intArrayOf(Lit.make(1, true)),
+                boolCoeffs = doubleArrayOf(-3.0),
+            ),
+            Linear.real(
+                intVars = IntArray(0),
+                intCoeffs = DoubleArray(0),
+                realVars = intArrayOf(2),
+                realCoeffs = doubleArrayOf(1.0),
+                op = LinearOp.LE,
+                bound = 0.0,
+                boolLits = intArrayOf(Lit.make(2, true)),
+                boolCoeffs = doubleArrayOf(-3.0),
+            ),
+            Linear.real(
+                intVars = IntArray(0),
+                intCoeffs = DoubleArray(0),
+                realVars = intArrayOf(0, 1, 2),
+                realCoeffs = doubleArrayOf(1.0, 1.0, 1.0),
+                op = LinearOp.LE,
+                bound = 4.0,
+            ),
+        )
+        val problem = Problem(
+            numBoolVars = 3,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = factors,
+            numRealVars = 3,
+            realLower = doubleArrayOf(0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(3.0, 3.0, 3.0),
+        )
+        val session = PropagationSession(problem)
+        val objective = LinearObjective(
+            boolWeights = longArrayOf(1L, 1L, 1L),
+            realCoefficients = doubleArrayOf(-2.0, -2.0, -2.0),
+        )
+        val relaxation = CpToLpRelaxation(problem, objective).build(session)
+        val sol = requireNotNull(RevisedSimplex(relaxation.model).solve())
+        val ctx = CutContext(problem, relaxation, sol.primal, session)
+
+        val cuts = FlowCoverSeparator().separate(ctx)
+
+        assertTrue(cuts.isNotEmpty())
+        val cut = cuts.first()
+        val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * sol.primal[cut.cols[it]] }
+        assertTrue(lpLhs > cut.rhs + 1e-6)
+    }
+
+    @Test
+    fun `model cut separator should separate continuous fractional fixed charge flow covers`() {
+        // y_0, y_1, y_2 >= 0 continuous, x_0, x_1, x_2 in {0,1}: y_j <= 2.5*x_j, y_0 + y_1 + y_2 <= 4.0.
+        // Fractional point y = (2.5, 1.5, 0), x = (1, 0.6, 0) violates
+        // y_0 + y_1 + 1.5*(1 - x_0) + 1.5*(1 - x_1) <= 4.0.
+        val builder = LpBuilder()
+        val y0 = builder.addRealVar(0.0, 2.5, cost = -2.0)
+        val y1 = builder.addRealVar(0.0, 2.5, cost = -2.0)
+        val y2 = builder.addRealVar(0.0, 2.5, cost = -2.0)
+        val x0 = builder.addVar(0L, 1L, cost = 1L)
+        val x1 = builder.addVar(0L, 1L, cost = 1L)
+        val x2 = builder.addVar(0L, 1L, cost = 1L)
+        builder.addRealRow(intArrayOf(y0, x0), doubleArrayOf(1.0, -2.5), Relation.LE, 0.0)
+        builder.addRealRow(intArrayOf(y1, x1), doubleArrayOf(1.0, -2.5), Relation.LE, 0.0)
+        builder.addRealRow(intArrayOf(y2, x2), doubleArrayOf(1.0, -2.5), Relation.LE, 0.0)
+        builder.addRealRow(intArrayOf(y0, y1, y2), doubleArrayOf(1.0, 1.0, 1.0), Relation.LE, 4.0)
+        val lpModel = builder.build(Sense.MINIMIZE)
+        val exactModel = requireNotNull(lpModel.authoritativeModel())
+        val primal = doubleArrayOf(2.5, 1.5, 0.0, 1.0, 0.6, 0.0)
+
+        for (numerical in listOf(true, false)) {
+            val cuts = ModelCutSeparator.separate(
+                exactModel = exactModel,
+                lpModel = null,
+                basis = null,
+                primal = primal,
+                numericalMode = numerical,
+                globalBoundsOnly = true,
+            )
+
+            assertTrue(cuts.isNotEmpty())
+            for (cut in cuts) {
+                val lpLhs = cut.columns.indices.sumOf { cut.coefficients[it] * primal[cut.columns[it]] }
+                assertTrue(lpLhs > cut.rhs + 1e-6)
+                // Check valid integer-feasible points: (y=(2.5,0,0), x=(1,0,0)) and (y=(2.5,1.5,0), x=(1,1,0)).
+                for (pt in listOf(
+                    doubleArrayOf(2.5, 0.0, 0.0, 1.0, 0.0, 0.0),
+                    doubleArrayOf(2.5, 1.5, 0.0, 1.0, 1.0, 0.0),
+                    doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+                )) {
+                    val lhs = cut.columns.indices.sumOf { cut.coefficients[it] * pt[cut.columns[it]] }
+                    assertTrue(lhs <= cut.rhs + 1e-6)
+                }
+            }
+        }
     }
 }

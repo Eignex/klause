@@ -235,4 +235,71 @@ class IntegerTableauCutsTest {
         assertTrue(charged > 0L)
         assertEquals(cuts.metrics.extractionWork, charged)
     }
+
+    @Test
+    fun `mixed integer gmi should separate continuous fractional models and reuse live basis`() {
+        // min x + 2*y s.t. x + y >= 1.5, x in [0, 5] integer, y in [0, 5] continuous.
+        // LP optimum is x = 1.5, y = 0 (obj 1.5); integer feasible points include (1, 0.5) and (2, 0).
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 5L, cost = 1L)
+            val y = addRealVar(0.0, 5.0, cost = 2.0)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, 1.0), Relation.GE, 1.5)
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        RevisedSimplex(model).use { simplex ->
+            val sol = assertNotNull(simplex.solve())
+            assertTrue(sol.optimal)
+            for (numerical in listOf(true, false)) {
+                val res = mixedIntegerTableauCuts(
+                    model = model,
+                    basis = sol.basis,
+                    primal = sol.primal,
+                    maxCuts = 4,
+                    numericalMode = numerical,
+                    globalBoundsOnly = true,
+                    live = simplex.liveTableauRowSource(sol.basis),
+                )
+
+                assertTrue(res.cuts.isNotEmpty())
+                assertTrue(res.metrics.liveRows > 0)
+                assertEquals(0, res.metrics.factorizations)
+                for (cut in res.cuts) {
+                    val lpLhs = cut.columns.indices.sumOf { cut.coefficients[it] * sol.primal[cut.columns[it]] }
+                    assertTrue(lpLhs > cut.rhs + 1e-6)
+                    for ((xi, yi) in listOf(1.0 to 0.5, 2.0 to 0.0, 0.0 to 1.5, 1.0 to 2.0)) {
+                        val pt = doubleArrayOf(xi, yi)
+                        val lhs = cut.columns.indices.sumOf { cut.coefficients[it] * pt[cut.columns[it]] }
+                        assertTrue(lhs <= cut.rhs + 1e-6)
+                    }
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `mixed integer gmi should separate an integer column with an open lower bound`() {
+        // min -x s.t. 2*x <= 3, x in (-inf, 5] integer -> LP optimum x = 1.5, valid cut x <= 1.
+        val model = LpBuilder().apply {
+            val x = addFreeVar(null, 5L, cost = -1L)
+            addRow(intArrayOf(x), longArrayOf(2L), Relation.LE, 3L)
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        RevisedSimplex(model).use { simplex ->
+            val sol = assertNotNull(simplex.solve())
+            val res = mixedIntegerTableauCuts(
+                model = model,
+                basis = sol.basis,
+                primal = sol.primal,
+                maxCuts = 4,
+                numericalMode = true,
+                globalBoundsOnly = true,
+                live = simplex.liveTableauRowSource(sol.basis),
+            )
+
+            assertTrue(res.cuts.isNotEmpty())
+            val cut = res.cuts.single()
+            assertTrue(cut.coefficients.single() * 1.5 > cut.rhs + 1e-6)
+            for (x in listOf(-10.0, -1.0, 0.0, 1.0)) {
+                assertTrue(cut.coefficients.single() * x <= cut.rhs + 1e-6)
+            }
+        }
+    }
 }

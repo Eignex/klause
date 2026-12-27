@@ -2,7 +2,6 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.backtrack.LP_WORK_PER_NODE
 import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.ResumableSearch
@@ -81,6 +80,7 @@ internal class FiniteBnbSearch(
         lpWork = { adapter?.totalLpWork ?: retainedLpWork },
         propagationWork = { adapter?.propagationWork ?: retainedPropagationWork },
         ownsWorkDebt = false,
+        lpWorkPerNode = bnbConfig.tuning.bnbLpWorkPerNode,
     )
 
     override val isDone: Boolean get() = result != null || solveResult != null
@@ -300,8 +300,9 @@ internal class FiniteBnbSearch(
 
         slice.begin(sliceMillis, sliceNodes)
         val lpStart = adapter?.totalLpWork ?: 0L
-        val lpAllowance = if (effectiveSliceNodes > 0L) {
-            effectiveSliceNodes.coerceAtMost(Long.MAX_VALUE / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
+        val lpPerNode = bnbConfig.tuning.bnbLpWorkPerNode
+        val lpAllowance = if (sliceNodes > 0L) {
+            sliceNodes.coerceAtMost(Long.MAX_VALUE / lpPerNode) * lpPerNode
         } else 0L
         val terminal = eng.runSlice(
             budgetedStop,

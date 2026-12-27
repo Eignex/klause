@@ -799,11 +799,24 @@ internal class RevisedSimplex(
         basisLifecycle.kept = false
     }
 
-    // nnz(B) plus m per folded update: the model's shape and pivot path, never the solver's fill. An empty
-    // right-hand side traverses nothing.
+    // Dense FTRAN/BTRAN traverses the full basis and folded updates; an empty right-hand side traverses nothing.
     private fun chargeSolve(rhs: IndexedVector, operation: SimplexBasisOperation) {
         if (rhs.count == 0) return
         val charge = nnzB.toLong() + (basisLifecycle.current?.updateCount ?: 0).toLong() * m
+        work.add(charge)
+        progressTrace?.basisSolve(operation, charge)
+    }
+
+    // Hypersparse FTRAN/BTRAN cost from input/output support, average column density, and folded updates,
+    // capped by the dense sweep. Depends only on the mathematical basis and pivot path, never on backend LU fill.
+    private fun chargeSparseSolve(rhsCount: Int, resultCount: Int, operation: SimplexBasisOperation) {
+        if (rhsCount == 0) return
+        val updates = (basisLifecycle.current?.updateCount ?: 0).toLong()
+        val support = rhsCount.toLong() + resultCount.toLong()
+        val avgCol = if (m > 0) (nnzB / m).coerceAtLeast(1).toLong() else 1L
+        val sparse = support * (avgCol + 1L) + updates + 1L
+        val dense = nnzB.toLong() + updates * m.toLong()
+        val charge = minOf(sparse, dense).coerceAtLeast(1L)
         work.add(charge)
         progressTrace?.basisSolve(operation, charge)
     }
@@ -919,10 +932,14 @@ internal class RevisedSimplex(
     // Left exactly as the solver filled it, so `foldPivot` can hand it back without another solve.
     private fun spike(q: Int) {
         scatterColumn(q, spikeVec)
-        chargeSolve(spikeVec, SimplexBasisOperation.ENTERING_FTRAN)
+        val rhsCount = spikeVec.count
         val solver = solver()
         val before = operationWork(solver)
-        profiled(SimplexProfilePhase.FTRAN) { solver.ftran(spikeVec, ftranDensity) }
+        try {
+            profiled(SimplexProfilePhase.FTRAN) { solver.ftran(spikeVec, ftranDensity) }
+        } finally {
+            chargeSparseSolve(rhsCount, spikeVec.count, SimplexBasisOperation.ENTERING_FTRAN)
+        }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
         if (qualitySampleDue || shouldSampleQuality()) {
             qualitySampleDue = false
@@ -957,11 +974,15 @@ internal class RevisedSimplex(
         var finite = true
         rhsVec.forEachStored { _, value -> if (!value.isFinite()) finite = false }
         if (!finite) return null
-        if (rhsVec.count == 0) return rhsVec
-        chargeSolve(rhsVec, SimplexBasisOperation.FLIP_FTRAN)
+        val rhsCount = rhsVec.count
+        if (rhsCount == 0) return rhsVec
         val solver = solver()
         val before = operationWork(solver)
-        profiled(SimplexProfilePhase.FTRAN) { solver.ftran(rhsVec, maxOf(ftranDensity, rhsVec.density)) }
+        try {
+            profiled(SimplexProfilePhase.FTRAN) { solver.ftran(rhsVec, maxOf(ftranDensity, rhsVec.density)) }
+        } finally {
+            chargeSparseSolve(rhsCount, rhsVec.count, SimplexBasisOperation.FLIP_FTRAN)
+        }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
         return rhsVec
     }
@@ -970,10 +991,13 @@ internal class RevisedSimplex(
     // quality verification visits only the spike's support instead of scanning all n columns of B.
     private fun pivotalRow(r: Int) {
         pivotEtaVec.unit(r)
-        chargeSolve(pivotEtaVec, SimplexBasisOperation.PIVOTAL_BTRAN)
         val solver = solver()
         val before = operationWork(solver)
-        profiled(SimplexProfilePhase.BTRAN) { solver.btran(pivotEtaVec, btranDensity) }
+        try {
+            profiled(SimplexProfilePhase.BTRAN) { solver.btran(pivotEtaVec, btranDensity) }
+        } finally {
+            chargeSparseSolve(1, pivotEtaVec.count, SimplexBasisOperation.PIVOTAL_BTRAN)
+        }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
         if (shouldSampleQuality()) qualitySampleDue = true
         btranDensity = pivotEtaVec.density
@@ -2662,6 +2686,10 @@ internal class RevisedSimplex(
         }
     }
 
+    override fun liveTableauRowSource(basis: Basis): TableauRowSource = TableauRowSource { charge ->
+        liveTableauRows(basis, charge)
+    }
+
     // The retained factors serve the optimum's rows only while they still factor its basis in its slot order;
     // otherwise the caller refactors a copy.
     private fun liveTableauRows(basis: Basis, charge: (Long) -> Unit): TableauRowReader? {
@@ -2670,7 +2698,8 @@ internal class RevisedSimplex(
         charge(3L * numVars + 2L * m)
         if (!basis.basicVars.contentEquals(basicVar) || !trackedHeadingsConsistent()) return null
         val view = numerical
-        val transposeWork = 8L * m + maxOf(nnzB, factors.nnz).toLong() + factors.updateCount.toLong() * m
+        val expectedDensity = btranDensity
+        val transposeWork = 4L * m + nnzB.toLong() + factors.updateCount.toLong() * 8L
         return object : TableauRowReader {
             private val unit = IndexedVector(m)
             override val rowWork: Long = transposeWork
@@ -2678,7 +2707,7 @@ internal class RevisedSimplex(
             override fun read(slot: Int, row: DoubleArray): Boolean {
                 unit.unit(slot)
                 try {
-                    factors.btran(unit, expectedDensity = 1.0)
+                    factors.btran(unit, expectedDensity = expectedDensity)
                 } catch (_: ArithmeticException) {
                     return false
                 }
