@@ -10,6 +10,7 @@ import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactOrderedTerms
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
+import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -837,15 +838,14 @@ class IncrementalLiraCoreTest {
             )
             assertIs<ComponentResult.Consistent>(core.flushPending(session))
 
-            var queries = 0
-            val outcome = core.solveRelaxation(
-                session,
-                partialConflictOnly = false,
-                requirePositiveMargin = true,
-                onQueryComplete = { queries++ },
+            val outcome = assertIs<RelaxationSolveOutcome.Indeterminate>(
+                core.solveRelaxation(
+                    session,
+                    partialConflictOnly = false,
+                    requirePositiveMargin = true,
+                ),
             )
-            assertEquals(2, queries)
-            assertIs<RelaxationSolveOutcome.Indeterminate>(outcome)
+            assertNull(outcome.certified?.reconstruction?.dualRejection)
         }
     }
 
@@ -859,7 +859,7 @@ class IncrementalLiraCoreTest {
                     res
                 } else {
                     FloatLpResult(
-                        basis = null,
+                        basis = Basis(IntArray(0), emptyArray()),
                         objective = 0.0,
                         duals = DoubleArray(res.duals.size) { 1.0 },
                         primal = DoubleArray(res.primal.size),

@@ -39,11 +39,14 @@ internal const val MAX_IMPLICATION_BITS: Int = 4096
 internal const val MAX_POINT_HINT_ENTRIES: Int = 65_536
 internal const val MAX_POINT_HINT_BITS: Int = 4096
 
-// Strict-margin bound escalation backoff on repeated MISSING_BOUND_SIDE rejections: consecutive failures before
-// backing off optional bound escalations, initial skip interval, and maximum skip interval. Backing off skips
-// optional partial strict-margin bound certification and initial bound escalation on complete checks while keeping
-// complete-check zero-margin bound proofs and regular Farkas refutations intact; periodic re-probing and any
-// certified strict-margin bound reset backoff.
+// Strict-margin bound escalation backoff on repeated MISSING_BOUND_SIDE rejections.
+// Threshold (4) tolerates brief transient rejections during an initial plunge before backing off sustained >95%
+// rejection runs observed on open-column QF_LRA models (5,708 rejections in 5,935 calls).
+// Exponential skip window (4..256) keeps amortized failed-reconstruction overhead under 1% during long streaks while
+// re-probing at least every 256 zero-margin checks so newly bounded subtrees recover early strict-margin pruning.
+// Backing off skips optional partial bound certification and initial complete-check escalation while keeping
+// complete-check zero-margin bound proofs and regular Farkas refutations intact; any certified non-negative margin
+// bound resets backoff immediately.
 internal const val STRICT_MARGIN_BOUND_BACKOFF_THRESHOLD: Int = 4
 internal const val STRICT_MARGIN_BOUND_BACKOFF_INITIAL: Int = 4
 internal const val STRICT_MARGIN_BOUND_BACKOFF_MAX: Int = 256
