@@ -152,7 +152,7 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
                     for (p in parities.indices) parities[p].onBoolUnassigned(v)
                 }
                 val reason = reasons.factorAt(v)
-                if (nativeEngine != null && reasons.levelAt(v) == 0) nativeEngine.noteRootPinRetracted()
+                if (nativeEngine != null && reasons.levelAt(v) == 0) nativeEngine.onRootPinRetracted(reason)
                 if (reason != -1) {
                     recheckRetractedLearning(reason)
                     noteLearnedBoolReason(reason, -1)

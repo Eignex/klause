@@ -1189,8 +1189,14 @@ internal class NativeSatState(
         return true
     }
 
-    internal fun noteRootPinRetracted() {
+    internal fun onRootPinRetracted(fid: Int) {
         if (learnedUnits.size > 0) hasNonRootUnits = true
+        val index = fid - baseCount
+        if (index !in 0 until learnedCount || retiredOf(index)) return
+        val stages = metadata[index, NativeLearnedMetadata.STAGES]
+        if (stages and 2 != 0) return
+        metadata[index, NativeLearnedMetadata.STAGES] = stages or 2
+        rechecks.add(fid)
     }
 
     fun onRetraction() {

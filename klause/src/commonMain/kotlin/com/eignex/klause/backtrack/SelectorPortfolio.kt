@@ -49,6 +49,7 @@ internal class SelectorPortfolio(
     val variableSelector: VariableSelector = object : VariableSelector, SelectorNeeds {
         override val needsConflictFactors: Boolean = arms.any { it.variableSelector.needsConflictFactors() }
         override val needsPropagationImplied: Boolean = arms.any { it.variableSelector.needsPropagationImplied() }
+
         // The portfolio drives arm switching across a single search; not reused across solves.
         override fun fresh() = this
         override fun pick(session: PropagationSession, rng: Random) = current.variableSelector.pick(session, rng)

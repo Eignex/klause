@@ -4,9 +4,9 @@ import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.LargestDomain
 import com.eignex.klause.backtrack.selector.LargestUpperBound
 import com.eignex.klause.backtrack.selector.MaxRegret
+import com.eignex.klause.backtrack.selector.SelectorNeeds
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.backtrack.selector.SmallestLowerBound
-import com.eignex.klause.backtrack.selector.SelectorNeeds
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.needsConflictFactors
