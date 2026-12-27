@@ -6,6 +6,7 @@ import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.intColumns
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -204,7 +205,7 @@ class UniGenTest {
     @Test
     fun `accurate sampling should draw only needed hashes on wide projections`() {
         val total = 40_006
-        val units = Array(40_000) { Clause(intArrayOf(Lit.make(it + 6, true))) }
+        val units = Array<Factor>(40_000) { Clause(intArrayOf(Lit.make(it + 6, true))) }
         val model = Problem(total, 0, emptyArray(), units).bake()
         val config = SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L)
 
