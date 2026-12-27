@@ -129,10 +129,10 @@ class AbstractIntDomainTest {
 
         assertIs<BitsetDomain>(bitset)
         assertIs<RunsDomain>(runs)
-        assertEquals(bitset, runs)
-        assertEquals(runs, bitset)
-        assertEquals(bitset, survivors)
-        assertEquals(runs, survivors)
+        assertEquals<IntDomain>(bitset, runs)
+        assertEquals<IntDomain>(runs, bitset)
+        assertEquals<IntDomain>(bitset, survivors)
+        assertEquals<IntDomain>(runs, survivors)
         assertEquals(bitset.hashCode(), runs.hashCode())
         assertEquals(bitset.hashCode(), survivors.hashCode())
     }
