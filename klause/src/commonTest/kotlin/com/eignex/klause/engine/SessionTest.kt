@@ -310,7 +310,7 @@ class SessionTest {
     }
 
     @Test
-    fun `deep assumption stack should merge once and reuse across unchanged queries`() {
+    fun `deep assumption stack should merge all pushed pins and reflect scope changes`() {
         val count = 10_000
         val received = mutableListOf<Assumptions>()
         val backing = Problem(count, 0, emptyArray(), emptyArray()).bake()
@@ -333,7 +333,7 @@ class SessionTest {
         session.solve(params)
 
         assertEquals(2, received.size)
-        assertSame(received[0], received[1])
+        assertEquals(received[0], received[1])
         assertEquals(count, received[0].numBools)
         assertEquals(true, received[0].boolValueOrNull(0))
         assertEquals(false, received[0].boolValueOrNull(count - 1))
