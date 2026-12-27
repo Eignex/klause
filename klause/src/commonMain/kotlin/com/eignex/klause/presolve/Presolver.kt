@@ -157,11 +157,12 @@ private class MatrixRoundHost(
             ctx.presolveBudget?.activeInvocation?.interrupted = true
             return null
         }
+        val budget = ctx.presolveBudget
         if (token.admission != null && !token.fitsPresolveEntry(minLoadWork)) {
-            ctx.presolveBudget?.activeInvocation?.interrupted = true
+            budget?.activeInvocation?.interrupted = true
             return null
         }
-        val spentBefore = ctx.presolveBudget?.spent() ?: 0L
+        val spentBefore = budget?.spent() ?: 0L
         val loaded = if (isFinite && finiteBase != null) {
             PresolveMatrixCodec.loadFinite(
                 finiteBase,
@@ -182,8 +183,8 @@ private class MatrixRoundHost(
         if (loaded == null) {
             if (stop()) {
                 loadFailedOnOuterStop = true
-            } else if (ctx.presolveBudget != null) {
-                val spent = ctx.presolveBudget.spent() - spentBefore
+            } else if (budget != null) {
+                val spent = budget.spent() - spentBefore
                 if (spent >= minLoadWork) minLoadWork = spent + 1L
             }
             return null
