@@ -127,6 +127,8 @@ internal class LinearAuthorityTraversal(
     private var retained = 1L
     private var nodeCutOpportunities = 0L
 
+    val pendingLeaves: Long get() = pending
+
     var allocationStop: TerminationReason? = null
         private set
     var ray: SourceEvidence? = null

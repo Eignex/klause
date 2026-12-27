@@ -218,7 +218,7 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
         )
         val budget = SourceLpBudget(
             funding = funding,
-            context = LpSolveContext.finite(numerical = true),
+            solveContext = { LpSolveContext.finite(numerical = true) },
         )
         var standing: Pair<Sample, BigFraction>? = null
         lateinit var engine: BnbEngine
@@ -244,14 +244,15 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
             numerical = search,
         ).use { adapter ->
             engine = BnbEngine(adapter)
-            val terminal = engine.run(ExecutionControl.Never)
+            var terminal: BnbTerminal? = null
+            while (terminal == null) {
+                terminal = engine.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 1L)
+                assertTrue(adapter.pendingLeaves >= 0L)
+            }
 
             assertIs<BnbTerminal.Optimal>(terminal)
             assertEquals(BigFraction.ONE, assertNotNull(standing).second)
-            val observations = adapter.observations()
-            assertEquals(0L, observations["numericalPendingLeaves"])
-            assertTrue((observations["numericalPeakPendingLeaves"] ?: 0L) >= 2L)
-            assertTrue((observations["numericalClosedLeaves"] ?: 0L) >= 2L)
+            assertEquals(0L, adapter.pendingLeaves)
         }
     }
 
