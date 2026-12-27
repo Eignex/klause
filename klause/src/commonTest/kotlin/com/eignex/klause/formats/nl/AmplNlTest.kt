@@ -1026,6 +1026,36 @@ class AmplNlTest {
     }
 
     @Test
+    fun `numerical solving should mask inactive total unary functions inside conditional commons`() {
+        val source = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 1 0",
+        ) + """
+            V1 0 1
+            o35
+            o22
+            v0
+            n0
+            o44
+            v0
+            n0
+            C0
+            o35
+            o29
+            v0
+            n0
+            v1
+            n0
+            r
+            4 0
+            b
+            4 1000
+        """.trimIndent()
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(1000.0)))
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
+    }
+
+    @Test
     fun `numerical solving should preserve negative zero through sum lists before atan2`() {
         val source = singleRowModel("o48 o54 3 n-0.0 n-0.0 n-0.0 n-1", "1 0", "4 0")
 

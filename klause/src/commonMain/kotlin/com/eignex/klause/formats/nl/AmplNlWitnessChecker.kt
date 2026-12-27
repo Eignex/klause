@@ -797,6 +797,8 @@ internal object AmplNlWitnessChecker {
         val commonExprs: Map<Int, DirectCommon>,
     ) {
         val commonResults: Array<EvalResult?> = arrayOfNulls(boxes.size - varCount)
+        var resolvingCommon: Boolean = false
+        var missingCommon: Int = -1
         fun value(index: Int) = DirectVal(boxes[index], exact[index], negativeZero[index])
 
         fun retainExact(value: BigFraction): BigFraction? =
@@ -886,43 +888,95 @@ internal object AmplNlWitnessChecker {
         return value
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     private fun evalVar(index: Int, point: DirectPoint): EvalResult {
         if (index < point.varCount) return EvalResult.Value(point.value(index))
         val slot = index - point.varCount
+        if (slot !in point.commonResults.indices) return EvalResult.Undefined
         point.commonResults[slot]?.let { return it }
-        val pending = ArrayDeque<Int>()
-        val queued = HashSet<Int>()
-        fun enqueue(target: Int) {
-            if (target >= point.varCount &&
-                point.commonResults[target - point.varCount] == null &&
-                queued.add(target)
-            ) {
-                pending.addLast(target)
-            }
+        if (point.resolvingCommon) {
+            point.missingCommon = index
+            return EvalResult.Indeterminate
         }
-        enqueue(index)
-        val order = ArrayList<Int>()
-        while (pending.isNotEmpty()) {
-            point.checkpoint(1L)
-            val current = pending.removeLast()
-            order.add(current)
-            val def = point.commonExprs[current] ?: continue
-            def.expr.visitUnconditionalVariables(::enqueue)
-            for ((col, coeff) in def.linear) if (!coeff.isZero) enqueue(col)
-        }
-        order.sort()
-        for (idx in order) {
-            val currentSlot = idx - point.varCount
-            if (point.commonResults[currentSlot] != null) continue
-            point.checkpoint(1L)
-            val def = point.commonExprs[idx]
-            val result = if (def == null) EvalResult.Undefined else evalCommon(def, point)
-            point.commonResults[currentSlot] = result
-            if (result is EvalResult.Value) {
-                point.boxes[idx] = result.value.box
-                point.exact[idx] = result.value.exact
-                point.negativeZero[idx] = result.value.negativeZero
+        point.resolvingCommon = true
+        try {
+            val pending = ArrayDeque<Int>()
+            val onStack = HashSet<Int>()
+            val expanded = HashSet<Int>()
+            pending.addLast(index)
+            onStack.add(index)
+            while (pending.isNotEmpty()) {
+                val current = pending.last()
+                val currentSlot = current - point.varCount
+                if (point.commonResults[currentSlot] != null) {
+                    pending.removeLast()
+                    onStack.remove(current)
+                    continue
+                }
+                point.checkpoint(1L)
+                val def = point.commonExprs[current]
+                if (def == null) {
+                    pending.removeLast()
+                    onStack.remove(current)
+                    point.commonResults[currentSlot] = EvalResult.Undefined
+                    continue
+                }
+                if (expanded.add(current)) {
+                    val deps = ArrayList<Int>()
+                    val seenDeps = HashSet<Int>()
+                    fun collect(target: Int) {
+                        val targetSlot = target - point.varCount
+                        if (target >= point.varCount &&
+                            targetSlot in point.commonResults.indices &&
+                            point.commonResults[targetSlot] == null &&
+                            seenDeps.add(target)
+                        ) {
+                            deps.add(target)
+                        }
+                    }
+                    def.expr.visitUnconditionalVariables(::collect)
+                    for ((col, coeff) in def.linear) if (!coeff.isZero) collect(col)
+                    if (deps.isNotEmpty()) {
+                        if (deps.any { it in onStack }) {
+                            pending.removeLast()
+                            onStack.remove(current)
+                            point.commonResults[currentSlot] = EvalResult.Undefined
+                        } else {
+                            deps.sortDescending()
+                            for (dep in deps) {
+                                onStack.add(dep)
+                                pending.addLast(dep)
+                            }
+                        }
+                        continue
+                    }
+                }
+                point.missingCommon = -1
+                val result = evalCommon(def, point)
+                val needed = point.missingCommon
+                if (needed >= 0) {
+                    val neededSlot = needed - point.varCount
+                    if (neededSlot !in point.commonResults.indices || !onStack.add(needed)) {
+                        pending.removeLast()
+                        onStack.remove(current)
+                        point.commonResults[currentSlot] = EvalResult.Undefined
+                    } else {
+                        pending.addLast(needed)
+                    }
+                    continue
+                }
+                pending.removeLast()
+                onStack.remove(current)
+                point.commonResults[currentSlot] = result
+                if (result is EvalResult.Value) {
+                    point.boxes[current] = result.value.box
+                    point.exact[current] = result.value.exact
+                    point.negativeZero[current] = result.value.negativeZero
+                }
             }
+        } finally {
+            point.resolvingCommon = false
+            point.missingCommon = -1
         }
         return point.commonResults[slot] ?: EvalResult.Undefined
     }

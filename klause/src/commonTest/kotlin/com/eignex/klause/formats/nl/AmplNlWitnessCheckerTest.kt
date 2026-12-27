@@ -343,6 +343,32 @@ class AmplNlWitnessCheckerTest {
         assertIs<AmplNlWitnessCheck.Unsupported>(AmplNl.checkWitness(overlapping, doubleArrayOf(0.0)))
     }
 
+    @Test
+    fun `direct checking should evaluate deep conditional common expression chains without overflowing the stack`() {
+        val depth = 5_000
+        val source = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 $depth 0",
+        ) + buildString {
+            appendLine("V1 0 1")
+            appendLine("v0")
+            for (i in 2..depth) {
+                appendLine("V$i 0 1")
+                appendLine("o35")
+                appendLine("v0")
+                appendLine("v${i - 1}")
+                appendLine("n0")
+            }
+            appendLine("C0")
+            appendLine("v$depth")
+            appendLine("r")
+            appendLine("4 1")
+            appendLine("b")
+            appendLine("4 1")
+        }
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(1.0)))
+    }
+
     private fun assertJudgedAlike(
         body: String,
         row: String,

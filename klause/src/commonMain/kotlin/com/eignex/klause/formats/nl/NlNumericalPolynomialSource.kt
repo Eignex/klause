@@ -104,68 +104,50 @@ internal class NlNumericalPolynomialSource(
             return definition.activeWhen?.let { select(scopedPredicate(it), coordinate, inactive()) } ?: coordinate
         }
 
-        fun recordValidity(
-            guard: NlEvaluationGuard?,
-            valid: LinearSourceExtension.Logical,
-            collector: MutableList<LinearSourceExtension.Logical>,
-        ) {
-            collector += guard?.let { implyLogical(scopedPredicate(it), valid) } ?: valid
-        }
-
         fun captureUnary(
             definition: NlNumericalDefinition.Unary,
             operation: NlUnaryOperation,
             validityCollector: MutableList<LinearSourceExtension.Logical>?,
         ): Int {
-            if (validityCollector != null) {
-                val argument = lifting.coordinate(capture(definition.argument))
-                fun guarded(inDomain: LinearSourceExtension.Logical, safeDefault: Int): Int {
-                    recordValidity(definition.activeWhen, inDomain, validityCollector)
-                    return select(inDomain, argument, safeDefault)
-                }
-                return when (operation) {
-                    NlUnaryOperation.PrincipalRoot ->
-                        graph.principalRoot(guarded(columnComparison(argument, PolynomialRelation.GE), zero))
-                    NlUnaryOperation.Exponential -> graph.exponential(argument)
-                    NlUnaryOperation.Logarithm ->
-                        graph.logarithm(guarded(columnComparison(argument, PolynomialRelation.GT), unit))
-                    is NlUnaryOperation.Circular -> when (operation.function) {
-                        CircularFunction.ASIN, CircularFunction.ACOS -> {
-                            val inDomain = conjoinLogical(listOf(
-                                columnComparison(argument, PolynomialRelation.GE, BigFraction.MINUS_ONE),
-                                columnComparison(argument, PolynomialRelation.LE, BigFraction.ONE),
-                            ))
-                            graph.circular(operation.function, guarded(inDomain, zero))
-                        }
-                        CircularFunction.TAN -> {
-                            val cosine = graph.circular(CircularFunction.COS, argument)
-                            val inDomain = columnComparison(cosine, PolynomialRelation.NE)
-                            graph.circular(CircularFunction.TAN, guarded(inDomain, zero))
-                        }
-                        CircularFunction.SIN, CircularFunction.COS, CircularFunction.ATAN ->
-                            graph.circular(operation.function, argument)
-                    }
-                    is NlUnaryOperation.Elementary -> when (operation.function) {
-                        SourceElementaryFunction.ACOSH -> {
-                            val inDomain = columnComparison(argument, PolynomialRelation.GE, BigFraction.ONE)
-                            graph.elementary(operation.function, guarded(inDomain, unit))
-                        }
-                        else -> graph.elementary(operation.function, argument)
-                    }
-                }
-            }
             fun operand(inactive: () -> Int) = guardedOperand(definition, definition.argument, inactive)
+            fun masked(inDomain: (Int) -> LinearSourceExtension.Logical, inactive: () -> Int): Int {
+                val active = operand(inactive)
+                if (validityCollector == null) return active
+                val valid = inDomain(active)
+                validityCollector += valid
+                return select(valid, active, inactive())
+            }
             return when (operation) {
-                NlUnaryOperation.PrincipalRoot -> graph.principalRoot(operand { zero })
+                NlUnaryOperation.PrincipalRoot ->
+                    graph.principalRoot(masked({ columnComparison(it, PolynomialRelation.GE) }, { zero }))
                 NlUnaryOperation.Exponential -> graph.exponential(operand { zero })
-                NlUnaryOperation.Logarithm -> graph.logarithm(operand { unit })
-                is NlUnaryOperation.Circular -> graph.circular(operation.function, operand { zero })
+                NlUnaryOperation.Logarithm ->
+                    graph.logarithm(masked({ columnComparison(it, PolynomialRelation.GT) }, { unit }))
+                is NlUnaryOperation.Circular -> when (operation.function) {
+                    CircularFunction.ASIN, CircularFunction.ACOS -> graph.circular(
+                        operation.function,
+                        masked({ arg ->
+                            conjoinLogical(listOf(
+                                columnComparison(arg, PolynomialRelation.GE, BigFraction.MINUS_ONE),
+                                columnComparison(arg, PolynomialRelation.LE, BigFraction.ONE),
+                            ))
+                        }, { zero }),
+                    )
+                    CircularFunction.TAN -> graph.circular(
+                        CircularFunction.TAN,
+                        masked({ arg ->
+                            columnComparison(graph.circular(CircularFunction.COS, arg), PolynomialRelation.NE)
+                        }, { zero }),
+                    )
+                    CircularFunction.SIN, CircularFunction.COS, CircularFunction.ATAN ->
+                        graph.circular(operation.function, operand { zero })
+                }
                 is NlUnaryOperation.Elementary -> {
-                    val argument = lifting.coordinate(capture(definition.argument))
-                    val safeDefault = if (operation.function == SourceElementaryFunction.ACOSH) unit else zero
-                    val selected = definition.activeWhen?.let { guard ->
-                        select(scopedPredicate(guard), argument, safeDefault)
-                    } ?: argument
+                    val selected = if (operation.function == SourceElementaryFunction.ACOSH) {
+                        masked({ columnComparison(it, PolynomialRelation.GE, BigFraction.ONE) }, { unit })
+                    } else {
+                        operand { zero }
+                    }
                     graph.elementary(operation.function, selected)
                 }
             }
@@ -181,13 +163,14 @@ internal class NlNumericalPolynomialSource(
                     when (definition) {
                         is NlNumericalDefinition.Quotient -> {
                             val numerator = capture(definition.numerator)
-                            val denominator = lifting.coordinate(capture(definition.denominator))
                             // The reciprocal stays defined when the original branch is inactive.
                             val selected = if (validityCollector != null) {
-                                val inDomain = columnComparison(denominator, PolynomialRelation.NE)
-                                recordValidity(definition.activeWhen, inDomain, validityCollector)
-                                select(inDomain, denominator, unit)
+                                val active = guardedOperand(definition, definition.denominator) { unit }
+                                val inDomain = columnComparison(active, PolynomialRelation.NE)
+                                validityCollector += inDomain
+                                select(inDomain, active, unit)
                             } else {
+                                val denominator = lifting.coordinate(capture(definition.denominator))
                                 definition.activeWhen?.let { guard ->
                                     val condition = scopedPredicate(guard)
                                     extensions += condition.withNonzeroTest(denominator, implication = true)
