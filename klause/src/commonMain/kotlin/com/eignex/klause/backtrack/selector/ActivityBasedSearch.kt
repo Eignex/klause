@@ -15,7 +15,8 @@ internal class ActivityBasedSearch(
     private val resetOnRestart: Boolean = false,
     private val rescaleThreshold: Double = 1e100,
 ) : VariableSelector,
-    SelectorConfigKeyed {
+    SelectorConfigKeyed,
+    PrimitiveUnassignSelector {
 
     init {
         require(decay in 0.5..0.9999) { "ABS decay must be in 0.5..0.9999, got $decay" }
@@ -63,12 +64,23 @@ internal class ActivityBasedSearch(
     }
 
     override fun onUnassign(varRef: VarRef) {
-        val h = heap ?: return
-        val id = when (varRef) {
-            is VarRef.Bool -> if (varRef.varId in 0 until numBoolCached) varRef.varId else -1
-            is VarRef.IntVar -> if (varRef.varId in 0 until numIntCached) numBoolCached + varRef.varId else -1
+        when (varRef) {
+            is VarRef.Bool -> onUnassignBool(varRef.varId)
+            is VarRef.IntVar -> onUnassignInt(varRef.varId)
         }
-        if (id >= 0 && !h.contains(id)) h.restore(id)
+    }
+
+    override fun onUnassignBool(varId: Int) {
+        val h = heap ?: return
+        if (varId in 0 until numBoolCached && !h.contains(varId)) h.restore(varId)
+    }
+
+    override fun onUnassignInt(varId: Int) {
+        val h = heap ?: return
+        if (varId in 0 until numIntCached) {
+            val id = numBoolCached + varId
+            if (!h.contains(id)) h.restore(id)
+        }
     }
 
     override fun onPropagation(implied: PropagationResult.Implied) {

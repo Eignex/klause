@@ -28,10 +28,12 @@ import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.portfolio.AttributedImprovement
 import com.eignex.klause.portfolio.BacktrackCatalog
+import com.eignex.klause.portfolio.CLAUSAL_CSP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.FiniteObjectiveBound
 import com.eignex.klause.portfolio.Kind
 import com.eignex.klause.portfolio.LocalSearchCatalog
+import com.eignex.klause.portfolio.PB_CSP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.ResumableBlockSearch
@@ -803,12 +805,17 @@ internal fun clausalDefaultScenario(
 ): PortfolioScenario {
     if (explicitArms || defaultArms != autoArms(1) || scenario.arms != defaultArms) return scenario
     if (scenario.cores != 1 || scenario.kind != Kind.CSP || scenario.engine != EngineMix.MIXED) return scenario
-    if (profile.problemClass != ProblemClass.Sat || scenario.btPool != null || scenario.lsPool != null ||
+    if (scenario.btPool != null || scenario.lsPool != null ||
         scenario.btEdit != null || scenario.annotationArm != null
     ) {
         return scenario
     }
-    return scenario.copy(arms = 2)
+    val arms = when (profile.problemClass) {
+        ProblemClass.Sat -> CLAUSAL_CSP_DEFAULT_ARMS
+        ProblemClass.PseudoBoolean -> PB_CSP_DEFAULT_ARMS
+        else -> return scenario
+    }
+    return scenario.copy(arms = arms)
 }
 
 private fun completeSatisfy(

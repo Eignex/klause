@@ -112,11 +112,21 @@ class Chb(
     }
 
     override fun onUnassign(varRef: VarRef) {
-        val h = heap ?: return
-        val id = when (varRef) {
-            is VarRef.Bool -> idOfBool(varRef.varId)
-            is VarRef.IntVar -> idOfInt(varRef.varId)
+        when (varRef) {
+            is VarRef.Bool -> onUnassignBool(varRef.varId)
+            is VarRef.IntVar -> onUnassignInt(varRef.varId)
         }
+    }
+
+    internal fun onUnassignBool(varId: Int) {
+        val h = heap ?: return
+        val id = idOfBool(varId)
+        if (id >= 0 && !h.contains(id)) h.restore(id)
+    }
+
+    internal fun onUnassignInt(varId: Int) {
+        val h = heap ?: return
+        val id = idOfInt(varId)
         if (id >= 0 && !h.contains(id)) h.restore(id)
     }
 
