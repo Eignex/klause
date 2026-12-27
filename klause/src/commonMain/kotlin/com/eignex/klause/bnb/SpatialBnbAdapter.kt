@@ -249,7 +249,9 @@ internal class SpatialBnbAdapter(
     private var yieldedNodeLp: BnbNode? = null
     private var lastPauseCallback: (() -> Boolean)? = null
     private var preCutWitness: BnbIncumbentCheck.Feasible? = null
-    private var pendingNodeDualBoundCap: Double = Double.POSITIVE_INFINITY
+    private var syncedDualBoundCap: Double = Double.POSITIVE_INFINITY
+    private val capUndoDepths = IntArrayList()
+    private val capUndoPrevCaps = ArrayList<Double>()
 
     var lastConflictColumn: Int? = null
         private set
@@ -342,12 +344,11 @@ internal class SpatialBnbAdapter(
         if (numericalMode && driver.hasPendingFloat(node) &&
             (cpTrail == null || cpTrail.path.lastOrNull() === node)
         ) {
-            return BnbPropagationOutcome.Consistent(dualBoundCap = pendingNodeDualBoundCap)
+            return BnbPropagationOutcome.Consistent(dualBoundCap = minOf(node.dualBoundCap, syncedDualBoundCap))
         }
         yieldedNodeLp = null
         lastPauseCallback = null
         preCutWitness = null
-        pendingNodeDualBoundCap = Double.POSITIVE_INFINITY
 
         // 1. Sync optional CP PropagationSession via LCA.
         val cp = session
@@ -371,7 +372,7 @@ internal class SpatialBnbAdapter(
 
         // 4. Run FBBT over linear rows, live-activated guarded rows, optional incumbent cutoff (non-root),
         //    and unified NonlinearFunctionTable operators.
-        var syncDualBoundCap = node.dualBoundCap
+        var syncDualBoundCap = minOf(node.dualBoundCap, syncedDualBoundCap)
         val extCut = if (numericalMode && !config.satisfactionOnly && node.depth > 0) {
             externalCutoff()
         } else {
@@ -482,10 +483,10 @@ internal class SpatialBnbAdapter(
             driver.applyNodeEdits(emptyList(), estimatorRows, stop).lpRejection(stop)?.let { return it }
         }
         commitSyncedState(driver.solver.state.depth, refreshedCols, newlyActiveGuardedIndices)
+        recordSyncedDualBoundCap(driver.solver.state.depth, syncDualBoundCap)
         if (cp != null && extraBounds.isNotEmpty()) {
             cpTrail?.retainPins()
         }
-        pendingNodeDualBoundCap = syncDualBoundCap
 
         return BnbPropagationOutcome.Consistent(extraBounds, estimatorRows, dualBoundCap = syncDualBoundCap)
     }
@@ -1077,6 +1078,7 @@ internal class SpatialBnbAdapter(
             }
         }
         sink.lp.observeFix()
+        recordSyncedDualBoundCap(driver.solver.state.depth, cutoff)
         if (fromExternal) dependedOnExternalCutoff = true
         return BnbPropagationOutcome.Consistent(changes, dualBoundCap = cutoff)
     }
@@ -2184,6 +2186,20 @@ internal class SpatialBnbAdapter(
             emittedGuardedList.removeAtSwap(last)
             emittedGuardedFlags[gIdx] = false
         }
+        while (capUndoDepths.size > 0 && capUndoDepths[capUndoDepths.size - 1] > lcaDepth) {
+            val last = capUndoDepths.size - 1
+            capUndoDepths.removeAtSwap(last)
+            syncedDualBoundCap = capUndoPrevCaps.removeAt(last)
+        }
+    }
+
+    private fun recordSyncedDualBoundCap(depth: Int, cap: Double) {
+        if (!cap.isFinite() || cap >= syncedDualBoundCap) return
+        if (depth > 0) {
+            capUndoDepths.add(depth)
+            capUndoPrevCaps.add(syncedDualBoundCap)
+        }
+        syncedDualBoundCap = cap
     }
 
     private fun commitSyncedState(

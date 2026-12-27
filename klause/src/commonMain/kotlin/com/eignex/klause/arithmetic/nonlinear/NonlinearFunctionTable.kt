@@ -1953,7 +1953,7 @@ internal object NonlinearFunctionTable {
             NonlinearOperator.Reciprocal -> {
                 val x = args[0]
                 if (x == 0.0) return null
-                doubleArrayOf(-1.0 / (x * x))
+                doubleArrayOf((-1.0 / x) / x)
             }
             NonlinearOperator.Quotient -> {
                 val v = args[1]
@@ -1989,7 +1989,7 @@ internal object NonlinearFunctionTable {
             is NonlinearOperator.LogBase -> {
                 val b = op.base.toDouble()
                 if (args[0] <= 0.0 || !(b > 0.0) || b == 1.0 || !b.isFinite()) return null
-                doubleArrayOf(1.0 / (args[0] * ln(b)))
+                doubleArrayOf((1.0 / args[0]) / ln(b))
             }
             NonlinearOperator.Logistic -> doubleArrayOf(value * (1.0 - value))
             NonlinearOperator.Sin -> doubleArrayOf(cos(args[0]))
@@ -2009,13 +2009,19 @@ internal object NonlinearFunctionTable {
                 if (d <= 0.0) return null
                 doubleArrayOf(-1.0 / sqrt(d))
             }
-            NonlinearOperator.Atan -> doubleArrayOf(1.0 / (1.0 + args[0] * args[0]))
+            NonlinearOperator.Atan -> {
+                val inv = 1.0 / hypot(1.0, args[0])
+                doubleArrayOf(inv * inv)
+            }
             is NonlinearOperator.Atan2 -> {
                 val y = args[0]
                 val x = args[1]
-                val r2 = x * x + y * y
-                if (r2 <= 0.0) return null
-                doubleArrayOf(x / r2, -y / r2)
+                val scale = maxOf(abs(x), abs(y))
+                if (scale <= 0.0 || !scale.isFinite()) return null
+                val xs = x / scale
+                val ys = y / scale
+                val denom = xs * xs + ys * ys
+                doubleArrayOf((xs / denom) / scale, (-ys / denom) / scale)
             }
             NonlinearOperator.Sinh -> doubleArrayOf(cosh(args[0]))
             NonlinearOperator.Cosh -> doubleArrayOf(sinh(args[0]))
@@ -2024,9 +2030,10 @@ internal object NonlinearFunctionTable {
             NonlinearOperator.Acosh -> {
                 val x = args[0]
                 if (x <= 1.0) return null
-                val d = x * x - 1.0
-                if (d <= 0.0) return null
-                doubleArrayOf(1.0 / sqrt(d))
+                val root = sqrt(x - 1.0)
+                val other = sqrt(x + 1.0)
+                if (root <= 0.0 || other <= 0.0) return null
+                doubleArrayOf((1.0 / root) / other)
             }
             NonlinearOperator.Atanh -> {
                 val d = 1.0 - args[0] * args[0]

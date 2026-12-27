@@ -283,6 +283,10 @@ class SpatialBnbIncrementalTest {
             )
             assertTrue(rcf.boundChanges.isNotEmpty())
             assertTrue(it.columnUpper(0) <= 1.0 + 1e-4)
+            assertEquals(11.0, rcf.dualBoundCap)
+            // Re-syncing the paused root must retain the reduced-cost cutoff cap while its LP bounds stand.
+            val resumed = assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
+            assertEquals(11.0, resumed.dualBoundCap)
         }
     }
 
@@ -443,7 +447,7 @@ class SpatialBnbIncrementalTest {
         assertTrue(abs(normGrad[0] - 0.6) <= 1e-12)
         assertTrue(abs(normGrad[1] - (-0.8)) <= 1e-12)
 
-        // Quotient derivative must avoid v*v overflow on large finite denominators.
+        // Quotient, Atan2, and Acosh derivatives must avoid intermediate overflow on large finite arguments.
         val qGrad = assertNotNull(
             NonlinearFunctionTable.analyticGradientNumerical(
                 NonlinearOperator.Quotient,
@@ -454,6 +458,25 @@ class SpatialBnbIncrementalTest {
         assertTrue(qGrad[0] > 0.0 && qGrad[0].isFinite())
         assertTrue(qGrad[1] < 0.0 && qGrad[1].isFinite())
         assertTrue(abs(qGrad[1] - (-0.25e-200)) <= 1e-212)
+
+        val atan2Grad = assertNotNull(
+            NonlinearFunctionTable.analyticGradientNumerical(
+                NonlinearOperator.Atan2(),
+                doubleArrayOf(1e200, 1e200),
+                0.7853981633974483,
+            ),
+        )
+        assertTrue(abs(atan2Grad[0] - 5e-201) <= 1e-212)
+        assertTrue(abs(atan2Grad[1] - (-5e-201)) <= 1e-212)
+
+        val acoshGrad = assertNotNull(
+            NonlinearFunctionTable.analyticGradientNumerical(
+                NonlinearOperator.Acosh,
+                doubleArrayOf(1e200),
+                461.210285,
+            ),
+        )
+        assertTrue(abs(acoshGrad[0] - 1e-200) <= 1e-212)
     }
 
     @Test
