@@ -938,6 +938,77 @@ class IndexedPlanningTest {
         }
 
     @Test
+    fun `materialize inputs refreshes a stale cached collection and preserves earlier staged inputs`() =
+        withCache { cache ->
+            val workspace = File(cache, "workspace")
+            val upstream = File(cache, "upstream").apply { mkdirs() }
+            File(upstream, "kept.txt").writeText("unchanged source\n")
+            File(upstream, "bqp0.txt").writeText("fresh source\n")
+            val converted = ExternalCollection(
+                "refresh-fixture",
+                upstream.toURI().toString(),
+                "test",
+                "stale cache refresh fixture",
+                FetchMethod.Files(listOf("kept.txt", "bqp0.txt"), "lp") { name, text -> listOf("$name-1" to text) },
+            )
+            val expectedDir = File(cache, "expected").apply { mkdirs() }
+            File(expectedDir, "kept-1.lp").writeText("unchanged source\n")
+            File(expectedDir, "bqp0-1.lp").writeText("fresh source\n")
+            CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources(converted.id, expectedDir), workspace)
+            val kept = File(cache, "${converted.id}/kept-1.lp").apply {
+                parentFile.mkdirs()
+                writeText("unchanged source\n")
+            }
+            val stale = File(cache, "${converted.id}/bqp0-1.lp").apply {
+                parentFile.mkdirs()
+                writeText("stale source\n")
+            }
+            CorpusFiles.compress(kept)
+            CorpusFiles.compress(stale)
+            val keptRef = ProblemRef(
+                "kept-1",
+                Format.LP,
+                ProblemSource.External(converted, "kept-1.lp"),
+                Category.OPTIMIZATION,
+                Expected.Unknown,
+            )
+            val staleRef = ProblemRef(
+                "bqp0-1",
+                Format.LP,
+                ProblemSource.External(converted, "bqp0-1.lp"),
+                Category.OPTIMIZATION,
+                Expected.Unknown,
+            )
+
+            withSystemProperties(
+                "klause.workspace.root" to workspace.path,
+                "klause.bench.corpusCache" to cache.path,
+                "klause.bench.corpus.shared" to "false",
+                "klause.bench.declaredInputs" to "false",
+                "klause.bench.materializeInputs" to "false",
+            ) {
+                assertFailsWith<IllegalArgumentException> { LabInputs.resolve(staleRef, inputOnly = true) }
+            }
+
+            val (keptInputs, refreshedInputs) = withSystemProperties(
+                "klause.workspace.root" to workspace.path,
+                "klause.bench.corpusCache" to cache.path,
+                "klause.bench.corpus.shared" to "false",
+                "klause.bench.declaredInputs" to "true",
+                "klause.bench.materializeInputs" to "true",
+            ) {
+                LabInputs.resolve(keptRef, inputOnly = true) to LabInputs.resolve(staleRef, inputOnly = true)
+            }
+
+            assertEquals(sha256("unchanged source\n"), keptInputs.single().sha256)
+            assertEquals(sha256("fresh source\n"), refreshedInputs.single().sha256)
+            assertTrue(kept.isFile)
+            assertEquals("unchanged source\n", kept.readText())
+            assertTrue(stale.isFile)
+            assertEquals("fresh source\n", stale.readText())
+        }
+
+    @Test
     fun `declared tree checksum matches sibling-prefix directories independently of hyphen sort order`() =
         withCache { cache ->
             val corpus = File(cache, "corpus")
