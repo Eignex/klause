@@ -15,6 +15,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -87,8 +88,8 @@ class RltCutSeparatorTest {
     @Test
     fun `numerical RLT encloses non-dyadic rational source coefficient rounding`() {
         // Exact row: (1/3) x0 + (1/3) x1 + (1/3) x2 <= 2/3 (equivalent to x0 + x1 + x2 <= 2).
-        val third = BigFraction.ofLong(1L) / BigFraction.ofLong(3L)
-        val twoThirds = BigFraction.ofLong(2L) / BigFraction.ofLong(3L)
+        val third = BigFraction.of(bigIntOf(1L), bigIntOf(3L))
+        val twoThirds = BigFraction.of(bigIntOf(2L), bigIntOf(3L))
         val thirdBox = RealBox(third.toOutwardLowerDouble(), third.toOutwardUpperDouble())
         val twoThirdsBox = RealBox(twoThirds.toOutwardLowerDouble(), twoThirds.toOutwardUpperDouble())
         val row = RltLinearRow(
