@@ -23,6 +23,8 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TableTest {
@@ -224,5 +226,30 @@ class TableTest {
         val table = Table(intArrayOf(0, 1), tuples)
         val reduced = table.structuralReduce(arrayOf(IntDomain(0, 1), IntDomain(0, 1)), ExecutionControl { true })
         assertEquals(FactorReduction.Unchanged, reduced)
+    }
+
+    @Test
+    fun `affine table substitution should compute exact inverse images near 64-bit limits`() {
+        val maxTable = Table(intArrayOf(0), longArrayOf(Long.MAX_VALUE))
+        assertTrue(maxTable.canSubstituteAffine(x = 0, scale = 2, offset = -1, replacement = 1))
+        val rewritten = assertIs<Table>(maxTable.substituteAffine(x = 0, scale = 2, offset = -1, replacement = 1))
+        assertContentEquals(intArrayOf(1), rewritten.xs)
+        assertContentEquals(longArrayOf(4_611_686_018_427_387_904L), rewritten.tuples)
+
+        val minTable = Table(intArrayOf(0), longArrayOf(Long.MIN_VALUE))
+        assertTrue(minTable.canSubstituteAffine(x = 0, scale = -2, offset = 2, replacement = 1))
+        val negRewritten = assertIs<Table>(minTable.substituteAffine(x = 0, scale = -2, offset = 2, replacement = 1))
+        assertContentEquals(longArrayOf(4_611_686_018_427_387_905L), negRewritten.tuples)
+
+        assertTrue(minTable.canSubstituteAffine(x = 0, scale = -1, offset = -1, replacement = 1))
+        val unitNeg = assertIs<Table>(minTable.substituteAffine(x = 0, scale = -1, offset = -1, replacement = 1))
+        assertContentEquals(longArrayOf(Long.MAX_VALUE), unitNeg.tuples)
+
+        val mixed = Table(intArrayOf(0), longArrayOf(0L, Long.MAX_VALUE))
+        assertFalse(mixed.canSubstituteAffine(x = 0, scale = 1, offset = -1, replacement = 1))
+        assertNull(mixed.substituteAffine(x = 0, scale = 1, offset = -1, replacement = 1))
+
+        assertFalse(minTable.canSubstituteAffine(x = 0, scale = -1, offset = 0, replacement = 1))
+        assertNull(minTable.substituteAffine(x = 0, scale = -1, offset = 0, replacement = 1))
     }
 }

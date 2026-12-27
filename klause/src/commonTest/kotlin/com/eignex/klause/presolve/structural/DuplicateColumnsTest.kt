@@ -366,4 +366,44 @@ class DuplicateColumnsTest {
             merge.reconstruct(Sample(BooleanArray(0), longArrayOf(-3, 0)))
         }
     }
+
+    @Test
+    fun `duplicate column grouping should plan merges in linear work beside singleton classes`() {
+        val n = 1_000
+        val total = 2 * n
+        val coeffs = LongArray(total) { if (it < n) 1L else (it - n + 2).toLong() }
+        val vars = IntArray(total) { it }
+        val problem = BakedProblem(
+            numBoolVars = 0,
+            numIntVars = total,
+            intDomains = Array(total) { IntDomain(0, 2) },
+            factors = arrayOf(Linear(coeffs, vars, LinearOp.LE, 10_000L)),
+            alreadyFolded = true,
+        )
+        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val budget = PresolveBudget(n * 2_000L)
+
+        val res = DuplicateColumns.mergeOnMatrix(
+            matrix, matrix.newCursor(), emptySet(), isFinite = true, control = budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertTrue(res.changed)
+        assertFalse(res.interrupted)
+        assertEquals(n - 1, res.finiteBatches.size)
+    }
+
+    @Test
+    fun `reconstructing a large duplicate column aggregate should split every column within bounds`() {
+        val n = 20_000
+        val batches = List(n - 1) { k ->
+            listOf(ColumnMerge(keep = 0, drop = k + 1, keepDomain = IntDomain(0, k + 1L), dropDomain = IntDomain(0, 1)))
+        }
+        val target = n / 2L
+        val reduced = LongArray(n).also { it[0] = target }
+
+        val reconstructed = DuplicateColumnMerges(batches).reconstruct(Sample(BooleanArray(0), reduced)).ints
+
+        assertEquals(target, reconstructed.sum())
+        for (v in reconstructed) assertTrue(v in 0L..1L)
+    }
 }
