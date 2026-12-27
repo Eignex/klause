@@ -49,6 +49,7 @@ import com.eignex.klause.schema.factor
 import com.eignex.klause.schema.iff
 import com.eignex.klause.schema.lexLeq
 import com.eignex.klause.schema.lexLt
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
@@ -336,10 +337,10 @@ class CompilerNativeFactorsTest {
             ),
         ).compile()
         assertEquals(ProblemPipeline.EXACT_LIRA, openNeg.problem.componentPlan().theoryPipeline)
-        val openSat = assertIs<SolveResult.Sat>(
-            BacktrackSolver.source(openNeg.problem).solveSample(BacktrackParams(randomSeed = 0L)),
+        val openSat = assertIs<OpenTheoryResult.Sat>(
+            BacktrackSolver.source(openNeg.problem).solve(BacktrackParams(randomSeed = 0L)),
         )
-        assertTrue(openSat.assignment.intValue(0) != 1L)
+        assertTrue(openSat.assignment.intValue(0) != "1")
 
         val doubleNeg = SchemaDef<SchemaEntry>(
             mapOf(
