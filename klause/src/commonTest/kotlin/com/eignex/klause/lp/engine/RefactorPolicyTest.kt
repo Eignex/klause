@@ -169,7 +169,7 @@ class RefactorPolicyTest {
 
         assertFalse(policy.shouldSample(cancelled = false, updateCount = 0))
         assertEquals(16, policy.effectiveResidualSampleInterval)
-        assertTrue(policy.effectiveResidualTolerance >= 3e-7)
+        assertTrue(policy.effectiveResidualTolerance >= 1.2e-7)
         policy.recordAcceptedUpdate(10L)
         repeat(7) { policy.recordBasisSolve(10L) }
         assertFalse(policy.shouldSample(cancelled = false, updateCount = 1))
@@ -195,7 +195,7 @@ class RefactorPolicyTest {
         repeat(4) { policy.recordAcceptedUpdate(10L) }
         assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(4, 20, quality = near))
         assertEquals(16, policy.effectiveResidualSampleInterval)
-        assertTrue(policy.effectiveResidualTolerance >= 3e-7)
+        assertTrue(policy.effectiveResidualTolerance >= 1.2e-7)
 
         policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
         policy.recordAcceptedUpdate(10L)
@@ -266,5 +266,28 @@ class RefactorPolicyTest {
 
         assertTrue(policy.checkPivotalRowResidual(near, updateCount = 1))
         assertFalse(policy.checkPivotalRowResidual(BasisSolveQuality(1e-4, 1e-4), updateCount = 1))
+    }
+
+    @Test
+    fun `fresh factorization below threshold should not back off and singular rebuild should reset backoff`() {
+        val policy = RefactorPolicy()
+        val near = BasisSolveQuality(3e-8, 3e-8)
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        policy.recordAcceptedUpdate(10L)
+        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(1, 20, quality = near))
+
+        // Fresh LU within base tolerance (e.g. 5e-9 <= 1e-8) proves refactoring succeeded: no backoff.
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5)
+        policy.recordFreshResidual(BasisSolveQuality(5e-9, 5e-9))
+        assertEquals(8, policy.effectiveResidualSampleInterval)
+        assertEquals(DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE, policy.effectiveResidualTolerance)
+
+        // After backing off on an ill-conditioned basis, a singular rebuild resets to strict sensitivity.
+        repeat(4) { policy.recordAcceptedUpdate(10L) }
+        assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(4, 20, quality = near))
+        assertEquals(16, policy.effectiveResidualSampleInterval)
+        policy.recordFactorization(factorNnz = 20, buildWork = 1_000L, pivotSpread = 0.5, basisChanged = true)
+        assertEquals(8, policy.effectiveResidualSampleInterval)
+        assertEquals(DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE, policy.effectiveResidualTolerance)
     }
 }

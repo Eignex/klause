@@ -42,13 +42,11 @@ internal const val MAX_DUAL_SCALE_BITS: Int = 40
 internal const val MAX_EXACT_STATE_KEY_VALUES: Long = 4096L
 internal const val COMPACT_AUTHORITY_SCALAR_RADIUS: Int = 8
 
-// Residual quality sampling cadence (basis solves per check), maximum adaptive backoff level (3 doublings:
-// 8 -> 16 -> 32 -> 64 solves per check, paired with 10x tolerance steps from 1e-8 to 1e-5), and the fraction of
-// `hardUpdateCap` within which consecutive RESIDUAL triggers count as early and advance backoff. Exceeding the
-// level cap keeps sampling at the widest cadence and never suppresses non-finite or above-ceiling residuals.
+// Residual quality sampling cadence (basis solves per check) and maximum adaptive backoff level (3 doublings:
+// 8 -> 16 -> 32 -> 64 solves per check, paired with 4x tolerance steps up to the ceiling). Exceeding the level
+// cap keeps sampling at the widest cadence and never suppresses non-finite or above-ceiling residuals.
 internal const val REFACTOR_RESIDUAL_SAMPLE_INTERVAL: Int = 8
 internal const val REFACTOR_MAX_RESIDUAL_BACKOFF_LEVEL: Int = 3
-internal const val REFACTOR_EARLY_RESIDUAL_CAP_DIVISOR: Int = 2
 
 // Every heuristic tuning constant of the LP engine, carried on LpSolveContext so lab sweeps can override individual
 // values via .copy(...) without touching defaults or adding public options. Float margin defaults live in

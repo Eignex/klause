@@ -20,7 +20,6 @@ internal data class RefactorPolicyConfig(
     val maxRelativeResidualTolerance: Double = LpEngineTuning.DEFAULT.refactorMaxRelativeResidualTolerance,
     val maxResidualBackoffLevel: Int = REFACTOR_MAX_RESIDUAL_BACKOFF_LEVEL,
     val residualBackoffFactor: Double = REFACTOR_RESIDUAL_BACKOFF_FACTOR,
-    val freshResidualNearRatio: Double = REFACTOR_FRESH_RESIDUAL_NEAR_RATIO,
     val fillGrowthFactor: Double = 5.0,
     val solveWorkGrowthFactor: Double = 2.0,
     val minimumUpdatesForAdaptiveTrigger: Int = 8,
@@ -32,7 +31,6 @@ internal data class RefactorPolicyConfig(
         require(maxRelativeResidualTolerance.isFinite() && maxRelativeResidualTolerance >= 0.0)
         require(maxResidualBackoffLevel >= 0)
         require(residualBackoffFactor.isFinite() && residualBackoffFactor >= 1.0)
-        require(freshResidualNearRatio.isFinite() && freshResidualNearRatio > 0.0 && freshResidualNearRatio <= 1.0)
         require(fillGrowthFactor.isFinite() && fillGrowthFactor >= 1.0)
         require(solveWorkGrowthFactor.isFinite() && solveWorkGrowthFactor >= 1.0)
     }
@@ -120,8 +118,20 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         pendingTrigger = null
         when (previousTrigger) {
             EngineRefactorTrigger.RESIDUAL -> {
-                lastFactorizationFromResidual = true
-                freshResidualProbeArmed = true
+                if (basisChanged) {
+                    resetResidualBackoff()
+                    lastFactorizationFromResidual = false
+                    freshResidualProbeArmed = false
+                } else {
+                    lastFactorizationFromResidual = true
+                    freshResidualProbeArmed = true
+                }
+            }
+
+            EngineRefactorTrigger.BACKEND_SINGULAR -> {
+                resetResidualBackoff()
+                lastFactorizationFromResidual = false
+                freshResidualProbeArmed = false
             }
 
             EngineRefactorTrigger.HARD_UPDATE_CAP,
@@ -129,12 +139,13 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
             EngineRefactorTrigger.SOLVE_WORK_GROWTH,
             EngineRefactorTrigger.SYNTHETIC_WORK,
             -> {
-                decayResidualBackoff()
+                if (basisChanged) resetResidualBackoff() else decayResidualBackoff()
                 lastFactorizationFromResidual = false
                 freshResidualProbeArmed = false
             }
 
             else -> {
+                if (basisChanged) resetResidualBackoff()
                 lastFactorizationFromResidual = false
                 freshResidualProbeArmed = false
             }
@@ -187,7 +198,7 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         recordQualitySample(quality)
         val rel = quality.relativeResidual
         val ceiling = residualToleranceCeiling()
-        if (rel.isFinite() && rel <= ceiling && rel > effectiveResidualTolerance * config.freshResidualNearRatio) {
+        if (rel.isFinite() && rel <= ceiling && rel > effectiveResidualTolerance) {
             advanceResidualBackoff(rel)
         }
     }
@@ -260,13 +271,16 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
 
     private fun maybeBackoffConsecutiveResidual(rel: Double, updateCount: Int) {
         val ceiling = residualToleranceCeiling()
-        val earlyLimit = maxOf(
-            config.minimumUpdatesForAdaptiveTrigger,
-            config.hardUpdateCap / REFACTOR_EARLY_RESIDUAL_CAP_DIVISOR,
-        )
-        if (lastFactorizationFromResidual && updateCount <= earlyLimit && rel.isFinite() && rel <= ceiling) {
+        if (lastFactorizationFromResidual && updateCount <= config.minimumUpdatesForAdaptiveTrigger &&
+            rel.isFinite() && rel <= ceiling
+        ) {
             advanceResidualBackoff(rel)
         }
+    }
+
+    private fun resetResidualBackoff() {
+        residualBackoffLevel = 0
+        freshResidualFloor = 0.0
     }
 
     private fun advanceResidualBackoff(observedRelativeResidual: Double) {
