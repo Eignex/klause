@@ -149,8 +149,20 @@ class ClauseSearchComponentTest {
 
             assertIs<ComponentResult.Indeterminate>(session.initialize())
             assertIs<ComponentResult.Conflict>(session.initialize())
-            assertIs<BooleanSearchResult.Indeterminate>(session.solveBoolean(1))
+            assertIs<BooleanSearchResult.Exhausted>(session.solveBoolean(1))
         }
+    }
+
+    @Test
+    fun `solving after interrupted initialization without retry should stay indeterminate`() {
+        var polls = 0
+        val session = SearchSession(
+            listOf(ClauseSearchComponent(listOf(Clause(intArrayOf(0)), Clause(intArrayOf(1))))),
+            cancellation = ExecutionControl { ++polls == 1 },
+        )
+
+        assertIs<ComponentResult.Indeterminate>(session.initialize())
+        assertIs<BooleanSearchResult.Indeterminate>(session.solveBoolean(1))
     }
 
     @Test
