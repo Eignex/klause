@@ -659,21 +659,22 @@ class RealLinearEliminationTest {
         )
 
         // Reduced witness at the tolerance boundary of both the replacement ranged row and substituted target:
-        // unclamped reconstruction keeps x within [-1e-6, 4 + 1e-6] without displacing the target row residual.
+        // unclamped reconstruction keeps x within [-tol, 4 + tol] without displacing the target row residual.
+        val tol = mpsSemantics.feasibilityTolerance.absolute.toDouble()
         val boundary = Sample(
             bools = BooleanArray(0),
             ints = LongArray(0),
-            reals = doubleArrayOf(0.0, 3.0, 3.0 + 0.75e-6, 3.0 + 1.5e-6),
+            reals = doubleArrayOf(0.0, 3.0, 3.0 + 0.75 * tol, 3.0 + 1.5 * tol),
             exactReals = listOf(
                 BigFraction.ZERO, BigFraction.ofLong(3L),
-                BigFraction.ofDouble(3.0 + 0.75e-6)!!, BigFraction.ofDouble(3.0 + 1.5e-6)!!,
+                BigFraction.ofDouble(3.0 + 0.75 * tol)!!, BigFraction.ofDouble(3.0 + 1.5 * tol)!!,
             ),
         )
         val liftedBoundary = prepared.mapping.reconstructFrom(prepared.problem, boundary)
-        assertEquals(-0.75e-6, liftedBoundary.reals[0], 1e-12)
-        assertTrue(liftedBoundary.reals[0] >= -1e-6)
+        assertEquals(-0.75 * tol, liftedBoundary.reals[0], 1e-12)
+        assertTrue(liftedBoundary.reals[0] >= -tol)
         assertTrue(abs(liftedBoundary.reals[0] + liftedBoundary.reals[1] + liftedBoundary.reals[2] - 6.0) <= 1e-12)
-        assertTrue(liftedBoundary.reals[0] + liftedBoundary.reals[3] <= 3.0 + 1e-6)
+        assertTrue(liftedBoundary.reals[0] + liftedBoundary.reals[3] <= 3.0 + tol)
     }
 
     @Test

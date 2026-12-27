@@ -535,12 +535,13 @@ class ProbingTest {
             if (matrix.isImplied(slot)) matrix.rowOrNull(slot) as? MatrixRow.DoubleRow else null
         }.single()
         assertTrue(lifted.hasUpper)
+        val tol = mpsSemantics.feasibilityTolerance.absolute.toDouble()
         val xCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofIntVar(0))]
         val yCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofRealVar(0))]
         // Cuts fractional point (x0 = 0.5, y = 10.0) while admitting tolerance-boundary points on both branches.
         assertTrue(yCoeff * 10.0 + xCoeff * 0.5 > lifted.upper + 1.0)
-        assertTrue(yCoeff * (10.0 + 1e-6) + xCoeff * 0.0 <= lifted.upper)
-        assertTrue(yCoeff * (4.0 + 1e-6) + xCoeff * 1.0 <= lifted.upper)
+        assertTrue(yCoeff * (10.0 + tol) + xCoeff * 0.0 <= lifted.upper)
+        assertTrue(yCoeff * (4.0 + tol) + xCoeff * 1.0 <= lifted.upper)
 
         val relSemantics = mpsSemantics.copy(
             feasibilityTolerance = SourceTolerance(
@@ -591,10 +592,11 @@ class ProbingTest {
         val lifted = (0 until matrix.slotCount).mapNotNull { slot ->
             if (matrix.isImplied(slot)) matrix.rowOrNull(slot) as? MatrixRow.DoubleRow else null
         }.single()
+        val tol = mpsSemantics.feasibilityTolerance.absolute.toDouble()
         val pCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofIntVar(0))]
         val zCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofRealVar(1))]
-        // Source-feasible point with p = 1, y = 6, 40 contributors at -0.9e-6, and z = 4 + 36e-6 must pass.
-        assertTrue(zCoeff * (4.0 + 36e-6) + pCoeff * 1.0 <= lifted.upper)
+        // Source-feasible point with p = 1, y = 6, 40 contributors at -0.9*tol, and z = 4 + 36*tol must pass.
+        assertTrue(zCoeff * (4.0 + 36.0 * tol) + pCoeff * 1.0 <= lifted.upper)
         assertTrue(zCoeff * 10.0 + pCoeff * 0.5 > lifted.upper + 1.0)
     }
 }

@@ -183,7 +183,7 @@ internal object Probing {
                 }
                 val domains = probeProblem.rootIntDomains()
                 val lifter = if (matrix.tuning.probeMaxImpliedPerCandidate > 0) {
-                    FiniteProbeLifter.build(matrix, control)
+                    FiniteProbeLifter.build(matrix, control) ?: return MatrixPassResult.INTERRUPTED
                 } else {
                     null
                 }
@@ -208,7 +208,7 @@ internal object Probing {
                             domains,
                         ) || domainsChanged
                         if (harvestCommonBoolPins(whenTrue, whenFalse, matrix, control)) changed = true
-                        lifter?.liftCandidate(v, whenTrue, whenFalse, domains, matrix)
+                        lifter?.liftCandidate(v, whenTrue, whenFalse, domains, matrix, control)
                     }
                 }
                 if (completed < candidates.size) {
@@ -618,8 +618,11 @@ private class MatrixIntervalProbe(
     private fun recordDirectPairFromRow(rCols: IntArray, guard: Int) {
         if (guard < 0 && rCols.size == 2) {
             existingDirectPairs.add(packUnorderedPair(rCols[0], rCols[1]))
-        } else if (guard >= 0 && rCols.size == 1) {
-            existingDirectPairs.add(packUnorderedPair(guard, rCols[0]))
+        } else if (guard >= 0) {
+            for (c in rCols) {
+                if (!visit()) return
+                existingDirectPairs.add(packUnorderedPair(guard, c))
+            }
         }
     }
 
@@ -965,7 +968,7 @@ private class MatrixIntervalProbe(
         }
     }
 
-    @Suppress("ReturnCount")
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
     private fun computeEntryTag(entry: Int, kind: Int, idx: Int): Int {
         when (kind) {
             1 -> {
@@ -984,16 +987,34 @@ private class MatrixIntervalProbe(
             }
             0 -> {
                 val guard = rowGuard[idx]
-                if (guard >= 0) return ENTRY_INDIRECT
-                for (c in rowCols[idx]) {
+                val rCols = rowCols[idx]
+                if (guard >= 0) {
+                    if (rCols.size == 1 && isPure2ClauseCol(guard) && branchStamp[rCols[0]] != branchId) {
+                        return ENTRY_PURE_2CLAUSE
+                    }
+                    return ENTRY_INDIRECT
+                }
+                for (c in rCols) {
                     if (c != currentProbeCol && branchStamp[c] == branchId) return ENTRY_INDIRECT
                 }
                 return entry
             }
             else -> {
                 val guard = floatGuard[idx]
-                if (guard >= 0) return ENTRY_INDIRECT
-                for (c in floatCols[idx]) {
+                val fCols = floatCols[idx]
+                if (guard >= 0) {
+                    if (fCols.size == 1 && isPure2ClauseCol(guard)) {
+                        val target = fCols[0]
+                        val untouched = if (target < numDiscrete) {
+                            branchStamp[target] != branchId
+                        } else {
+                            realBranchStamp[target - numDiscrete] != branchId
+                        }
+                        if (untouched) return ENTRY_PURE_2CLAUSE
+                    }
+                    return ENTRY_INDIRECT
+                }
+                for (c in fCols) {
                     val touched = if (c < numDiscrete) {
                         c != currentProbeCol && branchStamp[c] == branchId
                     } else {
@@ -1004,6 +1025,16 @@ private class MatrixIntervalProbe(
                 return entry
             }
         }
+    }
+
+    private fun isPure2ClauseCol(col: Int): Boolean {
+        if (col == currentProbeCol || branchStamp[col] != branchId) return false
+        val l = branchLoTag[col]
+        val h = branchHiTag[col]
+        val has2 = l == ENTRY_PURE_2CLAUSE || h == ENTRY_PURE_2CLAUSE
+        val hasNon2 = (l != ENTRY_UNTOUCHED && l != ENTRY_PURE_2CLAUSE) ||
+            (h != ENTRY_UNTOUCHED && h != ENTRY_PURE_2CLAUSE)
+        return has2 && !hasNon2
     }
 
     private fun processLongHalf(h: Int) {
@@ -1832,6 +1863,7 @@ private class MatrixIntervalProbe(
 }
 
 // Single-branch implication lifter for finite BakedProblem probing (`sweepBooleanProbes`).
+@Suppress("LongParameterList")
 private class FiniteProbeLifter private constructor(
     private val numInts: Int,
     private val maxPerCandidate: Int,
@@ -1840,6 +1872,7 @@ private class FiniteProbeLifter private constructor(
     private val hasNonBinaryFactor: Boolean,
     private val existingBinaryImplications: LongHashSet,
     private val existingDirectPairs: LongHashSet,
+    private val singleTermGuardedPairs: LongHashSet,
 ) {
     private val liftedVBounds = LongHashSet()
     private val liftedClauses = ArrayList<Clause>()
@@ -1854,13 +1887,18 @@ private class FiniteProbeLifter private constructor(
         whenFalse: PropagationResult.Implied,
         domains: Array<IntDomain>,
         matrix: PresolveMatrix,
+        control: ExecutionControl,
     ) {
         if (totalLifted >= maxTotal || matrix.columns.isBoolPinned(v)) return
         val emitted = liftBranch(
-            v, branchVal = 1, implied = whenTrue, domains = domains, matrix = matrix, emittedSoFar = 0,
+            v, branchVal = 1, implied = whenTrue, domains = domains, matrix = matrix,
+            control = control, emittedSoFar = 0,
         )
         if (emitted >= maxPerCandidate || totalLifted >= maxTotal) return
-        liftBranch(v, branchVal = 0, implied = whenFalse, domains = domains, matrix = matrix, emittedSoFar = emitted)
+        liftBranch(
+            v, branchVal = 0, implied = whenFalse, domains = domains, matrix = matrix,
+            control = control, emittedSoFar = emitted,
+        )
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth")
@@ -1870,6 +1908,7 @@ private class FiniteProbeLifter private constructor(
         implied: PropagationResult.Implied,
         domains: Array<IntDomain>,
         matrix: PresolveMatrix,
+        control: ExecutionControl,
         emittedSoFar: Int,
     ): Int {
         var emitted = emittedSoFar
@@ -1878,6 +1917,7 @@ private class FiniteProbeLifter private constructor(
         val cols = matrix.columns
         if (hasNonBinaryFactor) {
             implied.forEachBool { z, zVal ->
+                control.charge(DEFAULT_PASS_WORK_WEIGHT)
                 if (emitted < maxPerCandidate && totalLifted < maxTotal && z != v && !cols.isBoolPinned(z)) {
                     val oCol = numInts + z
                     if (!existingDirectPairs.contains(packUnorderedPair(pCol, oCol))) {
@@ -1893,20 +1933,23 @@ private class FiniteProbeLifter private constructor(
         }
         if (emitted >= maxPerCandidate || totalLifted >= maxTotal) return emitted
         implied.forEachInt { y, value ->
+            control.charge(DEFAULT_PASS_WORK_WEIGHT)
             if (emitted < maxPerCandidate && totalLifted < maxTotal) {
-                emitted = tryLiftIntBounds(pCol, pRef, branchVal, y, value, value, domains[y], emitted)
+                emitted = tryLiftIntBounds(pCol, pRef, branchVal, y, value, value, domains[y], implied, matrix, emitted)
             }
         }
         if (emitted >= maxPerCandidate || totalLifted >= maxTotal) return emitted
         implied.deductions.forEachIntMax { y, newMax ->
+            control.charge(DEFAULT_PASS_WORK_WEIGHT)
             if (emitted < maxPerCandidate && totalLifted < maxTotal) {
-                emitted = tryLiftIntBounds(pCol, pRef, branchVal, y, null, newMax, domains[y], emitted)
+                emitted = tryLiftIntBounds(pCol, pRef, branchVal, y, null, newMax, domains[y], implied, matrix, emitted)
             }
         }
         if (emitted >= maxPerCandidate || totalLifted >= maxTotal) return emitted
         implied.deductions.forEachIntMin { y, newMin ->
+            control.charge(DEFAULT_PASS_WORK_WEIGHT)
             if (emitted < maxPerCandidate && totalLifted < maxTotal) {
-                emitted = tryLiftIntBounds(pCol, pRef, branchVal, y, newMin, null, domains[y], emitted)
+                emitted = tryLiftIntBounds(pCol, pRef, branchVal, y, newMin, null, domains[y], implied, matrix, emitted)
             }
         }
         return emitted
@@ -1921,10 +1964,13 @@ private class FiniteProbeLifter private constructor(
         newMin: Long?,
         newMax: Long?,
         domain: IntDomain,
+        implied: PropagationResult.Implied,
+        matrix: PresolveMatrix,
         emittedSoFar: Int,
     ): Int {
         if (domain.isFixed) return emittedSoFar
         if (existingDirectPairs.contains(packUnorderedPair(pCol, y))) return emittedSoFar
+        if (matrix.occurrences.intDegree(y) == 1 && isDominatedSingleGuardedInt(y, implied)) return emittedSoFar
         var emitted = emittedSoFar
         val isBinary = domain.min == 0L && domain.max == 1L
         if (isBinary && newMin != null && newMax != null && newMin == newMax && (newMin == 0L || newMin == 1L)) {
@@ -1969,6 +2015,13 @@ private class FiniteProbeLifter private constructor(
         return emitted
     }
 
+    private fun isDominatedSingleGuardedInt(y: Int, implied: PropagationResult.Implied): Boolean {
+        for (i in implied.boolKeys.indices) {
+            if (singleTermGuardedPairs.contains(packOrderedPair(implied.boolKeys[i], y))) return true
+        }
+        return false
+    }
+
     fun commit(matrix: PresolveMatrix, control: ExecutionControl): Boolean {
         var changed = false
         val cols = matrix.columns
@@ -1996,54 +2049,80 @@ private class FiniteProbeLifter private constructor(
     }
 
     companion object {
-        @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
-        fun build(matrix: PresolveMatrix, control: ExecutionControl): FiniteProbeLifter {
+        @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+        fun build(matrix: PresolveMatrix, control: ExecutionControl): FiniteProbeLifter? {
             val numInts = matrix.numIntVars
+            val maxAmoPairSize = matrix.tuning.probeMaxAmoPairSize
             val existingBinary = LongHashSet()
             val existingDirect = LongHashSet()
+            val singleTermGuarded = LongHashSet()
             var hasNonBinary = false
-            for (slot in 0 until matrix.slotCount) {
-                if ((slot and CLAUSE_SCAN_POLL_MASK) == 0 && control()) break
-                if (!matrix.isLive(slot)) continue
-                val row = matrix.rowOrNull(slot)
-                if (row != null) {
-                    hasNonBinary = true
-                    if (row.isUnconditional && row.size == 2) {
-                        val c0 = termToDiscreteOrNeg(row.refs[0], numInts)
-                        val c1 = termToDiscreteOrNeg(row.refs[1], numInts)
-                        if (c0 >= 0 && c1 >= 0) existingDirect.add(packUnorderedPair(c0, c1))
-                    } else if (!row.isUnconditional && row.size == 1) {
-                        val c0 = termToDiscreteOrNeg(row.refs[0], numInts)
-                        if (c0 >= 0) existingDirect.add(packUnorderedPair(numInts + row.activator, c0))
-                    } else if (row.isUnconditional && row is MatrixRow.LongRow && row.size in 3..32 && !row.hasReals) {
-                        recordSmallAmoPairs(row, matrix.columns, numInts, existingDirect)
+            PresolveScan(control).use { scan ->
+                for (slot in 0 until matrix.slotCount) {
+                    scan.charge(DEFAULT_PASS_WORK_WEIGHT)
+                    if (scan.poll()) return null
+                    if (!matrix.isLive(slot)) continue
+                    val row = matrix.rowOrNull(slot)
+                    if (row != null) {
+                        hasNonBinary = true
+                        if (row.isUnconditional && row.size == 2) {
+                            val c0 = termToDiscreteOrNeg(row.refs[0], numInts)
+                            val c1 = termToDiscreteOrNeg(row.refs[1], numInts)
+                            if (c0 >= 0 && c1 >= 0) existingDirect.add(packUnorderedPair(c0, c1))
+                        } else if (!row.isUnconditional) {
+                            val gCol = numInts + row.activator
+                            for (k in 0 until row.size) {
+                                scan.charge(DEFAULT_PASS_WORK_WEIGHT)
+                                if (scan.poll()) return null
+                                val c = termToDiscreteOrNeg(row.refs[k], numInts)
+                                if (c >= 0) existingDirect.add(packUnorderedPair(gCol, c))
+                            }
+                            if (row.size == 1 && Term.isInt(row.refs[0])) {
+                                singleTermGuarded.add(packOrderedPair(row.activator, Term.intVar(row.refs[0])))
+                            }
+                        } else if (row.isUnconditional && row is MatrixRow.LongRow &&
+                            row.size in 3..maxAmoPairSize && !row.hasReals
+                        ) {
+                            if (!recordSmallAmoPairs(row, matrix.columns, numInts, existingDirect, scan)) return null
+                        }
+                        continue
                     }
-                    continue
-                }
-                val factor = matrix.factorOrNull(slot) ?: continue
-                if (factor is Clause) {
-                    if (factor.literals.size == 2) {
-                        val l0 = factor.literals[0]
-                        val l1 = factor.literals[1]
-                        val c0 = binaryLitCode(numInts + Lit.variable(l0), Lit.isPositive(l0))
-                        val c1 = binaryLitCode(numInts + Lit.variable(l1), Lit.isPositive(l1))
-                        existingBinary.add(packUnorderedPair(c0, c1))
+                    val factor = matrix.factorOrNull(slot) ?: continue
+                    if (factor is Clause) {
+                        if (factor.literals.size == 2) {
+                            val l0 = factor.literals[0]
+                            val l1 = factor.literals[1]
+                            val c0 = binaryLitCode(numInts + Lit.variable(l0), Lit.isPositive(l0))
+                            val c1 = binaryLitCode(numInts + Lit.variable(l1), Lit.isPositive(l1))
+                            existingBinary.add(packUnorderedPair(c0, c1))
+                        } else {
+                            hasNonBinary = true
+                        }
                     } else {
                         hasNonBinary = true
-                    }
-                } else {
-                    hasNonBinary = true
-                    for (imp in factor.impliedLinearRows) {
-                        if (imp.activator == LinearRow.ALWAYS && imp.size == 2) {
-                            val c0 = termToDiscreteOrNeg(imp.ref(0), numInts)
-                            val c1 = termToDiscreteOrNeg(imp.ref(1), numInts)
-                            if (c0 >= 0 && c1 >= 0) existingDirect.add(packUnorderedPair(c0, c1))
-                        } else if (imp.activator != LinearRow.ALWAYS && imp.size == 1) {
-                            val c0 = termToDiscreteOrNeg(imp.ref(0), numInts)
-                            if (c0 >= 0) existingDirect.add(packUnorderedPair(numInts + imp.activator, c0))
+                        for (imp in factor.impliedLinearRows) {
+                            scan.charge(DEFAULT_PASS_WORK_WEIGHT)
+                            if (scan.poll()) return null
+                            if (imp.activator == LinearRow.ALWAYS && imp.size == 2) {
+                                val c0 = termToDiscreteOrNeg(imp.ref(0), numInts)
+                                val c1 = termToDiscreteOrNeg(imp.ref(1), numInts)
+                                if (c0 >= 0 && c1 >= 0) existingDirect.add(packUnorderedPair(c0, c1))
+                            } else if (imp.activator != LinearRow.ALWAYS) {
+                                val gCol = numInts + imp.activator
+                                for (k in 0 until imp.size) {
+                                    scan.charge(DEFAULT_PASS_WORK_WEIGHT)
+                                    if (scan.poll()) return null
+                                    val c = termToDiscreteOrNeg(imp.ref(k), numInts)
+                                    if (c >= 0) existingDirect.add(packUnorderedPair(gCol, c))
+                                }
+                                if (imp.size == 1 && Term.isInt(imp.ref(0))) {
+                                    singleTermGuarded.add(packOrderedPair(imp.activator, Term.intVar(imp.ref(0))))
+                                }
+                            }
                         }
                     }
                 }
+                if (scan.stopped) return null
             }
             val maxPerCand = matrix.tuning.probeMaxImpliedPerCandidate
             val maxTotal = matrix.tuning.probeMaxImpliedRows(matrix.liveSlotCount)
@@ -2055,30 +2134,38 @@ private class FiniteProbeLifter private constructor(
                 hasNonBinaryFactor = hasNonBinary,
                 existingBinaryImplications = existingBinary,
                 existingDirectPairs = existingDirect,
+                singleTermGuardedPairs = singleTermGuarded,
             )
         }
 
+        @Suppress("ReturnCount")
         private fun recordSmallAmoPairs(
             row: MatrixRow.LongRow,
             cols: MatrixColumns,
             numInts: Int,
             existingDirect: LongHashSet,
-        ) {
+            scan: PresolveScan,
+        ): Boolean {
             val rCols = IntArray(row.size) { k ->
                 val c = termToDiscreteOrNeg(row.refs[k], numInts)
-                if (c < 0) return
-                if (c < numInts && (!cols.isIntClosed(c) || cols.intLower(c) != 0L || cols.intUpper(c) != 1L)) return
-                if (row.coeffs[k] != 1L && row.coeffs[k] != -1L) return
+                if (c < 0) return true
+                if (c < numInts && (!cols.isIntClosed(c) || cols.intLower(c) != 0L || cols.intUpper(c) != 1L)) {
+                    return true
+                }
+                if (row.coeffs[k] != 1L && row.coeffs[k] != -1L) return true
                 c
             }
             val upperAmo = row.hasUpper && isUnitAmoSide(row.coeffs, row.upper, 1L)
             val lowerAmo = row.hasLower && isUnitAmoSide(row.coeffs, row.lower, -1L)
-            if (!upperAmo && !lowerAmo) return
+            if (!upperAmo && !lowerAmo) return true
             for (i in rCols.indices) {
                 for (j in i + 1 until rCols.size) {
+                    scan.charge(DEFAULT_PASS_WORK_WEIGHT)
+                    if (scan.poll()) return false
                     existingDirect.add(packUnorderedPair(rCols[i], rCols[j]))
                 }
             }
+            return true
         }
 
         private fun isUnitAmoSide(coeffs: LongArray, rhs: Long, sign: Long): Boolean {
