@@ -156,14 +156,14 @@ kotlin {
 // long runs.
 val cliTierJvmOpt = "-XX:TieredStopAtLevel=1"
 
-// Class loading and linking take a large share of a short JVM solve, so the JVM distribution ships an AOT
-// cache recorded by a training run over the inputs below, next to the recording JDK's release file. The
-// launcher passes the cache only under a JDK with the same release file; the snippets in launcher/ hold that
-// check. A rejected cache logs to stdout, where solver output goes, so both runs silence its log tags.
+// HotSpot eagerly links the classes reached by a recording, even for an unrelated input format.
+// Separate SMT sessions from the other frontends so a short solve pays for only one set of classes.
+// The launchers check the recording JDK's release file. A rejected cache logs to stdout, where solver
+// output goes, so training and launch both silence its log tags.
 val aotCacheName = "klause-cli.aot"
 val aotLogJvmOpt = "-Xlog:aot*=off,cds*=off"
 val aotTrainingCorpus = rootProject.layout.projectDirectory.dir("klause-bench/smoke-corpus")
-val aotTrainingCases = listOf(
+val smtTrainingCases = listOf(
     listOf("smtlib/lra-scoped-near-parallel.smt2"),
     listOf("smtlib/lra-scoped-near-parallel-unsat.smt2"),
     listOf("smtlib/lra-rational.smt2"),
@@ -174,6 +174,8 @@ val aotTrainingCases = listOf(
     listOf("smtlib/real-function-congruence.smt2"),
     listOf("smtlib/wide-array-function.smt2"),
     listOf("smtlib/euclidean-conflict.smt2"),
+)
+val generalTrainingCases = listOf(
     listOf("dimacs/random3sat-50-200.cnf"),
     listOf("dimacs/maxsat-tiny.wcnf"),
     listOf("opb/setcover-tiny.opb"),
@@ -218,7 +220,9 @@ tasks.withType<CreateStartScripts>().configureEach {
         }
         val defaults = (defaultJvmOpts ?: emptyList()).joinToString(" ") { "'${it.replace("'", "'\\''")}'" }
         val unixText = unixSnippet.asFile.readText().replace("@DEFAULT_OPTS@", defaults)
-        unixScript.insert(Regex("(?m)^# Stop when \"xargs\" is not available\\."), unixText, before = true)
+        // The snippet expects Gradle to have prepended exactly these three arguments.
+        val javaArgs = Regex("""(?m)^set -- \\\n\s+-classpath "[$]CLASSPATH" \\\n\s+\S+ \\\n\s+"[$]@"\n""")
+        unixScript.insert(javaArgs, unixText, before = false)
         val windowsText = windowsSnippet.asFile.readText().replace(Regex("\r?\n"), "\r\n")
         windowsScript.insert(Regex("(?m)^set CLASSPATH="), windowsText, before = true)
     }
@@ -239,7 +243,6 @@ val stageAotTrainingLib = tasks.register<Sync>("stageAotTrainingLib") {
     }
 }
 
-// HotSpot eagerly links the classes reached by a recording, even for an unrelated input format.
 fun recordCache(taskName: String, directory: String, cases: List<List<String>>) = tasks.register<JavaExec>(taskName) {
     group = "distribution"
     description = "Records the JVM distribution's AOT cache from a training run."
@@ -283,9 +286,8 @@ fun recordCache(taskName: String, directory: String, cases: List<List<String>>) 
     }
 }
 
-val aotCasesByFormat = aotTrainingCases.partition { it.first().startsWith("smtlib/") }
-val recordAotCache = recordCache("recordAotCache", "general", aotCasesByFormat.second)
-val recordSmtAotCache = recordCache("recordSmtAotCache", "smt", aotCasesByFormat.first)
+val recordAotCache = recordCache("recordAotCache", "general", generalTrainingCases)
+val recordSmtAotCache = recordCache("recordSmtAotCache", "smt", smtTrainingCases)
 
 the<DistributionContainer>().named("jvm") {
     contents {
