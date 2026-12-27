@@ -16,6 +16,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
+import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -186,5 +187,59 @@ class NumericalLinearHeuristicsTest {
         assertEquals(1L, sample.intValue(1))
         assertTrue(abs(sample.approximateRealValue(0) - 1.0) <= 1e-4)
         assertTrue(abs(sample.approximateRealValue(1) - 1.0) <= 1e-4)
+    }
+
+    @Test
+    fun `numerical mixed integer splitting preserves parent row tolerance scaling across blocks`() {
+        // Absolute tolerance t = 2^-20:
+        // Block 0: 2*y + x <= 0, x in {0, 1}, y >= 7*t/4 (full source row exponent -1 admits y = 3*t/4, x = 0).
+        // Block 1: 2^30*z + j <= 0, j in {0, 1}, z >= 0 (pulls whole model outside no-scaling window).
+        val tDen = 1L shl 20
+        val semantics = SourceSemantics(
+            SourceFormat.IR,
+            feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(tDen)),
+            ),
+        ).resolve()
+        val yLo = 7.0 / (4.0 * tDen.toDouble())
+        val model = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = Array(2) { IntDomain(0, 1) },
+            factors = listOf(
+                Linear.exact(
+                    intArrayOf(Term.ofRealVar(0), Term.ofIntVar(0)),
+                    listOf(BigFraction.ofLong(2L), BigFraction.ONE),
+                    LinearOp.LE,
+                    BigFraction.ZERO,
+                ),
+                Linear.exact(
+                    intArrayOf(Term.ofRealVar(1), Term.ofIntVar(1)),
+                    listOf(BigFraction.ofLong(1L shl 30), BigFraction.ONE),
+                    LinearOp.LE,
+                    BigFraction.ZERO,
+                ),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(yLo, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        ).withSourceSemantics(semantics)
+        val invocation = SourceSetup.prepare(
+            SourceSetupRequest(
+                SourceAttachment(model),
+                ExecutionOperation.SATISFY,
+                FiniteEngine.BACKTRACK,
+            ),
+        )
+        assertIs<SourceProblemRoute.OpenTheory>(invocation.route)
+        assertEquals(SourceArithmetic.NUMERICAL, invocation.arithmetic)
+
+        val execution = assertLinear(
+            SourceSetup.execute(
+                SourceExecutionRequest(invocation, presolveConfig = PresolveConfig.NONE),
+            ),
+        )
+
+        assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
     }
 }

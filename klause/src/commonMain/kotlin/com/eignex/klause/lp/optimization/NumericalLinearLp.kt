@@ -335,7 +335,13 @@ internal class NumericalLinearLp(
             if (owner.state.depth <= 0 || owner.floatPaused || active()) return@resumeSparse null
             val savedDepth = owner.state.depth
             val savedObjective = owner.state.model.objective
-            if (!owner.push(active)) return@resumeSparse null
+            val preparation = owner.metrics
+            if (!owner.push(active)) {
+                val total = owner.metrics
+                budget.funding?.charge(0L, total.preparationAllocation - preparation.preparationAllocation)
+                budget.observe(preparation = total.preparationWork - preparation.preparationWork)
+                return@resumeSparse null
+            }
             var appendedRow = false
             var replacedObjective = false
             var liveFactors = true
@@ -452,6 +458,9 @@ internal class NumericalLinearLp(
                 if (appendedRow && owner.state.rows.retiredCount > 0) {
                     owner.compact(ExecutionControl.Never)
                 }
+                val total = owner.metrics
+                budget.funding?.charge(0L, total.preparationAllocation - preparation.preparationAllocation)
+                budget.observe(preparation = total.preparationWork - preparation.preparationWork)
             }
         }
     }

@@ -234,16 +234,12 @@ internal fun propagateLinearFbbt(
                         if (lo[c].isFinite() && lo[c] > newHi + absTolerance) {
                             return NumericalFbbtResult.Infeasible
                         }
-                        val minDelta = maxOf(
+                        val improved = !hi[c].isFinite() || newHi < hi[c] - maxOf(
                             absTolerance,
                             LINEAR_FBBT_MIN_REAL_IMPROVEMENT * abs(hi[c]),
-                            if (lo[c].isFinite() && hi[c].isFinite()) {
-                                LINEAR_FBBT_MIN_REAL_IMPROVEMENT * (hi[c] - lo[c])
-                            } else {
-                                0.0
-                            },
+                            if (lo[c].isFinite()) LINEAR_FBBT_MIN_REAL_IMPROVEMENT * (hi[c] - lo[c]) else 0.0,
                         )
-                        if (newHi < hi[c] - minDelta) {
+                        if (improved) {
                             hi[c] = newHi
                             enqueueColumn(c, rowIdx)
                         }
@@ -269,16 +265,12 @@ internal fun propagateLinearFbbt(
                         if (hi[c].isFinite() && newLo > hi[c] + absTolerance) {
                             return NumericalFbbtResult.Infeasible
                         }
-                        val minDelta = maxOf(
+                        val improved = !lo[c].isFinite() || newLo > lo[c] + maxOf(
                             absTolerance,
                             LINEAR_FBBT_MIN_REAL_IMPROVEMENT * abs(lo[c]),
-                            if (lo[c].isFinite() && hi[c].isFinite()) {
-                                LINEAR_FBBT_MIN_REAL_IMPROVEMENT * (hi[c] - lo[c])
-                            } else {
-                                0.0
-                            },
+                            if (hi[c].isFinite()) LINEAR_FBBT_MIN_REAL_IMPROVEMENT * (hi[c] - lo[c]) else 0.0,
                         )
-                        if (newLo > lo[c] + minDelta) {
+                        if (improved) {
                             lo[c] = newLo
                             enqueueColumn(c, rowIdx)
                         }

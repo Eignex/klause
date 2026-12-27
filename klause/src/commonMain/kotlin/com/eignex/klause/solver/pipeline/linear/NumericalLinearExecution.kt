@@ -105,7 +105,14 @@ internal fun executeNumericalOpenLinear(
         invocation.request.engine != FiniteEngine.LOCAL_SEARCH && invocation.request.engine != FiniteEngine.ALNS
     ) {
         val blocks = selection.projectBlocks(layout.groups, stop)
-        if (blocks != null) {
+        val hasPositiveTolerance = invocation.source.semantics.effective.feasibilityTolerance?.isExact == false
+        val parentScale = if (blocks != null && hasPositiveTolerance) model.toleranceRowScale(stop) else null
+        if (blocks != null && (!hasPositiveTolerance || parentScale != null)) {
+            if (parentScale != null) {
+                for (i in blocks.indices) {
+                    blocks[i].selection.problem.installToleranceRowScale(parentScale.projectGroups(layout.groups[i]))
+                }
+            }
             val publication = SourcePublicationObserver(onAccepted)
             val values = request.objective?.let {
                 OpenSourceObjective(requireNotNull(request.minimizedObjective), it, request.maximize)

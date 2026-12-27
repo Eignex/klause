@@ -204,4 +204,32 @@ class NumericalLinearFbbtTest {
         assertEquals(BigFraction.ZERO, tightened.intLower[0])
         assertEquals(BigFraction.ZERO, tightened.intUpper[0])
     }
+
+    @Test
+    fun `propagateLinearFbbt installs finite real bounds from open endpoints and cascades to integers`() {
+        // Real y >= 0 (hi = +Infinity), int x in [0, 10]; rows y <= 2 and x - y <= 0 => x <= 2.
+        val columns = listOf(
+            ExactLpColumn(ExactLpBounds(side(0L), null), integral = false),
+            ExactLpColumn(ExactLpBounds(side(0L), side(10L)), integral = true),
+        )
+        val rows = listOf(
+            row(BigFraction.ofLong(2L), 0 to BigFraction.ONE),
+            row(BigFraction.ZERO, 0 to BigFraction.MINUS_ONE, 1 to BigFraction.ONE),
+        )
+
+        val result = propagateLinearFbbt(
+            rows = rows,
+            numRealVars = 1,
+            numIntVars = 1,
+            columns = columns,
+            intLower = arrayOf(BigFraction.ZERO),
+            intUpper = arrayOf(BigFraction.ofLong(10L)),
+            absTolerance = 1e-6,
+            stop = ExecutionControl.Never,
+        )
+
+        val tightened = assertIs<NumericalFbbtResult.Tightened>(result)
+        assertEquals(1, tightened.tightenedCount)
+        assertEquals(BigFraction.ofLong(2L), tightened.intUpper[0])
+    }
 }
