@@ -597,7 +597,6 @@ internal class BnbEngine(
         sliceStop: ExecutionControl,
         shouldPauseLp: (() -> Boolean)?,
     ): BnbNodeEvaluation? {
-
         var lpResult = if (shouldPauseLp != null) {
             adapter.solveNodeLp(node, node.warmBasis, stop, shouldPauseLp)
         } else {
