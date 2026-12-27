@@ -289,7 +289,7 @@ internal object AmplNlWitnessChecker {
             }
         }
 
-        // 2. Evaluate common expressions in ascending index order.
+        // 2. Prepare point coordinates; common expressions evaluate lazily when reached.
         val coordBoxes = Array(commonLimit) { idx ->
             if (idx < header.variables) RealBox.point(values[idx]) else RealBox.EMPTY
         }
@@ -299,16 +299,9 @@ internal object AmplNlWitnessChecker {
         val coordNegZero = Array<Boolean?>(commonLimit) { idx ->
             idx < header.variables && values[idx].toRawBits() == Long.MIN_VALUE
         }
-        val point = DirectPoint(coordBoxes, coordExact, coordNegZero, exactLiterals, ::checkpoint)
-        for (idx in header.variables until commonLimit) {
-            checkpoint()
-            if (!required[idx - header.variables]) continue
-            val def = commonExprs[idx] ?: continue
-            val eval = evalWithLinear(def.expr, def.linear, point, { "common expression V$idx" }) { return it }
-            coordBoxes[idx] = eval.box
-            coordExact[idx] = eval.exact
-            coordNegZero[idx] = eval.negativeZero
-        }
+        val point = DirectPoint(
+            coordBoxes, coordExact, coordNegZero, exactLiterals, ::checkpoint, header.variables, commonExprs,
+        )
 
         // 3. Check algebraic rows C_i + J_i against r_i.
         fun evaluate(expr: DirectExpr): DirectVal? =
@@ -770,6 +763,22 @@ internal object AmplNlWitnessChecker {
         }
     }
 
+    private fun DirectExpr.visitUnconditionalVariables(visit: (Int) -> Unit) {
+        val stack = ArrayDeque<DirectExpr>()
+        stack.addLast(this)
+        while (stack.isNotEmpty()) {
+            when (val node = stack.removeLast()) {
+                is DirectExpr.Const -> Unit
+                is DirectExpr.Var -> visit(node.index)
+                is DirectExpr.Piecewise -> stack.addLast(node.operand)
+                is DirectExpr.Op -> when (node.opcode) {
+                    35, 20, 21, 70, 71 -> node.args.firstOrNull()?.let(stack::addLast)
+                    else -> node.args.forEach(stack::addLast)
+                }
+            }
+        }
+    }
+
     private data class DirectVal(
         val box: RealBox,
         val exact: BigFraction? = null,
@@ -777,13 +786,17 @@ internal object AmplNlWitnessChecker {
     )
 
     // Enclosures of the coordinates, with their exact values and zero signs where known.
+    @Suppress("LongParameterList")
     private class DirectPoint(
         val boxes: Array<RealBox>,
         val exact: Array<BigFraction?>,
         val negativeZero: Array<Boolean?>,
         val exactLiterals: Boolean,
         val checkpoint: (Long) -> Unit,
+        val varCount: Int,
+        val commonExprs: Map<Int, DirectCommon>,
     ) {
+        val commonResults: Array<EvalResult?> = arrayOfNulls(boxes.size - varCount)
         fun value(index: Int) = DirectVal(boxes[index], exact[index], negativeZero[index])
 
         fun retainExact(value: BigFraction): BigFraction? =
@@ -858,25 +871,88 @@ internal object AmplNlWitnessChecker {
                 AmplNlWitnessCheck.Rejected("${subject()} is undefined at point", Double.POSITIVE_INFINITY),
             )
         }
-        val value = point.plusLinear(base, linear)
+        val value = when (val combined = plusLinear(base, linear, point)) {
+            is EvalResult.Value -> combined.value
+            EvalResult.Indeterminate -> refuse(
+                AmplNlWitnessCheck.Unsupported("${subject()} is indeterminate under outward enclosures"),
+            )
+            EvalResult.Undefined -> refuse(
+                AmplNlWitnessCheck.Rejected("${subject()} is undefined at point", Double.POSITIVE_INFINITY),
+            )
+        }
         if (value.exact == null && !value.box.isBounded) {
             refuse(AmplNlWitnessCheck.Unsupported("${subject()} has no finite enclosure"))
         }
         return value
     }
 
-    private fun DirectPoint.plusLinear(base: DirectVal, linear: List<Pair<Int, BigFraction>>): DirectVal {
-        if (linear.isEmpty()) return base
+    private fun evalVar(index: Int, point: DirectPoint): EvalResult {
+        if (index < point.varCount) return EvalResult.Value(point.value(index))
+        val slot = index - point.varCount
+        point.commonResults[slot]?.let { return it }
+        val pending = ArrayDeque<Int>()
+        val queued = HashSet<Int>()
+        fun enqueue(target: Int) {
+            if (target >= point.varCount &&
+                point.commonResults[target - point.varCount] == null &&
+                queued.add(target)
+            ) {
+                pending.addLast(target)
+            }
+        }
+        enqueue(index)
+        val order = ArrayList<Int>()
+        while (pending.isNotEmpty()) {
+            point.checkpoint(1L)
+            val current = pending.removeLast()
+            order.add(current)
+            val def = point.commonExprs[current] ?: continue
+            def.expr.visitUnconditionalVariables(::enqueue)
+            for ((col, coeff) in def.linear) if (!coeff.isZero) enqueue(col)
+        }
+        order.sort()
+        for (idx in order) {
+            val currentSlot = idx - point.varCount
+            if (point.commonResults[currentSlot] != null) continue
+            point.checkpoint(1L)
+            val def = point.commonExprs[idx]
+            val result = if (def == null) EvalResult.Undefined else evalCommon(def, point)
+            point.commonResults[currentSlot] = result
+            if (result is EvalResult.Value) {
+                point.boxes[idx] = result.value.box
+                point.exact[idx] = result.value.exact
+                point.negativeZero[idx] = result.value.negativeZero
+            }
+        }
+        return point.commonResults[slot] ?: EvalResult.Undefined
+    }
+
+    private fun evalCommon(def: DirectCommon, point: DirectPoint): EvalResult {
+        val baseRes = evalExpr(def.expr, point)
+        val base = (baseRes as? EvalResult.Value)?.value ?: return baseRes
+        val combined = plusLinear(base, def.linear, point)
+        val value = (combined as? EvalResult.Value)?.value ?: return combined
+        return if (value.exact == null && !value.box.isBounded) EvalResult.Indeterminate else EvalResult.Value(value)
+    }
+
+    private fun plusLinear(
+        base: DirectVal,
+        linear: List<Pair<Int, BigFraction>>,
+        point: DirectPoint,
+    ): EvalResult {
+        if (linear.isEmpty()) return EvalResult.Value(base)
         var box = base.box
         var total = base.exact
         for ((col, c) in linear) {
             if (!c.isZero) {
-                box = box.plusOutward(enclosure(c).timesOutward(boxes[col]))
-                total = exactAdd(total, exactMul(c, exact[col]))
+                val termRes = evalVar(col, point)
+                val termVal = (termRes as? EvalResult.Value)?.value ?: return termRes
+                box = box.plusOutward(enclosure(c).timesOutward(termVal.box))
+                total = point.exactAdd(total, point.exactMul(c, termVal.exact))
             }
         }
         val mayZero = total?.isZero ?: (box.lower <= 0.0 && box.upper >= 0.0)
-        return DirectVal(box, total, if (mayZero) null else false)
+        return EvalResult.Value(DirectVal(box, total, if (mayZero) null else false))
     }
 
     // A point only for a binary64 value, and never across zero. A decimal can lie outside the binary64 range.
@@ -915,7 +991,7 @@ internal object AmplNlWitnessChecker {
     }
 
     private fun allNegativeZero(signs: List<Boolean?>, resultMayBeZero: Boolean): Boolean? {
-        if (!resultMayBeZero) return false
+        if (!resultMayBeZero || signs.isEmpty()) return false
         var allTrue = true
         for (s in signs) {
             if (s == false) return false
@@ -993,7 +1069,7 @@ internal object AmplNlWitnessChecker {
         is DirectExpr.Const -> EvalResult.Value(
             DirectVal(enclosure(expr.value), point.retainExact(expr.value), expr.negZero),
         )
-        is DirectExpr.Var -> EvalResult.Value(point.value(expr.index))
+        is DirectExpr.Var -> evalVar(expr.index, point)
         is DirectExpr.Piecewise -> {
             val xRes = evalExpr(expr.operand, point)
             val xVal = (xRes as? EvalResult.Value)?.value ?: return xRes
@@ -1113,7 +1189,14 @@ internal object AmplNlWitnessChecker {
                     negativeZeroAbscissa = x.negativeZero,
                 )
                 val img = NonlinearFunctionTable.forwardNumerical(op, listOf(y.box, x.box))
-                if (img.isEmpty) EvalResult.Undefined else EvalResult.Value(DirectVal(img))
+                if (img.isEmpty) {
+                    EvalResult.Undefined
+                } else {
+                    val mayZero = img.lower <= 0.0 && img.upper >= 0.0
+                    val yZeroSign = if (y.isCertainZero()) y.negativeZero else if (y.mayBeZero()) null else false
+                    val nz = allNegativeZero(listOf(yZeroSign, x.signNegative()?.not()), mayZero)
+                    EvalResult.Value(DirectVal(img, null, nz))
+                }
             }
             49 -> evalUnary(NonlinearOperator.Atan, expr.args[0], point)
             50 -> evalUnary(NonlinearOperator.Asinh, expr.args[0], point)
@@ -1330,7 +1413,8 @@ internal object AmplNlWitnessChecker {
         if (!img.isBounded) return EvalResult.Indeterminate
         val preservesZeroSign = op == NonlinearOperator.Tanh || op == NonlinearOperator.Tan ||
             op == NonlinearOperator.Sqrt || op == NonlinearOperator.Sinh || op == NonlinearOperator.Sin ||
-            op == NonlinearOperator.Atan || op == NonlinearOperator.Asin
+            op == NonlinearOperator.Atanh || op == NonlinearOperator.Atan || op == NonlinearOperator.Asinh ||
+            op == NonlinearOperator.Asin
         val nz = if (preservesZeroSign && img.lower <= 0.0 && img.upper >= 0.0) {
             if (v.isCertainZero()) v.negativeZero else null
         } else {
@@ -1456,7 +1540,7 @@ internal object AmplNlWitnessChecker {
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
     private fun evalCondition(expr: DirectExpr, point: DirectPoint): CondTruth = when (expr) {
         is DirectExpr.Const -> if (expr.value.isZero) CondTruth.FALSE else CondTruth.TRUE
-        is DirectExpr.Var -> truthOfValue(point.value(expr.index))
+        is DirectExpr.Var -> evalVar(expr.index, point).truth(::truthOfValue)
         is DirectExpr.Piecewise -> evalExpr(expr, point).truth(::truthOfValue)
         is DirectExpr.Op -> when (expr.opcode) {
             20, 71 -> evalShortCircuit(expr.args, CondTruth.FALSE, point)
@@ -1468,25 +1552,74 @@ internal object AmplNlWitnessChecker {
             29 -> evalCompare(expr.args[0], expr.args[1], point) { a, b -> compareLt(b, a) }
             30 -> evalCompare(expr.args[0], expr.args[1], point, ::compareNe)
             34 -> kleeneNot(evalCondition(expr.args[0], point))
-            74 -> {
-                val vals = ArrayList<DirectVal>(expr.args.size)
-                for (arg in expr.args) {
-                    when (val r = evalExpr(arg, point)) {
-                        is EvalResult.Value -> vals.add(r.value)
-                        EvalResult.Indeterminate -> return CondTruth.INDETERMINATE
-                        EvalResult.Undefined -> return CondTruth.UNDEFINED
-                    }
-                }
-                var acc = CondTruth.TRUE
-                for (i in vals.indices) {
-                    for (j in i + 1 until vals.size) {
-                        acc = kleeneAnd(acc, compareNe(vals[i], vals[j]))
-                    }
-                }
-                acc
-            }
+            74 -> evalAllDifferent(expr.args, point)
             else -> evalExpr(expr, point).truth(::truthOfValue)
         }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private fun evalAllDifferent(args: List<DirectExpr>, point: DirectPoint): CondTruth {
+        val vals = ArrayList<DirectVal>(args.size)
+        for (arg in args) {
+            point.checkpoint(1L)
+            when (val r = evalExpr(arg, point)) {
+                is EvalResult.Value -> vals.add(r.value)
+                EvalResult.Indeterminate -> return CondTruth.INDETERMINATE
+                EvalResult.Undefined -> return CondTruth.UNDEFINED
+            }
+        }
+        if (vals.size < 2) return CondTruth.TRUE
+        val exactSeen = HashSet<BigFraction>(vals.size)
+        var allExact = true
+        for (v in vals) {
+            point.checkpoint(1L)
+            val ex = v.exact
+            if (ex != null) {
+                if (!exactSeen.add(ex)) return CondTruth.FALSE
+            } else {
+                allExact = false
+            }
+        }
+        if (allExact) return CondTruth.TRUE
+        val inexactPoints = HashSet<Double>()
+        val exactPoints = HashSet<Double>()
+        for (v in vals) {
+            point.checkpoint(1L)
+            if (!v.box.isPoint) continue
+            val value = if (v.box.lower == 0.0) 0.0 else v.box.lower
+            if (v.exact == null) {
+                if (value in exactPoints || !inexactPoints.add(value)) return CondTruth.FALSE
+            } else {
+                if (value in inexactPoints) return CondTruth.FALSE
+                exactPoints.add(value)
+            }
+        }
+        vals.sortWith { a, b ->
+            val aLow = if (a.box.lower == 0.0) 0.0 else a.box.lower
+            val bLow = if (b.box.lower == 0.0) 0.0 else b.box.lower
+            aLow.compareTo(bLow)
+        }
+        var hasAny = false
+        var hasInexact = false
+        var maxUpperAny = Double.NEGATIVE_INFINITY
+        var maxUpperInexact = Double.NEGATIVE_INFINITY
+        for (v in vals) {
+            point.checkpoint(1L)
+            if (v.exact == null) {
+                if (hasAny && maxUpperAny >= v.box.lower) return CondTruth.INDETERMINATE
+                if (!hasInexact || v.box.upper > maxUpperInexact) {
+                    maxUpperInexact = v.box.upper
+                    hasInexact = true
+                }
+            } else if (hasInexact && maxUpperInexact >= v.box.lower) {
+                return CondTruth.INDETERMINATE
+            }
+            if (!hasAny || v.box.upper > maxUpperAny) {
+                maxUpperAny = v.box.upper
+                hasAny = true
+            }
+        }
+        return CondTruth.TRUE
     }
 
     // The first condition other than [neutral], which is what an empty or exhausted operand list evaluates to.

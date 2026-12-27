@@ -57,6 +57,8 @@ internal class NlExpressions(
     }
     private val numericalDefinitions = HashMap<PolynomialRealFormula, NlNumericalDefinition>()
     private val numericalDomainBranches = HashMap<PolynomialRealFormula, NlDomainBranches>()
+    private val commonRefDomains = HashMap<Int, PolynomialRealFormula>()
+    private val commonRefIds = HashMap<PolynomialRealFormula, Int>()
     private val totalDomains = HashMap<PolynomialRealFormula, Boolean>()
     private val variablePowerBases = ArrayList<Pair<NlLine, PolynomialExpression>>()
     private var objectiveOrderArguments: MutableMap<PolynomialExpression, PolynomialExpression>? = null
@@ -85,6 +87,17 @@ internal class NlExpressions(
     fun numericalDefinition(domain: PolynomialRealFormula): NlNumericalDefinition? = numericalDefinitions[domain]
 
     fun numericalBranches(domain: PolynomialRealFormula): NlDomainBranches? = numericalDomainBranches[domain]
+
+    fun commonReferenceDomain(id: Int): PolynomialRealFormula = commonRefDomains.getOrPut(id) {
+        val coordinate = functions.auxiliaryReal()
+        val marker = relation(coordinate, PolynomialRelation.EQ, ZERO)
+        commonRefIds[marker] = id
+        marker
+    }
+
+    fun commonReference(domain: PolynomialRealFormula): Int? = commonRefIds[domain]
+
+    fun isTotalDomain(domain: PolynomialRealFormula): Boolean = hasTotalDefinitions(domain)
 
     fun objectiveOrder(expression: PolynomialExpression): PolynomialExpression? =
         objectiveOrderArguments?.get(expression)
@@ -119,7 +132,11 @@ internal class NlExpressions(
                     if (node.id < declarations) NlExpressionValue.Number(coordinate) else {
                         val common = commonValue(node.id)
                             ?: node.line.error("undefined NL common expression ${node.id}")
-                        if (exact) common else NlExpressionValue.Number(coordinate, negativeZero = common.negativeZero)
+                        if (exact) common else NlExpressionValue.Number(
+                            coordinate,
+                            domain = if (hasTotalDefinitions(common.domain)) TRUE else commonReferenceDomain(node.id),
+                            negativeZero = common.negativeZero,
+                        )
                     }
                 }
 
@@ -216,7 +233,7 @@ internal class NlExpressions(
     private fun negativeZero(frame: Frame, result: PolynomialExpression): PolynomialRealFormula? {
         fun operand(index: Int) = frame.values[index].numberValue()
         return when (frame.opcode) {
-            0 -> nlAllSigns(listOf(operand(0).negativeZero, operand(1).negativeZero))
+            0, 54 -> nlAllSigns(frame.values.map { it.numberValue().negativeZero })
             1, 6 -> nlAllSigns(listOf(operand(0).negativeZero, operand(1).negatedZero(::constantSignum)))
             2 -> nlSignedZero(nlIsZero(result, ::constantSignum), operand(0), operand(1), ::constantSignum)
             3 -> nlSignedZero(
@@ -226,7 +243,7 @@ internal class NlExpressions(
             11, 12 -> extremumNegativeZero(frame.values, result)
             16 -> operand(0).negatedZero(::constantSignum)
             35 -> nlSelectZeroSign(frame.values[0].condition(), operand(1).negativeZero, operand(2).negativeZero)
-            15, 37, 38, 39, 40, 41, 49, 51 -> operand(0).negativeZero
+            15, 37, 38, 39, 40, 41, 47, 49, 50, 51 -> operand(0).negativeZero
             64 -> null
             else -> FALSE
         }
