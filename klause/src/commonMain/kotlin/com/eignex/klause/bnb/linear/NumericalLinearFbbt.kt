@@ -43,7 +43,19 @@ internal class LinearFbbtAdjacency(
     val colRows: IntArray,
 ) {
     companion object {
-        fun build(rows: List<ExactRationalInequality>, totalCols: Int): LinearFbbtAdjacency {
+        fun build(
+            rows: List<ExactRationalInequality>,
+            totalCols: Int,
+            reserveAllocation: (Long) -> Boolean = { true },
+        ): LinearFbbtAdjacency? {
+            var totalEntries = 0L
+            for (row in rows) {
+                for (c in row.columns) {
+                    if (c in 0 until totalCols) totalEntries++
+                }
+            }
+            val bytes = (2L * (totalCols.toLong() + 1L) + totalEntries) * 4L + 96L
+            if (!reserveAllocation(bytes)) return null
             val counts = IntArray(totalCols + 1)
             for (row in rows) {
                 for (c in row.columns) {
@@ -90,12 +102,25 @@ internal fun propagateLinearFbbt(
     maxPasses: Int = LpTuning.DEFAULT.fbbtMaxPasses,
     workBudget: Long = Long.MAX_VALUE,
     onWork: (Long) -> Unit = {},
+    reserveAllocation: (Long) -> Boolean = { true },
     stop: ExecutionControl,
 ): NumericalFbbtResult {
     val totalCols = numRealVars + numIntVars
     if (rows.isEmpty() || totalCols == 0 || maxPasses <= 0 || workBudget <= 0L || relTolerance > 0.0 || stop()) {
         return NumericalFbbtResult.Tightened(intLower, intUpper, 0)
     }
+    var maxRowLen = 0
+    for (row in rows) {
+        if (row.columns.size > maxRowLen) maxRowLen = row.columns.size
+    }
+    val rowCount = rows.size.toLong()
+    val workBytes = (2L * totalCols.toLong() + 4L * numIntVars.toLong() + 2L * maxRowLen.toLong()) * 8L +
+        2L * rowCount * 4L + (if (seed != null) 2L else 1L) * rowCount + 256L
+    if (!reserveAllocation(workBytes)) {
+        return NumericalFbbtResult.Tightened(intLower, intUpper, 0)
+    }
+    val adj = adjacency ?: LinearFbbtAdjacency.build(rows, totalCols, reserveAllocation)
+        ?: return NumericalFbbtResult.Tightened(intLower, intUpper, 0)
 
     val lo = DoubleArray(totalCols) { col ->
         val exact = if (col < numRealVars) {
@@ -153,10 +178,11 @@ internal fun propagateLinearFbbt(
         }
     }
 
-    val adj = adjacency ?: LinearFbbtAdjacency.build(rows, totalCols)
-    var currentWave = IntArrayList(minOf(rows.size, 64))
-    var nextWave = IntArrayList(minOf(rows.size, 64))
+    var currentWave = IntArrayList(rows.size)
+    var nextWave = IntArrayList(rows.size)
     val inNext = BooleanArray(rows.size)
+    val coeffs = DoubleArray(maxRowLen)
+    val termMin = DoubleArray(maxRowLen)
 
     fun markNextColumn(col: Int, skipRow: Int) {
         for (p in adj.colStart[col] until adj.colStart[col + 1]) {
@@ -225,8 +251,6 @@ internal fun propagateLinearFbbt(
                 var infCount = 0
                 var infPos = -1
                 var skipRow = false
-                val coeffs = DoubleArray(k)
-                val termMin = DoubleArray(k)
                 for (i in 0 until k) {
                     val c = row.columns[i]
                     if (c !in 0 until totalCols) {
@@ -350,39 +374,53 @@ internal fun propagateLinearFbbt(
     }
 
     val outSeed = if (captureSeed) {
-        val pending = if (interrupted && stoppedWavePos >= 0) {
-            val out = IntArrayList(currentWave.size - stoppedWavePos + nextWave.size)
-            val seen = BooleanArray(rows.size)
-            for (j in stoppedWavePos until currentWave.size) {
-                val r = currentWave[j]
-                if (!seen[r]) {
-                    seen[r] = true
-                    out.add(r)
-                }
-            }
-            for (j in 0 until nextWave.size) {
-                val r = nextWave[j]
-                if (!seen[r]) {
-                    seen[r] = true
-                    out.add(r)
-                }
-            }
-            out.toIntArray()
+        val pendingBound = if (interrupted && stoppedWavePos >= 0) {
+            (currentWave.size - stoppedWavePos + nextWave.size).toLong()
         } else {
-            IntArray(0)
+            0L
         }
-        LinearFbbtSeed(
-            realLo = lo.copyOf(numRealVars),
-            realHi = hi.copyOf(numRealVars),
-            intLo = intLoCur.copyOf(),
-            intHi = intHiCur.copyOf(),
-            pendingRows = pending,
-        )
+        val seedBytes = (2L * numRealVars.toLong() + 2L * numIntVars.toLong()) * 8L +
+            pendingBound * 4L + (if (pendingBound > 0L) rows.size.toLong() else 0L) + 128L
+        if (!reserveAllocation(seedBytes)) {
+            null
+        } else {
+            val pending = if (interrupted && stoppedWavePos >= 0) {
+                val out = IntArrayList(currentWave.size - stoppedWavePos + nextWave.size)
+                val seen = BooleanArray(rows.size)
+                for (j in stoppedWavePos until currentWave.size) {
+                    val r = currentWave[j]
+                    if (!seen[r]) {
+                        seen[r] = true
+                        out.add(r)
+                    }
+                }
+                for (j in 0 until nextWave.size) {
+                    val r = nextWave[j]
+                    if (!seen[r]) {
+                        seen[r] = true
+                        out.add(r)
+                    }
+                }
+                out.toIntArray()
+            } else {
+                IntArray(0)
+            }
+            LinearFbbtSeed(
+                realLo = lo.copyOf(numRealVars),
+                realHi = hi.copyOf(numRealVars),
+                intLo = intLoCur.copyOf(),
+                intHi = intHiCur.copyOf(),
+                pendingRows = pending,
+            )
+        }
     } else {
         null
     }
 
     if (!anyIntTightened) return NumericalFbbtResult.Tightened(intLower, intUpper, 0, outSeed)
+    if (!reserveAllocation(2L * numIntVars.toLong() * 8L + 64L)) {
+        return NumericalFbbtResult.Tightened(intLower, intUpper, 0, outSeed)
+    }
     val outLower = intLower.copyOf()
     val outUpper = intUpper.copyOf()
     var tightened = 0

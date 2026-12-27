@@ -42,6 +42,7 @@ internal class PrimalSimplexPhases(
         progress: SolveProgress,
         phaseOneLongSteps: Boolean,
         phaseOneIncrementalValues: Boolean,
+        canRetryUnscaled: Boolean = false,
     ): PrimalPhaseResult {
         val m = model.m
         val numVars = model.numVars
@@ -67,7 +68,9 @@ internal class PrimalSimplexPhases(
                 return PrimalPhaseResult.FAILED
             }
             val bland = phaseOneDegenerate >= blandStall
-            if (phaseOneDegenerate.toLong() >= tuning.dualStallEpochFactor.toLong() * blandStall.toLong()) {
+            if (canRetryUnscaled &&
+                phaseOneDegenerate.toLong() >= tuning.dualStallEpochFactor.toLong() * blandStall.toLong()
+            ) {
                 return PrimalPhaseResult.NUMERICAL_FAILURE
             }
             var w = phaseOneViolation(model, numerical, beta, gamma)
@@ -315,6 +318,7 @@ internal class PrimalSimplexPhases(
         rowPtr: IntArray,
         rowCols: IntArray,
         rowVals: DoubleArray,
+        canRetryUnscaled: Boolean = false,
     ): PrimalPhaseResult {
         val m = model.m
         val numVars = model.numVars
@@ -348,7 +352,9 @@ internal class PrimalSimplexPhases(
             if (control.workExhausted()) return stopped(LpFloatTermination.WORK)
             // Floating Bland ordering is a bounded anti-cycling heuristic, not a termination proof.
             val bland = progress.primalDegenerate >= blandStall
-            if (progress.primalDegenerate.toLong() >= tuning.dualStallEpochFactor.toLong() * blandStall.toLong()) {
+            if (canRetryUnscaled &&
+                progress.primalDegenerate.toLong() >= tuning.dualStallEpochFactor.toLong() * blandStall.toLong()
+            ) {
                 return PrimalPhaseResult.NUMERICAL_FAILURE
             }
             if (bland && !progress.primalBlandActive) observations.numericalMetrics.primalBlandEntries++

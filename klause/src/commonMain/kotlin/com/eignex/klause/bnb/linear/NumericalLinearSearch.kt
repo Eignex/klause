@@ -121,7 +121,7 @@ internal class NumericalLinearSearch(
         val booleans: Map<Int, Boolean>,
         val rows: List<ExactRationalInequality>,
         val rowExponents: IntArray,
-        val adjacency: LinearFbbtAdjacency,
+        val adjacency: LinearFbbtAdjacency?,
     ) {
         var rootFbbtSeed: LinearFbbtSeed? = null
         var rootFbbtInfeasible: Boolean = false
@@ -214,24 +214,29 @@ internal class NumericalLinearSearch(
         )
         val fbbtRelTol = sourcePolicy?.relative?.toDouble() ?: 0.0
         val isRegionRoot = condition.lower.isEmpty() && condition.upper.isEmpty()
-        val fbbt = propagateLinearFbbt(
-            rows = rows,
-            numRealVars = source.problem.numRealVars,
-            numIntVars = source.problem.numIntVars,
-            columns = source.columns,
-            intLower = rawBox.lower,
-            intUpper = rawBox.upper,
-            absTolerance = fbbtAbsTol,
-            relTolerance = fbbtRelTol,
-            rowExponents = activeRegion.rowExponents,
-            adjacency = activeRegion.adjacency,
-            seed = activeRegion.rootFbbtSeed,
-            captureSeed = isRegionRoot && activeRegion.rootFbbtSeed?.complete != true,
-            maxPasses = budget.lpTuning.fbbtMaxPasses,
-            workBudget = budget.funding?.availableWork ?: Long.MAX_VALUE,
-            onWork = { units -> budget.observe(floatWork = units) },
-            stop = stop,
-        )
+        val fbbt = if (activeRegion.adjacency != null) {
+            propagateLinearFbbt(
+                rows = rows,
+                numRealVars = source.problem.numRealVars,
+                numIntVars = source.problem.numIntVars,
+                columns = source.columns,
+                intLower = rawBox.lower,
+                intUpper = rawBox.upper,
+                absTolerance = fbbtAbsTol,
+                relTolerance = fbbtRelTol,
+                rowExponents = activeRegion.rowExponents,
+                adjacency = activeRegion.adjacency,
+                seed = activeRegion.rootFbbtSeed,
+                captureSeed = isRegionRoot && activeRegion.rootFbbtSeed?.complete != true,
+                maxPasses = budget.lpTuning.fbbtMaxPasses,
+                workBudget = budget.funding?.availableWork ?: Long.MAX_VALUE,
+                onWork = { units -> budget.observe(floatWork = units) },
+                reserveAllocation = { bytes -> budget.funding?.reserveAllocation(bytes) ?: true },
+                stop = stop,
+            )
+        } else {
+            NumericalFbbtResult.Tightened(rawBox.lower, rawBox.upper, 0)
+        }
         val box = when (fbbt) {
             NumericalFbbtResult.Infeasible -> {
                 if (isRegionRoot) activeRegion.rootFbbtInfeasible = true
@@ -581,7 +586,10 @@ internal class NumericalLinearSearch(
     ): Region? =
         region?.takeIf { it.booleans == condition.bools }
             ?: source.rowsWithExponents(condition, stop)?.let { (r, exp) ->
-                val adj = LinearFbbtAdjacency.build(r, source.problem.numRealVars + source.problem.numIntVars)
+                val totalCols = source.problem.numRealVars + source.problem.numIntVars
+                val adj = LinearFbbtAdjacency.build(r, totalCols) { bytes ->
+                    budget.funding?.reserveAllocation(bytes) ?: true
+                }
                 Region(condition.bools, r, exp, adj).also { region = it }
             }
 

@@ -1618,6 +1618,10 @@ internal class RevisedSimplex(
             !solveControl.restartsExhausted(progress)
         ) {
             installUnscaledFallback(model)
+            progress.dualStallPressure = 0
+            progress.dualEpochSteps = 0L
+            progress.dualEscalations = 0
+            progress.primalDegenerate = 0
             return numericalSolve(progress, block, false, reset = false)
         }
         val result = if (model.exactState != null && cancellation()) {
@@ -2819,7 +2823,11 @@ internal class RevisedSimplex(
     // ratio test passes crossings that leave a negative slope. FAILED with w > 0 is only an infeasibility candidate.
     private suspend fun primalPhase1(progress: SolveProgress): IterationResult =
         profiled(SimplexProfilePhase.FEASIBILITY_REPAIR) {
-            when (primalPhases.repair(model, numerical, progress, phaseOneLongSteps, phaseOneIncrementalValues)) {
+            val canRetryUnscaled = allowUnscaledFallback && numerical.applied &&
+                !solveControl.restartsExhausted(progress)
+            when (primalPhases.repair(
+                model, numerical, progress, phaseOneLongSteps, phaseOneIncrementalValues, canRetryUnscaled,
+            )) {
                 PrimalPhaseResult.COMPLETE -> IterationResult.CONTINUE
                 PrimalPhaseResult.RESTART -> IterationResult.RESTART
                 PrimalPhaseResult.BASIS_CHANGED -> IterationResult.BASIS_CHANGED
@@ -2866,10 +2874,12 @@ internal class RevisedSimplex(
                 is CoreStepOutcome.Done -> return step.result
                 is CoreStepOutcome.Restart -> {
                     if (!beginRestart(progress)) return stopped(requireNotNull(observations.termination))
-                    if (tuning.perturbationMaxRounds > 0 &&
+                    if (allowUnscaledFallback && numerical.applied && !solveControl.restartsExhausted(progress) &&
+                        tuning.perturbationMaxRounds > 0 &&
                         progress.restarts >= 3 * (tuning.perturbationMaxRounds + 1)
                     ) {
-                        return stopped(LpFloatTermination.NUMERICAL)
+                        numericalFailure = true
+                        return null
                     }
                     curWarm = null
                     curReuse = true
@@ -2935,6 +2945,7 @@ internal class RevisedSimplex(
         }
         return when (primalPhases.optimize(
             model, numerical, progress, beta, primalPricingTolerance, rowPtr, rowCols, rowVals,
+            canRetryUnscaled = allowUnscaledFallback && numerical.applied && !solveControl.restartsExhausted(progress),
         )) {
             PrimalPhaseResult.COMPLETE -> CoreStepOutcome.Done(
                 if (model.exactState == null && !primalFeasible(beta)) {
