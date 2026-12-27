@@ -2,15 +2,11 @@ package com.eignex.klause.bnb.linear
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.formats.flatzinc.flatZincSemantics
 import com.eignex.klause.ir.Factor
-import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemantics
-import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -29,19 +25,12 @@ import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class NumericalLinearSearchTest {
-    private val numericalSemantics = SourceSemantics(
-        SourceFormat.FLATZINC,
-        floats = FloatSemantics.Continuous,
-        feasibilityTolerance = SourceTolerance(
-            absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(1_000_000L)),
-        ),
-    ).resolve()
+    private val numericalSemantics = flatZincSemantics.resolve()
 
     private fun optimize(
         problem: Problem,
@@ -188,7 +177,12 @@ class NumericalLinearSearchTest {
             realUpper = DoubleArray(2) { Double.POSITIVE_INFINITY },
         )
 
-        val result = optimize(problem, LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0)), maximize = true)
+        val result = optimize(
+            problem,
+            LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0)),
+            maximize = true,
+            presolve = PresolveConfig.NONE,
+        )
 
         assertIs<OpenTheoryOptimum.Unbounded>(result)
     }
@@ -283,13 +277,18 @@ class NumericalLinearSearchTest {
 
     @Test
     fun `attained continuous leaf with binary64 objective rounding should certify optimality`() {
-        // min 1.0*x + 1e-16*y s.t. x >= 1, y >= 1: binary64 sum 1.0 + 1e-16 rounds down to 1.0,
+        // Reals: 0=x, 1=y (x >= 1, y >= 1). Bool 0 selects x >= 1 (true) or x < 1 (false, infeasible).
+        // min 1.0*x + 1e-16*y: binary64 sum 1.0 + 1e-16 rounds down to 1.0,
         // while exact linearValue is 1 + 1e-16 > 1.0. Leaf must close as optimal under zero gap tolerance.
+        val factors = arrayOf<Factor>(
+            realRow(intArrayOf(0), doubleArrayOf(-1.0), LinearOp.LE, -1.0,
+                reification = Linear.Reification.EQUIVALENT, activatorLit = Lit.make(0, true)),
+        )
         val problem = Problem(
-            numBoolVars = 0,
+            numBoolVars = 1,
             numIntVars = 0,
             intDomains = emptyArray(),
-            factors = emptyArray(),
+            factors = factors,
             numRealVars = 2,
             realLower = doubleArrayOf(1.0, 1.0),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
