@@ -92,13 +92,17 @@ internal data class ElementSelectionKey(
     val arr: List<Long>,
 )
 
+internal class ArrayShape(val dims: IntArray, val startIndex: Int)
+
+private class BracketSpec(val lo: Int, val hi: Int, val wildcard: Boolean)
+
 internal object Compiler {
     internal class Builder(
         private val settings: ProblemSettings = KlauseConfig.current.problemSettings(),
         private val semantics: EffectiveSourceSemantics = xcsp3Semantics.resolve(),
     ) : CnfLowering {
         internal val varIds = LinkedHashMap<String, Int>() // resolved name (incl. array cells) -> int var id
-        internal val arrayDims = HashMap<String, IntArray>() // array id -> declared dimension sizes
+        internal val arrayShapes = HashMap<String, ArrayShape>() // array id -> declared dimension sizes and start index
         internal val problemBuilder = ProblemBuilder(settings, semantics)
         internal val domains get() = problemBuilder.intDomains
         private val divModOperands = HashMap<FExpr, Int>()
@@ -154,8 +158,11 @@ internal object Compiler {
                     val id = e.attr("id")
                     val dims = bracketInts(e.attr("size"))
                     if (dims.isEmpty()) throw UnsupportedXcsp3Exception("array size '${e.attr("size")}'")
-                    arrayDims[id] = dims // retained so `<matrix>` refs reshape from the shape
-                    val mixed = mixedCellDomains(e, id, dims)
+                    val startIndex = arrayStartIndex(e, id)
+                    validateArrayShape(id, dims, startIndex)
+                    val shape = ArrayShape(dims, startIndex)
+                    arrayShapes[id] = shape // retained so `<matrix>` refs and slices reshape from the shape
+                    val mixed = mixedCellDomains(e, id, shape)
                     val uniform = if (mixed == null) domainFor(e) else null
 
                     // Cells are named x[i], x[i][j], … so index refs and `x[…][]` wildcards resolve.
@@ -168,7 +175,7 @@ internal object Compiler {
                             if (dom != null) addVar(prefix, dom)
                             return
                         }
-                        for (i in 0 until dims[d]) declareCells("$prefix[$i]", d + 1)
+                        for (i in 0 until dims[d]) declareCells("$prefix[${startIndex + i}]", d + 1)
                     }
                     declareCells(id, 0)
                 }
@@ -177,11 +184,26 @@ internal object Compiler {
             }
         }
 
+        private fun arrayStartIndex(e: XmlElement, id: String): Int {
+            val raw = e.attr("startIndex").trim()
+            if (raw.isEmpty()) return 0
+            return raw.toIntOrNull() ?: throw UnsupportedXcsp3Exception("array '$id': invalid startIndex '$raw'")
+        }
+
+        private fun validateArrayShape(id: String, dims: IntArray, startIndex: Int) {
+            for (d in dims) {
+                if (d < 0) throw UnsupportedXcsp3Exception("array '$id': negative dimension $d")
+                if (d > 0 && startIndex.toLong() + d - 1L > Int.MAX_VALUE) {
+                    throw UnsupportedXcsp3Exception("array '$id': index exceeds 32-bit range")
+                }
+            }
+        }
+
         // Null for a uniform array. `others` covers every cell no other child lists; an uncovered cell is null.
         // The children are never read through the array's textContent, which would concatenate them into one union.
-        private fun mixedCellDomains(e: XmlElement, id: String, dims: IntArray): Array<IntDomain?>? {
+        private fun mixedCellDomains(e: XmlElement, id: String, shape: ArrayShape): Array<IntDomain?>? {
             if (e.children.none { it.tag == "domain" }) return null
-            val size = dims.fold(1L) { acc, d -> acc * d }
+            val size = shape.dims.fold(1L) { acc, d -> acc * d }
             if (size > Int.MAX_VALUE) throw UnsupportedXcsp3Exception("array '$id' of $size cells")
             val cells = arrayOfNulls<IntDomain>(size.toInt())
             var others: IntDomain? = null
@@ -193,14 +215,14 @@ internal object Compiler {
                         others = dom
                         continue
                     }
-                    forEachCell(domainTargetSpecs(tok, id, dims), dims, 0, 0) { cells[it] = dom }
+                    forEachCell(domainTargetSpecs(tok, id, shape.dims), shape, 0, 0) { cells[it] = dom }
                 }
             }
             others?.let { dom -> for (i in cells.indices) if (cells[i] == null) cells[i] = dom }
             return cells
         }
 
-        private fun domainTargetSpecs(tok: String, id: String, dims: IntArray): List<IntArray> {
+        private fun domainTargetSpecs(tok: String, id: String, dims: IntArray): List<BracketSpec> {
             val specs = if (tok.startsWith("$id[")) parseBracketSpecs(tok, id.length) else null
             if (specs == null || specs.size != dims.size) {
                 throw UnsupportedXcsp3Exception("domain target '$tok' of array '$id'")
@@ -208,13 +230,28 @@ internal object Compiler {
             return specs
         }
 
-        private fun forEachCell(specs: List<IntArray>, dims: IntArray, dim: Int, flat: Int, action: (Int) -> Unit) {
-            if (dim == dims.size) return action(flat)
+        private fun forEachCell(
+            specs: List<BracketSpec>,
+            shape: ArrayShape,
+            dim: Int,
+            flat: Int,
+            action: (Int) -> Unit,
+        ) {
+            if (dim == shape.dims.size) return action(flat)
             val spec = specs[dim]
-            val lo = if (spec[0] == Int.MIN_VALUE) 0 else spec[0]
-            val hi = if (spec[1] == Int.MAX_VALUE) dims[dim] - 1 else spec[1]
-            if (lo < 0 || hi >= dims[dim]) throw UnsupportedXcsp3Exception("domain target index out of range")
-            for (i in lo..hi) forEachCell(specs, dims, dim + 1, flat * dims[dim] + i, action)
+            val start = shape.startIndex
+            val size = shape.dims[dim]
+            if (size == 0) {
+                if (spec.wildcard) return
+                throw UnsupportedXcsp3Exception("domain target index out of range")
+            }
+            val maxIndex = start + size - 1
+            val lo = if (spec.wildcard) start else spec.lo
+            val hi = if (spec.wildcard) maxIndex else spec.hi
+            if (lo < start || hi > maxIndex || lo > hi) {
+                throw UnsupportedXcsp3Exception("domain target index out of range")
+            }
+            for (i in lo..hi) forEachCell(specs, shape, dim + 1, flat * size + (i - start), action)
         }
 
         internal fun addVar(name: String, dom: IntDomain) {
@@ -230,9 +267,9 @@ internal object Compiler {
             val alias = e.attr("as")
             if (alias.isBlank()) throw UnsupportedXcsp3Exception("empty domain")
             varIds[alias]?.let { return domains[it] }
-            // A declared array's first cell is `alias[0]…[0]`, indexed directly; the scan below is a fallback.
-            arrayDims[alias]?.let { dims ->
-                varIds[alias + "[0]".repeat(dims.size)]?.let { return domains[it] }
+            // A declared array's first cell is `alias[start]…[start]`, indexed directly; the scan below is a fallback.
+            arrayShapes[alias]?.let { shape ->
+                varIds[alias + "[${shape.startIndex}]".repeat(shape.dims.size)]?.let { return domains[it] }
             }
             val cell = varIds.keys.firstOrNull { it.startsWith("$alias[") }
                 ?: throw UnsupportedXcsp3Exception("unknown domain alias '$alias'")
@@ -611,10 +648,10 @@ internal object Compiler {
             val specs = parseBracketSpecs(tok, br) ?: return listOf(tok)
             // A declared array of matching rank generates exactly the selected names, row-major as declared, so
             // positional list semantics are preserved.
-            val dims = arrayDims[base]
-            if (dims != null && dims.size == specs.size) {
+            val shape = arrayShapes[base]
+            if (shape != null && shape.dims.size == specs.size) {
                 val out = ArrayList<String>()
-                generateCells(base, specs, dims, 0, StringBuilder(base), out)
+                generateCells(specs, shape, 0, StringBuilder(base), out)
                 return out
             }
             val cells = cellsByBase[base] ?: return emptyList()
@@ -625,9 +662,8 @@ internal object Compiler {
 
         // Keeps only declared names, row-major to match declareVar's cell order.
         private fun generateCells(
-            base: String,
-            specs: List<IntArray>,
-            dims: IntArray,
+            specs: List<BracketSpec>,
+            shape: ArrayShape,
             dim: Int,
             sb: StringBuilder,
             out: ArrayList<String>,
@@ -638,21 +674,29 @@ internal object Compiler {
                 return
             }
             val spec = specs[dim]
-            val lo = if (spec[0] == Int.MIN_VALUE) 0 else spec[0]
-            val hi = if (spec[1] == Int.MAX_VALUE) dims[dim] - 1 else spec[1]
+            val start = shape.startIndex
+            val size = shape.dims[dim]
+            if (size == 0) {
+                if (spec.wildcard) return
+                throw UnsupportedXcsp3Exception("array index out of range")
+            }
+            val maxIndex = start + size - 1
+            val lo = if (spec.wildcard) start else spec.lo
+            val hi = if (spec.wildcard) maxIndex else spec.hi
+            if (lo < start || hi > maxIndex || lo > hi) {
+                throw UnsupportedXcsp3Exception("array index out of range")
+            }
             val mark = sb.length
-            var i = lo
-            while (i <= hi) {
+            for (i in lo..hi) {
                 sb.append('[').append(i).append(']')
-                generateCells(base, specs, dims, dim + 1, sb, out)
+                generateCells(specs, shape, dim + 1, sb, out)
                 sb.setLength(mark)
-                i++
             }
         }
 
-        // A wildcard is the full integer range. Null when the tail is not a clean run of `[...]` groups.
-        private fun parseBracketSpecs(tok: String, from: Int): List<IntArray>? {
-            val specs = ArrayList<IntArray>()
+        // Null when the tail is not a clean run of `[...]` groups.
+        private fun parseBracketSpecs(tok: String, from: Int): List<BracketSpec>? {
+            val specs = ArrayList<BracketSpec>()
             var i = from
             val n = tok.length
             while (i < n) {
@@ -663,14 +707,15 @@ internal object Compiler {
                 val dd = inner.indexOf("..")
                 specs.add(
                     when {
-                        inner.isEmpty() -> intArrayOf(Int.MIN_VALUE, Int.MAX_VALUE)
+                        inner.isEmpty() -> BracketSpec(0, 0, wildcard = true)
 
-                        dd >= 0 -> intArrayOf(
+                        dd >= 0 -> BracketSpec(
                             inner.substring(0, dd).toIntOrNull() ?: return null,
                             inner.substring(dd + 2).toIntOrNull() ?: return null,
+                            wildcard = false,
                         )
 
-                        else -> (inner.toIntOrNull() ?: return null).let { intArrayOf(it, it) }
+                        else -> (inner.toIntOrNull() ?: return null).let { BracketSpec(it, it, wildcard = false) }
                     },
                 )
                 i = close + 1
@@ -678,9 +723,12 @@ internal object Compiler {
             return specs.ifEmpty { null }
         }
 
-        private fun cellMatches(idx: IntArray, specs: List<IntArray>): Boolean {
+        private fun cellMatches(idx: IntArray, specs: List<BracketSpec>): Boolean {
             if (idx.size != specs.size) return false
-            for (k in specs.indices) if (idx[k] < specs[k][0] || idx[k] > specs[k][1]) return false
+            for (k in specs.indices) {
+                val spec = specs[k]
+                if (!spec.wildcard && (idx[k] < spec.lo || idx[k] > spec.hi)) return false
+            }
             return true
         }
         internal fun ref(name: String): Int = varIds[name] ?: throw UnsupportedXcsp3Exception(

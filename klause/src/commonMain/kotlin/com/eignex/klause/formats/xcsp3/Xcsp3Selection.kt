@@ -89,7 +89,6 @@ internal fun Compiler.Builder.elementConstantMatrix(
                 tuples.add(resVal)
             }
         }
-        definedVars.add(result)
         if (tuples.isEmpty()) {
             factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
         } else {
@@ -106,7 +105,6 @@ internal fun Compiler.Builder.elementConstantMatrix(
     definedVars.add(start)
     definedVars.add(length)
     definedVars.add(index)
-    definedVars.add(result)
     factors.add(Element(row, start, starts, arrIsVars = false, indexOffset = rowOffset))
     factors.add(Element(row, length, lengths, arrIsVars = false, indexOffset = rowOffset))
     factors.add(Linear(longArrayOf(1), intArrayOf(column), LinearOp.GE, columnOffset.toLong()))

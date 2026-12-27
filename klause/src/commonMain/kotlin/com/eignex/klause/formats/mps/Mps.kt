@@ -868,7 +868,8 @@ object Mps {
 
     private fun applyDoubleBound(v: Var, typeCode: Int, value: Double, line: String, fields: LineFields) {
         when (typeCode) {
-            BOUND_UP -> {
+            BOUND_UP, BOUND_UI -> {
+                if (typeCode == BOUND_UI) v.integer = true
                 v.declareUpperDouble(true, value)
                 if (value < 0.0 && !v.explicitLower) v.hasLower = false
             }
@@ -896,11 +897,6 @@ object Mps {
                 v.declareUpperDouble(true, 1.0)
             }
 
-            BOUND_UI -> {
-                v.integer = true
-                v.declareUpperDouble(true, value)
-            }
-
             BOUND_SC, BOUND_SI -> {
                 v.semiRange = true
                 v.integer = v.integer || typeCode == BOUND_SI
@@ -918,7 +914,8 @@ object Mps {
 
     private fun applyExactBound(v: Var, typeCode: Int, value: MpsSourceNumber, line: String, fields: LineFields) {
         when (typeCode) {
-            BOUND_UP -> {
+            BOUND_UP, BOUND_UI -> {
+                if (typeCode == BOUND_UI) v.integer = true
                 v.declareUpperExact(value)
                 if (value.sign < 0 && !v.explicitLower) v.lowerExact = null
             }
@@ -944,11 +941,6 @@ object Mps {
                 v.binary = true
                 v.declareLowerExact(MpsSourceNumber.ZERO)
                 v.declareUpperExact(MpsSourceNumber.ONE)
-            }
-
-            BOUND_UI -> {
-                v.integer = true
-                v.declareUpperExact(value)
             }
 
             BOUND_SC, BOUND_SI -> {

@@ -492,6 +492,28 @@ class MpsTest {
     }
 
     @Test
+    fun `a negative UI bound should drop the implicit lower bound like an integer marker with UP`() {
+        val uiText = "OBJSENSE MAX\nROWS\n N COST\nCOLUMNS\n X COST 1\nBOUNDS\n UI B X -1\nENDATA"
+        val upText = "OBJSENSE MAX\nROWS\n N COST\nCOLUMNS\n M0 'MARKER' 'INTORG'\n X COST 1\n" +
+            " M1 'MARKER' 'INTEND'\nBOUNDS\n UP B X -1\nENDATA"
+        val exact = SemanticOverrides(feasibilityTolerance = SourceTolerance())
+
+        for (overrides in listOf(SemanticOverrides(), exact)) {
+            val uiModel = Mps.parse(uiText, overrides)
+            val upModel = Mps.parse(upText, overrides)
+
+            assertEquals(MpsVar("X", integer = true, lower = null, upper = -1.0), uiModel.variables.single())
+            assertEquals(upModel.variables.single(), uiModel.variables.single())
+            assertEquals(upModel.sourceNumbers()?.variableBounds, uiModel.sourceNumbers()?.variableBounds)
+        }
+
+        val explicitLower = Mps.parse(
+            "ROWS\n N COST\nCOLUMNS\n X COST 1\nBOUNDS\n LO B X 0\n UI B X -1\nENDATA",
+        )
+        assertEquals(MpsVar("X", integer = true, lower = 0.0, upper = -1.0), explicitLower.variables.single())
+    }
+
+    @Test
     fun `ranges should resolve into two-sided bounds`() {
         val cases = listOf(
             Triple("L", 6.0, 4.0 to 10.0), // [rhs - |R|, rhs]

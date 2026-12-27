@@ -15,12 +15,15 @@ import com.eignex.klause.ir.mirrored
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.LinRelation
+import com.eignex.klause.lowering.constProduct
 import com.eignex.klause.lowering.constRelationHolds
 import com.eignex.klause.lowering.intCombDiff
 import com.eignex.klause.lowering.intVariableTerm
+import com.eignex.klause.lowering.isConstant
 import com.eignex.klause.lowering.linearDomain
 import com.eignex.klause.lowering.namedComparison
 import com.eignex.klause.lowering.reifyLinear
+import com.eignex.klause.lowering.scaleByConst
 import com.eignex.klause.lowering.scaleIntComb
 import com.eignex.klause.lowering.sumIntCombs
 import com.eignex.klause.lowering.trueLit
@@ -347,11 +350,51 @@ private fun Compiler.Builder.collectClauseLiterals(
 
         in REL -> {
             if (node.args.size != 2) return false
-            return comparisons.add(relationParts(node), negated)
+            val (op, delta) = namedComparison(node.fn) ?: return false
+            // Evaluate purely affine operands so a rejected disjunction never emits speculative factors.
+            val lhs = tryPureLinear(node.args[0]) ?: return false
+            val rhs = tryPureLinear(node.args[1]) ?: return false
+            return comparisons.add(RelParts(intCombDiff(lhs, rhs, delta.toLong()), op), negated)
         }
 
         else -> return false
     }
+}
+
+private fun Compiler.Builder.tryPureLinear(e: FExpr): IntComb? = when (e) {
+    is FExpr.Num -> IntComb.Narrow(LinComb(emptyMap(), e.value.toLong()))
+
+    is FExpr.Ref -> varIds[e.name]?.let(::intVariableTerm)
+
+    is FExpr.SetLit -> null
+
+    is FExpr.Call -> when (e.fn) {
+        "add" -> tryPureOperands(e.args)?.let { sumIntCombs(it) }
+
+        "sub" -> tryPureOperands(e.args)?.let { sumIntCombs(it, negateTail = true) }
+
+        "neg" -> if (e.args.size == 1) tryPureLinear(e.args[0])?.let { scaleIntComb(it, -1L) } else null
+
+        "mul" -> tryPureOperands(e.args)?.let { parts ->
+            val nonConst = parts.filter { !it.isConstant() }
+            val k = constProduct(parts.filter { it.isConstant() })
+            when {
+                k is IntComb.Narrow && k.lin.constant == 0L -> IntComb.Narrow(LinComb(emptyMap(), 0L))
+                nonConst.isEmpty() -> k
+                nonConst.size == 1 -> scaleByConst(nonConst[0], k)
+                else -> null
+            }
+        }
+
+        else -> null
+    }
+}
+
+private fun Compiler.Builder.tryPureOperands(args: List<FExpr>): List<IntComb>? {
+    if (args.isEmpty()) return null
+    val parts = ArrayList<IntComb>(args.size)
+    for (arg in args) parts.add(tryPureLinear(arg) ?: return null)
+    return parts
 }
 
 private class ClauseComparisons {

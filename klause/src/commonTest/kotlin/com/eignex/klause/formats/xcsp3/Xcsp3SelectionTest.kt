@@ -216,4 +216,50 @@ class Xcsp3SelectionTest {
             assertIs<SolveResult.Unsat>(result)
         }
     }
+
+    @Test
+    fun `element without index should enforce existential list and matrix membership`() {
+        val satPair = Xcsp3.parse(
+            """<instance><variables><var id="x">0</var><var id="y">1</var></variables>
+                <constraints><element><list>x y</list><value>1</value></element></constraints></instance>""",
+        )
+        assertEquals(setOf(listOf(0L, 1L)), satPair.problem.solutions(2))
+
+        val unsatPair = Xcsp3.parse(
+            """<instance><variables><var id="x">0</var><var id="y">0</var></variables>
+                <constraints><element><list>x y</list><value>1</value></element></constraints></instance>""",
+        )
+        assertEquals(emptySet(), unsatPair.problem.solutions(2))
+
+        val freePair = Xcsp3.parse(
+            """<instance><variables><var id="x">0..1</var><var id="y">0..1</var></variables>
+                <constraints><element><list>x y</list><value>1</value></element></constraints></instance>""",
+        )
+        assertEquals(setOf(listOf(0L, 1L), listOf(1L, 0L), listOf(1L, 1L)), freePair.problem.solutions(2))
+
+        val constList = Xcsp3.parse(
+            """<instance><variables><var id="v">0..3</var></variables>
+                <constraints><element><list>1 3</list><value>v</value></element></constraints></instance>""",
+        )
+        assertEquals(setOf(listOf(1L), listOf(3L)), constList.problem.solutions(1))
+
+        val condition = Xcsp3.parse(
+            """<instance><variables><var id="x">0..2</var><var id="y">0..2</var></variables><constraints>
+                <element><list>x y</list><condition>(ge,2)</condition></element></constraints></instance>""",
+        )
+        val expectedCond = (0L..2L).flatMap { x -> (0L..2L).filter { y -> x >= 2 || y >= 2 }.map { listOf(x, it) } }
+        assertEquals(expectedCond.toSet(), condition.problem.solutions(2))
+
+        val matrix = Xcsp3.parse(
+            """<instance><variables><var id="x">0..1</var><var id="y">0..1</var><var id="z">0</var></variables>
+                <constraints><element><matrix>(x,z)(z,y)</matrix><value>1</value></element></constraints></instance>""",
+        )
+        assertEquals(setOf(listOf(0L, 1L, 0L), listOf(1L, 0L, 0L), listOf(1L, 1L, 0L)), matrix.problem.solutions(3))
+
+        val constMatrix = Xcsp3.parse(
+            """<instance><variables><var id="v">0..4</var></variables>
+                <constraints><element><matrix>(1,3)(3,4)</matrix><value>v</value></element></constraints></instance>""",
+        )
+        assertEquals(setOf(listOf(1L), listOf(3L), listOf(4L)), constMatrix.problem.solutions(1))
+    }
 }

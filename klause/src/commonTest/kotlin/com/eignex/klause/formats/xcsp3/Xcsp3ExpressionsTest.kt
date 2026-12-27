@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.propagate
@@ -93,6 +94,31 @@ class Xcsp3ExpressionsTest {
             settings = ProblemSettings(),
         )
         assertEquals(true, acyclic.intVarNames.getValue("z") in acyclic.definedVars)
+    }
+
+    @Test
+    fun `rejected comparison clauses should not emit speculative nonlinear factors`() {
+        for (expression in listOf("or(eq(mul(x,y),z),eq(t,0))", "or(eq(mul(x,y),1),eq(t,z))")) {
+            val parsed = Xcsp3.parse(
+                """<instance><variables><var id="x">0..2</var><var id="y">0..2</var>
+                    <var id="z">0..2</var><var id="t">0..2</var></variables>
+                    <constraints><intension>$expression</intension></constraints></instance>""",
+                settings = ProblemSettings(),
+            )
+
+            assertEquals(1, parsed.problem.factors.count { it is Product }, expression)
+            assertEquals(5, parsed.problem.numIntVars, expression)
+            val expected = (0L..2L).flatMap { x ->
+                (0L..2L).flatMap { y ->
+                    (0L..2L).flatMap { z ->
+                        (0L..2L).filter { t ->
+                            if (expression.endsWith("eq(t,0))")) x * y == z || t == 0L else x * y == 1L || t == z
+                        }.map { t -> listOf(x, y, z, t) }
+                    }
+                }
+            }.toSet()
+            assertEquals(expected, parsed.problem.solutions(4), expression)
+        }
     }
 
     private fun assertMembers(constraint: String, expected: Set<Long>) {
