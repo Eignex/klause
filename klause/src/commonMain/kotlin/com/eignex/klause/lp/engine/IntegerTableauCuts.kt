@@ -579,7 +579,7 @@ internal fun mixedIntegerTableauCuts(
     globalBoundsOnly: Boolean,
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     minEfficacy: Double = DEFAULT_TABLEAU_MIN_VIOLATION,
-    maxExactBits: Int = 128,
+    maxExactBits: Int = LpEngineTuning.DEFAULT.maxTableauExactBits,
     cancellation: ExecutionControl = ExecutionControl.Never,
     charge: (Long) -> Unit = {},
     live: TableauRowSource? = null,

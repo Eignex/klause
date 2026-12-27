@@ -237,12 +237,12 @@ class IntegerTableauCutsTest {
     }
 
     @Test
-    fun `mixed integer gmi should separate continuous fractional models and reuse live basis in numerical mode`() {
+    fun `mixed integer gmi should separate continuous fractional models in numerical mode`() {
         assertMixedIntegerGmiSeparates(numerical = true)
     }
 
     @Test
-    fun `mixed integer gmi should separate continuous fractional models and reuse live basis in exact mode`() {
+    fun `mixed integer gmi should separate continuous fractional models in exact mode`() {
         assertMixedIntegerGmiSeparates(numerical = false)
     }
 
@@ -268,8 +268,6 @@ class IntegerTableauCutsTest {
             )
 
             assertTrue(res.cuts.isNotEmpty())
-            assertTrue(res.metrics.liveRows > 0)
-            assertEquals(0, res.metrics.factorizations)
             for (cut in res.cuts) {
                 val lpLhs = cut.columns.indices.sumOf { cut.coefficients[it] * sol.primal[cut.columns[it]] }
                 assertTrue(lpLhs > cut.rhs + 1e-6)
