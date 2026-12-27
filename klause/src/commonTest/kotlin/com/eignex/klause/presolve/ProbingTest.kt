@@ -501,7 +501,7 @@ class ProbingTest {
         )
         assertTrue(
             finiteOut.factors.any { f ->
-                f is Linear && f.isUnconditional && f.variables.bools.contains(0) && f.variables.ints.contains(0)
+                f is Linear && f.isUnconditional && 0 in f.boolVars && 0 in f.intVars
             },
         )
         assertEquals(feasibleAssignments(problem), feasibleAssignments(finiteOut))
@@ -551,5 +551,50 @@ class ProbingTest {
         val (relMatrix, relResult) = probeSource(baseProblem.withSourceSemantics(relSemantics))
         assertFalse(relResult.changed)
         assertTrue((0 until relMatrix.slotCount).none { relMatrix.isImplied(it) })
+    }
+
+    @Test
+    fun `real variable bound lifting accounts for contributor bound slack across wide rows`() {
+        val extras = 40
+        val numReals = 2 + extras
+        val realVars = IntArray(numReals) { it }
+        val realCoeffs = DoubleArray(numReals) { 1.0 }
+        val problem = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(1L), null, null),
+            factors = arrayOf(
+                Linear.real(
+                    intVars = intArrayOf(0),
+                    intCoeffs = doubleArrayOf(-6.0),
+                    realVars = intArrayOf(0),
+                    realCoeffs = doubleArrayOf(1.0),
+                    op = LinearOp.GE,
+                    bound = 0.0,
+                ),
+                Linear.real(
+                    intVars = IntArray(0),
+                    intCoeffs = DoubleArray(0),
+                    realVars = realVars,
+                    realCoeffs = realCoeffs,
+                    op = LinearOp.LE,
+                    bound = 10.0,
+                ),
+            ),
+            numRealVars = numReals,
+            realLower = DoubleArray(numReals) { 0.0 },
+            realUpper = DoubleArray(numReals) { if (it < 2) 10.0 else 1.0 },
+            semantics = mpsSemantics.resolve(),
+        )
+
+        val (matrix, result) = probeSource(problem)
+        assertTrue(result.changed)
+        val lifted = (0 until matrix.slotCount).mapNotNull { slot ->
+            if (matrix.isImplied(slot)) matrix.rowOrNull(slot) as? MatrixRow.DoubleRow else null
+        }.single()
+        val pCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofIntVar(0))]
+        val zCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofRealVar(1))]
+        // Source-feasible point with p = 1, y = 6, 40 contributors at -0.9e-6, and z = 4 + 36e-6 must pass.
+        assertTrue(zCoeff * (4.0 + 36e-6) + pCoeff * 1.0 <= lifted.upper)
+        assertTrue(zCoeff * 10.0 + pCoeff * 0.5 > lifted.upper + 1.0)
     }
 }

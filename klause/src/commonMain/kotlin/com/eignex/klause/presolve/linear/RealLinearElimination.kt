@@ -27,6 +27,7 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.NO_SCALING_MIN_MAGNITUDE
 import com.eignex.klause.util.VELTKAMP_SPLIT
+import com.eignex.klause.util.roundedBinaryLog
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -434,6 +435,7 @@ internal object RealLinearElimination {
     private class RangedBounds(
         val lower: Double,
         val upper: Double,
+        val exact: Boolean,
     )
 
     private class RewrittenTarget(
@@ -576,11 +578,13 @@ internal object RealLinearElimination {
         val newLo: Double
         val newHi: Double
         var maxProdMag = abs(rhs)
+        var exact = true
         if (a > 0.0) {
             if (hiR.isFinite()) {
                 val p = a * hiR
                 if (!p.isFinite()) return null
                 newLo = MatrixColumns.normalizeZero(rhs - p)
+                if (!isExactProduct(a, hiR, p) || !isExactDiff(rhs, p, newLo)) exact = false
                 maxProdMag = maxOf(maxProdMag, abs(p))
             } else {
                 newLo = Double.NEGATIVE_INFINITY
@@ -589,6 +593,7 @@ internal object RealLinearElimination {
                 val p = a * loR
                 if (!p.isFinite()) return null
                 newHi = MatrixColumns.normalizeZero(rhs - p)
+                if (!isExactProduct(a, loR, p) || !isExactDiff(rhs, p, newHi)) exact = false
                 maxProdMag = maxOf(maxProdMag, abs(p))
             } else {
                 newHi = Double.POSITIVE_INFINITY
@@ -598,6 +603,7 @@ internal object RealLinearElimination {
                 val p = a * loR
                 if (!p.isFinite()) return null
                 newLo = MatrixColumns.normalizeZero(rhs - p)
+                if (!isExactProduct(a, loR, p) || !isExactDiff(rhs, p, newLo)) exact = false
                 maxProdMag = maxOf(maxProdMag, abs(p))
             } else {
                 newLo = Double.NEGATIVE_INFINITY
@@ -606,6 +612,7 @@ internal object RealLinearElimination {
                 val p = a * hiR
                 if (!p.isFinite()) return null
                 newHi = MatrixColumns.normalizeZero(rhs - p)
+                if (!isExactProduct(a, hiR, p) || !isExactDiff(rhs, p, newHi)) exact = false
                 maxProdMag = maxOf(maxProdMag, abs(p))
             } else {
                 newHi = Double.POSITIVE_INFINITY
@@ -616,9 +623,9 @@ internal object RealLinearElimination {
         ) {
             return null
         }
-        val shiftErr = 4.0 * HIGHAM_U * maxProdMag + RELAXED_ROUNDING_ERROR_FLOOR
+        val shiftErr = if (exact) 0.0 else 4.0 * HIGHAM_U * maxProdMag + RELAXED_ROUNDING_ERROR_FLOOR
         if (shiftErr > absTolerance * REAL_ELIM_SHIFT_ERROR_FRACTION) return null
-        return RangedBounds(newLo, newHi)
+        return RangedBounds(newLo, newHi, exact)
     }
 
     private fun tryEliminateSlackColumn(
@@ -746,7 +753,7 @@ internal object RealLinearElimination {
                 val ac = abs(coeffs[j])
                 if (ac > maxAbsRest) maxAbsRest = ac
             }
-            if (abs(a) < minPivot || abs(a) > maxOf(1.0, maxAbsRest) ||
+            if (abs(a) < minPivot ||
                 targetRowEquilLower(maxAbsRest) < rowEquil ||
                 !hasFiniteQuotients(rhs, coeffs, k, a)
             ) {
@@ -755,6 +762,12 @@ internal object RealLinearElimination {
             val cR = objState.real[r]
             if (cR != 0.0 && !objState.canRewrite) continue
             val ranged = computeSlackRangedBounds(rhs, a, loR, hiR, columns.absTolerance) ?: continue
+            // Unclamped sample reconstruction avoids displacing substituted target rows; require the
+            // replacement row's maximum possible equilibrated tolerance scale to stay within |a|
+            // (with margin when ranged bounds are inexact) so r stays inside [loR - e, hiR + e].
+            val replEquilUpper = replacementEquilUpper(maxAbsRest)
+            val boundSafety = if (ranged.exact) 1.0 else 1.0 - REAL_ELIM_SHIFT_ERROR_FRACTION
+            if (!replEquilUpper.isFinite() || replEquilUpper > boundSafety * abs(a)) continue
             bestK = k
             bestDeg = deg
             bestRanged = ranged
@@ -798,6 +811,7 @@ internal object RealLinearElimination {
                 divisor = aR,
                 clampLower = columns.realLower(r),
                 clampUpper = columns.realUpper(r),
+                sampleBoundSlack = columns.absTolerance,
             ),
         )
         eliminated.set(r)
@@ -983,6 +997,7 @@ internal object RealLinearElimination {
                 divisor = aR,
                 clampLower = columns.realLower(r),
                 clampUpper = columns.realUpper(r),
+                sampleBoundSlack = columns.absTolerance,
             ),
         )
         eliminated.set(r)
@@ -1193,6 +1208,16 @@ internal object RealLinearElimination {
 
     private fun targetRowEquilLower(maxAbs: Double): Double =
         if (maxAbs in NO_SCALING_MIN_MAGNITUDE..NO_SCALING_MAX_MAGNITUDE) 1.0 else maxAbs
+
+    // Upper bound on `2^-rowExp` after power-of-two equilibration (row exponents are non-decreasing after pass 1).
+    private fun replacementEquilUpper(maxAbs: Double): Double {
+        val exp = roundedBinaryLog(maxAbs)
+        return when {
+            exp <= 0 -> 1.0
+            exp <= 1023 -> Double.fromBits((exp + 1023L) shl 52)
+            else -> Double.POSITIVE_INFINITY
+        }
+    }
 
     private fun maxAbsColumnBound(ref: Int, columns: MatrixColumns): Double = when {
         Term.isBool(ref) -> 1.0

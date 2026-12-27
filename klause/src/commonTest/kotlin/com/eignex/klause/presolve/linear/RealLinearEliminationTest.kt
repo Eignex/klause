@@ -658,18 +658,21 @@ class RealLinearEliminationTest {
             1e-12,
         )
 
+        // Reduced witness at the tolerance boundary of both the replacement ranged row and substituted target:
+        // unclamped reconstruction keeps x within [-1e-6, 4 + 1e-6] without displacing the target row residual.
         val boundary = Sample(
             bools = BooleanArray(0),
             ints = LongArray(0),
-            reals = doubleArrayOf(0.0, 3.0, 3.0 + 1e-7, 2.5),
+            reals = doubleArrayOf(0.0, 3.0, 3.0 + 0.75e-6, 3.0 + 1.5e-6),
             exactReals = listOf(
                 BigFraction.ZERO, BigFraction.ofLong(3L),
-                BigFraction.ofDouble(3.0 + 1e-7)!!, BigFraction.ofDouble(2.5)!!,
+                BigFraction.ofDouble(3.0 + 0.75e-6)!!, BigFraction.ofDouble(3.0 + 1.5e-6)!!,
             ),
         )
         val liftedBoundary = prepared.mapping.reconstructFrom(prepared.problem, boundary)
-        assertEquals(0.0, liftedBoundary.reals[0], 1e-12)
-        assertTrue(abs(liftedBoundary.reals[0] + liftedBoundary.reals[1] + liftedBoundary.reals[2] - 6.0) <= 1e-6)
+        assertEquals(-0.75e-6, liftedBoundary.reals[0], 1e-12)
+        assertTrue(liftedBoundary.reals[0] >= -1e-6)
+        assertTrue(abs(liftedBoundary.reals[0] + liftedBoundary.reals[1] + liftedBoundary.reals[2] - 6.0) <= 1e-12)
         assertTrue(liftedBoundary.reals[0] + liftedBoundary.reals[3] <= 3.0 + 1e-6)
     }
 

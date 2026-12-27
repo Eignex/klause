@@ -423,9 +423,7 @@ private class MatrixIntervalProbe(
 
     // Deduplication and lifting state for single-branch implications.
     private val maxImpliedPerCandidate = matrix.tuning.probeMaxImpliedPerCandidate
-    private val maxTotalImplied =
-        if (maxImpliedPerCandidate == 0) 0
-        else maxOf(64, (matrix.liveSlotCount * matrix.tuning.probeMaxImpliedRowsRatio).toInt())
+    private val maxTotalImplied = matrix.tuning.probeMaxImpliedRows(matrix.liveSlotCount)
     private val maxImpliedIntCoeff = matrix.tuning.probeMaxImpliedIntCoeff
     private val existingBinaryImplications = LongHashSet()
     private val existingDirectPairs = LongHashSet()
@@ -516,8 +514,12 @@ private class MatrixIntervalProbe(
         }
         for (r in 0 until numReals) {
             if (!visit()) return
-            realLo[r] = cols.realLower(r)
-            realHi[r] = cols.realUpper(r)
+            val rawLo = cols.realLower(r)
+            val rawHi = cols.realUpper(r)
+            // Under positive feasibility tolerance, widen contributing real endpoints by their source-bound
+            // slack so propagated and lifted bounds remain valid for every tolerance-feasible point.
+            realLo[r] = if (cols.relaxesRows && rawLo.isFinite()) (rawLo - cols.boundSlack(rawLo)).nextDown() else rawLo
+            realHi[r] = if (cols.relaxesRows && rawHi.isFinite()) (rawHi + cols.boundSlack(rawHi)).nextUp() else rawHi
         }
 
         for (slot in 0 until matrix.slotCount) {
@@ -1597,7 +1599,7 @@ private class MatrixIntervalProbe(
             if (bHi.isFinite() && rootHi - bHi >= minCut &&
                 isRealVBoundTagUseful(tHiTag[s], col, allCol, rootHi - bHi)
             ) {
-                val uEff = (rootHi + cols.boundSlack(rootHi)).nextUp()
+                val uEff = rootHi.nextUp()
                 val d = if (uEff.isFinite() && uEff > bHi) (uEff - bHi).nextDown() else Double.NaN
                 if (d.isFinite() && d in PROBE_VBOUND_REAL_MIN_COEFF..PROBE_VBOUND_REAL_MAX_COEFF) {
                     val key = vBoundKey(col, branchVal, allCol, isUpper = true)
@@ -1618,7 +1620,7 @@ private class MatrixIntervalProbe(
             if (bLo.isFinite() && bLo - rootLo >= minCut &&
                 isRealVBoundTagUseful(tLoTag[s], col, allCol, bLo - rootLo)
             ) {
-                val lEff = (rootLo - cols.boundSlack(rootLo)).nextDown()
+                val lEff = rootLo.nextDown()
                 val d = if (lEff.isFinite() && bLo > lEff) (bLo - lEff).nextDown() else Double.NaN
                 if (d.isFinite() && d in PROBE_VBOUND_REAL_MIN_COEFF..PROBE_VBOUND_REAL_MAX_COEFF) {
                     val key = vBoundKey(col, branchVal, allCol, isUpper = false)
@@ -2044,7 +2046,7 @@ private class FiniteProbeLifter private constructor(
                 }
             }
             val maxPerCand = matrix.tuning.probeMaxImpliedPerCandidate
-            val maxTotal = maxOf(64, (matrix.liveSlotCount * matrix.tuning.probeMaxImpliedRowsRatio).toInt())
+            val maxTotal = matrix.tuning.probeMaxImpliedRows(matrix.liveSlotCount)
             return FiniteProbeLifter(
                 numInts = numInts,
                 maxPerCandidate = maxPerCand,

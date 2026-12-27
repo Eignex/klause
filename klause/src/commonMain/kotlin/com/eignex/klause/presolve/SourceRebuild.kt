@@ -82,8 +82,9 @@ internal sealed interface RebuildStep {
         val clamp: Long?,
     ) : RebuildStep
 
-    // Numerical binary64 recovery for an eliminated real column:
-    // `((constTerm + Σ termCoeffs·val(termRefs)) / divisor).coerceIn(clampLower, clampUpper)`.
+    // Numerical binary64 recovery for an eliminated real column, clamping to
+    // `[clampLower - sampleBoundSlack, clampUpper + sampleBoundSlack]` on finite sides.
+    @Suppress("LongParameterList")
     class RealAffineValue(
         val variable: Int,
         val constTerm: Double,
@@ -92,6 +93,7 @@ internal sealed interface RebuildStep {
         val divisor: Double,
         val clampLower: Double = Double.NEGATIVE_INFINITY,
         val clampUpper: Double = Double.POSITIVE_INFINITY,
+        val sampleBoundSlack: Double = 0.0,
     ) : RebuildStep
 }
 
@@ -185,7 +187,7 @@ internal class SourceRebuilds(
                 require(step.divisor.isFinite() && step.divisor != 0.0 && step.termRefs.size == step.termCoeffs.size)
                 RebuildStep.RealAffineValue(
                     step.variable, step.constTerm, step.termRefs.copyOf(), step.termCoeffs.copyOf(),
-                    step.divisor, step.clampLower, step.clampUpper,
+                    step.divisor, step.clampLower, step.clampUpper, step.sampleBoundSlack,
                 )
             }
         }
@@ -390,7 +392,9 @@ internal class SourceRebuilds(
             numerator += coeffs[k] * value
         }
         val raw = numerator / step.divisor
-        val clamped = raw.coerceIn(step.clampLower, step.clampUpper)
+        val loClamp = if (step.clampLower.isFinite()) step.clampLower - step.sampleBoundSlack else step.clampLower
+        val hiClamp = if (step.clampUpper.isFinite()) step.clampUpper + step.sampleBoundSlack else step.clampUpper
+        val clamped = raw.coerceIn(loClamp, hiClamp)
         return MatrixColumns.normalizeZero(clamped)
     }
 

@@ -87,10 +87,11 @@ internal data class PresolveTuning(
     // and keeps partial tightenings.
     val probeSourceVisitsPerRow: Long = 8L,
     // Implied binary conflict and variable-bound lifting during probing: caps rows/clauses emitted per probed
-    // binary candidate and total lifted rows per pass as a share of live slots (`maxOf(64, slots * ratio)`),
-    // plus integer big-M coefficient ceiling; exceeding skips further redundant lifted rows while continuing
-    // probing for root fixings and common-bound tightenings.
+    // binary candidate and total lifted rows per pass as `maxOf(floor, slots * ratio)`, plus integer big-M
+    // coefficient ceiling; exceeding skips further redundant lifted rows while continuing probing for root
+    // fixings and common-bound tightenings.
     val probeMaxImpliedPerCandidate: Int = 16,
+    val probeMinImpliedRowsFloor: Int = 64,
     val probeMaxImpliedRowsRatio: Double = 0.25,
     val probeMaxImpliedIntCoeff: Long = 1_000_000_000L,
     // Affine elimination: sparsity/representation heuristics for wide folds on underdetermined models and
@@ -111,6 +112,10 @@ internal data class PresolveTuning(
     // Derived 1/4 share of [domainCarveSpanCap] (1024 at default) for affine residue partner carving, preserving
     // the tighter bound because partner restriction enumerates values against the pivot domain.
     val residueDomainSpanCap: Long get() = domainCarveSpanCap / 4L
+
+    fun probeMaxImpliedRows(liveSlotCount: Int): Int =
+        if (probeMaxImpliedPerCandidate == 0) 0
+        else maxOf(probeMinImpliedRowsFloor, (liveSlotCount * probeMaxImpliedRowsRatio).toInt())
 
     private fun validateScheduleAndBudgets() {
         require(maxPresolveRounds >= 0) { "maxPresolveRounds must be non-negative" }
@@ -138,6 +143,7 @@ internal data class PresolveTuning(
         require(integerProbeBudgetDivisor > 0L) { "integerProbeBudgetDivisor must be positive" }
         require(probeSourceVisitsPerRow > 0L) { "probeSourceVisitsPerRow must be positive" }
         require(probeMaxImpliedPerCandidate >= 0) { "probeMaxImpliedPerCandidate must be non-negative" }
+        require(probeMinImpliedRowsFloor >= 0) { "probeMinImpliedRowsFloor must be non-negative" }
         require(probeMaxImpliedRowsRatio.isFinite() && probeMaxImpliedRowsRatio >= 0.0) {
             "probeMaxImpliedRowsRatio must be non-negative"
         }
