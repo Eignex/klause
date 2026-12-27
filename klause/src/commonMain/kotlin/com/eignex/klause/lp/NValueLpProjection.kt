@@ -2,7 +2,6 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.values
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableLongIntMap
@@ -13,10 +12,7 @@ import com.eignex.util.collections.MutableLongIntMap
 internal fun NValue.emitLpRelaxation(builder: RelaxationBuilder) {
     if (!builder.hullEnabled()) return
     if (presents.isNotEmpty()) return
-    if (!builder.statesBothBounds(xs)) return
-    var cells = 0L
-    for (x in xs) cells += builder.rootDomain(x).values.size.toLong()
-    if (cells == 0L || cells > builder.lpTuning.relaxation.hullCompactMaxColumns) return
+    if (builder.valueCellsOrNull(xs, builder.lpTuning.relaxation.hullCompactMaxColumns) == null) return
     val exceptValues = exceptSet.toSet()
     val yCols = IntArrayList()
     val yByValue = MutableLongIntMap()

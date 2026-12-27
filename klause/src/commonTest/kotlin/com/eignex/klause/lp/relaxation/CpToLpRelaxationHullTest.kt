@@ -10,6 +10,9 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpAutoConfig
+import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.FloatLpStatus
 import com.eignex.klause.lp.engine.LpSolution
 import com.eignex.klause.lp.engine.solveLp
@@ -17,6 +20,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class CpToLpRelaxationHullTest {
@@ -361,5 +365,44 @@ class CpToLpRelaxationHullTest {
         val sol = solveLp(r.model)
         assertEquals(FloatLpStatus.OPTIMAL, sol.status)
         assertEquals(2.0, sol.objectiveValue, eps)
+    }
+
+    @Test
+    fun `wide NValue and GlobalCardinality domains should decline LP hulls without throwing`() {
+        val wideDomain = IntDomain(0L, 3_000_000_000L)
+        val nValueProblem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(wideDomain, IntDomain(0L, 1L)),
+            factors = arrayOf<Factor>(NValue(n = 1, xs = intArrayOf(0), mode = NValue.Mode.Eq)),
+        )
+        val gccProblem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(wideDomain, IntDomain(0L, 1L)),
+            factors = arrayOf<Factor>(
+                GlobalCardinality(xs = intArrayOf(0), cover = longArrayOf(0L), countVars = intArrayOf(1)),
+            ),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(0L, 1L))
+
+        val nValueAdmission = LpAutoConfig.admission(nValueProblem, LpConfig.AUTO, LpPlan())
+        val gccAdmission = LpAutoConfig.admission(gccProblem, LpConfig.AUTO, LpPlan())
+        assertFalse(nValueAdmission.plan.nValue)
+        assertFalse(gccAdmission.plan.gccCount)
+
+        val nValueHull = CpToLpRelaxation(nValueProblem, objective, nValueHull = true)
+            .build(PropagationSession(nValueProblem))
+        val nValueBare = CpToLpRelaxation(nValueProblem, objective, nValueHull = false)
+            .build(PropagationSession(nValueProblem))
+        assertEquals(nValueBare.model.n, nValueHull.model.n)
+        assertEquals(nValueBare.model.m, nValueHull.model.m)
+
+        val gccHull = CpToLpRelaxation(gccProblem, objective, gccCountHull = true)
+            .build(PropagationSession(gccProblem))
+        val gccBare = CpToLpRelaxation(gccProblem, objective, gccCountHull = false)
+            .build(PropagationSession(gccProblem))
+        assertEquals(gccBare.model.n, gccHull.model.n)
+        assertEquals(gccBare.model.m, gccHull.model.m)
     }
 }
