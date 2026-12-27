@@ -93,6 +93,12 @@ internal data class PresolveTuning(
     // Maximum AMO-clique row width whose pairwise binary exclusions are indexed during finite probing so
     // quadratic indexing stays bounded; wider cliques skip pairwise deduplication while keeping probing sound.
     val probeMaxAmoPairSize: Int = 32,
+    // Per-invocation slice of lifted implied 2-clauses and variable-bound rows, preventing dense implication
+    // graphs from bloating the LP matrix in one pass. Reaching the slice stops lifting for this invocation while
+    // finishing refutations and common bounds, commits buffered lifts, rewinds the resume cursor without marking
+    // the pass complete, and returns interrupted so subsequent invocations recover all remaining implications.
+    val probeLiftSliceFloor: Int = 64,
+    val probeLiftSliceRatio: Double = 0.25,
     // Affine elimination: sparsity/representation heuristics for wide folds on underdetermined models and
     // per-row fold depth within one pass.
     val affineWideFillIn: Int = 64,
@@ -111,6 +117,13 @@ internal data class PresolveTuning(
     // Derived 1/4 share of [domainCarveSpanCap] (1024 at default) for affine residue partner carving, preserving
     // the tighter bound because partner restriction enumerates values against the pivot domain.
     val residueDomainSpanCap: Long get() = domainCarveSpanCap / 4L
+
+    fun probeLiftSlice(liveSlotCount: Int): Int {
+        val scaled = (liveSlotCount.toDouble() * probeLiftSliceRatio)
+            .coerceAtMost(Int.MAX_VALUE.toDouble())
+            .toInt()
+        return maxOf(probeLiftSliceFloor, scaled)
+    }
 
     private fun validateScheduleAndBudgets() {
         require(maxPresolveRounds >= 0) { "maxPresolveRounds must be non-negative" }
@@ -138,6 +151,10 @@ internal data class PresolveTuning(
         require(integerProbeBudgetDivisor > 0L) { "integerProbeBudgetDivisor must be positive" }
         require(probeSourceVisitsPerRow > 0L) { "probeSourceVisitsPerRow must be positive" }
         require(probeMaxAmoPairSize >= 0) { "probeMaxAmoPairSize must be non-negative" }
+        require(probeLiftSliceFloor > 0) { "probeLiftSliceFloor must be positive" }
+        require(probeLiftSliceRatio.isFinite() && probeLiftSliceRatio >= 0.0) {
+            "probeLiftSliceRatio must be non-negative"
+        }
         require(affineWideFillIn >= 0) { "affineWideFillIn must be non-negative" }
         require(foldAbsorbCap >= 0) { "foldAbsorbCap must be non-negative" }
         require(subSumMaxScale > 0L) { "subSumMaxScale must be positive" }

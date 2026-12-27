@@ -3,6 +3,7 @@ package com.eignex.klause.presolve
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
@@ -638,5 +639,93 @@ class ProbingTest {
         val yCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofRealVar(1))]
         assertTrue(pCoeff > 1_000_000.0)
         assertTrue(yCoeff * 8_388_608.0 + pCoeff * 0.5 > lifted.upper + 1.0)
+    }
+
+    @Test
+    fun `probing lift slice interrupts and resumes without losing implications on interval lane`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 10), IntDomain(0, 10)),
+            Linear(intArrayOf(1, -6), intArrayOf(1, 0), LinearOp.GE, 0),
+            Linear(intArrayOf(1, 3), intArrayOf(1, 0), LinearOp.LE, 10),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.EQ, 10),
+        )
+        val (unslicedMatrix, unslicedRes) = probeSource(problem)
+        assertTrue(unslicedRes.changed)
+        assertFalse(unslicedRes.interrupted)
+        val expectedImplied = (0 until unslicedMatrix.slotCount).count { unslicedMatrix.isImplied(it) }
+        assertEquals(2, expectedImplied)
+
+        val slicedTuning = PresolveTuning(probeLiftSliceFloor = 1, probeLiftSliceRatio = 0.0)
+        val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false, tuning = slicedTuning))
+        val cursor = matrix.newCursor()
+        val resume = ProbeResumeState()
+
+        val first = Probing.probeIntervalOnMatrix(matrix, cursor, resume = resume)
+        assertTrue(first.changed)
+        assertTrue(first.interrupted)
+        assertEquals(1, (0 until matrix.slotCount).count { matrix.isImplied(it) })
+
+        var steps = 1
+        var last = first
+        while (last.interrupted && steps < 8) {
+            last = Probing.probeIntervalOnMatrix(matrix, cursor, resume = resume)
+            steps++
+        }
+        assertFalse(last.interrupted)
+        assertEquals(expectedImplied, (0 until matrix.slotCount).count { matrix.isImplied(it) })
+
+        val settled = Probing.probeIntervalOnMatrix(matrix, cursor, resume = resume)
+        assertFalse(settled.changed)
+        assertFalse(settled.interrupted)
+        assertEquals(
+            feasibleAssignments(problem),
+            feasibleAssignments(checkNotNull(PresolveMatrixCodec.materialize(matrix))),
+        )
+    }
+
+    @Test
+    fun `probing lift slice interrupts and resumes without losing implications on finite lane`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 2), IntDomain(0, 2)),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.GE, 6),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 7),
+            AllDifferent(intArrayOf(2, 3)),
+            numBoolVars = 2,
+        )
+        val baked = problem.bake()
+        val unsliced = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+        val unslicedRes = Probing.probeFiniteOnMatrix(unsliced, unsliced.newCursor(), baked)
+        assertTrue(unslicedRes.changed)
+        assertFalse(unslicedRes.interrupted)
+        val expectedImplied = (0 until unsliced.slotCount).count { unsliced.isImplied(it) }
+        assertTrue(expectedImplied >= 2)
+
+        val slicedTuning = PresolveTuning(probeLiftSliceFloor = 1, probeLiftSliceRatio = 0.0)
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false, tuning = slicedTuning))
+        val cursor = matrix.newCursor()
+        val resume = ProbeResumeState()
+
+        val first = Probing.probeFiniteOnMatrix(matrix, cursor, baked, resume = resume)
+        assertTrue(first.changed)
+        assertTrue(first.interrupted)
+        assertEquals(1, (0 until matrix.slotCount).count { matrix.isImplied(it) })
+
+        var steps = 1
+        var last = first
+        while (last.interrupted && steps < 16) {
+            last = Probing.probeFiniteOnMatrix(matrix, cursor, baked, resume = resume)
+            steps++
+        }
+        assertFalse(last.interrupted)
+        assertEquals(expectedImplied, (0 until matrix.slotCount).count { matrix.isImplied(it) })
+
+        val settled = Probing.probeFiniteOnMatrix(matrix, cursor, baked, resume = resume)
+        assertFalse(settled.changed)
+        assertFalse(settled.interrupted)
+        assertEquals(
+            feasibleAssignments(problem),
+            feasibleAssignments(checkNotNull(PresolveMatrixCodec.materialize(matrix))),
+        )
     }
 }
