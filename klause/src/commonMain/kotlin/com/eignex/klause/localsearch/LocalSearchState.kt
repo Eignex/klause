@@ -4,7 +4,6 @@ import com.eignex.klause.factor.DEFAULT_VIOLATION_SOFT_CAP
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.realResidualSolveTolerance
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.factor.table.SparseRegularInvariant
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.IntDomain
@@ -630,23 +629,46 @@ class LocalSearchState private constructor(
         if (cost == 0L || !probe.hasCumulativeFactors) {
             return if (weighted) weightedNetDelta(move) else netDelta(move).toDouble()
         }
-        if (canScoreWithoutCumulativeProbe(move)) {
-            return if (weighted && weights.allocated) weightedNetDelta(move) else netDelta(move).toDouble()
+        if (move !is Move.Compound && !feedsDefinitions(move)) {
+            return refinedPrimitiveNetDelta(move, weighted && weights.allocated)
         }
         val result = evaluateMove(move, refineCumulative = true, weightedResidual = weighted)
         val primary = if (weighted) result.weightedNetDelta else result.netDelta.toDouble()
         return primary + result.cumulativeDelta
     }
 
-    private fun canScoreWithoutCumulativeProbe(move: Move): Boolean {
-        val occurrences = when (move) {
-            is Move.BoolFlip -> projection.boolOccurrences[move.varId]
-            is Move.IntSet -> projection.intOccurrences[move.varId]
-            is Move.RealSet -> projection.realOccurrences[move.varId]
-            is Move.Compound -> return false
+    private fun refinedPrimitiveNetDelta(move: Move, useWeights: Boolean): Double {
+        val w = if (useWeights) weights.factorWeights else null
+        var sum = 0.0
+        when (move) {
+            is Move.IntSet -> for (fid in projection.intOccurrences[move.varId]) {
+                checkScoringWork()
+                val f = factors[fid]
+                val d = if (f is RefinedViolationInvariant) {
+                    f.refinedDeltaIfIntSet(this, fid, move.varId, move.newValue)
+                } else {
+                    f.deltaIfIntSet(this, fid, move.varId, move.newValue).toDouble()
+                }
+                if (d != 0.0) sum += if (w != null) w[fid] * d else d
+            }
+            is Move.BoolFlip -> for (fid in projection.boolOccurrences[move.varId]) {
+                checkScoringWork()
+                val f = factors[fid]
+                val d = if (f is RefinedViolationInvariant) {
+                    f.refinedDeltaIfBoolFlipped(this, fid, move.varId)
+                } else {
+                    f.deltaIfBoolFlipped(this, fid, move.varId).toDouble()
+                }
+                if (d != 0.0) sum += if (w != null) w[fid] * d else d
+            }
+            is Move.RealSet -> for (fid in projection.realOccurrences[move.varId]) {
+                checkScoringWork()
+                val d = factors[fid].deltaIfRealSet(this, fid, move.varId, move.newValue).toDouble()
+                if (d != 0.0) sum += if (w != null) w[fid] * d else d
+            }
+            is Move.Compound -> error("compound moves use probe evaluation")
         }
-        if (feedsDefinitions(move)) return false
-        return occurrences.none { problem.factors[it] is Cumulative }
+        return sum
     }
 
     internal fun cumulativeRepairFraction(): Double = probe.cumulativeRepairFraction()

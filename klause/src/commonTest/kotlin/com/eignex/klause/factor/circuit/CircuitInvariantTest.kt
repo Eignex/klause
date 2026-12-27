@@ -82,4 +82,46 @@ class CircuitInvariantTest {
             assertEquals(0, check.cost, "$move")
         }
     }
+
+    @Test
+    fun `incremental circuit and subcircuit scoring should match full recompute across random edits`() {
+        for (subcircuit in listOf(false, true)) {
+            val n = 7
+            val problem = intProblem(
+                Circuit(succ = IntArray(n) { it }, subcircuit = subcircuit),
+                *Array(n) { IntDomain(-1, n.toLong()) },
+            ).bake()
+            val state = LocalSearchState(problem, Random(42))
+            val oracle = LocalSearchState(problem, Random(42))
+            val rng = Random(123)
+            state.recompute()
+            repeat(120) { step ->
+                val v = rng.nextInt(n)
+                val target = rng.nextInt(-1, n + 1).toLong()
+                val before = state.cost
+                val predicted = state.factors[0].deltaIfIntSet(state, 0, v, target)
+                state.apply(IntSet(v, target))
+                for (i in 0 until n) oracle.assignment.setInt(i, state.assignment.intValue(i))
+                oracle.recompute()
+                assertEquals(oracle.cost, state.cost, "subcircuit=$subcircuit step=$step cost mismatch")
+                assertEquals(oracle.cost - before, predicted.toLong(), "subcircuit=$subcircuit step=$step delta")
+            }
+        }
+    }
+
+    @Test
+    fun `circuit seedFeasible should find a valid tour when canonical 0 to n cycle is forbidden`() {
+        val n = 5
+        // Forbid i -> (i + 1) % n for every node; i -> (i + 2) % n forms a valid 5-cycle.
+        val domains = Array(n) { i ->
+            val forbidden = ((i + 1) % n).toLong()
+            IntDomain(0, (n - 1).toLong()).excludeValue(i.toLong()).excludeValue(forbidden)
+        }
+        val problem = intProblem(Circuit(succ = IntArray(n) { it }), *domains).bake()
+        val state = LocalSearchState(problem, Random(7))
+
+        assertTrue(state.factors[0].seedFeasible(state, 0))
+        state.recompute()
+        assertEquals(0L, state.cost)
+    }
 }

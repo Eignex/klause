@@ -465,12 +465,8 @@ internal class LocalSearchProbe(
         return assignment.intValue(variable)
     }
 
-    private fun cumulativeFraction(factorId: Int): Double {
-        val extra = state.intPayload[factorId].toLong() - state.violationSoftCap
-        if (extra <= 0L) return 0.0
-        val lower = 1L shl (Long.SIZE_BITS - extra.countLeadingZeroBits() - 1)
-        return (extra - lower).toDouble() / lower.toDouble()
-    }
+    private fun cumulativeFraction(factorId: Int): Double =
+        cumulativeOverageFraction(state.intPayload[factorId], state.violationSoftCap)
 
     private fun cumulativeFractionDelta(weighted: Boolean): Double {
         val w = if (weighted && weights.allocated) weights.factorWeights else null
