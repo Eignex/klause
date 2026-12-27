@@ -1,5 +1,8 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.cli.config.OutputFormat
+import com.eignex.klause.cli.output.StructuredOutput
+import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.WitnessValue
 import com.eignex.klause.cli.output.parseDimacsWitness
 import com.eignex.klause.cli.output.parseFlatZincWitness
@@ -7,9 +10,11 @@ import com.eignex.klause.cli.output.parseKeyValueWitness
 import com.eignex.klause.cli.output.parseOpbWitness
 import com.eignex.klause.cli.output.parseWcnfWitness
 import com.eignex.klause.cli.output.parseXcspWitness
+import java.lang.ref.WeakReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StructuredOutputTest {
@@ -148,5 +153,66 @@ class StructuredOutputTest {
         val smt = sourceFile(".smt2", "(declare-const b Bool)(assert b)(check-sat)")
         val smtErr = refusedCli("-o", "json", smt.absolutePath)
         assertTrue("SMT-LIB" in smtErr, smtErr)
+    }
+
+    @Test
+    fun `status output does not retain rendered solutions while enumerating`() {
+        var emitted: String? = null
+        val output = StructuredOutput(
+            formatName = "dimacs",
+            outputFormat = OutputFormat.STATUS,
+            parseWitness = ::parseDimacsWitness,
+            enumerate = true,
+            expectStatistics = false,
+            emit = { emitted = it },
+        )
+        var rendered: String? = String(CharArray(64) { '1' })
+        val ref = WeakReference(rendered)
+        output.onSolution(rendered!!, null)
+        rendered = null
+
+        repeat(50) {
+            if (ref.get() == null) return@repeat
+            System.gc()
+        }
+        output.onComplete(Verdict.SATISFIABLE)
+
+        assertNull(ref.get())
+        assertEquals("status: satisfiable", emitted)
+    }
+
+    @Test
+    fun `structured output preserves equals signs in mps column names`() {
+        assertEquals(
+            listOf(
+                "X=Y" to WitnessValue.IntVal(2L),
+                "A=B=C" to WitnessValue.Number("1.5"),
+                "=Z" to WitnessValue.IntVal(3L),
+            ),
+            parseKeyValueWitness("v X=Y=2 A=B=C=1.5 =Z=3").assignments,
+        )
+
+        val mps = sourceFile(
+            ".mps",
+            "NAME          EQCOL\n" +
+                "ROWS\n" +
+                " N  OBJ\n" +
+                " L  C1\n" +
+                "COLUMNS\n" +
+                "    X=Y       OBJ                 -1\n" +
+                "    X=Y       C1                   1\n" +
+                "RHS\n" +
+                "    RHS1      C1                   2\n" +
+                "BOUNDS\n" +
+                " LO BND       X=Y                  0\n" +
+                "ENDATA\n",
+        )
+        val json = acceptedCli("--output", "json", mps.absolutePath).trim()
+        assertMentions(json, """"status": "optimal"""", """"objective": -2""", """"X=Y": 2""")
+        assertFalse(""""X": "Y=2"""" in json, json)
+
+        val human = acceptedCli("--output", "human", mps.absolutePath).trim()
+        assertMentions(human, "status: optimal", "objective: -2", "X=Y = 2")
+        assertFalse("X = Y=2" in human, human)
     }
 }

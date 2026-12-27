@@ -138,6 +138,7 @@ internal class StructuredOutput(
 
     private fun recordSolution(rendered: String, objective: String?) {
         if (objective != null) latestObjective = objective
+        if (outputFormat == OutputFormat.STATUS) return
         if (enumerate && !optimize) {
             recorded += RecordedSolution(rendered, objective)
         } else {
