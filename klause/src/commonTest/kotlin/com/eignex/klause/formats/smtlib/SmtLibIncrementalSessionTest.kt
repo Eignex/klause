@@ -2,6 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -442,6 +443,47 @@ class SmtLibIncrementalSessionTest {
             ),
             replies,
         )
+    }
+
+    @Test
+    fun `incremental lowering should cache repeated function definition applications`() {
+        val script = buildString {
+            appendLine("(set-logic QF_UF)")
+            appendLine("(declare-const p Bool)")
+            appendLine("(define-fun f0 ((x Bool)) Bool x)")
+            for (i in 1..18) {
+                appendLine("(define-fun f$i ((x Bool)) Bool (and (f${i - 1} x) (f${i - 1} x)))")
+            }
+            appendLine("(assert (f18 p))")
+            appendLine("(check-sat)")
+            appendLine("(assert (not p))")
+            appendLine("(check-sat)")
+        }
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 10_000L }, WorkMeter { work += it })
+        val replies = ArrayList<String>()
+        SmtLibSession.forIncremental(
+            fallbackSolve = { error("snapshot fallback must not run") },
+            respond = replies::add,
+            cancellation = control,
+        ).use { it.execute(SExprReader(script)) }
+
+        assertEquals(listOf("sat", "unsat"), replies)
+    }
+
+    @Test
+    fun `incremental session should allow declaring array function names outside array logics`() {
+        val replies = nativeReplies(
+            """
+            (set-logic QF_UF)
+            (declare-const select Bool)
+            (assert select)
+            (assert (not select))
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("unsat"), replies)
     }
 
     private fun nativeReplies(script: String): List<String> {

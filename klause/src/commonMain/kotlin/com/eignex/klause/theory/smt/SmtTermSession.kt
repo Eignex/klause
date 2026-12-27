@@ -486,10 +486,20 @@ class SmtTermSession(
         for (arg in args) require(arg.sort == sort) { "distinct sorts differ: $sort vs ${arg.sort}" }
         if (sort == SmtTermSort.Bool && args.size > 2) return boolConst(false)
         if (args.size == 2) return not(eq(args[0], args[1]))
-        val pairs = ArrayList<SmtTerm>(args.size * (args.size - 1) / 2)
+        val seen = IntHashSet(args.size)
+        for (arg in args) {
+            if (!seen.add(arg.id)) return boolConst(false)
+        }
+        val pairs = ArrayList<SmtTerm>()
+        val falseLit = trueLit xor 1
         for (i in args.indices) {
             for (j in i + 1 until args.size) {
-                pairs.add(not(eq(args[i], args[j])))
+                combinedControl.charge(1L)
+                if (combinedControl()) throw CancellationException("SMT session interrupted")
+                val neq = not(eq(args[i], args[j]))
+                val lit = termBoolLit[neq.id]
+                if (lit == falseLit) return boolConst(false)
+                if (lit != trueLit) pairs.add(neq)
             }
         }
         return and(pairs)
@@ -501,12 +511,27 @@ class SmtTermSession(
         require(args.isNotEmpty()) { "add requires at least one argument" }
         val sort = args[0].sort
         require(sort == SmtTermSort.Int || sort == SmtTermSort.Real) { "add expects Int or Real, got $sort" }
-        var acc = requireNotNull(termAffine[args[0].id])
-        for (i in 1 until args.size) {
-            require(args[i].sort == sort) { "add argument sorts differ" }
-            acc += requireNotNull(termAffine[args[i].id])
+        if (args.size == 1) return args[0]
+        val merged = LinkedHashMap<VarKey, BigFraction>()
+        var constant = BigFraction.ZERO
+        var isReal = sort == SmtTermSort.Real
+        for (i in args.indices) {
+            val arg = args[i]
+            require(arg.sort == sort) { "add argument sorts differ" }
+            val affine = requireNotNull(termAffine[arg.id])
+            constant += affine.constant
+            if (affine.isReal) isReal = true
+            for ((k, v) in affine.terms) {
+                val existing = merged[k]
+                if (existing == null) {
+                    merged[k] = v
+                } else {
+                    val sum = existing + v
+                    if (sum == BigFraction.ZERO) merged.remove(k) else merged[k] = sum
+                }
+            }
         }
-        return linearTerm(sort, acc)
+        return linearTerm(sort, AffineForm(merged, constant, isReal))
     }
 
     /** Exact linear subtraction `lhs - rhs`. */

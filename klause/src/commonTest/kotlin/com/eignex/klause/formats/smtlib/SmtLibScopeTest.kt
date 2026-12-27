@@ -198,4 +198,23 @@ class SmtLibScopeTest {
         assertEquals(SmtSort.Bool, sort)
         assertTrue(work < 20_000L)
     }
+
+    @Test
+    fun `logic scoping allows declaring function names from absent theories`() {
+        val uf = admitSmt("(set-logic QF_UF) (declare-const select Bool) (assert select) (assert (not select))")
+        assertIs<OpenTheoryResult.Unsat>(uf.solveSource())
+
+        val lia = admitSmt(
+            "(set-logic QF_LIA) (declare-const select Int) (declare-const bvadd Int) " +
+                "(assert (= select 1)) (assert (= bvadd 2))",
+        )
+        assertIs<OpenTheoryResult.Sat>(lia.solveSource())
+
+        assertFailsWith<UnsupportedSmtException> {
+            admitSmt("(set-logic QF_AX) (declare-const select Bool) (assert select)")
+        }
+        assertFailsWith<UnsupportedSmtException> {
+            admitSmt("(set-logic QF_UF) (declare-const and Bool) (assert and)")
+        }
+    }
 }

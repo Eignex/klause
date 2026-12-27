@@ -530,4 +530,37 @@ class SmtTermSessionTest {
             )
         }
     }
+
+    @Test
+    fun `distinct over many repeated integer terms should return false without integer overflow`() {
+        SmtTermSession().use { smt ->
+            val x = smt.declareConst("x", SmtTermSort.Int)
+
+            smt.push()
+            smt.assertFormula(smt.distinct(List(46_342) { x }))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            smt.assertFormula(smt.distinct(List(46_342) { smt.intConst(0) }))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+        }
+    }
+
+    @Test
+    fun `linear addition over many distinct variables should preserve exact coefficients`() {
+        SmtTermSession().use { smt ->
+            val vars = List(2_000) { i -> smt.declareConst("x$i", SmtTermSort.Int) }
+            val forward = smt.add(vars)
+            val reverse = smt.add(vars.asReversed())
+
+            smt.push()
+            smt.assertFormula(smt.not(smt.eq(forward, reverse)))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            val cancelled = smt.add(listOf(vars[0], smt.neg(vars[0]), smt.intConst(7)))
+            smt.assertFormula(smt.not(smt.eq(cancelled, smt.intConst(7))))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+        }
+    }
 }

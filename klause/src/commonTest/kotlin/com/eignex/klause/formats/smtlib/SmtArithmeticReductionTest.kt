@@ -2,9 +2,13 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertTrue
 
 class SmtArithmeticReductionTest {
     private var diagnostic: String? = null
@@ -332,6 +336,45 @@ class SmtArithmeticReductionTest {
 
             assertEquals(FiniteSolveVerdict.SAT, result, "$label: $diagnostic")
         }
+    }
+
+    @Test
+    fun `equality chain fixing in arithmetic reduction should propagate linearly`() {
+        val n = 400
+        val script = buildString {
+            appendLine("(declare-const u Int)")
+            appendLine("(declare-const v Int)")
+            for (i in 0..n) appendLine("(declare-const x$i Int)")
+            appendLine("(assert (= x0 0))")
+            for (i in 1..n) appendLine("(assert (= x$i x${i - 1}))")
+            appendLine("(assert (= (div u v) 1))")
+        }
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 40_000L }, WorkMeter { work += it })
+        val commands = SExprReader(script).readAll()
+
+        val reduced = reduceSmtArithmetic(captureSmtSource(commands, control), control)
+
+        assertTrue(reduced.commands.any { it.smtText() == "(assert (= x$n 0))" })
+    }
+
+    @Test
+    fun `nonzero literal divisions should omit pairwise congruence obligations`() {
+        val n = 300
+        val script = buildString {
+            appendLine("(declare-const u Int)")
+            appendLine("(declare-const v Int)")
+            for (i in 0 until n) appendLine("(declare-const x$i Int)")
+            appendLine("(assert (= (div u v) 1))")
+            for (i in 0 until n) appendLine("(assert (>= (div x$i 2) 0))")
+        }
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 35_000L }, WorkMeter { work += it })
+        val commands = SExprReader(script).readAll()
+
+        val reduced = reduceSmtArithmetic(captureSmtSource(commands, control), control)
+
+        assertTrue(reduced.commands.size < n * 15, "unexpectedly large reduction: ${reduced.commands.size}")
     }
 
     private fun solve(input: SmtLibProblem): FiniteSolveVerdict {

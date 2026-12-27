@@ -28,6 +28,7 @@ internal class SmtLibScope(
         val hasArraySortTerm: Boolean,
         val hasPartialLog: Boolean,
         val hasRealFunction: Boolean,
+        val logicTheories: SmtLogicTheories,
     )
     private sealed interface UndoEntry {
         class Global(val name: String, val previous: Signature?) : UndoEntry
@@ -75,6 +76,7 @@ internal class SmtLibScope(
     private val interned = HashMap<SmtTypedTerm, Int>()
     private val assertionNodes = ArrayList<Int>()
     private var symbolIdentity = 0
+    private var logicTheories = SmtLogicTheories.ALL
     var hasArraySortTerm: Boolean = false
         private set
     var hasPartialLog: Boolean = false
@@ -109,6 +111,7 @@ internal class SmtLibScope(
             hasArraySortTerm,
             hasPartialLog,
             hasRealFunction,
+            logicTheories,
         )
     }
 
@@ -136,6 +139,7 @@ internal class SmtLibScope(
         hasArraySortTerm = mark.hasArraySortTerm
         hasPartialLog = mark.hasPartialLog
         hasRealFunction = mark.hasRealFunction
+        logicTheories = mark.logicTheories
     }
 
     private fun term(
@@ -315,7 +319,7 @@ internal class SmtLibScope(
             }
             "set-logic" -> {
                 command.polynomialSize(2)
-                command.polynomialName(1)
+                logicTheories = smtLogicTheories(command.polynomialName(1))
                 true
             }
             "check-sat" -> {
@@ -795,19 +799,104 @@ internal class SmtLibScope(
     private fun reservedName(name: String): Boolean = !allowSolverSymbols &&
         (name.startsWith('@') || name.startsWith('.'))
 
-    private fun theoryFunction(name: String): Boolean = name in smtReservedTheoryFunctions
+    private fun theoryFunction(name: String): Boolean =
+        name in smtCoreTheoryFunctions ||
+            ((logicTheories.ints || logicTheories.reals) && name in smtSharedArithmeticFunctions) ||
+            (logicTheories.ints && name in smtIntTheoryFunctions) ||
+            (logicTheories.reals && name in smtRealTheoryFunctions) ||
+            (logicTheories.ints && logicTheories.reals && name in smtRealsIntsTheoryFunctions) ||
+            (logicTheories.arrays && name in smtArrayTheoryFunctions) ||
+            (logicTheories.bitVectors && name in smtBitVectorTheoryFunctions) ||
+            (logicTheories.bitVectors && logicTheories.ints && name in smtBitVectorIntTheoryFunctions)
+}
+
+internal data class SmtLogicTheories(
+    val arrays: Boolean,
+    val bitVectors: Boolean,
+    val ints: Boolean,
+    val reals: Boolean,
+) {
+    companion object {
+        val ALL = SmtLogicTheories(arrays = true, bitVectors = true, ints = true, reals = true)
+        val CORE = SmtLogicTheories(arrays = false, bitVectors = false, ints = false, reals = false)
+    }
+}
+
+private fun smtLogicTheories(logic: String): SmtLogicTheories = when {
+    logic == "ALL" || logic == "HORN" -> SmtLogicTheories.ALL
+    else -> parseStandardSmtLogic(logic.removePrefix("QF_"))
+}
+
+private fun parseStandardSmtLogic(body: String): SmtLogicTheories = when {
+    body == "AX" -> SmtLogicTheories(arrays = true, bitVectors = false, ints = false, reals = false)
+    body == "SAT" || body == "UF" -> SmtLogicTheories.CORE
+    body.isEmpty() -> SmtLogicTheories.ALL
+    else -> {
+        var pos = 0
+        fun consume(token: String): Boolean {
+            if (!body.startsWith(token, startIndex = pos)) return false
+            pos += token.length
+            return true
+        }
+        val arrays = consume("A")
+        consume("UF")
+        val bitVectors = consume("BV")
+        consume("FP")
+        consume("DT")
+        consume("S")
+        var ints = false
+        var reals = false
+        when {
+            consume("NIRAT") || consume("LIRA") || consume("NIRA") -> {
+                ints = true
+                reals = true
+            }
+            consume("IDL") || consume("LIA") || consume("NIA") -> ints = true
+            consume("RDL") || consume("LRA") || consume("NRAT") || consume("NRA") -> reals = true
+        }
+        if (pos == body.length) {
+            SmtLogicTheories(arrays = arrays, bitVectors = bitVectors, ints = ints, reals = reals)
+        } else {
+            SmtLogicTheories.ALL
+        }
+    }
 }
 
 private val smtRealFunctionOperators = setOf("exp", "log", "sin", "cos", "pi")
 
-private val smtReservedTheoryFunctions = setOf(
+private val smtCoreTheoryFunctions = setOf(
     "true", "false", "not", "and", "or", "xor", "=>", "=", "distinct", "ite",
-    "+", "-", "*", "/", "div", "mod", "abs", "**", "<", "<=", ">", ">=", "to_real", "to_int", "is_int",
-    "select", "store", "concat", "bvnot", "bvneg", "bvand", "bvor", "bvxor", "bvxnor", "bvnand", "bvnor",
+)
+
+private val smtSharedArithmeticFunctions = setOf(
+    "+", "-", "*", "<", "<=", ">", ">=",
+)
+
+private val smtIntTheoryFunctions = setOf(
+    "div", "mod", "abs", "**",
+)
+
+private val smtRealTheoryFunctions = setOf(
+    "/",
+)
+
+private val smtRealsIntsTheoryFunctions = setOf(
+    "to_real", "to_int", "is_int",
+)
+
+private val smtArrayTheoryFunctions = setOf(
+    "select", "store",
+)
+
+private val smtBitVectorTheoryFunctions = setOf(
+    "concat", "bvnot", "bvneg", "bvand", "bvor", "bvxor", "bvxnor", "bvnand", "bvnor",
     "bvcomp", "bvadd", "bvsub", "bvmul", "bvudiv", "bvurem", "bvsdiv", "bvsrem", "bvsmod", "bvshl",
     "bvlshr", "bvashr", "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge",
-    "ubv_to_int", "sbv_to_int", "bvnego", "bvuaddo", "bvsaddo", "bvumulo", "bvsmulo", "bvusubo", "bvssubo",
-    "bvsdivo",
+    "bvnego", "bvuaddo", "bvsaddo", "bvumulo", "bvsmulo", "bvusubo", "bvssubo", "bvsdivo",
+)
+
+private val smtBitVectorIntTheoryFunctions = setOf(
+    "ubv_to_int", "sbv_to_int",
 )
 
 internal fun factorSourceSymbol(text: String): String {
