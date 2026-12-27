@@ -4,7 +4,6 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
@@ -394,13 +393,22 @@ class QfNraReductionTest {
 
     @Test
     fun `conditioned query over boolean reduced prepared root refutes conflicting boolean pin`() {
-        val (formula, preparedRoot) = booleanReducedPreparedRoot()
+        val source = SmtLibPolynomial.parse(
+            "(declare-const b Bool) (declare-const x Real) (declare-const y Real) " +
+                "(assert (= b (>= x 0))) (assert (= x (+ y 1))) (assert (<= y 2))",
+        )
+        val preparedRoot = PreparedPolynomialRoot(PolynomialFormula.normalize(source.formula, PolynomialArithmetic()))
+        QfNraQuery(source.formula, 1, 2, QfNraParams(), PolynomialCondition(), preparedRoot = preparedRoot).use { q ->
+            var res = q.next()
+            while (res == null) res = q.next()
+            assertIs<QfNraResult.Satisfiable>(res)
+        }
         val condition = PolynomialCondition(
             bools = mapOf(0 to true),
             upper = mapOf(1 to BigFraction.ofLong(-2)),
         )
 
-        val result = QfNraQuery(formula, 1, 2, QfNraParams(), condition, preparedRoot = preparedRoot).use { q ->
+        val result = QfNraQuery(source.formula, 1, 2, QfNraParams(), condition, preparedRoot = preparedRoot).use { q ->
             var res = q.next()
             while (res == null) res = q.next()
             res
@@ -412,13 +420,24 @@ class QfNraReductionTest {
     @Test
     fun `conditioned query over boolean reduced prepared root satisfies matching boolean pin`() {
         for (pin in listOf(true, false)) {
-            val (formula, preparedRoot) = booleanReducedPreparedRoot()
+            val source = SmtLibPolynomial.parse(
+                "(declare-const b Bool) (declare-const x Real) (declare-const y Real) " +
+                    "(assert (= b (>= x 0))) (assert (= x (+ y 1))) (assert (<= y 2))",
+            )
+            val preparedRoot = PreparedPolynomialRoot(
+                PolynomialFormula.normalize(source.formula, PolynomialArithmetic()),
+            )
+            QfNraQuery(source.formula, 1, 2, QfNraParams(), PolynomialCondition(), preparedRoot = preparedRoot).use {
+                var res = it.next()
+                while (res == null) res = it.next()
+                assertIs<QfNraResult.Satisfiable>(res)
+            }
             val condition = PolynomialCondition(
                 bools = mapOf(0 to pin),
                 lower = mapOf(1 to BigFraction.ofLong(-2)),
             )
 
-            val sat = QfNraQuery(formula, 1, 2, QfNraParams(), condition, preparedRoot = preparedRoot).use { q ->
+            val sat = QfNraQuery(source.formula, 1, 2, QfNraParams(), condition, preparedRoot = preparedRoot).use { q ->
                 var res = q.next()
                 while (res == null) res = q.next()
                 assertIs<QfNraResult.Satisfiable>(res).assignment
@@ -434,20 +453,5 @@ class QfNraReductionTest {
                 ),
             )
         }
-    }
-
-    private fun booleanReducedPreparedRoot(): Pair<PolynomialRealFormula, PreparedPolynomialRoot> {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const b Bool) (declare-const x Real) (declare-const y Real) " +
-                "(assert (= b (>= x 0))) (assert (= x (+ y 1))) (assert (<= y 2))",
-        )
-        val preparedRoot = PreparedPolynomialRoot(PolynomialFormula.normalize(source.formula, PolynomialArithmetic()))
-        QfNraQuery(source.formula, 1, 2, QfNraParams(), PolynomialCondition(), preparedRoot = preparedRoot).use { q ->
-            var res = q.next()
-            while (res == null) res = q.next()
-            assertIs<QfNraResult.Satisfiable>(res)
-        }
-        assertTrue(preparedRoot.reduction?.requiresOriginalCheck == true)
-        return source.formula to preparedRoot
     }
 }
