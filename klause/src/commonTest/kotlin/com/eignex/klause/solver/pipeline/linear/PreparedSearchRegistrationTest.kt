@@ -16,8 +16,14 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.inertProviders
 import com.eignex.klause.realProblem
 import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.solver.execution.PlannedSearch
+import com.eignex.klause.solver.execution.PreparedSearchRegistration
+import com.eignex.klause.solver.execution.PreparedSearchRegistrations
+import com.eignex.klause.solver.execution.SearchComponentOpening
 import com.eignex.klause.solver.plan.ComponentResponsibility
 import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
+import com.eignex.klause.solver.plan.PreparedExecution
+import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ClauseSearchComponent
 import com.eignex.klause.solver.search.ComponentCheck
@@ -188,14 +194,16 @@ class PreparedSearchRegistrationTest {
     @Test
     fun `registered Boolean peers should enforce all source clauses`() {
         val source = boolProblem(2, Clause(intArrayOf(0, 2)), Clause(intArrayOf(1, 2)))
-        val prepared = PreparedSearchRegistrations(
-            source,
-            source.factors.indices.map { factor ->
-                booleanRegistration(
-                    source, "clauses-$factor", if (factor == 0) listOf(0, 1) else emptyList(), listOf(factor),
-                ) { listOf(ClauseSearchComponent(listOf(source.factors[factor] as Clause))) }
-            },
+        val registrations = source.factors.indices.map { factor ->
+            booleanRegistration(
+                source, "clauses-$factor", if (factor == 0) listOf(0, 1) else emptyList(), listOf(factor),
+            ) { listOf(ClauseSearchComponent(listOf(source.factors[factor] as Clause))) }
+        }
+        val plan = PreparedSourcePlan(
+            source, PreparedExecution.FiniteLinear(source, source.componentPlan()),
+            registrations.map { it.descriptor }, source.numBoolVars, 0, 0,
         )
+        val prepared = PreparedSearchRegistrations(source, registrations, plan)
 
         prepared.openUnlimited().use { search ->
             assertIs<ComponentResult.Consistent>(search.session.initialize())

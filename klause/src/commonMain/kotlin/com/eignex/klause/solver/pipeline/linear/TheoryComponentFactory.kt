@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.linear
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
+import com.eignex.klause.solver.execution.SearchComponentOpening
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.IntVariableOwner
 import com.eignex.klause.solver.plan.ProblemPipeline

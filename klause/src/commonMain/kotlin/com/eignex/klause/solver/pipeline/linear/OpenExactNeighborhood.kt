@@ -12,6 +12,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.projection.selectedFactorProjections
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.PlannedSearch
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
@@ -78,7 +79,7 @@ internal class OpenExactNeighborhood(
         val projection = requireNotNull(source.execution.finiteLinear)
         val working = projection.model
         val plan = projection.ownership
-        val selected = PreparedSearchComponents(plan, working, plan.cpSourceDomains(working))
+        val selected = PreparedSearchComponents(source, plan.cpSourceDomains(working))
         if (stop()) return null
         prepared = source
         components = selected
