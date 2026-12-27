@@ -309,7 +309,8 @@ internal object PresolveMatrixCodec {
             else -> {
                 val singleRow = (factor.linearForm as? LinearForm.Conjunction)?.rows?.singleOrNull()
                 if (singleRow != null) {
-                    val exactRow = !columns.semantics.relaxesRows(factor.realVars.size)
+                    val realCount = (0 until singleRow.size).count { Term.isReal(singleRow.ref(it)) }
+                    val exactRow = !columns.semantics.relaxesRows(realCount)
                     val row = rowFromLinearRowOrNull(singleRow, scan, exact = exactRow)
                     if (row != null) {
                         addSourceRow(row)
@@ -340,6 +341,9 @@ internal object PresolveMatrixCodec {
         val activator = if (factor.isEquivalent) factor.activatorBoolVar else LinearRow.ALWAYS
         return rowFromLinearWithActivatorOrNull(factor, activator, exact)
     }
+
+    internal fun rowFromLinearUnconditional(factor: Linear, exact: Boolean = true): MatrixRow =
+        checkNotNull(rowFromLinearUnconditionalOrNull(factor, exact))
 
     internal fun rowFromLinearUnconditionalOrNull(factor: Linear, exact: Boolean): MatrixRow? =
         rowFromLinearWithActivatorOrNull(factor, LinearRow.ALWAYS, exact)
@@ -486,6 +490,11 @@ internal object PresolveMatrixCodec {
     internal fun rowFromLinearRow(row: LinearRow, exact: Boolean = true): MatrixRow {
         val refs = IntArray(row.size) { row.ref(it) }
         return checkNotNull(rowFromConstantsOrNull(refs, row.constants, row.relation, row.strict, row.activator, exact))
+    }
+
+    internal fun rowFromLinearRowExactOrNull(row: LinearRow, exact: Boolean): MatrixRow? {
+        val refs = IntArray(row.size) { row.ref(it) }
+        return rowFromConstantsOrNull(refs, row.constants, row.relation, row.strict, row.activator, exact)
     }
 
     private fun rowFromLinearRowOrNull(row: LinearRow, control: ExecutionControl, exact: Boolean): MatrixRow? {
