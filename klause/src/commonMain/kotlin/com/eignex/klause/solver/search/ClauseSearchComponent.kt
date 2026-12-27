@@ -94,28 +94,24 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
 
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
         if (decision !is SearchDecision.Bool) return ComponentResult.Consistent
-        if (sourceClauses != null) return ComponentResult.Indeterminate
         return withContext(context) {
             pending.add(decision.literal xor 1)
             drain()
         }
     }
 
-    override fun propagate(context: SearchContext): ComponentResult {
-        if (sourceClauses != null) return ComponentResult.Indeterminate
-        return withContext(context) {
-            // A unit clause is woken by no assignment, so it is re-examined after a retraction and at the
-            // root, where a rebuilt seed can unassign its literal without any retraction at all.
-            if (unitsPending || context.decisionLevel == 0) {
-                unitsPending = false
-                val units = store.propagateUnits(this)
-                if (units !is ComponentResult.Consistent) {
-                    unitsPending = true
-                    return@withContext units
-                }
+    override fun propagate(context: SearchContext): ComponentResult = withContext(context) {
+        // A unit clause is woken by no assignment, so it is re-examined after a retraction and at the
+        // root, where a rebuilt seed can unassign its literal without any retraction at all.
+        if (unitsPending || context.decisionLevel == 0) {
+            unitsPending = false
+            val units = store.propagateUnits(this)
+            if (units !is ComponentResult.Consistent) {
+                unitsPending = true
+                return@withContext units
             }
-            drain()
         }
+        drain()
     }
 
     override fun check(context: SearchContext): ComponentCheck =
