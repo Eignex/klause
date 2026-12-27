@@ -433,7 +433,7 @@ class SpatialBnbIncrementalTest {
             objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 1.0)),
         )
         val reduced = assertIs<SpatialNumericalPresolveResult.Reduced>(
-            presolveNumericalSpatialGraph(graph),
+            SpatialNumericalPresolve.presolve(graph),
         ).graph
         assertEquals(0, reduced.linearRows.size)
         assertEquals(1, reduced.ops.size)
@@ -476,7 +476,96 @@ class SpatialBnbIncrementalTest {
             ops = emptyList(),
             objective = null,
         )
-        assertIs<SpatialNumericalPresolveResult.Reduced>(presolveNumericalSpatialGraph(graph))
+        assertIs<SpatialNumericalPresolveResult.Reduced>(SpatialNumericalPresolve.presolve(graph))
+    }
+
+    @Test
+    fun `numerical spatial presolve does not create self referential op on exp equality`() {
+        val cols = listOf(
+            SpatialColumnSpec("x", BnbColumnKind.REAL),
+            SpatialColumnSpec("y", BnbColumnKind.REAL),
+        )
+        val rows = listOf(
+            SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), lower = 0.0, upper = 0.0),
+        )
+        val ops = listOf(
+            SpatialOpNode(0, NonlinearOperator.Exp, intArrayOf(0), 1, readsSlack = false),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = rows,
+            ops = ops,
+            objective = null,
+        )
+        val reduced = assertIs<SpatialNumericalPresolveResult.Reduced>(
+            SpatialNumericalPresolve.presolve(graph),
+        ).graph
+        assertEquals(0, reduced.ops[0].arguments[0])
+        assertEquals(1, reduced.ops[0].result)
+    }
+
+    @Test
+    fun `numerical spatial presolve forces guard inactive when alias makes guarded row contradictory`() {
+        // x0 = x1 and b => x0 - x1 >= 1 forces b = 0; if b = 1, presolve proves infeasibility.
+        val cols = listOf(
+            SpatialColumnSpec("x0", BnbColumnKind.REAL, -5.0, 5.0),
+            SpatialColumnSpec("x1", BnbColumnKind.REAL, -5.0, 5.0),
+            SpatialColumnSpec("b", BnbColumnKind.BOOLEAN, 0.0, 1.0),
+        )
+        val eqRow = SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), lower = 0.0, upper = 0.0)
+        val guarded = SpatialGuardedRow(
+            activatorColumn = 2,
+            activeWhenTrue = true,
+            row = SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), lower = 1.0),
+        )
+        val reduced = assertIs<SpatialNumericalPresolveResult.Reduced>(
+            SpatialNumericalPresolve.presolve(
+                SpatialExpressionGraph(cols, listOf(eqRow), emptyList(), null, listOf(guarded)),
+            ),
+        ).graph
+        assertEquals(0.0, reduced.columns[2].lower)
+        assertEquals(0.0, reduced.columns[2].upper)
+
+        val forcedCols = listOf(
+            cols[0],
+            cols[1],
+            SpatialColumnSpec("b", BnbColumnKind.BOOLEAN, 1.0, 1.0),
+        )
+        assertIs<SpatialNumericalPresolveResult.Infeasible>(
+            SpatialNumericalPresolve.presolve(
+                SpatialExpressionGraph(forcedCols, listOf(eqRow), emptyList(), null, listOf(guarded)),
+            ),
+        )
+    }
+
+    @Test
+    fun `retired products reconstruct before eliminated linear aliases`() {
+        // w = x * y (retired product), z = w (eliminated linear alias).
+        val cols = listOf(
+            SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 5.0),
+            SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 5.0),
+            SpatialColumnSpec("w", BnbColumnKind.REAL, 0.0, 25.0),
+            SpatialColumnSpec("z", BnbColumnKind.REAL, 0.0, 0.0),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = emptyList(),
+            ops = emptyList(),
+            objective = null,
+            eliminatedProducts = listOf(Triple(0, 1, 2)),
+            eliminatedLinearDefs = listOf(EliminatedLinearDef(3, intArrayOf(2), doubleArrayOf(1.0), 0.0)),
+        )
+        val repaired = graph.repairForwardNumerical(doubleArrayOf(2.0, 3.0, 0.0, 0.0))
+        assertEquals(6.0, repaired[2])
+        assertEquals(6.0, repaired[3])
+
+        val build = SpatialBnbGraphBuild(
+            graph = graph, boolOffset = 0, intOffset = 0, realOffset = 0,
+            sourceBoolCount = 0, sourceIntCount = 0, sourceRealCount = 4,
+        )
+        val sample = assertNotNull(build.toSample(doubleArrayOf(2.0, 3.0, 0.0, 0.0), 1e-6))
+        assertEquals(6.0, sample.approximateRealValue(2))
+        assertEquals(6.0, sample.approximateRealValue(3))
     }
 
     @Test
@@ -503,7 +592,7 @@ class SpatialBnbIncrementalTest {
             objective = null,
         )
         val reduced = assertIs<SpatialNumericalPresolveResult.Reduced>(
-            presolveNumericalSpatialGraph(graph),
+            SpatialNumericalPresolve.presolve(graph),
         ).graph
         assertEquals(2, reduced.linearRows.size)
         assertTrue(reduced.eliminatedLinearDefs.isEmpty())

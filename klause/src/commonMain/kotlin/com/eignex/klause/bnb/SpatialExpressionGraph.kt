@@ -287,6 +287,14 @@ internal class SpatialExpressionGraph(
                 }
             }
         }
+        for ((colA, colB, colW) in eliminatedProducts) {
+            if (stop()) break
+            val prod = repaired[colA] * repaired[colB]
+            if (prod.isFinite()) {
+                val colSpec = columns[colW]
+                repaired[colW] = prod.coerceIn(colSpec.lower, colSpec.upper)
+            }
+        }
         for (idx in eliminatedLinearDefs.indices.reversed()) {
             if (stop()) break
             val def = eliminatedLinearDefs[idx]
@@ -294,14 +302,6 @@ internal class SpatialExpressionGraph(
             for (k in def.columns.indices) v += def.coefficients[k] * repaired[def.columns[k]]
             if (v.isFinite()) {
                 repaired[def.targetColumn] = v
-            }
-        }
-        for ((colA, colB, colW) in eliminatedProducts) {
-            if (stop()) break
-            val prod = repaired[colA] * repaired[colB]
-            if (prod.isFinite()) {
-                val colSpec = columns[colW]
-                repaired[colW] = prod.coerceIn(colSpec.lower, colSpec.upper)
             }
         }
         return repaired

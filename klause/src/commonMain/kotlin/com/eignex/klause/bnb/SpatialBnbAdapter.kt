@@ -235,6 +235,7 @@ internal class SpatialBnbAdapter(
     private var yieldedNodeLp: BnbNode? = null
     private var lastPauseCallback: (() -> Boolean)? = null
     private var preCutWitness: BnbIncumbentCheck.Feasible? = null
+    private var pendingNodeDualBoundCap: Double = Double.POSITIVE_INFINITY
 
     var lastConflictColumn: Int? = null
         private set
@@ -325,11 +326,12 @@ internal class SpatialBnbAdapter(
         if (numericalMode && driver.hasPendingFloat(node) &&
             (cpTrail == null || cpTrail.path.lastOrNull() === node)
         ) {
-            return BnbPropagationOutcome.Consistent()
+            return BnbPropagationOutcome.Consistent(dualBoundCap = pendingNodeDualBoundCap)
         }
         yieldedNodeLp = null
         lastPauseCallback = null
         preCutWitness = null
+        pendingNodeDualBoundCap = Double.POSITIVE_INFINITY
 
         // 1. Sync optional CP PropagationSession via LCA.
         val cp = session
@@ -459,6 +461,7 @@ internal class SpatialBnbAdapter(
         if (cp != null && extraBounds.isNotEmpty()) {
             cpTrail?.retainPins()
         }
+        pendingNodeDualBoundCap = syncDualBoundCap
 
         return BnbPropagationOutcome.Consistent(extraBounds, estimatorRows, dualBoundCap = syncDualBoundCap)
     }
@@ -741,7 +744,7 @@ internal class SpatialBnbAdapter(
         }
         val canSeparateMip = hasDiscreteColumns && !hasAnyToleranceSlack
         val canRunBoundedObbt = numericalMode && config.tuning.spatialBoundedObbtMaxColumns > 0 &&
-            graph.ops.isNotEmpty()
+            graph.ops.isNotEmpty() && graph.linearRows.isNotEmpty()
         if (maxRounds <= 0 || maxPerRound <= 0 ||
             (!quadraticCuts.hasStructure && !useLazyMcCormick && !canSeparateMip && !canRunBoundedObbt)
         ) {
@@ -2378,6 +2381,7 @@ internal class SpatialBnbAdapter(
                 val anchor = DoubleArray(op.arguments.size) { primal[op.arguments[it]] }
                 val yVal = primal[op.result]
                 val zeroOpSlack = !hasOperatorResidualSlack || !op.readsSlack
+                var rootPromotedForOp = false
                 for (cut in numericalEstimators(op, anchor, stop)) {
                     if (!cutMatchesNeed(need, cut)) continue
                     val viol = cut.violation(anchor, yVal)
@@ -2390,29 +2394,41 @@ internal class SpatialBnbAdapter(
                         }
                         continue
                     }
-                    if (canPromote && isRootBoxGlobalConvexCut(op, cut) && op.arguments.size == 1 &&
-                        rootBoxes[op.arguments[0]].isBounded
-                    ) {
-                        val rootArg = listOf(rootBoxes[op.arguments[0]])
-                        val rootCuts = NonlinearFunctionTable.estimatorsNumerical(
-                            op = op.operator,
-                            args = rootArg,
-                            image = rootBoxes[op.result],
-                            anchor = anchor,
-                        ) { stop.charge(1L) }
-                        val bestRoot = rootCuts.firstOrNull { rc ->
-                            cutMatchesNeed(need, rc) &&
-                                isRootBoxGlobalConvexCut(op, rc) &&
-                                rc.violation(anchor, yVal).let { v ->
-                                    v.isFinite() && v > tol * maxOf(1.0, abs(rc.rhs))
-                                }
-                        }
-                        if (bestRoot != null) {
-                            numericalCutToLocalRow(op, bestRoot, globalCut = true, permanent = true)?.let {
+                    if (canPromote && isRootBoxGlobalConvexCut(op, cut) && op.arguments.size == 1) {
+                        val argCol = op.arguments[0]
+                        val rootArgBox = rootBoxes[argCol]
+                        if (nodeBoxes[argCol] == rootArgBox) {
+                            numericalCutToLocalRow(op, cut, globalCut = true, permanent = true)?.let {
                                 rows.add(it)
                                 globalTangentsAdded++
                             }
                             continue
+                        }
+                        if (!rootPromotedForOp && rootArgBox.isBounded) {
+                            rootPromotedForOp = true
+                            val rootCuts = NonlinearFunctionTable.estimatorsNumerical(
+                                op = op.operator,
+                                args = listOf(rootArgBox),
+                                image = rootBoxes[op.result],
+                                anchor = anchor,
+                            ) { stop.charge(1L) }
+                            var bestRoot: NumericalLinearCut? = null
+                            var bestRootViol = 0.0
+                            for (rc in rootCuts) {
+                                if (!cutMatchesNeed(need, rc) || !isRootBoxGlobalConvexCut(op, rc)) continue
+                                val rv = rc.violation(anchor, yVal)
+                                if (rv.isFinite() && rv > tol * maxOf(1.0, abs(rc.rhs)) && rv > bestRootViol) {
+                                    bestRootViol = rv
+                                    bestRoot = rc
+                                }
+                            }
+                            if (bestRoot != null) {
+                                numericalCutToLocalRow(op, bestRoot, globalCut = true, permanent = true)?.let {
+                                    rows.add(it)
+                                    globalTangentsAdded++
+                                }
+                                continue
+                            }
                         }
                     }
                     numericalCutToLocalRow(op, cut)?.let(rows::add)

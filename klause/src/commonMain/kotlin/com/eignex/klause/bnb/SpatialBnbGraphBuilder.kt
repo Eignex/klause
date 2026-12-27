@@ -78,6 +78,13 @@ internal data class SpatialBnbGraphBuild(
             null
         }
         if (reconstructed != null) {
+            for ((colA, colB, colW) in graph.eliminatedProducts) {
+                val prod = reconstructed[colA] * reconstructed[colB]
+                if (!prod.isFinite()) return null
+                reconstructed[colW] = prod
+                val realIdx = colW - realOffset
+                if (realIdx in 0 until sourceRealCount) reals[realIdx] = prod
+            }
             for (idx in graph.eliminatedLinearDefs.indices.reversed()) {
                 val def = graph.eliminatedLinearDefs[idx]
                 var v = def.constant
@@ -86,13 +93,6 @@ internal data class SpatialBnbGraphBuild(
                 reconstructed[def.targetColumn] = v
                 val realIdx = def.targetColumn - realOffset
                 if (realIdx in 0 until sourceRealCount) reals[realIdx] = v
-            }
-            for ((colA, colB, colW) in graph.eliminatedProducts) {
-                val prod = reconstructed[colA] * reconstructed[colB]
-                if (!prod.isFinite()) return null
-                reconstructed[colW] = prod
-                val realIdx = colW - realOffset
-                if (realIdx in 0 until sourceRealCount) reals[realIdx] = prod
             }
         }
         return Sample(bools, ints, reals)

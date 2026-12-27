@@ -12,11 +12,11 @@ import com.eignex.klause.bnb.SpatialBnbConfig
 import com.eignex.klause.bnb.SpatialBnbGraphBuild
 import com.eignex.klause.bnb.SpatialBnbGraphBuilder
 import com.eignex.klause.bnb.SpatialBnbGraphResult
+import com.eignex.klause.bnb.SpatialNumericalPresolve
 import com.eignex.klause.bnb.SpatialNumericalPresolveResult
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.bnb.linear.NumericalSourceRays
-import com.eignex.klause.bnb.presolveNumericalSpatialGraph
 import com.eignex.klause.bnb.runNumericalSpatialBnb
 import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.bnb.trySolveDirectNumericalConvexQp
@@ -307,7 +307,7 @@ private class NumericalPolynomialExecution(
 
                 val hasOpSlack = config.operatorResidualAbsTol > 0.0 || config.operatorResidualRelTol > 0.0
                 val presolvedBuild = when (
-                    val pre = presolveNumericalSpatialGraph(
+                    val pre = SpatialNumericalPresolve.presolve(
                         graph = rawBuild.graph,
                         integralityTol = config.integralityTolerance,
                         operatorAbsTol = config.operatorResidualAbsTol,
