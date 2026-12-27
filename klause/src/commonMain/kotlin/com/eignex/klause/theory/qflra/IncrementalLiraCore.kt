@@ -496,7 +496,8 @@ internal class IncrementalLiraCore(
             if (row.assertedDepth > decisionLevel) row.assertedDepth = -1
         }
         if (installed && (lp.state?.depth ?: 0) > decisionLevel) {
-            if (!lp.atLevel(decisionLevel)) declined = true
+            // Scope retraction runs during post-cancellation cleanup and must not fail on the expired query token.
+            if (!lp.atLevel(decisionLevel, ExecutionControl.Never)) declined = true
         }
         candidatePoint = null
         floatCandidate = null

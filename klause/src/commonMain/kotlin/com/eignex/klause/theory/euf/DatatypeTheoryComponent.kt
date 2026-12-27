@@ -481,7 +481,7 @@ class DatatypeTheoryComponent(
             if (madeProgress) return ComponentCheck.Feasible
         }
 
-        // Rule 3: On-demand acyclicity (occurs check) when non-nullary constructor graph may have changed.
+        // Rule 3: On-demand acyclicity (occurs check) when recursive constructor graph may have changed.
         if (nonNullaryCtorApps.size > 0) {
             val selectCount = arrays?.selectCount ?: 0
             if (acyclicityDirty || selectCount != lastAcyclicitySelectCount) {
@@ -599,11 +599,11 @@ class DatatypeTheoryComponent(
                     continue
                 }
                 val table = termTesters[term]
-                if (table != null && table[0] >= 0) {
-                    val res = implyTesterLiteral(context, table[0], EMPTY_INT_ARRAY)
-                    if (res !is ComponentResult.Consistent) {
+                if (table != null && table[0] >= 0 && !literalTrue(context, table[0])) {
+                    val res = injectLemma(context, intArrayOf(table[0]))
+                    if (res !is ComponentCheck.Feasible) {
                         commitSplitCursor(startCursor, cursor, level)
-                        return res.toCheck()
+                        return res
                     }
                     collapsedSingleCtor = true
                 }
@@ -619,10 +619,10 @@ class DatatypeTheoryComponent(
                         context.requestPropagation()
                         collapsedSingleCtor = true
                     } else {
-                        val res = context.implyProven(eqLit, EMPTY_INT_ARRAY, falsified = assigned != null)
-                        if (res !is ComponentResult.Consistent) {
+                        val res = injectLemma(context, intArrayOf(eqLit))
+                        if (res !is ComponentCheck.Feasible) {
                             commitSplitCursor(startCursor, cursor, level)
-                            return res.toCheck()
+                            return res
                         }
                         collapsedSingleCtor = true
                     }
@@ -1023,7 +1023,7 @@ class DatatypeTheoryComponent(
 
     private fun indexConstructorAtLevel(ctorIdx: Int, level: Int) {
         val app = constructorApps[ctorIdx]
-        if (app.args.isNotEmpty()) acyclicityDirty = true
+        if (app.args.isNotEmpty() && isRecursiveSort(app.sortId)) acyclicityDirty = true
         val rep = cc.representative(app.term)
         val existingIdx = repCtor.getOrDefault(rep, -1)
         if (existingIdx < 0) {
@@ -1072,7 +1072,7 @@ class DatatypeTheoryComponent(
         val sortA = cc.sortOf(absorbedRep)
         val sortB = cc.sortOf(survivingRep)
         val arr = arrays
-        if (sorts[sortB] != null || sorts[sortA] != null ||
+        if (isRecursiveSort(sortB) || isRecursiveSort(sortA) ||
             (arr != null && (arr.isArraySort(sortB) || arr.isArraySort(sortA)))
         ) {
             acyclicityDirty = true
@@ -1257,7 +1257,9 @@ class DatatypeTheoryComponent(
         val stackEdgeTo = acycStackEdgeTo.also { it.clear() }
 
         for (i in 0 until nonNullaryCtorApps.size) {
-            val start = cc.representative(constructorApps[nonNullaryCtorApps[i]].term)
+            val startApp = constructorApps[nonNullaryCtorApps[i]]
+            if (!isRecursiveSort(startApp.sortId)) continue
+            val start = cc.representative(startApp.term)
             if (color.getOrDefault(start, 0) != 0) continue
             val startCtorIdx = repCtor.getOrDefault(start, -1)
             if (startCtorIdx < 0) continue
@@ -1366,9 +1368,12 @@ class DatatypeTheoryComponent(
         val exhaustClause = IntArray(m) { table[it] }
         val exhaustResult = injectLemma(context, exhaustClause)
         if (exhaustResult is ComponentCheck.Indeterminate) return exhaustResult
-        // Record exhaustiveness even when the clause conflicts immediately because addLemma retained it.
+        if (exhaustResult !is ComponentCheck.Feasible) {
+            // Keep level-0 conflicts retryable across repeated checkSat calls; deeper conflicts backtrack cleanly.
+            if (context.decisionLevel > 0) exhaustivenessEmitted.add(term)
+            return exhaustResult
+        }
         exhaustivenessEmitted.add(term)
-        if (exhaustResult !is ComponentCheck.Feasible) return exhaustResult
         return null
     }
 
@@ -1589,6 +1594,5 @@ class DatatypeTheoryComponent(
 
     private companion object {
         const val INITIAL_DISTINCT_GROUP = 10_000
-        val EMPTY_INT_ARRAY = IntArray(0)
     }
 }

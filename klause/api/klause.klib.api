@@ -17831,13 +17831,17 @@ final class com.eignex.klause.theory.euf/DatatypeTheoryComponent : com.eignex.kl
 
     final fun addConstructor(kotlin/Int, kotlin/Int, kotlin/IntArray, kotlin/Boolean = ...): kotlin/Int // com.eignex.klause.theory.euf/DatatypeTheoryComponent.addConstructor|addConstructor(kotlin.Int;kotlin.Int;kotlin.IntArray;kotlin.Boolean){}[0]
     final fun addSelector(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Boolean = ...): kotlin/Int // com.eignex.klause.theory.euf/DatatypeTheoryComponent.addSelector|addSelector(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+    final fun assert(com.eignex.klause.solver.search/SearchDecision, com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.euf/DatatypeTheoryComponent.assert|assert(com.eignex.klause.solver.search.SearchDecision;com.eignex.klause.solver.search.SearchContext){}[0]
     final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.theory.euf/DatatypeTheoryComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun getOrRegisterTesterLiteral(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Function0<kotlin/Int>): kotlin/Int // com.eignex.klause.theory.euf/DatatypeTheoryComponent.getOrRegisterTesterLiteral|getOrRegisterTesterLiteral(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Function0<kotlin.Int>){}[0]
+    final fun initialize(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.euf/DatatypeTheoryComponent.initialize|initialize(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun isDatatypeSort(kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/DatatypeTheoryComponent.isDatatypeSort|isDatatypeSort(kotlin.Int){}[0]
     final fun isFiniteSort(kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/DatatypeTheoryComponent.isFiniteSort|isFiniteSort(kotlin.Int){}[0]
     final fun isRecursiveSort(kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/DatatypeTheoryComponent.isRecursiveSort|isRecursiveSort(kotlin.Int){}[0]
+    final fun propagate(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.euf/DatatypeTheoryComponent.propagate|propagate(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun registerDatatypeGroup(kotlin.collections/List<kotlin/Pair<kotlin/Int, kotlin.collections/List<com.eignex.klause.theory.euf/DatatypeConstructorSpec>>>) // com.eignex.klause.theory.euf/DatatypeTheoryComponent.registerDatatypeGroup|registerDatatypeGroup(kotlin.collections.List<kotlin.Pair<kotlin.Int,kotlin.collections.List<com.eignex.klause.theory.euf.DatatypeConstructorSpec>>>){}[0]
     final fun registerTerm(kotlin/Int, kotlin/Int, kotlin/Boolean = ...) // com.eignex.klause.theory.euf/DatatypeTheoryComponent.registerTerm|registerTerm(kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+    final fun retract(kotlin/Int) // com.eignex.klause.theory.euf/DatatypeTheoryComponent.retract|retract(kotlin.Int){}[0]
     final fun snapshotModel(): com.eignex.klause.theory.euf/DatatypeModelSnapshot // com.eignex.klause.theory.euf/DatatypeTheoryComponent.snapshotModel|snapshotModel(){}[0]
 }
 
