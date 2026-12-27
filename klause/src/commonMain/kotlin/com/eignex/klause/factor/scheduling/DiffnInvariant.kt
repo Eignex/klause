@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.compressViolation
-import com.eignex.klause.factor.scheduling.internals.DiffnLsState
 import com.eignex.klause.factor.violationChange
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ceilingOrNull
@@ -49,8 +48,29 @@ internal class DiffnInvariant(
     }
 
     // `ov < 0` means no override.
-    private fun countOverlaps(state: LocalSearchState, ov: Int, nv: Long): Int {
-        var bad = 0
+    private fun countOverlaps(state: LocalSearchState, ov: Int, nv: Long): Long {
+        if (n < 2) return 0L
+        val ax = LongArray(n)
+        val ay = LongArray(n)
+        val aw = LongArray(n)
+        val ah = LongArray(n)
+        var active = 0
+        for (i in 0 until n) {
+            val w = rw(state, i, ov, nv)
+            val h = rh(state, i, ov, nv)
+            if (nonStrict && (w == 0L || h == 0L)) continue
+            if (w <= 0L || h <= 0L) return countOverlapsPairwise(state, ov, nv)
+            ax[active] = rx(state, i, ov, nv)
+            ay[active] = ry(state, i, ov, nv)
+            aw[active] = w
+            ah[active] = h
+            active++
+        }
+        return countPositiveRectOverlaps(ax, ay, aw, ah, active)
+    }
+
+    private fun countOverlapsPairwise(state: LocalSearchState, ov: Int, nv: Long): Long {
+        var bad = 0L
         for (i in 0 until n) {
             val xi = rx(state, i, ov, nv)
             val yi = ry(state, i, ov, nv)
@@ -89,48 +109,48 @@ internal class DiffnInvariant(
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
-        state.refPayload[factorId] = DiffnLsState(countOverlaps(state, ov = -1, nv = 0L))
+        state.longPayload[factorId] = countOverlaps(state, ov = -1, nv = 0L)
     }
 
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
-        (state.refPayload[factorId] as DiffnLsState).overlappingPairs > 0
+        state.longPayload[factorId] > 0L
 
     // Graded so a move that separates some but not all overlaps scores a real improvement.
     override fun violationDegree(state: LocalSearchState, factorId: Int): Int = compressViolation(
-        (state.refPayload[factorId] as DiffnLsState).overlappingPairs.toLong(),
+        state.longPayload[factorId],
         state.violationSoftCap,
     )
 
     // A single-var move only changes pairs that include the moved rectangle, so the delta is O(n). A var
-    // shared across rectangles falls back to the O(n²) recount.
+    // shared across rectangles falls back to the full recount.
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
-        val s = state.refPayload[factorId] as DiffnLsState
+        val current = state.longPayload[factorId]
         val r = varToRectOf(intVar)
         val after = if (r < 0) {
             countOverlaps(state, intVar, newValue)
         } else {
             val oldPairsR = pairsInvolvingRect(state, r, ov = -1, nv = 0L)
             val newPairsR = pairsInvolvingRect(state, r, ov = intVar, nv = newValue)
-            s.overlappingPairs - oldPairsR + newPairsR
+            current - oldPairsR + newPairsR
         }
-        return state.violationChange(before = s.overlappingPairs.toLong(), after = after.toLong())
+        return state.violationChange(before = current, after = after)
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val s = state.refPayload[factorId] as DiffnLsState
         if (state.assignment.intValue(intVar) == oldValue) return 0
-        val before = s.overlappingPairs
+        val before = state.longPayload[factorId]
         // The move is already applied, so the after-pairs are read from the current assignment and the
         // before-pairs by overriding the moved variable back to oldValue.
         val r = varToRectOf(intVar)
-        s.overlappingPairs = if (r < 0) {
+        val after = if (r < 0) {
             countOverlaps(state, ov = -1, nv = 0L)
         } else {
             val newPairsR = pairsInvolvingRect(state, r, ov = -1, nv = 0L)
             val oldPairsR = pairsInvolvingRect(state, r, ov = intVar, nv = oldValue)
             before - oldPairsR + newPairsR
         }
-        return state.violationChange(before = before.toLong(), after = s.overlappingPairs.toLong())
+        state.longPayload[factorId] = after
+        return state.violationChange(before = before, after = after)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

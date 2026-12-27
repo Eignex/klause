@@ -10,9 +10,11 @@ internal fun numericalEqualityDegree(
     cap: Int,
     solveTolerance: Double = DEFAULT_REAL_SOLVE_TOLERANCE,
 ): Int {
-    if (!expected.isFinite() || !actual.isFinite()) return cap
+    if (!expected.isFinite() || !actual.isFinite()) return compressViolation(Long.MAX_VALUE, cap)
     val scale = maxOf(1.0, abs(expected), abs(actual))
     val residual = abs(expected / scale - actual / scale)
     if (residual <= realResidualTolerance(solveTolerance)) return 0
-    return compressViolation(maxOf(1L, ceil(residual / realResidualUnit(solveTolerance)).toLong()), cap)
+    val units = ceil(residual / realResidualUnit(solveTolerance))
+    val raw = if (!units.isFinite() || units >= Long.MAX_VALUE.toDouble()) Long.MAX_VALUE else maxOf(1L, units.toLong())
+    return compressViolation(raw, cap)
 }

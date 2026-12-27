@@ -2,14 +2,19 @@ package com.eignex.klause.factor.global
 
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.realProblem
+import com.eignex.klause.solution.Move.BoolFlip
 import com.eignex.klause.solution.Move.Compound
 import com.eignex.klause.solution.Move.IntSet
+import com.eignex.util.numbers.BigFraction
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -112,5 +117,74 @@ class AllDifferentInvariantTest {
             assertEquals(state.assignment.intValue(b.varId), a.newValue)
             assertEquals(state.assignment.intValue(a.varId), b.newValue)
         }
+    }
+
+    @Test
+    fun `walking through distinct values should evict departed keys from the count map`() {
+        val problem = intProblem(AllDifferent(intArrayOf(0, 1)), IntDomain(0, 1000), IntDomain(0, 0))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignAndRecompute(1L, 0L)
+        val counts = (state.refPayload[0] as AllDifferentState).counts
+
+        for (value in 2L..200L) state.apply(IntSet(0, value))
+
+        assertEquals(2, counts.size)
+        assertEquals(0L, state.cost)
+
+        state.apply(IntSet(0, 0L))
+        assertEquals(1, counts.size)
+        assertEquals(1L, state.cost)
+
+        state.apply(IntSet(0, 201L))
+        assertEquals(2, counts.size)
+        assertEquals(0L, state.cost)
+    }
+
+    @Test
+    fun `optional presence flips and probes should not retain departed zero counts`() {
+        val factor = AllDifferent(
+            vars = intArrayOf(0, 1),
+            presents = intArrayOf(Lit.make(0, true), Lit.make(1, true)),
+        )
+        val problem = Problem(2, 2, arrayOf(IntDomain(0, 100), IntDomain(0, 0)), arrayOf(factor))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignment.setBool(0, false)
+        state.assignment.setBool(1, true)
+        state.assignAndRecompute(1L, 0L)
+        val counts = (state.refPayload[0] as AllDifferentState).counts
+
+        for (value in 1L..50L) {
+            state.apply(IntSet(0, value))
+            assertEquals(0L, state.netDelta(BoolFlip(0)))
+            state.apply(BoolFlip(0))
+            state.apply(BoolFlip(0))
+        }
+
+        assertEquals(1, counts.size)
+        assertEquals(0L, state.cost)
+    }
+
+    @Test
+    fun `non finite real distinct should remain violated when soft cap is zero`() {
+        val factor = AllDifferent(
+            listOf(
+                AllDifferent.Operand(intArrayOf(Term.ofRealVar(0)), listOf(BigFraction.ONE)),
+                AllDifferent.Operand(intArrayOf(Term.ofRealVar(1)), listOf(BigFraction.ONE)),
+            ),
+        )
+        val source = realProblem(
+            factor,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 1.0),
+        )
+        val state = LocalSearchState(LocalSearchModel.open(source), Random(0))
+        state.violationSoftCap = 0
+        state.assignment.setReal(0, Double.POSITIVE_INFINITY)
+        state.assignment.setReal(1, 0.0)
+
+        state.recompute()
+
+        assertTrue(state.factors[0].isViolated(state, 0))
+        assertTrue(state.cost > 0L)
     }
 }

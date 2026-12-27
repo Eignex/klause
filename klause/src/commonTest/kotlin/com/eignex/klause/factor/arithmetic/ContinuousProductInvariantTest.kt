@@ -117,4 +117,24 @@ class ContinuousProductInvariantTest {
 
         assertTrue(state.cost > 0)
     }
+
+    @Test
+    fun `overflowing real product should remain violated when soft cap is zero`() {
+        val source = realProblem(
+            Product.real(0, 1, 2),
+            realLower = doubleArrayOf(0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(Double.MAX_VALUE, Double.MAX_VALUE, Double.MAX_VALUE),
+        )
+        val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
+        state.violationSoftCap = 0
+        state.assignment.setReal(0, 1e200)
+        state.assignment.setReal(1, 1e200)
+        state.assignment.setReal(2, 0.0)
+
+        state.recompute()
+
+        assertTrue(state.factors[0].isViolated(state, 0))
+        assertTrue(state.factors[0].violationDegree(state, 0) > 0)
+        assertTrue(state.cost > 0L)
+    }
 }

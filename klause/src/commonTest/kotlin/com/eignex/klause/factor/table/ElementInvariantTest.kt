@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.assertClears
+import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -409,5 +410,27 @@ class ElementInvariantTest {
         assertEquals(1L, state.assignment.intValue(0))
         assertEquals(2L, state.assignment.intValue(2))
         assertEquals(0L, state.cost)
+    }
+
+    @Test
+    fun `extreme out of range index should keep positive violation degree`() {
+        for ((offset, badIndex) in listOf(1 to Long.MIN_VALUE, -1 to Long.MAX_VALUE)) {
+            val problem = intProblem(
+                Element(0, 1, longArrayOf(3, 5), arrIsVars = false, indexOffset = offset),
+                IntDomain(Long.MIN_VALUE, Long.MAX_VALUE),
+                IntDomain(3, 5),
+            )
+            val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+            state.assignAndRecompute(badIndex, 3L)
+            val expected = compressViolation(Long.MAX_VALUE, state.violationSoftCap)
+
+            assertTrue(state.factors[0].isViolated(state, 0))
+            assertEquals(expected, state.factors[0].violationDegree(state, 0))
+            assertEquals(expected.toLong(), state.cost)
+            assertEquals(-expected, state.factors[0].deltaIfIntSet(state, 0, 0, offset.toLong()))
+            assertTrue(
+                state.proposedRepairs(0).any { it is Move.IntSet && it.varId == 0 && it.newValue == offset.toLong() },
+            )
+        }
     }
 }

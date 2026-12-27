@@ -9,7 +9,7 @@ import kotlin.math.ceil
 internal class RealAbsInvariant(private val operand: Int, private val result: Int) : RealScoreInvariant() {
     private fun degree(input: Double, output: Double, cap: Int, solveTolerance: Double): Int {
         val residual = abs(abs(input) - output)
-        if (!residual.isFinite()) return cap
+        if (!residual.isFinite()) return compressViolation(Long.MAX_VALUE, cap)
         if (residual <= realResidualTolerance(solveTolerance)) return 0
         val units = ceil(residual / realResidualUnit(solveTolerance)).coerceAtMost(Long.MAX_VALUE.toDouble()).toLong()
         return compressViolation(maxOf(1L, units), cap)

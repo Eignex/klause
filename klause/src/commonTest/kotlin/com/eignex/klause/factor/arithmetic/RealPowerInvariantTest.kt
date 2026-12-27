@@ -66,4 +66,29 @@ class RealPowerInvariantTest {
             assertTrue(sink.list.all { state.netDelta(it) < 0 })
         }
     }
+
+    @Test
+    fun `non finite real power should remain violated when soft cap is zero`() {
+        for ((exponent, input) in listOf(2 to 1e200, 0 to Double.POSITIVE_INFINITY)) {
+            val factor = Power(
+                Power.Coordinate.Real(SourceRealId(0)),
+                exponent,
+                Power.Coordinate.Real(SourceRealId(1)),
+            )
+            val source = realProblem(
+                factor,
+                realLower = doubleArrayOf(0.0, 0.0),
+                realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+            )
+            val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
+            state.violationSoftCap = 0
+            state.assignment.setReal(0, input)
+            state.assignment.setReal(1, 0.0)
+
+            state.recompute()
+
+            assertTrue(state.factors[0].isViolated(state, 0))
+            assertTrue(state.cost > 0L)
+        }
+    }
 }

@@ -20,10 +20,10 @@ internal class ElementInvariant(
     }
 
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
-        val len = arr.size
-        val pos = state.assignment.intValue(idx) - indexOffset
-        if (pos < 0 || pos >= len) return true
-        val p = pos.toInt()
+        val first = indexOffset.toLong()
+        val idxVal = state.assignment.intValue(idx)
+        if (idxVal < first || idxVal > first + arr.size - 1L) return true
+        val p = (idxVal - first).toInt()
         val ev = if (arrIsVars) state.assignment.intValue(arr[p].toInt()) else arr[p]
         return state.assignment.intValue(result) != ev
     }
@@ -65,12 +65,13 @@ internal class ElementInvariant(
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val len = arr.size
         val idxVal = state.assignment.intValue(idx)
-        val pos = idxVal - indexOffset
+        val first = indexOffset.toLong()
+        val last = first + len - 1L
         val idxDom = state.rootDomains[idx]
         val resultVal = state.assignment.intValue(result)
-        val inRange = pos >= 0 && pos < len
+        val inRange = idxVal in first..last
         val ev = if (inRange) {
-            val p = pos.toInt()
+            val p = (idxVal - first).toInt()
             if (arrIsVars) state.assignment.intValue(arr[p].toInt()) else arr[p]
         } else {
             Long.MIN_VALUE
@@ -80,13 +81,11 @@ internal class ElementInvariant(
         if (inRange) {
             if (ev in state.rootDomains[result]) sink.addChannelingIntSet(state, result, ev)
             if (arrIsVars) {
-                val sel = arr[pos.toInt()].toInt()
+                val sel = arr[(idxVal - first).toInt()].toInt()
                 if (resultVal in state.rootDomains[sel]) sink.addChannelingIntSet(state, sel, resultVal)
             }
         } else {
-            val target = idxDom.clamp(
-                if (idxVal < indexOffset) indexOffset.toLong() else indexOffset.toLong() + len - 1L,
-            )
+            val target = idxDom.clamp(if (idxVal < first) first else last)
             if (target in idxDom && target != idxVal) sink.addElementIndexSet(state, idx, target)
         }
         var firstMatch = -1
@@ -141,9 +140,10 @@ private inline fun elementDegreeAt(
     softCap: Int,
     elemAt: (pos: Int) -> Long,
 ): Int {
-    val pos = idxVal - indexOffset
-    if (pos < 0) return compressViolation(saturatedSub(indexOffset.toLong(), idxVal), softCap)
-    if (pos >= len) return compressViolation(saturatedSub(idxVal, indexOffset.toLong() + len - 1), softCap)
-    val ev = elemAt(pos.toInt())
+    val first = indexOffset.toLong()
+    val last = first + len - 1L
+    if (idxVal < first) return compressViolation(saturatedSub(first, idxVal), softCap)
+    if (idxVal > last) return compressViolation(saturatedSub(idxVal, last), softCap)
+    val ev = elemAt((idxVal - first).toInt())
     return compressViolation(saturatedDistance(resultVal, ev), softCap)
 }

@@ -50,7 +50,9 @@ private class DistinctInvariant(private val factor: AllDifferent) : Invariant {
         flippedBoolean: Int = -1,
     ): Int {
         fun realValue(id: Int): Double = if (id == changedReal) real else state.assignment.realValue(id)
-        if (factor.variables.reals.any { !realValue(it).isFinite() }) return state.violationSoftCap
+        if (factor.variables.reals.any { !realValue(it).isFinite() }) {
+            return compressViolation(Long.MAX_VALUE, state.violationSoftCap)
+        }
         fun boolean(id: Int): Boolean = state.assignment.boolValue(id) xor (id == flippedBoolean)
         val collisions = factor.collisions(
             { bigIntOf(if (it == changedInteger) integer else state.assignment.intValue(it)) },

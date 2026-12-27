@@ -128,4 +128,30 @@ class RealRowInvariantTest {
         val result = solveFrom(initial, forced, maxFlips = 50)
         assertIs<SolveResult.Unknown>(result)
     }
+
+    @Test
+    fun `overflowing float row should remain violated when soft cap is zero`() {
+        val row = Linear.real(
+            intArrayOf(),
+            doubleArrayOf(),
+            intArrayOf(0, 1),
+            doubleArrayOf(1.0, 1.0),
+            LinearOp.EQ,
+            0.0,
+        )
+        val source = realProblem(
+            row,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(Double.MAX_VALUE, Double.MAX_VALUE),
+        )
+        val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
+        state.violationSoftCap = 0
+        state.assignment.setReal(0, Double.MAX_VALUE)
+        state.assignment.setReal(1, Double.MAX_VALUE)
+
+        state.recompute()
+
+        assertTrue(state.factors[0].isViolated(state, 0))
+        assertTrue(state.cost > 0L)
+    }
 }
