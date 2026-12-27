@@ -164,11 +164,15 @@ internal class SymmetryIncidence private constructor(
         else -> SPACE_REAL
     }
 
-    fun components(): SymmetryComponents {
+    // Connected components over non-singleton vertices only. Singleton vertices can never split or change colour,
+    // so refinement never propagates across them and every base-preserving automorphism decomposes across these blocks.
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+    fun nonSingletonBlocks(partition: RefinementPartition): SymmetryComponents {
         val ds = IntDisjointSet(totalVars)
         for (factor in problem.factors) {
             var anchor = -1
             fun connect(g: Int) {
+                if (partition.cellLen[partition.cellOf[g]] <= 1) return
                 if (anchor < 0) anchor = g else ds.union(anchor, g)
             }
             for (v in factor.intVars) connect(v)
@@ -198,11 +202,30 @@ internal class SymmetryIncidence private constructor(
         }
         val compFactorCounts = IntArray(numComps)
         for (factor in problem.factors) {
-            val first = when {
-                factor.intVars.isNotEmpty() -> factor.intVars[0]
-                factor.boolVars.isNotEmpty() -> nInt + factor.boolVars[0]
-                factor.variables.reals.isNotEmpty() -> discreteCount + factor.variables.reals[0]
-                else -> -1
+            var first = -1
+            for (v in factor.intVars) {
+                if (partition.cellLen[partition.cellOf[v]] > 1) {
+                    first = v
+                    break
+                }
+            }
+            if (first < 0) {
+                for (v in factor.boolVars) {
+                    val g = nInt + v
+                    if (partition.cellLen[partition.cellOf[g]] > 1) {
+                        first = g
+                        break
+                    }
+                }
+            }
+            if (first < 0) {
+                for (r in factor.variables.reals) {
+                    val g = discreteCount + r
+                    if (partition.cellLen[partition.cellOf[g]] > 1) {
+                        first = g
+                        break
+                    }
+                }
             }
             if (first >= 0) compFactorCounts[compOf[first]]++
         }
@@ -487,9 +510,13 @@ internal class RefinementPartition private constructor(
         for (i in 0 until dirtyFactors.size) {
             if ((i and 63) == 0 && cancellation()) return false
             val factor = problem.factors[dirtyFactors[i]]
-            for (v in factor.intVars) markDirtyVertex(v, roundStamp)
-            for (v in factor.boolVars) markDirtyVertex(nInt + v, roundStamp)
-            for (r in factor.variables.reals) markDirtyVertex(discreteCount + r, roundStamp)
+            val ints = factor.intVars
+            val bools = factor.boolVars
+            val reals = factor.variables.reals
+            cancellation.charge(1L + ints.size + bools.size + reals.size)
+            for (v in ints) markDirtyVertex(v, roundStamp)
+            for (v in bools) markDirtyVertex(nInt + v, roundStamp)
+            for (r in reals) markDirtyVertex(discreteCount + r, roundStamp)
         }
         return true
     }
