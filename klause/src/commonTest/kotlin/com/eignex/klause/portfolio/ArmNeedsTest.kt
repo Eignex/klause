@@ -275,7 +275,7 @@ class ArmNeedsTest {
     }
 
     @Test
-    fun `mixed integer linear models admit a second lp arm even with continuous objective`() {
+    fun `mixed integer linear models should seat a second LP arm only on multiple cores`() {
         val model = Problem(
             numBoolVars = 0,
             numIntVars = 2,
@@ -298,11 +298,19 @@ class ArmNeedsTest {
         )
 
         val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AUTO, objective)
-        val arms = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
+        val singleCore = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
+        val multiCore = PortfolioComposition.compose(
+            PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS),
+            facts,
+        )
 
         assertTrue(facts.mixedIntegerLinear)
         assertTrue(facts.continuousObjective)
-        assertTrue(arms.any { it.label == "lp-aggressive" })
+        assertEquals(listOf("lp-default"), singleCore.map { it.label }.filter { it.startsWith("lp-") })
+        assertEquals(
+            listOf("lp-default", "lp-aggressive"),
+            multiCore.map { it.label }.filter { it.startsWith("lp-") },
+        )
     }
 
     @Test

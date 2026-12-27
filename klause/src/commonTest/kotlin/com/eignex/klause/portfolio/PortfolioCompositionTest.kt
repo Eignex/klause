@@ -487,14 +487,50 @@ class PortfolioCompositionTest {
     }
 
     @Test
-    fun `a mixed integer linear model seats two LP arms`() {
+    fun `a single-core mixed integer linear model should keep one LP arm`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val profile = ProblemFacts.assumed(Kind.COP, ProblemClass.MixedInteger).profile
-        val facts = ProblemFacts(profile, continuousObjective = true, mixedIntegerLinear = true) { true }
+        for (continuousObjective in listOf(false, true)) {
+            val facts = ProblemFacts(
+                profile,
+                continuousObjective = continuousObjective,
+                mixedIntegerLinear = true,
+            ) { true }
 
-        val plan = PortfolioComposition.plan(scenario, facts)
+            val plan = PortfolioComposition.plan(scenario, facts)
 
-        assertEquals(listOf("lp-default", "lp-aggressive"), plan.arms.map { it.label }.filter { it.startsWith("lp-") })
+            assertEquals(
+                listOf("lp-default"),
+                plan.arms.map { it.label }.filter { it.startsWith("lp-") },
+                "continuousObjective=$continuousObjective",
+            )
+        }
+    }
+
+    @Test
+    fun `a multi-core mixed integer linear model should seat two LP arms`() {
+        val profile = ProblemFacts.assumed(Kind.COP, ProblemClass.MixedInteger).profile
+        val scenarios = listOf(
+            PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS),
+            PortfolioScenario.parallel(4, Kind.COP),
+        )
+        for (scenario in scenarios) {
+            for (continuousObjective in listOf(false, true)) {
+                val facts = ProblemFacts(
+                    profile,
+                    continuousObjective = continuousObjective,
+                    mixedIntegerLinear = true,
+                ) { true }
+
+                val plan = PortfolioComposition.plan(scenario, facts)
+
+                assertEquals(
+                    listOf("lp-default", "lp-aggressive"),
+                    plan.arms.map { it.label }.filter { it.startsWith("lp-") },
+                    "cores=${scenario.cores} arms=${scenario.arms} continuousObjective=$continuousObjective",
+                )
+            }
+        }
     }
 
     @Test
