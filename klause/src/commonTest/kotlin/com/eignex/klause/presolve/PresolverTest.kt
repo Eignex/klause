@@ -629,6 +629,15 @@ class PresolverTest {
             Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
             Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
         )
+        fun satisfyingAssignments(p: Problem): Set<List<Boolean>> = (0 until 8).mapNotNull { mask ->
+            val values = BooleanArray(3) { mask and (1 shl it) != 0 }
+            val ok = p.factors.filterIsInstance<Clause>().all { c ->
+                c.literals.any { Lit.evaluate(it, values[Lit.variable(it)]) }
+            }
+            if (ok) values.toList() else null
+        }.toSet()
+
+        val expectedSolutions = setOf(listOf(true, true, false), listOf(false, false, true))
         val defaultRes = Presolver.runSource(problem, PresolveConfig.DEFAULT)
         assertTrue(defaultRes.problem.factors.isEmpty())
 
@@ -637,13 +646,10 @@ class PresolverTest {
             PresolveConfig.DEFAULT,
             PresolveContext(solutionSetSensitive = true),
         )
-        assertTrue(PresolvePass.ELIMINATE_BOOL_VARS !in countingRes.passesFired)
-        assertTrue(PresolvePass.ELIMINATE_BLOCKED_CLAUSES !in countingRes.passesFired)
-        assertTrue(PresolvePass.IMPLICATION_GRAPH !in countingRes.passesFired)
+        assertEquals(expectedSolutions, satisfyingAssignments(countingRes.problem))
 
-        val noBveRes = Presolver.runSource(problem, PresolveConfig.parse("default,-bve,-bce,-impl-graph"))
-        assertTrue(PresolvePass.ELIMINATE_BOOL_VARS !in noBveRes.passesFired)
-        assertTrue(PresolvePass.ELIMINATE_BLOCKED_CLAUSES !in noBveRes.passesFired)
-        assertTrue(PresolvePass.IMPLICATION_GRAPH !in noBveRes.passesFired)
+        val noSatElimRes = Presolver.runSource(problem, PresolveConfig.parse("default,-bve,-bce,-impl-graph"))
+        assertEquals(expectedSolutions, satisfyingAssignments(noSatElimRes.problem))
+        assertTrue(noSatElimRes.problem.factors.isNotEmpty())
     }
 }

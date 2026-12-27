@@ -244,6 +244,7 @@ internal object BoundedVariableElimination {
             val removedVolume = clauses.sumOf { it.size.toLong() }
             var addedVolume = 0L
             val out = ArrayList<IntArray>()
+            val seen = HashSet<ClauseKey>()
             for (a in posLits.indices) {
                 for (b in negLits.indices) {
                     if (!work.visit()) return -2
@@ -252,7 +253,7 @@ internal object BoundedVariableElimination {
                     if (r == null) continue
                     if (r.isEmpty()) return -1
                     r.sort()
-                    if (out.none { it.contentEquals(r) }) {
+                    if (seen.add(ClauseKey(r))) {
                         addedVolume += r.size
                         if (addedVolume > removedVolume) return 0
                         out.add(r)
@@ -343,6 +344,12 @@ internal object BoundedVariableElimination {
             if ((visits and CLAUSE_SCAN_POLL_MASK) == 0 && cancellation()) stopped = true
             return !stopped
         }
+    }
+
+    private class ClauseKey(val literals: IntArray) {
+        private val hash = literals.contentHashCode()
+        override fun hashCode(): Int = hash
+        override fun equals(other: Any?): Boolean = other is ClauseKey && literals.contentEquals(other.literals)
     }
 
     private class VarElim(val v: Int, val clauses: List<IntArray>)
