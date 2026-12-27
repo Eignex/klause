@@ -38,6 +38,10 @@ internal const val EQUALITY_ROW_READ_WORK_WEIGHT: Long = 45L
 // Compact factor expansion work weight per emitted unit, relative to one simplex operation.
 internal const val COMPACT_EXPANSION_WORK_WEIGHT: Long = 4L
 
+// Probing single-branch implication lifting work weight per emitted implied 2-clause or variable-bound row,
+// funding matrix growth directly from the presolve work budget.
+internal const val PROBE_LIFT_WORK_WEIGHT: Long = 32L
+
 // Every heuristic tuning constant of presolve, carried on PresolveConfig so lab sweeps can override
 // individual values via .copy(...) without touching defaults or adding public options.
 @Suppress("LongParameterList")
@@ -86,14 +90,8 @@ internal data class PresolveTuning(
     // Row visits one interval probe fixpoint may spend, per row of the model; exceeding stops that fixpoint early
     // and keeps partial tightenings.
     val probeSourceVisitsPerRow: Long = 8L,
-    // Implied binary conflict and variable-bound lifting during probing: caps rows/clauses emitted per probed
-    // binary candidate and total lifted rows per pass as `maxOf(floor, slots * ratio)`, and bounds the
-    // AMO-clique width whose pairwise binary exclusions are indexed in finite probing (avoiding quadratic
-    // indexing on wide cliques while preserving soundness). Exceeding any cap skips further redundant lifted
-    // rows while continuing probing for root fixings and common bounds.
-    val probeMaxImpliedPerCandidate: Int = 16,
-    val probeMinImpliedRowsFloor: Int = 64,
-    val probeMaxImpliedRowsRatio: Double = 0.25,
+    // Maximum AMO-clique row width whose pairwise binary exclusions are indexed during finite probing so
+    // quadratic indexing stays bounded; wider cliques skip pairwise deduplication while keeping probing sound.
     val probeMaxAmoPairSize: Int = 32,
     // Affine elimination: sparsity/representation heuristics for wide folds on underdetermined models and
     // per-row fold depth within one pass.
@@ -113,10 +111,6 @@ internal data class PresolveTuning(
     // Derived 1/4 share of [domainCarveSpanCap] (1024 at default) for affine residue partner carving, preserving
     // the tighter bound because partner restriction enumerates values against the pivot domain.
     val residueDomainSpanCap: Long get() = domainCarveSpanCap / 4L
-
-    fun probeMaxImpliedRows(liveSlotCount: Int): Int =
-        if (probeMaxImpliedPerCandidate == 0) 0
-        else maxOf(probeMinImpliedRowsFloor, (liveSlotCount * probeMaxImpliedRowsRatio).toInt())
 
     private fun validateScheduleAndBudgets() {
         require(maxPresolveRounds >= 0) { "maxPresolveRounds must be non-negative" }
@@ -143,11 +137,6 @@ internal data class PresolveTuning(
         require(integerProbeCreditPerRefutation >= 0) { "integerProbeCreditPerRefutation must be non-negative" }
         require(integerProbeBudgetDivisor > 0L) { "integerProbeBudgetDivisor must be positive" }
         require(probeSourceVisitsPerRow > 0L) { "probeSourceVisitsPerRow must be positive" }
-        require(probeMaxImpliedPerCandidate >= 0) { "probeMaxImpliedPerCandidate must be non-negative" }
-        require(probeMinImpliedRowsFloor >= 0) { "probeMinImpliedRowsFloor must be non-negative" }
-        require(probeMaxImpliedRowsRatio.isFinite() && probeMaxImpliedRowsRatio >= 0.0) {
-            "probeMaxImpliedRowsRatio must be non-negative"
-        }
         require(probeMaxAmoPairSize >= 0) { "probeMaxAmoPairSize must be non-negative" }
         require(affineWideFillIn >= 0) { "affineWideFillIn must be non-negative" }
         require(foldAbsorbCap >= 0) { "foldAbsorbCap must be non-negative" }

@@ -869,7 +869,6 @@ internal object RealLinearElimination {
                 divisor = aR,
                 clampLower = columns.realLower(r),
                 clampUpper = columns.realUpper(r),
-                sampleBoundSlack = columns.absTolerance,
             ),
         )
         eliminated.set(r)
