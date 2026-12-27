@@ -73,6 +73,10 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, private 
             step()
             val command = expression as SExpr.SList
             when (command.polynomialHead()) {
+                "set-logic" -> {
+                    scope.command(command)
+                    output += command
+                }
                 "declare-datatype", "declare-datatypes" -> {
                     scope.command(command)
                     for ((name, arity) in registry.headers(command)) {

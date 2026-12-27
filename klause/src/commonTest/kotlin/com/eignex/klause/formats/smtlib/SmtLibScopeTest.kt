@@ -204,6 +204,12 @@ class SmtLibScopeTest {
         val uf = admitSmt("(set-logic QF_UF) (declare-const select Bool) (assert select) (assert (not select))")
         assertIs<OpenTheoryResult.Unsat>(uf.solveSource())
 
+        val ufdt = admitSmt(
+            "(set-logic QF_UFDT) (declare-datatype D ((d))) " +
+                "(declare-const select Bool) (assert select) (assert (not select))",
+        )
+        assertIs<OpenTheoryResult.Unsat>(ufdt.solveSource())
+
         val lia = admitSmt(
             "(set-logic QF_LIA) (declare-const select Int) (declare-const bvadd Int) " +
                 "(assert (= select 1)) (assert (= bvadd 2))",
