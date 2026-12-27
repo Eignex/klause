@@ -11,6 +11,7 @@ import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -120,24 +121,25 @@ class RoutingPreparationScopeTest {
         )
         val clock = TestTimeSource()
         var polls = 0
-        val countingSource = object : TimeSource.WithComparableMarks {
-            override fun markNow(): ComparableTimeMark = wrap(clock.markNow())
-
-            private fun wrap(mark: ComparableTimeMark): ComparableTimeMark = object : ComparableTimeMark {
-                override fun elapsedNow(): Duration {
-                    polls++
-                    return mark.elapsedNow()
-                }
-                override fun plus(duration: Duration): ComparableTimeMark = wrap(mark + duration)
-                override fun minus(other: ComparableTimeMark): Duration = mark - unwrap(other)
-                override fun compareTo(other: ComparableTimeMark): Int = mark.compareTo(unwrap(other))
-                override fun equals(other: Any?): Boolean = other is ComparableTimeMark && compareTo(other) == 0
-                override fun hashCode(): Int = mark.hashCode()
-                private fun unwrap(other: ComparableTimeMark): ComparableTimeMark =
-                    if (other === this) mark else clock.markNow()
+        class CountingMark(val inner: ComparableTimeMark) : ComparableTimeMark {
+            override fun elapsedNow(): Duration {
+                polls++
+                return inner.elapsedNow()
             }
+            override fun plus(duration: Duration): ComparableTimeMark = CountingMark(inner + duration)
+            override fun minus(other: ComparableTimeMark): Duration = inner - (other as CountingMark).inner
+            override fun compareTo(other: ComparableTimeMark): Int = inner.compareTo((other as CountingMark).inner)
+            override fun equals(other: Any?): Boolean = other is CountingMark && inner == other.inner
+            override fun hashCode(): Int = inner.hashCode()
         }
-        val context = RunContext(CliOptions(engine = "cp", timeLimitMs = 10_000L), clock = RunClock(countingSource))
+        val countingSource = object : TimeSource.WithComparableMarks {
+            override fun markNow(): ComparableTimeMark = CountingMark(clock.markNow())
+        }
+        val context = RunContext(
+            CliOptions(engine = "cp", timeLimitMs = 10_000L),
+            clock = RunClock(countingSource),
+            presolveTimeCancellationOverride = ExecutionControl.Never,
+        )
 
         val loaded = SmtLibMode.newSession().load(file.absolutePath, context)
 
