@@ -141,6 +141,7 @@ class SmtLibSession private constructor(
                     if (started) fail("set-logic must precede declarations and assertions")
                     command.atom(1)
                     command.polynomialName(1)
+                    if (!sessionScope.command(command)) fail("invalid set-logic")
                     logic = command
                     incremental?.onSetLogic(command.atom(1))
                     started = true
@@ -371,7 +372,10 @@ class SmtLibSession private constructor(
     }
     private fun declarationScope(global: Boolean): Scope = if (global) scopes.first() else scopes.last()
     private fun isDefaultValidator(): Boolean = validate === defaultSessionValidate
-    private fun newSessionScope(): SmtLibScope = SmtLibScope(cancellation, retainTerms = false, trackUndo = true)
+    private fun newSessionScope(): SmtLibScope =
+        SmtLibScope(cancellation, retainTerms = false, trackUndo = true).also { scope ->
+            logic?.let(scope::command)
+        }
 
     private fun setOption(command: SExpr.SList) {
         command.size(3)
