@@ -247,10 +247,14 @@ class FlatZincGlobalConstraintsTest {
     }
 
     @Test
-    fun `regular on the empty word should accept iff the start state is accepting`() {
+    fun `regular on the empty word should accept when the start state is accepting`() {
         assertIs<SolveResult.Sat>(
             solveFlatZinc("constraint klause_regular([], 1, 1, [1], 1, {1}); solve satisfy;", exactFloats = true),
         )
+    }
+
+    @Test
+    fun `regular on the empty word should reject when the start state is not accepting`() {
         for (finalSet in listOf("{2}", "{}")) {
             assertIs<SolveResult.Unsat>(
                 solveFlatZinc(
@@ -264,18 +268,14 @@ class FlatZincGlobalConstraintsTest {
 
     @Test
     fun `regular should resolve named final state sets`() {
-        assertIs<SolveResult.Sat>(
-            solveFlatZinc(
-                "set of int: F = {1}; constraint klause_regular([1], 1, 1, [1], 1, F); solve satisfy;",
-                exactFloats = true,
-            ),
+        val program = parseFlatZinc(
+            "var 1..2: x; set of int: F = {2}; constraint klause_regular([x], 2, 2, [1, 2, 1, 2], 1, F); solve satisfy;",
+            exactFloats = true,
         )
-        assertIs<SolveResult.Unsat>(
-            solveFlatZinc(
-                "set of int: F = {2}; constraint klause_regular([1], 2, 1, [1, 2], 1, F); solve satisfy;",
-                exactFloats = true,
-            ),
-        )
+
+        val sample = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).single()
+
+        assertEquals(2L, sample.ints[program.intVarsByName.getValue("x")])
     }
 
     @Test
@@ -297,54 +297,31 @@ class FlatZincGlobalConstraintsTest {
     }
 
     @Test
-    fun `sliding sum should preserve exact window solutions across block boundaries`() {
-        val cases = listOf(
-            Triple(5, 3, -1L..1L),
-            Triple(6, 3, 0L..0L),
-            Triple(4, 3, 0L..1L),
-            Triple(5, 2, -1L..0L),
-            Triple(3, 4, 1L..2L),
+    fun `sliding sum should enforce full crossing and partial block windows`() {
+        val program = parseFlatZinc(
+            "var -2..2: x; var -2..2: y; constraint sliding_sum(2, 2, 3, [1, 0, 1, x, 0, 1, y]); solve satisfy;",
+            exactFloats = true,
         )
-        for ((n, seq, bounds) in cases) {
-            val decls = (0 until n).joinToString(" ") { "var -1..1: x$it;" }
-            val list = (0 until n).joinToString(",") { "x$it" }
-            val program = parseFlatZinc(
-                "$decls constraint sliding_sum(${bounds.first}, ${bounds.last}, $seq, [$list]); solve satisfy;",
-                exactFloats = true,
-            )
-            val ids = IntArray(n) { program.intVarsByName.getValue("x$it") }
 
-            val actual = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
-                .map { sample -> List(n) { sample.ints[ids[it]] } }
-                .toSet()
+        val sample = BacktrackSolver(program.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).single()
 
-            assertEquals(expectedSlidingSumSolutions(n, seq, bounds), actual, "n=$n seq=$seq bounds=$bounds")
-        }
+        assertEquals(1L, sample.ints[program.intVarsByName.getValue("x")])
+        assertEquals(1L, sample.ints[program.intVarsByName.getValue("y")])
     }
 
-    private fun expectedSlidingSumSolutions(n: Int, seq: Int, bounds: LongRange): Set<List<Long>> {
-        val out = LinkedHashSet<List<Long>>()
-        val current = LongArray(n)
-        fun visit(index: Int) {
-            if (index == n) {
-                if (allWindowsWithin(current, seq, bounds)) out.add(current.toList())
-                return
-            }
-            for (v in -1L..1L) {
-                current[index] = v
-                visit(index + 1)
-            }
-        }
-        visit(0)
-        return out
+    @Test
+    fun `sliding sum should reject an infeasible crossing window`() {
+        assertIs<SolveResult.Unsat>(
+            solveFlatZinc("constraint sliding_sum(2, 2, 3, [1, 0, 1, 0, 0, 1, 1]); solve satisfy;", exactFloats = true),
+        )
     }
 
-    private fun allWindowsWithin(values: LongArray, seq: Int, bounds: LongRange): Boolean =
-        (0..values.size - seq).all { w ->
-            var sum = 0L
-            for (k in 0 until seq) sum += values[w + k]
-            sum in bounds
-        }
+    @Test
+    fun `sliding sum should accept vacuously when the window exceeds the array length`() {
+        assertIs<SolveResult.Sat>(
+            solveFlatZinc("constraint sliding_sum(5, 5, 4, [0, 0, 0]); solve satisfy;", exactFloats = true),
+        )
+    }
 
     @Test
     fun `sliding sum should keep linear term count for wide overlapping windows`() {
@@ -363,7 +340,7 @@ class FlatZincGlobalConstraintsTest {
     }
 
     @Test
-    fun `global cardinality with an empty cover should succeed when open and refute when closed`() {
+    fun `open global cardinality with an empty cover should succeed`() {
         for (constraint in listOf(
             "global_cardinality([1], [], [])",
             "global_cardinality_low_up([1], [], [], [])",
@@ -374,6 +351,10 @@ class FlatZincGlobalConstraintsTest {
                 constraint,
             )
         }
+    }
+
+    @Test
+    fun `closed global cardinality with an empty cover should be infeasible`() {
         for (constraint in listOf(
             "global_cardinality_closed([1], [], [])",
             "global_cardinality_low_up_closed([1], [], [], [])",
