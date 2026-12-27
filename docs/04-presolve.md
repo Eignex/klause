@@ -76,9 +76,8 @@ the domain of `y` is still enforced and each constraint that mentions `y` can st
 substitution exactly. A linear row adjusts its coefficients and a lookup table can translate
 its entries. A scheduling constraint has no such form, and its variables are kept. Under a
 positive feasibility tolerance, numerical presolve also eliminates free, implied-free, slack,
-doubleton, and bounded multi-aggregated real columns in floating point (replacing a bounded
-column's defining equality with the equivalent ranged inequality and rewriting mixed-column
-objectives when exact), while rejecting substitutions that would widen any row's tolerance
+and doubleton real columns in floating point (rewriting mixed real, integer, and Boolean
+objectives when exact) while rejecting substitutions that would widen any row's tolerance
 scale. Substitution can also fill the matrix, so equations and variables are chosen to keep
 the number of new entries low (Markowitz, 1957).
 

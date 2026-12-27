@@ -65,22 +65,24 @@ class MatrixBooleanPassesTest {
         val probeCursor = matrix.newCursor()
         val symCursor = matrix.newCursor()
 
-        StructuralReduction.reduceOnMatrix(matrix, structuralCursor, isFinite = true, control = token)
-        ComparisonClauseFold.foldOnMatrix(matrix, compCursor, protectedBools, control = token)
-        XorUnits.deriveOnMatrix(matrix, xorCursor, token)
-        OriginalClauseSubsumption.simplifyOnMatrix(matrix, subsumeCursor, token)
-        AmoCliqueMerge.mergeOnMatrix(matrix, amoCursor, source = false, control = token)
-        ImplicationGraph.reduceOnMatrix(
-            matrix, implCursor, isFinite = false, objectiveBoolVars = protectedBools, control = token,
-        )
-        BoundedVariableElimination.eliminateOnMatrix(matrix, bveCursor, protectedBools, token)
-        BlockedClauseElimination.eliminateOnMatrix(matrix, bceCursor, protectedBools, token)
-        Probing.probeIntervalOnMatrix(matrix, probeOpenCursor, control = token)
-        Probing.probeFiniteOnMatrix(matrix, probeCursor, baked, control = token)
-        SymmetryBreaking.breakOnMatrix(
-            matrix, symCursor, isFinite = true, objectiveIntVars = protectedInts, objectiveBoolVars = protectedBools,
-            control = token,
-        )
+        repeat(2) {
+            StructuralReduction.reduceOnMatrix(matrix, structuralCursor, isFinite = true, control = token)
+            ComparisonClauseFold.foldOnMatrix(matrix, compCursor, protectedBools, control = token)
+            XorUnits.deriveOnMatrix(matrix, xorCursor, token)
+            OriginalClauseSubsumption.simplifyOnMatrix(matrix, subsumeCursor, token)
+            AmoCliqueMerge.mergeOnMatrix(matrix, amoCursor, source = false, control = token)
+            ImplicationGraph.reduceOnMatrix(
+                matrix, implCursor, isFinite = false, objectiveBoolVars = protectedBools, control = token,
+            )
+            BoundedVariableElimination.eliminateOnMatrix(matrix, bveCursor, protectedBools, token)
+            BlockedClauseElimination.eliminateOnMatrix(matrix, bceCursor, protectedBools, token)
+            Probing.probeIntervalOnMatrix(matrix, probeOpenCursor, control = token)
+            Probing.probeFiniteOnMatrix(matrix, probeCursor, baked, control = token)
+            SymmetryBreaking.breakOnMatrix(
+                matrix, symCursor, isFinite = true, objectiveIntVars = protectedInts,
+                objectiveBoolVars = protectedBools, control = token,
+            )
+        }
 
         fun assertZeroWork(label: String, run: () -> Unit) {
             val spentBefore = budget.spent()

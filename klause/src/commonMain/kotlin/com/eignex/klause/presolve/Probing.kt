@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.IntegerConstants
@@ -121,16 +122,22 @@ internal object Probing {
             matrix.syncCursor(cursor)
             return MatrixPassResult.REFUTED
         }
-        val changed = probe.commitToMatrix(matrix, control)
-        val interrupted = probe.stopped || control()
+        val commit = probe.commitToMatrix(matrix, control, startVar)
+        val interrupted = probe.stopped || commit.earliestUncommitted >= 0 || control()
         if (!interrupted) {
             resume.clear()
             matrix.syncCursor(cursor)
         } else {
-            resume.recordStop(matrix, if (nextVar >= totalCandidates) 0 else nextVar, totalCandidates)
+            val resumeAt = earlierInSweep(
+                a = nextVar,
+                b = if (commit.earliestUncommitted >= 0) commit.earliestUncommitted else totalCandidates,
+                start = startVar,
+                total = totalCandidates,
+            )
+            resume.recordStop(matrix, if (resumeAt >= totalCandidates) 0 else resumeAt, totalCandidates)
         }
         return MatrixPassResult(
-            changed = changed,
+            changed = commit.changed,
             infeasible = matrix.infeasible,
             interrupted = interrupted,
         )
@@ -229,8 +236,15 @@ internal object Probing {
                         }
                     }
                 }
-                if (lifter != null && !matrix.infeasible && !control()) {
-                    if (lifter.commit(matrix, control)) changed = true
+                if (lifter != null && !matrix.infeasible) {
+                    val commit = lifter.commit(matrix, control, startVar, matrix.numBoolVars)
+                    if (commit.changed) changed = true
+                    if (commit.earliestUncommitted >= 0) {
+                        val total = matrix.numBoolVars
+                        val prev = stoppedNextVar ?: total
+                        val earliest = earlierInSweep(prev, commit.earliestUncommitted, startVar, total)
+                        if (earliest < total) stoppedNextVar = earliest
+                    }
                 }
             }
         }
@@ -428,10 +442,13 @@ private class MatrixIntervalProbe(
     private val existingDirectPairs = LongHashSet()
     private val liftedVBounds = LongHashSet()
     private val liftedClauses = ArrayList<Clause>()
+    private val liftedClauseCand = IntArrayList()
     private val liftedRowCol = IntArrayList()
     private val liftedRowOther = IntArrayList()
+    private val liftedRowCand = IntArrayList()
     private val liftedRows = ArrayList<MatrixRow>()
     private var totalLifted = 0
+    private var currentCandIdx = 0
 
     // Clause entries (using discrete col indices numInts + b, and sign +1/-1).
     private val clauseCols = ArrayList<IntArray>()
@@ -1298,6 +1315,7 @@ private class MatrixIntervalProbe(
             if (checkStop() || !visit()) return idx
             val col = candidateToCol(idx)
             if (isBinaryCandidateCol(col) && incidenceStart[col] != incidenceStart[col + 1]) {
+                currentCandIdx = idx
                 when (probe(col)) {
                     PROBE_INFEASIBLE -> return -1
                     PROBE_INTERRUPTED -> return idx
@@ -1313,6 +1331,7 @@ private class MatrixIntervalProbe(
                 if (checkStop() || !visit()) return w
                 val col = candidateToCol(w)
                 if (isBinaryCandidateCol(col) && incidenceStart[col] != incidenceStart[col + 1]) {
+                    currentCandIdx = w
                     when (probe(col)) {
                         PROBE_INFEASIBLE -> return -1
                         PROBE_INTERRUPTED -> return w
@@ -1575,6 +1594,7 @@ private class MatrixIntervalProbe(
                         )
                         liftedRowCol.add(col)
                         liftedRowOther.add(other)
+                        liftedRowCand.add(currentCandIdx)
                         liftedRows.add(row)
                         totalLifted++
                         emitted++
@@ -1595,6 +1615,7 @@ private class MatrixIntervalProbe(
                         )
                         liftedRowCol.add(col)
                         liftedRowOther.add(other)
+                        liftedRowCand.add(currentCandIdx)
                         liftedRows.add(row)
                         totalLifted++
                         emitted++
@@ -1645,6 +1666,7 @@ private class MatrixIntervalProbe(
                     if (row != null && liftedVBounds.add(key)) {
                         liftedRowCol.add(col)
                         liftedRowOther.add(allCol)
+                        liftedRowCand.add(currentCandIdx)
                         liftedRows.add(row)
                         totalLifted++
                         emitted++
@@ -1666,6 +1688,7 @@ private class MatrixIntervalProbe(
                     if (row != null && liftedVBounds.add(key)) {
                         liftedRowCol.add(col)
                         liftedRowOther.add(allCol)
+                        liftedRowCand.add(currentCandIdx)
                         liftedRows.add(row)
                         totalLifted++
                         emitted++
@@ -1746,10 +1769,12 @@ private class MatrixIntervalProbe(
             val litP = Lit.make(col - numInts, branchVal == 0)
             val litQ = Lit.make(other - numInts, otherVal == 1)
             liftedClauses.add(Clause(intArrayOf(litP, litQ)))
+            liftedClauseCand.add(currentCandIdx)
         } else {
             val row = binaryImplicationRow(discreteColRef(col), branchVal, discreteColRef(other), otherVal)
             liftedRowCol.add(col)
             liftedRowOther.add(other)
+            liftedRowCand.add(currentCandIdx)
             liftedRows.add(row)
         }
         totalLifted++
@@ -1800,28 +1825,34 @@ private class MatrixIntervalProbe(
     }
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
-    fun commitToMatrix(target: PresolveMatrix, control: ExecutionControl): Boolean {
+    fun commitToMatrix(target: PresolveMatrix, control: ExecutionControl, startVar: Int): CommitOutcome {
         var changed = false
         for (b in 0 until numBools) {
             val col = numInts + b
             if (fixed(col)) {
                 if (target.pinBool(b, lo[col] == 1L, control)) changed = true
-                if (target.infeasible) return true
+                if (target.infeasible) return CommitOutcome(changed = true, earliestUncommitted = -1)
             }
         }
         for (v in 0 until numInts) {
             if (!loOpen[v]) {
                 if (target.tightenIntLower(v, lo[v], control)) changed = true
-                if (target.infeasible) return true
+                if (target.infeasible) return CommitOutcome(changed = true, earliestUncommitted = -1)
             }
             if (!hiOpen[v]) {
                 if (target.tightenIntUpper(v, hi[v], control)) changed = true
-                if (target.infeasible) return true
+                if (target.infeasible) return CommitOutcome(changed = true, earliestUncommitted = -1)
             }
         }
         val targetCols = target.columns
-        for (clause in liftedClauses) {
-            if (target.infeasible || control()) break
+        var earliestUncommitted = -1
+        for (i in liftedClauses.indices) {
+            if (target.infeasible) return CommitOutcome(changed = true, earliestUncommitted = -1)
+            if (control()) {
+                earliestUncommitted = liftedClauseCand[i]
+                break
+            }
+            val clause = liftedClauses[i]
             val b0 = Lit.variable(clause.literals[0])
             val b1 = Lit.variable(clause.literals[1])
             if (targetCols.isBoolPinned(b0) || targetCols.isBoolPinned(b1) ||
@@ -1833,7 +1864,16 @@ private class MatrixIntervalProbe(
             changed = true
         }
         for (i in liftedRows.indices) {
-            if (target.infeasible || control()) break
+            if (target.infeasible) return CommitOutcome(changed = true, earliestUncommitted = -1)
+            if (control()) {
+                val cand = liftedRowCand[i]
+                earliestUncommitted = if (earliestUncommitted < 0) {
+                    cand
+                } else {
+                    earlierInSweep(earliestUncommitted, cand, startVar, numDiscrete)
+                }
+                break
+            }
             val pCol = liftedRowCol[i]
             val oCol = liftedRowOther[i]
             if (isTargetColFixedOrEliminated(targetCols, pCol) || isTargetColFixedOrEliminated(targetCols, oCol)) {
@@ -1845,7 +1885,7 @@ private class MatrixIntervalProbe(
         // Real intervals stay private to the probe workspace for refutation and Boolean/integer
         // tightening: outward-rounded binary64 endpoints inject 53-bit denominators into exact
         // models and disrupt LP scaling on epigraph real columns without shrinking the relaxation.
-        return changed
+        return CommitOutcome(changed, earliestUncommitted)
     }
 
     private fun isTargetColFixedOrEliminated(targetCols: MatrixColumns, allCol: Int): Boolean = when {
@@ -1880,6 +1920,7 @@ private class FiniteProbeLifter private constructor(
 ) {
     private val liftedVBounds = LongHashSet()
     private val liftedClauses = ArrayList<Clause>()
+    private val liftedClauseCand = IntArrayList()
     private val liftedRowBool = IntArrayList()
     private val liftedRowInt = IntArrayList()
     private val liftedRows = ArrayList<MatrixRow>()
@@ -1928,6 +1969,7 @@ private class FiniteProbeLifter private constructor(
                         val key = binaryImplicationKey(pCol, branchVal, oCol, if (zVal) 1 else 0)
                         if (existingBinaryImplications.add(key)) {
                             liftedClauses.add(Clause(intArrayOf(Lit.make(v, branchVal == 0), Lit.make(z, zVal))))
+                            liftedClauseCand.add(v)
                             totalLifted++
                             emitted++
                         }
@@ -2036,11 +2078,18 @@ private class FiniteProbeLifter private constructor(
         return false
     }
 
-    fun commit(matrix: PresolveMatrix, control: ExecutionControl): Boolean {
+    @Suppress("ReturnCount")
+    fun commit(matrix: PresolveMatrix, control: ExecutionControl, startVar: Int, numBools: Int): CommitOutcome {
         var changed = false
         val cols = matrix.columns
-        for (clause in liftedClauses) {
-            if (matrix.infeasible || control()) break
+        var earliestUncommitted = -1
+        for (i in liftedClauses.indices) {
+            if (matrix.infeasible) return CommitOutcome(changed = true, earliestUncommitted = -1)
+            if (control()) {
+                earliestUncommitted = liftedClauseCand[i]
+                break
+            }
+            val clause = liftedClauses[i]
             val b0 = Lit.variable(clause.literals[0])
             val b1 = Lit.variable(clause.literals[1])
             if (cols.isBoolPinned(b0) || cols.isBoolPinned(b1) ||
@@ -2052,14 +2101,23 @@ private class FiniteProbeLifter private constructor(
             changed = true
         }
         for (i in liftedRows.indices) {
-            if (matrix.infeasible || control()) break
+            if (matrix.infeasible) return CommitOutcome(changed = true, earliestUncommitted = -1)
+            if (control()) {
+                val cand = liftedRowBool[i]
+                earliestUncommitted = if (earliestUncommitted < 0) {
+                    cand
+                } else {
+                    earlierInSweep(earliestUncommitted, cand, startVar, numBools)
+                }
+                break
+            }
             val b = liftedRowBool[i]
             val y = liftedRowInt[i]
             if (cols.isBoolPinned(b) || cols.isBoolEliminated(b) || cols.isIntFixed(y)) continue
             matrix.addRow(liftedRows[i], implied = true, foldSingleVar = false, control = control)
             changed = true
         }
-        return changed
+        return CommitOutcome(changed, earliestUncommitted)
     }
 
     companion object {
@@ -2114,6 +2172,24 @@ private class FiniteProbeLifter private constructor(
                         }
                     } else {
                         hasNonBinary = true
+                        if (factor is Linear && factor.isImplied && factor.activatorLit != Lit.NONE) {
+                            val gVar = Lit.variable(factor.activatorLit)
+                            val gCol = numInts + gVar
+                            for (v in factor.intVars) {
+                                scan.charge(DEFAULT_PASS_WORK_WEIGHT)
+                                if (scan.poll()) return null
+                                existingDirect.add(packUnorderedPair(gCol, v))
+                            }
+                            for (b in factor.boolVars) {
+                                if (b == gVar) continue
+                                scan.charge(DEFAULT_PASS_WORK_WEIGHT)
+                                if (scan.poll()) return null
+                                existingDirect.add(packUnorderedPair(gCol, numInts + b))
+                            }
+                            if (factor.intVars.size == 1 && factor.boolVars.size == 1) {
+                                singleTermGuarded.add(packOrderedPair(gVar, factor.intVars[0]))
+                            }
+                        }
                         for (imp in factor.impliedLinearRows) {
                             scan.charge(DEFAULT_PASS_WORK_WEIGHT)
                             if (scan.poll()) return null
@@ -2196,6 +2272,18 @@ private class FiniteProbeLifter private constructor(
             else -> -1
         }
     }
+}
+
+private class CommitOutcome(
+    val changed: Boolean,
+    val earliestUncommitted: Int,
+)
+
+private fun earlierInSweep(a: Int, b: Int, start: Int, total: Int): Int {
+    if (total <= 0) return minOf(a, b)
+    val offA = if (a >= total) total else (a - start + total) % total
+    val offB = if (b >= total) total else (b - start + total) % total
+    return if (offA <= offB) a else b
 }
 
 private fun packOrderedPair(a: Int, b: Int): Long =

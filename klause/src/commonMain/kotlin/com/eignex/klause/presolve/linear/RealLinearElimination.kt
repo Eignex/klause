@@ -27,7 +27,6 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.NO_SCALING_MIN_MAGNITUDE
 import com.eignex.klause.util.VELTKAMP_SPLIT
-import com.eignex.klause.util.roundedBinaryLog
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -43,7 +42,7 @@ import kotlin.math.nextUp
 // Pure binary64 LP presolve reductions over real columns under a positive feasibility tolerance:
 // - column-singleton equalities (free, implied-free, and slack-column conversion to inequality),
 // - doubleton equalities with pivot ratio <= 1 and bound transfer,
-// - implied-free and bounded real column multi-aggregation with fill-in and conditioning caps,
+// - implied-free real column multi-aggregation with fill-in and conditioning caps,
 // - mixed real/integer/Boolean objective rewriting (exact Long updates on discrete columns),
 // - singleton-column projection for one-sided inequalities.
 // Every rewritten row preserves equilibrated tolerance strictness (no coefficient-norm inflation)
@@ -230,25 +229,7 @@ internal object RealLinearElimination {
                     if (done) continue
                 }
 
-                // Pass 4: bounded real multi-aggregation (replaces equality with ranged inequality within fill-in cap).
-                if (columns.relTolerance == 0.0 && n in 3..REAL_ELIM_MAX_ROW_LEN) {
-                    val done = trySubstituteBoundedMultiAgg(
-                        matrix = matrix,
-                        slot = slot,
-                        refs = row.refs,
-                        coeffs = coeffs,
-                        rhs = rhs,
-                        rowMaxAbs = rowMaxAbs,
-                        objState = objState,
-                        eliminated = eliminated,
-                        steps = steps,
-                        scan = scan,
-                        enqueueSlot = ::enqueueIfEquality,
-                    )
-                    if (done) continue
-                }
-
-                // Pass 5: slack-column elimination (bounded singleton real in equality -> ranged inequality).
+                // Pass 4: slack-column elimination (bounded singleton real in equality -> ranged inequality).
                 if (columns.relTolerance == 0.0) {
                     tryEliminateSlackColumn(
                         matrix = matrix,
@@ -435,7 +416,6 @@ internal object RealLinearElimination {
     private class RangedBounds(
         val lower: Double,
         val upper: Double,
-        val exact: Boolean,
     )
 
     private class RewrittenTarget(
@@ -625,7 +605,7 @@ internal object RealLinearElimination {
         }
         val shiftErr = if (exact) 0.0 else 4.0 * HIGHAM_U * maxProdMag + RELAXED_ROUNDING_ERROR_FLOOR
         if (shiftErr > absTolerance * REAL_ELIM_SHIFT_ERROR_FRACTION) return null
-        return RangedBounds(newLo, newHi, exact)
+        return RangedBounds(newLo, newHi)
     }
 
     private fun tryEliminateSlackColumn(
@@ -709,114 +689,6 @@ internal object RealLinearElimination {
             return true
         }
         return false
-    }
-
-    private fun trySubstituteBoundedMultiAgg(
-        matrix: PresolveMatrix,
-        slot: Int,
-        refs: IntArray,
-        coeffs: DoubleArray,
-        rhs: Double,
-        rowMaxAbs: Double,
-        objState: ObjectiveState,
-        eliminated: Bits,
-        steps: ArrayList<RebuildStep>,
-        scan: PresolveScan,
-        enqueueSlot: (Int) -> Unit,
-    ): Boolean {
-        val columns = matrix.columns
-        val occ = matrix.occurrences
-        val n = refs.size
-        val minPivot = maxOf(REAL_ELIM_PIVOT_RATIO * rowMaxAbs, REAL_ELIM_MIN_PIVOT_ABS)
-        val rowEquil = sourceRowEquilScale(rowMaxAbs)
-        var bestK = -1
-        var bestDeg = Int.MAX_VALUE
-        var bestRanged: RangedBounds? = null
-        for (k in 0 until n) {
-            val ref = refs[k]
-            if (!Term.isReal(ref)) continue
-            val r = Term.realVar(ref)
-            if (eliminated[r] || columns.isRealEliminated(r) || columns.isRealFixed(r)) continue
-            val deg = occ.realDegree(r)
-            if (deg <= 1 || deg >= bestDeg) continue
-            // Replacing the equality by an (n - 1)-term ranged row and eliminating r from (deg - 1) other rows
-            // incurs net fill-in (n - 2) * (deg - 1) - 1 = (n - 1) * (deg - 1) - deg.
-            val fillIn = (n - 1).toLong() * (deg - 1).toLong() - deg.toLong()
-            if (fillIn > REAL_ELIM_MAX_FILL_IN) continue
-            val loR = columns.realLower(r)
-            val hiR = columns.realUpper(r)
-            if (loR >= hiR || (!loR.isFinite() && !hiR.isFinite())) continue
-            val a = coeffs[k]
-            var maxAbsRest = 0.0
-            for (j in 0 until n) {
-                if (j == k) continue
-                val ac = abs(coeffs[j])
-                if (ac > maxAbsRest) maxAbsRest = ac
-            }
-            if (abs(a) < minPivot ||
-                targetRowEquilLower(maxAbsRest) < rowEquil ||
-                !hasFiniteQuotients(rhs, coeffs, k, a)
-            ) {
-                continue
-            }
-            val cR = objState.real[r]
-            if (cR != 0.0 && !objState.canRewrite) continue
-            val ranged = computeSlackRangedBounds(rhs, a, loR, hiR, columns.absTolerance) ?: continue
-            // Unclamped sample reconstruction avoids displacing substituted target rows; require the
-            // replacement row's maximum possible equilibrated tolerance scale to stay within |a|
-            // (with margin when ranged bounds are inexact) so r stays inside [loR - e, hiR + e].
-            val replEquilUpper = replacementEquilUpper(maxAbsRest)
-            val boundSafety = if (ranged.exact) 1.0 else 1.0 - REAL_ELIM_SHIFT_ERROR_FRACTION
-            if (!replEquilUpper.isFinite() || replEquilUpper > boundSafety * abs(a)) continue
-            bestK = k
-            bestDeg = deg
-            bestRanged = ranged
-        }
-        if (bestK < 0) return false
-        val r = Term.realVar(refs[bestK])
-        val aR = coeffs[bestK]
-        val cR = objState.real[r]
-        val objUpdate = if (cR != 0.0) {
-            computeObjectiveUpdate(r, bestK, refs, coeffs, rhs, aR, cR, objState, columns, matrix.objectiveOffset)
-                ?: return false
-        } else {
-            null
-        }
-        val targets = prepareTargets(matrix, slot, r, bestK, refs, coeffs, rhs, aR, scan) ?: return false
-        if (scan.stopped) return false
-
-        commitTargets(matrix, targets, scan, enqueueSlot)
-        if (matrix.infeasible) return true
-        val restRefs = IntArray(n - 1)
-        val restCoeffs = DoubleArray(n - 1)
-        val negRestCoeffs = DoubleArray(n - 1)
-        var w = 0
-        for (j in 0 until n) {
-            if (j == bestK) continue
-            restRefs[w] = refs[j]
-            restCoeffs[w] = coeffs[j]
-            negRestCoeffs[w] = MatrixColumns.normalizeZero(-coeffs[j])
-            w++
-        }
-        val ranged = checkNotNull(bestRanged)
-        val replacement = MatrixRow.ofDouble(restRefs, restCoeffs, lower = ranged.lower, upper = ranged.upper)
-        matrix.replaceRow(slot, replacement, foldSingleVar = false, control = scan)
-        if (objUpdate != null) objState.apply(r, objUpdate, matrix)
-        steps.add(
-            RebuildStep.RealAffineValue(
-                variable = r,
-                constTerm = rhs,
-                termRefs = restRefs,
-                termCoeffs = negRestCoeffs,
-                divisor = aR,
-                clampLower = columns.realLower(r),
-                clampUpper = columns.realUpper(r),
-                sampleBoundSlack = columns.absTolerance,
-            ),
-        )
-        eliminated.set(r)
-        enqueueNeighborEqualities(restRefs, matrix, scan, enqueueSlot)
-        return true
     }
 
     private fun trySubstituteDoubleton(
@@ -1208,16 +1080,6 @@ internal object RealLinearElimination {
 
     private fun targetRowEquilLower(maxAbs: Double): Double =
         if (maxAbs in NO_SCALING_MIN_MAGNITUDE..NO_SCALING_MAX_MAGNITUDE) 1.0 else maxAbs
-
-    // Upper bound on `2^-rowExp` after power-of-two equilibration (row exponents are non-decreasing after pass 1).
-    private fun replacementEquilUpper(maxAbs: Double): Double {
-        val exp = roundedBinaryLog(maxAbs)
-        return when {
-            exp <= 0 -> 1.0
-            exp <= 1023 -> Double.fromBits((exp + 1023L) shl 52)
-            else -> Double.POSITIVE_INFINITY
-        }
-    }
 
     private fun maxAbsColumnBound(ref: Int, columns: MatrixColumns): Double = when {
         Term.isBool(ref) -> 1.0

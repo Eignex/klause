@@ -613,14 +613,29 @@ class RealLinearEliminationTest {
     }
 
     @Test
-    fun `bounded real multi-aggregation substitutes target rows and converts defining equality to ranged row`() {
-        val problem = realProblem(
-            realRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, 1.0), LinearOp.EQ, 6.0),
-            realRow(intArrayOf(0, 3), doubleArrayOf(1.0, 1.0), LinearOp.LE, 3.0),
-            realLower = doubleArrayOf(0.0, 0.0, 0.0, 0.0),
-            realUpper = doubleArrayOf(4.0, 5.0, 5.0, 5.0),
-        ).withSourceSemantics(mpsSemantics.resolve())
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(2.0, 1.0, 3.0, 1.0))
+    fun `slack real column with mixed real and integer objective rewrites objective and reconstructs`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(5L), null, null),
+            factors = arrayOf(
+                Linear.real(
+                    intVars = intArrayOf(0),
+                    intCoeffs = doubleArrayOf(2.0),
+                    realVars = intArrayOf(0, 1),
+                    realCoeffs = doubleArrayOf(1.0, 1.0),
+                    op = LinearOp.EQ,
+                    bound = 6.0,
+                ),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(4.0, 5.0),
+            semantics = mpsSemantics.resolve(),
+        )
+        val objective = LinearObjective(
+            intCoefficients = longArrayOf(5L),
+            realCoefficients = doubleArrayOf(2.0, 3.0),
+        )
 
         val prepared = PresolvePipeline.prepareSource(
             problem = problem,
@@ -634,54 +649,33 @@ class RealLinearEliminationTest {
         assertTrue(prepared.problem.factors.all { 0 !in it.variables.reals })
         val reducedObj = assertNotNull(prepared.objective)
         assertEquals(0.0, reducedObj.realCoefficientValues[0])
-        assertEquals(-1.0, reducedObj.realCoefficientValues[1])
-        assertEquals(1.0, reducedObj.realCoefficientValues[2])
-        assertEquals(1.0, reducedObj.realCoefficientValues[3])
+        assertEquals(1.0, reducedObj.realCoefficientValues[1])
+        assertEquals(1L, reducedObj.intCoefficientValues[0])
         assertEquals(12.0, prepared.mapping.objectiveAdjustment.offset.toDouble(), 1e-12)
 
-        val interior = Sample(
+        val reducedSample = Sample(
             bools = BooleanArray(0),
-            ints = LongArray(0),
-            reals = doubleArrayOf(0.0, 2.0, 2.5, 1.0),
-            exactReals = listOf(
-                BigFraction.ZERO, BigFraction.ofLong(2L),
-                BigFraction.ofDouble(2.5)!!, BigFraction.ofLong(1L),
-            ),
+            ints = longArrayOf(1L),
+            reals = doubleArrayOf(0.0, 2.5),
+            exactReals = listOf(BigFraction.ZERO, BigFraction.ofDouble(2.5)!!),
         )
-        val liftedInterior = prepared.mapping.reconstructFrom(prepared.problem, interior)
-        assertEquals(1.5, liftedInterior.reals[0], 1e-12)
-        assertEquals(6.0, liftedInterior.reals[0] + liftedInterior.reals[1] + liftedInterior.reals[2], 1e-12)
-        assertTrue(liftedInterior.reals[0] + liftedInterior.reals[3] <= 3.0 + 1e-12)
+        val lifted = prepared.mapping.reconstructFrom(prepared.problem, reducedSample)
+        assertEquals(1.5, lifted.reals[0], 1e-12)
+        assertEquals(6.0, lifted.reals[0] + lifted.reals[1] + 2.0 * lifted.ints[0], 1e-12)
         assertEquals(
-            objective.evaluate(liftedInterior),
-            reducedObj.evaluate(interior) + prepared.mapping.objectiveAdjustment.offset.toDouble(),
+            objective.evaluate(lifted),
+            reducedObj.evaluate(reducedSample) + prepared.mapping.objectiveAdjustment.offset.toDouble(),
             1e-12,
         )
-
-        // Reduced witness at the tolerance boundary of both the replacement ranged row and substituted target:
-        // unclamped reconstruction keeps x within [-tol, 4 + tol] without displacing the target row residual.
-        val tol = checkNotNull(mpsSemantics.feasibilityTolerance).absolute.toDouble()
-        val boundary = Sample(
-            bools = BooleanArray(0),
-            ints = LongArray(0),
-            reals = doubleArrayOf(0.0, 3.0, 3.0 + 0.75 * tol, 3.0 + 1.5 * tol),
-            exactReals = listOf(
-                BigFraction.ZERO, BigFraction.ofLong(3L),
-                BigFraction.ofDouble(3.0 + 0.75 * tol)!!, BigFraction.ofDouble(3.0 + 1.5 * tol)!!,
-            ),
-        )
-        val liftedBoundary = prepared.mapping.reconstructFrom(prepared.problem, boundary)
-        assertEquals(-0.75 * tol, liftedBoundary.reals[0], 1e-12)
-        assertTrue(liftedBoundary.reals[0] >= -tol)
-        assertTrue(abs(liftedBoundary.reals[0] + liftedBoundary.reals[1] + liftedBoundary.reals[2] - 6.0) <= 1e-12)
-        assertTrue(liftedBoundary.reals[0] + liftedBoundary.reals[3] <= 3.0 + tol)
     }
 
     @Test
-    fun `bounded real multi-aggregation skips when real column reductions are disallowed`() {
+    fun `bounded non-implied-free real column appearing in multiple rows is not multi-aggregated`() {
+        val tol = checkNotNull(mpsSemantics.feasibilityTolerance).absolute.toDouble()
         val problem = realProblem(
             realRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, 1.0), LinearOp.EQ, 6.0),
             realRow(intArrayOf(0, 3), doubleArrayOf(1.0, 1.0), LinearOp.LE, 3.0),
+            realRow(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), LinearOp.GE, 6.0 + 2.5 * tol),
             realLower = doubleArrayOf(0.0, 0.0, 0.0, 0.0),
             realUpper = doubleArrayOf(4.0, 5.0, 5.0, 5.0),
         ).withSourceSemantics(mpsSemantics.resolve())
@@ -689,7 +683,7 @@ class RealLinearEliminationTest {
         val prepared = PresolvePipeline.prepareSource(
             problem = problem,
             config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
-            allowRealColumnReductions = false,
+            allowRealColumnReductions = true,
         )
 
         assertFalse(prepared.infeasible)
