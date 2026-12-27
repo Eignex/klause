@@ -22,8 +22,11 @@ Workers come from three families.
 - **Large neighborhood search** alternates between the two. It fixes most of a good
   solution and searches the rest thoroughly.
 
-Models that belong to an arithmetic theory use the same portfolio machinery with workers
-built for that theory.
+The portfolio chooses how a complete worker keeps its unexplored branches and which
+theories it consults at a node. A finite worker can trail decisions in place or revisit
+the most promising open bound. An arithmetic worker can ask a relaxation for a point
+and check it against the original equations. The same search loop advances these
+workers, so a pause leaves the unfinished branch available for the next turn.
 
 ## Choosing a team
 
