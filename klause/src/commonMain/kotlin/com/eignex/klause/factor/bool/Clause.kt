@@ -12,6 +12,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.UnitConsts
@@ -52,20 +53,57 @@ class Clause(literals: IntArray) :
 
     init {
         require(literals.isNotEmpty()) { "Clause must have at least one literal" }
-        val canonical = when {
-            literals.size == 1 -> literals.copyOf()
-            literals.size == 2 && literals[0] == literals[1] -> intArrayOf(literals[0])
-            literals.size == 2 -> literals.copyOf()
-            else -> distinctLiterals(literals.copyOf())
-        }
-        // Short clauses avoid allocating a second ordering; the structural view can canonicalize on demand.
-        val ordered = if (literals.size <= 2) canonical else inSourceOrder(literals, canonical)
-        this.literals = ordered
-        this.sorted = if (ordered.size == 2) ordered[0] < ordered[1] else ordered === canonical
-        this.tautological = if (ordered.size == 2) {
-            Lit.negate(ordered[0]) == ordered[1]
-        } else {
-            hasComplementaryLiterals(canonical)
+        val size = literals.size
+        when {
+            size == 1 -> {
+                this.literals = literals.copyOf()
+                this.sorted = true
+                this.tautological = false
+            }
+
+            size == 2 -> {
+                val a = literals[0]
+                val b = literals[1]
+                if (a == b) {
+                    this.literals = intArrayOf(a)
+                    this.sorted = true
+                    this.tautological = false
+                } else {
+                    this.literals = literals.copyOf()
+                    this.sorted = a < b
+                    this.tautological = Lit.negate(a) == b
+                }
+            }
+
+            size == 3 && literals[0] != literals[1] && literals[0] != literals[2] && literals[1] != literals[2] -> {
+                val a = literals[0]
+                val b = literals[1]
+                val c = literals[2]
+                this.literals = literals.copyOf()
+                this.sorted = a < b && b < c
+                this.tautological = Lit.negate(a) == b || Lit.negate(a) == c || Lit.negate(b) == c
+            }
+
+            size == 4 &&
+                literals[0] != literals[1] && literals[0] != literals[2] && literals[0] != literals[3] &&
+                literals[1] != literals[2] && literals[1] != literals[3] && literals[2] != literals[3] -> {
+                val a = literals[0]
+                val b = literals[1]
+                val c = literals[2]
+                val d = literals[3]
+                this.literals = literals.copyOf()
+                this.sorted = a < b && b < c && c < d
+                this.tautological = Lit.negate(a) == b || Lit.negate(a) == c || Lit.negate(a) == d ||
+                    Lit.negate(b) == c || Lit.negate(b) == d || Lit.negate(c) == d
+            }
+
+            else -> {
+                val canonical = distinctLiterals(literals.copyOf())
+                val ordered = inSourceOrder(literals, canonical)
+                this.literals = ordered
+                this.sorted = ordered === canonical
+                this.tautological = hasComplementaryLiterals(canonical)
+            }
         }
     }
 
@@ -81,6 +119,47 @@ class Clause(literals: IntArray) :
             key.boolLit(literals[0])
         } else {
             key.boolLits(sortedLiterals())
+        }
+    }
+
+    internal fun writeStructuralKey(sink: StreamingKeySink) {
+        val n = literals.size
+        sink.header(FactorKind.CLAUSE, 1 + n)
+        when {
+            sorted -> sink.constInts(literals)
+
+            n == 2 -> {
+                sink.int(2)
+                sink.int(literals[1])
+                sink.int(literals[0])
+            }
+
+            n == 3 -> {
+                var x = literals[0]
+                var y = literals[1]
+                var z = literals[2]
+                if (x > y) {
+                    val t = x
+                    x = y
+                    y = t
+                }
+                if (y > z) {
+                    val t = y
+                    y = z
+                    z = t
+                }
+                if (x > y) {
+                    val t = x
+                    x = y
+                    y = t
+                }
+                sink.int(3)
+                sink.int(x)
+                sink.int(y)
+                sink.int(z)
+            }
+
+            else -> sink.constInts(sortedLiterals())
         }
     }
 

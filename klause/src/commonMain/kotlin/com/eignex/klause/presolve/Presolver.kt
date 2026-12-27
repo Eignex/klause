@@ -112,6 +112,9 @@ private class MatrixRoundHost(
     // Lazy pure-clausal check to avoid allocating PresolveMatrix when only non-clausal passes touch SAT models.
     private var pureClausalChecked = false
     private var pureClausalValue = false
+    private var minLoadWork: Long =
+        problem.numBoolVars.toLong() + problem.numIntVars + problem.numRealVars + problem.factors.size
+    private var loadFailedOnOuterStop = false
 
     // Incremental O(delta) fixed-column trackers seeded when the matrix loads.
     private var reportedPinnedBool = DynamicBits(0)
@@ -149,14 +152,16 @@ private class MatrixRoundHost(
             if (obj != null && it.objective !== obj) it.setObjective(obj)
             return it
         }
-        if (token.admission != null) {
-            val minLoadWork = problem.numBoolVars.toLong() + problem.numIntVars + problem.numRealVars +
-                problem.factors.size
-            if (!token.fitsPresolveEntry(minLoadWork)) {
-                ctx.presolveBudget?.activeInvocation?.interrupted = true
-                return null
-            }
+        if (loadFailedOnOuterStop || stop()) {
+            loadFailedOnOuterStop = true
+            ctx.presolveBudget?.activeInvocation?.interrupted = true
+            return null
         }
+        if (token.admission != null && !token.fitsPresolveEntry(minLoadWork)) {
+            ctx.presolveBudget?.activeInvocation?.interrupted = true
+            return null
+        }
+        val spentBefore = ctx.presolveBudget?.spent() ?: 0L
         val loaded = if (isFinite && finiteBase != null) {
             PresolveMatrixCodec.loadFinite(
                 finiteBase,
@@ -173,7 +178,16 @@ private class MatrixRoundHost(
                 foldSingleVar = false,
                 tuning = tuning,
             )
-        } ?: return null
+        }
+        if (loaded == null) {
+            if (stop()) {
+                loadFailedOnOuterStop = true
+            } else if (ctx.presolveBudget != null) {
+                val spent = ctx.presolveBudget.spent() - spentBefore
+                if (spent >= minLoadWork) minLoadWork = spent + 1L
+            }
+            return null
+        }
         matrix = loaded
         val cols = loaded.columns
         reportedPinnedBool = DynamicBits(cols.numBoolVars).apply {

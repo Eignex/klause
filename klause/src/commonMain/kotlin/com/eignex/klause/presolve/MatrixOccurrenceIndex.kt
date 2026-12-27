@@ -1,5 +1,6 @@
 package com.eignex.klause.presolve
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
@@ -145,9 +146,17 @@ internal class MatrixOccurrenceIndex(
     }
 
     // Visits each distinct column of [factor] once and returns how many there are.
-    private inline fun forEachColumn(factor: Factor, action: (ColumnOccurrences, Int) -> Unit): Int =
-        forEachDistinct(bools, factor.boolVars, action) + forEachDistinct(ints, factor.intVars, action) +
-            forEachDistinct(reals, factor.variables.reals, action)
+    private inline fun forEachColumn(factor: Factor, action: (ColumnOccurrences, Int) -> Unit): Int {
+        if (factor is Clause && !factor.tautological) {
+            val lits = factor.literals
+            for (lit in lits) action(bools, Lit.variable(lit))
+            return lits.size
+        }
+        var count = forEachDistinct(bools, factor.boolVars, action)
+        if (numIntVars > 0) count += forEachDistinct(ints, factor.intVars, action)
+        if (numRealVars > 0) count += forEachDistinct(reals, factor.variables.reals, action)
+        return count
+    }
 
     private inline fun forEachDistinct(
         columns: ColumnOccurrences,
@@ -167,6 +176,28 @@ internal class MatrixOccurrenceIndex(
 
     internal fun liveBoolSlots(v: Int, matrix: PresolveMatrix, control: ExecutionControl): IntArray =
         collectLiveSlots(bools, v, matrix, control) { slot -> matrix.slotMentionsBool(slot, v) }
+
+    internal fun collectLiveBoolSlotsInto(
+        v: Int,
+        matrix: PresolveMatrix,
+        control: ExecutionControl,
+        out: IntArrayList,
+    ) {
+        out.clear()
+        val list = bools.slots(v) ?: return
+        if (list.size == 0) return
+        if (bools.degree(v) == 0) {
+            if (!matrix.inTransaction) {
+                bools.takeDirty(v)
+                list.truncateTo(0)
+            }
+            return
+        }
+        forEachLiveSlot(bools, v, matrix, control, { slot -> matrix.slotMentionsBool(slot, v) }) { slot ->
+            out.add(slot)
+            true
+        }
+    }
 
     internal fun liveIntSlots(v: Int, matrix: PresolveMatrix, control: ExecutionControl): IntArray =
         collectLiveSlots(ints, v, matrix, control) { slot -> matrix.slotMentionsInt(slot, v) }

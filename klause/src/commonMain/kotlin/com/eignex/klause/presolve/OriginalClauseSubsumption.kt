@@ -22,6 +22,17 @@ internal class ClauseSubsumptionState {
     var pendingTouched: IntArray? = null
     var pendingTouchedIdx: Int = 0
     var interrupted: Boolean = false
+    // Cached 64-bit Bloom signatures keyed by immutable Clause identity so resumed invocations
+    // avoid recomputing signatures while automatically invalidating any edited or tombstoned slot.
+    var sigs: LongArray = LongArray(0)
+    var sigClauses: Array<Clause?> = emptyArray()
+
+    fun ensureSigCapacity(slot: Int) {
+        if (slot < sigs.size) return
+        val next = maxOf(16, slot + 1, sigs.size * 2)
+        sigs = sigs.copyOf(next)
+        sigClauses = sigClauses.copyOf(next)
+    }
 
     val hasPending: Boolean
         get() = !initialScanDone ||
@@ -82,42 +93,25 @@ internal object OriginalClauseSubsumption {
 
         val work = Work(control)
         val nb = matrix.numBoolVars
-        val slotCap = maxOf(16, matrix.slotCount)
-        var sigs = LongArray(slotCap) // 64-bit Bloom signature for eligible pure-Boolean clauses
-        var checked = ByteArray(slotCap) // 0 = unchecked, 1 = eligible, 2 = ineligible
-
-        fun ensureSlotCapacity(slot: Int) {
-            if (slot >= sigs.size) {
-                val next = maxOf(slot + 1, sigs.size * 2)
-                sigs = sigs.copyOf(next)
-                checked = checked.copyOf(next)
-            }
+        if (state.sigs.size < matrix.slotCount) {
+            state.ensureSigCapacity(maxOf(16, matrix.slotCount) - 1)
         }
 
         fun eligibleClauseOrNull(slot: Int): Clause? {
             if (!matrix.isLive(slot)) return null
             val clause = matrix.factorOrNull(slot) as? Clause ?: return null
             val lits = clause.literals
-            if (lits.isEmpty() || clause.tautological) return null
-            for (lit in lits) {
-                if (Lit.variable(lit) >= nb) return null
-            }
+            if (lits.isEmpty() || clause.tautological || !clause.allLiteralsBool(nb)) return null
             return clause
         }
 
         fun ensureSignature(slot: Int): Long {
-            ensureSlotCapacity(slot)
-            val s = checked[slot]
-            if (s == 1.toByte()) return sigs[slot]
-            if (s == 2.toByte()) return 0L
-            val clause = eligibleClauseOrNull(slot)
-            if (clause == null) {
-                checked[slot] = 2
-                return 0L
-            }
+            val clause = eligibleClauseOrNull(slot) ?: return 0L
+            state.ensureSigCapacity(slot)
+            if (state.sigClauses[slot] === clause) return state.sigs[slot]
             val sig = signature(clause.literals)
-            sigs[slot] = sig
-            checked[slot] = 1
+            state.sigs[slot] = sig
+            state.sigClauses[slot] = clause
             return sig
         }
 
@@ -178,6 +172,8 @@ internal object OriginalClauseSubsumption {
 
         var changed = false
         val clauseSet = IntHashSet()
+        val seen = IntHashSet()
+        val peerBuf = IntArrayList()
         val matchOutcome = MatchOutcome()
         while (state.nextQueueIdx < state.queue.size && !work.isStopped) {
             if (!work.visit()) break
@@ -224,18 +220,20 @@ internal object OriginalClauseSubsumption {
             }
             val startPeerIdx = if (resumingThisSlot) state.activePeerIdx else 0
 
-            clauseSet.clear()
-            for (lit in clause) clauseSet.add(lit)
-
-            val seen = if (checkReverse) IntHashSet() else null
+            val useInlineShort = clause.size <= 3
+            if (!useInlineShort) {
+                clauseSet.clear()
+                for (lit in clause) clauseSet.add(lit)
+            }
+            if (checkReverse) seen.clear()
             var slotShortenedOrDropped = false
             var pausedMidSlot = false
             scan@ for (li in startLitIdx until endLitIdx) {
                 val literal = clause[li]
                 val v = Lit.variable(literal)
-                val peers = matrix.liveBoolSlots(v, ExecutionControl.Never)
+                matrix.occurrences.collectLiveBoolSlotsInto(v, matrix, ExecutionControl.Never, peerBuf)
                 val peerStart = if (li == startLitIdx) startPeerIdx else 0
-                for (pi in peerStart until peers.size) {
+                for (pi in peerStart until peerBuf.size) {
                     if (!work.visit()) {
                         state.activeSlot = slot
                         state.activeClauseRef = clauseObj
@@ -244,8 +242,8 @@ internal object OriginalClauseSubsumption {
                         pausedMidSlot = true
                         break@scan
                     }
-                    val other = peers[pi]
-                    if (other == slot || (seen != null && !seen.add(other))) continue
+                    val other = peerBuf[pi]
+                    if (other == slot || (checkReverse && !seen.add(other))) continue
                     val peerSig = ensureSignature(other)
                     if (peerSig == 0L) continue
                     val forwardSigOk = (slotSig and peerSig.inv()) == 0L
@@ -258,7 +256,11 @@ internal object OriginalClauseSubsumption {
                     val mayReverse = reverseSigOk && peer.size <= clause.size
                     if (!mayForward && !mayReverse) continue
 
-                    val outcome = matchBoth(clause.size, clauseSet, peer, mayForward, mayReverse, work, matchOutcome)
+                    val outcome = if (useInlineShort) {
+                        matchBothShort(clause, peer, mayForward, mayReverse, work, matchOutcome)
+                    } else {
+                        matchBoth(clause.size, clauseSet, peer, mayForward, mayReverse, work, matchOutcome)
+                    }
                     if (work.isStopped) {
                         state.activeSlot = slot
                         state.activeClauseRef = clauseObj
@@ -269,9 +271,7 @@ internal object OriginalClauseSubsumption {
                     }
                     when (outcome.kind) {
                         MATCH_FORWARD -> {
-                            val ok = applyMatrixReplacement(
-                                matrix, other, peer, outcome.flippedLit, state, sigs, checked,
-                            )
+                            val ok = applyMatrixReplacement(matrix, other, peer, outcome.flippedLit, state)
                             if (!ok) {
                                 state.clearActive()
                                 matrix.syncCursor(cursor)
@@ -280,9 +280,7 @@ internal object OriginalClauseSubsumption {
                             changed = true
                         }
                         MATCH_REVERSE -> {
-                            val ok = applyMatrixReplacement(
-                                matrix, slot, clause, outcome.flippedLit, state, sigs, checked,
-                            )
+                            val ok = applyMatrixReplacement(matrix, slot, clause, outcome.flippedLit, state)
                             if (!ok) {
                                 state.clearActive()
                                 matrix.syncCursor(cursor)
@@ -321,12 +319,10 @@ internal object OriginalClauseSubsumption {
         target: IntArray,
         flipped: Int,
         state: ClauseSubsumptionState,
-        sigs: LongArray,
-        checked: ByteArray,
     ): Boolean {
         if (flipped == NO_FLIP) {
             matrix.tombstone(slot, ExecutionControl.Never)
-            if (slot < checked.size) checked[slot] = 2
+            if (slot < state.sigClauses.size) state.sigClauses[slot] = null
             return true
         }
         val shortened = IntArray(target.size - 1)
@@ -343,10 +339,9 @@ internal object OriginalClauseSubsumption {
         }
         val nextClause = Clause(shortened)
         matrix.replaceFactor(slot, nextClause, ExecutionControl.Never)
-        if (slot < sigs.size) {
-            sigs[slot] = signature(shortened)
-            checked[slot] = 1
-        }
+        state.ensureSigCapacity(slot)
+        state.sigs[slot] = signature(shortened)
+        state.sigClauses[slot] = nextClause
         if (slot < state.inQueue.size) state.inQueue.set(slot, false)
         state.enqueue(slot)
         return true
@@ -357,6 +352,60 @@ internal object OriginalClauseSubsumption {
     private const val MATCH_REVERSE = 2
 
     private class MatchOutcome(var kind: Int = MATCH_NONE, var flippedLit: Int = NO_FLIP)
+
+    private fun matchBothShort(
+        clause: IntArray,
+        peer: IntArray,
+        mayForward: Boolean,
+        mayReverse: Boolean,
+        work: Work,
+        out: MatchOutcome,
+    ): MatchOutcome {
+        val clauseSize = clause.size
+        val c0 = clause[0]
+        val c1 = if (clauseSize > 1) clause[1] else NO_FLIP
+        val c2 = if (clauseSize > 2) clause[2] else NO_FLIP
+        var exact = 0
+        var flipped = 0
+        var flippedInPeer = NO_FLIP
+        var flippedInClause = NO_FLIP
+        var missed = 0
+        val peerSize = peer.size
+        for (i in 0 until peerSize) {
+            if (!work.visit()) {
+                out.kind = MATCH_NONE
+                return out
+            }
+            val lit = peer[i]
+            val exactHit = lit == c0 || (clauseSize > 1 && lit == c1) || (clauseSize > 2 && lit == c2)
+            if (exactHit) {
+                exact++
+            } else {
+                val neg = Lit.negate(lit)
+                val negHit = neg == c0 || (clauseSize > 1 && neg == c1) || (clauseSize > 2 && neg == c2)
+                if (negHit) {
+                    flipped++
+                    if (flipped > 1) {
+                        out.kind = MATCH_NONE
+                        return out
+                    }
+                    flippedInPeer = lit
+                    flippedInClause = neg
+                } else {
+                    missed++
+                }
+            }
+            val rem = peerSize - i - 1
+            val forwardAlive = mayForward && exact + flipped + rem >= clauseSize
+            val reverseAlive = mayReverse && missed == 0
+            if (!forwardAlive && !reverseAlive) {
+                out.kind = MATCH_NONE
+                return out
+            }
+        }
+        return finishMatch(clauseSize, peerSize, mayForward, mayReverse, exact, flipped, missed,
+            flippedInPeer, flippedInClause, out)
+    }
 
     // Tests both forward (clause -> peer) and reverse (peer -> clause) subsumption / self-subsuming
     // resolution in one O(|peer|) pass using `clauseSet`. Relies on both clauses having distinct
@@ -406,6 +455,23 @@ internal object OriginalClauseSubsumption {
                 return out
             }
         }
+        return finishMatch(clauseSize, peerSize, mayForward, mayReverse, exact, flipped, missed,
+            flippedInPeer, flippedInClause, out)
+    }
+
+    @Suppress("LongParameterList")
+    private fun finishMatch(
+        clauseSize: Int,
+        peerSize: Int,
+        mayForward: Boolean,
+        mayReverse: Boolean,
+        exact: Int,
+        flipped: Int,
+        missed: Int,
+        flippedInPeer: Int,
+        flippedInClause: Int,
+        out: MatchOutcome,
+    ): MatchOutcome {
         if (mayForward) {
             if (exact == clauseSize) {
                 out.kind = MATCH_FORWARD

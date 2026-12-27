@@ -23,21 +23,24 @@ internal fun lowerCnfDocument(
 ): DeferredSourceOutcome {
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     if (document.triviallyUnsat) return DeferredSourceOutcome.Refuted(document.semantics)
-    val factors = ArrayList<Factor>(document.clauses.size)
-    for (clause in document.clauses) {
+    val numVars = document.numBoolVars
+    val factors = Array<Factor>(document.clauses.size) { index ->
+        val clause = document.clauses[index]
         if (cancellation.stoppedAfter(clause.size.toLong().coerceAtLeast(1L))) {
             return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
         }
-        factors.add(Clause(clause))
+        validateClauseLiterals(clause, numVars, index)
+        Clause(clause)
     }
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     val problem = Problem(
-        document.numBoolVars,
+        numVars,
         0,
         emptyArray(),
-        factors.toTypedArray(),
+        factors,
         settings = settings,
         semantics = document.semantics,
+        skipFactorValidation = true,
     )
     return DeferredSourceOutcome.Ready(SourceAttachment(problem))
 }
@@ -49,12 +52,14 @@ internal fun lowerWcnfDocument(
 ): DeferredSourceOutcome {
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     if (document.triviallyUnsat) return DeferredSourceOutcome.Refuted(document.semantics)
-    val hardFactors = ArrayList<Factor>(document.hardClauses.size)
-    for (clause in document.hardClauses) {
+    val numVars = document.numOriginalBoolVars
+    val hardFactors = Array<Factor>(document.hardClauses.size) { index ->
+        val clause = document.hardClauses[index]
         if (cancellation.stoppedAfter(clause.size.toLong().coerceAtLeast(1L))) {
             return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
         }
-        hardFactors.add(Clause(clause))
+        validateClauseLiterals(clause, numVars, index)
+        Clause(clause)
     }
     val softLiterals = ArrayList<IntArray>(document.softClauses.size)
     val softWeights = LongArrayList(document.softClauses.size)
@@ -82,12 +87,13 @@ internal fun lowerWcnfDocument(
     }
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     val problem = Problem(
-        document.numOriginalBoolVars,
+        numVars,
         0,
         emptyArray(),
-        hardFactors.toTypedArray(),
+        hardFactors,
         settings = settings,
         semantics = document.semantics,
+        skipFactorValidation = true,
     )
     val weighted = WeightedClauseSource(
         problem,
@@ -100,6 +106,15 @@ internal fun lowerWcnfDocument(
         SourceAttachment(weighted),
         exactObjectiveValue = weighted::evaluateCost,
     )
+}
+
+private fun validateClauseLiterals(literals: IntArray, numBoolVars: Int, factorId: Int) {
+    for (lit in literals) {
+        val variable = Lit.variable(lit)
+        require(variable in 0 until numBoolVars) {
+            "factor $factorId references Boolean variable $variable outside [0, $numBoolVars)"
+        }
+    }
 }
 
 private fun normalizedSoftClause(literals: IntArray): IntArray? {

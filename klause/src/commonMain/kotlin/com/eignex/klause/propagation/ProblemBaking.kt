@@ -98,6 +98,7 @@ private fun Problem.bakeSelected(
         trustedRootDeductions = root,
         projectionProviders = providers,
         projectionSelection = selection?.let { it::projectedOnSameFactors },
+        skipFactorValidation = true,
     )
 }
 
