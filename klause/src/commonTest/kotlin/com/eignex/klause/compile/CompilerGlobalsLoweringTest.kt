@@ -21,7 +21,7 @@ import kotlin.test.assertIs
 class CompilerGlobalsLoweringTest {
 
     @Test
-    fun `cost regular should use one based initial and accepting state numbers`() {
+    fun `cost regular should accept a one based self loop with matching cost`() {
         class SelfLoop : VariableSchema() {
             val x by intVar(min = 1, max = 1)
             val c by intVar(min = 5, max = 5)
@@ -29,11 +29,15 @@ class CompilerGlobalsLoweringTest {
                 costRegular(listOf(x), 1, 1, listOf(1), listOf(5), 1, listOf(1), c)
             }
         }
-        val selfLoop = SelfLoop().compile()
-        assertIs<SolveResult.Sat>(
-            BacktrackSolver(selfLoop.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        )
+        val compiled = SelfLoop().compile()
 
+        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+        assertIs<SolveResult.Sat>(result)
+    }
+
+    @Test
+    fun `cost regular should follow one based initial and accepting states across transitions`() {
         class TwoState : VariableSchema() {
             val x by intVar(min = 1, max = 2)
             val c by intVar(min = 0, max = 10)
@@ -42,13 +46,17 @@ class CompilerGlobalsLoweringTest {
                 costRegular(listOf(x), 2, 2, listOf(2, 1, 0, 0), listOf(4, 7, 0, 0), 1, listOf(2), c)
             }
         }
-        val twoState = TwoState().compile()
-        val sat = assertIs<SolveResult.Sat>(
-            BacktrackSolver(twoState.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        )
-        assertEquals(1L, sat.assignment.intValue(twoState.intVarOf("x")))
-        assertEquals(4L, sat.assignment.intValue(twoState.intVarOf("c")))
+        val compiled = TwoState().compile()
 
+        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+        val sat = assertIs<SolveResult.Sat>(result)
+        assertEquals(1L, sat.assignment.intValue(compiled.intVarOf("x")))
+        assertEquals(4L, sat.assignment.intValue(compiled.intVarOf("c")))
+    }
+
+    @Test
+    fun `cost regular should reject a zero based initial state`() {
         class ZeroInitial : VariableSchema() {
             val x by intVar(min = 1, max = 1)
             val c by intVar(min = 5, max = 5)
@@ -56,11 +64,12 @@ class CompilerGlobalsLoweringTest {
                 costRegular(listOf(x), 1, 1, listOf(1), listOf(5), 0, listOf(1), c)
             }
         }
+
         assertFailsWith<IllegalArgumentException> { ZeroInitial().compile() }
     }
 
     @Test
-    fun `cost regular symbol offset should not wrap into a negative accepting label`() {
+    fun `cost regular should reject a wrapped negative symbol for a large offset`() {
         class WrappedNegative : VariableSchema() {
             val x by intVar(min = -2147483647L, max = -2147483647L)
             val c by intVar(min = 5, max = 5)
@@ -78,11 +87,15 @@ class CompilerGlobalsLoweringTest {
                 )
             }
         }
-        val wrapped = WrappedNegative().compile()
-        assertIs<SolveResult.Unsat>(
-            BacktrackSolver(wrapped.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        )
+        val compiled = WrappedNegative().compile()
 
+        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+        assertIs<SolveResult.Unsat>(result)
+    }
+
+    @Test
+    fun `cost regular should accept the widened symbol above signed int range`() {
         class WidePositive : VariableSchema() {
             val x by intVar(min = 2147483649L, max = 2147483649L)
             val c by intVar(min = 5, max = 5)
@@ -100,38 +113,40 @@ class CompilerGlobalsLoweringTest {
                 )
             }
         }
-        val wide = WidePositive().compile()
-        assertIs<SolveResult.Sat>(
-            BacktrackSolver(wide.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        )
+        val compiled = WidePositive().compile()
+
+        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+        assertIs<SolveResult.Sat>(result)
     }
 
     @Test
     fun `empty cost regular should accept zero variable or literal cost when initial is accepting`() {
-        val varZero = SchemaDef<SchemaEntry>(
-            mapOf(
+        val cases = listOf(
+            "varZero" to mapOf(
                 "c" to IntSpec(0, 0),
                 "r" to NamedConstraint(
                     CostRegularExpr(emptyList(), 2, 1, listOf(1, 2), listOf(5, 5), 1, listOf(1), IntRef("c")),
                 ),
             ),
-        ).compile()
-        assertIs<SolveResult.Sat>(
-            BacktrackSolver(varZero.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        )
-
-        val litZero = SchemaDef<SchemaEntry>(
-            mapOf(
+            "litZero" to mapOf(
                 "r" to NamedConstraint(
                     CostRegularExpr(emptyList(), 2, 1, listOf(1, 2), listOf(5, 5), 1, listOf(1), IntLit(0)),
                 ),
             ),
-        ).compile()
-        assertIs<SolveResult.Sat>(
-            BacktrackSolver(litZero.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
         )
+        for ((label, entries) in cases) {
+            val compiled = SchemaDef<SchemaEntry>(entries).compile()
 
-        val varNonZero = SchemaDef<SchemaEntry>(
+            val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+            assertIs<SolveResult.Sat>(result, label)
+        }
+    }
+
+    @Test
+    fun `empty cost regular should reject a nonzero cost when initial is accepting`() {
+        val compiled = SchemaDef<SchemaEntry>(
             mapOf(
                 "c" to IntSpec(1, 1),
                 "r" to NamedConstraint(
@@ -139,11 +154,15 @@ class CompilerGlobalsLoweringTest {
                 ),
             ),
         ).compile()
-        assertIs<SolveResult.Unsat>(
-            BacktrackSolver(varNonZero.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        )
 
-        val nonAccepting = SchemaDef<SchemaEntry>(
+        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+        assertIs<SolveResult.Unsat>(result)
+    }
+
+    @Test
+    fun `empty cost regular should reject an empty sequence when initial is not accepting`() {
+        val compiled = SchemaDef<SchemaEntry>(
             mapOf(
                 "c" to IntSpec(0, 0),
                 "r" to NamedConstraint(
@@ -151,8 +170,9 @@ class CompilerGlobalsLoweringTest {
                 ),
             ),
         ).compile()
-        assertIs<SolveResult.Unsat>(
-            BacktrackSolver(nonAccepting.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
-        )
+
+        val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+        assertIs<SolveResult.Unsat>(result)
     }
 }
