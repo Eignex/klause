@@ -54,6 +54,24 @@ internal interface SelectorNeeds {
     val needsPropagationImplied: Boolean get() = false
 }
 
+internal interface PrimitiveUnassignSelector {
+    fun onUnassignBool(varId: Int)
+    fun onUnassignInt(varId: Int)
+}
+
+internal fun VariableSelector.primitiveUnassignOrNull(): PrimitiveUnassignSelector? = when (this) {
+    is PrimitiveUnassignSelector -> this
+    is Chb -> object : PrimitiveUnassignSelector {
+        override fun onUnassignBool(varId: Int) = this@primitiveUnassignOrNull.onUnassignBool(varId)
+        override fun onUnassignInt(varId: Int) = this@primitiveUnassignOrNull.onUnassignInt(varId)
+    }
+    is LastConflict -> object : PrimitiveUnassignSelector {
+        override fun onUnassignBool(varId: Int) = this@primitiveUnassignOrNull.onUnassignBool(varId)
+        override fun onUnassignInt(varId: Int) = this@primitiveUnassignOrNull.onUnassignInt(varId)
+    }
+    else -> null
+}
+
 internal fun VariableSelector.needsConflictFactors(): Boolean = when (this) {
     is SelectorNeeds -> needsConflictFactors
     is LastConflict -> needsConflictFactors()

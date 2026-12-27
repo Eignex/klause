@@ -78,6 +78,15 @@ class PortfolioPlanTest {
     }
 
     @Test
+    fun `automatic sequential pseudo Boolean satisfaction should use four arms`() {
+        val pseudoBoolean = clausal.copy(problemClass = ProblemClass.PseudoBoolean)
+
+        val resolved = clausalDefaultScenario(satisfaction, pseudoBoolean, autoArms(1), explicitArms = false)
+
+        assertEquals(4, resolved.arms)
+    }
+
+    @Test
     fun `explicit counts and recipes should keep the requested pool size`() {
         for (control in requestedScenarios() + satisfaction.copy(cores = 2)) {
             assertEquals(
@@ -86,8 +95,8 @@ class PortfolioPlanTest {
             )
         }
         assertEquals(6, clausalDefaultScenario(satisfaction, clausal, autoArms(1), explicitArms = true).arms)
-        val pseudoBoolean = clausal.copy(problemClass = ProblemClass.PseudoBoolean)
-        assertEquals(6, clausalDefaultScenario(satisfaction, pseudoBoolean, autoArms(1), explicitArms = false).arms)
+        val finiteCp = clausal.copy(problemClass = ProblemClass.FiniteCp)
+        assertEquals(6, clausalDefaultScenario(satisfaction, finiteCp, autoArms(1), explicitArms = false).arms)
         assertEquals(
             12,
             clausalDefaultScenario(satisfaction.copy(arms = 12), clausal, 12, explicitArms = false).arms,

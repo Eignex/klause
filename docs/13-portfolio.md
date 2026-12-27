@@ -22,15 +22,19 @@ Workers come from three families.
 - **Large neighborhood search** alternates between the two. It fixes most of a good
   solution and searches the rest thoroughly.
 
-Models that belong to an arithmetic theory use the same portfolio machinery with workers
-built for that theory.
+The portfolio chooses how a complete worker keeps its unexplored branches and which
+theories it consults at a node. A finite worker can trail decisions in place or revisit
+the most promising open bound. An arithmetic worker can ask a relaxation for a point
+and check it against the original equations. The same search loop advances these
+workers, so a pause leaves the unfinished branch available for the next turn.
 
 ## Choosing a team
 
 More variety is not free. On a single core each extra worker takes time from the others,
 and a worker that suits no part of the problem only delays the first solution. The default
-team for one core has six members, two for a pure satisfiability problem, and one for a pure
-continuous problem. What matters most is that they cover different jobs.
+team for one core has six members, four for a pseudo-Boolean satisfaction problem, two for
+a pure satisfiability problem, and one for a pure continuous problem. What matters most is
+that they cover different jobs.
 
 | Role | What it contributes |
 |---|---|
@@ -86,9 +90,9 @@ rewards second:
 
 - Every worker gets an initial turn.
 - Until there is a first solution, complete search keeps a minimum share of the time.
-- Once there is a solution, complete searches that never restart are guaranteed half the
-  time since the last improvement. Most of the standard workers do restart, and compete by
-  reward instead.
+- Once there is a solution, each complete search that never restarts is guaranteed its
+  share of half the time since the last improvement, divided across the active complete
+  proof workers. Most of the standard workers do restart, and compete by reward instead.
 - Whatever remains is assigned by reward.
 
 A worker that makes no headway for several turns may be restarted from a fresh point,

@@ -25,8 +25,8 @@ internal class ConflictAnalysisStatsSink {
     val notApplicable: CountStat = CountStat()
     val nonAsserting: CountStat = CountStat()
 
-    fun observeNotApplicable() = notApplicable.update(1.0)
-    fun observeNonAsserting() = nonAsserting.update(1.0)
+    fun observeNotApplicable() = notApplicable.update(1.0, timestampNanos = 0L)
+    fun observeNonAsserting() = nonAsserting.update(1.0, timestampNanos = 0L)
 
     fun snapshot(): ConflictAnalysisStats = ConflictAnalysisStats(
         notApplicable = notApplicable.read(),

@@ -22,6 +22,7 @@ internal class SpatialPointPolish(
     private val maxRounds = tuning.polishMaxRounds
     private val maxIterations = tuning.polishMaxIterations
     private val requiredDecrease = tuning.polishRequiredDecrease
+    private val lineSearchBacktracks = tuning.polishLineSearchBacktracks
     private val objectiveSteps = tuning.polishObjectiveSteps
     private val objectiveBacktracks = tuning.polishObjectiveBacktracks
     private val objectiveReprojRounds = tuning.polishObjectiveReprojRounds
@@ -116,7 +117,8 @@ internal class SpatialPointPolish(
         return current
     }
 
-    // One Newton step, or null when it does not bring the point clearly closer.
+    // One Newton step with bounded damped backtracking when a full step overshoots curved nonconvex constraints.
+    @Suppress("ReturnCount")
     private fun advance(system: System, stop: ExecutionControl): System? {
         val change = system.leastChange(stop) ?: return null
         val clipped = BooleanArray(change.size)
@@ -131,14 +133,27 @@ internal class SpatialPointPolish(
             clamped
         }
         val moved = linearize(stepped, stop)?.takeIf { it.error <= requiredDecrease * system.error }
-        return moved ?: if (!anyClipped) {
-            null
-        } else {
-            system.leastChange(stop, clipped)?.let { constrained ->
-                val projected = DoubleArray(constrained.size) { bounded(it, system.point[it] + constrained[it]) }
-                linearize(projected, stop)?.takeIf { it.error <= requiredDecrease * system.error }
-            }
+        if (moved != null) return moved
+        val constrained = if (anyClipped) system.leastChange(stop, clipped) else null
+        if (constrained != null) {
+            val projected = DoubleArray(constrained.size) { bounded(it, system.point[it] + constrained[it]) }
+            linearize(projected, stop)?.takeIf { it.error <= requiredDecrease * system.error }?.let { return it }
         }
+        return backtrackStep(system, constrained ?: change, stop)
+            ?: if (constrained != null) backtrackStep(system, change, stop) else null
+    }
+
+    private fun backtrackStep(system: System, direction: DoubleArray, stop: ExecutionControl): System? {
+        var alpha = 0.5
+        var accepted: System? = null
+        var step = 0
+        while (step++ < lineSearchBacktracks && accepted == null && !stop()) {
+            val trial = DoubleArray(direction.size) { c -> bounded(c, system.point[c] + alpha * direction[c]) }
+            val threshold = (1.0 - POLISH_DAMPED_DECREASE_FRACTION * alpha) * system.error
+            accepted = linearize(trial, stop)?.takeIf { it.error <= threshold }
+            alpha *= 0.5
+        }
+        return accepted
     }
 
     private fun bounded(column: Int, value: Double): Double =

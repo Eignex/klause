@@ -45,6 +45,7 @@ import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.lp.engine.solveCertificationWork
+import com.eignex.klause.lp.primal.LpDiveStep
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.closesGap
@@ -53,6 +54,7 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.includingStop
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
@@ -252,6 +254,8 @@ internal class SpatialBnbAdapter(
     private var syncedDualBoundCap: Double = Double.POSITIVE_INFINITY
     private val capUndoDepths = IntArrayList()
     private val capUndoPrevCaps = ArrayList<Double>()
+    private var fractionalPrimalChecks = 0L
+    private var integralMultistartChecks = 0L
 
     var lastConflictColumn: Int? = null
         private set
@@ -468,9 +472,10 @@ internal class SpatialBnbAdapter(
 
         // 6. Incrementally build linear estimators ONLY for operators whose operand boxes tightened
         //    meaningfully relative to the active synced path, plus newly active guarded rows.
-        //    When no estimator or guarded row is needed, skip `append` so the live simplex LU survives.
+        //    At non-root nodes in numerical mode, defer unfixed-operand envelope refreshes to `separateNodeCuts`
+        //    so non-violated or bound-pruned nodes preserve the live simplex LU factorization.
         val refreshedCols = collectRefreshedEstimatorColumns()
-        val opRows = buildIncrementalEstimatorRows(refreshedCols, stop)
+        val opRows = buildIncrementalEstimatorRows(refreshedCols, stop, deferUnfixed = numericalMode && node.depth > 0)
         val guardedLocalRows = buildActiveGuardedLocalRows(newlyActiveGuarded)
         val estimatorRows = when {
             opRows.isEmpty() -> guardedLocalRows
@@ -1241,13 +1246,7 @@ internal class SpatialBnbAdapter(
             val candidate = if (discreteInfo.allIntegral) {
                 tryIntegralPrimalCandidates(node, currentPrimal, currentExactPrimal, result, stop)
             } else {
-                // Even when discrete variables are fractional, try a fast rounded + forward-repaired primal point.
-                val rounded = roundDiscreteAndRepair(currentPrimal, stop)
-                rounded?.let { pt ->
-                    tryWitness(pt, null, stop)?.let { accepted ->
-                        buildFeasibleOutcome(node, accepted, result, isExactPoint = false)
-                    }
-                }
+                tryFractionalDiscretePrimalCandidates(node, currentPrimal, result, stop)
             }
             if (candidate != null) {
                 if (candidate.canCloseLeaf || config.satisfactionOnly) return candidate
@@ -1543,15 +1542,22 @@ internal class SpatialBnbAdapter(
         val base = inward ?: primal
         if (inward != null) tryPoint(inward)?.let { return it }
         if (centered != null) tryPoint(centered)?.let { return it }
-        tryRepaired(base)?.let { return it }
+        val repairedBase = graph.repairForwardNumerical(base, stop)
+        if (numericalMode) {
+            pullOperatorsIntoResidualBand(base, repairedBase)?.let { tryPoint(it)?.let { ok -> return ok } }
+        }
+        tryPoint(repairedBase)?.let { return it }
         if (numericalMode) {
             repairInverseNumerical(base, stop)?.let { tryPoint(it)?.let { ok -> return ok } }
             for (slack in doubleArrayOf(0.0, 0.85)) {
                 projectOntoRelaxedLinearRows(base, slack)?.let { tryRepaired(it)?.let { ok -> return ok } }
             }
-            pointPolish.polish(base, stop)?.let { polished ->
-                tryPoint(polished)?.let { return it }
-                tryRepaired(polished)?.let { return it }
+            tryPolished(base, ::tryPoint, ::tryRepaired, stop)?.let { return it }
+            tryPolished(repairedBase, ::tryPoint, ::tryRepaired, stop)?.let { return it }
+            if (!bestLocalIncumbentObjective.isFinite() && !stop() &&
+                (node.depth == 0 || integralMultistartChecks++ % config.tuning.spatialMultistartPolishCadence == 0L)
+            ) {
+                tryMultistartContinuousPolish(base, ::tryPoint, ::tryRepaired, stop)?.let { return it }
             }
         }
         nudgeOffStrictBoundaries(base)?.let { nudged ->
@@ -1572,6 +1578,246 @@ internal class SpatialBnbAdapter(
             tryPoint(proposal)?.let { return it }
         }
         return null
+    }
+
+    private fun tryPolished(
+        start: DoubleArray,
+        tryPoint: (DoubleArray, List<BigFraction>?) -> BnbIncumbentCheck.Feasible?,
+        tryRepaired: (DoubleArray, Boolean) -> BnbIncumbentCheck.Feasible?,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck.Feasible? {
+        val polished = pointPolish.polish(start, stop) ?: return null
+        return tryPoint(polished, null) ?: tryRepaired(polished, true)
+    }
+
+    @Suppress("ReturnCount")
+    private fun tryMultistartContinuousPolish(
+        base: DoubleArray,
+        tryPoint: (DoubleArray, List<BigFraction>?) -> BnbIncumbentCheck.Feasible?,
+        tryRepaired: (DoubleArray, Boolean) -> BnbIncumbentCheck.Feasible?,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck.Feasible? {
+        val mid = boxMidpointPrimal()
+        for (c in 0 until graph.numColumns) {
+            if (graph.columns[c].kind != BnbColumnKind.REAL) mid[c] = base[c]
+        }
+        val midRepaired = graph.repairForwardNumerical(mid, stop)
+        tryPoint(midRepaired, null)?.let { return it }
+        tryPolished(midRepaired, tryPoint, tryRepaired, stop)?.let { return it }
+        if (stop()) return null
+        val blend = DoubleArray(graph.numColumns) { c ->
+            if (graph.columns[c].kind == BnbColumnKind.REAL && base[c].isFinite() && mid[c].isFinite()) {
+                0.5 * (base[c] + mid[c])
+            } else {
+                base[c]
+            }
+        }
+        val blendRepaired = graph.repairForwardNumerical(blend, stop)
+        tryPoint(blendRepaired, null)?.let { return it }
+        return tryPolished(blendRepaired, tryPoint, tryRepaired, stop)
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    private fun tryFractionalDiscretePrimalCandidates(
+        node: BnbNode,
+        primal: DoubleArray,
+        lpResult: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck.Feasible? {
+        val rounded = roundDiscreteAndRepair(primal, stop)
+        if (rounded != null) {
+            tryWitness(rounded, null, stop)?.let {
+                return buildFeasibleOutcome(node, it, lpResult, isExactPoint = false)
+            }
+            if (numericalMode && !stop() &&
+                (!bestLocalIncumbentObjective.isFinite() || node.depth <= config.tuning.roundingHeuristicFullDepth)
+            ) {
+                pointPolish.polish(rounded, stop)?.let { polished ->
+                    tryWitness(polished, null, stop)?.let {
+                        return buildFeasibleOutcome(node, it, lpResult, isExactPoint = false)
+                    }
+                    val repaired = graph.repairForwardNumerical(polished, stop)
+                    tryWitness(repaired, null, stop)?.let {
+                        return buildFeasibleOutcome(node, it, lpResult, isExactPoint = false)
+                    }
+                }
+            }
+        }
+        if (!numericalMode || stop() || lpResult.isFallback) return null
+        val checkIndex = fractionalPrimalChecks++
+        val hasIncumbent = bestLocalIncumbentObjective.isFinite()
+        val stepIters = config.tuning.spatialPrimalDiveStepIterations
+        val maxDiveSteps = config.tuning.spatialPrimalDiveMaxSteps
+        if (stepIters <= 0) return null
+
+        val completionCadence = if (hasIncumbent) {
+            config.tuning.spatialPrimalCompletionIncumbentCadence
+        } else {
+            config.tuning.spatialPrimalCompletionCadence
+        }
+        val runCompletion = node.depth == 0 ||
+            node.depth <= config.tuning.roundingHeuristicFullDepth ||
+            checkIndex % completionCadence == 0L
+        if (runCompletion) {
+            tryFixedDiscreteLpCompletion(node, primal, lpResult, stepIters, stop)?.let { return it }
+        }
+        if (stop() || maxDiveSteps <= 0) return null
+        val diveCadence = if (hasIncumbent) {
+            config.tuning.spatialPrimalDiveIncumbentCadence
+        } else {
+            config.tuning.spatialPrimalDiveCadence
+        }
+        if (node.depth == 0 || checkIndex % diveCadence == 0L) {
+            trySpatialLpRoundingDive(node, primal, lpResult, maxDiveSteps, stepIters, stop)?.let { return it }
+        }
+        return null
+    }
+
+    @Suppress("ReturnCount")
+    private fun tryFixedDiscreteLpCompletion(
+        node: BnbNode,
+        primal: DoubleArray,
+        lpResult: BnbNodeLpResult.Optimal,
+        stepIterations: Int,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck.Feasible? {
+        val fixBounds = ArrayList<BnbBoundChange>()
+        for (c in 0 until graph.numColumns) {
+            if (graph.columns[c].kind == BnbColumnKind.REAL || nodeBoxes[c].isPoint) continue
+            val target = roundedDiscreteTarget(c, primal[c]) ?: return null
+            val num = ExactLpNumber.of(target)
+            fixBounds.add(BnbBoundChange(c, upper = false, num))
+            fixBounds.add(BnbBoundChange(c, upper = true, num))
+        }
+        if (fixBounds.isEmpty()) return null
+        return driver.withPrimalScope(lpResult.basis, stop) { lpScope ->
+            val step = lpScope.assertBoundsAndSolve(fixBounds, 0L, stepIterations, stop)
+            val completed = (step as? LpDiveStep.Optimal)?.result?.primal ?: return@withPrimalScope null
+            if (completed.size < graph.numColumns) return@withPrimalScope null
+            tryIntegralPrimalCandidates(node, completed, null, lpResult, stop)
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    private fun trySpatialLpRoundingDive(
+        node: BnbNode,
+        initialPrimal: DoubleArray,
+        lpResult: BnbNodeLpResult.Optimal,
+        maxSteps: Int,
+        stepIterations: Int,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck.Feasible? = driver.withPrimalScope(lpResult.basis, stop) { lpScope ->
+        var curPrimal = initialPrimal
+        val fixed = BooleanArray(graph.numColumns) { c ->
+            graph.columns[c].kind != BnbColumnKind.REAL && nodeBoxes[c].isPoint
+        }
+        val fracCols = IntArrayList()
+        val fracDists = DoubleArray(graph.numColumns)
+        for (step in 0 until maxSteps) {
+            if (stop() || curPrimal.size < graph.numColumns) return@withPrimalScope null
+            fracCols.clear()
+            for (c in 0 until graph.numColumns) {
+                if (graph.columns[c].kind == BnbColumnKind.REAL || fixed[c]) continue
+                val v = curPrimal[c]
+                if (!v.isFinite()) return@withPrimalScope null
+                val dist = abs(v - round(v))
+                if (dist > config.integralityTolerance) {
+                    fracDists[c] = dist
+                    fracCols.add(c)
+                }
+            }
+            if (fracCols.size == 0) {
+                return@withPrimalScope tryIntegralPrimalCandidates(node, curPrimal, null, lpResult, stop)
+            }
+            val order = argsortBy(fracCols.size) { a, b -> fracDists[fracCols[a]].compareTo(fracDists[fracCols[b]]) }
+            val remaining = maxSteps - step
+            val batchSize = if (fracCols.size <= remaining) {
+                1
+            } else {
+                minOf(fracCols.size, (fracCols.size + remaining - 1) / remaining)
+            }
+            val batchBounds = ArrayList<BnbBoundChange>(batchSize * 2)
+            val chosen = IntArray(batchSize)
+            var chosenCount = 0
+            for (k in 0 until batchSize) {
+                val col = fracCols[order[k]]
+                val target = roundedDiscreteTarget(col, curPrimal[col]) ?: return@withPrimalScope null
+                val num = ExactLpNumber.of(target)
+                batchBounds.add(BnbBoundChange(col, upper = false, num))
+                batchBounds.add(BnbBoundChange(col, upper = true, num))
+                chosen[chosenCount++] = col
+            }
+            val saved = lpScope.pushScope(stop)
+            if (saved < 0) return@withPrimalScope null
+            when (val res = lpScope.assertBoundsAndSolve(batchBounds, 0L, stepIterations, stop)) {
+                is LpDiveStep.Optimal -> {
+                    curPrimal = res.result.primal
+                    for (k in 0 until chosenCount) fixed[chosen[k]] = true
+                }
+                LpDiveStep.Infeasible -> {
+                    lpScope.popScope(saved)
+                    val bestCol = chosen[0]
+                    val pref = roundedDiscreteTarget(bestCol, curPrimal[bestCol]) ?: return@withPrimalScope null
+                    if (chosenCount > 1) {
+                        val singleSaved = lpScope.pushScope(stop)
+                        if (singleSaved < 0) return@withPrimalScope null
+                        val prefNum = ExactLpNumber.of(pref)
+                        val prefBounds = listOf(
+                            BnbBoundChange(bestCol, upper = false, prefNum),
+                            BnbBoundChange(bestCol, upper = true, prefNum),
+                        )
+                        val singleRes = lpScope.assertBoundsAndSolve(prefBounds, 0L, stepIterations, stop)
+                        if (singleRes is LpDiveStep.Optimal) {
+                            curPrimal = singleRes.result.primal
+                            fixed[bestCol] = true
+                            continue
+                        }
+                        lpScope.popScope(singleSaved)
+                    }
+                    val alt = alternateDiscreteTarget(bestCol, curPrimal[bestCol], pref)
+                        ?: return@withPrimalScope null
+                    val altNum = ExactLpNumber.of(alt)
+                    val altBounds = listOf(
+                        BnbBoundChange(bestCol, upper = false, altNum),
+                        BnbBoundChange(bestCol, upper = true, altNum),
+                    )
+                    val altRes = lpScope.assertBoundsAndSolve(altBounds, 0L, stepIterations, stop)
+                    if (altRes is LpDiveStep.Optimal) {
+                        curPrimal = altRes.result.primal
+                        fixed[bestCol] = true
+                    } else {
+                        return@withPrimalScope null
+                    }
+                }
+                LpDiveStep.Stopped -> return@withPrimalScope null
+            }
+        }
+        if (curPrimal.size >= graph.numColumns && inspectDiscreteFractionality(curPrimal).allIntegral) {
+            tryIntegralPrimalCandidates(node, curPrimal, null, lpResult, stop)
+        } else {
+            null
+        }
+    }
+
+    @Suppress("ReturnCount")
+    private fun roundedDiscreteTarget(col: Int, rawValue: Double): Long? {
+        if (!rawValue.isFinite() || abs(rawValue) >= MAX_EXACT_INTEGER_DOUBLE) return null
+        val box = nodeBoxes[col]
+        val lo = if (box.lower.isFinite()) ceil(box.lower - config.integralityTolerance) else Double.NEGATIVE_INFINITY
+        val hi = if (box.upper.isFinite()) floor(box.upper + config.integralityTolerance) else Double.POSITIVE_INFINITY
+        if (lo > hi) return null
+        val rounded = round(rawValue).coerceIn(lo, hi)
+        if (!rounded.isFinite() || abs(rounded) >= MAX_EXACT_INTEGER_DOUBLE) return null
+        return rounded.toLong()
+    }
+
+    private fun alternateDiscreteTarget(col: Int, rawValue: Double, preferred: Long): Long? {
+        val box = nodeBoxes[col]
+        val lo = if (box.lower.isFinite()) ceil(box.lower - config.integralityTolerance) else Double.NEGATIVE_INFINITY
+        val hi = if (box.upper.isFinite()) floor(box.upper + config.integralityTolerance) else Double.POSITIVE_INFINITY
+        val alt = if (rawValue >= preferred.toDouble()) preferred + 1L else preferred - 1L
+        val altD = alt.toDouble()
+        return alt.takeIf { altD >= lo && altD <= hi && abs(altD) < MAX_EXACT_INTEGER_DOUBLE }
     }
 
     private fun tryWitness(
@@ -2407,7 +2653,11 @@ internal class SpatialBnbAdapter(
     }
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
-    private fun buildIncrementalEstimatorRows(refreshedCols: IntArrayList, stop: ExecutionControl): List<BnbLocalRow> {
+    private fun buildIncrementalEstimatorRows(
+        refreshedCols: IntArrayList,
+        stop: ExecutionControl,
+        deferUnfixed: Boolean = false,
+    ): List<BnbLocalRow> {
         if (graph.ops.isEmpty()) return emptyList()
         if (!emittedRootEstimators) return buildNodeEstimatorRows(null, stop)
         if (refreshedCols.isEmpty()) return emptyList()
@@ -2427,7 +2677,7 @@ internal class SpatialBnbAdapter(
         }
         if (!markedAny) return emptyList()
         return try {
-            buildNodeEstimatorRows(mark, stop)
+            buildNodeEstimatorRows(mark, stop, deferUnfixed = deferUnfixed)
         } finally {
             for (k in 0 until refreshedCols.size) {
                 for (opIdx in graph.opsByColumn[refreshedCols[k]]) mark[opIdx] = false
@@ -2436,7 +2686,11 @@ internal class SpatialBnbAdapter(
     }
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
-    private fun buildNodeEstimatorRows(opMask: BooleanArray?, stop: ExecutionControl): List<BnbLocalRow> {
+    private fun buildNodeEstimatorRows(
+        opMask: BooleanArray?,
+        stop: ExecutionControl,
+        deferUnfixed: Boolean = false,
+    ): List<BnbLocalRow> {
         if (graph.ops.isEmpty()) return emptyList()
         val rows = ArrayList<BnbLocalRow>()
         val isRoot = !emittedRootEstimators
@@ -2445,6 +2699,12 @@ internal class SpatialBnbAdapter(
             for (op in graph.ops) {
                 if (stop()) break
                 if (opMask != null && !opMask[op.id]) continue
+                if (deferUnfixed && opMask != null) {
+                    val hasNonZeroPointArg = op.operator == NonlinearOperator.Product &&
+                        ((nodeBoxes[op.arguments[0]].isPoint && nodeBoxes[op.arguments[0]].lower != 0.0) ||
+                            (nodeBoxes[op.arguments[1]].isPoint && nodeBoxes[op.arguments[1]].lower != 0.0))
+                    if (!hasNonZeroPointArg) continue
+                }
                 if (useLazyMcCormick && op.operator == NonlinearOperator.Product) {
                     val left = nodeBoxes[op.arguments[0]]
                     val right = nodeBoxes[op.arguments[1]]

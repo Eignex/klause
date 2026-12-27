@@ -5,6 +5,7 @@ import com.eignex.kumulant.stat.summary.MaxResult
 import com.eignex.kumulant.stat.summary.MaxStat
 import com.eignex.kumulant.stat.summary.MeanStat
 import com.eignex.kumulant.stat.summary.SumResult
+import com.eignex.kumulant.stat.summary.SumStat
 import com.eignex.kumulant.stat.summary.WeightedMeanResult
 import com.eignex.util.collections.LongHashSet
 
@@ -126,7 +127,7 @@ internal class SearchStatsSink {
     val nodes: CountStat = CountStat()
     val fails: CountStat = CountStat()
     val restarts: CountStat = CountStat()
-    val propagations: CountStat = CountStat()
+    val propagations: SumStat = SumStat()
     val learnedClauses: CountStat = CountStat()
     private var learnedLiterals = 0L
     private var learnedLbd = 0L
@@ -150,22 +151,24 @@ internal class SearchStatsSink {
 
     fun observeNode(depth: Int) {
         nodeCount++
-        nodes.update(1.0)
-        peakDepth.update(depth.toDouble())
-        depthMean.update(depth.toDouble())
+        nodes.update(1.0, timestampNanos = 0L)
+        peakDepth.update(depth.toDouble(), timestampNanos = 0L)
+        depthMean.update(depth.toDouble(), timestampNanos = 0L)
     }
-    fun observeFail() = fails.update(1.0)
-    fun observeRestart() = restarts.update(1.0)
-    fun observePropagation(count: Long = 1L) = repeat(count.toInt()) { propagations.update(1.0) }
+    fun observeFail() = fails.update(1.0, timestampNanos = 0L)
+    fun observeRestart() = restarts.update(1.0, timestampNanos = 0L)
+    fun observePropagation(count: Long = 1L) {
+        if (count > 0L) propagations.update(count.toDouble(), timestampNanos = 0L)
+    }
 
     fun observeLearned(literals: IntArray, lbd: Int) {
-        learnedClauses.update(1.0)
+        learnedClauses.update(1.0, timestampNanos = 0L)
         learnedLiterals += literals.size
         learnedLbd += lbd
-        if (!learnedFingerprints.add(fingerprint(literals))) relearned.update(1.0)
+        if (!learnedFingerprints.add(fingerprint(literals))) relearned.update(1.0, timestampNanos = 0L)
         if (lbd <= GLUE_LBD) glueClauses++
     }
-    fun observeRootFixed(count: Int) = rootFixed.update(count.toDouble())
+    fun observeRootFixed(count: Int) = rootFixed.update(count.toDouble(), timestampNanos = 0L)
 
     private var glueClauses = 0L
 

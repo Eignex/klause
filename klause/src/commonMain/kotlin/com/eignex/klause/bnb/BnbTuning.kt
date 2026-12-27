@@ -57,8 +57,12 @@ internal data class BnbTuning(
     // only every roundingHeuristicCadence-th fractional point; skipped nodes proceed directly to branching.
     val roundingHeuristicFullDepth: Int = 4,
     val roundingHeuristicCadence: Long = 8L,
-    // Retired rows at which the node LP is compacted on the next backtrack pop.
+    // Retired rows at which the node LP is compacted on the next backtrack pop, and maximum pop depth across
+    // which non-compacted backtracks retain live dual-feasible LU factors: depth 2 covers sibling (1) and
+    // uncle/grandparent (2) switches whose active bounds stay close to the live basis; deeper pops exceed the
+    // cap and reload the saved ancestor warm-start basis instead.
     val nodeLpCompactRetiredRows: Int = 32,
+    val nodeLpLiveReuseMaxPopDepth: Int = 2,
     // Adaptive strong-branching probing caps: per-side simplex iteration limit scales to
     // probeSideNodeIterationFactor * avgNodeLpIterations clamped to
     // [probeMinIterationsPerSide, BnbConfig.maxProbeIterationsPerSide], avoiding expensive probes on fast-LP
@@ -102,16 +106,45 @@ internal data class BnbTuning(
     // Spatial point polish: polishMaxRounds caps Newton rounds (returning the point reached so far or null if
     // no round improved, falling back to other repairs or branching); polishMaxIterations caps CG iterations
     // per round (using the accumulated step); a round leaving more than polishRequiredDecrease of the prior
-    // residual stops early; polishObjectiveSteps caps projected objective-descent steps after reaching
-    // feasibility, each trying up to polishObjectiveBacktracks step-size halvings and up to
+    // residual stops early unless damped backtracking succeeds; polishLineSearchBacktracks caps step-size
+    // halvings (up to 4, matching polishObjectiveBacktracks down to 1/16 step length) when a full Newton step
+    // overshoots curved nonconvex constraints (exhausting the backtracks abandons that Newton advance and lets
+    // other repairs or branching proceed); polishObjectiveSteps caps projected objective-descent steps after
+    // reaching feasibility, each trying up to polishObjectiveBacktracks step-size halvings and up to
     // polishObjectiveReprojRounds Newton re-projection rounds per trial step (when exhausted, the trial is
     // accepted only if its residual stays within max(feasLimit, current.error), else the step is halved).
     val polishMaxRounds: Int = 12,
     val polishMaxIterations: Int = 200,
     val polishRequiredDecrease: Double = 0.5,
+    val polishLineSearchBacktracks: Int = 4,
     val polishObjectiveSteps: Int = 6,
     val polishObjectiveBacktracks: Int = 4,
     val polishObjectiveReprojRounds: Int = 2,
+    // Spatial primal exploration (validated by fixed-node QPLIB A/B across 30 QP/MIQP instances, 3 seeds,
+    // raising feasible cases from 15/90 to 54/90):
+    // - `spatialPreIncumbentPlungeLimit` (64 = 4 * BnbConfig.plungeLimit) is sized to cross the 50-80 discrete
+    //   variable counts of nonconvex QPLIB MIQPs (`QPLIB_3728`, `QPLIB_3748`) in a single plunge before the
+    //   first incumbent while keeping live LU factors; hitting it yields to normal best-bound selection.
+    // - `spatialPrimalCompletionCadence` (4 = half of `roundingHeuristicCadence`) and
+    //   `spatialPrimalCompletionIncumbentCadence` (16 = twice `roundingHeuristicCadence`) throttle fixed-discrete
+    //   LP completions 4x once an incumbent exists; skipped checks proceed directly to branching.
+    // - `spatialPrimalDiveMaxSteps` (24, matching `spatialBoundedObbtMaxColumns`) caps discrete fixing rounds per
+    //   dive before rounding remaining coordinates, and `spatialPrimalDiveStepIterations` (80, ~1.3x the ~60-pivot
+    //   typical spatial node solve noted on `spatialNodeLpPivotFactor`) gives each single-bound re-solve enough
+    //   dual pivots to propagate linear couplings without tail stalls; exceeding either stops the dive and falls
+    //   back to normal branching.
+    // - `spatialPrimalDiveCadence` (8, matching `roundingHeuristicCadence`) and
+    //   `spatialPrimalDiveIncumbentCadence` (32, 4x slower after an incumbent) throttle multi-LP dives, and
+    //   `spatialMultistartPolishCadence` (8, matching `roundingHeuristicCadence`) bounds pre-incumbent midpoint
+    //   and blended polish; skipped checks proceed directly to branching.
+    val spatialPreIncumbentPlungeLimit: Int = 64,
+    val spatialPrimalCompletionCadence: Long = 4L,
+    val spatialPrimalCompletionIncumbentCadence: Long = 16L,
+    val spatialPrimalDiveMaxSteps: Int = 24,
+    val spatialPrimalDiveStepIterations: Int = 80,
+    val spatialPrimalDiveCadence: Long = 8L,
+    val spatialPrimalDiveIncumbentCadence: Long = 32L,
+    val spatialMultistartPolishCadence: Long = 8L,
     // Incremental spatial estimator refresh: at non-root nodes, box-dependent estimators for an operator are
     // re-emitted only when an operand box narrows by at least `spatialEstimatorRefreshMinShrink` (or changes
     // boundedness/point/sign state) relative to the last synced snapshot on the active path, avoiding redundant
@@ -190,6 +223,7 @@ internal data class BnbTuning(
         require(roundingHeuristicFullDepth >= 0) { "roundingHeuristicFullDepth must be >= 0" }
         require(roundingHeuristicCadence > 0L) { "roundingHeuristicCadence must be > 0" }
         require(nodeLpCompactRetiredRows > 0) { "nodeLpCompactRetiredRows must be > 0" }
+        require(nodeLpLiveReuseMaxPopDepth >= 0) { "nodeLpLiveReuseMaxPopDepth must be >= 0" }
         require(probeSideNodeIterationFactor >= 1) { "probeSideNodeIterationFactor must be >= 1" }
         require(probeMinIterationsPerSide >= 1) { "probeMinIterationsPerSide must be >= 1" }
         require(probeNodeBudgetDivisor >= 1) { "probeNodeBudgetDivisor must be >= 1" }
@@ -208,9 +242,20 @@ internal data class BnbTuning(
         require(polishRequiredDecrease.isFinite() && polishRequiredDecrease > 0.0 && polishRequiredDecrease <= 1.0) {
             "polishRequiredDecrease must be in (0, 1]"
         }
+        require(polishLineSearchBacktracks >= 0) { "polishLineSearchBacktracks must be >= 0" }
         require(polishObjectiveSteps >= 0) { "polishObjectiveSteps must be >= 0" }
         require(polishObjectiveBacktracks >= 0) { "polishObjectiveBacktracks must be >= 0" }
         require(polishObjectiveReprojRounds >= 0) { "polishObjectiveReprojRounds must be >= 0" }
+        require(spatialPreIncumbentPlungeLimit >= 0) { "spatialPreIncumbentPlungeLimit must be >= 0" }
+        require(spatialPrimalCompletionCadence > 0L) { "spatialPrimalCompletionCadence must be > 0" }
+        require(spatialPrimalCompletionIncumbentCadence > 0L) {
+            "spatialPrimalCompletionIncumbentCadence must be > 0"
+        }
+        require(spatialPrimalDiveMaxSteps >= 0) { "spatialPrimalDiveMaxSteps must be >= 0" }
+        require(spatialPrimalDiveStepIterations >= 0) { "spatialPrimalDiveStepIterations must be >= 0" }
+        require(spatialPrimalDiveCadence > 0L) { "spatialPrimalDiveCadence must be > 0" }
+        require(spatialPrimalDiveIncumbentCadence > 0L) { "spatialPrimalDiveIncumbentCadence must be > 0" }
+        require(spatialMultistartPolishCadence > 0L) { "spatialMultistartPolishCadence must be > 0" }
         require(
             spatialEstimatorRefreshMinShrink.isFinite() &&
                 spatialEstimatorRefreshMinShrink >= 0.0 &&

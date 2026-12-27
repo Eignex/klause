@@ -90,9 +90,8 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
 
     fun capture(variable: Int, session: PropagationSession) {
         if (variable < session.problem.numBoolVars) {
-            if (boolPhase == null) return
-            val value = session.boolValue(variable) ?: return
-            boolPhase[variable] = encodePhase(value)
+            if (boolPhase == null || !session.boolAssignedAt(variable)) return
+            boolPhase[variable] = encodePhase(session.boolValueAt(variable))
         } else {
             if (intPhase == null || intPhaseSet == null) return
             val id = variable - session.problem.numBoolVars
