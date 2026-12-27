@@ -74,37 +74,39 @@ internal class ParityInprocessingPass(
         } else {
             0
         }
-        val wideTable = if (wideMaxSlots >= PARITY_INITIAL_TABLE_CAPACITY) {
-            WideParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, wideMaxSlots)
+        val wideTable = if (wideMaxSlots >= 2) {
+            WideParityCubeTable(minOf(PARITY_INITIAL_TABLE_CAPACITY, wideMaxSlots), wideMaxSlots)
         } else {
             null
         }
-        val buffer = if (maxWidth >= 4) ParityClauseBuffer(subtableScratch) else null
 
         val beforePins = session.explanationState.boolPinOrder.size
         val table = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, maxSlots)
-        if (!collectClauses(session, table, buffer, maxWidth, budget)) return
+        val widePosCount = if (maxWidth >= 4) MutableIntIntMap() else null
+        val wideNegCount = if (maxWidth >= 4) MutableIntIntMap() else null
+        val wideSpan = collectClauses(session, table, maxWidth, widePosCount, wideNegCount, budget) ?: return
 
         val derivedPins = IntArrayList()
         val derivedBinaries = IntArrayList()
         val zeroGates = IntArrayList()
         val rowsBuilder = ExtractedRowsBuilder(session.problem.numBoolVars)
-        var folder: ParityGateFolder? = null
-        if (buffer != null) {
-            if (wideTable != null && !buffer.recordPlainWideCubes(wideTable, budget)) return
-            if (buffer.hasWideClauses) {
-                val gateFolder = ParityGateFolder(
-                    buffer = buffer,
-                    tuning = tuning,
-                    scratchLimit = scratchLimit,
-                )
-                if (!gateFolder.foldPriority(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) return
-                folder = gateFolder
+        var ranElimination = false
+        if (wideSpan.hasWide && widePosCount != null && wideNegCount != null) {
+            if (wideTable != null &&
+                !recordPlainWideCubes(session, wideSpan, widePosCount, wideNegCount, wideTable, maxWidth, budget)
+            ) {
+                return
             }
+            val foldedAny = foldWideClauseBatches(
+                session, params, table, wideTable, rowsBuilder, derivedPins, derivedBinaries, zeroGates,
+                widePosCount, wideNegCount, maxWidth, scratchLimit, subtableScratch, budget,
+            ) ?: return
+            ranElimination = foldedAny
         }
 
-        val hasRowsOrPins = table.hasCompleteCube || (wideTable?.hasCompleteCube == true) || derivedPins.size > 0
-        if (hasRowsOrPins) {
+        if (!ranElimination &&
+            (table.hasCompleteCube || (wideTable?.hasCompleteCube == true) || derivedPins.size > 0)
+        ) {
             if (!extractAndEliminate(
                     session, params, table, wideTable, rowsBuilder, derivedPins, derivedBinaries, zeroGates,
                     scratchLimit, budget,
@@ -112,27 +114,181 @@ internal class ParityInprocessingPass(
             ) {
                 return
             }
+            ranElimination = true
         }
 
-        if (folder != null && folder.hasRemainingWideClauses) {
-            if (!folder.foldRemaining(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) return
-            if (folder.addedRemainingGates) {
+        completedOnce = true
+        lastScannedPins = if (ranElimination) session.explanationState.boolPinOrder.size else beforePins
+    }
+
+    @Suppress("LongParameterList")
+    private fun foldWideClauseBatches(
+        session: PropagationSession,
+        params: BacktrackParams,
+        table: ParityCubeTable,
+        wideTable: WideParityCubeTable?,
+        rowsBuilder: ExtractedRowsBuilder,
+        derivedPins: IntArrayList,
+        derivedBinaries: IntArrayList,
+        zeroGates: IntArrayList,
+        widePosCount: MutableIntIntMap,
+        wideNegCount: MutableIntIntMap,
+        maxWidth: Int,
+        scratchLimit: Long,
+        subtableScratch: Long,
+        budget: InprocessingBudget,
+    ): Boolean? {
+        val factors = session.problem.factors
+        val litBuf = IntArray(maxWidth)
+        val localScratch = IntArray(maxWidth)
+        var cursor = 0
+        var ranElimination = false
+        while (cursor < factors.size) {
+            val buffer = ParityClauseBuffer(subtableScratch)
+            val nextCursor = fillGateBatch(
+                session, cursor, maxWidth, litBuf, localScratch, widePosCount, wideNegCount, buffer, budget,
+            )
+            if (nextCursor < 0) return null
+            if (nextCursor == cursor) break
+            cursor = nextCursor
+            if (!buffer.hasWideClauses) continue
+            val folder = ParityGateFolder(buffer = buffer, tuning = tuning, scratchLimit = scratchLimit)
+            if (!folder.foldPriority(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) return null
+            if (table.hasCompleteCube || (wideTable?.hasCompleteCube == true) || derivedPins.size > 0) {
                 if (!extractAndEliminate(
                         session, params, table, wideTable, rowsBuilder, derivedPins, derivedBinaries, zeroGates,
                         scratchLimit, budget,
                     )
                 ) {
-                    return
+                    return null
+                }
+                ranElimination = true
+            }
+            if (folder.hasRemainingWideClauses) {
+                if (!folder.foldRemaining(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) return null
+                if (folder.addedRemainingGates) {
+                    if (!extractAndEliminate(
+                            session, params, table, wideTable, rowsBuilder, derivedPins, derivedBinaries, zeroGates,
+                            scratchLimit, budget,
+                        )
+                    ) {
+                        return null
+                    }
+                    ranElimination = true
                 }
             }
         }
+        return ranElimination
+    }
 
-        completedOnce = true
-        lastScannedPins = if (hasRowsOrPins || (folder?.addedRemainingGates == true)) {
-            session.explanationState.boolPinOrder.size
-        } else {
-            beforePins
+    @Suppress("LongParameterList")
+    private fun fillGateBatch(
+        session: PropagationSession,
+        startCursor: Int,
+        maxWidth: Int,
+        litBuf: IntArray,
+        localScratch: IntArray,
+        widePosCount: MutableIntIntMap,
+        wideNegCount: MutableIntIntMap,
+        buffer: ParityClauseBuffer,
+        budget: InprocessingBudget,
+    ): Int {
+        val problem = session.problem
+        val numBoolVars = problem.numBoolVars
+        val factors = problem.factors
+        var index = startCursor
+        while (index < factors.size) {
+            if (!budget.visit(1)) return -1
+            val factor = factors[index] as? Clause
+            if (factor == null || factor.tautological || session.rootSourceClauseSize(index) == 0) {
+                index++
+                continue
+            }
+            val width = extractActiveSortedClause(session, factor.literals, numBoolVars, maxWidth, litBuf, budget)
+            if (width < 0) return -1
+            if (width < 2 || !touchesWideVar(litBuf, width, widePosCount, wideNegCount)) {
+                index++
+                continue
+            }
+            if (!buffer.tryAddSortedGlobalClause(litBuf, width, localScratch)) {
+                return if (index == startCursor) index + 1 else index
+            }
+            index++
         }
+        if (startCursor == 0 && session.learnedClauseCount > 0) {
+            val scanLimit = minOf(session.learnedClauseCount, tuning.parityMaxLearnedBinaryScan)
+            var checked = 0
+            for (li in session.learnedClauseCount - 1 downTo 0) {
+                if (checked >= scanLimit) break
+                if (!budget.visit(1)) return -1
+                if (!session.isLearnedClause(li) || session.learnedClauseLiteralCount(li) != 2) continue
+                checked++
+                val width = extractActiveSortedClause(
+                    session, session.learnedClauseLiterals(li), numBoolVars, maxWidth, litBuf, budget,
+                )
+                if (width < 0) return -1
+                if (width >= 2 && touchesWideVar(litBuf, width, widePosCount, wideNegCount)) {
+                    if (!buffer.tryAddSortedGlobalClause(litBuf, width, localScratch)) break
+                }
+            }
+        }
+        return index
+    }
+
+    private fun touchesWideVar(
+        lits: IntArray,
+        width: Int,
+        widePosCount: MutableIntIntMap,
+        wideNegCount: MutableIntIntMap,
+    ): Boolean {
+        for (i in 0 until width) {
+            val v = Lit.variable(lits[i])
+            if (widePosCount.getOrDefault(v, 0) > 0 || wideNegCount.getOrDefault(v, 0) > 0) return true
+        }
+        return false
+    }
+
+    @Suppress("LongParameterList")
+    private fun recordPlainWideCubes(
+        session: PropagationSession,
+        wideSpan: WideClauseSpan,
+        widePosCount: MutableIntIntMap,
+        wideNegCount: MutableIntIntMap,
+        wideTable: WideParityCubeTable,
+        maxWidth: Int,
+        budget: InprocessingBudget,
+    ): Boolean {
+        val problem = session.problem
+        val numBoolVars = problem.numBoolVars
+        val factors = problem.factors
+        val litBuf = IntArray(maxWidth)
+        val colsScratch = IntArray(maxWidth)
+        for (index in wideSpan.first..wideSpan.last) {
+            if (!budget.visit(1)) return false
+            val factor = factors[index] as? Clause ?: continue
+            if (factor.tautological || session.rootSourceClauseSize(index) == 0) continue
+            val width = extractActiveSortedClause(session, factor.literals, numBoolVars, maxWidth, litBuf, budget)
+            if (width < 0) return false
+            if (width < 4) continue
+            val minDeg = 1 shl (width - 2)
+            var eligible = true
+            for (i in 0 until width) {
+                val v = Lit.variable(litBuf[i])
+                if (widePosCount.getOrDefault(v, 0) < minDeg || wideNegCount.getOrDefault(v, 0) < minDeg) {
+                    eligible = false
+                    break
+                }
+            }
+            if (!eligible) continue
+            var forbidden = 0
+            for (i in 0 until width) {
+                val lit = litBuf[i]
+                colsScratch[i] = Lit.variable(lit)
+                if (!Lit.isPositive(lit)) forbidden = forbidden or (1 shl i)
+            }
+            if (!wideTable.record(colsScratch, width, forbidden, budget)) return false
+        }
+        return true
     }
 
     @Suppress("LongParameterList")
@@ -252,27 +408,33 @@ internal class ParityInprocessingPass(
         return true
     }
 
+    @Suppress("LongParameterList")
     private fun collectClauses(
         session: PropagationSession,
         table: ParityCubeTable,
-        buffer: ParityClauseBuffer?,
         maxWidth: Int,
+        widePosCount: MutableIntIntMap?,
+        wideNegCount: MutableIntIntMap?,
         budget: InprocessingBudget,
-    ): Boolean {
+    ): WideClauseSpan? {
         val problem = session.problem
         val numBoolVars = problem.numBoolVars
         val factors = problem.factors
         val litBuf = IntArray(maxWidth)
-        val localScratch = IntArray(maxWidth)
+        var firstWide = -1
+        var lastWide = -1
         for (index in factors.indices) {
-            if (!budget.visit(2)) return false
+            if (!budget.visit(2)) return null
             val factor = factors[index] as? Clause ?: continue
             if (factor.tautological) continue
             if (session.rootSourceClauseSize(index) == 0) continue
-            if (!recordClause(session, factor.literals, numBoolVars, maxWidth, litBuf, localScratch,
-                    table, buffer, budget)
-            ) {
-                return false
+            val width = recordClause(
+                session, factor.literals, numBoolVars, maxWidth, litBuf, table, widePosCount, wideNegCount, budget,
+            )
+            if (width < 0) return null
+            if (width >= 4) {
+                if (firstWide < 0) firstWide = index
+                lastWide = index
             }
         }
         val learnedCount = session.learnedClauseCount
@@ -281,18 +443,16 @@ internal class ParityInprocessingPass(
             var checked = 0
             for (index in learnedCount - 1 downTo 0) {
                 if (checked >= scanLimit) break
-                if (!budget.visit(2)) return false
+                if (!budget.visit(2)) return null
                 if (!session.isLearnedClause(index) || session.learnedClauseLiteralCount(index) != 2) continue
                 checked++
                 val literals = session.learnedClauseLiterals(index)
-                if (!recordClause(session, literals, numBoolVars, maxWidth, litBuf, localScratch,
-                        table, buffer, budget)
-                ) {
-                    return false
+                if (recordClause(session, literals, numBoolVars, maxWidth, litBuf, table, null, null, budget) < 0) {
+                    return null
                 }
             }
         }
-        return true
+        return WideClauseSpan(firstWide, lastWide)
     }
 
     @Suppress("LongParameterList")
@@ -302,29 +462,74 @@ internal class ParityInprocessingPass(
         numBoolVars: Int,
         maxWidth: Int,
         litBuf: IntArray,
-        localScratch: IntArray,
         table: ParityCubeTable,
-        buffer: ParityClauseBuffer?,
+        widePosCount: MutableIntIntMap?,
+        wideNegCount: MutableIntIntMap?,
         budget: InprocessingBudget,
-    ): Boolean {
+    ): Int {
+        val width = extractActiveSortedClause(session, literals, numBoolVars, maxWidth, litBuf, budget)
+        if (width <= 0) return width
+        if (width == 2) {
+            val a = litBuf[0]
+            val b = litBuf[1]
+            val forbidden = (if (Lit.isPositive(a)) 0 else 1) or (if (Lit.isPositive(b)) 0 else 2)
+            return if (table.record(Lit.variable(a), Lit.variable(b), PARITY_BINARY_SENTINEL, forbidden, budget)) {
+                width
+            } else {
+                -1
+            }
+        }
+        if (width == 3) {
+            val a = litBuf[0]
+            val b = litBuf[1]
+            val c = litBuf[2]
+            val forbidden = (if (Lit.isPositive(a)) 0 else 1) or
+                (if (Lit.isPositive(b)) 0 else 2) or
+                (if (Lit.isPositive(c)) 0 else 4)
+            return if (table.record(Lit.variable(a), Lit.variable(b), Lit.variable(c), forbidden, budget)) {
+                width
+            } else {
+                -1
+            }
+        }
+        if (widePosCount != null && wideNegCount != null) {
+            for (i in 0 until width) {
+                val lit = litBuf[i]
+                val v = Lit.variable(lit)
+                if (Lit.isPositive(lit)) widePosCount.put(v, widePosCount.getOrDefault(v, 0) + 1)
+                else wideNegCount.put(v, wideNegCount.getOrDefault(v, 0) + 1)
+            }
+        }
+        return width
+    }
+
+    @Suppress("LongParameterList")
+    private fun extractActiveSortedClause(
+        session: PropagationSession,
+        literals: IntArray,
+        numBoolVars: Int,
+        maxWidth: Int,
+        litBuf: IntArray,
+        budget: InprocessingBudget,
+    ): Int {
         var width = 0
         var scanned = 0
         for (i in literals.indices) {
             scanned++
-            if ((scanned and 63) == 0 && !budget.visit(64)) return false
+            if ((scanned and 63) == 0 && !budget.visit(64)) return -1
             val lit = literals[i]
             val v = Lit.variable(lit)
-            if (v >= numBoolVars) return budget.visitRemainder(scanned)
+            if (v >= numBoolVars) return if (budget.visitRemainder(scanned)) 0 else -1
             val value = session.boolValue(v)
             if (value != null) {
-                if (Lit.evaluate(lit, value)) return budget.visitRemainder(scanned)
+                if (Lit.evaluate(lit, value)) return if (budget.visitRemainder(scanned)) 0 else -1
                 continue
             }
-            if (width >= maxWidth) return budget.visitRemainder(scanned)
+            if (width >= maxWidth) return if (budget.visitRemainder(scanned)) 0 else -1
             litBuf[width++] = lit
         }
-        if (!budget.visitRemainder(scanned)) return false
-        if (width < 2) return true
+        if (!budget.visitRemainder(scanned)) return -1
+        if (width < 2) return 0
         for (i in 1 until width) {
             val cur = litBuf[i]
             val curVar = Lit.variable(cur)
@@ -336,25 +541,9 @@ internal class ParityInprocessingPass(
             litBuf[j + 1] = cur
         }
         for (i in 1 until width) {
-            if (Lit.variable(litBuf[i]) == Lit.variable(litBuf[i - 1])) return true
+            if (Lit.variable(litBuf[i]) == Lit.variable(litBuf[i - 1])) return 0
         }
-        buffer?.addSortedGlobalClause(litBuf, width, localScratch)
-        if (width == 2) {
-            val a = litBuf[0]
-            val b = litBuf[1]
-            val forbidden = (if (Lit.isPositive(a)) 0 else 1) or (if (Lit.isPositive(b)) 0 else 2)
-            return table.record(Lit.variable(a), Lit.variable(b), PARITY_BINARY_SENTINEL, forbidden, budget)
-        }
-        if (width == 3) {
-            val a = litBuf[0]
-            val b = litBuf[1]
-            val c = litBuf[2]
-            val forbidden = (if (Lit.isPositive(a)) 0 else 1) or
-                (if (Lit.isPositive(b)) 0 else 2) or
-                (if (Lit.isPositive(c)) 0 else 4)
-            return table.record(Lit.variable(a), Lit.variable(b), Lit.variable(c), forbidden, budget)
-        }
-        return true
+        return width
     }
 
     // The scan charges full blocks of 64 literals as it goes, and the rest of the last block when it ends.
@@ -806,6 +995,13 @@ internal class ParityInprocessingPass(
             }
         }
         return true
+    }
+
+    private class WideClauseSpan(
+        val first: Int,
+        val last: Int,
+    ) {
+        val hasWide: Boolean get() = first >= 0
     }
 
     private class ParityComponent(

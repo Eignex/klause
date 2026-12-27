@@ -638,17 +638,72 @@ class ParityInprocessingPassTest {
             Clause(intArrayOf(Lit.make(22, false), Lit.make(24, true), Lit.make(25, false), Lit.make(26, true))),
         )
         val dilution = ArrayList<Clause>()
-        var nextVar = 27
         for (gateVar in listOf(25, 26)) {
             for (pos in listOf(true, false)) {
-                repeat(9) {
-                    val u = nextVar++
-                    val v = nextVar++
-                    dilution.add(Clause(intArrayOf(Lit.make(gateVar, pos), Lit.make(u, true), Lit.make(v, true))))
+                for (k in 0 until 9) {
+                    dilution.add(
+                        Clause(intArrayOf(Lit.make(gateVar, pos), Lit.make(27 + k, true), Lit.make(36 + k, true))),
+                    )
                 }
             }
         }
-        val problem = parityProblem(nextVar, batchFill, row2223, row2224, xorClauses(23, 24, rhs = 1), dilution)
+        val problem = parityProblem(45, batchFill, row2223, row2224, xorClauses(23, 24, rhs = 1), dilution)
+        val session = PropagationSession(problem, nativeSat = true)
+
+        ParityInprocessingPass(BacktrackTuning.DEFAULT.copy(parityMaxBytes = 16_384L))
+            .run(session, BacktrackParams(randomSeed = 0L), null)
+
+        assertTrue(session.isUnsatAtRoot)
+    }
+
+    @Test
+    fun `preceding binary clauses should not prevent plain wide xor extraction under tight byte cap`() {
+        val precedingBinaries = List(180) { i ->
+            Clause(intArrayOf(Lit.make(i * 2, true), Lit.make(i * 2 + 1, true)))
+        }
+        val problem = parityProblem(
+            364,
+            precedingBinaries,
+            xorClauses(360, 361, 362, 363, rhs = 0),
+            xorClauses(360, 361, 362, 363, rhs = 1),
+        )
+        val session = PropagationSession(problem, nativeSat = true)
+
+        ParityInprocessingPass(BacktrackTuning.DEFAULT.copy(parityMaxBytes = 16_384L))
+            .run(session, BacktrackParams(randomSeed = 0L), null)
+
+        assertTrue(session.isUnsatAtRoot)
+    }
+
+    @Test
+    fun `preceding wide clauses should not prevent trailing camouflaged xor extraction under tight byte cap`() {
+        val precedingWide = List(120) { i ->
+            val base = i * 4
+            Clause(intArrayOf(
+                Lit.make(base, true), Lit.make(base + 1, true), Lit.make(base + 2, true), Lit.make(base + 3, true),
+            ))
+        }
+        val row01 = listOf(
+            Clause(intArrayOf(Lit.make(480, true), Lit.make(481, true), Lit.make(483, false), Lit.make(484, false))),
+            Clause(intArrayOf(Lit.make(480, false), Lit.make(481, false), Lit.make(483, false), Lit.make(484, false))),
+            Clause(intArrayOf(Lit.make(480, true), Lit.make(481, false), Lit.make(483, true), Lit.make(484, true))),
+            Clause(intArrayOf(Lit.make(480, true), Lit.make(481, false), Lit.make(483, true), Lit.make(484, false))),
+            Clause(intArrayOf(Lit.make(480, true), Lit.make(481, false), Lit.make(483, false), Lit.make(484, true))),
+            Clause(intArrayOf(Lit.make(480, false), Lit.make(481, true), Lit.make(483, true), Lit.make(484, true))),
+            Clause(intArrayOf(Lit.make(480, false), Lit.make(481, true), Lit.make(483, true), Lit.make(484, false))),
+            Clause(intArrayOf(Lit.make(480, false), Lit.make(481, true), Lit.make(483, false), Lit.make(484, true))),
+        )
+        val row02 = listOf(
+            Clause(intArrayOf(Lit.make(480, true), Lit.make(482, true), Lit.make(483, false), Lit.make(484, false))),
+            Clause(intArrayOf(Lit.make(480, false), Lit.make(482, false), Lit.make(483, false), Lit.make(484, false))),
+            Clause(intArrayOf(Lit.make(480, true), Lit.make(482, false), Lit.make(483, true), Lit.make(484, true))),
+            Clause(intArrayOf(Lit.make(480, true), Lit.make(482, false), Lit.make(483, true), Lit.make(484, false))),
+            Clause(intArrayOf(Lit.make(480, true), Lit.make(482, false), Lit.make(483, false), Lit.make(484, true))),
+            Clause(intArrayOf(Lit.make(480, false), Lit.make(482, true), Lit.make(483, true), Lit.make(484, true))),
+            Clause(intArrayOf(Lit.make(480, false), Lit.make(482, true), Lit.make(483, true), Lit.make(484, false))),
+            Clause(intArrayOf(Lit.make(480, false), Lit.make(482, true), Lit.make(483, false), Lit.make(484, true))),
+        )
+        val problem = parityProblem(485, precedingWide, row01, row02, xorClauses(481, 482, rhs = 1))
         val session = PropagationSession(problem, nativeSat = true)
 
         ParityInprocessingPass(BacktrackTuning.DEFAULT.copy(parityMaxBytes = 16_384L))

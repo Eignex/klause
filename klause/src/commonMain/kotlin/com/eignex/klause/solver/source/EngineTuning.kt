@@ -237,9 +237,6 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
         longTuningField("parity-scratch-subtable-divisor", min = 1L) { t, v ->
             t.copy(parityScratchSubtableDivisor = v)
         },
-        longTuningField("parity-occurrence-index-divisor", min = 1L) { t, v ->
-            t.copy(parityOccurrenceIndexDivisor = v)
-        },
         longTuningField("lp-verify-work-divisor", min = 1L) { t, v -> t.copy(lpVerifyWorkDivisor = v) },
         longTuningField("clause-primal-initial-work", min = 0L) { t, v -> t.copy(clausePrimalInitialWork = v) },
         longTuningField("clause-primal-work-divisor", min = 1L) { t, v -> t.copy(clausePrimalWorkDivisor = v) },

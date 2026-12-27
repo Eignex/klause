@@ -5,84 +5,38 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
 
-// Compact buffer of active unassigned clauses (width 2..maxWidth) using local variable ids 0 until activeVarCount.
-// Tracks per-variable polarity counts on width>=4 clauses for plain wide-XOR pre-filtering and caps retained bytes.
+// Compact bounded batch of active unassigned clauses (width 2..maxWidth) using local variable ids
+// 0 until activeVarCount. Accounts for both stored literals and the transient literal-occurrence index
+// inside maxBytes so every batch fits within the caller's scratch share without dropping later batches.
 internal class ParityClauseBuffer(private val maxBytes: Long) {
     private val varToLocal = MutableIntIntMap(64)
     val localToVar = IntArrayList()
     val lits = IntArrayList()
     val offsets = IntArrayList().apply { add(0) }
-    val widePosCount = IntArrayList()
-    val wideNegCount = IntArrayList()
     var hasWideClauses: Boolean = false
-        private set
-    var overflowed: Boolean = false
         private set
     private var usedBytes: Long = 0L
 
     val activeVarCount: Int get() = localToVar.size
     val clauseCount: Int get() = offsets.size - 1
 
-    fun addSortedGlobalClause(sortedGlobalLits: IntArray, width: Int, localScratch: IntArray) {
-        if (overflowed) return
-        val addBytes = (width.toLong() * 2L + 2L) * Int.SIZE_BYTES
-        if (usedBytes + addBytes > maxBytes) {
-            overflowed = true
-            return
+    fun tryAddSortedGlobalClause(sortedGlobalLits: IntArray, width: Int, localScratch: IntArray): Boolean {
+        var newVars = 0
+        for (i in 0 until width) {
+            if (varToLocal.getOrDefault(Lit.variable(sortedGlobalLits[i]), -1) < 0) newVars++
         }
-        val trackWide = width >= 4
-        if (trackWide) hasWideClauses = true
+        // Stored literals + occurrence index entry (2 Ints/lit), clause offset (1 Int), and per-var index (5 Ints).
+        val addBytes = (width.toLong() * 2L + 1L + newVars.toLong() * 5L) * Int.SIZE_BYTES
+        if (usedBytes + addBytes > maxBytes) return false
+        if (width >= 4) hasWideClauses = true
         for (i in 0 until width) {
             val gLit = sortedGlobalLits[i]
-            val localVar = intern(Lit.variable(gLit))
-            val pos = Lit.isPositive(gLit)
-            localScratch[i] = Lit.make(localVar, pos)
-            if (trackWide) {
-                if (pos) widePosCount[localVar] = widePosCount[localVar] + 1
-                else wideNegCount[localVar] = wideNegCount[localVar] + 1
-            }
+            localScratch[i] = Lit.make(intern(Lit.variable(gLit)), Lit.isPositive(gLit))
         }
         sortByVar(localScratch, width)
         for (i in 0 until width) lits.add(localScratch[i])
         offsets.add(lits.size)
         usedBytes += addBytes
-    }
-
-    fun recordPlainWideCubes(
-        wideTable: WideParityCubeTable,
-        budget: InprocessingBudget,
-    ): Boolean {
-        if (!hasWideClauses) return true
-        val globalLits = IntArray(PARITY_MAX_CUBE_WIDTH)
-        val colsScratch = IntArray(PARITY_MAX_CUBE_WIDTH)
-        for (cid in 0 until clauseCount) {
-            val start = offsets[cid]
-            val end = offsets[cid + 1]
-            val width = end - start
-            if (width < 4) continue
-            if (!budget.visit(1)) return false
-            if (!meetsPlainWideDegree(start, end, 1 shl (width - 2))) continue
-            for (i in 0 until width) {
-                val localLit = lits[start + i]
-                globalLits[i] = Lit.make(localToVar[Lit.variable(localLit)], Lit.isPositive(localLit))
-            }
-            sortByVar(globalLits, width)
-            var forbidden = 0
-            for (i in 0 until width) {
-                val lit = globalLits[i]
-                colsScratch[i] = Lit.variable(lit)
-                if (!Lit.isPositive(lit)) forbidden = forbidden or (1 shl i)
-            }
-            if (!wideTable.record(colsScratch, width, forbidden, budget)) return false
-        }
-        return true
-    }
-
-    private fun meetsPlainWideDegree(start: Int, end: Int, minDeg: Int): Boolean {
-        for (i in start until end) {
-            val lv = Lit.variable(lits[i])
-            if (widePosCount[lv] < minDeg || wideNegCount[lv] < minDeg) return false
-        }
         return true
     }
 
@@ -91,8 +45,6 @@ internal class ParityClauseBuffer(private val maxBytes: Long) {
         if (existing >= 0) return existing
         val id = localToVar.size
         localToVar.add(globalVar)
-        widePosCount.add(0)
-        wideNegCount.add(0)
         varToLocal.put(globalVar, id)
         return id
     }
@@ -122,7 +74,6 @@ internal class ParityGateFolder(
 ) {
     private val maxWidth = tuning.parityMaxClauseWidth
     private val subtableScratchLimit = scratchLimit / tuning.parityScratchSubtableDivisor
-    private val occIndexScratchLimit = scratchLimit / tuning.parityOccurrenceIndexDivisor
     private val initialClauseCount = buffer.clauseCount
     private val activeVars = buffer.activeVarCount
 
@@ -154,9 +105,6 @@ internal class ParityGateFolder(
     ): Boolean {
         hasRemainingWideClauses = false
         if (initialClauseCount < 3 || activeVars < 2) return true
-        val occBytes = activeVars.toLong() * 2L * Int.SIZE_BYTES * 2L +
-            buffer.lits.size.toLong() * Int.SIZE_BYTES
-        if (occBytes > occIndexScratchLimit) return true
         if (!budget.visit(initialClauseCount)) return false
 
         litOccStart = IntArray(activeVars * 2 + 1)
