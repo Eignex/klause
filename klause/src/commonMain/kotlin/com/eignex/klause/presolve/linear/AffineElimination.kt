@@ -13,6 +13,8 @@ import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceRebuilds
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.Bits
+import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
@@ -133,12 +135,8 @@ internal object AffineSingletons {
             // Residue-class doubletons: finite mode only, because partner domain holes cannot be represented
             // in range-only declarations.
             objectiveRewrite?.protectRemaining(objVars)
-            while (options.isFinite && !matrix.infeasible && !scan.poll()) {
-                val r = pivots.findResidueCandidate() ?: break
-                state.dropDefinition(r.defIdx, scan)
-                matrix.restrictIntDomain(r.y, r.restrictedY, scan)
-                eliminated[r.x] = true
-                subs.add(AffineSub(r.x, r.constTerm, intArrayOf(r.y), longArrayOf(r.coeffY), divisor = r.divisor))
+            if (options.isFinite && !matrix.infeasible && !scan.poll()) {
+                eliminateResidueDoubletons(matrix, state, pivots, eliminated, subs, scan)
             }
 
             if (subs.isNotEmpty()) {
@@ -184,16 +182,47 @@ internal object AffineSingletons {
         val restrictedY: IntDomain,
     )
 
-    private fun PivotScan.findResidueCandidate(): ResidueCandidate? {
-        var di = state.nextEqId(0)
-        while (di < state.size) {
-            if (scan.poll()) return null
-            scan.charge(DEFAULT_PASS_WORK_WEIGHT)
-            residueCandidateInSlot(di)?.let { return it }
-            if (scan.stopped) return null
-            di = state.nextEqId(di + 1)
+    private fun eliminateResidueDoubletons(
+        matrix: PresolveMatrix,
+        state: MatrixAffineState,
+        pivots: PivotScan,
+        eliminated: BooleanArray,
+        subs: MutableList<AffineSub>,
+        scan: PresolveScan,
+    ) {
+        val columns = matrix.columns
+        val queue = IntArrayDeque()
+        val inQueue = Bits(state.size)
+        state.forEachEqId { id ->
+            scan.charge(1L)
+            if (scan.poll()) return@forEachEqId false
+            if (matrix.isLive(id) && id < inQueue.size && !inQueue[id]) {
+                inQueue.set(id)
+                queue.addLast(id)
+            }
+            true
         }
-        return null
+        while (queue.isNotEmpty() && !matrix.infeasible && !scan.poll()) {
+            val di = queue.removeFirst()
+            inQueue.clear(di)
+            if (!matrix.isLive(di)) continue
+            scan.charge(DEFAULT_PASS_WORK_WEIGHT)
+            val r = pivots.residueCandidateInSlot(di)
+            if (scan.stopped) break
+            if (r == null) continue
+            state.dropDefinition(r.defIdx, scan)
+            matrix.restrictIntDomain(r.y, r.restrictedY, scan)
+            eliminated[r.x] = true
+            subs.add(AffineSub(r.x, r.constTerm, intArrayOf(r.y), longArrayOf(r.coeffY), divisor = r.divisor))
+            if (matrix.infeasible) continue
+            matrix.occurrences.forEachIntSlot(r.y, matrix, scan) { slot ->
+                if (slot < inQueue.size && !inQueue[slot] && isAffineDefinition(matrix.rowOrNull(slot), columns)) {
+                    inQueue.set(slot)
+                    queue.addLast(slot)
+                }
+                !scan.poll()
+            }
+        }
     }
 
     private fun PivotScan.residueCandidateInSlot(di: Int): ResidueCandidate? {
