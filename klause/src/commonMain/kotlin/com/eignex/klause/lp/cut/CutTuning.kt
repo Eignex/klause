@@ -51,6 +51,9 @@ internal data class CutTuning(
     val modelCutMaxPairRows: Int = 64,
     val modelCutMaxColPairDegree: Int = 16,
     val modelCutMaxDivisorsPerRow: Int = 4,
+    // Fewer MIR divisor trials per aggregated pair than single-row separation because pair generation scales with
+    // shared-column incidence; exceeding it moves to the next candidate pair.
+    val modelCutMaxAggDivisors: Int = 2,
     val modelCutMaxCandidates: Int = 64,
     val modelCutMaxCuts: Int = 16,
 
@@ -122,6 +125,7 @@ internal data class CutTuning(
         require(modelCutMaxPairRows >= 0) { "modelCutMaxPairRows must be >= 0" }
         require(modelCutMaxColPairDegree >= 0) { "modelCutMaxColPairDegree must be >= 0" }
         require(modelCutMaxDivisorsPerRow >= 0) { "modelCutMaxDivisorsPerRow must be >= 0" }
+        require(modelCutMaxAggDivisors >= 0) { "modelCutMaxAggDivisors must be >= 0" }
         require(modelCutMaxCandidates >= 0) { "modelCutMaxCandidates must be >= 0" }
         require(modelCutMaxCuts >= 0) { "modelCutMaxCuts must be >= 0" }
         require(modelCutMaxIntCoeff >= 1L) { "modelCutMaxIntCoeff must be >= 1" }

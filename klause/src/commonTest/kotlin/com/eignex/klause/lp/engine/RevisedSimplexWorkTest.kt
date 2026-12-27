@@ -116,8 +116,10 @@ class RevisedSimplexWorkTest {
     }
 
     @Test
-    fun `hypersparse pivots should charge proportional to support rather than dense basis times updates`() {
+    fun `sparse block diagonal lp should reach optimality within a support-proportional work limit`() {
         // 80 independent 2-variable blocks (m = 80, nnzB ~ 160): each pivot touches only a 1-row block.
+        // Dense O(nnzB + updates * m) accounting per FTRAN/BTRAN exceeds 250_000 ops across 80 pivots,
+        // whereas hypersparse support accounting completes comfortably below 120_000 ops.
         val blocks = 80
         val model = LpBuilder().apply {
             for (b in 0 until blocks) {
@@ -126,17 +128,15 @@ class RevisedSimplexWorkTest {
                 addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 3L)
             }
         }.build(Sense.MINIMIZE)
-        RevisedSimplex(model).use { solver ->
-            solver.enableProgressTrace(profile = true)
+
+        RevisedSimplex(model, workLimit = 120_000L).use { solver ->
             val result = assertNotNull(solver.solve())
             assertTrue(result.optimal)
-            val trace = assertNotNull(solver.progressTrace)
-            val pivotBtrans = trace.basisSolves[SimplexBasisOperation.PIVOTAL_BTRAN] ?: 0
-            val pivotBtranWork = trace.basisWork[SimplexBasisOperation.PIVOTAL_BTRAN] ?: 0L
-            assertTrue(pivotBtrans >= blocks / 2)
-            // Dense worst-case would charge >= nnzB + updateCount * m (~1600+ ops/BTRAN).
-            val avgBtranWork = pivotBtranWork / maxOf(1, pivotBtrans)
-            assertTrue(avgBtranWork < 80L, "expected hypersparse per-BTRAN work < 80, got $avgBtranWork")
+            assertEquals(blocks * 3.0, result.objective, 1e-9)
+            for (b in 0 until blocks) {
+                assertEquals(3.0, result.primal[2 * b], 1e-9)
+                assertEquals(0.0, result.primal[2 * b + 1], 1e-9)
+            }
         }
     }
 

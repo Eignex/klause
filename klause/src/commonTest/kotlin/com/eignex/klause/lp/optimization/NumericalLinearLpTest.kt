@@ -132,8 +132,9 @@ class NumericalLinearLpTest {
     }
 
     @Test
-    fun `node cuts compact cleanly across subsequent child solves with unbounded continuous columns`() {
+    fun `node cuts append globally valid cuts from base bounds and keep subsequent child solves tightened`() {
         // min -x0 - x1 + 2*y s.t. 2*x0 + 2*x1 - y <= 3, y >= 0 (unbounded above), x0, x1 in [0, 2] integer.
+        // Global MIR cut x0 + x1 - 0.5*y <= 1 tightens both the current node and subsequent children to -1.0.
         val two = ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(2L)))
         val columns = listOf(
             ExactLpColumn(ExactLpBounds(zero, two), integral = true),
@@ -157,7 +158,7 @@ class NumericalLinearLpTest {
 
             assertEquals(-1.5, node1.bound, 1e-6)
             assertEquals(-1.0, cut1.bound, 1e-6)
-            assertEquals(-1.5, child.bound, 1e-6)
+            assertEquals(-1.0, child.bound, 1e-6)
         }
     }
 

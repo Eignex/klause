@@ -156,7 +156,9 @@ internal class FlowCoverSeparator : CutSeparator {
                     val iv = f.vars[k - nBool]
                     val col = intColOf.getOrElse(iv) { -1 }
                     if (col < 0) return null
-                    terms.add(LinearTerm(col, c, isBool = false, isReal = false, isBinary = problem.statesBinary(iv), iv))
+                    terms.add(
+                        LinearTerm(col, c, isBool = false, isReal = false, isBinary = problem.statesBinary(iv), iv),
+                    )
                 }
                 else -> {
                     val rv = f.realVars[k - nBool - nInt]

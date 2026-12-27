@@ -137,8 +137,10 @@ internal class NumericalLinearLp(
     }
 
     /**
-     * Single bounded local cut round at a non-root tree node in float-only mode. Appends scoped rows at
-     * the node's pushed scope (depth 1) so the next node's `pop(0)` automatically retires them.
+     * Single bounded global cut round at a non-root tree node in float-only mode. Because `NumericalLinearLp`
+     * installs each node's bounds over a flat depth-1 scope (`pop(0); push()`), only globally valid cuts are
+     * appended (`scoped = false`), permanently strengthening all remaining tree nodes without creating retired rows
+     * or invalidating warm bases on probes and children.
      */
     fun separateNodeCuts(
         rows: List<ExactRationalInequality>,
@@ -155,29 +157,29 @@ internal class NumericalLinearLp(
             if (owner.state.rows.activeCount > retained.baseRowCount + budget.lpTuning.cut.nodeCutMaxActiveCuts) {
                 return@resumeSparse initial
             }
-            val workingModel = owner.state.ownerWorkingModel() ?: return@resumeSparse initial
             val baseLimit = budget.lpTuning.cut.nodeCutWorkLimit
             if (baseLimit <= 0L) return@resumeSparse initial
             val workLimit = budget.funding?.availableWork?.let { minOf(it, baseLimit) } ?: baseLimit
             if (workLimit <= 0L) return@resumeSparse initial
+            // Separate against `baseModel` (root bounds + global rows only) without tableau rows from the
+            // node-bounded basis so every emitted cut is globally valid and can be appended permanently.
             val cuts = ModelCutSeparator.separate(
-                exactModel = owner.state.model,
-                lpModel = workingModel,
-                basis = initial.basis,
+                exactModel = owner.state.baseModel,
+                lpModel = null,
+                basis = null,
                 primal = initial.point,
                 numericalMode = true,
-                globalBoundsOnly = false,
+                globalBoundsOnly = true,
                 maxCuts = maxCuts,
                 workLimit = workLimit,
                 stop = active,
                 onWork = { units -> budget.observe(floatWork = units) },
                 feasibilityTolerance = budget.context.feasibilityTolerance,
                 tuning = budget.lpTuning.cut,
-                live = initial.basis?.let(owner::liveTableauRowSource),
-            )
+            ).filter { it.global }
             if (cuts.isEmpty() || active()) return@resumeSparse initial
-            val scopedRows = cuts.map { it.toScopedRow(nextCutRowId++) }
-            if (!owner.append(emptyList(), scopedRows, scoped = true, token = active) || active()) {
+            val globalRows = cuts.map { it.toScopedRow(nextCutRowId++) }
+            if (!owner.append(emptyList(), globalRows, scoped = false, token = active) || active()) {
                 return@resumeSparse initial
             }
             val available = budget.funding?.availableWork ?: policy.floating?.work
@@ -195,10 +197,8 @@ internal class NumericalLinearLp(
                 LpFloatTermination.OPTIMAL_CANDIDATE -> solved?.second
                     ?.takeIf { it.optimal && it.objective.isFinite() }
                     ?.let {
-                        // Keep `initial.basis` (whose row layout matches the post-compaction persistent model) so
-                        // child nodes warm-start cleanly once `prepareBounds` pops and compacts the ephemeral cuts.
                         NumericalLinearLpResult.Optimal(
-                            it.objective, it.primal, it.duals, initial.basis, owner.lastMetrics.pivots,
+                            it.objective, it.primal, it.duals, it.basis, owner.lastMetrics.pivots,
                         )
                     } ?: initial
                 else -> initial

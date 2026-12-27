@@ -1558,7 +1558,7 @@ internal object ModelCutSeparator {
                 out = out,
                 integralityTol = integralityTol,
                 efficacyFloor = efficacyFloor,
-                maxDivisors = 2,
+                maxDivisors = tuning.modelCutMaxAggDivisors,
                 tuning = tuning,
                 charge = charge,
             )
