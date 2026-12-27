@@ -250,4 +250,42 @@ class LocalSearchSessionTest {
         solver.sample(LocalSearchParams(maxFlips = 1_000L, randomSeed = 9L))
         assertNull(session.warmState.factorWeights)
     }
+
+    @Test
+    fun `scoped bound tightening and holes should exclude forbidden starting witnesses`() {
+        val problem = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray()).bake()
+        val cases = listOf(
+            Assumptions.None.withTightenedMin(0, 1L) to 0L,
+            Assumptions.None.withIntHole(0, 1L) to 1L,
+        )
+        for ((scope, start) in cases) {
+            val session = LocalSearchSolver(problem, greedyRepairOnRestart = false).session()
+            session.push(scope)
+            val params = LocalSearchParams(
+                maxFlips = 4L,
+                randomSeed = 0L,
+                initialAssignment = Sample(BooleanArray(0), longArrayOf(start)),
+            )
+
+            val sat = assertIs<SolveResult.Sat>(session.solve(params))
+            val value = sat.assignment.intValue(0)
+            assertTrue(scope.deductions.admitsInt(0, value), "value=$value violated $scope")
+
+            val best = assertIs<MinimizeResult.BestFound>(
+                session.minimize(LinearObjective(intCoefficients = longArrayOf(1L)), params),
+            )
+            val bestValue = best.sample.intValue(0)
+            assertTrue(scope.deductions.admitsInt(0, bestValue), "bestValue=$bestValue violated $scope")
+            session.close()
+        }
+    }
+
+    @Test
+    fun `int domain check should reject values forbidden by scoped restrictions`() {
+        val model = LocalSearchModel.open(Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray()))
+        val state = LocalSearchState(model, kotlin.random.Random(0), Assumptions.None.withTightenedMin(0, 5L))
+        state.assignment.setInt(0, 0L)
+
+        assertFalse(state.intValuesInDomain())
+    }
 }

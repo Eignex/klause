@@ -783,4 +783,26 @@ class AlnsTest {
 
         assertEquals(TerminationReason.Cancelled, (result as MinimizeResult.Unknown).reason)
     }
+
+    @Test
+    fun `backtrack repair should find a strict improvement above the exact double precision limit`() {
+        val problem = Problem(1, 0, emptyArray(), emptyArray()).bake()
+        val objective = LinearObjective(boolWeights = longArrayOf(1L), constant = 9_007_199_254_740_992L)
+        val start = Sample(booleanArrayOf(true), LongArray(0))
+        val alns = Alns(
+            inner = NoFeasibleLs(problem),
+            destroyOperators = listOf(DestroyOperator { FreedVars(intArrayOf(0), IntArray(0)) }),
+            repairOperators = listOf(BacktrackRepair()),
+            maxIterations = 1,
+            backtrack = BacktrackSolver(problem),
+            backtrackParams = BacktrackParams(randomSeed = 0L),
+        )
+
+        val result = assertIs<MinimizeResult.BestFound>(
+            alns.minimize(objective, LocalSearchParams(randomSeed = 0L, initialAssignment = start)),
+        )
+
+        assertFalse(result.sample.boolValue(0))
+        assertEquals(BigFraction.ofLong(9_007_199_254_740_992L), objective.evaluateExact(result.sample))
+    }
 }

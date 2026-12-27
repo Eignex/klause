@@ -368,7 +368,11 @@ internal class LocalSearchEngine(
             sink.stop()
             return SolveResult.Unknown(TerminationReason.Unsupported, sink.snapshot())
         }
-        val eff = model.pinsUnder(params.assumptions)
+        if (params.cancellation()) {
+            sink.stop()
+            return SolveResult.Unknown(TerminationReason.Cancelled, sink.snapshot())
+        }
+        val eff = model.pinsUnder(params.assumptions, params.cancellation)
         if (eff == null) {
             sink.stop()
             return if (model.refutesModel) {
@@ -378,27 +382,36 @@ internal class LocalSearchEngine(
                 SolveResult.Unknown(TerminationReason.Unsupported, sink.snapshot())
             }
         }
+        if (params.cancellation()) {
+            sink.stop()
+            return SolveResult.Unknown(TerminationReason.Cancelled, sink.snapshot())
+        }
         val sample = streamImpl(params, eff, warm, sink).filterNotNull().firstOrNull()
         sink.stop()
         return if (sample != null) {
             SolveResult.Sat(sample, sink.snapshot())
         } else {
-            sink.timedOut = true
-            SolveResult.Unknown(TerminationReason.BudgetExhausted, sink.snapshot())
+            val reason = if (params.cancellation()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted
+            sink.timedOut = reason == TerminationReason.BudgetExhausted
+            SolveResult.Unknown(reason, sink.snapshot())
         }
     }
 
     fun samples(params: LocalSearchParams, warm: WarmState?): Sequence<Sample> {
         // Same soundness boundary as `solve`: stream nothing rather than assignments that may violate factors.
-        if (!localSearchSupports(model, completion != null)) return emptySequence()
-        val eff = model.pinsUnder(params.assumptions) ?: return emptySequence()
+        if (!localSearchSupports(model, completion != null) || params.cancellation()) return emptySequence()
+        val eff = model.pinsUnder(params.assumptions, params.cancellation) ?: return emptySequence()
+        if (params.cancellation()) return emptySequence()
         return guarded(streamImpl(params, eff, warm).filterNotNull().map { it.withSourceSemantics(problem.semantics) })
     }
 
     fun openSamples(params: LocalSearchParams, warm: WarmState?): SearchStream<Sample> = openSamples {
         val supported = localSearchSupports(model, completion != null)
-        val effective = if (supported) model.pinsUnder(params.assumptions) else null
-        if (effective == null) emptySequence() else streamImpl(params, effective, warm).filterNotNull()
+        val effective = if (supported && !params.cancellation()) {
+            model.pinsUnder(params.assumptions, params.cancellation)
+        } else null
+        if (effective == null || params.cancellation()) emptySequence()
+        else streamImpl(params, effective, warm).filterNotNull()
     }
 
     // Holds the solver while the caller draws from source.
@@ -428,21 +441,21 @@ internal class LocalSearchEngine(
         val sink = SolveStatsSink(backend = "ls")
         sink.start()
         val supported = localSearchSupports(model, completion != null)
-        val effective = if (supported) model.pinsUnder(params.assumptions) else null
         val maxInstructions = moveCap(params)
         val control = LocalSearchRunControl(params.cancellation)
-        val cursor = effective?.let {
-            streamImpl(
-                params.copy(cancellation = control.cancellation),
-                it,
-                warm = warm,
-                sink = sink,
-                checkpoint = control,
-            ).iterator()
-        }
         return LocalSearchSolveRun(
-            params, supported, effective != null, model.refutesModel, maxInstructions,
-            cursor, sink, control, ownership::release, problem.semantics,
+            params, supported, model.refutesModel, maxInstructions,
+            resolvePins = { model.pinsUnder(params.assumptions, control.pinsControl) },
+            openCursor = { effective ->
+                streamImpl(
+                    params.copy(cancellation = control.cancellation),
+                    effective,
+                    warm = warm,
+                    sink = sink,
+                    checkpoint = control,
+                ).iterator()
+            },
+            sink, control, ownership::release, problem.semantics,
         )
     }
 
@@ -522,7 +535,14 @@ internal class LocalSearchEngine(
             yield(MinimizeResult.Unknown(TerminationReason.Unsupported, sink.snapshot()))
             return@sequence
         }
-        val eff = model.pinsUnder(params.assumptions)
+        if (checkpoint == null && params.cancellation()) {
+            sink.stop()
+            onFinished()
+            yield(MinimizeResult.Unknown(TerminationReason.Cancelled, sink.snapshot()))
+            return@sequence
+        }
+        val pinControl = (checkpoint as? LocalSearchRunControl)?.pinsControl ?: params.cancellation
+        val eff = model.pinsUnder(params.assumptions, pinControl)
         if (eff == null) {
             sink.stop()
             onFinished()
@@ -536,6 +556,13 @@ internal class LocalSearchEngine(
             )
             return@sequence
         }
+        if (checkpoint == null && params.cancellation()) {
+            sink.stop()
+            onFinished()
+            yield(MinimizeResult.Unknown(TerminationReason.Cancelled, sink.snapshot()))
+            return@sequence
+        }
+        while (checkpoint != null && params.cancellation()) yield(null)
         // The gradient view reads defined variables off their definitions, so it agrees with the linear objective
         // only while per-move invariants hold them there, and presolve may have eliminated a definition it reads.
         // It only guides moves; every incumbent is valued by the linear objective.
@@ -702,7 +729,7 @@ internal class LocalSearchEngine(
     private fun seedFrom(state: LocalSearchState, sample: Sample, recompute: Boolean = true): Boolean {
         if (sample.numBoolVars != problem.numBoolVars || sample.numIntVars != problem.numIntVars) return false
         for (b in 0 until problem.numBoolVars) state.assignment.setBool(b, sample.boolValue(b))
-        for (i in 0 until problem.numIntVars) state.assignment.setInt(i, sample.intValue(i))
+        for (i in 0 until problem.numIntVars) state.assignment.setInt(i, state.rootDomains[i].clamp(sample.intValue(i)))
         // Respect caller pins as restart() does, so a seed can't violate assumptions.
         state.assumptions.forEachBool { id, value ->
             if (state.assignment.boolValue(id) != value) state.assignment.flipBool(id)

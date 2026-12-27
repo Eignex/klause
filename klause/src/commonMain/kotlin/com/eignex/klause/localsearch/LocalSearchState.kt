@@ -6,14 +6,17 @@ import com.eignex.klause.factor.arithmetic.realResidualSolveTolerance
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.SparseRegularInvariant
 import com.eignex.klause.ir.AssignmentCheckCapability
+import com.eignex.klause.ir.DomainStorageSettings
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.projection.executionCapabilities
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Assignment
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.IncrementalObjective
@@ -24,6 +27,7 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntSwapSet
+import com.eignex.util.collections.LongArrayList
 import kotlin.random.Random
 
 /**
@@ -103,8 +107,9 @@ class LocalSearchState private constructor(
     /** The problem being searched. */
     val problem: Problem get() = model.problem
 
-    /** Domains this search moves over, aliased from the model and never narrowed. */
-    val rootDomains: Array<IntDomain> = model.domains
+    /** Domains this search moves over, narrowed by active scoped restrictions and fixed for the search. */
+    val rootDomains: Array<IntDomain> =
+        narrowDomains(model.domains, assumptions.deductions, model.problem.settings.storage)
 
     /** The current variable assignment. */
     val assignment: Assignment = buffers.assignment
@@ -286,7 +291,7 @@ class LocalSearchState private constructor(
                 if ((b + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
             }
             for (v in rootDomains.indices) {
-                assignment.setInt(v, checkNotNull(sample).intValue(v))
+                assignment.setInt(v, rootDomains[v].clamp(checkNotNull(sample).intValue(v)))
                 if ((v + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
             }
         } else {
@@ -384,7 +389,11 @@ class LocalSearchState private constructor(
     // drawn while the search starts and moves near the values it already holds.
     private fun anchoredValue(d: IntDomain, near: Long): Long {
         val magnitude = rng.nextLong(1L shl rng.nextInt(tuning.anchoredDrawBits + 1))
-        val target = if (rng.nextBoolean()) near + magnitude else near - magnitude
+        val target = if (rng.nextBoolean()) {
+            if (near > Long.MAX_VALUE - magnitude) Long.MAX_VALUE else near + magnitude
+        } else {
+            if (near < Long.MIN_VALUE + magnitude) Long.MIN_VALUE else near - magnitude
+        }
         return d.clamp(target)
     }
 
@@ -759,12 +768,56 @@ class LocalSearchState private constructor(
         adjustBoolBreakMake(factorId, +1)
     }
 
-    // Domain membership is not a cost term; holes need an explicit check before completion or publication.
+    // Domain membership is not a cost term; holes and scoped restrictions need an explicit check before completion
+    // or publication.
     internal fun intValuesInDomain(work: WorkMeter? = null): Boolean {
+        val deductions = assumptions.deductions
+        val checkDeductions = !deductions.isEmpty
         for (v in rootDomains.indices) {
             work?.charge(1L)
-            if (assignment.intValue(v) !in rootDomains[v]) return false
+            val value = assignment.intValue(v)
+            if (value !in rootDomains[v] || (checkDeductions && !deductions.admitsInt(v, value))) return false
         }
         return true
     }
+}
+
+private fun narrowDomains(
+    domains: Array<IntDomain>,
+    deductions: DeducedRestrictions,
+    storage: DomainStorageSettings,
+): Array<IntDomain> {
+    if (deductions.isEmpty || domains.isEmpty()) return domains
+    val narrowed = domains.copyOf()
+    deductions.forEachIntMin { v, lo ->
+        if (v in narrowed.indices && lo <= narrowed[v].max) {
+            narrowed[v] = narrowed[v].withMinAtLeast(lo)
+        }
+    }
+    deductions.forEachIntMax { v, hi ->
+        if (v in narrowed.indices && hi >= narrowed[v].min) {
+            narrowed[v] = narrowed[v].withMaxAtMost(hi)
+        }
+    }
+    val holeIds = deductions.intHoleVarIds
+    val holeVals = deductions.intHoleValues
+    var h = 0
+    while (h < holeIds.size) {
+        val v = holeIds[h]
+        var end = h + 1
+        while (end < holeIds.size && holeIds[end] == v) end++
+        if (v in narrowed.indices) {
+            narrowed[v].excludeValues(holeVals.copyOfRange(h, end))?.let { narrowed[v] = it }
+        }
+        h = end
+    }
+    deductions.forEachIntSet { v, survivors ->
+        if (v in narrowed.indices) {
+            val current = narrowed[v]
+            val kept = LongArrayList(survivors.size)
+            for (value in survivors) if (value in current) kept.add(value)
+            if (kept.size > 0) narrowed[v] = intDomainFromSurvivors(kept.toLongArray(), storage)
+        }
+    }
+    return narrowed
 }
