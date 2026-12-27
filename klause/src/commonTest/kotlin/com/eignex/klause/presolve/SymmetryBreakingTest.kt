@@ -20,6 +20,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.intdomain.RunsDomain
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.localsearch.NoInvariant
 import com.eignex.klause.localsearch.invariantProjection
 import com.eignex.klause.model.PbOp
@@ -741,5 +743,100 @@ class SymmetryBreakingTest {
 
         assertTrue(Presolver.runSource(problem, symConfig).passesFired.isEmpty())
         assertTrue(Presolver.run(problem.bake(), symConfig).passesFired.isEmpty())
+    }
+
+    @Test
+    fun `interval table value symmetry should not certify a swap that changes an interval cell`() {
+        val table = Table(
+            xs = intArrayOf(0, 1),
+            tuples = longArrayOf(2L, 0L, Long.MIN_VALUE, 5L),
+            hi = longArrayOf(4L, 0L, Long.MAX_VALUE, 5L),
+        )
+        val problem = intProblem(
+            table,
+            IntDomain(1, 4),
+            intDomainFromSurvivors(longArrayOf(0L, 5L)),
+        ).bake()
+
+        val reduced = Presolver.run(problem, symConfig).problem
+
+        assertEquals(countFeasible(problem), countFeasible(reduced))
+        assertTrue(isFeasible(reduced, longArrayOf(3L, 0L)))
+    }
+
+    @Test
+    fun `sparse full-width domains should not wrap value-symmetry work estimation`() {
+        val sparse = intDomainFromSurvivors(longArrayOf(Long.MIN_VALUE, Long.MAX_VALUE))
+        val sparseProblem = intProblem(
+            AllDifferent(intArrayOf(0, 1)),
+            sparse,
+            sparse,
+        ).bake()
+        val sparseMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(sparseProblem, foldSingleVar = false))
+        val sparseBudget = PresolveBudget(5_000L)
+
+        val sparseResult = SymmetryBreaking.breakOnMatrix(
+            sparseMatrix,
+            sparseMatrix.newCursor(),
+            isFinite = true,
+            control = sparseBudget.orSpent(ExecutionControl.Never),
+        )
+
+        assertFalse(sparseResult.infeasible)
+        assertTrue(sparseBudget.spent() <= 5_000L)
+
+        val hugeGap = RunsDomain(
+            Long.MIN_VALUE,
+            Long.MAX_VALUE,
+            longArrayOf(Long.MIN_VALUE, Long.MIN_VALUE + 1_000_000L, Long.MAX_VALUE - 1_000_000L, Long.MAX_VALUE),
+        )
+        val hugeProblem = intProblem(AllDifferent(intArrayOf(0, 1)), hugeGap, hugeGap).bake()
+        val hugeMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(hugeProblem, foldSingleVar = false))
+        val hugeBudget = PresolveBudget(5_000L)
+
+        val hugeResult = SymmetryBreaking.breakOnMatrix(
+            hugeMatrix,
+            hugeMatrix.newCursor(),
+            isFinite = true,
+            control = hugeBudget.orSpent(ExecutionControl.Never),
+        )
+
+        assertFalse(hugeResult.infeasible)
+        assertTrue(hugeBudget.spent() <= 5_000L)
+    }
+
+    @Test
+    fun `precedence generation should bound incidences and respect remaining presolve allowance`() {
+        val n = 50
+        val factors = List(n - 1) { i ->
+            Linear(longArrayOf(1L, -1L), intArrayOf(i, i + 1), LinearOp.NE, 0L)
+        }
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = n,
+            intDomains = Array(n) { IntDomain(0L, 4_999L) },
+            factors = factors,
+        ).bake()
+
+        val fundedMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val funded = SymmetryBreaking.breakOnMatrix(fundedMatrix, fundedMatrix.newCursor(), isFinite = true)
+        assertTrue(funded.changed)
+        assertFalse(funded.infeasible)
+        val reduced = checkNotNull(PresolveMatrixCodec.materialize(fundedMatrix))
+        val precedes = reduced.factors.filterIsInstance<ValuePrecede>()
+        assertEquals(n - 1, precedes.size)
+
+        val tightMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val tightBudget = PresolveBudget(12_000L)
+        val tight = SymmetryBreaking.breakOnMatrix(
+            tightMatrix,
+            tightMatrix.newCursor(),
+            isFinite = true,
+            control = tightBudget.orSpent(ExecutionControl.Never),
+        )
+        assertFalse(tight.infeasible)
+        assertTrue(tightBudget.spent() <= 12_000L)
+        val tightMaterialized = checkNotNull(PresolveMatrixCodec.materialize(tightMatrix))
+        assertTrue(tightMaterialized.factors.filterIsInstance<ValuePrecede>().isEmpty())
     }
 }

@@ -878,4 +878,24 @@ class LinearTest {
         assertEquals(row.remap(mergeBools).structuralKey().hashCode(), row.remapStructuralHash(mergeBools))
         assertFailsWith<IllegalArgumentException> { row.remap(VarRemap(intArrayOf(-1, 0), intArrayOf(0))) }
     }
+
+    @Test
+    fun `minimum long duplicate coefficients should not be classified as value symmetric`() {
+        val swap01 = { v: Long ->
+            when (v) {
+                0L -> 1L
+                1L -> 0L
+                else -> v
+            }
+        }
+        for (op in listOf(LinearOp.EQ, LinearOp.NE)) {
+            val sumRow = Linear(longArrayOf(Long.MIN_VALUE, Long.MIN_VALUE), intArrayOf(0, 1), op, 0L)
+
+            assertFalse(sumRow.isValueAnonymous())
+            assertNull(sumRow.remapValues(swap01))
+        }
+        val diffRow = Linear(longArrayOf(1L, -1L), intArrayOf(0, 1), LinearOp.EQ, 0L)
+        assertTrue(diffRow.isValueAnonymous())
+        assertEquals(diffRow, diffRow.remapValues(swap01))
+    }
 }
