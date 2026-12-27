@@ -29,7 +29,7 @@ internal data class RefactorPolicyConfig(
     init {
         require(hardUpdateCap > 0 && residualSampleInterval > 0 && minimumUpdatesForAdaptiveTrigger >= 0)
         require(relativeResidualTolerance.isFinite() && relativeResidualTolerance >= 0.0)
-        require(maxRelativeResidualTolerance.isFinite() && maxRelativeResidualTolerance >= relativeResidualTolerance)
+        require(maxRelativeResidualTolerance.isFinite() && maxRelativeResidualTolerance >= 0.0)
         require(maxResidualBackoffLevel >= 0)
         require(residualBackoffFactor.isFinite() && residualBackoffFactor >= 1.0)
         require(freshResidualNearRatio.isFinite() && freshResidualNearRatio > 0.0 && freshResidualNearRatio <= 1.0)
@@ -43,7 +43,6 @@ internal data class RefactorPolicyMetrics(
     val acceptedUpdates: Long = 0,
     val qualitySamples: Long = 0,
     val residualTriggers: Long = 0,
-    val residualBackoffs: Long = 0,
     val boundUpdateFtranWork: Long = 0,
     val knownWork: Long = 0,
     val unknownWorkEvents: Long = 0,
@@ -63,7 +62,6 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     private var updatesSinceFactorization = 0
     private var qualitySamples = 0L
     private var residualTriggers = 0L
-    private var residualBackoffs = 0L
     private var boundUpdateFtranWork = 0L
     private var knownWork = 0L
     private var unknownWorkEvents = 0L
@@ -104,7 +102,6 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
             acceptedUpdates,
             qualitySamples,
             residualTriggers,
-            residualBackoffs,
             boundUpdateFtranWork,
             knownWork,
             unknownWorkEvents,
@@ -280,7 +277,6 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         if (proposedFloor.isFinite()) {
             freshResidualFloor = minOf(ceiling, maxOf(freshResidualFloor, proposedFloor))
         }
-        residualBackoffs = saturatedAdd(residualBackoffs, 1L)
     }
 
     private fun decayResidualBackoff() {

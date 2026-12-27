@@ -188,11 +188,8 @@ internal data class LpEngineTuning(
         require(refactorRelativeResidualTolerance.isFinite() && refactorRelativeResidualTolerance > 0.0) {
             "refactorRelativeResidualTolerance must be positive"
         }
-        require(
-            refactorMaxRelativeResidualTolerance.isFinite() &&
-                refactorMaxRelativeResidualTolerance >= refactorRelativeResidualTolerance,
-        ) {
-            "refactorMaxRelativeResidualTolerance must be finite and at least refactorRelativeResidualTolerance"
+        require(refactorMaxRelativeResidualTolerance.isFinite() && refactorMaxRelativeResidualTolerance > 0.0) {
+            "refactorMaxRelativeResidualTolerance must be positive"
         }
         require(blandStallBase >= 0) { "blandStallBase must be non-negative" }
         require(primalRefreshInterval >= 1) { "primalRefreshInterval must be positive" }

@@ -176,7 +176,6 @@ class RefactorPolicyTest {
         repeat(8) { policy.recordBasisSolve(10L) }
         assertTrue(policy.shouldSample(cancelled = false, updateCount = 1))
         assertNull(policy.chooseAtSafePoint(1, 20, quality = near))
-        assertEquals(1L, policy.metrics.residualBackoffs)
     }
 
     @Test
@@ -247,7 +246,8 @@ class RefactorPolicyTest {
 
         policy.recordAcceptedUpdate(10L)
         assertEquals(EngineRefactorTrigger.RESIDUAL, policy.chooseAtSafePoint(1, 20, quality = nonFinite))
-        assertEquals(0L, policy.metrics.residualBackoffs)
+        assertEquals(8, policy.effectiveResidualSampleInterval)
+        assertEquals(DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE, policy.effectiveResidualTolerance)
     }
 
     @Test

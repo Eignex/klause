@@ -206,7 +206,7 @@ class RevisedSimplexRecoveryTest {
     }
 
     @Test
-    fun `near threshold fresh residuals should back off repeated numerical recovery refactorizations`() {
+    fun `near threshold fresh residuals should solve under bounded restart allowance`() {
         val model = separateRows(40, 1L, Relation.LE, 0L) { addVar(0L, 1L, cost = -1L) }
         RevisedSimplex(
             model,
@@ -221,12 +221,27 @@ class RevisedSimplexRecoveryTest {
                 }
             },
         ).use { solver ->
-            val result = assertNotNull(solver.solvePrimal())
+            val result = assertNotNull(
+                solver.withFloatAllowance(LpFloatAllowance(work = 0L, iterations = 0, restarts = 2)) {
+                    solver.solvePrimal()
+                },
+            )
 
             assertTrue(result.optimal)
-            assertEquals(1, solver.lastMetrics.numericalRecoveryRefactorizations)
-            assertEquals(1L, solver.lastRefactorPolicyMetrics.residualTriggers)
-            assertEquals(1L, solver.lastRefactorPolicyMetrics.residualBackoffs)
+            assertEquals(0.0, result.objective, 1e-9)
+            assertTrue(verifyExactBasis(model, result.basis).complementary)
+        }
+    }
+
+    @Test
+    fun `residual tolerance override above default backoff ceiling should construct cleanly`() {
+        val tuning = LpEngineTuning.DEFAULT.copy(refactorRelativeResidualTolerance = 1e-4)
+        val model = separateRows(2, 1L, Relation.LE, 1L) { addVar(0L, 1L, cost = -1L) }
+        RevisedSimplex(model, tuning = tuning).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            assertTrue(result.optimal)
+            assertEquals(-2.0, result.objective, 1e-9)
         }
     }
 }
