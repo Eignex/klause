@@ -15,6 +15,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SmtTermSessionTest {
@@ -528,6 +529,109 @@ class SmtTermSessionTest {
                 sat.model.representative(smt.select(a1, i1)),
                 sat.model.representative(smt.select(a2, i1)),
             )
+        }
+    }
+
+    @Test
+    fun `datatype occurs check should reject cycles through array fields`() {
+        SmtTermSession().use { smt ->
+            val d = SmtTermSort.Datatype("D")
+            val arrSort = SmtTermSort.Array(SmtTermSort.Bool, d)
+            smt.declareDatatypes(
+                listOf(
+                    SmtDatatypeDeclaration(
+                        sort = d,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("leaf"),
+                            SmtDatatypeConstructor("node", listOf(SmtDatatypeField("children", arrSort))),
+                        ),
+                    ),
+                ),
+            )
+            val a = smt.declareConst("a", arrSort)
+            val read = smt.select(a, smt.boolConst(true))
+            val node = smt.construct(d, 1, listOf(a))
+
+            smt.push()
+            smt.assertFormula(smt.eq(read, node))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            smt.assertFormula(smt.eq(read, smt.construct(d, 0, emptyList())))
+            assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+        }
+    }
+
+    @Test
+    fun `datatype occurs check should reject cycles through nested array fields`() {
+        SmtTermSession().use { smt ->
+            val d = SmtTermSort.Datatype("D")
+            val innerArr = SmtTermSort.Array(SmtTermSort.Bool, d)
+            val outerArr = SmtTermSort.Array(SmtTermSort.Bool, innerArr)
+            smt.declareDatatypes(
+                listOf(
+                    SmtDatatypeDeclaration(
+                        sort = d,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("leaf"),
+                            SmtDatatypeConstructor("node", listOf(SmtDatatypeField("grid", outerArr))),
+                        ),
+                    ),
+                ),
+            )
+            val a = smt.declareConst("a", outerArr)
+            val inner = smt.select(a, smt.boolConst(true))
+            val leafRead = smt.select(inner, smt.boolConst(false))
+            val node = smt.construct(d, 1, listOf(a))
+
+            smt.assertFormula(smt.eq(leafRead, node))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+        }
+    }
+
+    @Test
+    fun `recursive datatype model construction should share witness spines across unrestricted classes`() {
+        SmtTermSession().use { smt ->
+            val nat = SmtTermSort.Datatype("Nat")
+            smt.declareDatatypes(
+                listOf(
+                    SmtDatatypeDeclaration(
+                        sort = nat,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("zero"),
+                            SmtDatatypeConstructor("succ", listOf(SmtDatatypeField("pred", nat))),
+                        ),
+                    ),
+                ),
+            )
+            val vars = List(100) { i -> smt.declareConst("x$i", nat) }
+            for (v in vars) smt.assertFormula(smt.isConstructor(v, 1))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            val predsWithDepth = vars.map { v ->
+                val value = assertIs<SmtTermValue.Datatype>(sat.model.value(v))
+                assertEquals("succ", value.constructor)
+                val pred = assertIs<SmtTermValue.Datatype>(value.arguments.single())
+                var depth = 0
+                var cursor = pred
+                while (cursor.constructor == "succ") {
+                    depth++
+                    cursor = assertIs<SmtTermValue.Datatype>(cursor.arguments.single())
+                }
+                assertEquals("zero", cursor.constructor)
+                pred to depth
+            }.sortedBy { it.second }
+
+            for (i in 1 until predsWithDepth.size) {
+                val (prev, prevDepth) = predsWithDepth[i - 1]
+                val (curr, currDepth) = predsWithDepth[i]
+                assertTrue(currDepth > prevDepth)
+                var cursor = curr
+                repeat(currDepth - prevDepth) {
+                    cursor = assertIs<SmtTermValue.Datatype>(cursor.arguments.single())
+                }
+                assertSame(prev, cursor)
+            }
         }
     }
 }
