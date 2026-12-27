@@ -20,7 +20,6 @@ import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.meta.alns.AlnsTestFixtures.NoFeasibleLs
 import com.eignex.klause.meta.alns.AlnsTestFixtures.SELECT_DEAREST
 import com.eignex.klause.meta.alns.AlnsTestFixtures.SELECT_WEIGHTS
@@ -39,6 +38,7 @@ import com.eignex.klause.portfolio.SlicedSearch
 import com.eignex.klause.portfolio.TrackingResumableSearch
 import com.eignex.klause.portfolio.fixedBandit
 import com.eignex.klause.portfolio.trackingWorker
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
