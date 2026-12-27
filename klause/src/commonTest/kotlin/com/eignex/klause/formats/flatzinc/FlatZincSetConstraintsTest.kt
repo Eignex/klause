@@ -188,6 +188,8 @@ class FlatZincSetConstraintsTest {
             "constraint set_in(0, 1..1000000000); solve satisfy;" to false,
             "constraint set_in_reif(5, 1..1000000000, true); solve satisfy;" to true,
             "constraint set_in_reif(0, 1..1000000000, false); solve satisfy;" to true,
+            "constraint set_in(0, {4294967296}); solve satisfy;" to false,
+            "constraint set_in(4294967296, {4294967296}); solve satisfy;" to true,
         )
         for ((source, expectedSat) in cases) {
             assertEquals(expectedSat, solveFlatZinc(source) is SolveResult.Sat, source)
