@@ -86,4 +86,24 @@ class FlatZincSetSelectionTest {
             assertIs<SolveResult.Unsat>(result)
         }
     }
+
+    @Test
+    fun `sparse variable set selection should select the matching singleton set`() {
+        val count = 100
+        val rows = (1..count).joinToString(", ") { "{$it}" }
+        val program = parseFlatZinc(
+            """
+            var 42..42: i;
+            var set of 1..$count: r;
+            constraint array_var_set_element(i, [$rows], r);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        val sample = assertIs<SolveResult.Sat>(program.solve()).assignment
+        val result = program.setVarsByName.getValue("r")
+        val selected = result.elements.filterIndexed { idx, _ -> sample.boolValue(result.indicatorBoolIds[idx]) }
+
+        assertEquals(listOf(42), selected)
+    }
 }

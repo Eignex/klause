@@ -431,12 +431,13 @@ internal class FlatZincCompiler(
             setVarsByName[name] = existing
             return
         }
-        val elements = universeElements(type.element, name)
         if (initializer == null) {
+            val elements = universeElements(type.element, name)
             setVarsByName[name] = SetVarLayout(name, elements, IntArray(elements.size) { newBool() })
             return
         }
         val members = resolveSetLiteral(initializer)
+        val elements = if (type.element == FznType.IntAny) members else universeElements(type.element, name)
         setVarsByName[name] = pinnedSetLayout(name, elements, members)
         if (members.any { elements.binarySearchInt(it) < 0 }) postFalseFactor()
     }
@@ -564,6 +565,8 @@ internal class FlatZincCompiler(
     private fun resolveObjective(e: FznExpr): Pair<Int, SolveDirective.ObjKind> = when (e) {
         is FznExpr.IntLit -> constInt(e.value) to SolveDirective.ObjKind.Int
 
+        is FznExpr.FloatLit -> constFloat(e.value).varId to SolveDirective.ObjKind.Float
+
         is FznExpr.BoolLit -> constBool(e.value) to SolveDirective.ObjKind.Bool
 
         is FznExpr.Ident -> resolveNamedObjective(e.name)
@@ -574,6 +577,7 @@ internal class FlatZincCompiler(
     private fun resolveNamedObjective(name: String): Pair<Int, SolveDirective.ObjKind> {
         when (val parameter = params[name]) {
             is ParamValue.Int -> return constInt(parameter.value) to SolveDirective.ObjKind.Int
+            is ParamValue.Float -> return constFloat(parameter.value).varId to SolveDirective.ObjKind.Float
             is ParamValue.Bool -> return constBool(parameter.value) to SolveDirective.ObjKind.Bool
             else -> Unit
         }
