@@ -57,8 +57,11 @@ internal data class BnbTuning(
     // only every roundingHeuristicCadence-th fractional point; skipped nodes proceed directly to branching.
     val roundingHeuristicFullDepth: Int = 4,
     val roundingHeuristicCadence: Long = 8L,
-    // Retired rows at which the node LP is compacted on the next backtrack pop.
+    // Retired rows at which the node LP is compacted on the next backtrack pop, and maximum pop depth across
+    // which non-compacted backtracks (sibling/uncle switches) retain live dual-feasible LU factors instead of
+    // forcing a warm-start refactorization.
     val nodeLpCompactRetiredRows: Int = 32,
+    val nodeLpLiveReuseMaxPopDepth: Int = 2,
     // Per-query yielding simplex allowance for numerical spatial-B&B node LPs and OBBT probes:
     // caps pivots at `spatialNodeLpPivotFactor * (m + numVars) + spatialNodeLpPivotBase` and
     // numerical/singular restarts at `spatialNodeLpMaxRestarts` (0 leaves a side unbounded).
@@ -98,9 +101,22 @@ internal data class BnbTuning(
     val polishMaxRounds: Int = 12,
     val polishMaxIterations: Int = 200,
     val polishRequiredDecrease: Double = 0.5,
+    val polishLineSearchBacktracks: Int = 4,
     val polishObjectiveSteps: Int = 6,
     val polishObjectiveBacktracks: Int = 4,
     val polishObjectiveReprojRounds: Int = 2,
+    // Spatial primal exploration: before finding a first incumbent, numerical spatial B&B plunges up to
+    // `spatialPreIncumbentPlungeLimit` levels to reach feasible leaves and preserve live LU factors; fractional
+    // discrete nodes run bounded float LP completions and fractionality-guided dives (up to
+    // `spatialPrimalDiveMaxSteps` fixing rounds at `spatialPrimalDiveStepIterations` pivots per step every
+    // `spatialPrimalDiveCadence` fractional nodes without an incumbent, 4x sparser once an incumbent exists);
+    // continuous/integral nodes without an incumbent run multi-start midpoint/blended polish every
+    // `spatialMultistartPolishCadence` checks. Exceeding any cap skips the heuristic and branches normally.
+    val spatialPreIncumbentPlungeLimit: Int = 64,
+    val spatialPrimalDiveMaxSteps: Int = 24,
+    val spatialPrimalDiveStepIterations: Int = 80,
+    val spatialPrimalDiveCadence: Long = 8L,
+    val spatialMultistartPolishCadence: Long = 8L,
     // Incremental spatial estimator refresh: at non-root nodes, box-dependent estimators for an operator are
     // re-emitted only when an operand box narrows by at least `spatialEstimatorRefreshMinShrink` (or changes
     // boundedness/point/sign state) relative to the last synced snapshot on the active path, avoiding redundant
@@ -179,6 +195,7 @@ internal data class BnbTuning(
         require(roundingHeuristicFullDepth >= 0) { "roundingHeuristicFullDepth must be >= 0" }
         require(roundingHeuristicCadence > 0L) { "roundingHeuristicCadence must be > 0" }
         require(nodeLpCompactRetiredRows > 0) { "nodeLpCompactRetiredRows must be > 0" }
+        require(nodeLpLiveReuseMaxPopDepth >= 0) { "nodeLpLiveReuseMaxPopDepth must be >= 0" }
         require(spatialNodeLpPivotFactor >= 0) { "spatialNodeLpPivotFactor must be >= 0" }
         require(spatialNodeLpPivotBase >= 0) { "spatialNodeLpPivotBase must be >= 0" }
         require(spatialNodeLpMaxRestarts >= 0) { "spatialNodeLpMaxRestarts must be >= 0" }
@@ -194,9 +211,15 @@ internal data class BnbTuning(
         require(polishRequiredDecrease.isFinite() && polishRequiredDecrease > 0.0 && polishRequiredDecrease <= 1.0) {
             "polishRequiredDecrease must be in (0, 1]"
         }
+        require(polishLineSearchBacktracks >= 0) { "polishLineSearchBacktracks must be >= 0" }
         require(polishObjectiveSteps >= 0) { "polishObjectiveSteps must be >= 0" }
         require(polishObjectiveBacktracks >= 0) { "polishObjectiveBacktracks must be >= 0" }
         require(polishObjectiveReprojRounds >= 0) { "polishObjectiveReprojRounds must be >= 0" }
+        require(spatialPreIncumbentPlungeLimit >= 0) { "spatialPreIncumbentPlungeLimit must be >= 0" }
+        require(spatialPrimalDiveMaxSteps >= 0) { "spatialPrimalDiveMaxSteps must be >= 0" }
+        require(spatialPrimalDiveStepIterations >= 0) { "spatialPrimalDiveStepIterations must be >= 0" }
+        require(spatialPrimalDiveCadence > 0L) { "spatialPrimalDiveCadence must be > 0" }
+        require(spatialMultistartPolishCadence > 0L) { "spatialMultistartPolishCadence must be > 0" }
         require(
             spatialEstimatorRefreshMinShrink.isFinite() &&
                 spatialEstimatorRefreshMinShrink >= 0.0 &&

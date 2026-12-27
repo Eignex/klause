@@ -120,6 +120,11 @@ internal const val POLISH_GRADIENT_DECREASE: Double = 1e-8
 // polish to be accepted (avoids accepting rounding-noise steps along flat manifolds).
 internal const val POLISH_OBJECTIVE_IMPROVE_TOL: Double = 1e-9
 
+// Armijo sufficient-decrease slope for damped backtracking Newton steps in spatial point polish: when a full
+// Newton step overshoots curved nonconvex constraints, a halved step `alpha` is accepted once the residual drops
+// by at least `POLISH_DAMPED_DECREASE_FRACTION * alpha`.
+internal const val POLISH_DAMPED_DECREASE_FRACTION: Double = 0.1
+
 // Relative safety padding for incumbent-cutoff FBBT in numerical spatial B&B: widens `c^T x + d <= cutoff`
 // outward by at least `max(feasibilityTolerance, SPATIAL_CUTOFF_FBBT_REL_MARGIN * max(1, |cutoff|))` so
 // binary64 objective evaluation and row-propagation rounding never prune an improving or tolerance-optimal point.
