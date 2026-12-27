@@ -113,7 +113,7 @@ class ClauseInvariantTest {
     }
 
     @Test
-    fun `scanning a large unsorted clause as a linear row should sort once`() {
+    fun `scanning a large unsorted clause as a linear row should yield literals in increasing order`() {
         val n = 10_000
         val clause = Clause(IntArray(n) { Lit.make(n - 1 - it, it % 2 == 0) })
 
