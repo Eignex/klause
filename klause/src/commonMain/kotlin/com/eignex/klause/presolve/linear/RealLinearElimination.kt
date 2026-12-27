@@ -627,12 +627,10 @@ internal object RealLinearElimination {
             if (!Term.isReal(ref)) continue
             val r = Term.realVar(ref)
             if (eliminated[r] || columns.isRealEliminated(r) || columns.isRealFixed(r) ||
-                occ.realDegree(r) != 1
+                occ.realDegree(r) != 1 || objState.real[r] != 0.0
             ) {
                 continue
             }
-            val cR = objState.real[r]
-            if (cR != 0.0 && !objState.canRewrite) continue
             val liveSlots = matrix.liveRealSlots(r, scan)
             if (liveSlots.size != 1 || liveSlots[0] != slot) continue
             val loR = columns.realLower(r)
@@ -654,12 +652,6 @@ internal object RealLinearElimination {
                 continue
             }
             val ranged = computeSlackRangedBounds(rhs, a, loR, hiR, columns.absTolerance) ?: continue
-            val objUpdate = if (cR != 0.0) {
-                computeObjectiveUpdate(r, k, refs, coeffs, rhs, a, cR, objState, columns, matrix.objectiveOffset)
-                    ?: continue
-            } else {
-                null
-            }
             val restRefs = IntArray(n - 1)
             val restCoeffs = DoubleArray(n - 1)
             val negRestCoeffs = DoubleArray(n - 1)
@@ -673,7 +665,6 @@ internal object RealLinearElimination {
             }
             val replacement = MatrixRow.ofDouble(restRefs, restCoeffs, lower = ranged.lower, upper = ranged.upper)
             matrix.replaceRow(slot, replacement, foldSingleVar = false, control = scan)
-            if (objUpdate != null) objState.apply(r, objUpdate, matrix)
             steps.add(
                 RebuildStep.RealAffineValue(
                     variable = r,

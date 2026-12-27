@@ -613,10 +613,10 @@ class RealLinearEliminationTest {
     }
 
     @Test
-    fun `slack real column with mixed real and integer objective rewrites objective and reconstructs`() {
+    fun `implied free real column in mixed equality rewrites real and integer objective and substitutes target`() {
         val problem = Problem(
             numBoolVars = 0,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(5L), null, null),
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(2L), null, null),
             factors = arrayOf(
                 Linear.real(
                     intVars = intArrayOf(0),
@@ -624,12 +624,13 @@ class RealLinearEliminationTest {
                     realVars = intArrayOf(0, 1),
                     realCoeffs = doubleArrayOf(1.0, 1.0),
                     op = LinearOp.EQ,
-                    bound = 6.0,
+                    bound = 10.0,
                 ),
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 9.0),
             ),
             numRealVars = 2,
             realLower = doubleArrayOf(0.0, 0.0),
-            realUpper = doubleArrayOf(4.0, 5.0),
+            realUpper = doubleArrayOf(20.0, 3.0),
             semantics = mpsSemantics.resolve(),
         )
         val objective = LinearObjective(
@@ -651,7 +652,7 @@ class RealLinearEliminationTest {
         assertEquals(0.0, reducedObj.realCoefficientValues[0])
         assertEquals(1.0, reducedObj.realCoefficientValues[1])
         assertEquals(1L, reducedObj.intCoefficientValues[0])
-        assertEquals(12.0, prepared.mapping.objectiveAdjustment.offset.toDouble(), 1e-12)
+        assertEquals(20.0, prepared.mapping.objectiveAdjustment.offset.toDouble(), 1e-12)
 
         val reducedSample = Sample(
             bools = BooleanArray(0),
@@ -660,13 +661,33 @@ class RealLinearEliminationTest {
             exactReals = listOf(BigFraction.ZERO, BigFraction.ofDouble(2.5)!!),
         )
         val lifted = prepared.mapping.reconstructFrom(prepared.problem, reducedSample)
-        assertEquals(1.5, lifted.reals[0], 1e-12)
-        assertEquals(6.0, lifted.reals[0] + lifted.reals[1] + 2.0 * lifted.ints[0], 1e-12)
+        assertEquals(5.5, lifted.reals[0], 1e-12)
+        assertEquals(10.0, lifted.reals[0] + lifted.reals[1] + 2.0 * lifted.ints[0], 1e-12)
         assertEquals(
             objective.evaluate(lifted),
             reducedObj.evaluate(reducedSample) + prepared.mapping.objectiveAdjustment.offset.toDouble(),
             1e-12,
         )
+    }
+
+    @Test
+    fun `objective-bearing slack real column is not eliminated when clamping could shift objective`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, 1.0), LinearOp.EQ, 6.0),
+            realLower = doubleArrayOf(0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(4.0, 5.0, 5.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1e9, 0.0, 0.0))
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            linearObjective = objective,
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertFalse(prepared.changed)
     }
 
     @Test
