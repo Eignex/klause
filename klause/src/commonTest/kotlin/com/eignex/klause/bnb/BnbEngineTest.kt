@@ -324,15 +324,15 @@ class BnbEngineTest {
     @Test
     fun `finite bnb search pauses when lp work exhausts slice budget and retains work on close`() {
         val factors = buildList {
-            for (cycle in 0 until 2) {
+            for (cycle in 0 until 4) {
                 val base = cycle * 7
                 for (i in 0 until 7) {
                     add(Linear(intArrayOf(1, 1), intArrayOf(base + i, base + (i + 1) % 7), LinearOp.LE, 1))
                 }
             }
         }
-        val problem = intProblem(Array(14) { IntDomain(0, 1) }, *factors.toTypedArray()).bake()
-        val objective = LinearObjective(intCoefficients = LongArray(14) { -1L })
+        val problem = intProblem(Array(28) { IntDomain(0, 1) }, *factors.toTypedArray()).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(28) { -1L })
         val search = FiniteBnbSearch(
             problem = problem,
             objective = objective,
@@ -351,7 +351,7 @@ class BnbEngineTest {
             pausedWork = it.work
             assertTrue(pausedWork >= 5L, "expected charged work ($pausedWork) to reach the 5-node slice budget")
             val opt = it.optimum()
-            assertEquals(-6.0, opt.objective, 1e-6)
+            assertEquals(-12.0, opt.objective, 1e-6)
             opt
         }
         assertTrue(search.work >= pausedWork, "expected retained work (${search.work}) to survive close")

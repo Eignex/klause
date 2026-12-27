@@ -40,7 +40,7 @@ class NumericalLinearFbbtTest {
         )
         val rows = listOf(
             row(BigFraction.ofLong(-6L), 0 to BigFraction.MINUS_ONE),
-            row(BigFraction.ofLong(11L), 1 to BigFraction.ofLong(2L), 0 to BigFraction.ONE),
+            row(BigFraction.ofLong(11L), 0 to BigFraction.ONE, 1 to BigFraction.ofLong(2L)),
         )
 
         val result = propagateLinearFbbt(

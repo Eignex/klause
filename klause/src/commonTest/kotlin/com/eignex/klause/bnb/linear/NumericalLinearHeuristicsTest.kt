@@ -19,6 +19,7 @@ import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.ExecutionOperation
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceProblemRoute
@@ -83,6 +84,7 @@ class NumericalLinearHeuristicsTest {
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(
                 SourceAttachment(model),
+                ExecutionOperation.OPTIMIZE,
                 FiniteEngine.BACKTRACK,
                 objective,
             ),
@@ -160,6 +162,7 @@ class NumericalLinearHeuristicsTest {
         val invocation = SourceSetup.prepare(
             SourceSetupRequest(
                 SourceAttachment(model),
+                ExecutionOperation.OPTIMIZE,
                 FiniteEngine.BACKTRACK,
                 objective,
             ),
