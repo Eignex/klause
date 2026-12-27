@@ -115,6 +115,31 @@ class RevisedSimplexWorkTest {
         assertTrue(trace.workOps > 0L)
     }
 
+    @Test
+    fun `sparse block diagonal lp should reach optimality within a support-proportional work limit`() {
+        // 80 independent 2-variable blocks (m = 80, nnzB ~ 160): each pivot touches only a 1-row block.
+        // Dense O(nnzB + updates * m) accounting per FTRAN/BTRAN exceeds 250_000 ops across 80 pivots,
+        // whereas hypersparse support accounting completes comfortably below 120_000 ops.
+        val blocks = 80
+        val model = LpBuilder().apply {
+            for (b in 0 until blocks) {
+                val x = addVar(0L, 10L, cost = 1L)
+                val y = addVar(0L, 10L, cost = 2L)
+                addRow(intArrayOf(x, y), longArrayOf(1L, 1L), Relation.GE, 3L)
+            }
+        }.build(Sense.MINIMIZE)
+
+        RevisedSimplex(model, workLimit = 120_000L).use { solver ->
+            val result = assertNotNull(solver.solve())
+            assertTrue(result.optimal)
+            assertEquals(blocks * 3.0, result.objective, 1e-9)
+            for (b in 0 until blocks) {
+                assertEquals(3.0, result.primal[2 * b], 1e-9)
+                assertEquals(0.0, result.primal[2 * b + 1], 1e-9)
+            }
+        }
+    }
+
     private fun replayTrace(): WorkTrace {
         val model = pivotingModel()
         val solver = RevisedSimplex(model, refactorUpdateLimit = 1)

@@ -303,6 +303,11 @@ internal class LpScopedSolver(
 
     val basisLifecycleWork: BasisOperationWork? get() = (solver as? PersistentLpSolver)?.basisLifecycleWork
 
+    internal fun liveTableauRowSource(basis: Basis): TableauRowSource? {
+        if (closed || workingActive || pendingFloat != null) return null
+        return (solver as? TableauCutSolver)?.liveTableauRowSource(basis)
+    }
+
     @Suppress("TooGenericExceptionCaught")
     fun solve(
         warm: Basis? = null,

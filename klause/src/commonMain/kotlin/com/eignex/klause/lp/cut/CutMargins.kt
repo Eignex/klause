@@ -45,5 +45,10 @@ internal const val MODEL_CUT_MAX_DYNAMISM: Double = 1e8
 internal const val MODEL_CUT_MIN_DIVISOR: Double = 1e-9
 internal const val DEFAULT_MODEL_CUT_MIN_FRACTIONAL_PART: Double = 1e-4
 
+// Bounds on the positive row-aggregation multiplier `λ = |a₁/a₂|` when canceling a shared continuous variable in
+// 2-row c-MIR: keeps combined row dynamism within binary64 conditioning limits (1e4^2 = 1e8 == MODEL_CUT_MAX_DYNAMISM).
+internal const val MODEL_CUT_MIN_AGG_MULTIPLIER: Double = 1e-4
+internal const val MODEL_CUT_MAX_AGG_MULTIPLIER: Double = 1e4
+
 // Minimum normalized gap required to emit a scheduling completion cut; smaller gaps are not separated.
 internal const val DEFAULT_SCHEDULING_COMPLETION_MIN_GAP: Double = 1e-6
