@@ -371,13 +371,13 @@ class MatrixRowSweepTest {
         assertFalse(res.infeasible)
         assertEquals(Double.POSITIVE_INFINITY, matrix.columns.realUpper(1))
 
-        // x0..x4 = -1e-6 satisfies every real bound within absTolerance = 1e-6 and achieves sum = -5e-3 <= -4e-3.
+        // x0..x4 = -1e-7 satisfies every real bound within mpsSemantics absTolerance = 1e-7 and sums to -5e-4 <= -4e-4.
         val slackFeasible = realProblem(
             realRow(
                 intArrayOf(0, 1, 2, 3, 4),
                 doubleArrayOf(1000.0, 1000.0, 1000.0, 1000.0, 1000.0),
                 LinearOp.LE,
-                -4e-3,
+                -4e-4,
             ),
             realLower = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0),
             realUpper = doubleArrayOf(10.0, 10.0, 10.0, 10.0, 10.0),
