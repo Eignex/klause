@@ -57,7 +57,7 @@ class OrLibraryTest {
 
         assertEquals("bqp0-1", name)
         assertTrue(parsed.isQuadratic)
-        assertTrue("+ 10 x1 ^ 2" in lp && "- 12 x1 * x2" in lp, lp)
+        assertTrue("+ 10 x1^2" in lp && "- 12 x1 * x2" in lp, lp)
     }
 
     @Test

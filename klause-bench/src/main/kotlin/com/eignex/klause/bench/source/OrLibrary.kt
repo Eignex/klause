@@ -194,7 +194,7 @@ internal object OrLibrary {
                     val mag = formatLpCoeff(abs(coeff))
                     if (idx % 4 == 0) sb.append("  ") else sb.append(' ')
                     if (i == j) {
-                        sb.append(sign).append(' ').append(mag).append(" x").append(i).append(" ^ 2")
+                        sb.append(sign).append(' ').append(mag).append(" x").append(i).append("^2")
                     } else {
                         sb.append(sign).append(' ').append(mag).append(" x").append(i).append(" * x").append(j)
                     }
