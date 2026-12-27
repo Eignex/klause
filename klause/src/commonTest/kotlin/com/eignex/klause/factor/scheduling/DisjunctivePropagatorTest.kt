@@ -556,4 +556,32 @@ class DisjunctivePropagatorTest {
 
         assertEquals(first + 2, state.intDomains[1].min)
     }
+
+    @Test
+    fun `time-tabling and detectable precedences should filter while durations are unfixed`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1),
+            durations = longArrayOf(4, 3),
+            resources = longArrayOf(1, 1),
+            capacity = 1,
+            durationVars = intArrayOf(2, 3),
+        )
+        val problem = intProblem(
+            factor,
+            IntDomain(0, 6), IntDomain(0, 6),
+            IntDomain(4, 6), IntDomain(3, 5),
+        )
+        val state = recordingState(problem, level = 1)
+        check(state.tightenIntMax(0, 2))
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals(4L, state.intDomains[1].min)
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "disjunctive-unfixed-dur") { s ->
+                s.tightenIntMax(0, 2)
+            },
+        )
+    }
 }

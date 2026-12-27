@@ -724,4 +724,72 @@ class CumulativePropagatorTest {
         val solution = Sample(BooleanArray(0), longArrayOf(0, 5, 5, 5, 10, 10, 3, 3, 3, 4))
         assertTrue(reason.any { ConflictReasonOracle.litTrueUnder(problem, state, it, solution) })
     }
+
+    @Test
+    fun `time-tabling should shave starts while durations demands and capacity are unfixed`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1),
+            durations = longArrayOf(3, 2),
+            resources = longArrayOf(2, 2),
+            capacity = 3,
+            durationVars = intArrayOf(2, 3),
+            resourceVars = intArrayOf(4, 5),
+            capacityVar = 6,
+        )
+        val problem = intProblem(
+            factor,
+            IntDomain(0, 5), IntDomain(0, 5),
+            IntDomain(3, 5), IntDomain(2, 4),
+            IntDomain(2, 3), IntDomain(2, 3),
+            IntDomain(2, 3),
+        )
+        val state = recordingState(problem, level = 1)
+        check(state.tightenIntMax(0, 1))
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals(3L, state.intDomains[1].min)
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "cumulative-unfixed-tt") { s ->
+                s.tightenIntMax(0, 1)
+            },
+        )
+    }
+
+    @Test
+    fun `reverse edge finding reasons should cite only the mirrored subset and stay sound`() {
+        val factor = Cumulative(
+            starts = intArrayOf(0, 1, 2, 3),
+            durations = longArrayOf(3, 3, 3, 1),
+            resources = longArrayOf(2, 2, 2, 1),
+            capacity = 3,
+        )
+        val problem = intProblem(
+            factor,
+            IntDomain(0, 10),
+            IntDomain(0, 10),
+            IntDomain(0, 10),
+            IntDomain(0, 20),
+        )
+        val state = recordingState(problem, level = 1)
+        check(state.tightenIntMin(0, 4) && state.tightenIntMin(1, 4) && state.tightenIntMin(2, 1))
+        check(state.tightenIntMax(0, 7) && state.tightenIntMax(1, 7))
+        check(state.tightenIntMax(2, 7))
+        check(state.tightenIntMin(3, 15))
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertTrue(state.intDomains[2].max <= 4L, "expected reverse edge bound on task 2, got ${state.intDomains[2]}")
+        val reason = assertNotNull(state.reasonOf(state.intMaxAntecedents[2]))
+        val citedVars = reason.map { state.atoms.intVar[Lit.variable(it)] }.toSet()
+        assertFalse(3 in citedVars, "unrelated task 3 must not be cited in reverse edge reason")
+        assertEquals(
+            Outcome.DEDUCTION,
+            PropagationReasonOracle.assertReasonsImply(problem, "cumulative-reverse-edge") { s ->
+                s.tightenIntMin(0, 4) && s.tightenIntMin(1, 4) && s.tightenIntMin(2, 1) &&
+                    s.tightenIntMax(0, 7) && s.tightenIntMax(1, 7) && s.tightenIntMax(2, 7)
+            },
+        )
+    }
 }
