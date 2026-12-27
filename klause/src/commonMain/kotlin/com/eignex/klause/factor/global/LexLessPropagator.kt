@@ -88,12 +88,14 @@ internal class LexLessPropagator(
             val strictHere = !betaInfinite && b == a + 1
             val newXMax = if (strictHere) dya.max - 1 else dya.max
             val newYMin = if (strictHere) dxa.min + 1 else dxa.min
-            val premises = reasonVars(a, i, strictHere)
-            val ant = state.composeIntVarAtomAntecedents(premises)
-            state.propagatorFailures[this] = premises
-            if (!state.tightenIntMax(xs[a], newXMax, ant)) return false
-            if (!state.tightenIntMin(ys[a], newYMin, ant)) return false
-            state.propagatorFailures.remove(this)
+            if (newXMax < dxa.max || newYMin > dya.min) {
+                val premises = reasonVars(a, i, strictHere)
+                val ant = state.composeIntVarAtomAntecedents(premises)
+                state.propagatorFailures[this] = premises
+                if (newXMax < dxa.max && !state.tightenIntMax(xs[a], newXMax, ant)) return false
+                if (newYMin > dya.min && !state.tightenIntMin(ys[a], newYMin, ant)) return false
+                state.propagatorFailures.remove(this)
+            }
 
             val dxa2 = state.intDomains[xs[a]]
             val dya2 = state.intDomains[ys[a]]

@@ -110,9 +110,6 @@ internal class NValuePropagator(
         // variables (upper) and definitely-present fixed non-excepted values (lower).
         val nonAbsent = xs.indices.filter { !OptionalPresence.isDefinitelyAbsent(presents, it, state) }
         if (nonAbsent.any { state.intDomains[xs[it]].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) == null }) {
-            val boundsAnt = OptionalPresence.withPresencePremises(
-                presents, state, collectHoleAndBoundAntecedents(state, xs),
-            )
             val fixedValues = LongHashSet()
             for (i in xs.indices) {
                 val domain = state.intDomains[xs[i]]
@@ -122,10 +119,17 @@ internal class NValuePropagator(
                     fixedValues.add(domain.min)
                 }
             }
-            if (mode != NValue.Mode.AtLeast && !state.tightenIntMin(n, fixedValues.size.toLong(), boundsAnt)) {
+            val nDom = state.intDomains[n]
+            val tightenMin = mode != NValue.Mode.AtLeast && fixedValues.size.toLong() > nDom.min
+            val tightenMax = mode != NValue.Mode.AtMost && nonAbsent.size.toLong() < nDom.max
+            if (!tightenMin && !tightenMax) return true
+            val boundsAnt = OptionalPresence.withPresencePremises(
+                presents, state, collectHoleAndBoundAntecedents(state, xs),
+            )
+            if (tightenMin && !state.tightenIntMin(n, fixedValues.size.toLong(), boundsAnt)) {
                 return false
             }
-            return mode == NValue.Mode.AtMost || state.tightenIntMax(n, nonAbsent.size.toLong(), boundsAnt)
+            return !tightenMax || state.tightenIntMax(n, nonAbsent.size.toLong(), boundsAnt)
         }
         val unionValues = LongHashSet()
         for (i in xs.indices) {
@@ -147,21 +151,13 @@ internal class NValuePropagator(
                 d.values.forEach { covered.add(it) }
             }
         }
+        val nDom = state.intDomains[n]
+        val tightenMin = mode != NValue.Mode.AtLeast && minDistinct.toLong() > nDom.min
+        val tightenMax = mode != NValue.Mode.AtMost && maxDistinct.toLong() < nDom.max
+        if (!tightenMin && !tightenMax) return true
         val ant = OptionalPresence.withPresencePremises(presents, state, collectHoleAndBoundAntecedents(state, xs))
-        when (mode) {
-            NValue.Mode.Eq -> {
-                if (!state.tightenIntMin(n, minDistinct.toLong(), ant)) return false
-                if (!state.tightenIntMax(n, maxDistinct.toLong(), ant)) return false
-            }
-
-            NValue.Mode.AtLeast -> {
-                if (!state.tightenIntMax(n, maxDistinct.toLong(), ant)) return false
-            }
-
-            NValue.Mode.AtMost -> {
-                if (!state.tightenIntMin(n, minDistinct.toLong(), ant)) return false
-            }
-        }
+        if (tightenMin && !state.tightenIntMin(n, minDistinct.toLong(), ant)) return false
+        if (tightenMax && !state.tightenIntMax(n, maxDistinct.toLong(), ant)) return false
         return true
     }
 

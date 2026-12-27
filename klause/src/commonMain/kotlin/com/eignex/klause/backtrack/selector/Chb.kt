@@ -6,7 +6,6 @@ import com.eignex.klause.solver.search.BranchingConflict
 import com.eignex.klause.solver.search.VarRef
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IndexedMaxHeap
-import com.eignex.util.collections.IntArrayList
 import kotlin.random.Random
 
 /**
@@ -50,17 +49,18 @@ class Chb(
 
     // Combined index space: bools first, then ints offset by numBool.
     private var heap: IndexedMaxHeap? = null
+    private var lastSession: PropagationSession? = null
     private var lastConflict: LongArray = emptyLongArray()
     private var numBoolCached: Int = 0
     private var numIntCached: Int = 0
-    private val pickSkipBuffer = IntArrayList(16)
 
-    private fun ensureSized(numBool: Int, numInt: Int) {
+    override val tracksUnassign: Boolean get() = true
+
+    private fun ensureSized(session: PropagationSession, numBool: Int, numInt: Int) {
         if (heap != null && numBoolCached == numBool && numIntCached == numInt) return
         val n = numBool + numInt
-        val h = IndexedMaxHeap(n)
-        for (i in 0 until n) h.insert(i, 0.0)
-        heap = h
+        heap = IndexedMaxHeap.fullWithZeroKeys(n)
+        lastSession = session
         lastConflict = LongArray(n)
         numBoolCached = numBool
         numIntCached = numInt
@@ -68,34 +68,56 @@ class Chb(
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? {
         val problem = session.problem
-        ensureSized(problem.numBoolVars, problem.numIntVars)
+        ensureSized(session, problem.numBoolVars, problem.numIntVars)
         val h = requireNotNull(heap)
-        pickSkipBuffer.clear()
-        var result: VarRef? = null
-        while (h.size > 0) {
-            val id = h.extractMax()
-            if (id < numBoolCached) {
-                if (session.needsBoolDecision(id)) {
-                    result = VarRef.Bool(id)
-                    break
-                }
-            } else {
-                val intId = id - numBoolCached
-                if (session.needsIntDecision(intId)) {
-                    result = VarRef.IntVar(intId)
-                    break
+        if (session !== lastSession) {
+            lastSession = session
+            restoreAllHeapIds(h, numBoolCached + numIntCached)
+        }
+        // Assigned variables are dropped and restored by `onUnassign` on backtrack. Only the chosen
+        // variable is restored so calling `pick` without committing stays idempotent and partial int
+        // narrowings remain in the heap.
+        while (true) {
+            while (h.size > 0) {
+                val id = h.extractMax()
+                if (id < numBoolCached) {
+                    if (session.needsBoolDecision(id)) {
+                        h.restore(id)
+                        return VarRef.Bool(id)
+                    }
+                } else {
+                    val intId = id - numBoolCached
+                    if (session.needsIntDecision(intId)) {
+                        h.restore(id)
+                        return VarRef.IntVar(intId)
+                    }
                 }
             }
-            pickSkipBuffer.add(id)
-        }
-        if (result != null) {
-            when (result) {
-                is VarRef.Bool -> h.restore(result.varId)
-                is VarRef.IntVar -> h.restore(result.varId + numBoolCached)
+            var refilled = false
+            for (v in 0 until numBoolCached) {
+                if (session.needsBoolDecision(v) && !h.contains(v)) {
+                    h.restore(v)
+                    refilled = true
+                }
             }
+            for (v in 0 until numIntCached) {
+                val id = numBoolCached + v
+                if (session.needsIntDecision(v) && !h.contains(id)) {
+                    h.restore(id)
+                    refilled = true
+                }
+            }
+            if (!refilled) return null
         }
-        for (i in 0 until pickSkipBuffer.size) h.restore(pickSkipBuffer.get(i))
-        return result
+    }
+
+    override fun onUnassign(varRef: VarRef) {
+        val h = heap ?: return
+        val id = when (varRef) {
+            is VarRef.Bool -> idOfBool(varRef.varId)
+            is VarRef.IntVar -> idOfInt(varRef.varId)
+        }
+        if (id >= 0 && !h.contains(id)) h.restore(id)
     }
 
     override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) =

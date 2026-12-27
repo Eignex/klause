@@ -51,6 +51,11 @@ internal fun intDomainFromSurvivors(
 
 private fun bitsetOf(sv: LongArray, span: Long, storage: DomainStorageSettings): IntDomain {
     val lo = sv[0]
+    if (span <= 64L) {
+        var word = 0L
+        for (value in sv) word = word or (1L shl (value - lo).toInt())
+        return BitsetDomain.singleWord(lo, sv[sv.size - 1], word, lo, storage)
+    }
     val bits = LongArray(((span + 63) ushr 6).toInt())
     for (value in sv) PackedBits.set(bits, (value - lo).toInt())
     return BitsetDomain(lo, sv[sv.size - 1], bits, lo, storage)
@@ -58,6 +63,16 @@ private fun bitsetOf(sv: LongArray, span: Long, storage: DomainStorageSettings):
 
 private fun bitsetOf(runs: LongArrayList, span: Long, storage: DomainStorageSettings): IntDomain {
     val lo = runs[0]
+    if (span <= 64L) {
+        var word = 0L
+        for (k in 0 until runs.size step 2) {
+            val from = (runs[k] - lo).toInt()
+            val to = (runs[k + 1] - lo).toInt()
+            val hiMask = if (to == 63) -1L else (1L shl (to + 1)) - 1L
+            word = word or ((-1L shl from) and hiMask)
+        }
+        return BitsetDomain.singleWord(lo, runs[runs.size - 1], word, lo, storage)
+    }
     val bits = LongArray(((span + 63) ushr 6).toInt())
     for (k in 0 until runs.size step 2) {
         PackedBits.fillRange(bits, (runs[k] - lo).toInt(), (runs[k + 1] - lo + 1).toInt())

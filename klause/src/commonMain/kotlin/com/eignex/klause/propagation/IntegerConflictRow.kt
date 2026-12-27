@@ -310,10 +310,9 @@ internal class IntegerConflictRow private constructor(
         }
     }
 
-    // The word tier of [resolveConflict]: the same combination in word arithmetic. A first pass charges nothing,
-    // allocates nothing and finds whether every intermediate value fits a word; only then does a second pass charge,
-    // issuing the exact path's charges in its order, each for word operands. Otherwise the exact path runs as if this
-    // had not. The first pass runs only when the remaining allowance covers its work, and it polls cancellation.
+    // The word tier of [resolveConflict]: the same combination in word arithmetic in a single pass per phase.
+    // Charges are accumulated locally and committed only once every intermediate value fits a word; on overflow
+    // nothing is charged and the exact path runs as if this had not.
     private fun wordConflict(other: IntegerConflictRow, left: BigInt, right: BigInt, leftExcess: BigInt,
         rightExcess: BigInt, state: PropagationState, budget: ArithmeticLearningBudget?): Any? {
         if (!affords(state, budget, variables.size.toLong() + other.variables.size)) return WORD_OVERFLOW
@@ -321,45 +320,58 @@ internal class IntegerConflictRow private constructor(
             !left.fitsLong() || !right.fitsLong() || !leftExcess.fitsLong() || !rightExcess.fitsLong() ||
             !bound.fitsLong() || !other.bound.fitsLong()
         ) return WORD_OVERFLOW
-        val scales = WordScales(left.toLongExact(), right.toLongExact(), leftExcess.toLongExact(),
-            rightExcess.toLongExact())
-        val minimum = wordMinimum(other, scales, state, budget, charging = false) ?: return WORD_OVERFLOW
-        if (minimum == CombinationMinimum.Violated &&
-            wordCombine(other, scales, budget, build = false) === WORD_OVERFLOW
-        ) return WORD_OVERFLOW
-        wordMinimum(other, scales, state, budget, charging = true)
-        return when (minimum) {
-            CombinationMinimum.Empty -> null
-            CombinationMinimum.Consistent -> {
-                state.integerRowMinimumRejections++
-                ConflictCombination.Nonconflicting
-            }
-            CombinationMinimum.Violated ->
-                (wordCombine(other, scales, budget, build = true) as IntegerConflictRow?)?.let {
-                    ConflictCombination.Violated(it)
+        val leftWord = left.toLongExact()
+        val rightWord = right.toLongExact()
+        val packed = wordMinimumSinglePass(
+            other, leftWord, rightWord, leftExcess.toLongExact(), rightExcess.toLongExact(), state, budget,
+        )
+        if (packed < 0L) return WORD_OVERFLOW
+        val scalarCount = packed ushr 32
+        val visitCount = (packed ushr 2) and 0x3FFF_FFFFL
+        val pendingWork = scalarCount + visitCount
+        val pendingBytes = scalarCount * 96L
+        val resolvedMinimum = CombinationMinimum.entries[(packed and 3L).toInt()]
+        if (resolvedMinimum != CombinationMinimum.Violated) {
+            commitWordCharge(state, budget, pendingWork, pendingBytes)
+            return when (resolvedMinimum) {
+                CombinationMinimum.Empty -> null
+                CombinationMinimum.Consistent -> {
+                    state.integerRowMinimumRejections++
+                    ConflictCombination.Nonconflicting
                 }
+                CombinationMinimum.Violated -> error("unreachable")
+            }
         }
+        return wordCombineSinglePass(other, leftWord, rightWord, state, budget, pendingWork, pendingBytes)
     }
 
-    private class WordScales(val left: Long, val right: Long, val leftExcess: Long, val rightExcess: Long)
-
-    // [combinationMinimum] in words; null when a value leaves a word.
-    private fun wordMinimum(other: IntegerConflictRow, scales: WordScales, state: PropagationState,
-        budget: ArithmeticLearningBudget?, charging: Boolean): CombinationMinimum? {
-        val left = scales.left
-        val right = scales.right
-        if (charging && left != 1L) wordScalar(state, budget)
-        val firstExcess = mulExactOrNull(scales.leftExcess, left) ?: return null
-        if (charging && right != 1L) wordScalar(state, budget)
-        val secondExcess = mulExactOrNull(scales.rightExcess, right) ?: return null
-        if (charging) wordScalar(state, budget)
-        var residual = addExactOrNull(firstExcess, secondExcess) ?: return null
+    // Single-pass [combinationMinimum] in words. Returns -1L on overflow, else packed
+    // `(scalarCount shl 32) or (visitCount shl 2) or minimum.ordinal`.
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun wordMinimumSinglePass(
+        other: IntegerConflictRow,
+        leftWord: Long,
+        rightWord: Long,
+        leftExcessWord: Long,
+        rightExcessWord: Long,
+        state: PropagationState,
+        budget: ArithmeticLearningBudget?,
+    ): Long {
+        var scalars = 0L
+        var visits = 0L
+        if (leftWord != 1L) scalars++
+        val firstExcess = mulExactOrNull(leftExcessWord, leftWord) ?: return -1L
+        if (rightWord != 1L) scalars++
+        val secondExcess = mulExactOrNull(rightExcessWord, rightWord) ?: return -1L
+        scalars++
+        var residual = addExactOrNull(firstExcess, secondExcess) ?: return -1L
         var i = 0
         var j = 0
         var hasTerm = variables.size != other.variables.size
         while (i < variables.size && j < other.variables.size) {
-            if (residual > 0L) return CombinationMinimum.Violated
-            if (charging) visit(state, budget) else poll(state, budget)
+            if (residual > 0L) return packMinimumResult(scalars, visits, CombinationMinimum.Violated)
+            poll(state, budget)
+            visits++
             val v = variables[i]
             val w = other.variables[j]
             when {
@@ -380,43 +392,54 @@ internal class IntegerConflictRow private constructor(
                     }
                     val live = state.rowDomain(v)
                     if (hasTerm && live.min == live.max) continue
-                    if (a == Long.MIN_VALUE || b == Long.MIN_VALUE) return null
-                    if (charging && left != 1L) wordScalar(state, budget)
-                    val aMagnitude = mulExactOrNull(kotlin.math.abs(a), left) ?: return null
-                    if (charging && right != 1L) wordScalar(state, budget)
-                    val bMagnitude = mulExactOrNull(kotlin.math.abs(b), right) ?: return null
-                    if (charging) {
-                        if (budget == null) state.checkIntegerWordScalarWork() else budget.spend(work = 1)
-                    }
+                    if (a == Long.MIN_VALUE || b == Long.MIN_VALUE) return -1L
+                    if (leftWord != 1L) scalars++
+                    val aMagnitude = mulExactOrNull(kotlin.math.abs(a), leftWord) ?: return -1L
+                    if (rightWord != 1L) scalars++
+                    val bMagnitude = mulExactOrNull(kotlin.math.abs(b), rightWord) ?: return -1L
+                    visits++
                     val order = aMagnitude.compareTo(bMagnitude)
                     hasTerm = hasTerm || order != 0
                     if (live.min == live.max) continue
-                    if (charging) wordScalar(state, budget)
-                    val width = subExactOrNull(live.max, live.min) ?: return null
+                    scalars++
+                    val width = subExactOrNull(live.max, live.min) ?: return -1L
                     val cancelled = if (order <= 0) aMagnitude else bMagnitude
-                    if (charging) wordScalar(state, budget)
-                    val correction = mulExactOrNull(cancelled, width) ?: return null
-                    if (charging) wordScalar(state, budget)
-                    residual = addExactOrNull(residual, correction) ?: return null
+                    scalars++
+                    val correction = mulExactOrNull(cancelled, width) ?: return -1L
+                    scalars++
+                    residual = addExactOrNull(residual, correction) ?: return -1L
                 }
             }
         }
-        if (residual > 0L) return CombinationMinimum.Violated
-        return if (hasTerm || i < variables.size || j < other.variables.size) {
-            CombinationMinimum.Consistent
-        } else {
-            CombinationMinimum.Empty
+        val outcome = when {
+            residual > 0L -> CombinationMinimum.Violated
+            hasTerm || i < variables.size || j < other.variables.size -> CombinationMinimum.Consistent
+            else -> CombinationMinimum.Empty
         }
+        return packMinimumResult(scalars, visits, outcome)
     }
 
-    // [combine] in words: [WORD_OVERFLOW] when a value leaves a word, otherwise the row, or a marker when not [build].
-    private fun wordCombine(other: IntegerConflictRow, scales: WordScales, budget: ArithmeticLearningBudget?,
-        build: Boolean): Any? {
-        val left = scales.left
-        val right = scales.right
+    private fun packMinimumResult(scalars: Long, visits: Long, outcome: CombinationMinimum): Long =
+        (scalars shl 32) or (visits shl 2) or outcome.ordinal.toLong()
+
+    // Single-pass merge + gcd + normalization in word arithmetic. Commits [priorWork]/[priorBytes] and merge
+    // charges together once overflow is ruled out; returns [WORD_OVERFLOW] with zero charges on overflow.
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun wordCombineSinglePass(
+        other: IntegerConflictRow,
+        left: Long,
+        right: Long,
+        state: PropagationState,
+        budget: ArithmeticLearningBudget?,
+        priorWork: Long,
+        priorBytes: Long,
+    ): Any? {
         val required = variables.size.toLong() + other.variables.size
-        if (build) budget?.spend(bytes = required * 16)
-        val capacity = if (build) required.toInt() else 0
+        var work = priorWork
+        var bytes = priorBytes + required * 16L
+        // Avoid allocating merge buffers when the local byte allowance is already exhausted.
+        if (budget != null && !budget.affordsBytes(bytes)) return WORD_OVERFLOW
+        val capacity = required.toInt()
         val mergedVariables = IntArray(capacity)
         val mergedCoefficients = LongArray(capacity)
         var i = 0
@@ -424,47 +447,70 @@ internal class IntegerConflictRow private constructor(
         var size = 0
         var divisor = 0L
         while (i < variables.size || j < other.variables.size) {
-            if (build) budget?.spend() else budget?.poll()
+            poll(state, budget)
+            work++
             val firstVariable = variables.getOrElse(i) { Int.MAX_VALUE }
             val secondVariable = other.variables.getOrElse(j) { Int.MAX_VALUE }
             val nextVariable = minOf(firstVariable, secondVariable)
             var coefficient = 0L
             if (i < variables.size && firstVariable == nextVariable) {
-                if (build) budget?.scalarWords()
+                work++
+                bytes += 96L
                 val word = coefficients[i].toLongExact()
                 coefficient = if (left == 1L) word else mulExactOrNull(word, left) ?: return WORD_OVERFLOW
                 i++
             }
             if (j < other.variables.size && secondVariable == nextVariable) {
-                if (build) budget?.scalarWords()
+                work += 2L
+                bytes += 192L
                 val word = other.coefficients[j].toLongExact()
                 val contribution = if (right == 1L) word else mulExactOrNull(word, right) ?: return WORD_OVERFLOW
-                if (build) budget?.scalarWords()
                 coefficient = addExactOrNull(coefficient, contribution) ?: return WORD_OVERFLOW
                 j++
             }
             if (coefficient == 0L) continue
-            if (build) {
-                mergedVariables[size] = nextVariable
-                mergedCoefficients[size] = coefficient
-            } else if (divisor != 1L) {
-                // The normalization's gcd fold, which reads coefficients until the divisor reaches one.
+            mergedVariables[size] = nextVariable
+            mergedCoefficients[size] = coefficient
+            if (divisor != 1L) {
                 if (coefficient == Long.MIN_VALUE) return WORD_OVERFLOW
+                work++
+                bytes += 96L
                 divisor = gcdMagnitude(divisor, coefficient).toLong()
             }
             size++
         }
-        if (build) {
-            budget?.scalarWords()
-            budget?.scalarWords()
-        }
+        work += 2L
+        bytes += 192L
         val firstBound = mulExactOrNull(bound.toLongExact(), left) ?: return WORD_OVERFLOW
         val secondBound = mulExactOrNull(other.bound.toLongExact(), right) ?: return WORD_OVERFLOW
-        if (size == 0) return null
+        if (size == 0) {
+            commitWordCharge(state, budget, work, bytes)
+            return null
+        }
         val total = addExactOrNull(firstBound, secondBound) ?: return WORD_OVERFLOW
-        if (!build) return WORD_FITS
-        return normalizedSortedWords(mergedVariables, mergedCoefficients, size, total,
-            if (guard != Lit.NONE) guard else other.guard, budget, build = true)
+        work += size.toLong() * 2L
+        bytes += size.toLong() * 112L
+        if (divisor != 1L) {
+            work++
+            bytes += 96L
+        }
+        commitWordCharge(state, budget, work, bytes)
+        if (divisor != 1L) {
+            for (k in 0 until size) mergedCoefficients[k] /= divisor
+        }
+        val finalBound = if (divisor == 1L) total else total.floorDiv(divisor)
+        val mergedGuard = if (guard != Lit.NONE) guard else other.guard
+        return ConflictCombination.Violated(
+            fromWords(mergedVariables, mergedCoefficients, size, finalBound, mergedGuard),
+        )
+    }
+
+    private fun commitWordCharge(state: PropagationState, budget: ArithmeticLearningBudget?, work: Long, bytes: Long) {
+        if (budget != null) {
+            budget.spend(work = work, bytes = bytes)
+        } else if (work > 0L) {
+            state.spendIntegerWork(work)
+        }
     }
 
     private fun coefficientsFitWords(): Boolean = coefficients.all { it.fitsLong() }
@@ -735,10 +781,6 @@ internal class IntegerConflictRow private constructor(
             guard: Int): IntegerConflictRow =
             IntegerConflictRow(variables.copyOf(size), Array(size) { bigIntOf(coefficients[it]) }, bigIntOf(bound),
                 guard)
-
-        private fun wordScalar(state: PropagationState, budget: ArithmeticLearningBudget?) {
-            if (budget == null) state.checkIntegerWordScalarWork() else budget.scalarWords()
-        }
 
         private fun poll(state: PropagationState, budget: ArithmeticLearningBudget?) {
             if (budget == null) state.finiteWork.check() else budget.poll()

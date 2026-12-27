@@ -29,12 +29,15 @@ internal class AbsPropagator(private val operand: Int, private val result: Int) 
             return fail(state, null, boundLit(state, result, upper = true))
         }
         val rMax = state.intDomains[result].max
-        val rMaxAnt = boundReason(state, result, upper = true)
-        if (!state.tightenIntMin(operand, -rMax, rMaxAnt)) {
-            return fail(state, rMaxAnt, boundLit(state, operand, upper = true))
-        }
-        if (!state.tightenIntMax(operand, rMax, rMaxAnt)) {
-            return fail(state, rMaxAnt, boundLit(state, operand, upper = false))
+        val opDom = state.intDomains[operand]
+        if (-rMax > opDom.min || rMax < opDom.max) {
+            val rMaxAnt = boundReason(state, result, upper = true)
+            if (-rMax > opDom.min && !state.tightenIntMin(operand, -rMax, rMaxAnt)) {
+                return fail(state, rMaxAnt, boundLit(state, operand, upper = true))
+            }
+            if (rMax < state.intDomains[operand].max && !state.tightenIntMax(operand, rMax, rMaxAnt)) {
+                return fail(state, rMaxAnt, boundLit(state, operand, upper = false))
+            }
         }
         val input = state.intDomains[operand]
         val closestPositive = input.ceilingOrNull(0L)

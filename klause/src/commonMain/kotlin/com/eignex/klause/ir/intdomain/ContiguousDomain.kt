@@ -56,10 +56,16 @@ internal class ContiguousDomain(
                 val span = max - min + 1
                 if (span in 1..storage.bitsetThreshold) {
                     val spanI = span.toInt()
-                    val bits = LongArray((spanI + 63) ushr 6)
-                    PackedBits.fillRange(bits, 0, spanI)
-                    PackedBits.clear(bits, (value - min).toInt())
-                    BitsetDomain(min, max, bits, min, storage)
+                    if (spanI <= 64) {
+                        val allBits = if (spanI == 64) -1L else (1L shl spanI) - 1L
+                        val word = allBits and (1L shl (value - min).toInt()).inv()
+                        BitsetDomain.singleWord(min, max, word, min, storage)
+                    } else {
+                        val bits = LongArray((spanI + 63) ushr 6)
+                        PackedBits.fillRange(bits, 0, spanI)
+                        PackedBits.clear(bits, (value - min).toInt())
+                        BitsetDomain(min, max, bits, min, storage)
+                    }
                 } else {
                     RunsDomain(min, max, longArrayOf(min, value - 1, value + 1, max), storage)
                 }

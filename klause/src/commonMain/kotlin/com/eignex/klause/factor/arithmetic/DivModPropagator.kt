@@ -26,9 +26,19 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
         // Complete tuple support already implies the endpoint bounds. Wide operands can still
         // become enumerable after the bounds pass.
         if (enumerable(state)) return filterTuples(state, factorId, null)
-        val reason = collectHoleAndBoundAntecedents(state, relation.intVars)
+        var cachedReasonComputed = false
+        var cachedReason: IntArray? = null
+        fun reason(): IntArray? {
+            if (!cachedReasonComputed) {
+                cachedReason = collectHoleAndBoundAntecedents(state, relation.intVars)
+                cachedReasonComputed = true
+            }
+            return cachedReason
+        }
         val divisor = relation.divisor
-        if (divisor != null && !state.excludeIntValue(divisor, 0L, reason)) return false
+        if (divisor != null && 0L in state.intDomains[divisor] && !state.excludeIntValue(divisor, 0L, reason())) {
+            return false
+        }
         val a = state.intDomains[relation.dividend]
         val b = divisor?.let { state.intDomains[it] }
         val constant = relation.constantDivisor ?: b?.takeIf { it.min == it.max }?.min?.let(::bigIntOf)
@@ -38,7 +48,7 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
         val nonnegative = relation.convention == DivisionConvention.EUCLIDEAN || a.min >= 0L
         val nonpositive = relation.convention == DivisionConvention.TRUNCATING && a.max <= 0L
         if (!tighten(state, relation.remainder, if (nonnegative) BIG_ZERO else BIG_ZERO - remainderLimit,
-                if (nonpositive) BIG_ZERO else remainderLimit, reason)) return false
+                if (nonpositive) BIG_ZERO else remainderLimit, ::reason)) return false
         // Within each nonzero divisor sign, quotient extrema lie at operand interval endpoints.
         val divisors = if (constant != null) listOf(constant) else {
             val domain = checkNotNull(b)
@@ -67,22 +77,22 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
             exactQuotients.map { (product, value) -> divideBound(product, value, roundUp = false) }
                 .reduce { first, second -> maxOf(first, second) },
         )
-        if (!tighten(state, relation.quotient, lowerQ, upperQ, reason)) return false
+        if (!tighten(state, relation.quotient, lowerQ, upperQ, ::reason)) return false
         val q = state.intDomains[relation.quotient]
         val r = state.intDomains[relation.remainder]
         val products = divisors.flatMap { value -> listOf(value * bigIntOf(q.min), value * bigIntOf(q.max)) }
         val lowerProduct = products.reduce { first, second -> minOf(first, second) }
         val upperProduct = products.reduce { first, second -> maxOf(first, second) }
         if (!tighten(state, relation.dividend, lowerProduct + bigIntOf(r.min),
-                upperProduct + bigIntOf(r.max), reason)) return false
+                upperProduct + bigIntOf(r.max), ::reason)) return false
         val currentA = state.intDomains[relation.dividend]
         if (!tighten(state, relation.remainder, bigIntOf(currentA.min) - upperProduct,
-                bigIntOf(currentA.max) - lowerProduct, reason)) return false
-        if (divisor != null && !filterDivisor(state, divisor, reason)) return false
-        return !enumerable(state) || filterTuples(state, factorId, reason)
+                bigIntOf(currentA.max) - lowerProduct, ::reason)) return false
+        if (divisor != null && !filterDivisor(state, divisor, ::reason)) return false
+        return !enumerable(state) || filterTuples(state, factorId, reason())
     }
 
-    private fun filterDivisor(state: PropagationState, divisor: Int, reason: IntArray?): Boolean {
+    private fun filterDivisor(state: PropagationState, divisor: Int, reason: () -> IntArray?): Boolean {
         val currentR = state.intDomains[relation.remainder]
         val minimumMagnitude = when {
             currentR.min > 0L -> bigIntOf(currentR.min)
@@ -142,10 +152,14 @@ internal class DivModPropagator(private val relation: DivMod) : Propagator {
     }
 
     private fun tighten(state: PropagationState, variable: Int, lower: BigInt, upper: BigInt,
-        reason: IntArray?): Boolean {
+        reason: () -> IntArray?): Boolean {
         val domain = state.intDomains[variable]
         if (lower > bigIntOf(domain.max) || upper < bigIntOf(domain.min)) return false
-        if (lower > bigIntOf(domain.min) && !state.tightenIntMin(variable, lower.toLongExact(), reason)) return false
-        return upper >= bigIntOf(domain.max) || state.tightenIntMax(variable, upper.toLongExact(), reason)
+        val tightenMin = lower > bigIntOf(domain.min)
+        val tightenMax = upper < bigIntOf(domain.max)
+        if (!tightenMin && !tightenMax) return true
+        val ant = reason()
+        if (tightenMin && !state.tightenIntMin(variable, lower.toLongExact(), ant)) return false
+        return !tightenMax || state.tightenIntMax(variable, upper.toLongExact(), ant)
     }
 }

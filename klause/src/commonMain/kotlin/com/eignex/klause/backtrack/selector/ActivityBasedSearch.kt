@@ -30,28 +30,45 @@ internal class ActivityBasedSearch(
 
     // Combined bool+int heap keyed on raw activity; the dom(v) divider applies at pick time.
     private var heap: IndexedMaxHeap? = null
+    private var lastSession: PropagationSession? = null
     private var numBoolCached: Int = 0
     private var numIntCached: Int = 0
     private val pickSkipBuffer = IntArrayList(16)
 
-    private fun ensureSized(numBool: Int, numInt: Int) {
+    override val tracksUnassign: Boolean get() = true
+
+    private fun ensureSized(session: PropagationSession, numBool: Int, numInt: Int) {
         if (heap != null && numBoolCached == numBool && numIntCached == numInt) return
-        val h = IndexedMaxHeap(numBool + numInt)
-        for (i in 0 until numBool + numInt) h.insert(i, 1.0)
-        heap = h
+        heap = IndexedMaxHeap.fullWithUniformKey(numBool + numInt, 1.0)
+        lastSession = session
         numBoolCached = numBool
         numIntCached = numInt
     }
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? {
         val problem = session.problem
-        ensureSized(problem.numBoolVars, problem.numIntVars)
+        ensureSized(session, problem.numBoolVars, problem.numIntVars)
+        val h = requireNotNull(heap)
+        if (session !== lastSession) {
+            lastSession = session
+            restoreAllHeapIds(h, numBoolCached + numIntCached)
+        }
         return pickByActivityWithDomDivider(
-            heap = requireNotNull(heap),
+            heap = h,
             session = session,
             numBool = numBoolCached,
+            numInt = numIntCached,
             skip = pickSkipBuffer,
         )
+    }
+
+    override fun onUnassign(varRef: VarRef) {
+        val h = heap ?: return
+        val id = when (varRef) {
+            is VarRef.Bool -> if (varRef.varId in 0 until numBoolCached) varRef.varId else -1
+            is VarRef.IntVar -> if (varRef.varId in 0 until numIntCached) numBoolCached + varRef.varId else -1
+        }
+        if (id >= 0 && !h.contains(id)) h.restore(id)
     }
 
     override fun onPropagation(implied: PropagationResult.Implied) {
@@ -76,6 +93,7 @@ internal class ActivityBasedSearch(
     override fun onRestart() {
         if (resetOnRestart) {
             val h = heap ?: return
+            restoreAllHeapIds(h, numBoolCached + numIntCached)
             h.resetAllKeysInIdOrder(1.0)
             increment = 1.0
         }
