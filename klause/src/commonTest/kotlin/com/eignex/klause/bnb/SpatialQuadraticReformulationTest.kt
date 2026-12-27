@@ -171,6 +171,40 @@ class SpatialQuadraticReformulationTest {
     }
 
     @Test
+    fun `coalesced duplicate quadratic terms with rounding loss decline unbounded certification`() {
+        // Distinct ops for x*x, x*y, and two copies of y*y with weights 1, -2, 1, -2^-55:
+        // exact objective is (x - y)^2 - 2^-55 * y^2 (unbounded below along x = y).
+        val tiny = 1.0 / (1L shl 55).toDouble()
+        val cols = listOf(
+            SpatialColumnSpec("x", BnbColumnKind.REAL),
+            SpatialColumnSpec("y", BnbColumnKind.REAL),
+            SpatialColumnSpec("xx", BnbColumnKind.REAL),
+            SpatialColumnSpec("xy", BnbColumnKind.REAL),
+            SpatialColumnSpec("yy1", BnbColumnKind.REAL),
+            SpatialColumnSpec("yy2", BnbColumnKind.REAL),
+        )
+        val ops = listOf(
+            SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 2, readsSlack = false),
+            SpatialOpNode(1, NonlinearOperator.Product, intArrayOf(0, 1), 3, readsSlack = false),
+            SpatialOpNode(2, NonlinearOperator.Square, intArrayOf(1), 4, readsSlack = false),
+            SpatialOpNode(3, NonlinearOperator.Square, intArrayOf(1), 5, readsSlack = false),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = emptyList(),
+            ops = ops,
+            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 1.0, -2.0, 1.0, -tiny)),
+        )
+
+        val direct = trySolveDirectNumericalConvexQp(graph, 1e-6, ExecutionControl.Never)
+        if (direct != null) {
+            assertNull(direct.certifiedDualBound)
+        }
+        val reformulated = reformulateNumericalQuadratics(graph, ExecutionControl.Never)
+        assertEquals(graph, reformulated)
+    }
+
+    @Test
     fun `binary only product block stays intact for BQP and RLT cuts`() {
         val cols = listOf(
             SpatialColumnSpec("b0", BnbColumnKind.BOOLEAN, 0.0, 1.0),

@@ -595,12 +595,20 @@ internal object NumericalConvexQpSolver {
         var deltaE = problem.constantSourceErr
         if (!deltaE.isFinite() || deltaE < 0.0) return null
 
-        // Account for non-dyadic source-coefficient rounding in H on each variable (bounded box required).
+        // Account for non-dyadic source-coefficient and Hessian coalescing rounding errors on each variable.
         val hSrcErr = problem.hessianSourceErr
-        if (hSrcErr != null) {
+        val hCoalErr = problem.hessian.coalesceRowErrors
+        if (hSrcErr != null || hCoalErr != null) {
             for (j in 0 until n) {
-                val rSum = hSrcErr[j]
+                val sErr = hSrcErr?.get(j) ?: 0.0
+                val cErr = hCoalErr?.get(j) ?: 0.0
+                val rSum = when {
+                    sErr == 0.0 -> cErr
+                    cErr == 0.0 -> sErr
+                    else -> (sErr + cErr).nextUp()
+                }
                 if (rSum <= 0.0) continue
+                if (!rSum.isFinite()) return null
                 val lo = problem.varLower[j]
                 val hi = problem.varUpper[j]
                 if (!lo.isFinite() || !hi.isFinite()) return null

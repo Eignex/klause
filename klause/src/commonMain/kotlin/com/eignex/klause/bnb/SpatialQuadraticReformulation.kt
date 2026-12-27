@@ -495,14 +495,40 @@ internal fun computeOperatorMonotonicity(
         for (col in g.row.columns) guardedCols.add(col)
     }
 
+    // Single linear pass over all non-objective linear rows to record per-column monotonicity needs in O(nnz).
+    val rowNeedUnder = BooleanArray(graph.numColumns)
+    val rowNeedOver = BooleanArray(graph.numColumns)
+    val mergedRow = MutableIntDoubleMap()
+    for (rowIdx in graph.linearRows.indices) {
+        if (binding != null && rowIdx == binding.objRowIdx) continue
+        val row = graph.linearRows[rowIdx]
+        val hasHi = row.upper.isFinite()
+        val hasLo = row.lower.isFinite()
+        if (!hasHi && !hasLo) continue
+        mergedRow.clear()
+        for (k in row.columns.indices) {
+            val col = row.columns[k]
+            mergedRow.put(col, mergedRow.getOrDefault(col, 0.0) + row.coefficients[k])
+        }
+        mergedRow.forEach { col, coeff ->
+            if (coeff == 0.0) return@forEach
+            if (hasHi) {
+                if (coeff > 0.0) rowNeedUnder[col] = true else rowNeedOver[col] = true
+            }
+            if (hasLo) {
+                if (coeff > 0.0) rowNeedOver[col] = true else rowNeedUnder[col] = true
+            }
+        }
+    }
+
     return Array(numOps) { idx ->
         val op = graph.ops[idx]
         val w = op.result
         if (graph.isNonlinearArgument[w] || producerCount[w] > 1 || w in protectedColumns || w in guardedCols) {
             return@Array EstimatorNeed.BOTH
         }
-        var needUnder = false
-        var needOver = false
+        var needUnder = rowNeedUnder[w]
+        var needOver = rowNeedOver[w]
         val spec = graph.columns[w]
         // w >= lo is tightened by overestimators (lo <= over); w <= hi is tightened by underestimators (under <= hi).
         if (spec.lower.isFinite() && (op.operator != NonlinearOperator.Square || spec.lower > 0.0)) {
@@ -518,27 +544,6 @@ internal fun computeOperatorMonotonicity(
             val directObj = graph.objective?.coefficients?.getOrNull(w) ?: 0.0
             if (directObj > 0.0) needUnder = true
             else if (directObj < 0.0) needOver = true
-        }
-
-        val rows = graph.rowsByColumn[w]
-        for (rPos in rows.indices) {
-            val rowIdx = rows[rPos]
-            if (binding != null && rowIdx == binding.objRowIdx) continue
-            val row = graph.linearRows[rowIdx]
-            var coeff = 0.0
-            for (k in row.columns.indices) {
-                if (row.columns[k] == w) coeff += row.coefficients[k]
-            }
-            if (coeff == 0.0) continue
-            // sum <= upper: positive coeff wants w small (needs underestimator); negative coeff wants w large.
-            if (row.upper.isFinite()) {
-                if (coeff > 0.0) needUnder = true else needOver = true
-            }
-            // sum >= lower: positive coeff wants w large (needs overestimator); negative coeff wants w small.
-            if (row.lower.isFinite()) {
-                if (coeff > 0.0) needOver = true else needUnder = true
-            }
-            if (needUnder && needOver) break
         }
 
         when {
@@ -811,10 +816,13 @@ internal fun reformulateNumericalQuadratics(
                     if (compOps.isEmpty()) continue
                     val dense = hessian.extractDenseBlock(nodes, globalToLocal)
                     val psd = pivotedLdltPsd(dense, stop, allowGershgorinShift = true)
+                    val coalErr = hessian.coalesceRowErrors
                     if (psd is PsdBlockResult.PositiveSemidefinite) {
                         val combinedResid = DoubleArray(nodes.size) { local ->
                             val base = if (psd.gershgorinCertifiedPsd) 0.0 else psd.rowResidualSums[local]
-                            addErrorUpper(base, objSourceErr[nodes[local]])
+                            val col = nodes[local]
+                            val src = addErrorUpper(objSourceErr[col], coalErr?.get(col) ?: 0.0)
+                            addErrorUpper(base, src)
                         }
                         val delta = residualBoxDelta(nodes, combinedResid) ?: continue
                         val savedCols = columns.size
@@ -867,7 +875,9 @@ internal fun reformulateNumericalQuadratics(
                     ) {
                         val eig = symmetricEigen(dense, stop) ?: continue
                         val combinedResid = DoubleArray(nodes.size) { local ->
-                            addErrorUpper(eig.rowResidualSums[local], objSourceErr[nodes[local]])
+                            val col = nodes[local]
+                            val src = addErrorUpper(objSourceErr[col], coalErr?.get(col) ?: 0.0)
+                            addErrorUpper(eig.rowResidualSums[local], src)
                         }
                         var delta = residualBoxDelta(nodes, combinedResid) ?: continue
                         var maxXSq = 1.0
@@ -1125,9 +1135,14 @@ internal fun reformulateNumericalQuadratics(
             val dense = hessian.extractDenseBlock(localNodes, localScratch)
             val psd = pivotedLdltPsd(dense, stop, allowGershgorinShift = true)
             if (psd !is PsdBlockResult.PositiveSemidefinite) continue
+            val rowCoalErr = hessian.coalesceRowErrors
             val combinedResid = DoubleArray(nodes.size) { local ->
                 val base = if (psd.gershgorinCertifiedPsd) 0.0 else psd.rowResidualSums[local]
-                addErrorUpper(base, rowSourceErr.getOrDefault(nodes[local], 0.0))
+                val src = addErrorUpper(
+                    rowSourceErr.getOrDefault(nodes[local], 0.0),
+                    rowCoalErr?.get(localNodes[local]) ?: 0.0,
+                )
+                addErrorUpper(base, src)
             }
             val delta = residualBoxDelta(nodes, combinedResid) ?: continue
             val savedCols = columns.size

@@ -23,6 +23,7 @@ internal class SparseSymmetricMatrix(
     val rowIndices: IntArray,
     val colIndices: IntArray,
     val values: DoubleArray,
+    val coalesceRowErrors: DoubleArray? = null,
 ) {
     init {
         require(dimension >= 0)
@@ -159,13 +160,31 @@ internal class SparseSymmetricMatrix(
             vals: DoubleArray,
         ): SparseSymmetricMatrix {
             val perRow = Array(dimension) { MutableIntDoubleMap() }
+            var rowErrs: DoubleArray? = null
             for (k in vals.indices) {
                 val v = vals[k]
                 if (v == 0.0) continue
                 val a = minOf(rows[k], cols[k])
                 val b = maxOf(rows[k], cols[k])
-                val next = perRow[a].getOrDefault(b, 0.0) + v
-                if (next == 0.0) perRow[a].remove(b) else perRow[a].put(b, next)
+                val map = perRow[a]
+                if (map.containsKey(b)) {
+                    val prev = map.getOrDefault(b, 0.0)
+                    val next = prev + v
+                    // Knuth TwoSum error: exact rounding loss of `prev + v` in binary64.
+                    val dv = next - prev
+                    val err = abs((prev - (next - dv)) + (v - dv))
+                    if (err != 0.0 || !next.isFinite()) {
+                        val errs = rowErrs ?: DoubleArray(dimension).also { rowErrs = it }
+                        val bound = if (err.isFinite()) err.nextUp() else Double.POSITIVE_INFINITY
+                        errs[a] = if (errs[a] == 0.0) bound else (errs[a] + bound).nextUp()
+                        if (a != b) {
+                            errs[b] = if (errs[b] == 0.0) bound else (errs[b] + bound).nextUp()
+                        }
+                    }
+                    if (next == 0.0) map.remove(b) else map.put(b, next)
+                } else {
+                    map.put(b, v)
+                }
             }
             var nnz = 0
             for (r in 0 until dimension) nnz += perRow[r].size
@@ -187,7 +206,7 @@ internal class SparseSymmetricMatrix(
                     idx++
                 }
             }
-            return SparseSymmetricMatrix(dimension, outR, outC, outV)
+            return SparseSymmetricMatrix(dimension, outR, outC, outV, rowErrs)
         }
     }
 }
