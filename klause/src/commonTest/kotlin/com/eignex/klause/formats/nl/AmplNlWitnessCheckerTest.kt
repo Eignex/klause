@@ -369,6 +369,37 @@ class AmplNlWitnessCheckerTest {
         assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(1.0)))
     }
 
+    @Test
+    fun `direct checking should evaluate wide sums of conditional common expressions in linear work`() {
+        val count = 2_000
+        val source = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0",
+            commonExpressions = "0 0 0 ${count + 1} 0",
+        ) + buildString {
+            for (i in 1..count) {
+                appendLine("V$i 0 1")
+                appendLine("v0")
+            }
+            appendLine("V${count + 1} 0 1")
+            appendLine("o54")
+            appendLine(count)
+            for (i in 1..count) {
+                appendLine("o35")
+                appendLine("v0")
+                appendLine("v$i")
+                appendLine("n0")
+            }
+            appendLine("C0")
+            appendLine("v${count + 1}")
+            appendLine("r")
+            appendLine("4 $count")
+            appendLine("b")
+            appendLine("4 1")
+        }
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(1.0)))
+    }
+
     private fun assertJudgedAlike(
         body: String,
         row: String,
