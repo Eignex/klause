@@ -42,6 +42,8 @@ import com.eignex.klause.model.IntColumn
 import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntLit
+import com.eignex.klause.model.IntScale
+import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.InverseChannel
 import com.eignex.klause.model.LexExpr
 import com.eignex.klause.model.MddExpr
@@ -69,6 +71,12 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.times
 import com.eignex.klause.factor.circuit.Circuit as CircuitFactor
 import com.eignex.klause.factor.global.AllDifferent as AllDifferentFactor
 import com.eignex.klause.factor.global.GlobalCardinality as GccFactor
@@ -199,6 +207,7 @@ internal fun Lowering.assertExpr(expr: BoolExpr) {
     }
 }
 
+@Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
 internal fun Lowering.assertTable(t: TableConstraint) {
     val arity = t.terms.size
     if (arity == 0) {
@@ -228,6 +237,14 @@ internal fun Lowering.assertTable(t: TableConstraint) {
         }
         if (matched == t.negative) factors.postContradiction(newBoolVar())
         return
+    }
+    // Keep the comparison decomposition when any term reads an open integer (Table/ConflictTable have no
+    // enforcing theory encoder) or is an affine expression whose materialized bounds exceed 32-bit Int.
+    for (k in 0 until varPos.size) {
+        if (!canLowerNativeTableTerm(lifted[varPos[k]])) {
+            assertExpr(expandTableLifted(lifted, t.tuples, t.negative))
+            return
+        }
     }
     val rawXs = IntArray(varPos.size) { materializeIntVar(lifted[varPos[it]]) }
     // Deduplicate repeated variables in the scope so every kept tuple agrees across repeated columns.
@@ -276,20 +293,54 @@ internal fun Lowering.assertTable(t: TableConstraint) {
     factors += if (t.negative) ConflictTable(xs, flat.toLongArray()) else Table(xs, flat.toLongArray())
 }
 
-internal fun Lowering.expandTable(t: TableConstraint): BoolExpr {
-    val lifted = t.terms.map { lift(it) }
-    val tuples = t.tuples.map { tup ->
+internal fun Lowering.expandTable(t: TableConstraint): BoolExpr =
+    expandTableLifted(t.terms.map { lift(it) }, t.tuples, t.negative)
+
+private fun expandTableLifted(lifted: List<IntExpr>, rawTuples: List<List<Int>>, negative: Boolean): BoolExpr {
+    val tuples = rawTuples.map { tup ->
         And(
             lifted.indices.map { i ->
                 IntCompare(lifted[i], IntCmpOp.EQ, IntLit(tup[i]))
             },
         )
     }
-    return if (t.negative) {
+    return if (negative) {
         And(tuples.map { Not(it) })
     } else {
         if (tuples.size == 1) tuples[0] else Or(tuples)
     }
+}
+
+private val INT_MIN_BIG = bigIntOf(Int.MIN_VALUE.toLong())
+private val INT_MAX_BIG = bigIntOf(Int.MAX_VALUE.toLong())
+
+private fun Lowering.canLowerNativeTableTerm(expr: IntExpr): Boolean {
+    if (expr is IntColumn) return !problemBuilder.isOpen(expr.id)
+    val (lo, hi) = exactAffineRange(expr) ?: return false
+    return lo >= INT_MIN_BIG && hi <= INT_MAX_BIG
+}
+
+private fun Lowering.exactAffineRange(expr: IntExpr): Pair<BigInt, BigInt>? = when (expr) {
+    is IntLit -> bigIntOf(expr.value.toLong()).let { it to it }
+    is IntColumn -> if (problemBuilder.isOpen(expr.id)) null else intDomains[expr.id].let {
+        bigIntOf(it.min) to bigIntOf(it.max)
+    }
+    is IntScale -> {
+        val (lo, hi) = exactAffineRange(expr.child) ?: return null
+        val c = bigIntOf(expr.coeff.toLong())
+        if (expr.coeff >= 0) (lo * c) to (hi * c) else (hi * c) to (lo * c)
+    }
+    is IntSum -> {
+        var lo = BIG_ZERO
+        var hi = BIG_ZERO
+        for (ch in expr.children) {
+            val (cLo, cHi) = exactAffineRange(ch) ?: return null
+            lo += cLo
+            hi += cHi
+        }
+        lo to hi
+    }
+    else -> null
 }
 
 internal fun Lowering.assertFloatLinear(constraint: FloatLinearConstraint) {

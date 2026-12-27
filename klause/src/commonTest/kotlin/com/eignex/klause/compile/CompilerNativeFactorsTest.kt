@@ -29,6 +29,7 @@ import com.eignex.klause.model.FactorConstraint
 import com.eignex.klause.model.Iff
 import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.IntCompare
+import com.eignex.klause.model.IntDomainSpec
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntRef
 import com.eignex.klause.model.IntSpec
@@ -45,6 +46,9 @@ import com.eignex.klause.schema.factor
 import com.eignex.klause.schema.iff
 import com.eignex.klause.schema.lexLeq
 import com.eignex.klause.schema.lexLt
+import com.eignex.klause.solver.pipeline.source
+import com.eignex.klause.solver.plan.ProblemPipeline
+import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.skema.SchemaDef
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
@@ -294,6 +298,45 @@ class CompilerNativeFactorsTest {
             setOf(1L to 2L, 2L to 1L),
             negSamples.map { it.intValue(0) to it.intValue(1) }.toSet(),
         )
+    }
+
+    @Test
+    fun `table constraints with wide affine terms or open integers should preserve exact lowering`() {
+        val wideAffine = SchemaDef<SchemaEntry>(
+            mapOf(
+                "x" to IntSpec(0, Int.MAX_VALUE),
+                "y" to IntSpec(0, Int.MAX_VALUE),
+                "t" to NamedConstraint(
+                    TableConstraint(
+                        terms = listOf(IntSum(listOf(IntRef("x"), IntRef("y")))),
+                        tuples = listOf(listOf(1)),
+                        negative = false,
+                    ),
+                ),
+            ),
+        ).compile()
+        val wideSat = assertIs<SolveResult.Sat>(
+            BacktrackSolver(wideAffine.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        assertEquals(1L, wideSat.assignment.intValue(0) + wideSat.assignment.intValue(1))
+
+        val openNeg = SchemaDef<SchemaEntry>(
+            mapOf(
+                "x" to IntDomainSpec(),
+                "t" to NamedConstraint(
+                    TableConstraint(
+                        terms = listOf(IntRef("x")),
+                        tuples = listOf(listOf(1)),
+                        negative = true,
+                    ),
+                ),
+            ),
+        ).compile()
+        assertEquals(ProblemPipeline.EXACT_LIRA, openNeg.problem.componentPlan().theoryPipeline)
+        val openSat = assertIs<SolveResult.Sat>(
+            BacktrackSolver.source(openNeg.problem).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        assertTrue(openSat.assignment.intValue(0) != 1L)
     }
 
     @Test

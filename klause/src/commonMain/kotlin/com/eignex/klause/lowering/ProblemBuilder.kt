@@ -66,6 +66,8 @@ internal class ProblemBuilder(
         if (upper) openUpper += id
     }
 
+    fun isOpen(id: Int): Boolean = id in openLower || id in openUpper
+
     fun restrictInt(id: Int, domain: IntDomain) {
         allocatedIntDomains[id] = domain.withStorage(settings.storage)
         openLower.remove(id)
