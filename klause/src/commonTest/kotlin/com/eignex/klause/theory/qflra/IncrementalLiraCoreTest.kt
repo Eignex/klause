@@ -904,7 +904,7 @@ class IncrementalLiraCoreTest {
                             basis = Basis(IntArray(0), emptyArray()),
                             objective = 0.0,
                             duals = DoubleArray(res.duals.size) { 1.0 },
-                            primal = DoubleArray(res.primal.size),
+                            primal = DoubleArray(res.primal.size) { if (it == 0) 0.0 else Double.NaN },
                             optimal = true,
                             exactState = res.exactState,
                         )
