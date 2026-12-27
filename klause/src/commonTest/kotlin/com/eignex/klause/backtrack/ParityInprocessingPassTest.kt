@@ -249,7 +249,7 @@ class ParityInprocessingPassTest {
         val m = terms.size
         for (bits in 0 until (1 shl m)) {
             if ((bits.countOneBits() and 1) == rhs) continue
-            // Expand Cartesian product: forbidden term=1 contributes (~l1 | ~l2); forbidden term=0 splits into l1 and l2.
+            // Expand Cartesian product: forbidden term=1 emits (~l1 | ~l2); term=0 splits into l1 and l2.
             var clauses = listOf(emptyList<Int>())
             for (t in 0 until m) {
                 val term = terms[t]
@@ -279,7 +279,7 @@ class ParityInprocessingPassTest {
             xorClauses(0, 1, 2, 3, 4, rhs = 1),
             xorClauses(0, 1, 2, 3, 4, 5, rhs = 0),
             xorClauses(0, 2, 4, 5, rhs = 1),
-            xorClauses(1, 3, 4, 5, rhs = 0),
+            xorClauses(1, 2, 4, 5, rhs = 0),
         )
         val unsatProblem = parityProblem(
             6,
@@ -393,6 +393,34 @@ class ParityInprocessingPassTest {
             4,
             partialRow0,
             camouflagedXorClauses(listOf(x0, x1, g), rhs = 1, subsumed = true),
+        )
+        val unsat = assertIs<SolveResult.Unsat>(solve(problem, native = true))
+        assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
+    }
+
+    @Test
+    fun `partially subsumed multi gate camouflaged xor should recover via subset remainder weakening`() {
+        val g1 = intArrayOf(Lit.make(1, true), Lit.make(2, true))
+        val g2 = intArrayOf(Lit.make(3, true), Lit.make(4, true))
+        val z = intArrayOf(Lit.make(0, true))
+        // Encode g1 ^ g2 ^ z == 0 with (g1=0, g2=0, z=1) partially subsumed: (2|4|~0) is replaced by (~1|2|~3|4|~0).
+        val partialTwoGate = listOf(
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false),
+                Lit.make(3, false), Lit.make(4, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, false), Lit.make(4, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true), Lit.make(3, false), Lit.make(4, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(4, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true),
+                Lit.make(3, false), Lit.make(4, true))),
+        )
+        val problem = parityProblem(
+            5,
+            partialTwoGate,
+            camouflagedXorClauses(listOf(z, g1, g2), rhs = 1, subsumed = true),
         )
         val unsat = assertIs<SolveResult.Unsat>(solve(problem, native = true))
         assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
