@@ -70,10 +70,9 @@ class SmtLibModeRoutingTest {
             (exit)
             """,
             """
-            (set-logic QF_UFBV)
-            (declare-fun f ((_ BitVec 8)) (_ BitVec 8))
+            (set-logic QF_BV)
             (declare-const a (_ BitVec 8))
-            (assert (= (f a) #x03))
+            (assert (= (bvadd a #x01) #x03))
             (check-sat)
             """,
             """
@@ -130,6 +129,20 @@ class SmtLibModeRoutingTest {
             (declare-fun f (Int) Int)
             (declare-const x Int)
             (assert (= (f x) 5))
+            (check-sat)
+            """,
+            """
+            (set-logic QF_AUFBV)
+            (declare-fun f ((_ BitVec 8)) (_ BitVec 8))
+            (declare-const a (Array (_ BitVec 8) (_ BitVec 8)))
+            (assert (= (f (select a #x00)) #x03))
+            (check-sat)
+            """,
+            """
+            (set-logic QF_UFDTBV)
+            (declare-datatype Box ((box (v (_ BitVec 4)))))
+            (declare-const b Box)
+            (assert (= (v b) #x5))
             (check-sat)
             """,
         )

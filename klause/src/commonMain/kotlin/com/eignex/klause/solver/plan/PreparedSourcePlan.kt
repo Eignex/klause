@@ -508,6 +508,10 @@ internal fun Problem.requiresPolynomialCompletion(
             break
         }
     }
+    if (!openInteger && numRealVars == 0 && projections.supportsPropagation) {
+        cancellation.pollStop()
+        return false
+    }
     for (index in factors.indices) {
         if (cancellation.pollStop()) return false
         val factor = factors[index]
@@ -534,9 +538,22 @@ internal fun Problem.preparedWithComponents(
     maximize: Boolean = false,
 ): PreparedSourcePlan {
     ownership.requireSource(this)
-    val finiteFactors = ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.CP }
-    val sharedFactors = ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.SHARED }
-    val theoryFactors = ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.THEORY }
+    val allShared = !ownership.hasExplicitFactorOwners && ownership.factorProjections.allBuiltInClauses
+    val finiteFactors = if (allShared) {
+        ComponentIndices.range(0)
+    } else {
+        ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.CP }
+    }
+    val sharedFactors = if (allShared) {
+        ComponentIndices.range(numFactors)
+    } else {
+        ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.SHARED }
+    }
+    val theoryFactors = if (!ownership.hasExplicitFactorOwners) {
+        ComponentIndices.range(0)
+    } else {
+        ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.THEORY }
+    }
     val finiteIntegers = ownership.cpIntVars.toList()
     val completion = when (ownership.theoryPipeline) {
         ProblemPipeline.EXACT_LRA -> checkedCompletionContract(ProcedureCompleteness.DECISION)
@@ -557,8 +574,13 @@ internal fun Problem.preparedWithComponents(
     }
     val completionNeeded = ownership.hasTheoryComponent || numRealVars != 0
     val completeSource = !completionNeeded || completion.support(ExecutionStrategy.COMPLETE).runnable
+    val combinedFiniteFactors: Iterable<Int> = when {
+        finiteFactors.isEmpty() -> sharedFactors
+        sharedFactors.isEmpty() -> finiteFactors
+        else -> sequenceOf(finiteFactors, sharedFactors).flatten().asIterable()
+    }
     val finite = finiteComponentContract(
-        sequenceOf(finiteFactors, sharedFactors).flatten().asIterable(),
+        combinedFiniteFactors,
         finiteIntegers,
         ownership,
         completeSource,

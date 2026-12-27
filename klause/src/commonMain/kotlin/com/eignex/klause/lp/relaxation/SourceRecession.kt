@@ -303,7 +303,7 @@ private fun rowKeeps(
         LinearOp.LE -> (free || (if (strict) side < 0 else side <= 0)) && sign <= 0
         LinearOp.GE -> (free || (if (strict) side > 0 else side >= 0)) && sign >= 0
         LinearOp.EQ -> (free || side == 0) && sign == 0
-        LinearOp.NE -> side != 0 && slope.isZero
+        LinearOp.NE -> side != 0 && (slope.isZero || slope.signum() == side)
     }
 }
 
@@ -366,9 +366,9 @@ private fun LinearRow.keeps(point: Sample, ray: SourceRay, sided: Boolean = true
         LinearOp.LE -> (free || (if (strictSide) activity < bound else activity <= bound)) && sign <= 0
         LinearOp.GE -> (free || (if (strictSide) activity > bound else activity >= bound)) && sign >= 0
         LinearOp.EQ -> (free || activity == bound) && sign == 0
-        // An integer row that moves away from the excluded value never meets it.
+        // A row that moves away from the excluded value never meets it.
         LinearOp.NE -> activity != bound &&
-            (movement.isZero || (!overReals && movement.signum() == activity.compareTo(bound)))
+            (movement.isZero || movement.signum() == activity.compareTo(bound))
     }
 }
 
@@ -739,7 +739,7 @@ private inline fun keepsRealRowNumerical(
         if (Term.isReal(r)) overReals = true
     }
     if (!valid || !activity.isFinite() || !actMag.isFinite() || !slope.isFinite() || !slopeMag.isFinite()) return false
-    val free = !rowSided && !strictSide && overReals
+    val free = !rowSided && !strictSide && comparison != LinearOp.NE && overReals
     val slopeErr = (termCount + 4) * UNIT_ROUNDOFF * slopeMag
     val actErr = (termCount + 4) * UNIT_ROUNDOFF * actMag + termCount * Double.MIN_VALUE
     if (!slopeErr.isFinite() || !actErr.isFinite()) return false
@@ -755,6 +755,6 @@ private inline fun keepsRealRowNumerical(
         LinearOp.LE -> (free || if (strictSide) activity + actErr < bound else activity + actErr <= bound) && sign <= 0
         LinearOp.GE -> (free || if (strictSide) activity - actErr > bound else activity - actErr >= bound) && sign >= 0
         LinearOp.EQ -> (free || (activity == bound && actErr == 0.0)) && sign == 0
-        LinearOp.NE -> abs(activity - bound) > actErr && nonzeroSlopeTerms == 0
+        LinearOp.NE -> (activity + actErr < bound && sign <= 0) || (activity - actErr > bound && sign >= 0)
     }
 }

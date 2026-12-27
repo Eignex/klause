@@ -258,7 +258,7 @@ object SourceSetup {
                 )
         }
         val activeRequest = if (problem === rawProblem) request else request.withCertifiedProblem(problem)
-        if (problem.factors.any {
+        if (problem.numRealVars != 0 && problem.factors.any {
                 it is com.eignex.klause.factor.arithmetic.ExactRealEquality && it.value.algebraic == null
             }) {
             val exact = if (activeRequest.callerObjective != null) {
@@ -396,6 +396,7 @@ internal fun stopReason(stop: ExecutionControl): TerminationReason {
 // closed sets only, so a supremum such a relation leaves unattained is the linear theory's to report. An
 // unconditional strict row with a margin states the closed row `a·x <= b - margin`.
 private fun Problem.statesOpenRealComparison(): Boolean {
+    if (numRealVars == 0) return false
     val margin = semantics.effective.feasibilityTolerance.strictMargin()
     return factors.any { factor ->
         factor.variables.reals.isNotEmpty() && !factor.statesStrictMargin(margin) &&

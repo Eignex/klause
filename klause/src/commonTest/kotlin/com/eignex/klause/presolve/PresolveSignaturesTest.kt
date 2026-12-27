@@ -1,9 +1,12 @@
 package com.eignex.klause.presolve
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.StreamingKeySink
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.PresolveEffortStats
 import com.eignex.klause.stats.PresolveInvocationOutcome
@@ -131,5 +134,30 @@ class PresolveSignaturesTest {
         assertEquals(fastSigs["presolve.pass.bve"], chargeSigs["presolve.pass.bve"])
         assertNotEquals(fastSigs["presolveOutcomes"], outcomeSigs["presolveOutcomes"])
         assertEquals(fastSigs["presolveCharges"], outcomeSigs["presolveCharges"])
+    }
+
+    @Test
+    fun `clause streaming structural key should match materialized key across clause shapes`() {
+        val clauses = listOf(
+            Clause(intArrayOf(Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, false))),
+            Clause(intArrayOf(Lit.make(3, true), Lit.make(1, false), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(4, false), Lit.make(1, true), Lit.make(3, false), Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(1, false), Lit.make(2, true))),
+            Clause(
+                intArrayOf(
+                    Lit.make(5, true), Lit.make(2, false), Lit.make(4, true), Lit.make(0, false), Lit.make(3, true),
+                ),
+            ),
+        )
+        for (clause in clauses) {
+            val expected = ArrayList<Long>()
+            clause.structuralKey().writeTo { expected.add(it) }
+            val streamed = ArrayList<Long>()
+            clause.writeStructuralKey(StreamingKeySink { streamed.add(it) })
+            assertEquals(expected, streamed)
+        }
     }
 }

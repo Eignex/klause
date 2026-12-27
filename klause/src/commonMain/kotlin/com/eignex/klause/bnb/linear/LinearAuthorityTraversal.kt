@@ -6,12 +6,12 @@ import com.eignex.klause.bnb.BnbBranchChild
 import com.eignex.klause.bnb.BnbBranchSource
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbIncumbentCheck
+import com.eignex.klause.bnb.BnbLpAdapter
 import com.eignex.klause.bnb.BnbNode
-import com.eignex.klause.bnb.BnbNodeAdapter
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.BnbTuning
-import com.eignex.klause.bnb.integerBranchChildren
+import com.eignex.klause.bnb.BranchSelection
 import com.eignex.klause.evidence.SourceBoundImport
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
@@ -47,7 +47,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.floor
 
-// `BnbNodeAdapter` bridging both positive-tolerance numerical MIP (`NumericalLinearSearch`) and
+// `BnbLpAdapter` bridging both positive-tolerance numerical MIP (`NumericalLinearSearch`) and
 // exact linear authority (`LinearAuthority`) onto `com.eignex.klause.bnb.BnbEngine`.
 //
 // Owns no open-node tree or branching heuristics of its own; `BnbEngine` owns the open-node tree,
@@ -72,7 +72,7 @@ internal class LinearAuthorityTraversal(
     private val numerical: NumericalLinearSearch? = null,
     private val onNodeCheck: () -> Boolean = { true },
     private val tuning: BnbTuning = BnbTuning.DEFAULT,
-) : BnbNodeAdapter, AutoCloseable {
+) : BnbLpAdapter, AutoCloseable {
     private val booleanCoordinates = source.coordinates.asSequence()
         .filter { it.kind == SourceCoordinate.Kind.Boolean }.map { it.id }.sorted().toList().toIntArray()
     private val integerCoordinates = source.coordinates.asSequence()
@@ -253,7 +253,7 @@ internal class LinearAuthorityTraversal(
         false -> null
     }
 
-    override fun preLpBranch(node: BnbNode, stop: ExecutionControl): BnbBranch? {
+    override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): BnbBranch? {
         val condition = conditionOf(node)
         for (id in booleanCoordinates) {
             if (!condition.bools.containsKey(id)) {
@@ -598,32 +598,20 @@ internal class LinearAuthorityTraversal(
 
     override fun createIntegerChildren(
         node: BnbNode,
-        column: Int,
-        value: Double,
-        floorValue: Long,
-        result: BnbNodeLpResult.Optimal,
-        downEstimate: Double,
-        upEstimate: Double,
-        preferUpper: Boolean,
+        split: BranchSelection.Split,
+        objective: Double,
     ): List<BnbBranchChild> {
+        val column = split.column
+        val floorValue = split.floorValue
         val condition = conditionOf(node)
         val threshold = BigFraction.ofLong(floorValue)
         val next = BigFraction.ofLong(floorValue + 1L)
-        fun integerChildren(below: Any, above: Any) = integerBranchChildren(
-            column = column,
-            floorValue = floorValue,
-            fraction = value - floor(value),
-            preferUpper = preferUpper,
-            downState = below,
-            upState = above,
-            downEstimate = downEstimate,
-            upEstimate = upEstimate,
-        )
 
         numerical?.let { search ->
             val coord = search.coordinateForColumn(column)
             observe("numericalFractionalSplits")
-            return integerChildren(
+            return split.children(
+                objective,
                 activeCondition.bound(coord, threshold, upper = true),
                 activeCondition.bound(coord, next, upper = false),
             )
@@ -636,7 +624,7 @@ internal class LinearAuthorityTraversal(
             ProofNode(condition.bound(coord, threshold, upper = true), splitCoord = coord, splitThreshold = threshold)
         val aboveProof =
             ProofNode(condition.bound(coord, next, upper = false), splitCoord = coord, splitThreshold = threshold)
-        return integerChildren(belowProof, aboveProof)
+        return split.children(objective, belowProof, aboveProof)
     }
 
     override fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {

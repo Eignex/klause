@@ -1,5 +1,7 @@
 package com.eignex.klause.solver.pipeline.linear
 
+import com.eignex.klause.solver.execution.PlannedSearch
+import com.eignex.klause.solver.execution.PreparedSearchRegistrations
 import com.eignex.klause.solver.search.SearchLearnedDbParams
 import com.eignex.klause.util.ExecutionControl
 

@@ -535,6 +535,41 @@ class SmtTermSessionTest {
     }
 
     @Test
+    fun `extensional model equality should equate redundant store without array disequality or sharing`() {
+        SmtTermSession().use { smt ->
+            val arrSort = SmtTermSort.Array(SmtTermSort.Int, SmtTermSort.Int)
+            val a = smt.declareConst("a", arrSort)
+            val i = smt.declareConst("i", SmtTermSort.Int)
+            val redundant = smt.store(a, i, smt.select(a, i))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertTrue(sat.model.areEqual(a, redundant))
+            assertEquals(sat.model.value(a), sat.model.value(redundant))
+        }
+    }
+
+    @Test
+    fun `extensional model equality should equate commuting stores and distinguish disequal arrays`() {
+        SmtTermSession().use { smt ->
+            val arrSort = SmtTermSort.Array(SmtTermSort.Int, SmtTermSort.Int)
+            val a = smt.declareConst("a", arrSort)
+            val b = smt.declareConst("b", arrSort)
+            val i = smt.declareConst("i", SmtTermSort.Int)
+            val j = smt.declareConst("j", SmtTermSort.Int)
+            smt.assertFormula(smt.distinct(listOf(i, j)))
+            smt.assertFormula(smt.distinct(listOf(a, b)))
+            val c1 = smt.store(smt.store(a, i, smt.intConst(1)), j, smt.intConst(2))
+            val c2 = smt.store(smt.store(a, j, smt.intConst(2)), i, smt.intConst(1))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertTrue(sat.model.areEqual(c1, c2))
+            assertEquals(sat.model.value(c1), sat.model.value(c2))
+            assertFalse(sat.model.areEqual(a, b))
+            assertNotEquals(sat.model.value(a), sat.model.value(b))
+        }
+    }
+
+    @Test
     fun `datatype occurs check should reject cycles through array fields`() {
         SmtTermSession().use { smt ->
             val d = SmtTermSort.Datatype("D")
