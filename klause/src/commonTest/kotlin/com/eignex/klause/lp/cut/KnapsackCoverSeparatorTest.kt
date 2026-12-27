@@ -6,6 +6,7 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.intProblem
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -17,6 +18,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -125,5 +127,73 @@ class KnapsackCoverSeparatorTest {
         assertEquals(setOf(0, 1, 2, 3), coverVarsOf(r, cut))
         assertEquals(listOf(1L, 1L, 1L, 1L), cut.coeffs.toList())
         assertEquals(2L, cut.rhs)
+    }
+
+    @Test
+    fun `separator should record work and stop when cancellation trips or work limit expires`() {
+        val n = 24
+        val lits = posLits(n)
+        val factors = buildList<Factor> {
+            for (row in 0 until 6) {
+                val weights = LongArray(n) { i -> if (i % 6 == row) 17L else 11L }
+                add(PseudoBoolean(weights, lits, PbOp.LE, 60L))
+            }
+            for (i in 0 until n) {
+                for (j in i + 1 until minOf(n, i + 4)) {
+                    add(Clause(intArrayOf(Lit.negate(lits[i]), Lit.negate(lits[j]))))
+                }
+            }
+        }.toTypedArray()
+        val p = boolProblem(n, *factors)
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(n) { -1L })).build(session)
+        val primal = DoubleArray(r.model.n) { 0.45 }
+
+        var fullWork = 0L
+        var fullPolls = 0
+        KnapsackCoverSeparator().separate(
+            CutContext(
+                p,
+                r,
+                primal,
+                session,
+                cancellation = ExecutionControl {
+                    fullPolls++
+                    false
+                },
+                onWork = { fullWork += it },
+            ),
+        )
+        assertTrue(fullWork > 0L, "expected positive recorded work, got $fullWork")
+        assertTrue(fullPolls > 0, "expected cancellation polls, got $fullPolls")
+
+        var cancelledWork = 0L
+        var cancelPolls = 0
+        KnapsackCoverSeparator().separate(
+            CutContext(
+                p,
+                r,
+                primal,
+                session,
+                cancellation = ExecutionControl { ++cancelPolls >= 2 },
+                onWork = { cancelledWork += it },
+            ),
+        )
+        assertTrue(cancelPolls == 2, "expected stop on second poll, got $cancelPolls")
+        assertTrue(cancelledWork < fullWork, "expected early stop work $cancelledWork < $fullWork")
+
+        var limitedWork = 0L
+        val limit = 300L
+        KnapsackCoverSeparator().separate(
+            CutContext(
+                p,
+                r,
+                primal,
+                session,
+                onWork = { limitedWork += it },
+                workLimit = limit,
+            ),
+        )
+        assertTrue(limitedWork in 1L..limit, "expected work in 1..$limit, got $limitedWork")
     }
 }

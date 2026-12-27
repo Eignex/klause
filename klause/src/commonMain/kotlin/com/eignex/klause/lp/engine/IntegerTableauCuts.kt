@@ -110,14 +110,14 @@ internal fun integerTableauCuts(
 ): TableauCuts {
     val m = model.m
     val n = model.n
-    if (m == 0 || n == 0 || request.empty) return TableauCuts.EMPTY
+    val cancellation = request.cancellation
+    if (m == 0 || n == 0 || request.empty || cancellation()) return TableauCuts.EMPTY
     if (primal.size != n || primal.any { !it.isFinite() } || basis.basicVars.size != m ||
         basis.basicVars.any { it !in 0 until model.numVars }
     ) {
         return TableauCuts.EMPTY
     }
     val input = IntegerTableauInput.create(model) ?: return TableauCuts.EMPTY
-    val cancellation = request.cancellation
     val isLeRow = BooleanArray(m) { !model.hasFiniteUpper(model.slackCol(it)) }
     val zStar = DoubleArray(n) { primal[it] - input.origins[it].toDouble() }
 
@@ -151,9 +151,17 @@ internal fun integerTableauCuts(
             if (!liveOpened) {
                 liveOpened = true
                 reader = live?.open(::charge)
+                if (cancellation()) {
+                    extractionNanos += extraction.elapsedNow().inWholeNanoseconds
+                    break
+                }
             }
             reader?.let {
                 charge(it.rowWork)
+                if (cancellation()) {
+                    extractionNanos += extraction.elapsedNow().inWholeNanoseconds
+                    break
+                }
                 read = it.read(i, tableauRow)
                 if (read) liveRows++ else reader = null
             }
@@ -161,9 +169,17 @@ internal fun integerTableauCuts(
                 if (fresh == null && !freshDeclined) {
                     fresh = FreshTableauRows.create(model, basis, ::charge)
                     freshDeclined = fresh == null
+                    if (cancellation()) {
+                        extractionNanos += extraction.elapsedNow().inWholeNanoseconds
+                        break
+                    }
                 }
                 read = fresh?.let { rows ->
                     charge(rows.rowWork)
+                    if (cancellation()) {
+                        extractionNanos += extraction.elapsedNow().inWholeNanoseconds
+                        break
+                    }
                     rows.read(i, tableauRow)
                 } == true
                 if (read) freshRows++
@@ -175,6 +191,7 @@ internal fun integerTableauCuts(
             val w = roundDuals(model, tableauRow)?.mult
             if (w != null) for (row in 0 until m) if (!input.supportedRows[row]) w[row] = 0L
             extractionNanos += extraction.elapsedNow().inWholeNanoseconds
+            if (cancellation()) break
             if (w == null || w.all { it == 0L }) continue
 
             val minViolation = maxOf(tuning.tableauMinViolation, lpIntegralityTolerance(feasibilityTolerance))
@@ -182,15 +199,16 @@ internal fun integerTableauCuts(
                 val rounding = TimeSource.Monotonic.markNow()
                 bestRoundedCut(
                     input, w, isLeRow, zStar, mir = false, minViolation = minViolation,
-                    maxDivisors = tuning.maxTableauCutDivisors,
+                    maxDivisors = tuning.maxTableauCutDivisors, cancellation = cancellation, charge = ::charge,
                 )?.let(gomory::add)
                 gomoryNanos += rounding.elapsedNow().inWholeNanoseconds
             }
+            if (cancellation()) break
             if (mir.size < request.mirCuts) {
                 val rounding = TimeSource.Monotonic.markNow()
                 bestRoundedCut(
                     input, w, isLeRow, zStar, mir = true, minViolation = minViolation,
-                    maxDivisors = tuning.maxTableauCutDivisors,
+                    maxDivisors = tuning.maxTableauCutDivisors, cancellation = cancellation, charge = ::charge,
                 )?.let(mir::add)
                 mirNanos += rounding.elapsedNow().inWholeNanoseconds
             }
@@ -317,13 +335,6 @@ private class IntegerTableauInput(
     }
 }
 
-// gₖ = Σ_r w_r·A_{rk}.
-private fun aggregatedColumn(input: IntegerTableauInput, w: LongArray, k: Int): Int128 {
-    val g = Int128()
-    input.forEachCoefficient(k) { r, a -> g.addProduct(w[r], a) }
-    return g
-}
-
 // ⌊a/d⌋ for Chvátal–Gomory, (d−f0)·⌊a/d⌋ + max(0, (a mod d) − f0) (scaled MIR) when `mir`. Null on overflow.
 private fun superAdditive(a: Int128, d: Long, f0: Long, mir: Boolean): Long? {
     val floor = a.floorDivPositive(d) ?: return null
@@ -338,7 +349,7 @@ private fun superAdditive(a: Int128, d: Long, f0: Long, mir: Boolean): Long? {
     return if (t.fitsLong()) t.toLong() else null
 }
 
-@Suppress("LongMethod", "ReturnCount")
+@Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
 private fun bestRoundedCut(
     input: IntegerTableauInput,
     w: LongArray,
@@ -347,7 +358,10 @@ private fun bestRoundedCut(
     mir: Boolean,
     minViolation: Double,
     maxDivisors: Int = LpEngineTuning.DEFAULT.maxTableauCutDivisors,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+    charge: (Long) -> Unit = {},
 ): Cut? {
+    if (cancellation()) return null
     val model = input.model
     val m = model.m
     val n = model.n
@@ -357,7 +371,18 @@ private fun bestRoundedCut(
     for (r in 0 until m) if (w[r] != 0L) hAgg.addProduct(w[r], input.rhs[r])
     // Every structural column gets gₖ: a ≤-row slack back-substitution can put a nonzero coefficient on a column
     // whose gₖ = 0, so the cut loop must visit all columns.
-    val colG = Array(n) { aggregatedColumn(input, w, it) }
+    var matrixEntries = 0L
+    val colG = Array(n) { col ->
+        val g = Int128()
+        input.forEachCoefficient(col) { r, a ->
+            matrixEntries++
+            g.addProduct(w[r], a)
+        }
+        g
+    }
+    val scanWork = m.toLong() + n + matrixEntries
+    charge(scanWork)
+    if (cancellation()) return null
     val divisorSeen = LongHashSet()
     // Trial order is the column order, so membership and order are tracked separately.
     val divisorSet = LongArrayList()
@@ -385,6 +410,7 @@ private fun bestRoundedCut(
     var best: Cut? = null
     var bestScore = minViolation
     for (index in 0 until divisorCount) {
+        if (cancellation()) return best
         val d = divisors[divisors.lastIndex - index]
         val floorH = hAgg.floorDivPositive(d) ?: continue
         val remH = hAgg.copy()
@@ -440,6 +466,7 @@ private fun bestRoundedCut(
             cutVals.add(ck)
             dot += ck.toDouble() * zStar[k]
         }
+        charge(scanWork)
         if (!ok || cutCols.size == 0) continue
 
         // Violated iff Σ Cₖ zₖ* > D; score by the violation normalized by the cut's L2 norm.
@@ -450,6 +477,8 @@ private fun bestRoundedCut(
         norm = sqrt(norm)
         val score = if (norm > 0.0) violation / norm else 0.0
         if (score <= bestScore) continue
+        if (cancellation()) return best
+        charge(scanWork)
 
         val cut = emitGeCut(input, cutCols, cutVals, rhsLe, tableauProvenance(input, w, d, mir)) ?: continue
         best = cut
@@ -667,7 +696,7 @@ internal fun mixedIntegerTableauCuts(
                 if (read) freshRows++
             }
             extractionNanos += extraction.elapsedNow().inWholeNanoseconds
-            if (!read) break
+            if (!read || cancellation()) break
 
             val rounding = TimeSource.Monotonic.markNow()
             val cut = if (numericalMode) {

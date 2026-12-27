@@ -17,13 +17,15 @@ import com.eignex.util.collections.MutableIntObjectMap
 
 // A source row witnesses every pair of distinct members without storing its edges.
 // Supports signed Boolean literals (`>= 0`) and signed binary integer keys (`< 0`, via `intLiteralKey`).
-internal class ConflictGraph(problem: Problem) {
+internal class ConflictGraph(problem: Problem, private val work: KnapsackCoverWork? = null) {
     private val incidence = MutableIntObjectMap<IntArrayList>()
 
     init {
         for (source in problem.factors.indices) {
+            work?.visit()
             val factor = problem.factors[source]
-            addConflictGroups(problem, factor, source) { id, members ->
+            addConflictGroups(problem, factor, source, work) { id, members ->
+                work?.visit(members.size)
                 for (member in members) {
                     val sources = incidence.getOrPut(member) { IntArrayList(1) }
                     if (sources.isEmpty() || sources.last() != id) sources.add(id)
@@ -48,6 +50,7 @@ internal class ConflictGraph(problem: Problem) {
         private var groupCount = 0
 
         fun assign(literals: IntArray): IntArray = IntArray(literals.size) { position ->
+            work?.visit()
             val literal = literals[position]
             val sources = incidence[literal] ?: return@IntArray groupCount++
             val group = firstCompatible(literal, sources, position)
@@ -55,6 +58,7 @@ internal class ConflictGraph(problem: Problem) {
                 cliques[group] = CoverClique(literal, sources)
                 // A repeated seed registers its source memberships once, even if it starts many cliques.
                 groupsBySeed.getOrPut(literal) {
+                    work?.visit(sources.size)
                     sources.forEach { source -> seedsBySource.getOrPut(source) { IntArrayList(1) }.add(literal) }
                     IntArrayList(1)
                 }.add(group)
@@ -69,14 +73,19 @@ internal class ConflictGraph(problem: Problem) {
             var best = groupCount
             if (groupsBySeed.size < sources.size) {
                 groupsBySeed.forEach { seed, groups ->
-                    if (seed != literal && groups[0] < best && sharesSource(sources, checkNotNull(incidence[seed]))) {
+                    work?.visit()
+                    if (seed != literal && groups[0] < best &&
+                        sharesSource(sources, checkNotNull(incidence[seed]), work)
+                    ) {
                         best = firstIn(groups, literal, sources, position, best)
                     }
                 }
             } else {
                 sources.forEach { source ->
+                    work?.visit()
                     val seeds = seedsBySource[source] ?: return@forEach
                     for (i in 0 until seeds.size) {
+                        work?.visit()
                         val seed = seeds[i]
                         val groups = checkNotNull(groupsBySeed[seed])
                         if (groups[0] >= best) break
@@ -89,6 +98,7 @@ internal class ConflictGraph(problem: Problem) {
 
         private fun firstIn(groups: IntArrayList, literal: Int, sources: IntArrayList, position: Int, best: Int): Int {
             for (i in 0 until groups.size) {
+                work?.visit()
                 val group = groups[i]
                 if (group >= best) break
                 if (checkNotNull(cliques[group]).accepts(literal, sources, position)) return group
@@ -109,7 +119,7 @@ internal class ConflictGraph(problem: Problem) {
             // A repeated term can be selected with itself and must be placed in a different group.
             if (literal in members) return false
             if (commonSource != NO_SOURCE && sources.containsSource(commonSource)) return true
-            members.forEach { if (!sharesSource(sources, checkNotNull(incidence[it]))) return false }
+            members.forEach { if (!sharesSource(sources, checkNotNull(incidence[it]), work)) return false }
             return true
         }
 
@@ -124,13 +134,17 @@ internal class ConflictGraph(problem: Problem) {
         // If the intersection is empty, it stays empty as more members join the clique.
         private fun replacementSource(sources: IntArrayList): Int {
             fewestSources.forEach { source ->
+                work?.visit()
                 if (sources.containsSource(source) && allMembersIn(source)) return source
             }
             return NO_SOURCE
         }
 
         private fun allMembersIn(source: Int): Boolean {
-            members.forEach { if (!checkNotNull(incidence[it]).containsSource(source)) return false }
+            members.forEach {
+                work?.visit()
+                if (!checkNotNull(incidence[it]).containsSource(source)) return false
+            }
             return true
         }
     }
@@ -142,6 +156,7 @@ private inline fun addConflictGroups(
     problem: Problem,
     factor: Factor,
     source: Int,
+    work: KnapsackCoverWork?,
     emit: (sourceId: Int, members: IntArray) -> Unit,
 ) {
     val baseId = source * 2
@@ -156,21 +171,21 @@ private inline fun addConflictGroups(
 
         is PseudoBoolean -> if (permitsLongPseudoBoolean(factor.constants) && factor.literals.size >= 2) {
             if (factor.op != PbOp.GE) {
-                unitPbAtMostOne(factor, flip = false)?.let { emit(baseId, it) }
+                unitPbAtMostOne(factor, flip = false, work)?.let { emit(baseId, it) }
             }
             if (factor.op != PbOp.LE) {
-                unitPbAtMostOne(factor, flip = true)?.let { emit(baseId + 1, it) }
+                unitPbAtMostOne(factor, flip = true, work)?.let { emit(baseId + 1, it) }
             }
         }
 
         is Linear -> if (factor.isPlainIntegerRow && factor.vars.size >= 2) {
             val row = factor.integerConstants ?: return
             if (factor.op == LinearOp.LE || factor.op == LinearOp.EQ) {
-                unitLinearAtMostOne(problem, factor.vars, row.bound, flip = false) { row.coeff(it) }
+                unitLinearAtMostOne(problem, factor.vars, row.bound, flip = false, work) { row.coeff(it) }
                     ?.let { emit(baseId, it) }
             }
             if (factor.op == LinearOp.GE || factor.op == LinearOp.EQ) {
-                unitLinearAtMostOne(problem, factor.vars, row.bound, flip = true) { row.coeff(it) }
+                unitLinearAtMostOne(problem, factor.vars, row.bound, flip = true, work) { row.coeff(it) }
                     ?.let { emit(baseId + 1, it) }
             }
         }
@@ -179,7 +194,8 @@ private inline fun addConflictGroups(
     }
 }
 
-private fun unitPbAtMostOne(factor: PseudoBoolean, flip: Boolean): IntArray? {
+private fun unitPbAtMostOne(factor: PseudoBoolean, flip: Boolean, work: KnapsackCoverWork?): IntArray? {
+    work?.visit(factor.literals.size)
     val expected = if (flip) -1L else 1L
     var complemented = 0L
     for (i in factor.literals.indices) {
@@ -202,13 +218,16 @@ private fun unitPbAtMostOne(factor: PseudoBoolean, flip: Boolean): IntArray? {
     }
 }
 
+@Suppress("LongParameterList")
 private inline fun unitLinearAtMostOne(
     problem: Problem,
     vars: IntArray,
     rawBound: Long,
     flip: Boolean,
+    work: KnapsackCoverWork?,
     coeffOf: (Int) -> Long,
 ): IntArray? {
+    work?.visit(vars.size)
     val expected = if (flip) -1L else 1L
     var complemented = 0L
     for (i in vars.indices) {
@@ -230,10 +249,14 @@ private inline fun unitLinearAtMostOne(
     }
 }
 
-private fun sharesSource(first: IntArrayList, second: IntArrayList): Boolean {
+private fun sharesSource(first: IntArrayList, second: IntArrayList, work: KnapsackCoverWork?): Boolean {
     val shorter = if (first.size <= second.size) first else second
     val longer = if (shorter === first) second else first
-    shorter.forEach { if (longer.containsSource(it)) return true }
+    val cost = searchCost(longer.size)
+    shorter.forEach {
+        work?.visit(cost)
+        if (longer.containsSource(it)) return true
+    }
     return false
 }
 

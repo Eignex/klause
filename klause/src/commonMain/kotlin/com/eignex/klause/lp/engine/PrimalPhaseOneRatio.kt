@@ -85,7 +85,7 @@ internal class PrimalPhaseOneRatio(rows: Int) {
                 return PrimalPhaseOneStep(times[selected], slots[selected], upper[selected])
             }
         }
-        return if (range < Double.MAX_VALUE) PrimalPhaseOneStep(range, -1, false) else null
+        return if (range.isFinite()) PrimalPhaseOneStep(range, -1, false) else null
     }
 
     private fun add(time: Double, slot: Int, toUpper: Boolean, range: Double) {

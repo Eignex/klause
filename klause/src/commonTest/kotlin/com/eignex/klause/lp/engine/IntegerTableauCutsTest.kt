@@ -307,4 +307,57 @@ class IntegerTableauCutsTest {
             }
         }
     }
+
+    @Test
+    fun `tableau rounding should stop once extraction or divisor work exhausts the budget`() {
+        val n = 32
+        val model = LpBuilder().apply {
+            val cols = IntArray(n) { addVar(0L, 1L) }
+            val coeffs = LongArray(n) { (it + 2).toLong() }
+            addRow(cols, coeffs, Relation.LE, 1L)
+        }.build(Sense.MINIMIZE)
+        val basis = Basis(intArrayOf(0), Array(model.numVars) { if (it == 0) VarStatus.BASIC else VarStatus.AT_LOWER })
+        val primal = DoubleArray(n).also { it[0] = 0.5 }
+
+        // Budget expires during extraction before rounding begins: neither Gomory nor MIR should run.
+        var spentAfterExtract = 0L
+        val stoppedAtExtract = integerTableauCuts(
+            model,
+            basis,
+            primal,
+            TableauCutRequest(
+                gomoryCuts = 1,
+                mirCuts = 1,
+                cancellation = ExecutionControl { spentAfterExtract >= 1L },
+                charge = { spentAfterExtract += it },
+            ),
+        )
+        assertTrue(stoppedAtExtract.gomory.isEmpty(), "expected no gomory cuts after budget expired")
+        assertTrue(stoppedAtExtract.mir.isEmpty(), "expected no mir cuts after budget expired")
+
+        // Budget allows extraction plus a few scans, well below all 66 full divisor scans.
+        var fullWork = 0L
+        val full = integerTableauCuts(
+            model,
+            basis,
+            primal,
+            TableauCutRequest(gomoryCuts = 1, mirCuts = 1, charge = { fullWork += it }),
+        )
+        assertTrue(full.gomory.isNotEmpty() || full.mir.isNotEmpty())
+        val midBudget = stoppedAtExtract.metrics.extractionWork + 3L * n
+        var midSpent = 0L
+        integerTableauCuts(
+            model,
+            basis,
+            primal,
+            TableauCutRequest(
+                gomoryCuts = 1,
+                mirCuts = 1,
+                cancellation = ExecutionControl { midSpent >= midBudget },
+                charge = { midSpent += it },
+            ),
+        )
+        assertTrue(fullWork > midBudget * 2, "expected full rounding work $fullWork >> $midBudget")
+        assertTrue(midSpent < fullWork / 2, "expected mid-budget stop $midSpent < ${fullWork / 2}")
+    }
 }

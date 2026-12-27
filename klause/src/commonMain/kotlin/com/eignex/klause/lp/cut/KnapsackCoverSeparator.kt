@@ -10,6 +10,7 @@ import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.statesBinary
 import com.eignex.klause.model.PbOp
+import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
@@ -28,42 +29,58 @@ import com.eignex.util.numbers.subExact
 internal class KnapsackCoverSeparator : CutSeparator {
     override val family: CutFamily = CutFamily.KNAPSACK_COVER
 
+    @Suppress("CyclomaticComplexMethod")
     override fun separate(ctx: CutContext): List<Cut> {
+        if (ctx.workLimit <= 0L || ctx.cancellation()) return emptyList()
+        val work = KnapsackCoverWork(ctx.cancellation, ctx.onWork, ctx.workLimit)
         val cuts = ArrayList<Cut>()
-        val conflict by lazy(LazyThreadSafetyMode.NONE) { ConflictGraph(ctx.problem) }
-        for (factor in ctx.problem.factors) {
-            if (factor is Linear && factor.isPlainIntegerRow && factor.vars.size >= 2) {
-                val row = factor.integerConstants ?: continue
-                if (factor.op == LinearOp.LE || factor.op == LinearOp.EQ) {
-                    separateLinearKnapsack(ctx, conflict, factor.vars, row.bound, flip = false) { row.coeff(it) }
-                        ?.let(cuts::add)
+        val conflict by lazy(LazyThreadSafetyMode.NONE) { ConflictGraph(ctx.problem, work) }
+        try {
+            work.checkpoint()
+            for (factor in ctx.problem.factors) {
+                work.visit()
+                if (factor is Linear && factor.isPlainIntegerRow && factor.vars.size >= 2) {
+                    val row = factor.integerConstants ?: continue
+                    if (factor.op == LinearOp.LE || factor.op == LinearOp.EQ) {
+                        separateLinearKnapsack(ctx, conflict, work, factor.vars, row.bound, flip = false) {
+                            row.coeff(it)
+                        }?.let(cuts::add)
+                    }
+                    if (factor.op == LinearOp.GE || factor.op == LinearOp.EQ) {
+                        separateLinearKnapsack(ctx, conflict, work, factor.vars, row.bound, flip = true) {
+                            row.coeff(it)
+                        }?.let(cuts::add)
+                    }
+                    continue
                 }
-                if (factor.op == LinearOp.GE || factor.op == LinearOp.EQ) {
-                    separateLinearKnapsack(ctx, conflict, factor.vars, row.bound, flip = true) { row.coeff(it) }
-                        ?.let(cuts::add)
+                if (factor !is PseudoBoolean || !permitsLongPseudoBoolean(factor.constants) ||
+                    factor.literals.size < 2
+                ) continue
+                if (factor.op == PbOp.LE || factor.op == PbOp.EQ) {
+                    separatePbKnapsack(ctx, conflict, work, factor, flip = false)?.let(cuts::add)
                 }
-                continue
+                if (factor.op == PbOp.GE || factor.op == PbOp.EQ) {
+                    separatePbKnapsack(ctx, conflict, work, factor, flip = true)?.let(cuts::add)
+                }
             }
-            if (factor !is PseudoBoolean || !permitsLongPseudoBoolean(factor.constants) ||
-                factor.literals.size < 2
-            ) continue
-            if (factor.op == PbOp.LE || factor.op == PbOp.EQ) {
-                separatePbKnapsack(ctx, conflict, factor, flip = false)?.let(cuts::add)
-            }
-            if (factor.op == PbOp.GE || factor.op == PbOp.EQ) {
-                separatePbKnapsack(ctx, conflict, factor, flip = true)?.let(cuts::add)
-            }
+        } catch (_: KnapsackCoverStopped) {
+            // Only complete cuts reach the output.
+        } finally {
+            work.flush()
         }
         return cuts
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
     private fun separatePbKnapsack(
         ctx: CutContext,
         conflict: ConflictGraph,
+        work: KnapsackCoverWork,
         factor: PseudoBoolean,
         flip: Boolean,
     ): Cut? = try {
         val k = factor.literals.size
+        work.visit(k)
         val cols = IntArray(k)
         val normLits = IntArray(k)
         val weights = LongArray(k)
@@ -99,11 +116,12 @@ internal class KnapsackCoverSeparator : CutSeparator {
         val effLits = if (count == k) normLits else normLits.copyOf(count)
         val effWeights = if (count == k) weights else weights.copyOf(count)
         val effXstar = if (count == k) xstar else xstar.copyOf(count)
-        val cover = liftedCover(effWeights, b, effXstar, ctx.tuning.maxCoverLiftCapacity) {
+        val cover = liftedCover(effWeights, b, effXstar, ctx.tuning.maxCoverLiftCapacity, work) {
             conflict.cliquePartition(effLits)
         } ?: return null
         var rhs = cover.rhs
         if (cover.activity(effXstar) <= rhs + cutViolationTolerance(ctx.feasibilityTolerance)) return null
+        work.visit(cover.size)
         val coeffByCol = MutableIntLongMap()
         for (t in 0 until cover.size) {
             val idx = cover.positions[t]
@@ -135,14 +153,17 @@ internal class KnapsackCoverSeparator : CutSeparator {
     }
 
     // Null when all weights together fit the bound `b`. [groups] assigns each position its at-most-one clique.
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
     private inline fun liftedCover(
         weights: LongArray,
         b: Long,
         xstar: DoubleArray,
         maxLiftCapacity: Long,
+        work: KnapsackCoverWork,
         groups: () -> IntArray,
     ): LiftedCover? {
         val k = weights.size
+        work.visit(k.toLong() * searchCost(k))
         val order = argsortBy(k) { left, right -> xstar[right].compareTo(xstar[left]) }
         val inCover = BooleanArray(k)
         var coverCount = 0
@@ -157,6 +178,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
         // Drop the lightest members while the sum still exceeds the bound.
         val cover = IntArrayList(coverCount)
         for (i in 0 until k) if (inCover[i]) cover.add(i)
+        work.visit(coverCount.toLong() * searchCost(coverCount))
         val coverOrder = argsortBy(cover.size) { left, right ->
             weights[cover[left]].compareTo(weights[cover[right]])
         }
@@ -183,13 +205,17 @@ internal class KnapsackCoverSeparator : CutSeparator {
             val groupOf = groups()
             val nonCover = IntArrayList(k - coverCount)
             for (i in 0 until k) if (!inCover[i]) nonCover.add(i)
+            work.visit(nonCover.size.toLong() * searchCost(nonCover.size))
             val nonCoverOrder = argsortBy(nonCover.size) { left, right ->
                 weights[nonCover[right]].compareTo(weights[nonCover[left]])
             }
             for (position in nonCoverOrder) {
+                work.visit()
                 val candidate = nonCover[position]
                 val cap = b - weights[candidate]
-                val best = if (cap < 0L) 0L else gubKnapsackMax(positions, coefficients, weights, groupOf, cap.toInt())
+                val best = if (cap < 0L) 0L else gubKnapsackMax(
+                    positions, coefficients, weights, groupOf, cap.toInt(), work,
+                )
                 val alpha = rhs - best
                 if (alpha > 0L) {
                     positions.add(candidate)
@@ -202,23 +228,28 @@ internal class KnapsackCoverSeparator : CutSeparator {
 
     // Ignoring cross-group conflicts keeps the lifting max an over-estimate, so the coefficients stay valid.
     // A DP over capacity, one clique group at a time so each group contributes at most one item.
+    @Suppress("LongParameterList")
     private fun gubKnapsackMax(
         lifted: IntArrayList,
         coeff: LongArrayList,
         weights: LongArray,
         groupOf: IntArray,
         cap: Int,
+        work: KnapsackCoverWork,
     ): Long {
+        work.visit(lifted.size.toLong() + cap + 1L)
         val byGroup = MutableIntObjectMap<IntArrayList>()
         for (t in 0 until lifted.size) byGroup.getOrPut(groupOf[lifted[t]]) { IntArrayList() }.add(t)
         val dp = LongArray(cap + 1)
         val next = LongArray(cap + 1)
         byGroup.forEach { _, idxs ->
+            work.visit(cap + 1)
             dp.copyInto(next)
             idxs.forEach { t ->
                 val w = weights[lifted[t]]
                 if (w > cap) return@forEach
                 val wi = w.toInt()
+                work.visit(cap - wi + 1)
                 val v = coeff[t]
                 // dp[c - w] is the pre-group value, so at most one item from the group is taken.
                 for (c in cap downTo wi) {
@@ -231,15 +262,18 @@ internal class KnapsackCoverSeparator : CutSeparator {
         return dp[cap]
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
     private fun separateLinearKnapsack(
         ctx: CutContext,
         conflict: ConflictGraph,
+        work: KnapsackCoverWork,
         vars: IntArray,
         rawBound: Long,
         flip: Boolean,
         coeffOf: (Int) -> Long,
     ): Cut? = try {
         val k = vars.size
+        work.visit(k)
         val cols = IntArray(k)
         val weights = LongArray(k)
         val complemented = BooleanArray(k)
@@ -268,11 +302,12 @@ internal class KnapsackCoverSeparator : CutSeparator {
         }
         if (b < 0L) return null
         val keys = IntArray(k) { i -> ConflictGraph.intLiteralKey(vars[i], complemented[i]) }
-        val cover = liftedCover(weights, b, xstar, ctx.tuning.maxCoverLiftCapacity) {
+        val cover = liftedCover(weights, b, xstar, ctx.tuning.maxCoverLiftCapacity, work) {
             conflict.cliquePartition(keys)
         } ?: return null
         var rhs = cover.rhs
         if (cover.activity(xstar) <= rhs + cutViolationTolerance(ctx.feasibilityTolerance)) return null
+        work.visit(cover.size)
         // Uncomplement back into original LP columns: alpha * (1 - x) => -alpha * x and rhs -= alpha.
         val cutCols = IntArray(cover.size)
         val cutCoeff = LongArray(cover.size)
@@ -292,3 +327,36 @@ internal class KnapsackCoverSeparator : CutSeparator {
         null
     }
 }
+
+internal class KnapsackCoverWork(
+    private val cancellation: ExecutionControl,
+    private val onWork: (Long) -> Unit,
+    workLimit: Long = CutTuning.DEFAULT.separatorWorkLimit,
+) {
+    private var remaining = workLimit
+    private var pending = 0L
+
+    fun visit(units: Int = 1) = visit(units.toLong())
+
+    fun visit(units: Long) {
+        if (units > remaining) throw KnapsackCoverStopped()
+        remaining -= units
+        pending += units
+        if (pending >= SEPARATOR_POLL_BATCH) checkpoint()
+    }
+
+    fun checkpoint() {
+        flush()
+        if (cancellation()) throw KnapsackCoverStopped()
+    }
+
+    fun flush() {
+        if (pending == 0L) return
+        val units = pending
+        pending = 0L
+        cancellation.charge(units)
+        onWork(units)
+    }
+}
+
+private class KnapsackCoverStopped : RuntimeException()

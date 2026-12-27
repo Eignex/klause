@@ -248,6 +248,29 @@ class RevisedSimplexPrimalTest {
             assertEquals(expectedObjective, result.objective, 1e-7)
         }
     }
+
+    @Test
+    fun `unscaled primal phase should flip a Double MAX_VALUE upper bound instead of returning unbounded`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, Double.MAX_VALUE, cost = -1.0)
+            addRealRow(intArrayOf(x), doubleArrayOf(-1.0), Relation.LE, 0.0)
+        }.build(Sense.MINIMIZE)
+
+        for (devexMinRows in listOf(LpEngineTuning.DEFAULT.primalDevexMinRows, 1)) {
+            RevisedSimplex(
+                model,
+                scalingOptions = LpScalingOptions(enabled = false),
+                tuning = LpEngineTuning.DEFAULT.copy(primalDevexMinRows = devexMinRows),
+            ).use { solver ->
+                val result = assertNotNull(solver.solvePrimal())
+
+                assertTrue(result.optimal)
+                assertEquals(VarStatus.AT_UPPER, result.basis.status[0])
+                assertEquals(Double.MAX_VALUE, result.primal[0])
+                assertEquals(-Double.MAX_VALUE, result.objective)
+            }
+        }
+    }
 }
 
 private class PersistentlyBadQualitySolver(private val delegate: BasisSolver) : BasisSolver by delegate {
