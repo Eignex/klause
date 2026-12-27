@@ -358,73 +358,10 @@ class MatrixRowSweepTest {
     }
 
     @Test
-    fun `numerical sweep tightens open and finite real bounds while exact sweep leaves them untouched`() {
-        val exactProblem = realProblem(
+    fun `numerical multi-variable sweep leaves real column boxes unchanged while respecting real bound slack`() {
+        val problem = realProblem(
             realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0),
             realLower = doubleArrayOf(2.0, 0.0),
-            realUpper = doubleArrayOf(10.0, Double.POSITIVE_INFINITY),
-        )
-        val exactMatrix = assertNotNull(PresolveMatrixCodec.load(exactProblem, foldSingleVar = false))
-        val exactRes = MatrixRowSweep.sweep(exactMatrix, exactMatrix.newCursor())
-        assertFalse(exactRes.changed)
-        assertEquals(Double.POSITIVE_INFINITY, exactMatrix.columns.realUpper(1))
-
-        val numericalProblem = realProblem(
-            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0),
-            realLower = doubleArrayOf(2.0, 0.0),
-            realUpper = doubleArrayOf(10.0, Double.POSITIVE_INFINITY),
-        ).withSourceSemantics(mpsSemantics.resolve())
-        val numericalMatrix = assertNotNull(PresolveMatrixCodec.load(numericalProblem, foldSingleVar = false))
-        val numericalRes = MatrixRowSweep.sweep(numericalMatrix, numericalMatrix.newCursor())
-        assertTrue(numericalRes.changed)
-        assertFalse(numericalRes.infeasible)
-        assertTrue(numericalMatrix.columns.realUpper(1).isFinite())
-        assertTrue(numericalMatrix.columns.realUpper(1) >= 3.0)
-        assertTrue(numericalMatrix.columns.realUpper(1) <= 3.0 + 1e-4)
-    }
-
-    @Test
-    fun `numerical real bound tightening avoids cancellation when a real column has a huge bound`() {
-        val problem = realProblem(
-            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 0.0),
-            realLower = doubleArrayOf(-1e18, -100.0),
-            realUpper = doubleArrayOf(1000.0, 0.0),
-        ).withSourceSemantics(mpsSemantics.resolve())
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-
-        val res = MatrixRowSweep.sweep(matrix, matrix.newCursor())
-
-        assertFalse(res.infeasible)
-        assertTrue(matrix.columns.realUpper(0) >= 100.0)
-        assertTrue(matrix.columns.realUpper(0) <= 100.0 + 1e-4)
-    }
-
-    @Test
-    fun `numerical real bound tightening respects real column bound slack across multiple terms`() {
-        val problem = realProblem(
-            realRow(
-                intArrayOf(0, 1, 2, 3, 4, 5),
-                doubleArrayOf(1000.0, 1000.0, 1000.0, 1000.0, 1000.0, 1.0),
-                LinearOp.LE,
-                0.0,
-            ),
-            realLower = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-            realUpper = doubleArrayOf(10.0, 10.0, 10.0, 10.0, 10.0, Double.POSITIVE_INFINITY),
-        ).withSourceSemantics(mpsSemantics.resolve())
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-
-        val res = MatrixRowSweep.sweep(matrix, matrix.newCursor())
-
-        assertFalse(res.infeasible)
-        // x0..x4 = -1e-6 satisfies every column bound within absTolerance = 1e-6 and admits y = 5e-3.
-        assertTrue(matrix.columns.realUpper(5) >= 5e-3)
-    }
-
-    @Test
-    fun `numerical real bound tightening skips tiny coefficients on ill-conditioned rows`() {
-        val problem = realProblem(
-            realRow(intArrayOf(0, 1), doubleArrayOf(1e6, 1e-2), LinearOp.LE, 0.0),
-            realLower = doubleArrayOf(0.0, 0.0),
             realUpper = doubleArrayOf(10.0, Double.POSITIVE_INFINITY),
         ).withSourceSemantics(mpsSemantics.resolve())
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
@@ -433,5 +370,50 @@ class MatrixRowSweepTest {
 
         assertFalse(res.infeasible)
         assertEquals(Double.POSITIVE_INFINITY, matrix.columns.realUpper(1))
+
+        // x0..x4 = -1e-6 satisfies every real bound within absTolerance = 1e-6 and achieves sum = -5e-3 <= -4e-3.
+        val slackFeasible = realProblem(
+            realRow(
+                intArrayOf(0, 1, 2, 3, 4),
+                doubleArrayOf(1000.0, 1000.0, 1000.0, 1000.0, 1000.0),
+                LinearOp.LE,
+                -4e-3,
+            ),
+            realLower = doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(10.0, 10.0, 10.0, 10.0, 10.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val mSlack = assertNotNull(PresolveMatrixCodec.load(slackFeasible, foldSingleVar = false))
+
+        val rSlack = MatrixRowSweep.sweep(mSlack, mSlack.newCursor())
+
+        assertFalse(rSlack.infeasible)
+    }
+
+    @Test
+    fun `numerical activity sweep avoids cancellation when tightening an integer column beside a huge real bound`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(1000L), null, null),
+            factors = arrayOf(
+                Linear(
+                    intVars = intArrayOf(0),
+                    intCoeffs = doubleArrayOf(1.0),
+                    realVars = intArrayOf(0, 1),
+                    realCoeffs = doubleArrayOf(1.0, 1.0),
+                    op = LinearOp.LE,
+                    bound = 0.0,
+                ),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(-1e18, -100.0),
+            realUpper = doubleArrayOf(0.0, 0.0),
+            semantics = mpsSemantics.resolve(),
+        )
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+
+        val res = MatrixRowSweep.sweep(matrix, matrix.newCursor())
+
+        assertFalse(res.infeasible)
+        assertEquals(1000L, matrix.columns.intUpper(0))
     }
 }

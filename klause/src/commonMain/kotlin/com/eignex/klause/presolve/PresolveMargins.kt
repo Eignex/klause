@@ -26,28 +26,17 @@ internal const val RELAXED_ROUNDING_ERROR_FLOOR: Double = 1e-300
 internal const val PROBE_REAL_MIN_ABS: Double = 1e-9
 internal const val PROBE_REAL_MIN_REL: Double = 1e-6
 
-// A row-sweep real bound tightening is kept only when closing an open side, crossing the opposite bound,
-// or moving a finite bound by more than the larger of these; mirrors PROBE_REAL_MIN_* to prevent Zeno
-// ping-pong across multi-round activity fixpoints.
-internal const val ROW_SWEEP_REAL_MIN_ABS: Double = PROBE_REAL_MIN_ABS
-internal const val ROW_SWEEP_REAL_MIN_REL: Double = PROBE_REAL_MIN_REL
-
-// Minimum `|c_k| / max_j |c_j|` admitted when deriving a real column bound from a multi-variable row in
-// numerical mode; caps row-to-column tolerance amplification so tiny coefficients on ill-conditioned rows
-// do not inject noisy bounds into the simplex solver.
-internal const val ROW_SWEEP_REAL_MIN_COEFF_RATIO: Double = 1e-4
-
 // Threshold pivoting ratio `|a_r| >= REAL_ELIM_PIVOT_RATIO * rowMaxAbs` for real equality elimination,
 // matching FloatDependentEqualities to reject ill-conditioned pivots.
 internal const val REAL_ELIM_PIVOT_RATIO: Double = 0.1
 
 // Maximum `|a_r / a_s|` admitted when transferring finite bounds across a non-implied-free real doubleton
 // equality; bounds the transferred tolerance width relative to the surviving column's own bound slack.
-internal const val REAL_ELIM_DOUBLETON_MAX_RATIO: Double = 10.0
+internal const val REAL_ELIM_DOUBLETON_MAX_RATIO: Double = 100.0
 
 // Maximum factor by which a real equality substitution may amplify the defining row's equilibrated residual
 // or shrink a target row's equilibrated scale, preserving feasibility tolerances across rewritten rows.
-internal const val REAL_ELIM_MAX_TOL_FACTOR: Double = 2.0
+internal const val REAL_ELIM_MAX_TOL_FACTOR: Double = 100.0
 
 // Maximum substitution multiplier `|a_{qr} / a_r|` admitted when substituting a real equality into
 // another row; caps numerical amplification and prevents catastrophic cancellation.

@@ -909,6 +909,7 @@ internal object MatrixRowSweep {
         if (!row.isUnconditional || !canRefuteRel) return RowOutcome.Keep(row)
 
         val remainder = DoubleArray(4)
+
         // A lower side is tightened as the upper side of the negated row, whose rounding mirrors it exactly.
         fun tightenSide(end: NumericalEnd, bound: Double, slack: Double, isUpper: Boolean): Boolean {
             val sign = if (isUpper) 1.0 else -1.0
@@ -922,13 +923,12 @@ internal object MatrixRowSweep {
                 if (!sumWithout.isFinite() || !magWithout.isFinite() || !slackWithout.isFinite()) continue
                 val error = gamma * (errMag + abs(bound)) + RELAXED_ROUNDING_ERROR_FLOOR
                 val boundSlackPart = slackWithout * (1.0 + gamma)
-                val raw = (
-                    (sign * bound + slack + boundSlackPart) - sign * sumWithout + relTol * magWithout + error
-                ).nextUp()
+                val shiftedBound = sign * bound + slack + boundSlackPart
+                val raw = (shiftedBound - sign * sumWithout + relTol * magWithout + error).nextUp()
                 if (!raw.isFinite()) continue
                 val rhs = sign * adjustForRelTol(raw, relTol)
                 if (!rhs.isFinite()) continue
-                if (!tightenNumericalTerm(matrix, row.refs[k], coeffs[k], maxAbsCoeff, rhs, isUpper, scan)) return false
+                if (!tightenNumericalTerm(matrix, row.refs[k], coeffs[k], rhs, isUpper, scan)) return false
             }
             return true
         }
@@ -1028,7 +1028,6 @@ internal object MatrixRowSweep {
         matrix: PresolveMatrix,
         ref: Int,
         c: Double,
-        maxAbsCoeff: Double,
         rhs: Double,
         isUpper: Boolean,
         scan: PresolveScan,
@@ -1038,37 +1037,20 @@ internal object MatrixRowSweep {
                 matrix, ref, if (isUpper) 0.0 <= rhs else 0.0 >= rhs, if (isUpper) c <= rhs else c >= rhs, scan,
             )
         }
+        // Multi-variable implied bounds on continuous real columns are redundant for the LP polytope and
+        // inject tight artificial box bounds that hurt simplex conditioning and free-column elimination;
+        // single-variable real rows still fold directly into column bounds via foldSingleReal.
+        if (Term.isReal(ref)) return true
         val tightenUpperSide = (c > 0.0) == isUpper
         val raw = rhs / c
         if (!raw.isFinite()) return true
         val safe = if (tightenUpperSide) raw.nextUp() else raw.nextDown()
-        if (!safe.isFinite()) return true
-        if (Term.isInt(ref)) {
-            if (abs(safe) > SAFE_INT_DOUBLE_LIMIT) return true
-            val v = Term.intVar(ref)
-            if (tightenUpperSide) {
-                matrix.tightenIntUpper(v, floor(safe).toLong(), scan)
-            } else {
-                matrix.tightenIntLower(v, ceil(safe).toLong(), scan)
-            }
-            return !matrix.infeasible
-        }
-        // Guard against tiny-coefficient amplification on ill-conditioned rows before writing real bounds.
-        if (abs(c) < ROW_SWEEP_REAL_MIN_COEFF_RATIO * maxAbsCoeff) return true
-        // Numerical mode tightens real column boxes with outward-rounded binary64 endpoints while keeping
-        // the originating rows live until proven vacuous at zero slack, guarding against Zeno ping-pong.
-        val r = Term.realVar(ref)
-        val columns = matrix.columns
-        val curLo = columns.realLower(r)
-        val curHi = columns.realUpper(r)
+        if (!safe.isFinite() || abs(safe) > SAFE_INT_DOUBLE_LIMIT) return true
+        val v = Term.intVar(ref)
         if (tightenUpperSide) {
-            val improves = !curHi.isFinite() || safe <= curLo ||
-                (curHi - safe > maxOf(ROW_SWEEP_REAL_MIN_ABS, ROW_SWEEP_REAL_MIN_REL * maxOf(abs(curHi), abs(safe))))
-            if (improves) matrix.tightenRealUpper(r, safe, scan)
+            matrix.tightenIntUpper(v, floor(safe).toLong(), scan)
         } else {
-            val improves = !curLo.isFinite() || safe >= curHi ||
-                (safe - curLo > maxOf(ROW_SWEEP_REAL_MIN_ABS, ROW_SWEEP_REAL_MIN_REL * maxOf(abs(curLo), abs(safe))))
-            if (improves) matrix.tightenRealLower(r, safe, scan)
+            matrix.tightenIntLower(v, ceil(safe).toLong(), scan)
         }
         return !matrix.infeasible
     }
