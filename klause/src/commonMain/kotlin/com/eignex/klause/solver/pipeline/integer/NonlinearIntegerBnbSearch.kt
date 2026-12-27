@@ -509,6 +509,7 @@ private class NonlinearIntegerBnbAdapter(
                 try {
                     rootReduction.formula.conjoinCondition(
                         delta, source.boolCount, source.numericCount, arithmetic, filteredFixed,
+                        rootReduction.booleanDefinitions,
                     ) { rootReduction.substituteForward(it, arithmetic) }
                 } catch (_: PolynomialResourceLimit) {
                     null
