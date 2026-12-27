@@ -372,6 +372,41 @@ class RealLinearEliminationTest {
     }
 
     @Test
+    fun `real objective rewrite declines offset accumulation that loses precision`() {
+        val twoPow53 = 9_007_199_254_740_992.0
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, twoPow53),
+            realRow(intArrayOf(2, 3), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 1.0),
+            realRow(intArrayOf(4, 5), doubleArrayOf(1.0, 1.0), LinearOp.EQ, -twoPow53),
+            realLower = DoubleArray(6) { Double.NEGATIVE_INFINITY },
+            realUpper = DoubleArray(6) { Double.POSITIVE_INFINITY },
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val objective = LinearObjective(realCoefficients = DoubleArray(6) { 1.0 })
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            linearObjective = objective,
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        val reducedObj = assertNotNull(prepared.objective)
+        val reducedSample = Sample(
+            bools = BooleanArray(0),
+            ints = LongArray(0),
+            reals = doubleArrayOf(0.0, 0.0, 0.5, 0.5, 0.0, 0.0),
+            exactReals = listOf(
+                BigFraction.ZERO, BigFraction.ZERO,
+                BigFraction.ofDouble(0.5)!!, BigFraction.ofDouble(0.5)!!,
+                BigFraction.ZERO, BigFraction.ZERO,
+            ),
+        )
+        val total = reducedObj.evaluate(reducedSample) + prepared.mapping.objectiveAdjustment.offset.toDouble()
+        assertEquals(1.0, total, 1e-12)
+    }
+
+    @Test
     fun `free singleton real elimination rejects subnormal pivot and nonfinite lift drops exact reals`() {
         val problem = realProblem(
             realRow(intArrayOf(0, 1), doubleArrayOf(1e-308, 1.0), LinearOp.EQ, 2.0),

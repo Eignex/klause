@@ -73,7 +73,7 @@ internal object RealLinearElimination {
             }
             val canRewriteObjective = allowObjectiveRewrite && activeObjective != null
             var objChanged = false
-            var objOffsetDelta = 0.0
+            var offsetErrAcc = 0.0
 
             val occ = matrix.occurrences
             val eliminated = Bits(numReals)
@@ -152,7 +152,10 @@ internal object RealLinearElimination {
                     if (!isImpliedFreeReal(r, k, row.refs, coeffs, rhs, columns)) continue
                     if (c != 0.0 && (!canRewriteObjective || row.realCount != n)) continue
                     val objUpdate = if (c != 0.0) {
-                        computeObjectiveUpdate(r, k, row.refs, coeffs, rhs, a, c, objCoeffs, columns) ?: continue
+                        computeObjectiveUpdate(
+                            r, k, row.refs, coeffs, rhs, a, c, objCoeffs, columns,
+                            matrix.objectiveOffset, offsetErrAcc,
+                        ) ?: continue
                     } else {
                         null
                     }
@@ -160,7 +163,8 @@ internal object RealLinearElimination {
                     matrix.tombstone(slot, scan)
                     if (objUpdate != null) {
                         applyObjectiveUpdate(r, objCoeffs, objUpdate)
-                        objOffsetDelta += objUpdate.constDelta
+                        if (objUpdate.constDelta != 0.0) matrix.addObjectiveOffset(objUpdate.constDelta)
+                        offsetErrAcc += objUpdate.offsetErr
                         objChanged = true
                     }
                     steps.add(
@@ -191,6 +195,7 @@ internal object RealLinearElimination {
                         rhs = rhs,
                         objCoeffs = objCoeffs,
                         canRewriteObjective = canRewriteObjective,
+                        offsetErrAcc = offsetErrAcc,
                         eliminated = eliminated,
                         steps = steps,
                         scan = scan,
@@ -198,7 +203,8 @@ internal object RealLinearElimination {
                     )
                     if (outcome != null) {
                         if (outcome.objChanged) {
-                            objOffsetDelta += outcome.constDelta
+                            if (outcome.constDelta != 0.0) matrix.addObjectiveOffset(outcome.constDelta)
+                            offsetErrAcc += outcome.offsetErr
                             objChanged = true
                         }
                         continue
@@ -217,6 +223,7 @@ internal object RealLinearElimination {
                         allReal = row.realCount == n,
                         objCoeffs = objCoeffs,
                         canRewriteObjective = canRewriteObjective,
+                        offsetErrAcc = offsetErrAcc,
                         eliminated = eliminated,
                         steps = steps,
                         scan = scan,
@@ -224,7 +231,8 @@ internal object RealLinearElimination {
                     )
                     if (outcome != null) {
                         if (outcome.objChanged) {
-                            objOffsetDelta += outcome.constDelta
+                            if (outcome.constDelta != 0.0) matrix.addObjectiveOffset(outcome.constDelta)
+                            offsetErrAcc += outcome.offsetErr
                             objChanged = true
                         }
                         continue
@@ -251,9 +259,6 @@ internal object RealLinearElimination {
                 matrix.pushRebuild(SourceRebuilds(steps.asReversed()))
                 if (objChanged && activeObjective != null) {
                     matrix.setObjective(activeObjective.copy(realCoefficients = objCoeffs))
-                }
-                if (objOffsetDelta != 0.0 && objOffsetDelta.isFinite()) {
-                    matrix.addObjectiveOffset(objOffsetDelta)
                 }
             }
             val interrupted = scan.stopped
@@ -365,12 +370,17 @@ internal object RealLinearElimination {
         }
     }
 
-    private class SubstitutionOutcome(val objChanged: Boolean, val constDelta: Double)
+    private class SubstitutionOutcome(
+        val objChanged: Boolean,
+        val constDelta: Double,
+        val offsetErr: Double = 0.0,
+    )
 
     private class ObjectiveUpdate(
         val otherRealVars: IntArray,
         val newCoeffs: DoubleArray,
         val constDelta: Double,
+        val offsetErr: Double,
     )
 
     private class RewrittenTarget(
@@ -627,6 +637,7 @@ internal object RealLinearElimination {
         rhs: Double,
         objCoeffs: DoubleArray,
         canRewriteObjective: Boolean,
+        offsetErrAcc: Double,
         eliminated: Bits,
         steps: ArrayList<RebuildStep>,
         scan: PresolveScan,
@@ -657,7 +668,10 @@ internal object RealLinearElimination {
             val cR = objCoeffs[r]
             if (cR != 0.0 && (!canRewriteObjective || !Term.isReal(sRef))) continue
             val objUpdate = if (cR != 0.0) {
-                computeObjectiveUpdate(r, p, refs, coeffs, rhs, aR, cR, objCoeffs, columns) ?: continue
+                computeObjectiveUpdate(
+                    r, p, refs, coeffs, rhs, aR, cR, objCoeffs, columns,
+                    matrix.objectiveOffset, offsetErrAcc,
+                ) ?: continue
             } else {
                 null
             }
@@ -728,7 +742,11 @@ internal object RealLinearElimination {
             if (Term.isReal(sRef)) {
                 enqueueNeighborEqualities(intArrayOf(sRef), matrix, scan, enqueueSlot)
             }
-            return SubstitutionOutcome(objChanged = objUpdate != null, constDelta = objUpdate?.constDelta ?: 0.0)
+            return SubstitutionOutcome(
+                objChanged = objUpdate != null,
+                constDelta = objUpdate?.constDelta ?: 0.0,
+                offsetErr = objUpdate?.offsetErr ?: 0.0,
+            )
         }
         return null
     }
@@ -743,6 +761,7 @@ internal object RealLinearElimination {
         allReal: Boolean,
         objCoeffs: DoubleArray,
         canRewriteObjective: Boolean,
+        offsetErrAcc: Double,
         eliminated: Bits,
         steps: ArrayList<RebuildStep>,
         scan: PresolveScan,
@@ -777,7 +796,10 @@ internal object RealLinearElimination {
         val aR = coeffs[bestK]
         val cR = objCoeffs[r]
         val objUpdate = if (cR != 0.0) {
-            computeObjectiveUpdate(r, bestK, refs, coeffs, rhs, aR, cR, objCoeffs, columns) ?: return null
+            computeObjectiveUpdate(
+                r, bestK, refs, coeffs, rhs, aR, cR, objCoeffs, columns,
+                matrix.objectiveOffset, offsetErrAcc,
+            ) ?: return null
         } else {
             null
         }
@@ -802,7 +824,11 @@ internal object RealLinearElimination {
         )
         eliminated.set(r)
         enqueueNeighborEqualities(restRefs, matrix, scan, enqueueSlot)
-        return SubstitutionOutcome(objChanged = objUpdate != null, constDelta = objUpdate?.constDelta ?: 0.0)
+        return SubstitutionOutcome(
+            objChanged = objUpdate != null,
+            constDelta = objUpdate?.constDelta ?: 0.0,
+            offsetErr = objUpdate?.offsetErr ?: 0.0,
+        )
     }
 
     private fun prepareTargets(
@@ -1078,6 +1104,15 @@ internal object RealLinearElimination {
         return err == 0.0
     }
 
+    // Exact binary64 addition check (Knuth TwoSum): true iff a + b == sum with zero rounding error.
+    private fun isExactSum(a: Double, b: Double, sum: Double): Boolean {
+        if (!sum.isFinite()) return false
+        val bEff = sum - a
+        val aEff = sum - bEff
+        val err = (a - aEff) + (b - bEff)
+        return err == 0.0
+    }
+
     // Exact binary64 subtraction check (Knuth TwoSum): true iff a - b == diff with zero rounding error.
     private fun isExactDiff(a: Double, b: Double, diff: Double): Boolean {
         if (!diff.isFinite()) return false
@@ -1097,18 +1132,29 @@ internal object RealLinearElimination {
         cR: Double,
         objCoeffs: DoubleArray,
         columns: MatrixColumns,
+        currentOffset: Double,
+        offsetErrAcc: Double,
     ): ObjectiveUpdate? {
         val ratio = cR / aR
         if (!ratio.isFinite()) return null
         val ratioExact = isExactProduct(ratio, aR, cR)
         val constDelta = ratio * rhs
         if (!constDelta.isFinite()) return null
+        val nextOffset = currentOffset + constDelta
+        if (!nextOffset.isFinite()) return null
         val objErrBudget = columns.absTolerance * REAL_ELIM_SHIFT_ERROR_FRACTION
-        var totalErr = if (ratioExact && isExactProduct(ratio, rhs, constDelta)) {
+        val constErr = if (ratioExact && isExactProduct(ratio, rhs, constDelta)) {
             0.0
         } else {
             3.0 * HIGHAM_U * abs(constDelta) + RELAXED_ROUNDING_ERROR_FLOOR
         }
+        val accumErr = if (isExactSum(currentOffset, constDelta, nextOffset)) {
+            0.0
+        } else {
+            HIGHAM_U * (abs(currentOffset) + abs(constDelta) + abs(nextOffset)) + RELAXED_ROUNDING_ERROR_FLOOR
+        }
+        val stepOffsetErr = constErr + accumErr
+        var totalErr = offsetErrAcc + stepOffsetErr
         if (!totalErr.isFinite() || totalErr > objErrBudget) return null
         val others = IntArray(refs.size - 1)
         val newVals = DoubleArray(refs.size - 1)
@@ -1138,7 +1184,7 @@ internal object RealLinearElimination {
             newVals[w] = MatrixColumns.normalizeZero(next)
             w++
         }
-        return ObjectiveUpdate(others, newVals, constDelta)
+        return ObjectiveUpdate(others, newVals, constDelta, stepOffsetErr)
     }
 
     private fun applyObjectiveUpdate(r: Int, objCoeffs: DoubleArray, update: ObjectiveUpdate) {
