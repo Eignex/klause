@@ -164,8 +164,12 @@ exponentially with the number of variables. Klause therefore builds cells lazily
 conflict, following *conflict-driven single-cell CAD* (Jovanovic and de Moura, 2012; Brown and
 Kosta, 2015). Before reaching CAD, it simplifies the formula, substitutes variables defined by
 equations, tries simple candidate solutions, looks for sign contradictions, and uses linear
-envelopes to refute what they can. Boolean structure is searched with conflict-driven clause
-learning, handing each connected conjunction to the algebraic search.
+envelopes to refute what they can. The [search engine](05-search.md) follows the Boolean
+choices on a trail. As soon as enough literals hold to make the formula true, it hands
+the corresponding conjunctions to the algebraic search. In `p or q`, a witness for `p`
+can leave `q` undecided. A contradiction among just a few signs rules out every choice
+that repeats them. A contradiction that depends on an assumption identifies the part of
+the query that caused it.
 
 Inside a conjunction, the search constructs a sample point one coordinate at a time, preferring
 simple rationals (snapping isolated roots to exact integers when one fits) and checking equations

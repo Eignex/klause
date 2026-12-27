@@ -1,6 +1,9 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.solver.search.BooleanRegionResult
+import com.eignex.klause.solver.search.BooleanRegionSearch
+import com.eignex.klause.solver.search.BooleanRegionState
 import com.eignex.klause.solver.search.BranchingConflict
 import com.eignex.klause.solver.search.BranchingState
 import com.eignex.klause.solver.search.ClauseWatchHost
@@ -23,21 +26,17 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import kotlin.random.Random
 
-internal enum class BooleanDecideOutcome { DECIDED, COMPLETE, RESTARTED, ASSUMPTION_CONFLICT }
-
-// CDCL Boolean engine over a Tseitin-encoded [FormulaNode] DAG backed by the shared `solver.search` core:
-// flat 2-watch base and learned clause stores with blocker literals and LBD tiers, first-UIP conflict analysis
-// with recursive clause minimization, tiered VSIDS (Booleans ahead of atoms), phase saving, EMA restarts,
-// DAG witness early-stop, cooperative polynomial work metering, and assumption-core extraction.
+// The formula owns its encoding, phase order and witness tracker. Every learned clause
+// is expressed over formula nodes so its reasons can be traced to source assumptions.
 @Suppress("TooManyFunctions")
 internal class PolynomialBooleanPropagation(
     private val nodes: List<FormulaNode>,
     private val root: Int,
     private val arithmetic: PolynomialArithmetic,
     private val trackWitnesses: Boolean = false,
-    private val assumptions: IntArray = EMPTY_INT_ARRAY,
+    override val assumptions: IntArray = EMPTY_INT_ARRAY,
     private val onBacktrack: ((Int) -> Unit)? = null,
-) {
+) : BooleanRegionState {
     private val trail = SearchTrail()
     private val baseClauses = WatchedClauseStore(
         initialClauses = nodes.size * 2,
@@ -146,7 +145,7 @@ internal class PolynomialBooleanPropagation(
     }
 
     val trailSize: Int get() = trail.booleanCount
-    val currentLevel: Int get() = trail.decisionLevel
+    override val currentLevel: Int get() = trail.decisionLevel
     val conflictAssumptionIndices: IntArray get() = assumptionConflict
     var numericChanges: Long = 0
         private set
@@ -212,9 +211,7 @@ internal class PolynomialBooleanPropagation(
         return true
     }
 
-    fun propagate(): Boolean = propagateConflict() == NO_CONFLICT
-
-    fun propagateConflict(): Int {
+    override fun propagate(): Boolean {
         pendingConflictKind = REASON_NONE
         pendingConflictClause = NO_CONFLICT
         while (true) {
@@ -224,21 +221,21 @@ internal class PolynomialBooleanPropagation(
                 val result = baseClauses.propagate(falsified, baseWatchHost)
                 if (result !is ComponentResult.Consistent) {
                     baseQhead--
-                    return encodePendingConflict()
+                    return false
                 }
             }
             val beforeLearned = trail.booleanCount
             val learnedResult = learning.propagate(learnedWatchHost, trail.boolTrail)
-            if (learnedResult !is ComponentResult.Consistent) return encodePendingConflict()
-            if (trail.booleanCount == beforeLearned) return NO_CONFLICT
+            if (learnedResult !is ComponentResult.Consistent) return false
+            if (trail.booleanCount == beforeLearned) return true
         }
     }
 
-    fun analyzeAndBackjump(conflictId: Int): Boolean {
+    override fun learnConflict(): Boolean {
         if (currentLevel == 0) return false
-        val isLearned = (conflictId and 1) != 0
-        val clauseId = conflictId ushr 1
-        val conflictLiterals = if (isLearned) {
+        val clauseId = pendingConflictClause
+        check(clauseId >= 0)
+        val conflictLiterals = if (pendingConflictKind == REASON_LEARNED) {
             learning.explanationOf(clauseId).literals
         } else {
             baseClauses.explanationOf(clauseId).literals
@@ -296,67 +293,43 @@ internal class PolynomialBooleanPropagation(
         return analyzeConflictLiterals(clause)
     }
 
-    fun assumeNext(): BooleanDecideOutcome {
-        while (currentLevel < assumptions.size) {
-            arithmetic.step()
-            val p = assumptions[currentLevel]
-            if (isTrue(p)) {
-                enterLevel(SearchDecision.Bool(p))
-                continue
-            }
-            if (isFalse(p)) {
-                assumptionConflict = computeAssumptionConflict(p, currentLevel)
-                return BooleanDecideOutcome.ASSUMPTION_CONFLICT
-            }
-            enterLevel(SearchDecision.Bool(p))
-            assignInternal(p ushr 1, literalValue(p), REASON_NONE, NO_REASON)
-            return BooleanDecideOutcome.DECIDED
-        }
-        return BooleanDecideOutcome.COMPLETE
-    }
-
-    fun decideNext(allowRestart: Boolean = true): BooleanDecideOutcome {
-        if (allowRestart && currentLevel > assumptions.size && restart.shouldRestart(0L)) {
-            backtrackTo(0)
-            restart.onRestart()
-            learning.onRestart(
-                cancelled = { arithmetic.execution.stopped },
-                charge = { arithmetic.step() },
-            )
-            return BooleanDecideOutcome.RESTARTED
-        }
-        if (currentLevel < assumptions.size) {
-            when (val assumed = assumeNext()) {
-                BooleanDecideOutcome.DECIDED, BooleanDecideOutcome.ASSUMPTION_CONFLICT -> return assumed
-                BooleanDecideOutcome.COMPLETE, BooleanDecideOutcome.RESTARTED -> Unit
-            }
-        }
-        if (trackWitnesses && witnessed(root)) return BooleanDecideOutcome.COMPLETE
-        val leaf = pickUnassignedLeaf() ?: return BooleanDecideOutcome.COMPLETE
+    override fun chargeDecision() {
         arithmetic.step()
-        val phase = savedPhase[leaf]
-        enterLevel(SearchDecision.Bool(lit(leaf, phase)))
-        assignInternal(leaf, phase, REASON_NONE, NO_REASON)
-        return BooleanDecideOutcome.DECIDED
     }
 
-    // Runs standalone CDCL to decide satisfiability of the formula (under any configured assumptions).
-    fun solveBoolean(): Boolean {
-        if (!initialize()) return false
-        while (true) {
-            arithmetic.step()
-            val conflict = propagateConflict()
-            if (conflict != NO_CONFLICT) {
-                if (!analyzeAndBackjump(conflict)) return false
-                continue
-            }
-            when (decideNext()) {
-                BooleanDecideOutcome.DECIDED, BooleanDecideOutcome.RESTARTED -> Unit
-                BooleanDecideOutcome.COMPLETE -> return true
-                BooleanDecideOutcome.ASSUMPTION_CONFLICT -> return false
-            }
-        }
+    override fun witnessed(): Boolean = trackWitnesses && witnessed(root)
+
+    override fun restartDue(): Boolean = restart.shouldRestart(0L)
+
+    override fun restartAtRoot() {
+        backtrackTo(0)
+        restart.onRestart()
+        learning.onRestart(
+            cancelled = { arithmetic.execution.stopped },
+            charge = { arithmetic.step() },
+        )
     }
+
+    override fun truth(literal: Int): Boolean? = literalTruth(literal)
+
+    override fun recordAssumptionConflict(literal: Int) {
+        assumptionConflict = computeAssumptionConflict(literal, currentLevel)
+    }
+
+    override fun chooseLiteral(): Int? {
+        val leaf = pickUnassignedLeaf() ?: return null
+        return lit(leaf, savedPhase[leaf])
+    }
+
+    override fun enter(literal: Int, implied: Boolean) {
+        enterLevel(SearchDecision.Bool(literal))
+        if (!implied) assignInternal(literal ushr 1, literalValue(literal), REASON_NONE, NO_REASON)
+    }
+
+    fun solveBoolean(): Boolean = initialize() && search() == BooleanRegionResult.Witness
+
+    fun search(assumptionsOnly: Boolean = false): BooleanRegionResult =
+        checkNotNull(BooleanRegionSearch(this, assumptionsOnly).drive())
 
     // Traces a subset of assigned nodes back through reason clauses to the assumption indices that forced them.
     fun assumptionCoreForNodes(coreNodes: IntArray): IntArray {
@@ -652,15 +625,6 @@ internal class PolynomialBooleanPropagation(
         witnesses = PolynomialBooleanWitness(nodes, trail, parentOffsets, parentTargets, arithmetic)
     }
 
-    private fun encodePendingConflict(): Int {
-        check(pendingConflictClause >= 0)
-        return if (pendingConflictKind == REASON_LEARNED) {
-            (pendingConflictClause shl 1) or 1
-        } else {
-            pendingConflictClause shl 1
-        }
-    }
-
     private fun nextDedupStamp(): Int {
         if (dedupStamp == Int.MAX_VALUE) {
             dedupSeen.fill(0)
@@ -679,7 +643,7 @@ internal class PolynomialBooleanPropagation(
     private fun isFalse(literal: Int): Boolean = trail.rawBoolValue(literal ushr 1) == (literal and 1)
 
     companion object {
-        const val NO_CONFLICT: Int = -1
+        private const val NO_CONFLICT: Int = -1
         private const val NO_REASON: Int = -1
         private const val REASON_NONE: Byte = 0
         private const val REASON_BASE: Byte = 1
