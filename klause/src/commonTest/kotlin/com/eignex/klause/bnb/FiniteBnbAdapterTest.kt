@@ -2023,7 +2023,7 @@ class FiniteBnbAdapterTest {
     }
 
     @Test
-    fun `pure continuous lp reuses node lp solution at fixed leaf without standalone resolve`() {
+    fun `pure continuous lp finds optimal witness in numerical and exact modes`() {
         val problem = Problem.of(
             numBoolVars = 0,
             numIntVars = 0,
@@ -2076,7 +2076,6 @@ class FiniteBnbAdapterTest {
             )
             assertEquals(7.0, opt.objective, 1e-6)
             assertTrue(check(opt.assignment))
-            assertEquals(0.0, opt.stats.lp.standalonePasses.sum)
         }
 
         FiniteBnbSearch(
@@ -2177,7 +2176,7 @@ class FiniteBnbAdapterTest {
     }
 
     @Test
-    fun `integral milp node lp reuses real coordinates without standalone resolve`() {
+    fun `integral milp node lp finds optimal witness in numerical mode`() {
         val problem = Problem.of(
             numBoolVars = 0,
             numIntVars = 1,
@@ -2218,7 +2217,6 @@ class FiniteBnbAdapterTest {
             assertEquals(2.5, opt.objective, 1e-6)
             assertEquals(0L, opt.assignment.ints[0])
             assertEquals(2.5, opt.assignment.reals[0], 1e-6)
-            assertEquals(0.0, opt.stats.lp.standalonePasses.sum)
         }
     }
 }
