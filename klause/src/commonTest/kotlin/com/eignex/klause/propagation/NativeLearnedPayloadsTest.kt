@@ -168,19 +168,21 @@ class NativeLearnedPayloadsTest {
     }
 
     @Test
-    fun `prepare remap should defer when work or scratch cannot cover long retained clauses`() {
+    fun `prepare remap should defer when work or scratch cannot cover long moved clauses`() {
         val payloads = NativeLearnedPayloads()
+        repeat(64) { payloads.add(intArrayOf(0, 2)) }
         val longClause = IntArray(4096) { it }
         repeat(4) { payloads.add(longClause) }
+        val retained = BooleanArray(68) { it >= 64 }
 
         val tightScratch = ReclamationPreparation(10_000_000L, 64_000L, { false }, {})
-        assertFailsWith<ReclamationPreparation.Deferred> { payloads.prepareRemap(tightScratch) }
+        assertFailsWith<ReclamationPreparation.Deferred> { payloads.prepareRetainedRemap(tightScratch, retained) }
 
         val tightWork = ReclamationPreparation(100_000L, 10_000_000L, { false }, {})
-        assertFailsWith<ReclamationPreparation.Deferred> { payloads.prepareRemap(tightWork) }
+        assertFailsWith<ReclamationPreparation.Deferred> { payloads.prepareRetainedRemap(tightWork, retained) }
 
         val funded = ReclamationPreparation(10_000_000L, 10_000_000L, { false }, {})
-        payloads.prepareRemap(funded)
+        payloads.prepareRetainedRemap(funded, retained)
         funded.ready()
     }
 }

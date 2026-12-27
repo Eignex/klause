@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.selector
 
+import com.eignex.klause.backtrack.TieredVariableSelector
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
@@ -55,6 +56,8 @@ internal interface SelectorNeeds {
 
 internal fun VariableSelector.needsConflictFactors(): Boolean = when (this) {
     is SelectorNeeds -> needsConflictFactors
+    is LastConflict -> needsConflictFactors()
+    is TieredVariableSelector -> fallback.needsConflictFactors()
     is DomWdeg -> true
     is Chb,
     is ActivityBasedSearch,
@@ -72,6 +75,8 @@ internal fun VariableSelector.needsConflictFactors(): Boolean = when (this) {
 
 internal fun VariableSelector.needsPropagationImplied(): Boolean = when (this) {
     is SelectorNeeds -> needsPropagationImplied
+    is LastConflict -> needsPropagationImplied()
+    is TieredVariableSelector -> fallback.needsPropagationImplied()
     is Chb, is ActivityBasedSearch -> true
     is DomWdeg,
     is RegressionVariableSelector,

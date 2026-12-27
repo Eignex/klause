@@ -1046,6 +1046,7 @@ internal class NativeSatState(
             val index = rechecks[i] - baseCount
             if (!retiredOf(index) && metadata[index, NativeLearnedMetadata.STAGES] and 1 == 0) retained[index] = true
         }
+        learnedPayloads.prepareRetainedRemap(budget, retained)
         budget.ready()
     }
 

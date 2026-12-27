@@ -68,7 +68,7 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
         fun compactSlabIfSparse(): Long {
             if (live == 0) return 0L
             if (slab.size <= NATIVE_PAYLOAD_MIN_SLAB_CAPACITY ||
-                liveLiterals * NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR >= slab.size
+                liveLiterals.toLong() * NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR >= slab.size.toLong()
             ) {
                 return 0L
             }
@@ -96,7 +96,6 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
     private var emptyHead: Page? = null
     private var emptyTail: Page? = null
     private var budget: ReclamationPreparation? = null
-    private var totalLiveLiterals = 0L
     var size = 0
         private set
     val preparationWork: Long get() = 46L + cachedIndices.size * 2L + cachedPages.size * 2L
@@ -161,7 +160,6 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
         page.lengths[slot] = literals.size
         page.slabUsed = start + literals.size
         page.liveLiterals += literals.size
-        totalLiveLiterals += literals.size
         page.live++
         size++
     }
@@ -205,7 +203,6 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
         if (len == 0) return
         page.lengths[slot] = 0
         page.liveLiterals -= len
-        totalLiveLiterals -= len
         page.live--
         if (page.live == 0) empty(page)
     }
@@ -332,15 +329,70 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
 
     fun prepareRemap(budget: ReclamationPreparation) {
         val pages = ((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).coerceAtLeast(1L)
-        val slabInts = if (totalLiveLiterals == 0L) {
-            0L
-        } else {
-            totalLiveLiterals + pages * NATIVE_PAYLOAD_MIN_SLAB_CAPACITY
-        }
         budget.atomic(
-            size * 8L + directory.size * 8L + pages * PAGE_SIZE * 2L + slabInts * 2L,
-            pages * (PAGE_SIZE * Long.SIZE_BYTES * 2L + 128L) + slabInts * 3L * Int.SIZE_BYTES,
+            size * 8L + directory.size * 8L + pages * PAGE_SIZE * 2L,
+            pages * (PAGE_SIZE * Long.SIZE_BYTES * 2L + 128L),
         )
+    }
+
+    // Reserves literal-copy, destination-slab growth, and sparse-slab compaction costs for the actual surviving
+    // rows before the irreversible compaction remap begins.
+    fun prepareRetainedRemap(budget: ReclamationPreparation, retained: BooleanArray) = usingBudget(budget) {
+        val limit = minOf(size, retained.size)
+        var survivors = 0
+        var curSrcPageIdx = -1
+        var curSrcPage: Page? = null
+        var curDstPageIdx = -1
+        var dstStayLits = 0
+        var dstMovedLits = 0
+        for (i in 0 until limit) {
+            budget.visit()
+            if (!retained[i]) continue
+            val srcPageIdx = i ushr PAGE_SHIFT
+            if (srcPageIdx != curSrcPageIdx) {
+                curSrcPageIdx = srcPageIdx
+                curSrcPage = pageAt(srcPageIdx)
+            }
+            val srcSlot = i and PAGE_MASK
+            val page = curSrcPage
+            val len = if (page != null && srcSlot < page.lengths.size) page.lengths[srcSlot] else 0
+            val dstPageIdx = (survivors++) ushr PAGE_SHIFT
+            if (dstPageIdx != curDstPageIdx) {
+                if (curDstPageIdx >= 0) reserveDestinationPage(budget, curDstPageIdx, dstStayLits, dstMovedLits)
+                curDstPageIdx = dstPageIdx
+                dstStayLits = 0
+                dstMovedLits = 0
+            }
+            if (srcPageIdx == dstPageIdx) dstStayLits += len else dstMovedLits += len
+        }
+        if (curDstPageIdx >= 0) reserveDestinationPage(budget, curDstPageIdx, dstStayLits, dstMovedLits)
+    }
+
+    private fun reserveDestinationPage(
+        budget: ReclamationPreparation,
+        dstPageIdx: Int,
+        stayLits: Int,
+        movedLits: Int,
+    ) {
+        val totalLits = stayLits + movedLits
+        if (totalLits == 0) return
+        if (movedLits == 0) {
+            val dstPage = pageAt(dstPageIdx) ?: return
+            if (dstPage.slab.size <= NATIVE_PAYLOAD_MIN_SLAB_CAPACITY ||
+                totalLits.toLong() * NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR >= dstPage.slab.size.toLong()
+            ) {
+                return
+            }
+            val tightCap = maxOf(totalLits, NATIVE_PAYLOAD_MIN_SLAB_CAPACITY).toLong()
+            val work = tightCap * 2L + totalLits + 4L
+            val atomicUnits = (work + RECLAMATION_ATOMIC_PRICE - 1L) / RECLAMATION_ATOMIC_PRICE
+            budget.atomic(atomicUnits, tightCap * Int.SIZE_BYTES)
+            return
+        }
+        val cap = slabCapacityFor(0, totalLits).toLong()
+        val work = movedLits.toLong() + cap * 12L + PAGE_SIZE
+        val atomicUnits = (work + RECLAMATION_ATOMIC_PRICE - 1L) / RECLAMATION_ATOMIC_PRICE
+        budget.atomic(atomicUnits, cap * 2L * Int.SIZE_BYTES)
     }
 
     internal companion object {

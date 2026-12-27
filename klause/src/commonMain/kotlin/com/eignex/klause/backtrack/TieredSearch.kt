@@ -4,13 +4,10 @@ import com.eignex.klause.backtrack.selector.InputOrder
 import com.eignex.klause.backtrack.selector.LargestDomain
 import com.eignex.klause.backtrack.selector.LargestUpperBound
 import com.eignex.klause.backtrack.selector.MaxRegret
-import com.eignex.klause.backtrack.selector.SelectorNeeds
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.backtrack.selector.SmallestLowerBound
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
-import com.eignex.klause.backtrack.selector.needsConflictFactors
-import com.eignex.klause.backtrack.selector.needsPropagationImplied
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationResult
@@ -77,11 +74,7 @@ class TieredVariableSelector(
     val tiers: List<SearchTier>,
     /** Completes the variables no tier owns once every tier is assigned. */
     val fallback: VariableSelector,
-) : VariableSelector,
-    SelectorNeeds {
-
-    override val needsConflictFactors: Boolean get() = fallback.needsConflictFactors()
-    override val needsPropagationImplied: Boolean get() = fallback.needsPropagationImplied()
+) : VariableSelector {
 
     // Built per problem from its search annotations, then used for one search; not reused.
     override fun fresh() = this
