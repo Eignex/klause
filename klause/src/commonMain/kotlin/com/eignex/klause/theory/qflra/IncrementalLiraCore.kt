@@ -495,8 +495,9 @@ internal class IncrementalLiraCore(
         for (row in unconditionalRows) {
             if (row.assertedDepth > decisionLevel) row.assertedDepth = -1
         }
+        // Unconditional scope retraction must finish even after a query work/time limit triggered popTo(0).
         if (installed && (lp.state?.depth ?: 0) > decisionLevel) {
-            if (!lp.atLevel(decisionLevel)) declined = true
+            if (!lp.atLevel(decisionLevel, ExecutionControl.Never)) declined = true
         }
         candidatePoint = null
         floatCandidate = null
