@@ -8,6 +8,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.withStorage
 import com.eignex.klause.lowering.productBounds
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
