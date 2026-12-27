@@ -99,6 +99,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.solver.validation.verifyRealCoordinates
@@ -412,12 +413,13 @@ internal class FiniteBnbAdapter(
             val applied = applyCpBoundChange(change, onUnsat = handleUnsat)
             if (applied != true) return applied
         }
-        // Also handle adapter-specific CP decisions for variables outside the LP (e.g., domain holes).
-        val extra = step.adapterState as? CpBranchAction ?: return true
-        val res = when (extra) {
-            is CpBranchAction.BoolPin -> assumeBool(extra.varId, extra.value)
-            is CpBranchAction.IntAtMost -> session.pinIntAtMost(extra.varId, extra.bound)
-            is CpBranchAction.IntAtLeast -> session.pinIntAtLeast(extra.varId, extra.bound)
+        val res = when (val extra = step.decision) {
+            is SearchDecision.Bool -> assumeBool(Lit.variable(extra.literal), Lit.isPositive(extra.literal))
+            is SearchDecision.IntAtMost -> session.pinIntAtMost(extra.variable, extra.upper)
+            is SearchDecision.IntAtLeast -> session.pinIntAtLeast(extra.variable, extra.lower)
+            is SearchDecision.IntEqual -> session.pinInt(extra.variable, extra.value)
+            is SearchDecision.Theory -> error("Unexpected theory decision on a finite branch")
+            null -> return true
         }
         if (res is PropagationResult.Unsat) {
             handleUnsat(res)
@@ -434,13 +436,7 @@ internal class FiniteBnbAdapter(
         if (col !in relaxation.colVarId.indices) return true
         val v = relaxation.colVarId[col]
         if (v < 0 || relaxation.colRealId[col] >= 0) return true
-        val stands = if (relaxation.colIsBool[col]) {
-            session.pinBoolBound(v, change, onUnsat) ?: return true
-        } else {
-            session.pinIntBound(v, change, onUnsat)
-        }
-        if (!stands) return false
-        return if (session.fixpointCancelled) null else true
+        return session.pinColumnBound(v, relaxation.colIsBool[col], change, onUnsat)
     }
 
     private fun assumeBool(id: Int, value: Boolean): PropagationResult = when (session.boolValue(id)) {
@@ -988,10 +984,15 @@ internal class FiniteBnbAdapter(
                 }
                 if (refuted) return true
             }
-            when (val extra = cursor.adapterState as? CpBranchAction) {
-                is CpBranchAction.BoolPin -> if (session.boolValue(extra.varId) == !extra.value) return true
-                is CpBranchAction.IntAtMost -> if (extra.bound < session.intDomain(extra.varId).min) return true
-                is CpBranchAction.IntAtLeast -> if (extra.bound > session.intDomain(extra.varId).max) return true
+            when (val extra = cursor.decision) {
+                is SearchDecision.Bool -> {
+                    val current = session.boolValue(Lit.variable(extra.literal))
+                    if (current != null && !Lit.evaluate(extra.literal, current)) return true
+                }
+                is SearchDecision.IntAtMost -> if (extra.upper < session.intDomain(extra.variable).min) return true
+                is SearchDecision.IntAtLeast -> if (extra.lower > session.intDomain(extra.variable).max) return true
+                is SearchDecision.IntEqual -> if (extra.value !in session.intDomain(extra.variable)) return true
+                is SearchDecision.Theory -> error("Unexpected theory decision on a finite branch")
                 null -> Unit
             }
             cursor = cursor.parent
@@ -2580,7 +2581,7 @@ internal class FiniteBnbAdapter(
             BnbBranchChild(
                 boundChanges = if (col < 0) emptyList()
                 else listOf(BnbBoundChange(col, upper = !value, ExactLpNumber.of(if (value) 1L else 0L))),
-                adapterState = CpBranchAction.BoolPin(id, value),
+                decision = SearchDecision.Bool(Lit.make(id, value)),
                 preferred = value == preferred,
             )
         }
@@ -2601,8 +2602,8 @@ internal class FiniteBnbAdapter(
                     return BnbBranchChild(
                         boundChanges = if (col < 0) emptyList()
                         else listOf(BnbBoundChange(col, upper, ExactLpNumber.of(bound))),
-                        adapterState = if (upper) CpBranchAction.IntAtMost(i, bound)
-                        else CpBranchAction.IntAtLeast(i, bound),
+                        decision = if (upper) SearchDecision.IntAtMost(i, bound)
+                        else SearchDecision.IntAtLeast(i, bound),
                         preferred = upper,
                     )
                 }
@@ -2717,12 +2718,6 @@ internal class FiniteBnbAdapter(
 
     // Marks a chosen side by index into `conditionalRows.rows` so stolen nodes remain portable across workers.
     private data class SideSplit(val rowIndex: Int)
-
-    private sealed interface CpBranchAction {
-        data class BoolPin(val varId: Int, val value: Boolean) : CpBranchAction
-        data class IntAtMost(val varId: Int, val bound: Long) : CpBranchAction
-        data class IntAtLeast(val varId: Int, val bound: Long) : CpBranchAction
-    }
 
     internal sealed interface OpenOutcome {
         data class Ready(val adapter: FiniteBnbAdapter) : OpenOutcome

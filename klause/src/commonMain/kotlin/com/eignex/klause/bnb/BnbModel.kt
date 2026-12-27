@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.util.numbers.BigFraction
@@ -51,6 +52,7 @@ internal data class BnbBranchChild(
     val branchFraction: Double = Double.NaN,
     val estimatedBound: Double = Double.NaN,
     val dualBoundCap: Double = Double.POSITIVE_INFINITY,
+    val decision: SearchDecision? = null,
 )
 
 internal data class BnbBranch(
@@ -107,6 +109,7 @@ internal class BnbNode(
     val adapterState: Any? = null,
     val dualBoundCap: Double = Double.POSITIVE_INFINITY,
     val ownerSlotId: Int = -1,
+    val decision: SearchDecision? = null,
 ) {
     // Monotonically tighten this node's inherited dual bound from a reprocessed root bound.
     fun raiseDualBound(floor: Double, exactFloor: BigFraction?): Boolean {

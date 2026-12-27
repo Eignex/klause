@@ -14,72 +14,53 @@ internal class BnbCpTrail(
     val rootLevel: Int,
     private val applyNode: (BnbNode) -> Boolean?,
 ) {
-    private val nodes = ArrayList<BnbNode>()
-    private val pendingSteps = ArrayList<BnbNode>()
+    private val active = BnbPath()
     private val levels = IntArrayList()
 
     // Earliest 1-based path length carrying cutoff-relative reduced-cost pins, or Int.MAX_VALUE if none.
     private var cutoffPinDepth = Int.MAX_VALUE
 
-    val path: List<BnbNode> get() = nodes
-    val hasCutoffPins: Boolean get() = cutoffPinDepth <= nodes.size
+    val path: List<BnbNode> get() = active.held
+    val hasCutoffPins: Boolean get() = cutoffPinDepth <= path.size
 
     // How many nodes of the path before the last `syncTo` are also on the path to its target.
-    var sharedNodes: Int = 0
-        private set
+    val sharedNodes: Int get() = active.sharedNodes
 
     // Move the session to `target` via the lowest common ancestor. Returns false when a node on the way conflicts and
     // null when stopped or interrupted; the session then holds the path down to the last node that stands.
-    fun syncTo(target: BnbNode, stop: ExecutionControl): Boolean? {
-        val shared = computePathTransition(nodes, target, pendingSteps)
-        try {
-            sharedNodes = shared
-            while (nodes.size > shared) {
-                nodes.removeAt(nodes.lastIndex)
-            }
+    fun syncTo(target: BnbNode, stop: ExecutionControl): Boolean? = active.move(
+        target, keepConflict = false,
+        retract = { shared, _ ->
             if (shared < cutoffPinDepth) cutoffPinDepth = Int.MAX_VALUE
             levels.truncateTo(shared)
             session.popToLevel(heldLevel())
-            for (i in pendingSteps.lastIndex downTo 0) {
-                if (stop()) return null
-                val step = pendingSteps[i]
-                val applied = applyNode(step)
-                if (applied != true) {
-                    session.popToLevel(heldLevel())
-                    return applied
-                }
-                nodes.add(step)
-                levels.add(session.decisionLevel)
-            }
-            return true
-        } finally {
-            pendingSteps.clear()
-        }
+            true
+        },
+    ) { step ->
+        if (stop()) return@move null
+        val applied = applyNode(step)
+        if (applied == true) levels.add(session.decisionLevel) else session.popToLevel(heldLevel())
+        applied
     }
 
     // Keep the pins made since the last `syncTo` for the subtree of the node the session holds.
     fun retainPins(cutoffRelative: Boolean = false) {
         if (!levels.isEmpty()) {
             levels[levels.size - 1] = session.decisionLevel
-            if (cutoffRelative && nodes.size < cutoffPinDepth) {
-                cutoffPinDepth = nodes.size
+            if (cutoffRelative && path.size < cutoffPinDepth) {
+                cutoffPinDepth = path.size
             }
         }
     }
 
     // Pop `session` back to `rootLevel`, undoing every branch decision and reduced-cost pin.
     fun popToRoot() {
-        nodes.clear()
-        pendingSteps.clear()
-        levels.clear()
-        cutoffPinDepth = Int.MAX_VALUE
-        sharedNodes = 0
+        clear()
         session.popToLevel(rootLevel)
     }
 
     fun clear() {
-        nodes.clear()
-        pendingSteps.clear()
+        active.clear()
         levels.clear()
         cutoffPinDepth = Int.MAX_VALUE
     }
@@ -131,6 +112,22 @@ internal fun PropagationSession.contradictsIntBound(variable: Int, change: BnbBo
         else -> domain.min
     }
     return lo > domain.max
+}
+
+// An interrupted pin leaves an unfinished domain mutation. Stop before taking another decision.
+internal fun PropagationSession.pinColumnBound(
+    variable: Int,
+    boolean: Boolean,
+    change: BnbBoundChange,
+    onUnsat: ((PropagationResult.Unsat) -> Unit)? = null,
+): Boolean? {
+    val stands = if (boolean) {
+        pinBoolBound(variable, change, onUnsat) ?: return true
+    } else {
+        pinIntBound(variable, change, onUnsat)
+    }
+    if (!stands) return false
+    return if (fixpointCancelled) null else true
 }
 
 // Pin the values `change` leaves to a Boolean and propagate. Returns false on a conflict and null when the change
