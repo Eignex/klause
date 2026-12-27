@@ -130,7 +130,11 @@ internal fun executeNumericalOpenLinear(
                         else -> rawDir[model.numRealVars + Term.intVar(reference)]
                     }
                 }
-                composed.copy(evidence = composed.evidence.copy(recessionDirection = mapped))
+                OpenTheoryExecution.Optimize(
+                    composed.result,
+                    composed.evidence.copy(recessionDirection = mapped),
+                    composed.semantics,
+                )
             } else {
                 composed
             }

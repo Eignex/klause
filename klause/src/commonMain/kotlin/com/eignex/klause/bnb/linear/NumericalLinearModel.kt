@@ -16,6 +16,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.complemented
+import com.eignex.klause.ir.toleranceRows
 import com.eignex.klause.lp.IntegerRowRounding
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.ExactLpBounds
@@ -78,8 +79,14 @@ internal class NumericalLinearModel private constructor(
     fun rows(
         condition: SourceCondition,
         stop: ExecutionControl,
-    ): List<ExactRationalInequality>? {
+    ): List<ExactRationalInequality>? = rowsWithExponents(condition, stop)?.first
+
+    fun rowsWithExponents(
+        condition: SourceCondition,
+        stop: ExecutionControl,
+    ): Pair<List<ExactRationalInequality>, IntArray>? {
         val rows = ArrayList<ExactRationalInequality>()
+        val exponents = ArrayList<Int>()
         val booleans = condition.bools
         for (group in groups) {
             if (stop()) return null
@@ -91,14 +98,24 @@ internal class NumericalLinearModel private constructor(
                 listOf(group.rows.getOrNull(selector.select(booleans)) ?: return null)
             for (row in members) {
                 if (stop()) return null
+                val before = rows.size
                 row.emit(booleans, rows)
+                for (i in before until rows.size) exponents.add(row.rowExponent)
             }
         }
         if (columnModel != null) {
-            rows += columnModel.rows
-            for (guarded in columnModel.guardedRows) if (guarded.slack >= 0) rows += guarded.row
+            for (r in columnModel.rows) {
+                rows += r
+                exponents.add(FBBT_SKIP_ROW_EXPONENT)
+            }
+            for (guarded in columnModel.guardedRows) {
+                if (guarded.slack >= 0) {
+                    rows += guarded.row
+                    exponents.add(FBBT_SKIP_ROW_EXPONENT)
+                }
+            }
         }
-        return rows
+        return rows to IntArray(exponents.size) { exponents[it] }
     }
 
     // The slack columns of the guarded rows that bind within these integer bounds.
@@ -174,6 +191,7 @@ internal class NumericalLinearModel private constructor(
         realColumns: Int,
         private val side: Selector?,
         private val margin: BigFraction,
+        val rowExponent: Int = 0,
     ) {
         val form = row.exactForm(realColumns)
         private val activator = row.activator
@@ -207,7 +225,8 @@ internal class NumericalLinearModel private constructor(
             var booleans = problem.numBoolVars
             val usedBooleans = BooleanArray(booleans)
             val margin = problem.semantics.effective.feasibilityTolerance.strictMargin()
-            val strictScale by lazy(LazyThreadSafetyMode.NONE) { problem.toleranceRowScale(stop) }
+            val hasPositiveTolerance = problem.semantics.effective.feasibilityTolerance?.isExact == false
+            val rowScale by lazy(LazyThreadSafetyMode.NONE) { problem.toleranceRowScale(stop) }
             fun selector(choices: Int): Selector? {
                 if (choices < 2) return null
                 val bits = Int.SIZE_BITS - (choices - 1).countLeadingZeroBits()
@@ -236,16 +255,21 @@ internal class NumericalLinearModel private constructor(
                 if (form is LinearForm.Disjunction && form.rows.size > 1 && alternatives == null) return null
                 val rows = ArrayList<SelectedRow>()
                 val strictMargin = if (factor.statesStrictMargin(margin)) {
-                    strictRowMargin(margin, strictScale ?: return null, factorIndex)
+                    strictRowMargin(margin, rowScale ?: return null, factorIndex)
                 } else BigFraction.ZERO
-                for (row in form.rows) {
+                val activeScale = if (hasPositiveTolerance) rowScale ?: return null else null
+                val tolRowCount = if (activeScale != null) factor.toleranceRows.size else 0
+                for ((position, row) in form.rows.withIndex()) {
                     if (stop() || funding.paused) return null
                     funding.charge(1L + row.size)
                     if (!funding.reserveAllocation(192L + 160L * row.size)) return null
                     val disequality = row.relation == LinearOp.NE ||
                         (row.activator != LinearRow.ALWAYS && row.relation.complemented() == LinearOp.NE)
                     val side = if (disequality) selector(2) ?: return null else null
-                    rows += SelectedRow(row, problem.numRealVars, side, strictMargin)
+                    val exponent = if (activeScale != null && tolRowCount > 0) {
+                        activeScale.exponent(factorIndex, if (position < tolRowCount) position else 0)
+                    } else 0
+                    rows += SelectedRow(row, problem.numRealVars, side, strictMargin, exponent)
                 }
                 groups += RowGroup(
                     rows, alternatives,

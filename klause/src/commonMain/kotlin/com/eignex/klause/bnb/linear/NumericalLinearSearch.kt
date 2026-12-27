@@ -24,10 +24,13 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.exactBounds
+import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.exactRow
 import com.eignex.klause.lp.optimization.NumericalLinearLp
 import com.eignex.klause.lp.optimization.NumericalLinearLpResult
+import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solution.Sample
@@ -97,7 +100,7 @@ internal class NumericalLinearSearch(
         source = source,
         lp = lp,
         feasibilityTolerance = budget.context.feasibilityTolerance,
-        tuning = budget.lpTuning.primal,
+        tuning = LpPrimalTuning.DEFAULT,
     )
     private val rcFixingTolerance = reducedCostFixingTolerance(budget.context.feasibilityTolerance)
     private val rcFixingSafety = reducedCostFixingSafety(budget.context.feasibilityTolerance)
@@ -117,6 +120,7 @@ internal class NumericalLinearSearch(
     private class Region(
         val booleans: Map<Int, Boolean>,
         val rows: List<ExactRationalInequality>,
+        val rowExponents: IntArray,
     )
 
     private class RepairFrame(
@@ -196,7 +200,14 @@ internal class NumericalLinearSearch(
         if (source.hasInvalidChoice(condition)) return BnbNodeLpResult.Infeasible(exactCertified = false)
         val rawBox = box(condition, stop) ?: return bnbDeclined()
         if (rawBox.empty) return BnbNodeLpResult.Infeasible(exactCertified = false)
-        val rows = rows(condition, stop) ?: return bnbDeclined()
+        val activeRegion = regionFor(condition, stop) ?: return bnbDeclined()
+        val rows = activeRegion.rows
+        val sourcePolicy = source.problem.semantics.effective.feasibilityTolerance
+        val fbbtAbsTol = maxOf(
+            budget.context.feasibilityTolerance,
+            sourcePolicy?.absolute?.toDouble() ?: 0.0,
+        )
+        val fbbtRelTol = sourcePolicy?.relative?.toDouble() ?: 0.0
         val fbbt = propagateLinearFbbt(
             rows = rows,
             numRealVars = source.problem.numRealVars,
@@ -204,7 +215,9 @@ internal class NumericalLinearSearch(
             columns = source.columns,
             intLower = rawBox.lower,
             intUpper = rawBox.upper,
-            feasibilityTolerance = budget.context.feasibilityTolerance,
+            absTolerance = fbbtAbsTol,
+            relTolerance = fbbtRelTol,
+            rowExponents = activeRegion.rowExponents,
             maxPasses = bnbTuning.linearFbbtMaxPasses,
             maxWork = bnbTuning.linearFbbtMaxWork,
             stop = stop,
@@ -546,12 +559,19 @@ internal class NumericalLinearSearch(
     fun rejectsBooleanPrefix(condition: SourceCondition, stop: ExecutionControl): Boolean? =
         source.rejectsBooleanPrefix(condition, stop)
 
+    private fun regionFor(
+        condition: SourceCondition,
+        stop: ExecutionControl,
+    ): Region? =
+        region?.takeIf { it.booleans == condition.bools }
+            ?: source.rowsWithExponents(condition, stop)?.let { (r, exp) ->
+                Region(condition.bools, r, exp).also { region = it }
+            }
+
     private fun rows(
         condition: SourceCondition,
         stop: ExecutionControl,
-    ): List<ExactRationalInequality>? =
-        region?.takeIf { it.booleans == condition.bools }?.rows
-            ?: source.rows(condition, stop)?.also { region = Region(condition.bools, it) }
+    ): List<ExactRationalInequality>? = regionFor(condition, stop)?.rows
 
     fun repairPoint(
         condition: SourceCondition,

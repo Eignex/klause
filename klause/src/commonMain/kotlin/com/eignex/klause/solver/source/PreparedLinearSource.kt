@@ -45,7 +45,7 @@ internal class PreparedLinearSource(
         it !is SourceRationalPower || it.logarithmic
     }
 
-    private val hasNumericalAuxiliaries =
+    internal val hasNumericalAuxiliaries =
         view.columns.count(Term::isBool) != view.model.numBoolVars ||
             view.columns.count(Term::isInt) != view.model.numIntVars ||
             view.columns.count(Term::isReal) != view.model.numRealVars ||

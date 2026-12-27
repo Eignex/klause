@@ -1,5 +1,10 @@
 package com.eignex.klause.bnb.linear
 
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -10,6 +15,7 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 
 class NumericalLinearFbbtTest {
     private fun side(v: Long) = ExactLpSide(ExactLpNumber.of(v))
@@ -41,7 +47,7 @@ class NumericalLinearFbbtTest {
             columns = columns,
             intLower = arrayOf(BigFraction.ZERO),
             intUpper = arrayOf(BigFraction.ofLong(10L)),
-            feasibilityTolerance = 1e-6,
+            absTolerance = 1e-6,
             maxPasses = 4,
             maxWork = 1024L,
             stop = ExecutionControl.Never,
@@ -68,7 +74,7 @@ class NumericalLinearFbbtTest {
             columns = columns,
             intLower = arrayOf(BigFraction.ZERO),
             intUpper = arrayOf(BigFraction.ONE),
-            feasibilityTolerance = 1e-6,
+            absTolerance = 1e-6,
             maxPasses = 4,
             maxWork = 1024L,
             stop = ExecutionControl.Never,
@@ -79,7 +85,7 @@ class NumericalLinearFbbtTest {
 
     @Test
     fun `propagateLinearFbbt preserves tolerance feasible points near row boundary`() {
-        // x in [0, 1] integer, x <= 1 - 1e-8. With tol = 1e-6, x = 1 is tolerance-feasible and must not be pruned!
+        // x in [0, 1] integer, x <= 1 - 1e-8. With tol = 1e-6, x = 1 is tolerance-feasible and must not be pruned.
         val columns = listOf(ExactLpColumn(ExactLpBounds(side(0L), side(1L)), integral = true))
         val almostOne = BigFraction.ofLong(99_999_999L) / BigFraction.ofLong(100_000_000L)
         val rows = listOf(row(almostOne, 0 to BigFraction.ONE))
@@ -91,13 +97,61 @@ class NumericalLinearFbbtTest {
             columns = columns,
             intLower = arrayOf(BigFraction.ONE),
             intUpper = arrayOf(BigFraction.ONE),
-            feasibilityTolerance = 1e-6,
+            absTolerance = 1e-6,
             maxPasses = 4,
             maxWork = 1024L,
             stop = ExecutionControl.Never,
         )
 
         val tightened = assertIs<NumericalFbbtResult.Tightened>(result)
+        assertEquals(BigFraction.ONE, tightened.intUpper[0])
+    }
+
+    @Test
+    fun `propagateLinearFbbt honors equilibrated source row scaling on poorly scaled rows`() {
+        // 2^30 * y + x <= -0.5, y >= 0 real, x in [0, 1] integer, tol = 1e-6:
+        // Equilibrated row exponent is -30 so x = y = 0 is tolerance-feasible and must not be refuted.
+        val scale = BigFraction.ofLong(1L shl 30)
+        val half = BigFraction.ofLong(-1L) / BigFraction.ofLong(2L)
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1)),
+            factors = listOf(
+                Linear.exact(
+                    intArrayOf(Term.ofRealVar(0), Term.ofIntVar(0)),
+                    listOf(scale, BigFraction.ONE),
+                    LinearOp.LE,
+                    half,
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+        )
+        val rowScale = assertNotNull(problem.toleranceRowScale(ExecutionControl.Never))
+        val columns = listOf(
+            ExactLpColumn(ExactLpBounds(side(0L), null), integral = false),
+            ExactLpColumn(ExactLpBounds(side(0L), side(1L)), integral = true),
+        )
+        val rows = listOf(row(half, 0 to scale, 1 to BigFraction.ONE))
+
+        val result = propagateLinearFbbt(
+            rows = rows,
+            numRealVars = 1,
+            numIntVars = 1,
+            columns = columns,
+            intLower = arrayOf(BigFraction.ZERO),
+            intUpper = arrayOf(BigFraction.ONE),
+            absTolerance = 1e-6,
+            rowExponents = intArrayOf(rowScale.exponent(0, 0)),
+            maxPasses = 4,
+            maxWork = 1024L,
+            stop = ExecutionControl.Never,
+        )
+
+        val tightened = assertIs<NumericalFbbtResult.Tightened>(result)
+        assertEquals(BigFraction.ZERO, tightened.intLower[0])
         assertEquals(BigFraction.ONE, tightened.intUpper[0])
     }
 }

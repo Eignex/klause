@@ -210,7 +210,7 @@ internal class NumericalLinearHeuristics(
                 fractional++
             }
         }
-        if (unfixed == 0 || fractional == 0 || fixIds.isEmpty()) return null
+        if (unfixed == 0 || fractional == 0 || fixIds.size == 0) return null
         if (fixIds.size.toDouble() / unfixed.toDouble() < tuning.rensMinIntegralFraction) return null
         val basis = (ctx.solved as? NumericalLinearLpResult.Optimal)?.basis
         return lp.withPrimalScope(ctx.rows, basis, stop) { scope ->
@@ -256,7 +256,7 @@ internal class NumericalLinearHeuristics(
                 disagreed++
             }
         }
-        if (unfixed == 0 || disagreed == 0 || fixIds.isEmpty()) return null
+        if (unfixed == 0 || disagreed == 0 || fixIds.size == 0) return null
         if (fixIds.size.toDouble() / unfixed.toDouble() < tuning.rinsMinAgreeFraction) return null
         val basis = (ctx.solved as? NumericalLinearLpResult.Optimal)?.basis
         return lp.withPrimalScope(ctx.rows, basis, stop) { scope ->
@@ -467,7 +467,7 @@ internal class NumericalLinearHeuristics(
                     remainingVals.add(rounded[id])
                 }
             }
-            if (remainingIds.isNotEmpty()) {
+            if (remainingIds.size > 0) {
                 val bounds = buildPinAssertions(scope, nReal, remainingIds, remainingVals)
                 val step = scope.assertBoundsAndSolve(bounds, tuning.rinsMaxSubLpIterations, stop)
                 if (step is LpDiveStep.Optimal) {
@@ -564,7 +564,7 @@ internal class NumericalLinearHeuristics(
                 fracVals.add(f)
             }
         }
-        val order = if (fracIds.isEmpty()) {
+        val order = if (fracIds.size == 0) {
             (0 until liveIds.size).shuffled(rng).map { liveIds[it] }
         } else {
             (0 until fracIds.size).sortedByDescending { fracVals[it] }.map { fracIds[it] }
