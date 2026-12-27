@@ -465,7 +465,7 @@ class AffineEliminationTest {
 
         assertFalse(res.infeasible)
         assertTrue(res.problem.factors.none { it is Linear && it.op == LinearOp.EQ })
-        val lifted = res.reconstruct(Sample(booleanArrayOf(), longArrayOf(0L, 0L, 0L, 0L)))
+        val lifted = res.reconstruct(Sample(booleanArrayOf(), longArrayOf(0L, 0L, 2L, 0L)))
         assertEquals(6L, 2L * lifted.intValue(0) + 3L * lifted.intValue(1))
         assertEquals(6L, 2L * lifted.intValue(1) + 3L * lifted.intValue(2))
     }

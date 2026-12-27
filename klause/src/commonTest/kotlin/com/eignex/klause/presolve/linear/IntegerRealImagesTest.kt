@@ -16,32 +16,24 @@ import kotlin.test.assertNull
 
 class IntegerRealImagesTest {
 
-    private fun runningSumProblem(count: Int, extraFactors: List<Factor> = emptyList()): Problem {
-        val factors = ArrayList<Factor>(count + extraFactors.size)
-        factors.add(
-            Linear(
-                intVars = intArrayOf(0),
-                intCoeffs = doubleArrayOf(-1.0),
-                realVars = intArrayOf(0),
-                realCoeffs = doubleArrayOf(1.0),
-                op = LinearOp.EQ,
-                bound = 0.0,
-            ),
-        )
-        for (i in 1 until count) {
-            factors.add(
+    @Test
+    fun `running sum definitions without consumers should finish within a linear work budget`() {
+        val count = 2_000
+        val factors = Array<Factor>(count) { i ->
+            if (i == 0) {
+                Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0)
+            } else {
                 Linear(
-                    intVars = intArrayOf(i),
-                    intCoeffs = doubleArrayOf(-1.0),
-                    realVars = intArrayOf(i, i - 1),
-                    realCoeffs = doubleArrayOf(1.0, -1.0),
-                    op = LinearOp.EQ,
-                    bound = 0.0,
-                ),
-            )
+                    intArrayOf(i),
+                    doubleArrayOf(-1.0),
+                    intArrayOf(i, i - 1),
+                    doubleArrayOf(1.0, -1.0),
+                    LinearOp.EQ,
+                    0.0,
+                )
+            }
         }
-        factors.addAll(extraFactors)
-        return Problem(
+        val problem = Problem(
             numBoolVars = 0,
             numIntVars = count,
             intDomains = Array(count) { IntDomain(0, 1) },
@@ -50,12 +42,6 @@ class IntegerRealImagesTest {
             realLower = DoubleArray(count) { Double.NEGATIVE_INFINITY },
             realUpper = DoubleArray(count) { Double.POSITIVE_INFINITY },
         )
-    }
-
-    @Test
-    fun `running sum definitions without consumers should finish within a linear work budget`() {
-        val count = 2_000
-        val problem = runningSumProblem(count)
         var work = 0L
         var stopped = false
         val control = ExecutionControl(
@@ -79,15 +65,36 @@ class IntegerRealImagesTest {
     @Test
     fun `running sum definitions with a terminal inequality should project in linear work`() {
         val count = 2_000
-        val terminal = Linear(
-            intVars = IntArray(0),
-            intCoeffs = DoubleArray(0),
-            realVars = intArrayOf(count - 1),
-            realCoeffs = doubleArrayOf(1.0),
-            op = LinearOp.LE,
-            bound = 5.0,
+        val factors = Array<Factor>(count + 1) { i ->
+            when (i) {
+                0 -> Linear(intArrayOf(0), doubleArrayOf(-1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.EQ, 0.0)
+                count -> Linear(
+                    IntArray(0),
+                    DoubleArray(0),
+                    intArrayOf(count - 1),
+                    doubleArrayOf(1.0),
+                    LinearOp.LE,
+                    5.0,
+                )
+                else -> Linear(
+                    intArrayOf(i),
+                    doubleArrayOf(-1.0),
+                    intArrayOf(i, i - 1),
+                    doubleArrayOf(1.0, -1.0),
+                    LinearOp.EQ,
+                    0.0,
+                )
+            }
+        }
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = count,
+            intDomains = Array(count) { IntDomain(0, 1) },
+            factors = factors,
+            numRealVars = count,
+            realLower = DoubleArray(count) { Double.NEGATIVE_INFINITY },
+            realUpper = DoubleArray(count) { Double.POSITIVE_INFINITY },
         )
-        val problem = runningSumProblem(count, listOf(terminal))
         var work = 0L
         val control = ExecutionControl(Cancellation { work >= 500_000L }, WorkMeter { work += it })
 
