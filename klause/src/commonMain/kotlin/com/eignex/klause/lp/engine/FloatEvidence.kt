@@ -16,6 +16,7 @@ import kotlin.math.abs
 import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
+import kotlin.math.nextDown
 import kotlin.math.nextUp
 import kotlin.math.round
 import kotlin.math.sign
@@ -41,8 +42,8 @@ internal fun floatDualFeasible(model: LpModel, result: FloatLpResult, offset: Do
 // With `exactDuals` the bound is taken for those duals instead of `result`'s. The Lagrangian bound holds for any
 // duals, so exact duals change only which reduced costs are decided exactly:
 // their doubles lie within an ulp of them, which two more units of rounding cover, and inside the band the exact
-// value decides. A basic column's exact reduced cost is exactly its own, so an unbounded basic column is priced
-// like any other rather than left to the engine.
+// value decides. Every column, basic included, is priced over its box or implied range so a residual on an
+// unbounded basic column cannot hide an unbounded objective.
 @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
 internal fun floatDualVerdict(
     model: LpModel,
@@ -100,9 +101,8 @@ internal fun floatDualVerdict(
         val lower = exact.lower(j)
         val upper = exact.upper(j)
         // A basic column's reduced cost is zero only up to the basis solve's residual, and a status resting on a
-        // missing bound leaves the column free to move either way: both count over the whole box. Under the
-        // engine's duals that residual is not bounded by the summation's rounding, so an unbounded basic column is
-        // left to the engine's pricing.
+        // missing bound leaves the column free to move either way: both count over the whole box, and any nonzero
+        // exact residual on an unbounded column refuses unless a row bounds it.
         val resting = when (status[j]) {
             VarStatus.AT_LOWER -> lower.isFinite()
             VarStatus.AT_UPPER -> upper.isFinite()
@@ -113,12 +113,11 @@ internal fun floatDualVerdict(
             status[j] == VarStatus.AT_LOWER -> -reduced
             else -> reduced
         }
-        val rounding = (count + 4 + dualRounding) * UNIT_ROUNDOFF * terms
+        val rounding = (count + 4 + dualRounding) * (UNIT_ROUNDOFF * terms + Double.MIN_VALUE)
         val noise = max(rounding, minOf(DUAL_NOISE * terms, tolerance))
         if (wrong > rounding) wrongSigned = true
         var range = max(upper - lower, 0.0)
         if (range.isInfinite()) {
-            if (status[j] == VarStatus.BASIC && exactDuals == null) continue
             // Within its rounding the double's sign says nothing: the exact reduced cost of these duals decides.
             if (wrong <= -rounding) continue
             if (wrong <= rounding) {
@@ -266,6 +265,7 @@ private fun exactWrong(
         if (j < exact.n) {
             var finite = true
             exact.model.forEachRationalColumn(j) { row, coefficient ->
+                if (duals[row] == 0.0) return@forEachRationalColumn
                 val dual = BigFraction.ofDouble(duals[row])
                 if (dual == null) finite = false else sum -= coefficient * dual
             }
@@ -546,23 +546,68 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
         return (terms + 4) * UNIT_ROUNDOFF * size + terms * Double.MIN_VALUE
     }
 
-    // Reboxing needs a finite bound on the original open range. Accept zero residual on a missing side only
-    // when the participating inputs and operations preserve it in binary64.
-    @Suppress("ReturnCount")
+    // Accept zero residual on an unsupported open side only when every participating input and operation preserves it
+    // exactly in binary64.
+    @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     fun residualIsZeroWithoutRounding(column: Int, duals: DoubleArray, arithmetic: ExactDoubleArithmetic): Boolean {
-        val exact = source ?: return false
-        val cost = exact.objective.cost(column)
-        if (!cost.roundTripsThroughFloat()) return false
         arithmetic.reset()
-        var residual = cost.approximation
-        if (column < n) {
-            for (entry in exact.columnEntries(column)) {
-                val dual = duals[entry.row]
-                if (dual == 0.0) continue
-                if (!entry.number.roundTripsThroughFloat()) return false
-                residual = arithmetic.sum(residual, -arithmetic.product(dual, entry.number.approximation))
-                if (arithmetic.rounded) return false
+        val exact = source
+        if (exact != null) {
+            val cost = exact.objective.cost(column)
+            if (!cost.roundTripsThroughFloat()) return false
+            var residual = cost.approximation
+            if (column < n) {
+                for (entry in exact.columnEntries(column)) {
+                    val dual = duals[entry.row]
+                    if (dual == 0.0) continue
+                    if (!entry.number.roundTripsThroughFloat()) return false
+                    residual = arithmetic.sum(residual, -arithmetic.product(dual, entry.number.approximation))
+                    if (arithmetic.rounded) return false
+                }
+            } else {
+                residual = arithmetic.sum(residual, -duals[column - n])
             }
+            return residual == 0.0 && !arithmetic.rounded
+        }
+        val view = model.doubleView
+        if (view != null && view.inexactCoefficients) return false
+        var residual = if (view == null) {
+            val cost = model.cost[column]
+            if (!cost.roundTripsThroughFloat()) return false
+            cost.toDouble()
+        } else {
+            val cost = model.costD(column)
+            if (!cost.isFinite()) return false
+            cost
+        }
+        if (column < n) {
+            var valid = true
+            if (view == null) {
+                model.forEachInColumn(column) { row, value ->
+                    if (!valid) return@forEachInColumn
+                    val dual = duals[row]
+                    if (dual == 0.0) return@forEachInColumn
+                    if (!value.roundTripsThroughFloat()) {
+                        valid = false
+                        return@forEachInColumn
+                    }
+                    residual = arithmetic.sum(residual, -arithmetic.product(dual, value.toDouble()))
+                    if (arithmetic.rounded) valid = false
+                }
+            } else {
+                model.forEachInColumnD(column) { row, a ->
+                    if (!valid) return@forEachInColumnD
+                    val dual = duals[row]
+                    if (dual == 0.0) return@forEachInColumnD
+                    if (!a.isFinite()) {
+                        valid = false
+                        return@forEachInColumnD
+                    }
+                    residual = arithmetic.sum(residual, -arithmetic.product(dual, a))
+                    if (arithmetic.rounded) valid = false
+                }
+            }
+            if (!valid) return false
         } else {
             residual = arithmetic.sum(residual, -duals[column - n])
         }
@@ -570,10 +615,13 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
     }
 }
 
+private fun Long.roundTripsThroughFloat(): Boolean {
+    val approx = toDouble()
+    return approx < Long.MAX_VALUE.toDouble() && approx.toLong() == this
+}
+
 private fun ExactLpNumber.roundTripsThroughFloat(): Boolean =
-    ieeeBits != null || exactLong()?.let { value ->
-        approximation < Long.MAX_VALUE.toDouble() && approximation.toLong() == value
-    } == true
+    ieeeBits != null || exactLong()?.roundTripsThroughFloat() == true
 
 // Shared by the certificates priced against one node model.
 internal class FloatNodeView(
@@ -588,10 +636,11 @@ internal class FloatNodeView(
 
 // For `LpSolveContext.numericalDeductions`. L(y) = y·rhs + Σⱼ min_{[lⱼ,uⱼ]} dⱼ·zⱼ bounds the objective for any
 // multipliers; summed in binary64, it is lowered by its rounding and a slack so float noise above an integer never
-// rounds an integral bound up. A reduced cost beyond rounding prices and cites its minimizing side; one within it
-// prices both and cites the finite ones. An open side is priced at the tightest single-row implied bound, citing that
-// row and the sides it reads; within rounding on a side no row bounds, it counts as zero. Reduced costs are in
-// source units.
+// rounds an integral bound up. A reduced cost beyond rounding prices and cites its minimizing side, storing a
+// conservative lower bound on `|d_j| / scale` for reduced-cost fixing; one within rounding prices both and cites the
+// finite ones. An open side is priced at the tightest single-row implied bound, citing that row and the sides it
+// reads; a side no row bounds is accepted only when the reduced cost is zero without binary64 rounding. Reduced costs
+// are in source units.
 internal class FloatDeductionCertificate private constructor(
     private val model: LpModel,
     private val duals: DoubleArray,
@@ -630,10 +679,11 @@ internal class FloatDeductionCertificate private constructor(
         gap(improvingMax.toDouble(), sourceConstant) >= 0.0
     override fun rationalFixingWork(col: Int, cutoff: BigFraction): Long = 0L
     override fun permitsMovement(col: Int, steps: Long, cutoff: Long, sourceConstant: Long): Boolean =
-        abs(reduced[col]) * steps <= gap(cutoff.toDouble(), sourceConstant)
+        permitsMovementWithinGap(col, steps, gap(cutoff.toDouble(), sourceConstant))
     override fun permitsMovementWithin(col: Int, steps: Long, gap: BigFraction): Boolean =
-        abs(reduced[col]) * steps <= gap.toDouble()
-    override fun fixStepsForGap(col: Int, gap: BigFraction): Long? = steps(col, gap.toDouble())
+        gap.signum() >= 0 && permitsMovementWithinGap(col, steps, gapUpperDouble(gap))
+    override fun fixStepsForGap(col: Int, gap: BigFraction): Long? =
+        if (gap.signum() < 0) null else steps(col, gapUpperDouble(gap))
     override fun fixStepsAtCutoff(col: Int, cutoff: BigFraction, sourceConstant: Long): Long? =
         steps(col, gap(cutoff.toDouble(), sourceConstant))
     override fun fixSteps(col: Int, improvingMax: Long, sourceConstant: Long): Long? =
@@ -643,6 +693,19 @@ internal class FloatDeductionCertificate private constructor(
     private fun gap(cutoff: Double, sourceConstant: Long): Double {
         val constant = sourceConstant.toDouble()
         return cutoff - constant - lowerBound + 4 * UNIT_ROUNDOFF * (abs(cutoff) + abs(constant) + abs(lowerBound))
+    }
+
+    private fun gapUpperDouble(gap: BigFraction): Double =
+        if (gap.isZero) 0.0 else magnitudeAbove(gap) ?: Double.POSITIVE_INFINITY
+
+    private fun permitsMovementWithinGap(col: Int, steps: Long, gap: Double): Boolean {
+        if (!(gap >= 0.0)) return false
+        if (steps <= 0L) return true
+        val stepLower = steps.toDouble().let {
+            if (it == Long.MAX_VALUE.toDouble() || it.toLong() > steps) it.nextDown() else it
+        }
+        val lowerProduct = (abs(reduced[col]) * stepLower).nextDown().coerceAtLeast(0.0)
+        return lowerProduct <= gap
     }
 
     private fun steps(col: Int, gap: Double): Long? {
@@ -691,27 +754,26 @@ internal class FloatDeductionCertificate private constructor(
                 parentRows.value
             }
             return build(
-                view, rows, y, arrayOf("INPUT"), requireOpenSideSupport = false, retainDeductions = retainDeductions,
+                view, rows, y, arrayOf("INPUT"), retainDeductions = retainDeductions,
                 feasibilityTolerance = feasibilityTolerance,
             ) { _, _, _, _, _, lowerBound, _ -> lowerBound }
         }
     }
 
     companion object {
-        // Null when a reduced cost beyond its rounding meets a side no row bounds.
+        // Null when a reduced cost meets a side no row bounds without an exact binary64 zero residual.
         fun of(
             model: LpModel,
             y: DoubleArray,
             observer: LpCertificationObserver? = null,
             node: FloatNodeView = FloatNodeView(model),
-            requireOpenSideSupport: Boolean = false,
             feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
         ): FloatDeductionCertificate? {
             val timer = LpPhaseTimer(observer, LpSolvePhase.NODE_DEDUCTION)
             val declined = arrayOf("INPUT")
             val certificate = if (node.finite) {
                 build(
-                    node.evidence, node.rows, y, declined, requireOpenSideSupport, retainDeductions = true,
+                    node.evidence, node.rows, y, declined, retainDeductions = true,
                     feasibilityTolerance = feasibilityTolerance,
                 ) { checkedModel, duals, reduced, sides, citedRows, lowerBound, continuousBound ->
                     FloatDeductionCertificate(checkedModel, duals, checkNotNull(reduced), checkNotNull(sides),
@@ -726,7 +788,7 @@ internal class FloatDeductionCertificate private constructor(
         @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod", "LongParameterList")
         private fun <T> build(
             view: FloatEvidenceModel, rows: Lazy<RowView>, y: DoubleArray, declined: Array<String>,
-            requireOpenSideSupport: Boolean, retainDeductions: Boolean,
+            retainDeductions: Boolean,
             feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
             finish: (LpModel, DoubleArray, DoubleArray?, ByteArray?, BooleanArray?, Double, Double) -> T,
         ): T? {
@@ -746,8 +808,7 @@ internal class FloatDeductionCertificate private constructor(
             val sides = if (retainDeductions) ByteArray(view.numVars) else null
             val citedRows = if (retainDeductions) BooleanArray(view.m) else null
             val cache = if (retainDeductions) IntArray(2 * view.m) { NONE_CITED } else null
-            val openSideArithmetic = if (requireOpenSideSupport) ExactDoubleArithmetic() else null
-            val unsupported = if (requireOpenSideSupport) Double.NaN else 0.0
+            val openSideArithmetic = ExactDoubleArithmetic()
 
             // An open side is priced at the tightest bound one row implies; that row and each side the implied bound
             // reads are cited.
@@ -762,8 +823,11 @@ internal class FloatDeductionCertificate private constructor(
                 return implied.value
             }
             for (j in 0 until view.numVars) {
-                val (d, error) = reducedCost(view, duals, j, trackUnderflow = requireOpenSideSupport)
-                if (d == 0.0 && error == 0.0 && openSideArithmetic == null) continue
+                val (d, error) = reducedCost(view, duals, j, trackUnderflow = true)
+                if (!d.isFinite() || !error.isFinite()) {
+                    declined[0] = "NONFINITE"
+                    return null
+                }
                 val lower = view.lower(j)
                 val upper = view.upper(j)
                 if (abs(d) > error) {
@@ -773,14 +837,27 @@ internal class FloatDeductionCertificate private constructor(
                     value += d * side
                     magnitude += abs(d * side)
                     margin += error * abs(side)
-                    if (boxed.isFinite()) reduced?.set(j, d / scale)
+                    if (boxed.isFinite()) {
+                        // Conservative lower bound on `|d_true| / scale` so reduced-cost fixing never overprices steps.
+                        val diff = (abs(d) - error).nextDown()
+                        val safeMag = if (diff > 0.0) {
+                            (if (scale == 1.0) diff else (diff / scale.nextUp()).nextDown()).coerceAtLeast(0.0)
+                        } else {
+                            0.0
+                        }
+                        if (safeMag > 0.0) {
+                            reduced?.set(j, if (d > 0.0) safeMag else -safeMag)
+                        } else if (sides != null) {
+                            sides[j] = (sides[j].toInt() or if (d > 0.0) 1 else 2).toByte()
+                        }
+                    }
                     continue
                 }
-                // A sign within rounding prices both sides, and the finite box sides are cited. Source reboxing
-                // needs an open side's zero residual to survive rounding; node deductions read it within tolerance.
-                val low = if (lower.isFinite()) lower else implied(j, true) ?: unsupported
-                val high = if (upper.isFinite()) upper else implied(j, false) ?: unsupported
-                if (openSideArithmetic != null && (low.isNaN() || high.isNaN())) {
+                // A sign within rounding prices both sides, and the finite box sides are cited. An unsupported open
+                // side can only pass when the reduced cost is zero without binary64 rounding.
+                val low = if (lower.isFinite()) lower else implied(j, true) ?: Double.NaN
+                val high = if (upper.isFinite()) upper else implied(j, false) ?: Double.NaN
+                if (low.isNaN() || high.isNaN()) {
                     if (view.residualIsZeroWithoutRounding(j, duals, openSideArithmetic)) continue
                     declined[0] = "OPEN_SIDE_ROUNDING"
                     return null
@@ -1618,20 +1695,95 @@ private fun equalityIntegralObjective(
     return null
 }
 
-// For `LpSolveContext.numericalDeductions`: whether `direction` improves the objective without leaving the box. It
-// moves no column toward a finite bound, and c·d is negative beyond the rounding of its binary64 sum.
+// For `LpSolveContext.numericalDeductions`: whether `direction` improves the objective without leaving the box or any
+// active model row. It moves no structural or slack column toward a finite bound, and c·d is negative beyond the
+// rounding of its binary64 sum.
+@Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
 internal fun floatRecedes(model: LpModel, direction: DoubleArray): Boolean {
     if (direction.size != model.n) return false
-    var slope = 0.0
-    var magnitude = 0.0
+    val view = FloatEvidenceModel(model)
+    var objSlope = 0.0
+    var objMag = 0.0
+    var objTerms = 0
+    val m = model.m
+    val rowSlope = DoubleArray(m)
+    val rowMag = DoubleArray(m)
+    val rowNonzero = IntArray(m)
+    val rowLastSign = IntArray(m)
+    val rowUnderflow = BooleanArray(m)
+    var valid = true
     for (j in 0 until model.n) {
         val step = direction[j]
         if (!step.isFinite()) return false
         if (step == 0.0) continue
         if (if (step < 0.0) model.hasFiniteLower(j) else model.hasFiniteUpper(j)) return false
-        val term = model.costD(j) * step
-        slope += term
-        magnitude += abs(term)
+        val cost = view.cost(j)
+        if (!cost.isFinite()) return false
+        val objTerm = cost * step
+        if (!objTerm.isFinite()) return false
+        if (cost != 0.0) {
+            objSlope += objTerm
+            objMag += abs(objTerm)
+            objTerms++
+        }
+        view.forEachInColumn(j) { row, a ->
+            if (!valid) return@forEachInColumn
+            if (!a.isFinite()) {
+                valid = false
+                return@forEachInColumn
+            }
+            if (a == 0.0) return@forEachInColumn
+            val term = a * step
+            if (!term.isFinite()) {
+                valid = false
+                return@forEachInColumn
+            }
+            rowSlope[row] += term
+            rowMag[row] += abs(term)
+            rowNonzero[row]++
+            rowLastSign[row] = if ((a > 0.0) == (step > 0.0)) 1 else -1
+            if (abs(term) < MIN_NORMAL) rowUnderflow[row] = true
+        }
+        if (!valid) return false
     }
-    return slope < -(model.n + 4) * UNIT_ROUNDOFF * magnitude
+    var objExtraError = 0.0
+    for (i in 0 until m) {
+        if (model.exactState?.rows?.row(i)?.active == false) continue
+        val slack = model.n + i
+        val hasLower = model.hasFiniteLower(slack)
+        val hasUpper = model.hasFiniteUpper(slack)
+        val slackCost = view.cost(slack)
+        if (!slackCost.isFinite()) return false
+        if (!hasLower && !hasUpper && slackCost == 0.0) continue
+        val s = rowSlope[i]
+        val mag = rowMag[i]
+        if (!s.isFinite() || !mag.isFinite()) return false
+        val nonzero = rowNonzero[i]
+        val rowErr = (nonzero + 4) * UNIT_ROUNDOFF * mag
+        if (!rowErr.isFinite()) return false
+        if (hasLower || hasUpper) {
+            val sign = when {
+                nonzero == 0 -> 0
+                nonzero == 1 -> rowLastSign[i]
+                rowUnderflow[i] -> return false
+                model.rowStrict[i] -> if (abs(s) > rowErr) sign(s).toInt() else return false
+                else -> if (abs(s) <= rowErr) 0 else sign(s).toInt()
+            }
+            // Row is A·z + s = rhs, so ds/dt = -(A·d): finite lower needs A·d <= 0, finite upper needs A·d >= 0.
+            if (hasLower && sign > 0) return false
+            if (hasUpper && sign < 0) return false
+        }
+        if (slackCost != 0.0 && nonzero > 0) {
+            if (rowUnderflow[i]) return false
+            val slackTerm = -slackCost * s
+            if (!slackTerm.isFinite()) return false
+            objSlope += slackTerm
+            objMag += abs(slackTerm)
+            objExtraError += abs(slackCost) * rowErr
+            objTerms++
+        }
+    }
+    if (!objSlope.isFinite() || !objMag.isFinite() || !objExtraError.isFinite()) return false
+    val objErr = (objTerms + 4) * UNIT_ROUNDOFF * objMag + objTerms * Double.MIN_VALUE + objExtraError
+    return objErr.isFinite() && objSlope < -objErr
 }

@@ -78,7 +78,7 @@ internal fun LpModel.numericalVariableBound(
 ): Long? {
     if (!result.optimal || result.exactState !== exactState) return null
     val cert = FloatDeductionCertificate.of(
-        this, result.duals, observer, requireOpenSideSupport = true, feasibilityTolerance = feasibilityTolerance,
+        this, result.duals, observer, feasibilityTolerance = feasibilityTolerance,
     ) ?: return null
     var slackMargin = 0.0
     if (rowAbsoluteTolerance > 0.0) {
