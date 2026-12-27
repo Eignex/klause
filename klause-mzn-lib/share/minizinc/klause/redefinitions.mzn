@@ -59,7 +59,7 @@ predicate bool_lin_le(array[int] of int: as,
                       int: c);
 predicate bool_lin_eq(array[int] of int: as,
                       array[int] of var bool: bs,
-                      int: c);
+                      var int: c);
 
 % Float linear.
 predicate float_lin_le(array[int] of float: as,
