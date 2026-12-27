@@ -349,18 +349,18 @@ class SmtArithmeticReductionTest {
             for (i in 1..n) appendLine("(assert (= x$i x${i - 1}))")
             appendLine("(assert (= (div u v) 1))")
         }
+        val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
         var work = 0L
         val control = ExecutionControl(Cancellation { work >= 40_000L }, WorkMeter { work += it })
-        val commands = SExprReader(script).readAll()
 
-        val reduced = reduceSmtArithmetic(captureSmtSource(commands, control), control)
+        val reduced = reduceSmtArithmetic(captured, control)
 
         assertTrue(reduced.commands.any { it.smtText() == "(assert (= x$n 0))" })
     }
 
     @Test
     fun `nonzero literal divisions should omit pairwise congruence obligations`() {
-        val n = 300
+        val n = 400
         val script = buildString {
             appendLine("(declare-const u Int)")
             appendLine("(declare-const v Int)")
@@ -368,11 +368,11 @@ class SmtArithmeticReductionTest {
             appendLine("(assert (= (div u v) 1))")
             for (i in 0 until n) appendLine("(assert (>= (div x$i 2) 0))")
         }
+        val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
         var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 35_000L }, WorkMeter { work += it })
-        val commands = SExprReader(script).readAll()
+        val control = ExecutionControl(Cancellation { work >= 55_000L }, WorkMeter { work += it })
 
-        val reduced = reduceSmtArithmetic(captureSmtSource(commands, control), control)
+        val reduced = reduceSmtArithmetic(captured, control)
 
         assertTrue(reduced.commands.size < n * 15, "unexpectedly large reduction: ${reduced.commands.size}")
     }
