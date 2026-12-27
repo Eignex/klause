@@ -389,7 +389,13 @@ class DuplicateColumnsTest {
 
         assertTrue(res.changed)
         assertFalse(res.interrupted)
-        assertEquals(n - 1, res.finiteBatches.size)
+        assertEquals(2L * n, matrix.columns.intUpper(0))
+        val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
+        assertEquals(n + 1, assertIs<Linear>(materialized.factors.single()).vars.size)
+        val aggregate = LongArray(total).also { it[0] = n.toLong() }
+        val point = DuplicateColumnMerges(res.finiteBatches).reconstruct(Sample(BooleanArray(0), aggregate)).ints
+        assertEquals(n.toLong(), (0 until n).sumOf { point[it] })
+        for (i in 0 until n) assertTrue(point[i] in 0L..2L)
     }
 
     @Test
