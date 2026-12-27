@@ -112,8 +112,10 @@ internal class WatchedClauseStore(
 
     // A unit clause is woken by no assignment, so callers run this whenever a retraction may have
     // unassigned a unit literal. Returns the first non-consistent result so the caller can stay pending.
-    fun propagateUnits(host: ClauseWatchHost): ComponentResult {
-        unitClauses.forEach { index ->
+    fun propagateUnits(host: ClauseWatchHost, cancelled: () -> Boolean = { false }): ComponentResult {
+        for (i in 0 until unitClauses.size) {
+            if ((i and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return ComponentResult.Indeterminate
+            val index = unitClauses[i]
             val literal = literalPool[clauseStarts[index]]
             when (host.truth(literal)) {
                 true -> Unit

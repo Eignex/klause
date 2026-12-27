@@ -101,6 +101,31 @@ class ClauseInvariantTest {
         assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(2, false)), row)
     }
 
+    @Test
+    fun `allLiteralsBool should not depend on the first variable limit queried`() {
+        val firstHigh = Clause(intArrayOf(Lit.make(1, true)))
+        assertTrue(firstHigh.allLiteralsBool(2))
+        assertFalse(firstHigh.allLiteralsBool(1))
+
+        val firstLow = Clause(intArrayOf(Lit.make(1, true)))
+        assertFalse(firstLow.allLiteralsBool(1))
+        assertTrue(firstLow.allLiteralsBool(2))
+    }
+
+    @Test
+    fun `scanning a large unsorted clause as a linear row should yield literals in increasing order`() {
+        val n = 10_000
+        val clause = Clause(IntArray(n) { Lit.make(n - 1 - it, it % 2 == 0) })
+
+        var previous = -1
+        for (k in 0 until clause.size) {
+            val lit = Term.lit(clause.ref(k))
+            assertTrue(lit > previous)
+            previous = lit
+        }
+        assertEquals(n, clause.size)
+    }
+
     private fun naiveIsViolated(literals: IntArray, state: LocalSearchState): Boolean {
         for (lit in literals) {
             if (Lit.evaluate(lit, state.assignment.boolValue(Lit.variable(lit)))) return false

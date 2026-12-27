@@ -17,6 +17,7 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
     private val pending = IntArrayList()
     private var active: SearchContext? = null
     private var unitsPending = false
+    private var settledUnitsPrefix: SearchTrail.PremisePrefix? = null
 
     override fun initialize(context: SearchContext): ComponentResult = withContext(context) {
         val raw = sourceClauses ?: return@withContext ComponentResult.Consistent
@@ -77,6 +78,7 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
         store = packed
         pending.clear()
         unitsPending = false
+        settledUnitsPrefix = null
         var installed = 0
         for (clause in clauses) {
             if ((installed and CLAUSE_INSTALL_POLL_MASK) == 0 && context.cancelled()) {
@@ -102,13 +104,18 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
 
     override fun propagate(context: SearchContext): ComponentResult = withContext(context) {
         // A unit clause is woken by no assignment, so it is re-examined after a retraction and at the
-        // root, where a rebuilt seed can unassign its literal without any retraction at all.
-        if (unitsPending || context.decisionLevel == 0) {
+        // root when the trail prefix from the last root unit pass is no longer retained.
+        val session = context as? SearchSession
+        val unitsSettled = settledUnitsPrefix?.let { session != null && session.retainsPremise(it) } == true
+        if (!unitsSettled && (unitsPending || context.decisionLevel == 0)) {
             unitsPending = false
-            val units = store.propagateUnits(this)
+            val units = store.propagateUnits(this, context::cancelled)
             if (units !is ComponentResult.Consistent) {
                 unitsPending = true
                 return@withContext units
+            }
+            if (sourceClauses == null) {
+                settledUnitsPrefix = session?.takeIf { it.decisionLevel == 0 }?.premisePrefix()
             }
         }
         drain()
@@ -121,7 +128,11 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
         // Draining is synchronous, so anything still queued was interrupted by a conflict at the level
         // being left, and the retraction unassigns exactly those literals.
         pending.clear()
-        unitsPending = true
+        val settled = settledUnitsPrefix
+        if (settled == null || decisionLevel < settled.level) {
+            settledUnitsPrefix = null
+            unitsPending = true
+        }
     }
 
     override fun truth(literal: Int): Boolean? {

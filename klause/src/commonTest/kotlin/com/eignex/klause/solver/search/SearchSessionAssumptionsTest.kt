@@ -1,7 +1,9 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.theory.euf.CongruenceClosureComponent
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -129,5 +131,58 @@ class SearchSessionAssumptionsTest {
         )
         assertEquals(false, sat.model.valueOf(SearchBoolValue(w ushr 1)))
         assertEquals(true, sat.model.valueOf(SearchBoolValue(u ushr 1)))
+    }
+
+    @Test
+    fun `solveWithAssumptions should keep unexplained component publications out of the assumption core`() {
+        val a = Lit.make(0, true)
+        val b = Lit.make(1, true)
+        val notB = Lit.make(1, false)
+        val component = onAssertion { decision, context ->
+            if (decision == SearchDecision.Bool(a)) context.publish(b) else ComponentResult.Consistent
+        }
+        val session = initializedSession(component)
+
+        val unsat = assertIs<AssumptionSearchResult.Unsatisfiable>(
+            session.solveWithAssumptions(intArrayOf(a, notB)),
+        )
+
+        assertEquals(setOf(a, notB), unsat.unsatCore.toSet())
+        assertTrue(b !in unsat.unsatCore)
+        assertEquals(0, session.decisionLevel)
+    }
+
+    @Test
+    fun `solveWithAssumptions should extract a large single clause core in linear time`() {
+        val n = 10_000
+        val clause = Clause(IntArray(n) { Lit.make(it, false) })
+        val assumptions = IntArray(n) { Lit.make(it, true) }
+        val session = initializedSession(ClauseSearchComponent(listOf(clause)))
+
+        val unsat = assertIs<AssumptionSearchResult.Unsatisfiable>(session.solveWithAssumptions(assumptions))
+
+        assertEquals(n, unsat.unsatCore.size)
+        assertEquals(0, session.decisionLevel)
+    }
+
+    @Test
+    fun `solveWithAssumptions should honor cancellation during assumption core extraction`() {
+        val n = 2_000
+        val clause = Clause(IntArray(n) { Lit.make(it, false) })
+        val assumptions = IntArray(n) { Lit.make(it, true) }
+        var armed = false
+        var pollsAfterArmed = 0
+        val cancellation = ExecutionControl { armed && ++pollsAfterArmed >= 2 }
+        val trigger = onAssertion { decision, _ ->
+            if (decision == SearchDecision.Bool(Lit.make(n - 2, true))) armed = true
+            ComponentResult.Consistent
+        }
+        val session = initializedSession(ClauseSearchComponent(listOf(clause)), trigger, cancellation = cancellation)
+
+        val result = session.solveWithAssumptions(assumptions)
+
+        assertIs<AssumptionSearchResult.Indeterminate>(result)
+        assertTrue(pollsAfterArmed >= 2)
+        assertEquals(0, session.decisionLevel)
     }
 }

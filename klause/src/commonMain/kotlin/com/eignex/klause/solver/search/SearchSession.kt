@@ -769,7 +769,9 @@ class SearchSession(
             val pushedAssumptions = IntArrayList(assumptions.size)
             val assumptionSet = IntHashSet()
             for (lit in assumptions) assumptionSet.add(lit)
-            for (lit in assumptions) {
+            for (index in assumptions.indices) {
+                if ((index and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return AssumptionSearchResult.Indeterminate
+                val lit = assumptions[index]
                 if (!acceptsLiteral(lit)) return AssumptionSearchResult.Indeterminate
                 val cur = boolValue(lit ushr 1)
                 val positive = (lit and 1) == 0
@@ -779,7 +781,7 @@ class SearchSession(
                     if (level == 0) {
                         return AssumptionSearchResult.Unsatisfiable(intArrayOf(lit))
                     }
-                    if (reasonOf(lit ushr 1, lit xor 1) == null) {
+                    if ((lit xor 1) in assumptionSet) {
                         return AssumptionSearchResult.Unsatisfiable(intArrayOf(lit xor 1, lit))
                     }
                     val coreClause = explainContradictedAssumption(lit, pushedAssumptions, assumptionSet)
@@ -788,6 +790,7 @@ class SearchSession(
                         val core = IntArray(coreClause.size) { coreClause[it] xor 1 }
                         return AssumptionSearchResult.Unsatisfiable(core)
                     }
+                    if (cancelled()) return AssumptionSearchResult.Indeterminate
                     val fallback = IntArray(pushedAssumptions.size + 1)
                     for (i in 0 until pushedAssumptions.size) fallback[i] = pushedAssumptions[i]
                     fallback[pushedAssumptions.size] = lit
@@ -813,6 +816,7 @@ class SearchSession(
                             val core = IntArray(coreClause.size) { coreClause[it] xor 1 }
                             return AssumptionSearchResult.Unsatisfiable(core)
                         }
+                        if (cancelled()) return AssumptionSearchResult.Indeterminate
                         return AssumptionSearchResult.Unsatisfiable(pushedAssumptions.toIntArray())
                     }
                 }
@@ -846,6 +850,8 @@ class SearchSession(
                         clauseToLearnAtRoot = coreClause
                         val core = IntArray(coreClause.size) { coreClause[it] xor 1 }
                         AssumptionSearchResult.Unsatisfiable(core)
+                    } else if (cancelled()) {
+                        AssumptionSearchResult.Indeterminate
                     } else {
                         AssumptionSearchResult.Unsatisfiable(pushedAssumptions.toIntArray())
                     }
@@ -882,44 +888,103 @@ class SearchSession(
         protectedLiteral: Int,
     ): IntArray? {
         val raw = namedExplanation(explanation)?.literals ?: return null
-        var clause = dropRootFalseLiterals(raw, protectedLiteral) ?: return null
-        val pushedVars = IntHashSet()
-        for (i in 0 until pushedAssumptions.size) pushedVars.add(pushedAssumptions[i] ushr 1)
-        val boolTrail = trail.boolTrail
-        for (level in decisionLevel downTo 1) {
-            val levelStart = trail.levelStart(level)
-            val levelEnd = trail.levelEnd(level)
-            for (position in levelEnd - 1 downTo levelStart) {
-                val variable = boolTrail[position] ushr 1
-                val assigned = trail.rawBoolValue(variable).takeIf { it != UNASSIGNED } ?: continue
-                val falsified = (variable shl 1) or assigned
-                if (falsified == protectedLiteral || falsified !in clause) continue
-                val reason = reasonOf(variable, falsified xor 1)
-                if (reason == null) {
-                    if (variable in pushedVars) continue
-                    return null
-                }
-                val resolved = resolveSearchClauses(clause, reason.literals, falsified) ?: return null
-                clause = dropRootFalseLiterals(resolved, protectedLiteral) ?: return null
+        val pushedVars = IntHashSet(pushedAssumptions.size)
+        for (i in 0 until pushedAssumptions.size) {
+            if ((i and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return null
+            pushedVars.add(pushedAssumptions[i] ushr 1)
+        }
+        val clause = IntHashSet(raw.size)
+        var toResolve = 0
+        for (i in raw.indices) {
+            if ((i and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return null
+            val added = addCoreLiteral(raw[i], protectedLiteral, clause, pushedVars)
+            if (added < 0) return null
+            toResolve += added
+        }
+        if (toResolve > 0 && decisionLevel > 0) {
+            val boolTrail = trail.boolTrail
+            var steps = 0
+            for (position in boolTrail.size - 1 downTo trail.levelStart(1)) {
+                if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return null
+                val assignedLit = boolTrail[position]
+                val falsified = assignedLit xor 1
+                if (falsified == protectedLiteral || !clause.contains(falsified)) continue
+                val variable = assignedLit ushr 1
+                if (variable in pushedVars) continue
+                val reason = reasonOf(variable, assignedLit) ?: return null
+                val delta = resolveCoreLiteral(clause, reason.literals, falsified, protectedLiteral, pushedVars)
+                if (delta == Int.MIN_VALUE) return null
+                toResolve += delta
+                if (toResolve == 0) break
             }
         }
-        for (literal in clause) {
-            if ((literal xor 1) !in assumptionSet) return null
-        }
-        return clause
+        if (toResolve != 0) return null
+        return materializeCoreClause(clause, pushedAssumptions, assumptionSet, protectedLiteral, pushedVars)
     }
 
-    private fun dropRootFalseLiterals(literals: IntArray, protectedLiteral: Int): IntArray? {
-        val kept = IntArrayList(literals.size)
-        for (literal in literals) {
-            if (literal == protectedLiteral) {
-                kept.add(literal)
+    // Returns 1 for a new unresolved non-assumption literal, 0 when skipped or already present, or -1 if invalid.
+    private fun addCoreLiteral(
+        literal: Int,
+        protectedLiteral: Int,
+        clause: IntHashSet,
+        pushedVars: IntHashSet,
+    ): Int {
+        if (literal == protectedLiteral) {
+            if (clause.contains(literal xor 1)) return -1
+            clause.add(literal)
+            return 0
+        }
+        if (!isFalseLiteral(literal)) return -1
+        if (levelOf(literal) == 0) return 0
+        if (clause.contains(literal xor 1)) return -1
+        return if (clause.add(literal) && (literal ushr 1) !in pushedVars) 1 else 0
+    }
+
+    // Resolves [pivot] out of [clause] using [reason]; returns the net unresolved-count delta or Int.MIN_VALUE.
+    private fun resolveCoreLiteral(
+        clause: IntHashSet,
+        reason: IntArray,
+        pivot: Int,
+        protectedLiteral: Int,
+        pushedVars: IntHashSet,
+    ): Int {
+        val complement = pivot xor 1
+        var hasComplement = false
+        var delta = -1
+        clause.remove(pivot)
+        for (i in reason.indices) {
+            if ((i and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return Int.MIN_VALUE
+            val literal = reason[i]
+            if (literal == complement) {
+                hasComplement = true
                 continue
             }
-            if (!isFalseLiteral(literal)) return null
-            if (levelOf(literal) > 0) kept.add(literal)
+            if (literal == pivot) return Int.MIN_VALUE
+            val added = addCoreLiteral(literal, protectedLiteral, clause, pushedVars)
+            if (added < 0) return Int.MIN_VALUE
+            delta += added
         }
-        return kept.toIntArray()
+        return if (hasComplement) delta else Int.MIN_VALUE
+    }
+
+    private fun materializeCoreClause(
+        clause: IntHashSet,
+        pushedAssumptions: IntArrayList,
+        assumptionSet: IntHashSet,
+        protectedLiteral: Int,
+        pushedVars: IntHashSet,
+    ): IntArray? {
+        val out = IntArrayList(clause.size)
+        for (i in 0 until pushedAssumptions.size) {
+            if ((i and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return null
+            val negated = pushedAssumptions[i] xor 1
+            if (clause.contains(negated)) out.add(negated)
+        }
+        if (protectedLiteral >= 0 && clause.contains(protectedLiteral) && (protectedLiteral ushr 1) !in pushedVars) {
+            if ((protectedLiteral xor 1) !in assumptionSet) return null
+            out.add(protectedLiteral)
+        }
+        return if (out.size == clause.size) out.toIntArray() else null
     }
 
     /** Verdict surface over [solve] for callers that use only Boolean decisions. */

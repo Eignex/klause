@@ -258,7 +258,11 @@ internal fun PropagationState.updateLearnedLbdIfBetter(fid: Int, newLbd: Int) {
     val idx = fid - problem.numFactors
     if (idx !in 0 until learned.size || learned.retiredOf(idx) || idx == objectiveCutoffIndex) return
     val oldLbd = learned.store[idx, GeneralLearnedRows.LBD]
-    if (newLbd < oldLbd) learned.store[idx, GeneralLearnedRows.LBD] = newLbd
+    if (newLbd < oldLbd) {
+        learned.store[idx, GeneralLearnedRows.LBD] = newLbd
+        val key = learned.store.admission(idx)
+        if (key < exportedLearnedAdmissions) lbdImprovedAdmissions.add(key)
+    }
 }
 
 internal fun PropagationState.learnedClausePermanent(learnedIndex: Int): Boolean =
