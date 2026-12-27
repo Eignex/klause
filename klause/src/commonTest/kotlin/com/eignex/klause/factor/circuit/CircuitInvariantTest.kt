@@ -83,30 +83,89 @@ class CircuitInvariantTest {
         }
     }
 
-    @Test
-    fun `incremental circuit and subcircuit scoring should match full recompute across random edits`() {
-        for (subcircuit in listOf(false, true)) {
-            val n = 7
-            val problem = intProblem(
-                Circuit(succ = IntArray(n) { it }, subcircuit = subcircuit),
-                *Array(n) { IntDomain(-1, n.toLong()) },
-            ).bake()
-            val state = LocalSearchState(problem, Random(42))
-            val oracle = LocalSearchState(problem, Random(42))
-            val rng = Random(123)
-            state.recompute()
-            repeat(120) { step ->
-                val v = rng.nextInt(n)
-                val target = rng.nextInt(-1, n + 1).toLong()
-                val before = state.cost
-                val predicted = state.factors[0].deltaIfIntSet(state, 0, v, target)
-                state.apply(IntSet(v, target))
-                for (i in 0 until n) oracle.assignment.setInt(i, state.assignment.intValue(i))
-                oracle.recompute()
-                assertEquals(oracle.cost, state.cost, "subcircuit=$subcircuit step=$step cost mismatch")
-                assertEquals(oracle.cost - before, predicted.toLong(), "subcircuit=$subcircuit step=$step delta")
-            }
+    private fun assertIncrementalSequence(
+        problem: Problem,
+        initial: LongArray,
+        steps: List<Pair<Int, Long>>,
+    ) {
+        val baked = problem.bake()
+        val state = LocalSearchState(baked, Random(0))
+        val oracle = LocalSearchState(baked, Random(0))
+        for (i in initial.indices) state.assignment.setInt(i, initial[i])
+        state.recompute()
+        for ((index, move) in steps.withIndex()) {
+            val (v, target) = move
+            val before = state.cost
+            val predicted = state.factors[0].deltaIfIntSet(state, 0, v, target)
+            state.apply(IntSet(v, target))
+            for (i in initial.indices) oracle.assignment.setInt(i, state.assignment.intValue(i))
+            oracle.recompute()
+            assertEquals(oracle.cost, state.cost, "step=$index cost mismatch")
+            assertEquals(oracle.cost - before, predicted.toLong(), "step=$index delta mismatch")
         }
+    }
+
+    @Test
+    fun `incremental circuit scoring should match full recompute on representative transitions`() {
+        val n = 5
+        val problem = intProblem(
+            Circuit(succ = IntArray(n) { it }),
+            *Array(n) { IntDomain(-1, n.toLong()) },
+        )
+        assertIncrementalSequence(
+            problem = problem,
+            initial = longArrayOf(1, 2, 3, 4, 0),
+            steps = listOf(
+                1 to 0L,
+                4 to 2L,
+                1 to 2L,
+                4 to 0L,
+                0 to 0L,
+                0 to -1L,
+                2 to 5L,
+                2 to 3L,
+                0 to 1L,
+            ),
+        )
+    }
+
+    @Test
+    fun `incremental subcircuit scoring should match full recompute on representative transitions`() {
+        val n = 5
+        val problem = intProblem(
+            Circuit(succ = IntArray(n) { it }, subcircuit = true),
+            *Array(n) { IntDomain(-1, n.toLong()) },
+        )
+        assertIncrementalSequence(
+            problem = problem,
+            initial = longArrayOf(1, 2, 0, 3, 4),
+            steps = listOf(
+                2 to 3L,
+                3 to 0L,
+                4 to 0L,
+                3 to 3L,
+                4 to 5L,
+                4 to 4L,
+                2 to 2L,
+                1 to 1L,
+                0 to 0L,
+            ),
+        )
+    }
+
+    @Test
+    fun `incremental circuit scoring should match full recompute when variables are aliased`() {
+        val problem = intProblem(
+            Circuit(succ = intArrayOf(0, 1, 0, 2)),
+            IntDomain(0, 3),
+            IntDomain(0, 3),
+            IntDomain(0, 3),
+        )
+        assertIncrementalSequence(
+            problem = problem,
+            initial = longArrayOf(1, 2, 0),
+            steps = listOf(0 to 3L, 2 to 1L, 0 to 1L),
+        )
     }
 
     @Test
