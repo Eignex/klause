@@ -17,6 +17,13 @@ import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.engine.Cut
+import com.eignex.klause.lp.engine.ExactLpBounds
+import com.eignex.klause.lp.engine.ExactLpColumn
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpRowTerms
+import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.primal.LpPrimalTuning
@@ -2217,6 +2224,117 @@ class FiniteBnbAdapterTest {
             assertEquals(2.5, opt.objective, 1e-6)
             assertEquals(0L, opt.assignment.ints[0])
             assertEquals(2.5, opt.assignment.reals[0], 1e-6)
+        }
+    }
+
+    @Test
+    fun `infeasible node and root cut separation survive lp row compaction`() {
+        // Bounds-consistent in CP at x3 = 1, yet LP-infeasible since 2*(x0 + x1 + x2) >= 3 > 2.
+        val problem = intProblem(
+            Array(4) { IntDomain(0, 1) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.LE, 2),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(-1, -1, -1, -1))
+        val lpConfig = LpConfig(LpEmphasis.AGGRESSIVE)
+        val open = FiniteBnbAdapter.open(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            sink = SolveStatsSink(backend = "bnb"),
+            boundSupplier = { Double.POSITIVE_INFINITY },
+            onLocalIncumbent = { _, _ -> },
+            onDualBound = {},
+            stop = ExecutionControl.Never,
+            tuning = BnbTuning(
+                nodeLpCompactRetiredRows = 1,
+                inRootProbeCandidates = 0,
+                inRootCutRoundsPerRestart = 1,
+            ),
+            lpTuning = LpTuning(cut = CutTuning(maxRootCutsPerRound = 1)),
+        )
+        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(open).adapter
+        adapter.use {
+            val root = rootNode(id = 0L)
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
+            val rootLp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
+            assertIs<BnbNodeLpResult.Optimal>(it.separateRootCuts(root, rootLp, ExecutionControl.Never))
+
+            // Append scoped rows at depth 1, then run an in-root restart while they sit retired so
+            // `separateStructuralCuts` binds `relaxation` above the post-compaction row count.
+            val zero = ExactLpSide(ExactLpNumber.of(0L))
+            val localRows = List(3) { col ->
+                BnbLocalRow(
+                    LpScopedRow(
+                        id = 0L,
+                        terms = ExactLpRowTerms.fromColumns(intArrayOf(col, 3)) { ExactLpNumber.of(1L) },
+                        rhs = ExactLpNumber.of(2L),
+                        logical = ExactLpColumn(ExactLpBounds(lower = zero), integral = false),
+                        metadata = ExactLpRow(global = false),
+                    ),
+                )
+            }
+            val depthOne = BnbNode(
+                id = 1L,
+                parent = root,
+                depth = 1,
+                boundChanges = listOf(BnbBoundChange(0, upper = false, ExactLpNumber.of(1L))),
+                localRows = localRows,
+                dualBound = rootLp.certifiedBound,
+                exactDualBound = rootLp.exactBound,
+                warmBasis = rootLp.basis,
+                branchColumn = 0,
+                branchUpper = false,
+                branchFraction = 0.5,
+                parentLpObjective = rootLp.objective,
+                estimate = rootLp.certifiedBound,
+            )
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(depthOne, ExecutionControl.Never))
+            val rowsBeforeCompact = it.driver.solver.state.model.m
+
+            it.onInRootRestart(ExecutionControl.Never)
+
+            val sibling = BnbNode(
+                id = 2L,
+                parent = root,
+                depth = 1,
+                boundChanges = listOf(BnbBoundChange(1, upper = false, ExactLpNumber.of(1L))),
+                localRows = emptyList(),
+                dualBound = rootLp.certifiedBound,
+                exactDualBound = rootLp.exactBound,
+                warmBasis = null,
+                branchColumn = 1,
+                branchUpper = false,
+                branchFraction = 0.5,
+                parentLpObjective = rootLp.objective,
+                estimate = rootLp.certifiedBound,
+            )
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(sibling, ExecutionControl.Never))
+
+            val infeasibleNode = BnbNode(
+                id = 3L,
+                parent = root,
+                depth = 1,
+                boundChanges = listOf(BnbBoundChange(3, upper = false, ExactLpNumber.of(1L))),
+                localRows = emptyList(),
+                dualBound = rootLp.certifiedBound,
+                exactDualBound = rootLp.exactBound,
+                warmBasis = null,
+                branchColumn = 3,
+                branchUpper = false,
+                branchFraction = 0.5,
+                parentLpObjective = rootLp.objective,
+                estimate = rootLp.certifiedBound,
+            )
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(infeasibleNode, ExecutionControl.Never))
+            assertTrue(it.driver.solver.state.model.m < rowsBeforeCompact)
+
+            assertIs<BnbNodeLpResult.Infeasible>(it.solveNodeLp(infeasibleNode, null, ExecutionControl.Never))
+            it.onInRootRestart(ExecutionControl.Never)
         }
     }
 }

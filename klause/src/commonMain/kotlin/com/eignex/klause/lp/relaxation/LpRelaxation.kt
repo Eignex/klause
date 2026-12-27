@@ -193,6 +193,61 @@ internal fun LpRelaxation.withModel(
     )
 }
 
+internal fun LpRelaxation.withCompactedModel(
+    reboundModel: LpModel,
+    remaps: List<LpLayoutRemap>,
+    sources: CutSourceMap? = sourceMap?.withBounds(reboundModel),
+): LpRelaxation {
+    if (remaps.isEmpty()) return withModel(reboundModel, sources = sources)
+    var curGatedRows = gatedRows
+    var curGatedAux = gatedAux
+    var curGatedWhenTrue = gatedWhenTrue
+    var curRowFactorIds = rowFactorIds
+    var curRealUpperRows = realUpperRows
+    for (remap in remaps) {
+        require(remap.retainedColumns.size == model.n) { "column removal requires source metadata" }
+        val gates = curGatedRows.indices.filter { index -> remap.row(curGatedRows[index]) >= 0 }
+        curGatedRows = gates.map { remap.row(curGatedRows[it]) }.toIntArray()
+        curGatedAux = gates.map { curGatedAux[it] }.toIntArray()
+        curGatedWhenTrue = BooleanArray(gates.size) { curGatedWhenTrue[gates[it]] }
+        curRowFactorIds = IntArray(remap.retainedRows.size) { index ->
+            curRowFactorIds.getOrElse(remap.retainedRows[index]) { -1 }
+        }
+        curRealUpperRows = curRealUpperRows.mapNotNull { (row, variable) ->
+            remap.row(row).takeIf { it >= 0 }?.let { it to variable }
+        }.toMap()
+    }
+    require(reboundModel.m >= curRowFactorIds.size) { "row removal requires a metadata remap" }
+    val finalRowFactorIds = if (reboundModel.m == curRowFactorIds.size) {
+        curRowFactorIds
+    } else {
+        IntArray(reboundModel.m) { curRowFactorIds.getOrElse(it) { -1 } }
+    }
+    return LpRelaxation(
+        model = reboundModel,
+        colVarId = colVarId,
+        colIsBool = colIsBool,
+        objectiveConstant = objectiveConstant,
+        intColOf = intColOf,
+        boolColOf = boolColOf,
+        circuitArcs = circuitArcs,
+        persistentEligible = persistentEligible,
+        colReq = colReq,
+        colPresentUpper = colPresentUpper,
+        colPresence = colPresence,
+        hullFactorIds = hullFactorIds,
+        colRealId = colRealId,
+        colRealSign = colRealSign,
+        gatedRows = curGatedRows,
+        gatedAux = curGatedAux,
+        gatedWhenTrue = curGatedWhenTrue,
+        sourceMap = sources,
+        rowFactorIds = finalRowFactorIds,
+        realUpperRows = curRealUpperRows,
+        preparationTemplates = null,
+    )
+}
+
 internal interface RelaxationDomains {
     fun intDomain(varId: Int): IntDomain
 
