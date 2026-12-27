@@ -381,6 +381,7 @@ internal class ParityGateFolder(
         val localGateCols = IntArray(gateCount)
         val globalGateCols = IntArray(gateCount)
         val gateExclusive = BooleanArray(gateCount)
+        val varHasExclusiveGate = BooleanArray(activeVars)
         val varToGates = arrayOfNulls<IntArrayList>(activeVars)
         for (gi in 0 until gateCount) {
             val c = candidates[gi]
@@ -388,28 +389,30 @@ internal class ParityGateFolder(
             val lit2 = Lit.make(buffer.localToVar[c.hi], (c.polarity and 1) != 0)
             globalGateCols[gi] = ctx.rowsBuilder.registerGate(lit1, lit2)
             localGateCols[gi] = activeVars + gi
-            gateExclusive[gi] = varGateCount[c.lo] == 1 && varGateCount[c.hi] == 1
+            val exclusive = varGateCount[c.lo] == 1 && varGateCount[c.hi] == 1
+            gateExclusive[gi] = exclusive
+            if (exclusive) {
+                varHasExclusiveGate[c.lo] = true
+                varHasExclusiveGate[c.hi] = true
+            }
             (varToGates[c.lo] ?: IntArrayList().also { varToGates[c.lo] = it }).add(gi)
             (varToGates[c.hi] ?: IntArrayList().also { varToGates[c.hi] = it }).add(gi)
         }
 
-        val state = FoldLoopState(maxWidth, scratchLimit / 4L, varOcc, varToGates, gateCount)
-        var prevPassStart = 0
+        val state = FoldLoopState(maxWidth, scratchLimit / 4L, varOcc, varToGates, varHasExclusiveGate, gateCount)
         for (pass in 0 until maxWidth) {
-            val passStart = workOffsets.size - 1
             var anyFolded = false
             for (gi in 0 until gateCount) {
                 if (!state.gateDirty[gi]) continue
                 state.gateDirty[gi] = false
                 val folded = foldSingleGate(
-                    candidates[gi], localGateCols[gi], globalGateCols[gi], gateExclusive[gi],
-                    pass == 0, prevPassStart, state, ctx,
+                    candidates[gi], gi, localGateCols[gi], globalGateCols[gi], gateExclusive[gi],
+                    pass == 0, state, ctx,
                 )
                 if (ctx.budget.stopped()) return false
                 if (folded) anyFolded = true
             }
             if (!anyFolded) break
-            prevPassStart = passStart
         }
         return true
     }
@@ -438,21 +441,25 @@ internal class ParityGateFolder(
     @Suppress("LongParameterList")
     private fun foldSingleGate(
         gate: GateCandidate,
+        gateIndex: Int,
         localGateCol: Int,
         globalGateCol: Int,
         exclusive: Boolean,
         firstPass: Boolean,
-        prevPassStart: Int,
         state: FoldLoopState,
         ctx: FoldingContext,
     ): Boolean {
         val occLo = state.varOcc[gate.lo] ?: return false
         val occHi = state.varOcc[gate.hi] ?: return false
+        val watermark = state.gateWatermark[gateIndex]
         state.touched.clear()
         val stamp = nextStamp(workOffsets.size - 1)
         collectLiveWorkClauses(occLo, localGateCol, stamp, state.touched)
         collectLiveWorkClauses(occHi, localGateCol, stamp, state.touched)
-        if (state.touched.isEmpty()) return false
+        if (state.touched.isEmpty()) {
+            state.gateWatermark[gateIndex] = workOffsets.size - 1
+            return false
+        }
 
         remTable.reset(state.touched.size)
         state.touchedEntries.clear()
@@ -463,16 +470,20 @@ internal class ParityGateFolder(
             val start = workOffsets[cid]
             val end = workOffsets[cid + 1]
             val packed = extractRemainderBits(workLits, start, end, gate.lo, gate.hi, state.remBuf)
-            val isNew = firstPass || cid >= prevPassStart
+            val isNew = firstPass || cid >= watermark
             if (isNew) hasNew = true
             val id = remTable.record(state.remBuf, packed ushr 16, packed and 0xF, (packed ushr 4) and 0xF, isNew)
             state.touchedEntries.add(id)
         }
-        if (!hasNew) return false
+        if (!hasNew) {
+            state.gateWatermark[gateIndex] = workOffsets.size - 1
+            return false
+        }
 
         val entryEmitted = BooleanArray(remTable.entryCount)
         val folded = emitRemaindersForGate(gate, localGateCol, globalGateCol, entryEmitted, state, ctx)
         if (ctx.budget.stopped()) return false
+        state.gateWatermark[gateIndex] = workOffsets.size - 1
         if (exclusive) {
             for (i in 0 until state.touched.size) {
                 val id = state.touchedEntries[i]
@@ -665,12 +676,14 @@ internal class ParityGateFolder(
             clauseStamp = clauseStamp.copyOf(next)
         }
         clauseAlive[newCid] = true
+        var hasUnfoldedExclusiveGate = false
         for (i in 0 until width) {
             val lit = state.emitLocal[i]
             workLits.add(lit)
             val lv = Lit.variable(lit)
             if (lv < activeVars) {
                 state.varOcc[lv]?.add(newCid)
+                if (state.varHasExclusiveGate[lv]) hasUnfoldedExclusiveGate = true
                 state.varToGates[lv]?.let { gates ->
                     for (k in 0 until gates.size) state.gateDirty[gates[k]] = true
                 }
@@ -679,6 +692,7 @@ internal class ParityGateFolder(
             state.emitGlobal[i] = Lit.make(gCol, Lit.isPositive(lit))
         }
         workOffsets.add(workLits.size)
+        if (width >= 4 && hasUnfoldedExclusiveGate) return true
         sortByVar(state.emitGlobal, width)
         return parityRecordSortedLiterals(
             state.emitGlobal, width, state.colsScratch, ctx.binaryTernary, ctx.wide, ctx.budget,
@@ -775,10 +789,12 @@ internal class ParityGateFolder(
         val maxFoldedBytes: Long,
         val varOcc: Array<IntArrayList?>,
         val varToGates: Array<IntArrayList?>,
+        val varHasExclusiveGate: BooleanArray,
         gateCount: Int,
     ) {
         var foldedBytes: Long = 0L
         val gateDirty = BooleanArray(gateCount) { true }
+        val gateWatermark = IntArray(gateCount)
         val touched = IntArrayList()
         val touchedEntries = IntArrayList()
         val remBuf = IntArray(maxWidth)
