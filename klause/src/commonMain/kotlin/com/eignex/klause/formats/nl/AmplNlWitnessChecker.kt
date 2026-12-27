@@ -1069,8 +1069,10 @@ internal object AmplNlWitnessChecker {
 
         while (true) {
             point.checkpoint(1L)
-            if (currentExpr != null) {
-                val expr = currentExpr
+            val expr = currentExpr
+            val cond = currentCond
+            val res = exprResult
+            if (expr != null) {
                 currentExpr = null
                 when (expr) {
                     is DirectExpr.Const -> exprResult = EvalResult.Value(
@@ -1148,50 +1150,48 @@ internal object AmplNlWitnessChecker {
                         else -> exprResult = EvalResult.Undefined
                     }
                 }
-            } else if (currentCond != null) {
-                val expr = currentCond
+            } else if (cond != null) {
                 currentCond = null
-                when (expr) {
-                    is DirectExpr.Const -> condResult = if (expr.value.isZero) CondTruth.FALSE else CondTruth.TRUE
+                when (cond) {
+                    is DirectExpr.Const -> condResult = if (cond.value.isZero) CondTruth.FALSE else CondTruth.TRUE
                     is DirectExpr.Var, is DirectExpr.Piecewise -> {
                         frames.addLast(EvalFrame.TruthOfExpr)
-                        currentExpr = expr
+                        currentExpr = cond
                     }
-                    is DirectExpr.Op -> when (expr.opcode) {
-                        20, 71 -> if (expr.args.isEmpty()) {
+                    is DirectExpr.Op -> when (cond.opcode) {
+                        20, 71 -> if (cond.args.isEmpty()) {
                             condResult = CondTruth.FALSE
                         } else {
-                            frames.addLast(EvalFrame.ShortCircuit(expr.args, nextIndex = 1, CondTruth.FALSE))
-                            currentCond = expr.args[0]
+                            frames.addLast(EvalFrame.ShortCircuit(cond.args, nextIndex = 1, CondTruth.FALSE))
+                            currentCond = cond.args[0]
                         }
-                        21, 70 -> if (expr.args.isEmpty()) {
+                        21, 70 -> if (cond.args.isEmpty()) {
                             condResult = CondTruth.TRUE
                         } else {
-                            frames.addLast(EvalFrame.ShortCircuit(expr.args, nextIndex = 1, CondTruth.TRUE))
-                            currentCond = expr.args[0]
+                            frames.addLast(EvalFrame.ShortCircuit(cond.args, nextIndex = 1, CondTruth.TRUE))
+                            currentCond = cond.args[0]
                         }
                         22, 23, 24, 28, 29, 30 -> {
-                            frames.addLast(EvalFrame.Compare(expr.opcode, expr.args[1]))
-                            currentExpr = expr.args[0]
+                            frames.addLast(EvalFrame.Compare(cond.opcode, cond.args[1]))
+                            currentExpr = cond.args[0]
                         }
                         34 -> {
                             frames.addLast(EvalFrame.NotCond)
-                            currentCond = expr.args[0]
+                            currentCond = cond.args[0]
                         }
-                        74 -> if (expr.args.isEmpty()) {
+                        74 -> if (cond.args.isEmpty()) {
                             condResult = CondTruth.TRUE
                         } else {
-                            frames.addLast(EvalFrame.AllDiff(expr.args, nextIndex = 1, ArrayList(expr.args.size)))
-                            currentExpr = expr.args[0]
+                            frames.addLast(EvalFrame.AllDiff(cond.args, nextIndex = 1, ArrayList(cond.args.size)))
+                            currentExpr = cond.args[0]
                         }
                         else -> {
                             frames.addLast(EvalFrame.TruthOfExpr)
-                            currentExpr = expr
+                            currentExpr = cond
                         }
                     }
                 }
-            } else if (exprResult != null) {
-                val res = exprResult
+            } else if (res != null) {
                 exprResult = null
                 if (frames.isEmpty()) return res
                 when (val frame = frames.last()) {
