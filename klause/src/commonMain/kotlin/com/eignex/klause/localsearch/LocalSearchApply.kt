@@ -64,8 +64,10 @@ internal inline fun LocalSearchState.trackMove(touchedFactors: IntArray, slot: I
             tabu.step++
             trackedMoveStarted = true
         }
-        markNeighborConfChange(touchedFactors)
-        markMovedVar()
+        if (trackConfChange) {
+            markNeighborConfChange(touchedFactors)
+            markMovedVar()
+        }
         tabu.lastTouched[slot] = tabu.step
         if (tabu.touchCount[slot] < Int.MAX_VALUE) tabu.touchCount[slot]++
     }

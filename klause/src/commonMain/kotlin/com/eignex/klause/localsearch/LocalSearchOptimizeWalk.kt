@@ -16,6 +16,7 @@ import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 
@@ -121,6 +122,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     // Before an incumbent, the model, assumptions and objective bound stay fixed within this run.
     var lastInitialCompletion: Sample? = null
     var seededRootLpPoint: RootLpPoint? = null
+    val revertValues = LongArrayList()
 
     fun freshRootLpSeed(anchor: Sample?): RootLpPoint? {
         if (anchor != null) return null
@@ -135,6 +137,23 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             totalFlips, restartCount, stallCount, bestObj, bestSample != null,
             bestCostInfeasible, bestFoundAtMs, checkpoint,
         )
+    }
+
+    suspend fun SequenceScope<MinimizeResult?>.prepareWeightedCost(): Boolean {
+        val scorer = weighted ?: return true
+        if (scorer.isValid) return true
+        for (completed in scorer.prepareCost()) {
+            scorer.charge(completed)
+            while (checkpoint != null && (params.cancellation() || checkpoint.shouldPause(totalFlips))) {
+                reportProgress()
+                yield(null)
+            }
+            if (params.cancellation()) {
+                cancelled = true
+                return false
+            }
+        }
+        return true
     }
 
     // A restart consumes one unit of the move allowance, as an applied move does.
@@ -247,18 +266,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 state.assignment.snapshot()
             } else null
             var obj = if (weighted != null) {
-                for (completed in weighted.prepareCost()) {
-                    weighted.charge(completed)
-                    while (checkpoint != null && (params.cancellation() || checkpoint.shouldPause(totalFlips))) {
-                        reportProgress()
-                        yield(null)
-                    }
-                    if (params.cancellation()) {
-                        cancelled = true
-                        break
-                    }
-                }
-                if (cancelled) break
+                if (!prepareWeightedCost()) break
                 weighted.evaluate(state.assignment)
             } else if (scored != null) {
                 if (startWitness != null) scored.evaluate(startWitness.sample) else scored.currentScore()
@@ -362,17 +370,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     state.proposalWork = 0L
                     if (m != null) {
                         feasibleMisses = 0
-                        val costBefore = state.cost
-                        val savedSnap = if (costBefore == 0L && m !is Move.BoolFlip) {
-                            state.assignment.snapshot()
-                        } else null
-                        timing.inPhase("application") {
-                            state.apply(m)
-                            if (costBefore == 0L && state.cost != 0L) {
-                                if (m is Move.BoolFlip) state.apply(m)
-                                else revertMove(state, m, checkNotNull(savedSnap))
-                            }
-                        }
+                        applyFeasibleWithRevert(state, m, revertValues, timing)
                         flipsSinceRestart++
                         totalFlips++
                         continue
@@ -402,6 +400,9 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         if (restarts.shouldRestart(flipsSinceRestart)) {
             restartWalk()
             continue
+        }
+        if (weighted != null && !weighted.isValid && state.shaping.shapingLambda != 0.0) {
+            if (!prepareWeightedCost()) break
         }
         val activeStrategy = if (unified) descentStrategy else strategy
         val move = timing.inPhase("selection") { activeStrategy.pickMove(state, params.cancellation) }
@@ -467,30 +468,85 @@ internal fun cancelCheckWindow(lastWindowMs: Long): Int =
     (LS_CANCEL_CHECK_INTERVAL * LS_CANCEL_CHECK_TARGET_MS / maxOf(lastWindowMs, 1L))
         .coerceIn(1L, LS_CANCEL_CHECK_INTERVAL.toLong()).toInt()
 
-// BoolFlip self-inverts; IntSet recovers the old value from the baseline snapshot.
-private fun revertMove(state: LocalSearchState, move: Move, baselineSnap: Sample) {
-    when (move) {
-        is Move.BoolFlip -> state.apply(move)
-
-        is Move.IntSet -> {
-            val old = baselineSnap.intValue(move.varId)
-            if (old != state.assignment.intValue(move.varId)) state.apply(Move.IntSet(move.varId, old))
-        }
-
-        is Move.RealSet -> {
-            val old = baselineSnap.approximateRealValue(move.varId)
-            if (old.toRawBits() != state.assignment.realValue(move.varId).toRawBits()) {
-                state.apply(Move.RealSet(move.varId, old))
+// Applies a candidate move on a feasible state and reverts only its touched coordinates if feasibility breaks,
+// avoiding a full assignment snapshot on every move.
+private fun applyFeasibleWithRevert(
+    state: LocalSearchState,
+    move: Move,
+    revertValues: LongArrayList,
+    timing: LocalSearchPhaseTimer?,
+) {
+    val costBefore = state.cost
+    var savedPrimitive = 0L
+    if (costBefore == 0L) {
+        when (move) {
+            is Move.BoolFlip -> Unit
+            is Move.IntSet -> savedPrimitive = state.assignment.intValue(move.varId)
+            is Move.RealSet -> savedPrimitive = state.assignment.realValue(move.varId).toRawBits()
+            is Move.Compound -> {
+                revertValues.clear()
+                saveCompoundValues(state, move, revertValues)
             }
         }
-
-        is Move.Compound -> {
-            // Revert in reverse order so each part sees the post-apply state of the
-            // ones after it (mirror of the forward `apply` order).
-            for (part in move.parts.reversed()) revertMove(state, part, baselineSnap)
+    }
+    timing.inPhase("application") {
+        state.apply(move)
+        if (costBefore == 0L && state.cost != 0L) {
+            when (move) {
+                is Move.BoolFlip -> state.apply(move)
+                is Move.IntSet -> if (savedPrimitive != state.assignment.intValue(move.varId)) {
+                    state.apply(Move.IntSet(move.varId, savedPrimitive))
+                }
+                is Move.RealSet -> if (savedPrimitive != state.assignment.realValue(move.varId).toRawBits()) {
+                    state.apply(Move.RealSet(move.varId, Double.fromBits(savedPrimitive)))
+                }
+                is Move.Compound -> revertCompoundMove(state, move, revertValues, revertValues.size)
+            }
         }
     }
 }
+
+private fun saveCompoundValues(state: LocalSearchState, move: Move, out: LongArrayList) {
+    when (move) {
+        is Move.BoolFlip -> Unit
+        is Move.IntSet -> out.add(state.assignment.intValue(move.varId))
+        is Move.RealSet -> out.add(state.assignment.realValue(move.varId).toRawBits())
+        is Move.Compound -> for (part in move.parts) saveCompoundValues(state, part, out)
+    }
+}
+
+private fun revertCompoundMove(state: LocalSearchState, move: Move, saved: LongArrayList, end: Int): Int =
+    when (move) {
+        is Move.BoolFlip -> {
+            state.apply(move)
+            end
+        }
+
+        is Move.IntSet -> {
+            val next = end - 1
+            val old = saved[next]
+            if (old != state.assignment.intValue(move.varId)) state.apply(Move.IntSet(move.varId, old))
+            next
+        }
+
+        is Move.RealSet -> {
+            val next = end - 1
+            val oldBits = saved[next]
+            if (oldBits != state.assignment.realValue(move.varId).toRawBits()) {
+                state.apply(Move.RealSet(move.varId, Double.fromBits(oldBits)))
+            }
+            next
+        }
+
+        is Move.Compound -> {
+            // Revert in reverse order so each part sees the post-apply state of the ones after it.
+            var cursor = end
+            for (i in move.parts.lastIndex downTo 0) {
+                cursor = revertCompoundMove(state, move.parts[i], saved, cursor)
+            }
+            cursor
+        }
+    }
 
 // Whether this objective's integer sum can pass the 64-bit range over `domains`.
 private fun LinearObjective.isWideOver(domains: Array<IntDomain>): Boolean {

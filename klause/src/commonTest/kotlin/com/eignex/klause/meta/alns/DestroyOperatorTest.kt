@@ -153,6 +153,30 @@ class DestroyOperatorTest {
         assertContentEquals(intArrayOf(0, 1, 2), freed.bools)
     }
 
+    @Test
+    fun `cached adjacency should reuse occurrences across iterations without rebuilding`() {
+        val count = 32
+        val problem = Problem(count, 0, emptyArray(), arrayOf(Clause(IntArray(count) { Lit.make(it, true) }))).bake()
+        val incumbent = Sample(BooleanArray(count) { true }, LongArray(0))
+        val cache = AdjacencyCache()
+
+        val first = DestroyOperator.AdjacencyRelated.destroy(
+            DestroyRequest(Random(17), problem, incumbent, LinearObjective(), 0.25, adjacencyCache = cache),
+        )
+        var secondVisits = 0L
+        val tightBudget = ExecutionControl(
+            Cancellation { secondVisits >= count * 3L },
+            WorkMeter { secondVisits += it },
+        )
+        val second = DestroyOperator.AdjacencyRelated.destroy(
+            DestroyRequest(Random(17), problem, incumbent, LinearObjective(), 0.25, cancellation = tightBudget,
+                adjacencyCache = cache),
+        )
+
+        assertContentEquals(first.bools, second.bools)
+        assertTrue(secondVisits < count * 3L)
+    }
+
     private fun assertStoppedDestroyDiscards(operator: DestroyOperator, count: Int, fraction: Double, allowance: Long) {
         val problem = Problem(count, 0, emptyArray(), emptyList()).bake()
         val incumbent = Sample(BooleanArray(count), LongArray(0))

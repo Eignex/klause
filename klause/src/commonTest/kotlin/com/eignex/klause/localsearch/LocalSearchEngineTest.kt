@@ -17,7 +17,11 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.acceptance.AcceptanceRule
 import com.eignex.klause.localsearch.movesource.ConfiguredSource
+import com.eignex.klause.localsearch.movesource.MoveSource
+import com.eignex.klause.localsearch.movesource.MoveSourceId
 import com.eignex.klause.localsearch.movesource.ObjectiveSeed
+import com.eignex.klause.localsearch.movesource.Phase
+import com.eignex.klause.localsearch.movesource.Pool
 import com.eignex.klause.localsearch.scoring.MoveScoring
 import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.SourceDrivenStrategy
@@ -518,5 +522,50 @@ class LocalSearchEngineTest {
 
             assertEquals(before, handle.stats.ls.moves.sum)
         }
+    }
+
+    @Test
+    fun `self owned feasible walk should revert feasibility breaking compound moves without snapshot corruption`() {
+        val problem = intProblem(
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 4),
+            IntDomain(0, 4),
+            IntDomain(0, 4),
+        )
+        var picked = false
+        val badCompoundSource = object : MoveSource {
+            override val id = MoveSourceId("test-bad-compound")
+            override val phase = Phase.Feasible
+            override val pool = Pool.NoiseEligible
+            override fun generate(state: LocalSearchState, sink: MoveSink) {
+                if (!picked) {
+                    picked = true
+                    sink.addCompound(listOf(Move.IntSet(0, 0L), Move.IntSet(1, 0L)))
+                } else {
+                    sink.addCompound(listOf(Move.IntSet(0, 1L), Move.IntSet(1, 3L)))
+                }
+            }
+        }
+        val strategy = SourceDrivenStrategy(
+            sources = listOf(ConfiguredSource(badCompoundSource)),
+            acceptance = AcceptanceRule.Greedy,
+            feasibleDescent = FeasibleDescent.SelfOwned,
+        )
+        val search = LocalSearchEngine(
+            LocalSearchModel.open(problem),
+            strategy = strategy,
+            greedyRepairOnRestart = false,
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(2L, 1L))
+        val params = LocalSearchParams(
+            maxFlips = 4L,
+            randomSeed = 0L,
+            initialAssignment = Sample(BooleanArray(0), longArrayOf(2L, 2L)),
+        )
+
+        val best = search.improvements(objective, params, warm = null)
+            .filterIsInstance<MinimizeResult.WithSample>().last()
+
+        assertEquals(4L, best.sample.ints[0] + best.sample.ints[1])
+        assertEquals(5.0, objective.evaluate(best.sample))
     }
 }

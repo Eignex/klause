@@ -226,6 +226,9 @@ class LocalSearchState private constructor(
     // it would make them all neighbours of each other and cost a pass over the objective per flip.
     internal val confNeighbours = buffers.confNeighbours
 
+    // Skips neighbour configuration-change updates on every move when the active strategies do not use CC.
+    internal var trackConfChange: Boolean = true
+
     internal val probe = LocalSearchProbe(this, buffers.probeTouched, buffers.probeWasViolated)
     internal val moveIntSeeds = IntArrayList(2)
     internal val moveBoolSeeds = IntArrayList(2)
@@ -390,8 +393,10 @@ class LocalSearchState private constructor(
      *  passes that mutate the assignment via [apply] but should leave the search a fresh tabu epoch. */
     fun resetStepCounters() {
         tabu.reset()
-        for (i in boolConfChange.indices) boolConfChange[i] = true
-        for (i in intConfChange.indices) intConfChange[i] = true
+        if (trackConfChange) {
+            for (i in boolConfChange.indices) boolConfChange[i] = true
+            for (i in intConfChange.indices) intConfChange[i] = true
+        }
     }
 
     /** Recompute cost and per-factor degrees from scratch. */

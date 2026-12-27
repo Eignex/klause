@@ -13,6 +13,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
+import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.propagation.SharedClause
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
@@ -241,6 +242,55 @@ class AlnsWorkerConfigTest {
             )
             assertEquals(2.0, found.objective)
             assertTrue(sourcePool.drainSince(afterSeed).clauses.isEmpty())
+        } finally {
+            worker.close()
+        }
+    }
+
+    @Test
+    fun `alns worker should improve mixed integer model with lp guided repair`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
+            factors = arrayOf(
+                Linear(
+                    intArrayOf(0, 1),
+                    doubleArrayOf(1.0, 1.0),
+                    intArrayOf(0),
+                    doubleArrayOf(1.0),
+                    LinearOp.GE,
+                    2.0,
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(5.0),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(10L, 10L), realCoefficients = doubleArrayOf(1.0))
+        val solutions = IncumbentExchange.minimizing<Sample>()
+        solutions.offer(Sample(BooleanArray(0), longArrayOf(1L, 1L), doubleArrayOf(0.0)), 20.0)
+        val pools = SharedPools(
+            clauses = null,
+            cuts = null,
+            solutions = solutions,
+            identity = ModelIdentity.of(problem, objective),
+        )
+        val worker = AlnsWorkerConfig(AlnsProfile("wide", 0.5, 1.0))
+            .withConnectedRepairLp(LpConfig.AGGRESSIVE)
+            .withNumericalLp()
+            .materialize(
+                WorkerSite(problem, index = 0, armId = 0, seed = 1L, lsLambda = 1.0, pools = pools),
+                objective,
+                lsObjective = null,
+            )
+        try {
+            val best = assertNotNull(
+                worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 5_000L)
+                    .filterIsInstance<MinimizeResult.WithSample>()
+                    .lastOrNull(),
+            )
+            assertEquals(2.0, best.objective, 1e-6)
         } finally {
             worker.close()
         }
