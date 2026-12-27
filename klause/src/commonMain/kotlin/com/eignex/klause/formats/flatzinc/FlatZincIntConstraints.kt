@@ -55,13 +55,24 @@ internal fun FlatZincCompiler.emitBoolLinear(c: FznConstraint) {
     expectArity(c, 3)
     val coefs = evalIntConstArrayLong(c.args[0])
     val bools = evalBoolVarArray(c.args[1])
-    val bound = evalIntConst(c.args[2])
+    if (coefs.size != bools.size) {
+        failHere("${c.name}: coefficient length ${coefs.size} != boolean length ${bools.size}")
+    }
     val op = when (c.name) {
         "bool_lin_le" -> PbOp.LE
         "bool_lin_eq" -> PbOp.EQ
         else -> failHere("unhandled bool linear ${c.name}")
     }
-    factors.add(PseudoBoolean(coefs, bools, op, bound))
+    val constantBound = evalIntConstOrNull(c.args[2])
+    if (constantBound != null || op != PbOp.EQ) {
+        val bound = constantBound ?: evalIntConst(c.args[2])
+        factors.add(PseudoBoolean(coefs, bools, op, bound))
+        return
+    }
+    val rhsVar = resolveIntVar(c.args[2])
+    val vars = IntArray(bools.size + 1) { if (it < bools.size) booleanElementView(bools[it]) else rhsVar }
+    val linearCoeffs = LongArray(coefs.size + 1) { if (it < coefs.size) coefs[it] else -1L }
+    factors.add(Linear(linearCoeffs, vars, LinearOp.EQ, 0L))
 }
 
 internal fun FlatZincCompiler.emitIntTimes(c: FznConstraint) {
@@ -141,6 +152,10 @@ internal fun FlatZincCompiler.emitArrayIntElement(c: FznConstraint, varArray: Bo
         evalIntVarArray(c.args[1]).let { a -> LongArray(a.size) { a[it].toLong() } }
     } else {
         evalIntConstArrayLong(c.args[1])
+    }
+    if (arr.isEmpty()) {
+        postFalseFactor()
+        return
     }
     factors.add(Element(idx = idx, result = result, arr = arr, arrIsVars = varArray, indexOffset = 1))
 }

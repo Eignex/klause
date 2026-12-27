@@ -27,6 +27,9 @@ open class FlatZincParseException(message: String, sourceLine: Int, sourceCol: I
 class UnsupportedFlatZincException(message: String, sourceLine: Int, sourceCol: Int) :
     FlatZincParseException(message, sourceLine, sourceCol)
 
+private const val OCTAL_RADIX = 8
+private const val HEX_RADIX = 16
+
 // Pulls characters from a CharReader so the source is never held as one String.
 internal class FlatZincLexer(private val reader: CharReader) {
     constructor(src: String) : this(CharReader(StringCharSource(src)))
@@ -109,10 +112,13 @@ internal class FlatZincLexer(private val reader: CharReader) {
 
     private fun readNumber(startLine: Int, startCol: Int): FznToken {
         val sb = StringBuilder()
-        if (reader.peek() == '-'.code) {
+        val negative = reader.peek() == '-'.code
+        if (negative) {
             sb.append('-')
             advance()
         }
+        val radixToken = tryReadRadixInt(negative, startLine, startCol)
+        if (radixToken != null) return radixToken
         var sawDot = false
         var sawExp = false
         while (!reader.eof()) {
@@ -162,6 +168,51 @@ internal class FlatZincLexer(private val reader: CharReader) {
             FznToken.IntLit(value, startLine, startCol)
         }
     }
+
+    private fun tryReadRadixInt(negative: Boolean, startLine: Int, startCol: Int): FznToken.IntLit? {
+        val next = if (reader.peek() == '0'.code) reader.peek(1) else -1
+        val radix = when (next) {
+            'x'.code, 'X'.code -> HEX_RADIX
+            'o'.code, 'O'.code -> OCTAL_RADIX
+            else -> return null
+        }
+        advance()
+        advance()
+        return readRadixIntDigits(negative, radix, next.toChar(), startLine, startCol)
+    }
+
+    private fun readRadixIntDigits(
+        negative: Boolean,
+        radix: Int,
+        prefixChar: Char,
+        startLine: Int,
+        startCol: Int,
+    ): FznToken.IntLit {
+        val digits = StringBuilder()
+        if (negative) digits.append('-')
+        var digitCount = 0
+        while (!reader.eof() && isRadixDigit(reader.peek().toChar(), radix)) {
+            digits.append(reader.peek().toChar())
+            digitCount++
+            advance()
+        }
+        val body = digits.toString()
+        val display = "${if (negative) "-" else ""}0$prefixChar${body.removePrefix("-")}"
+        if (digitCount == 0 || (!reader.eof() && isIdentPart(reader.peek().toChar()))) {
+            numberError("malformed int literal '$display'", startLine, startCol)
+        }
+        val value = body.toLongOrNull(radix)
+            ?: numberError("malformed int literal '$display'", startLine, startCol)
+        return FznToken.IntLit(value, startLine, startCol)
+    }
+
+    private fun isRadixDigit(ch: Char, radix: Int): Boolean = when (radix) {
+        OCTAL_RADIX -> ch in '0'..'7'
+        HEX_RADIX -> ch in '0'..'9' || ch in 'a'..'f' || ch in 'A'..'F'
+        else -> false
+    }
+
+    private fun isIdentPart(ch: Char): Boolean = ch.isLetterOrDigit() || ch == '_'
 
     private fun numberError(message: String, line: Int, column: Int): Nothing =
         throw FlatZincParseException(message, line, column)
