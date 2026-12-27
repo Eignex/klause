@@ -831,31 +831,57 @@ class QfLraSystemTest {
     }
 
     @Test
-    fun `strict margin system should install guarded rows lazily on assertion`() {
-        val factors = Array<Factor>(3) { index ->
+    fun `strict margin system should enforce guarded strict rows only when asserted`() {
+        val factors = arrayOf<Factor>(
             Linear.reified(
-                Lit.make(index, true),
+                Lit.make(0, true),
                 intArrayOf(),
                 doubleArrayOf(),
                 intArrayOf(0, 1),
-                doubleArrayOf(1.0, (index + 1).toDouble()),
+                doubleArrayOf(1.0, 1.0),
                 LinearOp.LE,
-                index.toDouble(),
+                0.0,
                 strict = true,
-            )
-        }
+            ),
+            Linear.reified(
+                Lit.make(1, true),
+                intArrayOf(),
+                doubleArrayOf(),
+                intArrayOf(0, 1),
+                doubleArrayOf(1.0, 1.0),
+                LinearOp.GE,
+                0.0,
+                strict = true,
+            ),
+        )
         val source = source().withFactors(factors)
         val forms = factors.map { listOf(it.linearRows.single().exactForm(2)) }
         LpPropagator(object : LpSearchPolicy {}).use { lp ->
             val system = LiveQfLraSystem(source, lp, forms, strictMargin = true)
             assertTrue(system.install())
-
-            assertEquals(0, assertNotNull(lp.state).model.m)
-
             val session = initializedSession(lp)
+
+            assertIs<RelaxationSolveOutcome.Feasible>(
+                system.core.solveRelaxation(context = session, requirePositiveMargin = false),
+            )
+
             session.push(SearchDecision.Bool(Lit.make(0, true)))
             assertTrue(system.assertComparison(forms[0][0].comparison(true) { false }, null, premise(0)))
-            assertEquals(2, assertNotNull(lp.state).model.m)
+            val afterFirst = assertIs<RelaxationSolveOutcome.Feasible>(
+                system.core.solveRelaxation(context = session, requirePositiveMargin = true),
+            )
+            assertTrue(afterFirst.marginSatisfied)
+            assertTrue(afterFirst.primal[0] + afterFirst.primal[1] < BigFraction.ZERO)
+
+            session.push(SearchDecision.Bool(Lit.make(1, true)))
+            assertTrue(system.assertComparison(forms[1][0].comparison(true) { false }, null, premise(1)))
+            val conflict = assertIs<RelaxationSolveOutcome.Conflict>(
+                system.core.solveRelaxation(context = session, requirePositiveMargin = true),
+            )
+            assertEquals(
+                setOf(Lit.make(0, false), Lit.make(1, false)),
+                assertNotNull(conflict.explanation).literals.toSet(),
+            )
         }
     }
 
