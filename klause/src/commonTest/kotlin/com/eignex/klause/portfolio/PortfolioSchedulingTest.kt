@@ -173,6 +173,74 @@ class PortfolioSchedulingTest {
     }
 
     @Test
+    fun `lower violation after an incumbent should cede time to complete search`() {
+        val slices = IntArray(2)
+        val source = ScriptedSearch({ false }) { slices[1]++ }
+        val heuristic = object : ResumableSearch by source {
+            override val stats: SolveStats
+                get() = SolveStats(
+                    ls = LocalSearchStats(
+                        moves = SumResult(slices[1] * 10.0),
+                        incumbentViolation = 100.0 / (slices[1] + 1),
+                    ),
+                )
+        }
+        val workers = listOf(
+            trackingWorker("complete", 0, ScriptedSearch({ it == 0 }) { slices[0]++ })
+                .also { it.restartingSearch = true },
+            PortfolioWorker.ofMinimize("heuristic", 1, countsInstructions = true, resumable = { heuristic }) {
+                    _,
+                    _,
+                    _,
+                    _,
+                ->
+                error("the retained handle must resume")
+            },
+        )
+
+        val result = Portfolio.thompson(workers, seed = 3L).also { it.runTimeSource = TestTimeSource() }.use {
+            it.minimize(ExecutionControl { slices.sum() >= 200 })
+        }
+
+        assertIs<MinimizeResult.BestFound>(result)
+        assertTrue(slices[0] > 2 * slices[1], "complete search ran ${slices[0]} of ${slices.sum()} slices")
+    }
+
+    @Test
+    fun `local search objective improvements should still earn share during the improvement phase`() {
+        val slices = IntArray(2)
+        val source = ScriptedSearch({ it > 0 }, start = 500.0) { slices[1]++ }
+        val heuristic = object : ResumableSearch by source {
+            override val stats: SolveStats
+                get() = SolveStats(
+                    ls = LocalSearchStats(
+                        moves = SumResult(slices[1] * 10.0),
+                        incumbentViolation = 100.0 / (slices[1] + 1),
+                    ),
+                )
+        }
+        val workers = listOf(
+            trackingWorker("complete", 0, ScriptedSearch({ it == 0 }, start = 1_000.0) { slices[0]++ })
+                .also { it.restartingSearch = true },
+            PortfolioWorker.ofMinimize("heuristic", 1, countsInstructions = true, resumable = { heuristic }) {
+                    _,
+                    _,
+                    _,
+                    _,
+                ->
+                error("the retained handle must resume")
+            },
+        )
+
+        val result = Portfolio.thompson(workers, seed = 3L).also { it.runTimeSource = TestTimeSource() }.use {
+            it.minimize(ExecutionControl { slices.sum() >= 200 })
+        }
+
+        assertTrue(assertIs<MinimizeResult.BestFound>(result).objectiveValue < 500.0)
+        assertTrue(slices[1] > 2 * slices[0], "local search ran ${slices[1]} of ${slices.sum()} slices")
+    }
+
+    @Test
     fun `cancelled heuristic initialization should preserve feasibility feedback regardless of charged work`() {
         val schedules = listOf(0L, 17L).map { initialWork ->
             val visits = ArrayList<Int>()
