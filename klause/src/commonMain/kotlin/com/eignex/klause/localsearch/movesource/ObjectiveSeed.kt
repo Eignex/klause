@@ -4,6 +4,7 @@ import com.eignex.klause.localsearch.FunctionalObjective
 import com.eignex.klause.localsearch.LOCAL_SEARCH_OPERATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.OBJECTIVE_SEED_MAX_PROPOSALS
 import com.eignex.klause.localsearch.ScoredObjectiveGuide
 import com.eignex.klause.localsearch.WeightedClauseScoring
 import com.eignex.klause.solver.objective.LinearObjective
@@ -12,11 +13,11 @@ import com.eignex.klause.solver.objective.LinearObjective
  * Objective-direction seed moves. Without it, a fully-satisfied state where no factor proposes a
  * structured move has zero candidates and the strategy returns null, spuriously restarting. This
  * seeds single-variable moves directly on the objective's decision variables:
- *  - [LinearObjective]: a step to the adjacent domain value of each nonzero-weight int var in the
- *    direction its coefficient says reduces the objective, plus a flip on each nonzero-weight bool.
- *  - [FunctionalObjective]: Boolean leaf flips and geometric integer steps on the searchable leaves
- *    (±1, ±2, ±4, … up to ±4096, plus the domain endpoints). Its gradient lives in `deltaIfApplied`,
- *    so a spread of jump sizes is seeded and the scoring keeps the best.
+ *  - [LinearObjective]: a rotating bounded batch of improving steps on nonzero-weight bool and int
+ *    variables, each moved in the direction its coefficient says reduces the objective.
+ *  - [FunctionalObjective]: Boolean leaf flips and geometric integer steps on a rotating bounded
+ *    batch of searchable leaves (±1, ±2, ±4, … up to ±4096, plus the domain endpoints). Its gradient
+ *    lives in `deltaIfApplied`, so a spread of jump sizes is seeded and the scoring keeps the best.
  *  - weighted clauses: flips on the source variables that occur in a priced clause.
  *  - an objective known only by its score: flips and geometric steps on the searched variables it may read, real
  *    columns included, which also slide along the rows that hold them.
@@ -32,28 +33,9 @@ class ObjectiveSeed : MoveSource {
 
     override fun generate(state: LocalSearchState, sink: MoveSink) {
         when (val obj = state.shaping.objective ?: return) {
-            is LinearObjective -> {
-                for (v in obj.boolWeightValues.indices) {
-                    if (obj.boolWeightValues[v] == 0L) continue
-                    sink.addChannelingBoolFlip(state, v)
-                }
-                for (v in obj.intCoefficientValues.indices) {
-                    if (obj.intCoefficientValues[v] == 0L) continue
-                    val cur = state.assignment.intValue(v)
-                    val d = state.rootDomains[v]
-                    if (obj.intCoefficientValues[v] > 0 && cur > d.min) {
-                        sink.addChannelingIntSet(state, v, d.lower(cur))
-                    }
-                    if (obj.intCoefficientValues[v] < 0 && cur < d.max) {
-                        sink.addChannelingIntSet(state, v, d.higher(cur))
-                    }
-                }
-            }
+            is LinearObjective -> generateLinearBatch(state, sink, obj)
 
-            is FunctionalObjective -> {
-                for (v in obj.boolLeafVars) sink.addBoolFlip(v)
-                for (v in obj.leafVars) addSteps(state, sink, v)
-            }
+            is FunctionalObjective -> generateFunctionalBatch(state, sink, obj)
 
             is WeightedClauseScoring -> generateWeightedBatch(state, sink, obj.variables)
 
@@ -61,6 +43,74 @@ class ObjectiveSeed : MoveSource {
 
             else -> { /* no per-var direction without inspecting the objective shape */ }
         }
+    }
+
+    private fun generateLinearBatch(state: LocalSearchState, sink: MoveSink, obj: LinearObjective) {
+        val boolVars = state.shaping.objectiveBoolVars
+        val intVars = state.shaping.objectiveIntVars
+        val size = boolVars.size + intVars.size
+        if (size == 0) return
+        val boolWeights = obj.boolWeightValues
+        val intCoefficients = obj.intCoefficientValues
+        var cursor = state.shaping.proposalLeafCursor % size
+        var emitted = 0
+        var scanned = 0
+        while (scanned < size && emitted < OBJECTIVE_SEED_MAX_PROPOSALS) {
+            state.checkScoringWork()
+            val index = cursor
+            cursor = if (cursor + 1 == size) 0 else cursor + 1
+            scanned++
+            val before = sink.size
+            if (index < boolVars.size) {
+                val v = boolVars[index]
+                val w = boolWeights[v]
+                val cur = state.assignment.boolValue(v)
+                if ((w > 0L && cur) || (w < 0L && !cur)) {
+                    sink.addChannelingBoolFlip(state, v)
+                }
+            } else {
+                val v = intVars[index - boolVars.size]
+                val c = intCoefficients[v]
+                val cur = state.assignment.intValue(v)
+                val d = state.rootDomains[v]
+                if (c > 0L && cur > d.min) {
+                    sink.addChannelingIntSet(state, v, d.lower(cur))
+                } else if (c < 0L && cur < d.max) {
+                    sink.addChannelingIntSet(state, v, d.higher(cur))
+                }
+            }
+            if (sink.size > before) emitted++
+        }
+        state.shaping.proposalLeafCursor = cursor
+    }
+
+    private fun generateFunctionalBatch(state: LocalSearchState, sink: MoveSink, obj: FunctionalObjective) {
+        val bools = obj.boolLeafVars
+        val ints = obj.leafVars
+        val size = bools.size + ints.size
+        if (size == 0) return
+        if (size <= OBJECTIVE_SEED_MAX_PROPOSALS) {
+            for (v in bools) sink.addBoolFlip(v)
+            for (v in ints) addSteps(state, sink, v)
+            return
+        }
+        var cursor = state.shaping.proposalLeafCursor % size
+        var emitted = 0
+        var scanned = 0
+        while (scanned < size && emitted < OBJECTIVE_SEED_MAX_PROPOSALS) {
+            state.checkScoringWork()
+            val index = cursor
+            cursor = if (cursor + 1 == size) 0 else cursor + 1
+            scanned++
+            val before = sink.size
+            if (index < bools.size) {
+                sink.addBoolFlip(bools[index])
+            } else {
+                addSteps(state, sink, ints[index - bools.size])
+            }
+            if (sink.size > before) emitted++
+        }
+        state.shaping.proposalLeafCursor = cursor
     }
 
     // Pure ±1 steps descend a wide-domain coordinate objective far too slowly.

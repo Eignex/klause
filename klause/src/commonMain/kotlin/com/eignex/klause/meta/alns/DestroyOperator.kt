@@ -1,5 +1,6 @@
 package com.eignex.klause.meta.alns
 
+import com.eignex.klause.localsearch.LocalSearchOccurrences
 import com.eignex.klause.localsearch.LocalSearchProblem
 import com.eignex.klause.lp.bounding.SharedRootLpPoint
 import com.eignex.klause.propagation.BakedProblem
@@ -9,11 +10,18 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.pollStop
+import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayDeque
 import kotlin.math.abs
 import kotlin.math.pow
 import kotlin.random.Random
+
+// Per-ALNS-instance cache of the factor co-occurrence adjacency lists so repeated destroy iterations do not rebuild
+// them from scratch.
+internal class AdjacencyCache {
+    var occurrences: LocalSearchOccurrences? = null
+}
 
 // One neighbourhood draw: `fraction` of the variables of `problem`, to be re-optimised around `incumbent`.
 internal class DestroyRequest(
@@ -24,6 +32,7 @@ internal class DestroyRequest(
     val fraction: Double,
     val assumptions: Assumptions = Assumptions.None,
     val cancellation: ExecutionControl = ExecutionControl.Never,
+    val adjacencyCache: AdjacencyCache? = null,
 ) {
     val boolCount: Int get() = problem.numBoolVars
     val total: Int get() = boolCount + problem.numIntVars
@@ -125,7 +134,22 @@ private fun DestroyRequest.shawPick(ranked: IntArray, count: Int): FreedVars {
 private fun DestroyRequest.freeWorstObjective(): FreedVars {
     if (total == 0 || cancellation()) return FreedVars.NONE
     val slack = objectiveSlack() ?: return FreedVars.NONE
-    return shawPick((0 until total).sortedByDescending { slack[it] }.toIntArray(), freedCount())
+    var positiveCount = 0
+    for (v in 0 until total) if (slack[v] > 0.0) positiveCount++
+    val ranked = IntArray(total)
+    if (positiveCount == 0) {
+        for (v in 0 until total) ranked[v] = v
+    } else {
+        val positives = IntArray(positiveCount)
+        var p = 0
+        var z = positiveCount
+        for (v in 0 until total) {
+            if (slack[v] > 0.0) positives[p++] = v else ranked[z++] = v
+        }
+        val order = argsortBy(positiveCount) { a, b -> slack[positives[b]].compareTo(slack[positives[a]]) }
+        for (i in 0 until positiveCount) ranked[i] = positives[order[i]]
+    }
+    return shawPick(ranked, freedCount())
 }
 
 private fun DestroyRequest.freeDisagreeing(rootLpPoint: SharedRootLpPoint): FreedVars {
@@ -160,7 +184,9 @@ private fun DestroyRequest.freeDisagreeing(rootLpPoint: SharedRootLpPoint): Free
     for (v in 0 until total) {
         if (distances[v] >= RINS_AGREEMENT_TOLERANCE) disagreeing[pos++] = v
     }
-    return shawPick(disagreeing.sortedByDescending { distances[it] }.toIntArray(), freedCount(disagreeCount))
+    val order = argsortBy(disagreeCount) { a, b -> distances[disagreeing[b]].compareTo(distances[disagreeing[a]]) }
+    val ranked = IntArray(disagreeCount) { disagreeing[order[it]] }
+    return shawPick(ranked, freedCount(disagreeCount))
 }
 
 private fun DestroyRequest.freeObjectiveCluster(): FreedVars {
@@ -172,7 +198,8 @@ private fun DestroyRequest.freeObjectiveCluster(): FreedVars {
     val positives = IntArray(positiveCount)
     var p = 0
     for (v in 0 until total) if (slack[v] > 0.0) positives[p++] = v
-    val ranked = positives.sortedByDescending { slack[it] }.toIntArray()
+    val order = argsortBy(positiveCount) { a, b -> slack[positives[b]].compareTo(slack[positives[a]]) }
+    val ranked = IntArray(positiveCount) { positives[order[it]] }
     return expandCluster {
         ranked[(rng.nextDouble().pow(SHAW_EXPONENT) * ranked.size).toInt().coerceIn(0, ranked.size - 1)]
     }
@@ -216,7 +243,9 @@ private fun DestroyRequest.freeAdjacent(): FreedVars =
 // A connected co-occurrence cluster grown from `seed`, or from a uniform draw when that names no variable.
 internal fun DestroyRequest.expandCluster(seed: () -> Int): FreedVars {
     val projection = if (problem.numFactors == 0) null else {
-        LocalSearchProblem.adjacencyOccurrences(problem, cancellation) ?: return FreedVars.NONE
+        adjacencyCache?.occurrences
+            ?: LocalSearchProblem.adjacencyOccurrences(problem, cancellation)?.also { adjacencyCache?.occurrences = it }
+            ?: return FreedVars.NONE
     }
     val initialSeed = seed()
     val k = freedCount()
@@ -304,9 +333,18 @@ internal data class FreedVars(val bools: IntArray, val ints: IntArray) {
         val NONE: FreedVars = FreedVars(emptyIntArray(), emptyIntArray())
 
         // Separates ids numbered Booleans first, then integers offset by the Boolean count.
-        fun split(ids: IntArray, boolCount: Int): FreedVars = FreedVars(
-            ids.filter { it < boolCount }.toIntArray(),
-            ids.filter { it >= boolCount }.map { it - boolCount }.toIntArray(),
-        )
+        fun split(ids: IntArray, boolCount: Int): FreedVars {
+            var numBools = 0
+            for (id in ids) if (id < boolCount) numBools++
+            val bools = if (numBools == 0) emptyIntArray() else IntArray(numBools)
+            val numInts = ids.size - numBools
+            val ints = if (numInts == 0) emptyIntArray() else IntArray(numInts)
+            var b = 0
+            var i = 0
+            for (id in ids) {
+                if (id < boolCount) bools[b++] = id else ints[i++] = id - boolCount
+            }
+            return FreedVars(bools, ints)
+        }
     }
 }

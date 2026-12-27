@@ -51,6 +51,12 @@ internal const val BOOLEAN_DEFINITION_MAX_IMPLIED_ROWS: Int = 4
 internal const val MAX_ELEMENT_PRESERVING_PROBES: Int = 4
 internal const val MAX_PRESERVED_ELEMENT_SELECTIONS: Int = 32
 
+// Maximum improving proposals emitted per ObjectiveSeed pick on wide linear or functional objectives. Validated at
+// 64 in fixed-node multi-seed Lab A/B runs on maxsat LS and mip ALNS (matching the candidate-scoring scale of a
+// single pick without losing descent quality). When exceeded, emission stops for the pick and a rotating cursor
+// covers the remaining variables on subsequent picks.
+internal const val OBJECTIVE_SEED_MAX_PROPOSALS: Int = 64
+
 // Fallback temperature for Metropolis acceptance when no temperature schedule is attached (matches the default
 // initial temperature of Geometric schedules).
 internal const val DEFAULT_METROPOLIS_TEMPERATURE: Double = 1.0

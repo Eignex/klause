@@ -292,6 +292,7 @@ internal class LocalSearchEngine(
         state.repairWork = checkpoint?.repairWork
         state.violationSoftCap = params.violationSoftCap
         state.weights.normalizeWeightsByClass = params.normalizeWeightsByClass
+        state.trackConfChange = strategy.configurationChecking || optimizeStrategy?.configurationChecking == true
         installInvariants(state, params, checkpoint)
         if (state.invariants?.hasBooleanLiterals == true) {
             state.booleanRepairs = preparedValue(BooleanRepairClosure.preparation(state), params, checkpoint).closure

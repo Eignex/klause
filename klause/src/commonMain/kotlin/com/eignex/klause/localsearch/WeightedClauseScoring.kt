@@ -16,15 +16,19 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.ExactIntSum
 
 internal class WeightedClauseOccurrences private constructor(
-    private val rows: Array<IntArray>,
+    private val positiveRows: Array<IntArray>,
+    private val negativeRows: Array<IntArray>,
     val variables: IntArray,
 ) {
-    operator fun get(variable: Int): IntArray = rows.getOrNull(variable) ?: emptyIntArray()
+    fun positive(variable: Int): IntArray = positiveRows.getOrNull(variable) ?: emptyIntArray()
+
+    fun negative(variable: Int): IntArray = negativeRows.getOrNull(variable) ?: emptyIntArray()
 
     companion object {
         fun prepare(source: WeightedClauseSource, control: ExecutionControl): WeightedClauseOccurrences? {
             if (control()) return null
-            val counts = IntArray(source.numOriginalBoolVars)
+            val posCounts = IntArray(source.numOriginalBoolVars)
+            val negCounts = IntArray(source.numOriginalBoolVars)
             var pending = 0L
             fun shouldStop(): Boolean {
                 if (++pending < INITIALIZATION_BATCH) return false
@@ -34,30 +38,41 @@ internal class WeightedClauseOccurrences private constructor(
             }
             for (literals in source.softLiterals) {
                 for (literal in literals) {
-                    counts[Lit.variable(literal)]++
+                    val variable = Lit.variable(literal)
+                    if (Lit.isPositive(literal)) posCounts[variable]++ else negCounts[variable]++
                     if (shouldStop()) return null
                 }
             }
-            val rows = Array(counts.size) { emptyIntArray() }
+            val positiveRows = Array(posCounts.size) { emptyIntArray() }
+            val negativeRows = Array(negCounts.size) { emptyIntArray() }
             val variables = IntArrayList()
-            for (variable in counts.indices) {
-                val count = counts[variable]
-                if (count != 0) {
-                    rows[variable] = IntArray(count)
-                    variables.add(variable)
-                }
-                counts[variable] = 0
+            for (variable in posCounts.indices) {
+                val pos = posCounts[variable]
+                val neg = negCounts[variable]
+                if (pos != 0) positiveRows[variable] = IntArray(pos)
+                if (neg != 0) negativeRows[variable] = IntArray(neg)
+                if (pos != 0 || neg != 0) variables.add(variable)
+                posCounts[variable] = 0
+                negCounts[variable] = 0
                 if (shouldStop()) return null
             }
             for (clause in source.softLiterals.indices) {
                 for (literal in source.softLiterals[clause]) {
                     val variable = Lit.variable(literal)
-                    rows[variable][counts[variable]++] = clause
+                    if (Lit.isPositive(literal)) {
+                        positiveRows[variable][posCounts[variable]++] = clause
+                    } else {
+                        negativeRows[variable][negCounts[variable]++] = clause
+                    }
                     if (shouldStop()) return null
                 }
             }
             control.charge(pending)
-            return if (control()) null else WeightedClauseOccurrences(rows, variables.toIntArray())
+            return if (control()) {
+                null
+            } else {
+                WeightedClauseOccurrences(positiveRows, negativeRows, variables.toIntArray())
+            }
         }
     }
 }
@@ -79,9 +94,13 @@ internal class WeightedClauseScoring(
     private val source = objective.source
     private val cost = ExactIntSum()
     private val delta = ExactIntSum()
+    private val satCount = IntArray(source.numSoftClauses)
     private val flipped = IntHashSet()
     private val visited = IntHashSet()
+    private val visitedList = IntArrayList()
+    private var clauseSatDelta: IntArray? = null
     private var currentCostValid = false
+    val isValid: Boolean get() = currentCostValid
     val variables: IntArray get() = occurrences.variables
 
     override fun evaluate(sample: Sample): Double = objective.evaluate(sample)
@@ -99,18 +118,18 @@ internal class WeightedClauseScoring(
         cost.addDelta(source.fixedCost, 0, 1)
         var pending = 0L
         for (clause in source.softLiterals.indices) {
-            var violated = true
+            var satisfied = 0
             for (literal in source.softLiterals[clause]) {
                 if (++pending == INITIALIZATION_BATCH.toLong()) {
                     yield(pending)
                     pending = 0
                 }
                 if (Lit.evaluate(literal, current.boolValue(Lit.variable(literal)))) {
-                    violated = false
-                    break
+                    satisfied++
                 }
             }
-            if (violated) cost.addDelta(source.softWeights[clause], 0, 1)
+            satCount[clause] = satisfied
+            if (satisfied == 0) cost.addDelta(source.softWeights[clause], 0, 1)
         }
         currentCostValid = true
         if (pending > 0) yield(pending)
@@ -123,17 +142,35 @@ internal class WeightedClauseScoring(
 
     fun beforeFlip(variable: Int) {
         if (!currentCostValid) return
+        val wasTrue = current.boolValue(variable)
+        val losing = if (wasTrue) occurrences.positive(variable) else occurrences.negative(variable)
+        val gaining = if (wasTrue) occurrences.negative(variable) else occurrences.positive(variable)
+        val weights = source.softWeights
         var pending = 0L
-        flipDelta(cost, current, variable) {
+        for (clause in losing) {
             if (++pending == INITIALIZATION_BATCH.toLong()) {
                 charge(pending)
                 pending = 0L
                 if (cancellation() || checkpoint?.inspectionBudgetExhausted == true) {
-                    // The move still commits. A partial cost is rebuilt before the assignment can publish.
+                    // The move still commits. A partial cost or satCount is rebuilt before reuse.
                     invalidate()
                     return
                 }
             }
+            val next = --satCount[clause]
+            if (next == 0) cost.addDelta(weights[clause], 0, 1)
+        }
+        for (clause in gaining) {
+            if (++pending == INITIALIZATION_BATCH.toLong()) {
+                charge(pending)
+                pending = 0L
+                if (cancellation() || checkpoint?.inspectionBudgetExhausted == true) {
+                    invalidate()
+                    return
+                }
+            }
+            val previous = satCount[clause]++
+            if (previous == 0) cost.addDelta(weights[clause], 1, 0)
         }
         if (pending > 0) charge(pending)
     }
@@ -146,22 +183,56 @@ internal class WeightedClauseScoring(
 
     fun deltaBoolFlip(assignment: Assignment, variable: Int, poll: () -> Unit): Double {
         delta.clear()
-        flipDelta(delta, assignment, variable, poll)
+        if (currentCostValid && assignment === current) {
+            flipDeltaIncremental(delta, variable, poll)
+        } else {
+            flipDeltaScan(delta, assignment, variable, poll)
+        }
         return delta.toDouble()
     }
 
     fun delta(assignment: Assignment, move: Move, poll: () -> Unit): Double {
         delta.clear()
         when (move) {
-            is Move.BoolFlip -> flipDelta(delta, assignment, move.varId, poll)
+            is Move.BoolFlip -> if (currentCostValid && assignment === current) {
+                flipDeltaIncremental(delta, move.varId, poll)
+            } else {
+                flipDeltaScan(delta, assignment, move.varId, poll)
+            }
             is Move.Compound -> compoundDelta(assignment, move, poll)
             else -> Unit
         }
         return delta.toDouble()
     }
 
-    private inline fun flipDelta(sum: ExactIntSum, assignment: Assignment, variable: Int, poll: () -> Unit) {
-        for (clause in occurrences[variable]) {
+    private inline fun flipDeltaIncremental(sum: ExactIntSum, variable: Int, poll: () -> Unit) {
+        val wasTrue = current.boolValue(variable)
+        val losing = if (wasTrue) occurrences.positive(variable) else occurrences.negative(variable)
+        val gaining = if (wasTrue) occurrences.negative(variable) else occurrences.positive(variable)
+        val weights = source.softWeights
+        for (clause in losing) {
+            poll()
+            if (satCount[clause] == 1) sum.addDelta(weights[clause], 0, 1)
+        }
+        for (clause in gaining) {
+            poll()
+            if (satCount[clause] == 0) sum.addDelta(weights[clause], 1, 0)
+        }
+    }
+
+    private inline fun flipDeltaScan(sum: ExactIntSum, assignment: Assignment, variable: Int, poll: () -> Unit) {
+        scanClausesForFlip(sum, assignment, variable, occurrences.positive(variable), poll)
+        scanClausesForFlip(sum, assignment, variable, occurrences.negative(variable), poll)
+    }
+
+    private inline fun scanClausesForFlip(
+        sum: ExactIntSum,
+        assignment: Assignment,
+        variable: Int,
+        clauses: IntArray,
+        poll: () -> Unit,
+    ) {
+        for (clause in clauses) {
             poll()
             var previous = false
             var otherSatisfied = false
@@ -184,27 +255,71 @@ internal class WeightedClauseScoring(
 
     private fun compoundDelta(assignment: Assignment, move: Move.Compound, poll: () -> Unit) {
         flipped.clear()
-        visited.clear()
         for (part in move.parts) {
             poll()
             if (part is Move.BoolFlip && !flipped.remove(part.varId)) flipped.add(part.varId)
         }
+        if (flipped.isEmpty()) return
+        if (currentCostValid && assignment === current) {
+            compoundDeltaIncremental(poll)
+            return
+        }
+        visited.clear()
         flipped.forEach { variable ->
-            for (clause in occurrences[variable]) {
-                poll()
-                if (!visited.add(clause)) continue
-                var previous = false
-                var next = false
-                for (literal in source.softLiterals[clause]) {
+            scanCompoundClauses(assignment, occurrences.positive(variable), poll)
+            scanCompoundClauses(assignment, occurrences.negative(variable), poll)
+        }
+    }
+
+    private fun compoundDeltaIncremental(poll: () -> Unit) {
+        val satDelta = clauseSatDelta ?: IntArray(source.numSoftClauses).also { clauseSatDelta = it }
+        visited.clear()
+        visitedList.clear()
+        try {
+            flipped.forEach { variable ->
+                val wasTrue = current.boolValue(variable)
+                val losing = if (wasTrue) occurrences.positive(variable) else occurrences.negative(variable)
+                val gaining = if (wasTrue) occurrences.negative(variable) else occurrences.positive(variable)
+                for (clause in losing) {
                     poll()
-                    val id = Lit.variable(literal)
-                    val value = Lit.evaluate(literal, assignment.boolValue(id))
-                    previous = previous || value
-                    next = next || (value != flipped.contains(id))
-                    if (previous && next) break
+                    if (visited.add(clause)) visitedList.add(clause)
+                    satDelta[clause]--
                 }
-                delta.addDelta(source.softWeights[clause], if (previous) 0 else 1, if (next) 0 else 1)
+                for (clause in gaining) {
+                    poll()
+                    if (visited.add(clause)) visitedList.add(clause)
+                    satDelta[clause]++
+                }
             }
+            val weights = source.softWeights
+            for (i in 0 until visitedList.size) {
+                val clause = visitedList[i]
+                val before = satCount[clause]
+                val after = before + satDelta[clause]
+                if ((before == 0) != (after == 0)) {
+                    delta.addDelta(weights[clause], if (before == 0) 1 else 0, if (after == 0) 1 else 0)
+                }
+            }
+        } finally {
+            for (i in 0 until visitedList.size) satDelta[visitedList[i]] = 0
+        }
+    }
+
+    private inline fun scanCompoundClauses(assignment: Assignment, clauses: IntArray, poll: () -> Unit) {
+        for (clause in clauses) {
+            poll()
+            if (!visited.add(clause)) continue
+            var previous = false
+            var next = false
+            for (literal in source.softLiterals[clause]) {
+                poll()
+                val id = Lit.variable(literal)
+                val value = Lit.evaluate(literal, assignment.boolValue(id))
+                previous = previous || value
+                next = next || (value != flipped.contains(id))
+                if (previous && next) break
+            }
+            delta.addDelta(source.softWeights[clause], if (previous) 0 else 1, if (next) 0 else 1)
         }
     }
 }
