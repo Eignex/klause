@@ -11,12 +11,13 @@ import com.eignex.klause.lp.engine.LpReplaySettings
 import com.eignex.klause.lp.engine.LpReplaySolverKind
 import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
+import com.eignex.klause.solver.execution.PlannedSearch
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryStart
-import com.eignex.klause.solver.pipeline.linear.PlannedSearch
+import com.eignex.klause.solver.pipeline.linear.theory
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.search.SearchAtomPremise
