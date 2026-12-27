@@ -13,6 +13,10 @@ internal const val CANCELLATION_POLL_TARGET_MILLIS: Long = 5L
 internal const val CLAUSE_INSTALL_POLL_MASK: Int = 4095
 internal const val MAX_DENSE_CLAUSE_LITERAL: Int = 1 shl 24
 
+// Mask of scanned items between cancellation polls in unit propagation and assumption core extraction; follows the
+// maximum cancellation polling interval so long linear passes respond within one polling window.
+internal const val SEARCH_SCAN_POLL_MASK: Int = CANCELLATION_POLL_MAX_INTERVAL - 1
+
 // Initial IntArrayList capacity of a watched-clause list; grows dynamically.
 internal const val INITIAL_WATCH_CAPACITY: Int = 2
 

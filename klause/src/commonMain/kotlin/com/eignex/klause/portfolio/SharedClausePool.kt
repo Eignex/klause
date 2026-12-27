@@ -284,6 +284,7 @@ internal class PoolClauseExchange(
     private var cursor = 0L
     private val seen = LongHashSet()
     private var sessionIdentity: Any? = null
+    private var exportAdmissionCursor = 0L
 
     internal fun conditioned(): ClauseExchange {
         val exchange = PoolClauseExchange(pool, origin, tally, maxLbd, maxLen,
@@ -345,6 +346,7 @@ internal class PoolClauseExchange(
             cursor = 0L
             seen.release()
             sessionIdentity = session.sharingIdentity
+            exportAdmissionCursor = 0L
             meter?.clauseCount("sessions", 1L)
         }
         onRestart(session)
@@ -376,6 +378,7 @@ internal class PoolClauseExchange(
         if (sessionIdentity == null || sessionIdentity === session.sharingIdentity) {
             sessionIdentity = null
             cursor = 0L
+            exportAdmissionCursor = 0L
             seen.release()
             meter?.clauseMemory(mapOf("seenKeys" to 0L, "seenCapacityBytes" to 0L))
         }
@@ -402,7 +405,11 @@ internal class PoolClauseExchange(
 
     // Safe at any decision level: read-only on the trail.
     private fun export(session: PropagationSession, retiring: Boolean) {
-        val candidates = exportCandidates(session)
+        if (session.withholdsExports) return
+        val sameSession = sessionIdentity === session.sharingIdentity
+        val since = if (sameSession) exportAdmissionCursor else 0L
+        val candidates = exportCandidates(session, since) ?: return
+        if (sameSession) exportAdmissionCursor = session.exportedLearnedAdmissions
         if (retiring && candidates.isNotEmpty() &&
             !seen.canAddWithoutGrowing(candidates.size)
         ) {
@@ -438,10 +445,15 @@ internal class PoolClauseExchange(
         }
     }
 
-    private fun exportCandidates(session: PropagationSession): List<SharedClause> {
-        val exported = checkNotNull(session.exportGlueClausesBounded(
-            maxLbd, maxLen, skipPermanent, alreadyShared = exportLookup(), cancelled = { false },
-        ))
+    private fun exportCandidates(session: PropagationSession, minAdmissionKey: Long): List<SharedClause>? {
+        val exported = session.exportGlueClausesBounded(
+            maxLbd,
+            maxLen,
+            skipPermanent,
+            alreadyShared = exportLookup(),
+            cancelled = { session.cancelRequested },
+            minAdmissionKey = minAdmissionKey,
+        ) ?: return null
         return if (maxExportBoolVars == Int.MAX_VALUE) exported else exported.filter(::withinExportBoolVars)
     }
 

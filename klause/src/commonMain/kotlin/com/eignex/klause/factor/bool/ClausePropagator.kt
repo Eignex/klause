@@ -15,14 +15,19 @@ internal class ClausePropagator(
     internal val literals: IntArray,
 ) : LearnedPropagator {
 
-    private var pureBoolMemo: Int = -1
+    private var maxVarMemo: Int = -1
 
     internal fun allLiteralsBool(numBoolVars: Int): Boolean {
-        val m = pureBoolMemo
-        if (m >= 0) return m == 1
-        val allBool = literals.all { Lit.variable(it) < numBoolVars }
-        pureBoolMemo = if (allBool) 1 else 0
-        return allBool
+        if (literals.isEmpty()) return true
+        var maxVar = maxVarMemo
+        if (maxVar < 0) {
+            for (lit in literals) {
+                val variable = Lit.variable(lit)
+                if (variable > maxVar) maxVar = variable
+            }
+            maxVarMemo = maxVar
+        }
+        return maxVar < numBoolVars
     }
 
     override val initialBoolWatchers: IntArray =

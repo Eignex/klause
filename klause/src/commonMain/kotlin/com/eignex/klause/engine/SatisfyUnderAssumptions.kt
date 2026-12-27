@@ -39,17 +39,24 @@ internal fun <P : SolverParams> satisfyUnderAssumptionsInSession(
                 SatisfyResult.GloballyUnsat(result.core)
             } else {
                 val engineCore = result.assumptionCore?.takeIf { !it.isEmpty && effective.deductions.isEmpty }
+                var unconditionalCore = result.core
                 val core = when {
                     !effective.deductions.isEmpty -> effective
                     minimizeCore && frozen.deductions.isEmpty -> {
                         val start = if (frozen.isEmpty) (engineCore ?: effective) else effective
-                        val minimized = deletionMinimize(session, start, frozen, params)
+                        val minimized = deletionMinimize(session, start, frozen, params) { unsat ->
+                            if (unsat.core != null) unconditionalCore = unsat.core
+                        }
                         if (engineCore != null && coreSize(engineCore) < coreSize(minimized)) engineCore else minimized
                     }
                     engineCore != null -> engineCore
                     else -> effective
                 }
-                SatisfyResult.UnsatUnderAssumptions(core)
+                if (core.isEmpty && core.deductions.isEmpty) {
+                    SatisfyResult.GloballyUnsat(unconditionalCore)
+                } else {
+                    SatisfyResult.UnsatUnderAssumptions(core)
+                }
             }
 
         is SolveResult.Unknown -> SatisfyResult.Unknown(result.reason)
@@ -80,6 +87,7 @@ private fun <P : SolverParams> deletionMinimize(
     assumptions: Assumptions,
     frozen: Assumptions,
     params: P,
+    onUnconditionalUnsat: (SolveResult.Unsat) -> Unit,
 ): Assumptions {
     var current = assumptions
     val candidateBools = assumptions.boolKeys.copyOf()
@@ -89,18 +97,26 @@ private fun <P : SolverParams> deletionMinimize(
         if (frozen.isFrozenBool(id)) continue
         if (current.boolValueOrNull(id) == null) continue // already dropped
         val trial = current.dropBool(id)
-        if (trial.isEmpty) continue
-        if (solveWithTemporaryAssumptions(session, trial, params) is SolveResult.Unsat) {
+        val trialResult = solveWithTemporaryAssumptions(session, trial, params)
+        if (trialResult is SolveResult.Unsat) {
             current = trial
+            if (trial.isEmpty) {
+                onUnconditionalUnsat(trialResult)
+                return current
+            }
         }
     }
     for (id in candidateInts) {
         if (frozen.isFrozenInt(id)) continue
         if (current.intValueOrNull(id) == null) continue
         val trial = current.dropInt(id)
-        if (trial.isEmpty) continue
-        if (solveWithTemporaryAssumptions(session, trial, params) is SolveResult.Unsat) {
+        val trialResult = solveWithTemporaryAssumptions(session, trial, params)
+        if (trialResult is SolveResult.Unsat) {
             current = trial
+            if (trial.isEmpty) {
+                onUnconditionalUnsat(trialResult)
+                return current
+            }
         }
     }
     return current

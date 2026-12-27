@@ -1,10 +1,12 @@
 package com.eignex.klause.solver.search
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class ClauseSearchComponentTest {
 
@@ -195,5 +197,42 @@ class ClauseSearchComponentTest {
 
         assertEquals(true, session.boolValue(0))
         assertEquals(true, session.boolValue(1))
+    }
+
+    @Test
+    fun `root units should not be rescanned on unrelated backtracks`() {
+        val unitCount = 5_000
+        val freeVar = unitCount
+        val units = List(unitCount) { Clause(intArrayOf(Lit.make(it, true))) }
+        val session = SearchSession(listOf(ClauseSearchComponent(units)))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+
+        repeat(2_000) {
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(freeVar, true))))
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.propagate())
+        }
+
+        assertEquals(true, session.boolValue(0))
+        assertEquals(true, session.boolValue(unitCount - 1))
+        assertEquals(null, session.boolValue(freeVar))
+    }
+
+    @Test
+    fun `unit propagation should honor cancellation during a unit pass`() {
+        val unitCount = 1_000
+        val units = List(unitCount) { Clause(intArrayOf(Lit.make(it, true))) }
+        var polls = 0
+        var allowCancel = true
+        val cancellation = ExecutionControl { allowCancel && ++polls >= 4 }
+        val session = SearchSession(listOf(ClauseSearchComponent(units)), cancellation = cancellation)
+
+        assertIs<ComponentResult.Indeterminate>(session.initialize())
+        assertTrue(polls >= 4)
+
+        allowCancel = false
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(true, session.boolValue(0))
+        assertEquals(true, session.boolValue(unitCount - 1))
     }
 }

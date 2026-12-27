@@ -104,4 +104,50 @@ class SatisfyUnderAssumptionsTest {
         assertEquals(true, ac.boolValueOrNull(1))
         assertTrue(2 !in ac.boolKeys.toList())
     }
+
+    @Test
+    fun `core minimization should drop the last unnecessary bool pin on an unconditionally unsat model`() {
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+        ).bake()
+
+        val result = StatelessSession(BacktrackSolver(problem)).use { session ->
+            session.satisfyUnderAssumptions(
+                Assumptions(bools = mapOf(2 to true)),
+                BacktrackParams(randomSeed = 0L),
+                minimizeCore = true,
+            )
+        }
+
+        assertIs<SatisfyResult.GloballyUnsat>(result)
+    }
+
+    @Test
+    fun `core minimization should drop the last unnecessary int pin on an unconditionally unsat model`() {
+        val problem = Problem(
+            numBoolVars = 2,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1)),
+            factors = listOf(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            ),
+        ).bake()
+
+        val result = StatelessSession(BacktrackSolver(problem)).use { session ->
+            session.satisfyUnderAssumptions(
+                Assumptions(ints = mapOf(0 to 0L)),
+                BacktrackParams(randomSeed = 0L),
+                minimizeCore = true,
+            )
+        }
+
+        assertIs<SatisfyResult.GloballyUnsat>(result)
+    }
 }

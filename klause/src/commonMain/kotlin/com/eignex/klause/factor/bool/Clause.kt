@@ -21,6 +21,7 @@ import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.arrays.emptyIntArray
+import kotlin.concurrent.Volatile
 
 /**
  * Disjunction of Boolean [literals].
@@ -42,9 +43,12 @@ class Clause(literals: IntArray) :
 
     private val sorted: Boolean
 
-    // −1 unknown, 0 contains atom literals, 1 only Boolean variables. A pure-Boolean clause fires at the
+    @Volatile
+    private var sortedCache: IntArray? = null
+
+    // Maximum variable id across `literals`; -1 until computed. A pure-Boolean clause fires at the
     // current decision level, so dispatch can skip its level scan; atom literals may fire below it.
-    private var pureBoolMemo: Byte = -1
+    private var maxVarMemo: Int = -1
 
     init {
         require(literals.isNotEmpty()) { "Clause must have at least one literal" }
@@ -65,7 +69,10 @@ class Clause(literals: IntArray) :
         }
     }
 
-    private fun sortedLiterals(): IntArray = if (sorted) literals else literals.copyOf().apply { sort() }
+    private fun sortedLiterals(): IntArray {
+        if (sorted) return literals
+        return sortedCache ?: literals.copyOf().apply { sort() }.also { sortedCache = it }
+    }
 
     override fun structuralKey(): StructuralKey = materializeKey(FactorKind.CLAUSE) { key ->
         if (!sorted && literals.size == 2) {
@@ -91,11 +98,15 @@ class Clause(literals: IntArray) :
 
     /** True iff every literal is a plain bool var (variable id `< numBoolVars`), memoised. */
     fun allLiteralsBool(numBoolVars: Int): Boolean {
-        val m = pureBoolMemo.toInt()
-        if (m >= 0) return m == 1
-        val allBool = literals.all { Lit.variable(it) < numBoolVars }
-        pureBoolMemo = if (allBool) 1 else 0
-        return allBool
+        var maxVar = maxVarMemo
+        if (maxVar < 0) {
+            for (lit in literals) {
+                val variable = Lit.variable(lit)
+                if (variable > maxVar) maxVar = variable
+            }
+            maxVarMemo = maxVar
+        }
+        return maxVar < numBoolVars
     }
 
     // The clause *is* its own exact linear row `Σ literals ≥ 1`, read by presolve with no allocation.

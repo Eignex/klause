@@ -595,6 +595,8 @@ internal class NativeSatState(
         if (newLbd >= oldLbd) return
         noteCapLbdMutation(i)
         metadata[i, NativeLearnedMetadata.LBD] = newLbd
+        val key = metadata.admission(i)
+        if (key < state.exportedLearnedAdmissions) state.lbdImprovedAdmissions.add(key)
     }
     fun permanentOf(i: Int): Boolean = metadata[i, NativeLearnedMetadata.PERMANENT] == 1
     fun originOf(i: Int): Int = metadata[i, NativeLearnedMetadata.ORIGIN]

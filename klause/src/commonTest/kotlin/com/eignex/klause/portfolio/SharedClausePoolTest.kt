@@ -59,8 +59,7 @@ class SharedClausePoolTest {
         for (native in listOf(false, true)) {
             val problem = Problem(8, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
             val pool = SharedClausePool()
-            val meter = SharingMeter()
-            val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
+            val exchange = PoolClauseExchange(pool, origin = 1)
             val session = PropagationSession(problem, nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 2)), 1)
             exchange.onSearchStart(session)
@@ -69,7 +68,6 @@ class SharedClausePoolTest {
 
             exchange.onSearchEnd(session)
 
-            assertEquals(1L, meter.snapshot().clauses.getValue("exportDuplicates"))
             assertEquals(listOf(listOf(4, 6)), pool.drainSince(first.cursor).clauses.map { it.boolLits.toList() })
             val consumer = PropagationSession(problem, nativeSat = native)
             PoolClauseExchange(pool, origin = 2).onSearchStart(consumer)
@@ -943,6 +941,57 @@ class SharedClausePoolTest {
         assertEquals(2, drained.size)
         assertTrue(drained.all { clause -> clause.boolLits.all { Lit.variable(it) < 2 } })
         assertTrue(drained.any { it.atomQuads.isNotEmpty() })
+    }
+
+    @Test
+    fun `repeated cooperative pauses should export incrementally without rescanning prior clauses`() {
+        val count = 1_000
+        for (native in listOf(false, true)) {
+            val problem = Problem(count + 2, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
+            val pool = SharedClausePool(cap = count * 2, booleanOnly = true)
+            val exchange = PoolClauseExchange(pool, origin = 1)
+            val session = PropagationSession(problem, nativeSat = native)
+            exchange.onSearchStart(session)
+
+            for (i in 0 until count) {
+                session.addLearnedClause(Clause(intArrayOf(Lit.make(i, true), Lit.make(i + 1, true))), lbd = 1)
+                exchange.onSearchPause(session)
+            }
+            repeat(count) { exchange.onSearchPause(session) }
+
+            assertEquals(count, pool.drainSince(0).clauses.size)
+        }
+    }
+
+    @Test
+    fun `cancellation during pause export scan should abort without publishing or advancing cursor`() {
+        val count = 500
+        for (native in listOf(false, true)) {
+            val problem = Problem(count + 2, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
+            val pool = SharedClausePool(cap = count * 2, booleanOnly = true)
+            val exchange = PoolClauseExchange(pool, origin = 1)
+            var polls = 0
+            var allowCancel = false
+            val session = PropagationSession(
+                problem,
+                nativeSat = native,
+                cancellation = ExecutionControl { allowCancel && ++polls >= 5 },
+            )
+            exchange.onSearchStart(session)
+            for (i in 0 until count) {
+                session.addLearnedClause(Clause(intArrayOf(Lit.make(i, true), Lit.make(i + 1, true))), lbd = 1)
+            }
+
+            allowCancel = true
+            exchange.onSearchPause(session)
+
+            assertEquals(5, polls)
+            assertTrue(pool.drainSince(0).clauses.isEmpty())
+
+            allowCancel = false
+            exchange.onSearchPause(session)
+            assertEquals(count, pool.drainSince(0).clauses.size)
+        }
     }
 
     private fun nativePbRowCount(session: PropagationSession): Int =
