@@ -51,11 +51,7 @@ import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.plus
 
 internal fun executeNumericalOpenLinear(
     invocation: PreparedSourceInvocation,
@@ -196,45 +192,18 @@ private fun numericalLinearSearch(
                     Verification.Accepted)
         }
     }
-    fun liftDirection(sample: Sample, direction: List<BigFraction>): List<BigFraction>? {
+    fun liftDirection(direction: List<BigFraction>): List<BigFraction>? {
         if (!hasPresolveChange || activePrepared.rebuild.isEmpty) return direction
         val nReal = problem.numRealVars
         val nInt = problem.numIntVars
         if (direction.size != nReal + nInt) return null
-        if (activePrepared.rebuild.touchesReals && !activePrepared.rebuild.touchesInts) {
-            val intDir = direction.drop(nReal)
-            val liftedReals = activePrepared.rebuild.liftRealDirection(
-                realDirection = direction.take(nReal),
-                intDirection = intDir,
-                numSourceReals = originalProblem.numRealVars,
-            ) ?: return null
-            return liftedReals + intDir
-        }
-        val reals = sample.exactReals ?: return null
-        val shiftedReals = List(nReal) { reals[it] + direction[it] }
-        val shiftedInts = Array<BigInt>(nInt) { i ->
-            val d = direction[nReal + i]
-            if (!d.isInteger) return null
-            sample.exactIntValue(i) + d.floorInteger()
-        }
-        val stepped = liftSample(
-            sample.copy(
-                reals = DoubleArray(nReal) { shiftedReals[it].toDouble() },
-                exactReals = shiftedReals,
-                exactInts = shiftedInts.asList(),
-            ),
-        )
-        val baseLifted = liftSample(sample)
-        val fromReals = baseLifted.exactReals ?: return null
-        val toReals = stepped.exactReals ?: return null
-        if (!stepped.bools.contentEquals(baseLifted.bools)) return null
-        if (fromReals.size != originalProblem.numRealVars || toReals.size != originalProblem.numRealVars) return null
-        return buildList(originalProblem.numRealVars + originalProblem.numIntVars) {
-            for (r in 0 until originalProblem.numRealVars) add(toReals[r] - fromReals[r])
-            for (i in 0 until originalProblem.numIntVars) {
-                add(BigFraction.of(stepped.exactIntValue(i) - baseLifted.exactIntValue(i), BIG_ONE))
-            }
-        }
+        val (liftedReals, liftedInts) = activePrepared.rebuild.liftDirection(
+            realDirection = direction.take(nReal),
+            intDirection = direction.drop(nReal),
+            numSourceReals = originalProblem.numRealVars,
+            numSourceInts = originalProblem.numIntVars,
+        ) ?: return null
+        return liftedReals + liftedInts
     }
     fun originalDirection(direction: List<BigFraction>): List<BigFraction> =
         checkNotNull(linear).view.columns.map { reference ->
@@ -246,7 +215,7 @@ private fun numericalLinearSearch(
         }
     fun checkedRay(sample: Sample, direction: List<BigFraction>, checking: ExecutionControl): Boolean {
         val lifted = liftSample(sample)
-        val liftedDir = liftDirection(sample, direction) ?: return false
+        val liftedDir = liftDirection(direction) ?: return false
         return if (linear != null) {
             val base = (linear.check(lifted, checking) as? LinearSourceCheck.Accepted)?.witness
             base != null && checkLinearSourceRecession(

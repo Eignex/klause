@@ -30,6 +30,10 @@ internal const val PROBE_REAL_MIN_REL: Double = 1e-6
 // matching FloatDependentEqualities to reject ill-conditioned pivots.
 internal const val REAL_ELIM_PIVOT_RATIO: Double = 0.1
 
+// Minimum absolute pivot magnitude `|a_r|` admitted for real column elimination; stays well above
+// binary64 subnormal range so dividing by a tiny pivot cannot overflow witness reconstruction to infinity.
+internal const val REAL_ELIM_MIN_PIVOT_ABS: Double = 1e-12
+
 // Maximum `|a_r / a_s|` admitted when transferring finite bounds across a non-implied-free real doubleton
 // equality; bounds the transferred tolerance width relative to the surviving column's own bound slack.
 internal const val REAL_ELIM_DOUBLETON_MAX_RATIO: Double = 100.0

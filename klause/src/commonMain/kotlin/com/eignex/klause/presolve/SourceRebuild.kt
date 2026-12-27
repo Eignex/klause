@@ -201,50 +201,103 @@ internal class SourceRebuilds(
 
     val touchesReals: Boolean get() = steps.any { it is RebuildStep.RealAffineValue }
 
-    // Lifts a reduced recession direction through linear and clamped real elimination steps.
-    // For a one-sided clamp (e.g. a projected singleton inequality or slack column), a direction moving
-    // toward the finite bound stays at zero on that coordinate while remaining feasible along the ray.
+    // Lifts a reduced recession direction asymptotically through linear and clamped elimination steps.
+    // One-sided clamps zero out movement into the finite bound; two-sided finite bounds require zero
+    // movement along the ray; Boolean-comparison steps reject rays that move their tested integer.
+    fun liftDirection(
+        realDirection: List<BigFraction>,
+        intDirection: List<BigFraction> = emptyList(),
+        numSourceReals: Int = sourceRealVars ?: realDirection.size,
+        numSourceInts: Int = sourceIntVars ?: intDirection.size,
+    ): Pair<List<BigFraction>, List<BigFraction>>? {
+        val reals = Array(maxOf(numSourceReals, realDirection.size)) { i ->
+            if (i < realDirection.size) realDirection[i] else BigFraction.ZERO
+        }
+        val ints = Array(maxOf(numSourceInts, intDirection.size)) { i ->
+            if (i < intDirection.size) intDirection[i] else BigFraction.ZERO
+        }
+        for (step in steps) {
+            when (step) {
+                is RebuildStep.RealAffineValue -> {
+                    val divisor = BigFraction.ofDouble(step.divisor) ?: return null
+                    if (divisor.isZero) return null
+                    var numerator = BigFraction.ZERO
+                    for (k in step.termRefs.indices) {
+                        val ref = step.termRefs[k]
+                        val coeff = BigFraction.ofDouble(step.termCoeffs[k]) ?: return null
+                        val dirVal = when {
+                            Term.isBool(ref) -> BigFraction.ZERO
+                            Term.isInt(ref) -> {
+                                val v = Term.intVar(ref)
+                                if (v < ints.size) ints[v] else BigFraction.ZERO
+                            }
+                            else -> {
+                                val r = Term.realVar(ref)
+                                if (r < reals.size) reals[r] else BigFraction.ZERO
+                            }
+                        }
+                        numerator += coeff * dirVal
+                    }
+                    val raw = numerator * divisor.reciprocal()
+                    val loFinite = step.clampLower.isFinite()
+                    val hiFinite = step.clampUpper.isFinite()
+                    val lifted = when {
+                        loFinite && hiFinite -> if (raw.isZero) BigFraction.ZERO else return null
+                        loFinite -> if (raw.signum() < 0) BigFraction.ZERO else raw
+                        hiFinite -> if (raw.signum() > 0) BigFraction.ZERO else raw
+                        else -> raw
+                    }
+                    if (step.variable in reals.indices) reals[step.variable] = lifted
+                }
+                is RebuildStep.AffineValue -> {
+                    val divisor = BigFraction.ofLong(step.divisor)
+                    if (divisor.isZero) return null
+                    var numerator = BigFraction.ZERO
+                    for (k in step.termVars.indices) {
+                        val v = step.termVars[k]
+                        val dirVal = if (v < ints.size) ints[v] else BigFraction.ZERO
+                        numerator += BigFraction.ofLong(step.termCoeffs[k]) * dirVal
+                    }
+                    if (step.variable in ints.indices) ints[step.variable] = numerator * divisor.reciprocal()
+                }
+                is RebuildStep.QuotientValue -> {
+                    val divisor = BigFraction.ofLong(step.divisor)
+                    if (divisor.isZero) return null
+                    var numerator = BigFraction.ZERO
+                    for (k in step.termVars.indices) {
+                        val v = step.termVars[k]
+                        val dirVal = if (v < ints.size) ints[v] else BigFraction.ZERO
+                        numerator += BigFraction.ofLong(step.termCoeffs[k]) * dirVal
+                    }
+                    val raw = numerator * divisor.reciprocal()
+                    val lifted = when {
+                        step.clamp == null -> raw
+                        step.roundDown -> if (raw.signum() > 0) BigFraction.ZERO else raw
+                        else -> if (raw.signum() < 0) BigFraction.ZERO else raw
+                    }
+                    if (step.variable in ints.indices) ints[step.variable] = lifted
+                }
+                is RebuildStep.IntegerFromLiteral -> {
+                    if (step.variable in ints.indices) ints[step.variable] = BigFraction.ZERO
+                }
+                is RebuildStep.ComparisonValue -> {
+                    if (step.intVar in ints.indices && !ints[step.intVar].isZero) return null
+                }
+                is RebuildStep.CopyLiteral, is RebuildStep.SatisfyClauses, is RebuildStep.RepairClause -> Unit
+            }
+        }
+        return List(numSourceReals) { reals[it] } to List(numSourceInts) { ints[it] }
+    }
+
     fun liftRealDirection(
         realDirection: List<BigFraction>,
         intDirection: List<BigFraction> = emptyList(),
         numSourceReals: Int = sourceRealVars ?: realDirection.size,
-    ): List<BigFraction>? {
-        val reals = Array(maxOf(numSourceReals, realDirection.size)) { i ->
-            if (i < realDirection.size) realDirection[i] else BigFraction.ZERO
-        }
-        for (step in steps) {
-            if (step !is RebuildStep.RealAffineValue) continue
-            val divisor = BigFraction.ofDouble(step.divisor) ?: return null
-            if (divisor.isZero) return null
-            var numerator = BigFraction.ZERO
-            for (k in step.termRefs.indices) {
-                val ref = step.termRefs[k]
-                val coeff = BigFraction.ofDouble(step.termCoeffs[k]) ?: return null
-                val dirVal = when {
-                    Term.isBool(ref) -> BigFraction.ZERO
-                    Term.isInt(ref) -> {
-                        val v = Term.intVar(ref)
-                        if (v < intDirection.size) intDirection[v] else BigFraction.ZERO
-                    }
-                    else -> {
-                        val r = Term.realVar(ref)
-                        if (r < reals.size) reals[r] else BigFraction.ZERO
-                    }
-                }
-                numerator += coeff * dirVal
-            }
-            val raw = numerator * divisor.reciprocal()
-            val loFinite = step.clampLower.isFinite()
-            val hiFinite = step.clampUpper.isFinite()
-            val lifted = when {
-                loFinite && !hiFinite -> if (raw.signum() < 0) BigFraction.ZERO else raw
-                !loFinite && hiFinite -> if (raw.signum() > 0) BigFraction.ZERO else raw
-                else -> raw
-            }
-            if (step.variable in reals.indices) reals[step.variable] = lifted
-        }
-        return List(numSourceReals) { reals[it] }
-    }
+    ): List<BigFraction>? = liftDirection(
+        realDirection = realDirection,
+        intDirection = intDirection,
+        numSourceReals = numSourceReals,
+    )?.first
 
     fun rebuildInto(bools: BooleanArray, ints: LongArray, reals: DoubleArray? = null) {
         for (step in steps) {
@@ -467,7 +520,9 @@ internal fun SourceRebuilds.asSampleLift(): ((Sample) -> Sample)? = if (isEmpty)
             val updated = baseExact.toMutableList()
             for (step in steps) {
                 if (step is RebuildStep.RealAffineValue && step.variable in updated.indices) {
-                    updated[step.variable] = checkNotNull(BigFraction.ofDouble(rebuilt[step.variable]))
+                    // Nonfinite overflow drops exact authority so verification rejects the witness cleanly.
+                    val exact = BigFraction.ofDouble(rebuilt[step.variable]) ?: return null
+                    updated[step.variable] = exact
                 }
             }
             return updated

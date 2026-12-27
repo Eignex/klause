@@ -1,10 +1,17 @@
 package com.eignex.klause.presolve.linear
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.mps.mpsSemantics
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.PresolvePipeline
+import com.eignex.klause.presolve.RebuildStep
+import com.eignex.klause.presolve.SourceRebuilds
+import com.eignex.klause.presolve.asSampleLift
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solution.Sample
@@ -15,6 +22,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class RealLinearEliminationTest {
@@ -285,5 +293,190 @@ class RealLinearEliminationTest {
 
         assertFalse(prepared.infeasible)
         assertEquals(2, prepared.problem.factors.size)
+    }
+
+    @Test
+    fun `real equality substitution preserves small nonzero residual on unbounded domain`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0 + 1.0 / (1L shl 44)), LinearOp.GE, 1.0),
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        ).withSourceSemantics(mpsSemantics.resolve())
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+    }
+
+    @Test
+    fun `doubleton real equality declines bound transfer with large cancellation error`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(3.0, 1.0), LinearOp.EQ, 13510798882111486.0),
+            realRow(intArrayOf(0, 2), doubleArrayOf(1.0, 1.0), LinearOp.GE, 0.0),
+            realLower = doubleArrayOf(0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(4503599627370495.0, 1.5, 10.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertEquals(2, prepared.problem.factors.size)
+    }
+
+    @Test
+    fun `real objective rewrite declines inexact division on unbounded domain`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(3.0, 1.0), LinearOp.EQ, 0.0),
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1e16, 3333333333333333.5))
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            linearObjective = objective,
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertEquals(1, prepared.problem.factors.size)
+    }
+
+    @Test
+    fun `free singleton real elimination rejects subnormal pivot and nonfinite lift drops exact reals`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1e-308, 1.0), LinearOp.EQ, 2.0),
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 1.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertEquals(1, prepared.problem.factors.size)
+
+        val overflowRebuild = SourceRebuilds(
+            listOf(
+                RebuildStep.RealAffineValue(
+                    variable = 0,
+                    constTerm = 2.0,
+                    termRefs = intArrayOf(Term.ofRealVar(1)),
+                    termCoeffs = doubleArrayOf(-1.0),
+                    divisor = 1e-308,
+                ),
+            ),
+        )
+        val lift = assertNotNull(overflowRebuild.asSampleLift())
+        val lifted = lift(
+            Sample(
+                bools = BooleanArray(0),
+                ints = LongArray(0),
+                reals = doubleArrayOf(0.0, 0.0),
+                exactReals = listOf(BigFraction.ZERO, BigFraction.ZERO),
+            ),
+        )
+        assertFalse(lifted.reals[0].isFinite())
+        assertNull(lifted.exactReals)
+    }
+
+    @Test
+    fun `mixed integer and real affine elimination preserves integer objective rewrite`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(10L, 10L), null, null),
+            factors = arrayOf(
+                Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 2),
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 4.0),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 10.0),
+            semantics = mpsSemantics.resolve(),
+        )
+        val objective = LinearObjective(
+            intCoefficients = longArrayOf(5L, 1L),
+            realCoefficients = doubleArrayOf(3.0, 1.0),
+        )
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            linearObjective = objective,
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertEquals(0, prepared.problem.factors.size)
+        val reducedObj = assertNotNull(prepared.objective)
+        assertEquals(0L, reducedObj.intCoefficientValues[0])
+        assertEquals(6L, reducedObj.intCoefficientValues[1])
+        assertEquals(0.0, reducedObj.realCoefficientValues[0])
+        assertEquals(-2.0, reducedObj.realCoefficientValues[1])
+
+        val reducedSample = Sample(
+            bools = BooleanArray(0),
+            ints = longArrayOf(0L, 3L),
+            reals = doubleArrayOf(0.0, 1.5),
+            exactReals = listOf(BigFraction.ZERO, BigFraction.ofDouble(1.5)!!),
+        )
+        val lifted = prepared.mapping.reconstructFrom(prepared.problem, reducedSample)
+        assertEquals(5L, lifted.ints[0])
+        assertEquals(2.5, lifted.reals[0], 1e-12)
+        val expectedObj = objective.evaluate(lifted)
+        val reducedEval = reducedObj.evaluate(reducedSample) + prepared.mapping.objectiveAdjustment.offset.toDouble()
+        assertEquals(expectedObj, reducedEval, 1e-12)
+    }
+
+    @Test
+    fun `mixed int and real projected singleton lifts recession direction asymptotically`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(Long.MAX_VALUE), null, null),
+            factors = arrayOf(
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.LE, 5.0),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, 0.0),
+            realUpper = doubleArrayOf(2.0, Double.POSITIVE_INFINITY),
+            semantics = mpsSemantics.resolve(),
+        )
+        val objective = LinearObjective(
+            intCoefficients = longArrayOf(1L),
+            realCoefficients = doubleArrayOf(0.0, -1.0),
+        )
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+singleton-column").withEffort(maxRounds = 1),
+            linearObjective = objective,
+            allowRealColumnReductions = true,
+        )
+
+        assertTrue(prepared.changed)
+        assertEquals(0, prepared.problem.factors.size)
+        val (liftedReals, liftedInts) = assertNotNull(
+            prepared.rebuild.liftDirection(
+                realDirection = listOf(BigFraction.ZERO, BigFraction.ONE),
+                intDirection = listOf(BigFraction.ZERO),
+                numSourceReals = 2,
+                numSourceInts = 1,
+            ),
+        )
+        assertEquals(listOf(BigFraction.MINUS_ONE, BigFraction.ONE), liftedReals)
+        assertEquals(listOf(BigFraction.ZERO), liftedInts)
     }
 }

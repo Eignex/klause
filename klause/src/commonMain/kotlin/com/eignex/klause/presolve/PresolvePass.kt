@@ -424,12 +424,13 @@ enum class PresolvePass(
             if (intRes.infeasible || matrix.infeasible || intRes.interrupted || control.presolveStopped()) {
                 intRes
             } else if (ctx.allowRealColumnReductions && matrix.columns.relaxesRows && matrix.numRealVars > 0) {
+                val activeObjective = matrix.objective ?: ctx.linearObjective
                 val realRes = RealLinearElimination.eliminateOnMatrix(
                     matrix = matrix,
                     cursor = state.realAffineCursor,
-                    objective = ctx.linearObjective,
+                    objective = activeObjective,
                     objectiveRealCoeffs = ctx.objectiveRealCoeffs,
-                    allowObjectiveRewrite = ctx.linearObjective != null,
+                    allowObjectiveRewrite = activeObjective != null,
                     control = control,
                 )
                 MatrixPassResult(
@@ -503,7 +504,7 @@ enum class PresolvePass(
                 val realRes = RealLinearElimination.projectSingletonInequalitiesOnMatrix(
                     matrix = matrix,
                     cursor = state.realSingletonCursor,
-                    objective = ctx.linearObjective,
+                    objective = matrix.objective ?: ctx.linearObjective,
                     objectiveRealCoeffs = ctx.objectiveRealCoeffs,
                     control = control,
                 )

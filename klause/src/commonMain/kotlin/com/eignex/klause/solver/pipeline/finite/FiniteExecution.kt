@@ -464,10 +464,14 @@ private fun FiniteExecutionResult.Completed.liftedDirection(
     val direction = unboundedDirection ?: return null
     if (mapping != null &&
         !mapping.stages.any { it.opaqueReconstruction } &&
-        mapping.rebuild.touchesReals &&
-        !mapping.rebuild.touchesInts
+        mapping.rebuild.touchesReals
     ) {
-        return mapping.rebuild.liftRealDirection(direction, numSourceReals = mapping.source.numRealVars)
+        val lifted = mapping.rebuild.liftDirection(
+            realDirection = direction,
+            numSourceReals = mapping.source.numRealVars,
+            numSourceInts = mapping.source.numIntVars,
+        ) ?: return null
+        return if (lifted.second.all { it.isZero }) lifted.first else null
     }
     val origin = bestSample ?: return null
     val located = if (origin.exactReals == null) origin.exactly() ?: return null else origin
