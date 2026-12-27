@@ -2,15 +2,21 @@ package com.eignex.klause.theory.euf
 
 import com.eignex.klause.propagation.startedSession
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class DatatypeTheoryComponentTest {
     private val boolSort = 0
@@ -240,6 +246,137 @@ class DatatypeTheoryComponentTest {
         session.addUnits(cc.equalityLiteral(session, read, node)!!)
 
         assertIs<SearchResult.Exhausted>(solveAtRoot(session))
+    }
+
+    @Test
+    fun `tester mutual exclusion refutes two true testers on the same term`() {
+        dt.registerSort(
+            constructor("c0"),
+            constructor("c1"),
+            constructor("c2"),
+            constructor("c3"),
+        )
+        val x = cc.addConstant(dtSortA)
+        val session = startedSession(0, cc, dt)
+        val isC0 = dt.getOrRegisterTesterLiteral(dtSortA, 0, x) { session.allocateBoolean()!! shl 1 }
+        val isC2 = dt.getOrRegisterTesterLiteral(dtSortA, 2, x) { session.allocateBoolean()!! shl 1 }
+        session.addUnits(isC0, isC2)
+
+        assertIs<SearchResult.Exhausted>(solveAtRoot(session))
+    }
+
+    @Test
+    fun `tester congruence propagates and refutes conflicting testers across equal terms`() {
+        dt.registerSort(constructor("c0"), constructor("c1"), constructor("c2"))
+        val x = cc.addConstant(dtSortA)
+        val y = cc.addConstant(dtSortA)
+        val session = startedSession(0, cc, dt)
+        val isC0X = dt.getOrRegisterTesterLiteral(dtSortA, 0, x) { session.allocateBoolean()!! shl 1 }
+        val isC2Y = dt.getOrRegisterTesterLiteral(dtSortA, 2, y) { session.allocateBoolean()!! shl 1 }
+        val eqXY = cc.equalityLiteral(session, x, y)!!
+        session.addUnits(eqXY, isC0X, isC2Y)
+
+        assertIs<SearchResult.Exhausted>(solveAtRoot(session))
+    }
+
+    @Test
+    fun `exhaustiveness conflict on all false testers terminates cleanly after backtracking`() {
+        dt.registerSort(constructor("c0"), constructor("c1"), constructor("c2"))
+        val x = cc.addConstant(dtSortA)
+        val session = startedSession(1, cc, dt)
+        val guardLit = 0
+        val isC0 = dt.getOrRegisterTesterLiteral(dtSortA, 0, x) { session.allocateBoolean()!! shl 1 }
+        val isC1 = dt.getOrRegisterTesterLiteral(dtSortA, 1, x) { session.allocateBoolean()!! shl 1 }
+        val isC2 = dt.getOrRegisterTesterLiteral(dtSortA, 2, x) { session.allocateBoolean()!! shl 1 }
+        session.addLemma(SearchExplanation(intArrayOf(guardLit xor 1, isC0 xor 1)))
+        session.addLemma(SearchExplanation(intArrayOf(guardLit xor 1, isC1 xor 1)))
+        session.addLemma(SearchExplanation(intArrayOf(guardLit xor 1, isC2 xor 1)))
+
+        assertIs<SearchResult.Satisfied>(session.solve(1))
+        val snap = dt.snapshotModel()
+        assertTrue(snap.constructorForRep(cc.representative(x)) != null)
+    }
+
+    @Test
+    fun `large constructor enumeration refutes local contradiction within bounded work`() {
+        val ctorCount = 16
+        val specs = Array(ctorCount) { i -> constructor("c$i") }
+        dt.registerSort(*specs)
+        val nullaries = IntArray(ctorCount) { i -> dt.addConstructor(dtSortA, i, IntArray(0)) }
+        val terms = IntArray(32) {
+            cc.addConstant(dtSortA).also { dt.registerTerm(it, dtSortA) }
+        }
+        var work = 0L
+        val control = ExecutionControl(
+            Cancellation { work >= 15_000L },
+            WorkMeter { units -> work += units },
+        )
+        val session = SearchSession(
+            components = listOf(cc, dt),
+            cancellation = control,
+            atoms = SearchAtomRegistry(0),
+        )
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        for (c in 0 until ctorCount) {
+            session.addUnits(cc.equalityLiteral(session, terms[0], nullaries[c])!! xor 1)
+        }
+
+        assertIs<SearchResult.Exhausted>(session.solve(0))
+    }
+
+    @Test
+    fun `backtracking across merged classes restores split reasoning`() {
+        dt.registerSort(constructor("red"), constructor("green"))
+        val red = dt.addConstructor(dtSortA, 0, IntArray(0))
+        val green = dt.addConstructor(dtSortA, 1, IntArray(0))
+        val x = cc.addConstant(dtSortA)
+        val y = cc.addConstant(dtSortA)
+        val z = cc.addConstant(dtSortA)
+        dt.registerTerm(x, dtSortA)
+        dt.registerTerm(y, dtSortA)
+        dt.registerTerm(z, dtSortA)
+
+        val session = startedSession(1, cc, dt)
+        val guardLit = 0
+        val eqXY = cc.equalityLiteral(session, x, y)!!
+        val eqXRed = cc.equalityLiteral(session, x, red)!!
+        val eqYGreen = cc.equalityLiteral(session, y, green)!!
+        val eqZRed = cc.equalityLiteral(session, z, red)!!
+        val eqZGreen = cc.equalityLiteral(session, z, green)!!
+        session.addUnits(eqXRed, eqYGreen xor 1)
+        // Branch guardLit = true merges y into x = red and refutes via z; guardLit = false splits y and refutes.
+        session.addLemma(SearchExplanation(intArrayOf(guardLit xor 1, eqXY)))
+        session.addLemma(SearchExplanation(intArrayOf(guardLit xor 1, eqZRed xor 1)))
+        session.addLemma(SearchExplanation(intArrayOf(guardLit xor 1, eqZGreen xor 1)))
+        session.addLemma(SearchExplanation(intArrayOf(guardLit, eqXY xor 1)))
+
+        assertIs<SearchResult.Exhausted>(session.solve(1))
+    }
+
+    @Test
+    fun `backtracking after injectivity conflict recovers consistent selector model`() {
+        dt.registerSort(
+            constructor("none"),
+            constructor("pair", "fst" to intSort, "snd" to intSort),
+        )
+        val a = cc.addConstant(intSort)
+        val b = cc.addConstant(intSort)
+        val d = cc.addConstant(intSort)
+        val p1 = dt.addConstructor(dtSortA, 1, intArrayOf(a, d))
+        val p2 = dt.addConstructor(dtSortA, 1, intArrayOf(b, d))
+        val selFst = dt.addSelector(dtSortA, 1, 0, p1)
+
+        val session = startedSession(1, cc, dt)
+        val guardLit = 0
+        val eqPairs = cc.equalityLiteral(session, p1, p2)!!
+        val eqAB = cc.equalityLiteral(session, a, b)!!
+        session.addUnits(eqAB xor 1)
+        session.addLemma(SearchExplanation(intArrayOf(guardLit xor 1, eqPairs)))
+        session.addLemma(SearchExplanation(intArrayOf(guardLit, eqPairs xor 1)))
+
+        assertIs<SearchResult.Satisfied>(session.solve(1))
+        assertTrue(cc.areEqual(selFst, a))
+        assertFalse(cc.areEqual(p1, p2))
     }
 
     private fun constructor(name: String, vararg fields: Pair<String, Int>) =
