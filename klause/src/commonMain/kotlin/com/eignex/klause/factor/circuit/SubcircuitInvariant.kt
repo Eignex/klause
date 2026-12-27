@@ -1,11 +1,12 @@
 package com.eignex.klause.factor.circuit
 
+import com.eignex.klause.localsearch.CircuitScoring
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.solution.Move
 
-internal class SubcircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSearchState, Int, Long) -> Int) :
-    SuccessorCycleInvariant(succ, n, computeCost) {
+internal class SubcircuitInvariant(succ: IntArray, n: Int, scoring: CircuitScoring) :
+    SuccessorCycleInvariant(succ, n, scoring) {
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (state.intPayload[factorId] == 0) return
@@ -45,26 +46,9 @@ internal class SubcircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSe
             attempts++
             when (state.rng.nextInt(3)) {
                 0 -> {
-                    if (activeCount < 3) continue
-                    val v = activeNodes[state.rng.nextInt(activeCount)]
-                    val p = predOf[v]
-                    val nv = nextOf[v]
-                    if (p < 0) continue
-                    val a = activeNodes[state.rng.nextInt(activeCount)]
-                    if (a == v || a == p) continue
-                    val b = nextOf[a]
-                    if (b == v) continue
-                    if (nv.toLong() !in state.rootDomains[succ[p]]) continue
-                    if (v.toLong() !in state.rootDomains[succ[a]]) continue
-                    if (b.toLong() !in state.rootDomains[succ[v]]) continue
-                    sink.addCompound(
-                        listOf(
-                            Move.IntSet(succ[p], nv.toLong()),
-                            Move.IntSet(succ[a], v.toLong()),
-                            Move.IntSet(succ[v], b.toLong()),
-                        ),
-                    )
-                    emitted++
+                    if (proposeCycleNeighborhoodMove(state, nextOf, predOf, activeNodes, activeCount, sink)) {
+                        emitted++
+                    }
                 }
 
                 1 -> {
@@ -80,6 +64,17 @@ internal class SubcircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSe
                 }
 
                 else -> {
+                    if (activeCount == 0 && excludedNodes.size >= 2) {
+                        val u = excludedNodes[state.rng.nextInt(excludedNodes.size)]
+                        val v = excludedNodes[state.rng.nextInt(excludedNodes.size)]
+                        if (u == v) continue
+                        if (v.toLong() !in state.rootDomains[succ[u]] || u.toLong() !in state.rootDomains[succ[v]]) {
+                            continue
+                        }
+                        sink.addCompound(listOf(Move.IntSet(succ[u], v.toLong()), Move.IntSet(succ[v], u.toLong())))
+                        emitted++
+                        continue
+                    }
                     if (activeCount < 2 || excludedNodes.isEmpty()) continue
                     val u = excludedNodes[state.rng.nextInt(excludedNodes.size)]
                     val a = activeNodes[state.rng.nextInt(activeCount)]
@@ -93,5 +88,39 @@ internal class SubcircuitInvariant(succ: IntArray, n: Int, computeCost: (LocalSe
         }
     }
 
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean = n >= 2 && seedFullCycle(state)
+    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
+        if (n < 2) return false
+        if (seedFullCycle(state)) return true
+        return seedTwoCycleWithExcluded(state)
+    }
+
+    private fun seedTwoCycleWithExcluded(state: LocalSearchState): Boolean {
+        for (i in 0 until n) {
+            if (state.assumptions.isFrozenInt(succ[i])) return false
+        }
+        for (u in 0 until n) {
+            val du = state.rootDomains[succ[u]]
+            for (v in u + 1 until n) {
+                if (v.toLong() !in du || u.toLong() !in state.rootDomains[succ[v]]) continue
+                var restSelfLoop = true
+                for (w in 0 until n) {
+                    if (w != u && w != v && w.toLong() !in state.rootDomains[succ[w]]) {
+                        restSelfLoop = false
+                        break
+                    }
+                }
+                if (!restSelfLoop) continue
+                for (w in 0 until n) {
+                    val target = when (w) {
+                        u -> v.toLong()
+                        v -> u.toLong()
+                        else -> w.toLong()
+                    }
+                    state.assignment.setInt(succ[w], target)
+                }
+                return true
+            }
+        }
+        return false
+    }
 }

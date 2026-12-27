@@ -33,15 +33,8 @@ object LocalSearchCatalog {
     private fun SourceDrivenStrategy.withRestart(restart: RestartPolicy): SourceDrivenStrategy =
         copy(schedule = schedule.copy(restart = restart))
 
-    private fun cblsRecipe(
-        label: String,
-        restart: RestartPolicy,
-        make: () -> SourceDrivenStrategy,
-    ) = LocalSearchRecipe(
-        label,
-        make().withRestart(restart),
-        optimizeStrategy = make().withRestart(restart),
-    )
+    private fun cblsRecipe(label: String, restart: RestartPolicy, make: () -> SourceDrivenStrategy) =
+        LocalSearchRecipe(label, make().withRestart(restart), optimizeStrategy = make().withRestart(restart))
 
     private fun make(arm: LocalSearchArm): LocalSearchRecipe = when (arm) {
         LocalSearchArm.CblsFixed -> cblsRecipe(arm.label, FixedCadenceRestart()) { Cbls(tabu = cblsTabu()) }
