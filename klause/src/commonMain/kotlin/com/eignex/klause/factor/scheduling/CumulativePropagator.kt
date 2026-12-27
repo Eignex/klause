@@ -152,22 +152,7 @@ internal class CumulativePropagator(
         // on minimum durations/demands and maximum capacity, so they filter before waiting for fixed snapshots
         // and catch easy profile conflicts before Θ-tree edge-finding.
         if (!energeticNaivePass(state)) return false
-        val cap = capMax(state)
-        for (i in 0 until n) {
-            state.checkFiniteWork()
-            if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-            val d = minDur(state, i)
-            val r = minHeight(state, i)
-            if (d > 0L && r > cap) {
-                return fail(state) {
-                    task(i)
-                    durGe(i, 1)
-                    resGe(i, cap + 1)
-                    capLe(r - 1)
-                }
-            }
-        }
-        if (!timeTableAndHeightPass(state, cap)) return false
+        if (!timeTableAndHeightPass(state, capMax(state))) return false
         val eff = effectiveSnapshot(state) ?: return true
         val effDur = eff.dur
         val effRes = eff.res
@@ -276,36 +261,54 @@ internal class CumulativePropagator(
     @Suppress("ReturnCount")
     private fun timeTableAndHeightPass(state: PropagationState, cap: Long): Boolean {
         val profile = state.schedulingBuffers().profile(n)
+        var maxDemand = 0L
+        var hasUnfixedStart = false
         for (i in 0 until n) {
             state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val d = minDur(state, i)
             val r = minHeight(state, i)
+            if (d > 0L && r > cap) {
+                return fail(state) {
+                    task(i)
+                    durGe(i, 1)
+                    resGe(i, cap + 1)
+                    capLe(r - 1)
+                }
+            }
             if (d <= 0L || r <= 0L) continue
             val dom = state.intDomains[starts[i]]
+            if (dom.min != dom.max) {
+                hasUnfixedStart = true
+                if (r > maxDemand) maxDemand = r
+            }
             profile.addTask(lst = dom.max, est = dom.min, duration = d, resource = r)
         }
         if (!profile.build(cap)) return fail(state) { overloadAt(profile.overloadTime, -1) }
         if (profile.segCount == 0) return true
-        if (resourceVars.isNotEmpty()) {
-            for (i in 0 until n) {
-                state.checkFiniteWork()
-                if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-                val start = state.intDomains[starts[i]]
-                val lst = start.max
-                val ect = saturatedAdd(start.min, minDur(state, i))
-                if (lst >= ect) continue
-                val newUb = cap - (profile.maxLevelOver(lst, ect) - minHeight(state, i))
-                if (!tightenMax(state, resourceVars[i], newUb) { intArrayOf(HEIGHT, i) }) return false
-            }
-        }
+        if (resourceVars.isNotEmpty() && !pruneProfileHeights(state, profile, cap)) return false
+        if (!hasUnfixedStart || profile.maxLevel <= cap - maxDemand) return true
         for (i in 0 until n) {
             state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val d = minDur(state, i)
             val r = minHeight(state, i)
-            if (d <= 0L || r <= 0L) continue
+            if (d <= 0L || r <= 0L || profile.maxLevel <= cap - r) continue
             if (!shaveAgainstProfile(state, profile, i, d, r, cap)) return false
+        }
+        return true
+    }
+
+    private fun pruneProfileHeights(state: PropagationState, profile: MandatoryProfile, cap: Long): Boolean {
+        for (i in 0 until n) {
+            state.checkFiniteWork()
+            if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
+            val start = state.intDomains[starts[i]]
+            val lst = start.max
+            val ect = saturatedAdd(start.min, minDur(state, i))
+            if (lst >= ect) continue
+            val newUb = cap - (profile.maxLevelOver(lst, ect) - minHeight(state, i))
+            if (!tightenMax(state, resourceVars[i], newUb) { intArrayOf(HEIGHT, i) }) return false
         }
         return true
     }

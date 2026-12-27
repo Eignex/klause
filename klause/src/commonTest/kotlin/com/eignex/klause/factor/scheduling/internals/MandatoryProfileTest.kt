@@ -13,6 +13,7 @@ class MandatoryProfileTest {
         profile.addTask(-2, -2, 7, 2)
 
         assertTrue(profile.build(3))
+        assertEquals(3L, profile.maxLevel)
         assertEquals(2L, profile.maxLevelOver(-2, 5))
         assertEquals(3L, profile.maxLevelOver(5, 8))
     }
