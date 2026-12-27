@@ -335,22 +335,26 @@ private fun runRawPivotedLdlt(
         for (j in 0 until k) {
             var recon = 0.0
             var reconMag = abs(matrix[i][j])
+            var anyUnderflow = false
             for (p in 0 until rank) {
-                val term = usedPivots[p] * usedFactors[p][i] * usedFactors[p][j]
+                val dp = usedPivots[p]
+                val li = usedFactors[p][i]
+                val lj = usedFactors[p][j]
+                if (li == 0.0 || lj == 0.0) continue
+                val term = dp * li * lj
+                if (abs(term) < DOUBLE_MIN_NORMAL) anyUnderflow = true
                 recon += term
                 reconMag += abs(term)
             }
             val diff = abs(matrix[i][j] - recon)
-            // Include binary64 evaluation rounding bound for `A[i][j] - sum d_p l_p[i] l_p[j]`.
-            val errBound = if (diff == 0.0 && reconMag == abs(matrix[i][j]) && rank <= 1) {
+            val underflowSlack = if (anyUnderflow) DOUBLE_MIN_NORMAL else 0.0
+            // Include binary64 evaluation rounding and underflow bounds for `A[i][j] - sum d_p l_p[i] l_p[j]`.
+            val errBound = if (!anyUnderflow && diff == 0.0 &&
+                isExactBinary64Sum(matrix[i][j], usedPivots, usedFactors, i, j)
+            ) {
                 0.0
-            } else if (diff == 0.0) {
-                // Exact binary64 cancellation (e.g. dyadic integer matrix): check via exact product sign.
-                val rounding = (rank + 2) * UNIT_ROUNDOFF * reconMag
-                // Only treat as exact zero when all factor entries are exact dyadic multiples.
-                if (isExactBinary64Sum(matrix[i][j], usedPivots, usedFactors, i, j)) 0.0 else rounding
             } else {
-                (diff + (rank + 2) * UNIT_ROUNDOFF * reconMag).nextUp()
+                ((diff + (rank + 2) * UNIT_ROUNDOFF * reconMag).nextUp() + underflowSlack).nextUp()
             }
             if (errBound > 0.0) {
                 allZero = false
@@ -397,9 +401,25 @@ private fun isExactBinary64Sum(
     return sum == target
 }
 
+// Binary64 normal range bounds for Dekker 27-bit exact-product verification:
+// 2^-450 stays above sqrt(2^-1022) so low-half products cannot underflow into subnormals;
+// 2^450 stays below 2^1023 / (2^27 + 1) so the split cannot overflow.
+private const val DEKKER_MIN_NORMAL: Double = 3.4375748966041736e-136
+private const val DEKKER_MAX_NORMAL: Double = 2.9090275120554368e+135
+private const val DOUBLE_MIN_NORMAL: Double = 2.2250738585072014e-308
+
 private fun exactProductCheck(a: Double, b: Double, p: Double): Boolean {
     if (!p.isFinite()) return false
     if (a == 0.0 || b == 0.0) return p == 0.0
+    val aa = abs(a)
+    val ab = abs(b)
+    val ap = abs(p)
+    if (aa < DEKKER_MIN_NORMAL || aa > DEKKER_MAX_NORMAL ||
+        ab < DEKKER_MIN_NORMAL || ab > DEKKER_MAX_NORMAL ||
+        ap < DEKKER_MIN_NORMAL || ap > DEKKER_MAX_NORMAL
+    ) {
+        return false
+    }
     // Dekker split (27-bit halves) to verify a * b == p with zero rounding error in binary64.
     val split = 134217729.0 // 2^27 + 1
     val ca = split * a

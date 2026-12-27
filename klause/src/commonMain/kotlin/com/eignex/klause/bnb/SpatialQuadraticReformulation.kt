@@ -209,6 +209,7 @@ internal fun trySolveDirectNumericalConvexQp(
 
     val varLower = DoubleArray(n) { graph.columns[qpToCol[it]].lower }
     val varUpper = DoubleArray(n) { graph.columns[qpToCol[it]].upper }
+    val boxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
     val qpRows = ArrayList<NumericalQpLinearRow>(graph.linearRows.size)
     for (rowIdx in graph.linearRows.indices) {
         if (rowIdx == binding.objRowIdx) continue
@@ -221,7 +222,8 @@ internal fun trySolveDirectNumericalConvexQp(
             cols[k] = q
             coeffs[k] = row.coefficients[k]
         }
-        qpRows.add(NumericalQpLinearRow(cols, coeffs, row.lower, row.upper))
+        val slack = if (row.readsSlack) row.rowSlackInBox(boxes) else 0.0
+        qpRows.add(NumericalQpLinearRow(cols, coeffs, row.lower, row.upper, rowSlack = slack))
     }
 
     val qpProblem = NumericalQpProblem(

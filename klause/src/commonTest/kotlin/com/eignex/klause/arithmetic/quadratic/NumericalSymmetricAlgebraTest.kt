@@ -4,6 +4,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -38,6 +39,20 @@ class NumericalSymmetricAlgebraTest {
             doubleArrayOf(3.0, 2.0),
         )
         assertEquals(PsdBlockResult.Indefinite, pivotedLdltPsd(h))
+    }
+
+    @Test
+    fun `pivoted LDLT does not certify zero residual when factor product underflows`() {
+        // Indefinite H = [[1, 1e-200], [1e-200, 0]] has underflowing factor product (1e-200)^2 -> 0.0.
+        val h = arrayOf(
+            doubleArrayOf(1.0, 1e-200),
+            doubleArrayOf(1e-200, 0.0),
+        )
+        val res = pivotedLdltPsd(h)
+        if (res is PsdBlockResult.PositiveSemidefinite) {
+            assertFalse(res.gershgorinCertifiedPsd)
+            assertTrue(res.residualInfNorm > 0.0)
+        }
     }
 
     @Test

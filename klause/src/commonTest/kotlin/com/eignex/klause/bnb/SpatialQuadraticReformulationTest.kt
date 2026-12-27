@@ -61,6 +61,38 @@ class SpatialQuadraticReformulationTest {
     }
 
     @Test
+    fun `direct convex QP dual bound accounts for source row tolerance slack`() {
+        // min x^2 on [-10, 10] s.t. x >= 1 with source row absolute slack 1e-3.
+        // Tolerance-feasible point x = 0.999 has objective 0.998001, so dual bound must be <= 0.998001.
+        val cols = listOf(
+            SpatialColumnSpec("x", BnbColumnKind.REAL, -10.0, 10.0),
+            SpatialColumnSpec("x2", BnbColumnKind.REAL),
+        )
+        val rows = listOf(
+            SpatialLinearRow(
+                columns = intArrayOf(0),
+                coefficients = doubleArrayOf(1.0),
+                lower = 1.0,
+                upper = Double.POSITIVE_INFINITY,
+                readsSlack = true,
+                exactRowAbsTol = requireNotNull(BigFraction.ofDouble(1e-3)),
+            ),
+        )
+        val ops = listOf(
+            SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1, readsSlack = false),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = rows,
+            ops = ops,
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        val direct = assertNotNull(trySolveDirectNumericalConvexQp(graph, 1e-3, ExecutionControl.Never))
+        val dual = assertNotNull(direct.certifiedDualBound)
+        assertTrue(dual <= 0.998001, "Dual bound $dual must not exceed tolerance-feasible objective 0.998001")
+    }
+
+    @Test
     fun `binary only product block stays intact for BQP and RLT cuts`() {
         val cols = listOf(
             SpatialColumnSpec("b0", BnbColumnKind.BOOLEAN, 0.0, 1.0),

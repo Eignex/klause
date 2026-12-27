@@ -16,6 +16,7 @@ internal class NumericalQpLinearRow(
     val coefficients: DoubleArray,
     val lower: Double,
     val upper: Double,
+    val rowSlack: Double = 0.0,
 )
 
 /**
@@ -662,6 +663,13 @@ internal object NumericalConvexQpSolver {
                 val term = yi * row.upper
                 value += term
                 magnitude += abs(term)
+            }
+            if (yi != 0.0 && row.rowSlack > 0.0) {
+                if (!row.rowSlack.isFinite()) return null
+                val penalty = (abs(yi) * row.rowSlack).nextUp()
+                if (!penalty.isFinite()) return null
+                value -= penalty
+                magnitude += penalty
             }
         }
 
