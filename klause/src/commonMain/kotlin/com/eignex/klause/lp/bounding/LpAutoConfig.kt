@@ -34,6 +34,7 @@ import com.eignex.klause.lp.prepareRootBoxes
 import com.eignex.klause.lp.prepareStatesBothBounds
 import com.eignex.klause.lp.relaxation.CumulativeRelaxation
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
+import com.eignex.klause.lp.relaxation.TimeIndexedWindowAccumulator
 import com.eignex.klause.lp.relaxation.prepareCandidateArcCount
 import com.eignex.klause.lp.relaxation.prepareSchedulingViews
 import com.eignex.klause.lp.rootDomainOf
@@ -536,29 +537,21 @@ object LpAutoConfig {
             // The build declines a view with an open-sided start.
             if (!prepareStatesBothBounds(problem, v.starts)) continue
             val n = v.starts.size
-            var t0 = Long.MAX_VALUE
-            var t1 = Long.MIN_VALUE
-            var c = 0L
+            val sizing = TimeIndexedWindowAccumulator(maxTiHorizon, maxTiCols)
             var ok = true
             for (i in 0 until n) {
                 if (++visits % CONSTRUCTION_BATCH_SIZE == 0) yield(Unit)
                 val dom = problem.rootDomainOf(v.starts[i])
-                if (dom.max < dom.min) {
+                if (!sizing.add(dom.min, dom.max, v.durations[i])) {
                     ok = false
                     break
                 }
-                if (dom.min < t0) t0 = dom.min
-                val end = dom.max + v.durations[i]
-                if (end > t1) t1 = end
-                c += dom.max - dom.min + 1
             }
-            val horizon = t1 - t0
-            if (!ok || horizon <= 0 || horizon > maxTiHorizon || c > maxTiCols) {
-                continue
-            }
+            val window = if (ok) sizing.finish() else null
+            if (window == null) continue
             any = true
-            cols += c
-            rows += horizon + 2L * n // H resource rows + assignment + channel per task
+            cols += window.cols
+            rows += window.horizon + 2L * n // H resource rows + assignment + channel per task
         }
         return if (any) HullEstimate(LpTechnique.CUMULATIVE_TIME_INDEXED, cols, rows) else null
     }

@@ -4,6 +4,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableIntObjectMap
 
 // The states reachable in each layer, and the number of arcs leaving them.
 internal class LayeredReach(val states: Array<IntHashSet>, val arcCount: Long)
@@ -25,35 +26,46 @@ internal suspend fun SequenceScope<Unit>.emptyLayers(count: Int): Array<IntHashS
     return pending as Array<IntHashSet>
 }
 
-internal class LayeredFlowRows(length: Int, stateCount: (Int) -> Int) {
-    private val outgoing = Array(length) { arrayOfNulls<IntArrayList>(stateCount(it)) }
-    private val incoming = Array(length + 1) { arrayOfNulls<IntArrayList>(stateCount(it)) }
+internal class LayeredFlowRows(length: Int, reachableCount: (Int) -> Int) {
+    private val outgoing = Array(length) { MutableIntObjectMap<IntArrayList>(initialCapacity = reachableCount(it)) }
+    private val incoming = Array(length) { layer ->
+        if (layer == 0) null else MutableIntObjectMap<IntArrayList>(initialCapacity = reachableCount(layer))
+    }
     private val channelColumns = Array(length) { IntArrayList() }
     private val channelValues = Array(length) { LongArrayList() }
     val accepting = IntArrayList()
 
     fun arc(layer: Int, source: Int, target: Int, column: Int, value: Long) {
-        (outgoing[layer][source] ?: IntArrayList().also { outgoing[layer][source] = it }).add(column)
-        (incoming[layer + 1][target] ?: IntArrayList().also { incoming[layer + 1][target] = it }).add(column)
+        val outMap = outgoing[layer]
+        val outList = outMap[source] ?: IntArrayList().also { outMap.put(source, it) }
+        outList.add(column)
+        val nextLayer = layer + 1
+        if (nextLayer < incoming.size) {
+            val inMap = checkNotNull(incoming[nextLayer])
+            val inList = inMap[target] ?: IntArrayList().also { inMap.put(target, it) }
+            inList.add(column)
+        }
         channelColumns[layer].add(column)
         channelValues[layer].add(value)
     }
 
     fun emit(builder: RelaxationBuilder, sequence: IntArray, reachable: Array<IntHashSet>, initial: Int): Boolean {
-        val source = outgoing[0][initial] ?: return false
+        val source = outgoing.getOrNull(0)?.get(initial) ?: return false
         if (source.isEmpty()) return false
         builder.row(source.toIntArray(), LongArray(source.size) { 1L }, LinearOp.EQ, 1L, Contribution.HULL)
         for (layer in 1 until sequence.size) {
+            val outMap = outgoing[layer]
+            val inMap = incoming[layer]
             reachable[layer].forEach { state ->
                 val columns = IntArrayList()
                 val values = LongArrayList()
-                outgoing[layer][state]?.let {
+                outMap[state]?.let {
                     for (k in 0 until it.size) {
                         columns.add(it[k])
                         values.add(1L)
                     }
                 }
-                incoming[layer][state]?.let {
+                inMap?.get(state)?.let {
                     for (k in 0 until it.size) {
                         columns.add(it[k])
                         values.add(-1L)
