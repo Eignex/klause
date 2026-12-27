@@ -674,6 +674,7 @@ class RealLinearEliminationTest {
     fun `objective-bearing slack real column is not eliminated when clamping could shift objective`() {
         val problem = realProblem(
             realRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, 1.0), LinearOp.EQ, 6.0),
+            realRow(intArrayOf(1, 2), doubleArrayOf(1.0, -1.0), LinearOp.LE, 4.0),
             realLower = doubleArrayOf(0.0, 0.0, 0.0),
             realUpper = doubleArrayOf(4.0, 5.0, 5.0),
         ).withSourceSemantics(mpsSemantics.resolve())
@@ -688,6 +689,7 @@ class RealLinearEliminationTest {
 
         assertFalse(prepared.infeasible)
         assertFalse(prepared.changed)
+        assertTrue(prepared.problem.factors.any { 0 in it.variables.reals })
     }
 
     @Test
