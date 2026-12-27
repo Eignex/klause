@@ -13,10 +13,6 @@ internal const val NONLINEAR_NEIGHBORHOOD_CANDIDATES: Long = 16L
 // Bounds one neighborhood traversal, so an undecidable one yields to the next move.
 internal const val QUADRATIC_NEIGHBORHOOD_DECISIONS: Long = 1024L
 
-// Caps optional root OBBT exact-LP probing when no tighter solve work cap applies; exceeding stops probing and
-// proceeds with the bounds discovered so far without losing soundness or deductions.
-internal const val NONLINEAR_ROOT_OBBT_WORK: Long = 262_144L
-
 // CAD work granted at a node once a verified fractional real witness is already known (matching the witness probe
 // budget); exceeding returns that fractional witness so branch-and-bound splits it instead of stalling in one cell.
 internal const val NONLINEAR_NODE_CAD_FRACTIONAL_WORK: Long = 65_536L

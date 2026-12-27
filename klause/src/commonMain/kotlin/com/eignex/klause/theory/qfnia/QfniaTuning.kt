@@ -27,9 +27,18 @@ internal const val CONGRUENCE_INITIAL_QUANTUM: Long = 4_096L
 // alongside CAD, bounding modular overhead while ensuring every finite modular search completes given enough budget.
 internal const val CONGRUENCE_WORK_SHARE_DIVISOR: Long = 4L
 
-// Maximum worklist pops in cheap nonlinear-integer interval and bound propagation per node or region check;
-// exceeding returns the bounds already tightened and falls through to exact LP and CAD without losing soundness.
-internal const val INTEGER_INTERVAL_PROP_STEPS: Int = 256
+// Initial work quantum for cheap nonlinear-integer interval and divisibility refutation before interleaving its
+// retained worklist alongside CAD funded from solve work; exceeding pauses without dropping pending deductions.
+internal const val INTEGER_INTERVAL_INITIAL_QUANTUM: Long = 4_096L
+
+// Share of node CAD work (`cadWork / INTEGER_INTERVAL_WORK_SHARE_DIVISOR`) granted to resume an unfinished interval
+// refuter alongside CAD, bounding overhead while letting every pending propagation finish given enough budget.
+internal const val INTEGER_INTERVAL_WORK_SHARE_DIVISOR: Long = 4L
+
+// Finite domain width at or below which every unit bound tightening re-enqueues incident atoms; wider or open domains
+// re-enqueue only on relative moves of at least `1 / 2^INTEGER_INTERVAL_REENQUEUE_SHIFT` to avoid slow-drift spins.
+internal const val INTEGER_INTERVAL_EXACT_SPAN: Long = 64L
+internal const val INTEGER_INTERVAL_REENQUEUE_SHIFT: Int = 3
 
 // Widest integer bound bit length maintained by cheap nonlinear-integer interval propagation;
 // wider bounds widen to unbounded and fall through to exact LP and CAD without losing soundness.

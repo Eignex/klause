@@ -57,215 +57,305 @@ private class PureIntAtom(
     val activeVars: IntArray,
 )
 
-// Cheap exact nonlinear-integer refutation and bound tightening for mandatory pure-integer atoms:
-// applies GCD and strict-inequality tightening, univariate power-root checks, factor-divisibility
-// checks on equations with nonzero constant terms, and bounded exact integer interval propagation.
-@Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-internal fun refuteAndTightenNonlinearIntegers(
-    atoms: List<PolynomialAtom>,
-    integerCoordinates: Set<Int>,
-    condition: PolynomialCondition,
-    arithmetic: PolynomialArithmetic,
-): NonlinearIntegerRefutation {
-    if (atoms.isEmpty() || integerCoordinates.isEmpty()) {
-        return NonlinearIntegerRefutation(infeasible = false)
-    }
-    val varToLocal = MutableIntIntMap()
-    val localToVar = IntArrayList()
-    fun localVar(coord: Int): Int {
-        val existing = varToLocal.getOrDefault(coord, -1)
-        if (existing >= 0) return existing
-        val id = localToVar.size
-        localToVar.add(coord)
-        varToLocal.put(coord, id)
-        return id
-    }
+// Resumable exact nonlinear-integer refuter and bound tightener over mandatory pure-integer atoms.
+// Retains its pending atom worklist across cooperative pauses so solve-funded quanta resume without
+// dropping deductions or skipping trailing atoms.
+@Suppress("LongParameterList")
+internal class NonlinearIntegerRefuter private constructor(
+    immediateInfeasible: Boolean,
+    private val localToVar: IntArrayList,
+    private val pureAtoms: List<PureIntAtom>,
+    private val lo: Array<BigInt?>,
+    private val hi: Array<BigInt?>,
+    private val emittedLo: Array<BigInt?>,
+    private val emittedHi: Array<BigInt?>,
+    private val varToAtoms: Array<IntArrayList>,
+    private val arithmetic: PolynomialArithmetic,
+) {
+    private val inQueue = BooleanArray(pureAtoms.size)
+    private val queue = IntArrayDeque(pureAtoms.size.coerceAtLeast(8))
+    private var initIndex = 0
+    private var finished = immediateInfeasible || pureAtoms.isEmpty() || localToVar.size == 0
+    private var refuted = immediateInfeasible
 
-    val pureAtoms = ArrayList<PureIntAtom>(atoms.size)
-    for (rawAtom in atoms) {
-        arithmetic.step()
-        if (rawAtom.relation == PolynomialRelation.NE) continue
-        val atom = when (val step = tightenPureIntegerAtom(
-            rawAtom, integerCoordinates, arithmetic, INTEGER_INTERVAL_MAX_BITS,
-        )) {
-            PureIntegerAtomTightening.Infeasible -> return NonlinearIntegerRefutation(infeasible = true)
-            PureIntegerAtomTightening.Tautology -> continue
-            PureIntegerAtomTightening.Unchanged -> rawAtom
-            is PureIntegerAtomTightening.Tightened -> step.atom
-        }
-        val polyVars = atom.polynomial.variables
-        var allInt = true
-        for (v in polyVars) {
-            arithmetic.step()
-            if (v !in integerCoordinates) {
-                allInt = false
-                break
-            }
-        }
-        if (!allInt) continue
-        var constant = BIG_ZERO
-        val terms = ArrayList<PureIntTerm>(atom.polynomial.terms.size)
-        var exact = true
-        for (term in atom.polynomial.terms) {
-            arithmetic.step()
-            if (term.coefficient.den != BIG_ONE) {
-                exact = false
-                break
-            }
-            val c = term.coefficient.num
-            if (c.magnitudeBitLength() > INTEGER_INTERVAL_MAX_BITS) {
-                exact = false
-                break
-            }
-            if (term.monomial == Monomial.ONE) {
-                constant = c
-            } else if (!c.isZero()) {
-                val m = term.monomial
-                val vars = IntArray(m.variableCount)
-                val exps = IntArray(m.variableCount)
-                for (k in 0 until m.variableCount) {
-                    vars[k] = localVar(m.variableAt(k))
-                    exps[k] = m.degreeAt(k)
-                }
-                terms.add(PureIntTerm(vars, exps, c))
-            }
-        }
-        if (!exact) continue
-        if (terms.isEmpty()) {
-            val holds = when (atom.relation) {
-                PolynomialRelation.EQ -> constant.isZero()
-                PolynomialRelation.GE -> constant.signum() >= 0
-                PolynomialRelation.GT -> constant.signum() > 0
-                PolynomialRelation.LE -> constant.signum() <= 0
-                PolynomialRelation.LT -> constant.signum() < 0
-                PolynomialRelation.NE -> true
-            }
-            if (!holds) return NonlinearIntegerRefutation(infeasible = true)
-            continue
-        }
-        val activeVars = IntArray(polyVars.size) { localVar(polyVars[it]) }
-        pureAtoms.add(PureIntAtom(constant, terms, atom.relation, activeVars))
-    }
-
-    val numVars = localToVar.size
-    if (pureAtoms.isEmpty() || numVars == 0) {
-        return NonlinearIntegerRefutation(infeasible = false)
-    }
-
-    val lo = arrayOfNulls<BigInt>(numVars)
-    val hi = arrayOfNulls<BigInt>(numVars)
-    val origLo = arrayOfNulls<BigInt>(numVars)
-    val origHi = arrayOfNulls<BigInt>(numVars)
-    for (lv in 0 until numVars) {
-        arithmetic.step()
-        val coord = localToVar[lv]
-        val l = condition.lower[coord]?.ceilInteger()
-        val u = condition.upper[coord]?.floorInteger()
-        if (l != null && u != null && l > u) return NonlinearIntegerRefutation(infeasible = true)
-        lo[lv] = l
-        hi[lv] = u
-        origLo[lv] = l
-        origHi[lv] = u
-    }
-
-    val varToAtoms = Array(numVars) { IntArrayList() }
-    for (aIdx in pureAtoms.indices) {
-        for (v in pureAtoms[aIdx].activeVars) {
-            arithmetic.step()
-            varToAtoms[v].add(aIdx)
-        }
-    }
-
-    val inQueue = BooleanArray(pureAtoms.size)
-    val queue = IntArrayDeque(pureAtoms.size.coerceAtLeast(8))
-    fun enqueueAtom(aIdx: Int) {
+    private fun enqueueAtom(aIdx: Int) {
         if (!inQueue[aIdx]) {
             inQueue[aIdx] = true
             queue.addLast(aIdx)
         }
     }
-    fun enqueueNeighbors(v: Int) {
+
+    private fun enqueueNeighbors(v: Int) {
         val adj = varToAtoms[v]
         for (i in 0 until adj.size) enqueueAtom(adj[i])
     }
 
     // Returns -1 on conflict, 1 if tightened, 0 otherwise.
-    fun tightenVar(v: Int, newLo: BigInt?, newHi: BigInt?): Int {
-        var curLo = lo[v]
-        var curHi = hi[v]
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private fun tightenVar(v: Int, newLo: BigInt?, newHi: BigInt?): Int {
+        val oldLo = lo[v]
+        val oldHi = hi[v]
+        var curLo = oldLo
+        var curHi = oldHi
         var changed = false
+        var shouldEnqueue = false
         if (newLo != null && newLo.magnitudeBitLength() <= INTEGER_INTERVAL_MAX_BITS &&
             (curLo == null || newLo > curLo)
         ) {
             curLo = newLo
             changed = true
+            if (isMeaningfulBoundMove(oldLo, newLo, oldHi, lower = true)) shouldEnqueue = true
         }
         if (newHi != null && newHi.magnitudeBitLength() <= INTEGER_INTERVAL_MAX_BITS &&
             (curHi == null || newHi < curHi)
         ) {
             curHi = newHi
             changed = true
+            if (isMeaningfulBoundMove(oldHi, newHi, curLo, lower = false)) shouldEnqueue = true
         }
         if (curLo != null && curHi != null && curLo > curHi) return -1
         if (changed) {
             lo[v] = curLo
             hi[v] = curHi
-            enqueueNeighbors(v)
+            if (shouldEnqueue || (curLo != null && curHi != null && curLo == curHi)) {
+                enqueueNeighbors(v)
+            }
             return 1
         }
         return 0
     }
 
-    // Seed factor-divisibility and univariate pure-power equation checks first, then enqueue all atoms.
-    for (aIdx in pureAtoms.indices) {
+    // Advances one initialization or worklist propagation step.
+    // Returns true on refutation, false once the worklist reaches fixpoint, or null while work remains.
+    @Suppress("ReturnCount")
+    fun step(): Boolean? {
+        if (refuted) return true
+        if (finished) return false
         arithmetic.step()
-        val atom = pureAtoms[aIdx]
-        if (atom.relation == PolynomialRelation.EQ) {
-            if (!applyEquationDivisibility(atom, lo, hi, ::tightenVar, arithmetic)) {
-                return NonlinearIntegerRefutation(infeasible = true)
+        if (initIndex < pureAtoms.size) {
+            val aIdx = initIndex++
+            val atom = pureAtoms[aIdx]
+            if (atom.relation == PolynomialRelation.EQ &&
+                !applyEquationDivisibility(atom, lo, hi, ::tightenVar, arithmetic)
+            ) {
+                refuted = true
+                finished = true
+                return true
             }
+            enqueueAtom(aIdx)
+            return null
         }
-        enqueueAtom(aIdx)
-    }
-
-    var steps = 0
-    while (queue.isNotEmpty() && steps < INTEGER_INTERVAL_PROP_STEPS) {
+        if (queue.isEmpty()) {
+            finished = true
+            return false
+        }
         val aIdx = queue.removeFirst()
         inQueue[aIdx] = false
-        steps++
-        arithmetic.step()
         val atom = pureAtoms[aIdx]
         if (!propagatePureIntAtom(atom, lo, hi, ::tightenVar, arithmetic)) {
-            return NonlinearIntegerRefutation(infeasible = true)
+            refuted = true
+            finished = true
+            return true
         }
-        if (atom.relation == PolynomialRelation.EQ) {
-            if (!applyEquationDivisibility(atom, lo, hi, ::tightenVar, arithmetic)) {
-                return NonlinearIntegerRefutation(infeasible = true)
-            }
+        if (atom.relation == PolynomialRelation.EQ &&
+            !applyEquationDivisibility(atom, lo, hi, ::tightenVar, arithmetic)
+        ) {
+            refuted = true
+            finished = true
+            return true
         }
+        if (queue.isEmpty()) {
+            finished = true
+            return false
+        }
+        return null
     }
 
-    val tightenedLo = LinkedHashMap<Int, BigInt>()
-    val tightenedHi = LinkedHashMap<Int, BigInt>()
-    for (lv in 0 until numVars) {
-        arithmetic.step()
-        val coord = localToVar[lv]
-        val curLo = lo[lv]
-        val curHi = hi[lv]
-        val prevLo = origLo[lv]
-        val prevHi = origHi[lv]
-        if (curLo != null && (prevLo == null || curLo > prevLo)) {
-            tightenedLo[coord] = curLo
+    fun drainTightened(): NonlinearIntegerRefutation {
+        if (refuted) return NonlinearIntegerRefutation(infeasible = true)
+        val tightenedLo = LinkedHashMap<Int, BigInt>()
+        val tightenedHi = LinkedHashMap<Int, BigInt>()
+        for (lv in 0 until localToVar.size) {
+            arithmetic.step()
+            val coord = localToVar[lv]
+            val curLo = lo[lv]
+            val curHi = hi[lv]
+            val prevLo = emittedLo[lv]
+            val prevHi = emittedHi[lv]
+            if (curLo != null && (prevLo == null || curLo > prevLo)) {
+                tightenedLo[coord] = curLo
+                emittedLo[lv] = curLo
+            }
+            if (curHi != null && (prevHi == null || curHi < prevHi)) {
+                tightenedHi[coord] = curHi
+                emittedHi[lv] = curHi
+            }
         }
-        if (curHi != null && (prevHi == null || curHi < prevHi)) {
-            tightenedHi[coord] = curHi
+        return NonlinearIntegerRefutation(
+            infeasible = false,
+            lower = tightenedLo,
+            upper = tightenedHi,
+        )
+    }
+
+    companion object {
+        @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+        fun prepare(
+            atoms: List<PolynomialAtom>,
+            integerCoordinates: Set<Int>,
+            condition: PolynomialCondition,
+            arithmetic: PolynomialArithmetic,
+        ): NonlinearIntegerRefuter {
+            if (atoms.isEmpty() || integerCoordinates.isEmpty()) {
+                return empty(infeasible = false, arithmetic = arithmetic)
+            }
+            val varToLocal = MutableIntIntMap()
+            val localToVar = IntArrayList()
+            fun localVar(coord: Int): Int {
+                val existing = varToLocal.getOrDefault(coord, -1)
+                if (existing >= 0) return existing
+                val id = localToVar.size
+                localToVar.add(coord)
+                varToLocal.put(coord, id)
+                return id
+            }
+
+            val pureAtoms = ArrayList<PureIntAtom>(atoms.size)
+            for (rawAtom in atoms) {
+                arithmetic.step()
+                if (rawAtom.relation == PolynomialRelation.NE) continue
+                val atom = when (val step = tightenPureIntegerAtom(
+                    rawAtom, integerCoordinates, arithmetic, INTEGER_INTERVAL_MAX_BITS,
+                )) {
+                    PureIntegerAtomTightening.Infeasible -> return empty(infeasible = true, arithmetic = arithmetic)
+                    PureIntegerAtomTightening.Tautology -> continue
+                    PureIntegerAtomTightening.Unchanged -> rawAtom
+                    is PureIntegerAtomTightening.Tightened -> step.atom
+                }
+                val polyVars = atom.polynomial.variables
+                var allInt = true
+                for (v in polyVars) {
+                    arithmetic.step()
+                    if (v !in integerCoordinates) {
+                        allInt = false
+                        break
+                    }
+                }
+                if (!allInt) continue
+                var constant = BIG_ZERO
+                val terms = ArrayList<PureIntTerm>(atom.polynomial.terms.size)
+                var exact = true
+                for (term in atom.polynomial.terms) {
+                    arithmetic.step()
+                    if (term.coefficient.den != BIG_ONE) {
+                        exact = false
+                        break
+                    }
+                    val c = term.coefficient.num
+                    if (c.magnitudeBitLength() > INTEGER_INTERVAL_MAX_BITS) {
+                        exact = false
+                        break
+                    }
+                    if (term.monomial == Monomial.ONE) {
+                        constant = c
+                    } else if (!c.isZero()) {
+                        val m = term.monomial
+                        val vars = IntArray(m.variableCount)
+                        val exps = IntArray(m.variableCount)
+                        for (k in 0 until m.variableCount) {
+                            vars[k] = localVar(m.variableAt(k))
+                            exps[k] = m.degreeAt(k)
+                        }
+                        terms.add(PureIntTerm(vars, exps, c))
+                    }
+                }
+                if (!exact) continue
+                if (terms.isEmpty()) {
+                    val holds = when (atom.relation) {
+                        PolynomialRelation.EQ -> constant.isZero()
+                        PolynomialRelation.GE -> constant.signum() >= 0
+                        PolynomialRelation.GT -> constant.signum() > 0
+                        PolynomialRelation.LE -> constant.signum() <= 0
+                        PolynomialRelation.LT -> constant.signum() < 0
+                        PolynomialRelation.NE -> true
+                    }
+                    if (!holds) return empty(infeasible = true, arithmetic = arithmetic)
+                    continue
+                }
+                val activeVars = IntArray(polyVars.size) { localVar(polyVars[it]) }
+                pureAtoms.add(PureIntAtom(constant, terms, atom.relation, activeVars))
+            }
+
+            val numVars = localToVar.size
+            if (pureAtoms.isEmpty() || numVars == 0) {
+                return empty(infeasible = false, arithmetic = arithmetic)
+            }
+
+            val lo = arrayOfNulls<BigInt>(numVars)
+            val hi = arrayOfNulls<BigInt>(numVars)
+            val emittedLo = arrayOfNulls<BigInt>(numVars)
+            val emittedHi = arrayOfNulls<BigInt>(numVars)
+            for (lv in 0 until numVars) {
+                arithmetic.step()
+                val coord = localToVar[lv]
+                val l = condition.lower[coord]?.ceilInteger()
+                val u = condition.upper[coord]?.floorInteger()
+                if (l != null && u != null && l > u) return empty(infeasible = true, arithmetic = arithmetic)
+                lo[lv] = l
+                hi[lv] = u
+                emittedLo[lv] = l
+                emittedHi[lv] = u
+            }
+
+            val varToAtoms = Array(numVars) { IntArrayList() }
+            for (aIdx in pureAtoms.indices) {
+                for (v in pureAtoms[aIdx].activeVars) {
+                    arithmetic.step()
+                    varToAtoms[v].add(aIdx)
+                }
+            }
+
+            return NonlinearIntegerRefuter(
+                immediateInfeasible = false,
+                localToVar = localToVar,
+                pureAtoms = pureAtoms,
+                lo = lo,
+                hi = hi,
+                emittedLo = emittedLo,
+                emittedHi = emittedHi,
+                varToAtoms = varToAtoms,
+                arithmetic = arithmetic,
+            )
+        }
+
+        private fun empty(infeasible: Boolean, arithmetic: PolynomialArithmetic) = NonlinearIntegerRefuter(
+            immediateInfeasible = infeasible,
+            localToVar = IntArrayList(0),
+            pureAtoms = emptyList(),
+            lo = emptyArray(),
+            hi = emptyArray(),
+            emittedLo = emptyArray(),
+            emittedHi = emptyArray(),
+            varToAtoms = emptyArray(),
+            arithmetic = arithmetic,
+        )
+    }
+}
+
+// Runs exact nonlinear-integer refutation and bound tightening to fixpoint.
+internal fun refuteAndTightenNonlinearIntegers(
+    atoms: List<PolynomialAtom>,
+    integerCoordinates: Set<Int>,
+    condition: PolynomialCondition,
+    arithmetic: PolynomialArithmetic,
+): NonlinearIntegerRefutation {
+    val refuter = NonlinearIntegerRefuter.prepare(atoms, integerCoordinates, condition, arithmetic)
+    while (true) {
+        val verdict = refuter.step()
+        if (verdict != null) {
+            return if (verdict) NonlinearIntegerRefutation(infeasible = true) else refuter.drainTightened()
         }
     }
-    return NonlinearIntegerRefutation(
-        infeasible = false,
-        lower = tightenedLo,
-        upper = tightenedHi,
-    )
 }
 
 // Fast combined nonlinear-integer refutation for a single Boolean region inside CAD:
@@ -294,6 +384,20 @@ internal fun refuteFastNonlinearIntegerRegion(
         PolynomialCondition(condition.bools, nextLo, nextHi)
     }
     return refuteFastIntegerCongruence(atoms, integerCoordinates, effectiveCondition, arithmetic)
+}
+
+@Suppress("ReturnCount")
+private fun isMeaningfulBoundMove(old: BigInt?, next: BigInt, otherSide: BigInt?, lower: Boolean): Boolean {
+    if (old == null) return true
+    if (lower && old.signum() <= 0 && next.signum() > 0) return true
+    if (!lower && old.signum() >= 0 && next.signum() < 0) return true
+    if (otherSide != null) {
+        val span = if (lower) otherSide - next else next - otherSide
+        if (span.fitsLong() && span.toLongExact() <= INTEGER_INTERVAL_EXACT_SPAN) return true
+    }
+    val delta = if (lower) next - old else old - next
+    val scale = old.abs() shr INTEGER_INTERVAL_REENQUEUE_SHIFT
+    return delta > scale
 }
 
 @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")

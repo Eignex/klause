@@ -120,6 +120,29 @@ class NonlinearIntegerRefutationTest {
         }
     }
 
+    @Test
+    fun `resumable refuter should visit every atom in large conjunctions without dropping pending work`() {
+        val decls = (0 until 300).joinToString(" ") { "(declare-const x$it Int)" }
+        val padding = (0 until 298).joinToString(" ") { "(>= x$it 0)" }
+        val script = "$decls (assert (and $padding (>= x298 2) (<= x298 6) (= (* x298 x299) 7)))"
+        val problem = integerProblem(script)
+        val arithmetic = PolynomialArithmetic()
+        val formula = PolynomialFormula.normalize(problem.formula, arithmetic)
+        val atoms = requireNotNull(formula.forcedAtoms(arithmetic))
+
+        val refuter = NonlinearIntegerRefuter.prepare(
+            atoms, problem.integerCoordinates.toSet(), PolynomialCondition(), arithmetic,
+        )
+        var steps = 0
+        var verdict: Boolean? = null
+        while (verdict == null) {
+            verdict = refuter.step()
+            steps++
+        }
+        assertTrue(steps > 256)
+        assertTrue(verdict)
+    }
+
     private fun refute(
         smt: String,
         condition: PolynomialCondition = PolynomialCondition(),
