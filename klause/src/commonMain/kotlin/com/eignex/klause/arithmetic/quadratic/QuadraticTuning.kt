@@ -33,3 +33,7 @@ internal const val QP_IPM_MAX_REFINEMENT_STEPS: Int = 3
 // Minimum-degree ordering cutoff: KKT systems at or below this size use natural ordering directly;
 // larger systems run greedy minimum-degree ordering to reduce LDL^T fill-in.
 internal const val QP_LDL_MIN_DEGREE_THRESHOLD: Int = 32
+
+// Maximum strict-margin dual-repair passes for open-sided linear columns before trying the elastic
+// flat-ray fallback; exceeding declines dual certification cleanly and lets spatial B&B continue.
+internal const val QP_DUAL_REPAIR_MAX_PASSES: Int = 2

@@ -369,7 +369,12 @@ internal fun trySolveDirectNumericalConvexQp(
     )
     if (hessian.nnzUpper == 0) return null
 
-    val psdCheck = NumericalConvexQpSolver.checkConvexity(hessian, stop, QP_MAX_DENSE_COMPONENT_DIM)
+    val psdCheck = NumericalConvexQpSolver.checkConvexity(
+        hessian = hessian,
+        stop = stop,
+        maxComponentDim = QP_MAX_DENSE_COMPONENT_DIM,
+        hessianSourceErr = if (anyHessianErr) hessianSourceErr else null,
+    )
     val psd = (psdCheck as? NumericalQpPsdCheck.Convex)?.decomposition ?: return null
 
     val varLower = DoubleArray(n) { graph.columns[qpToCol[it]].lower }
@@ -381,7 +386,7 @@ internal fun trySolveDirectNumericalConvexQp(
         val row = graph.linearRows[rowIdx]
         val cols = IntArray(row.columns.size)
         val coeffs = DoubleArray(row.columns.size)
-        var rowRoundErr = 0.0
+        var coeffErrs: DoubleArray? = null
         for (k in row.columns.indices) {
             val origCol = row.columns[k]
             val q = colToQp[origCol]
@@ -392,13 +397,8 @@ internal fun trySolveDirectNumericalConvexQp(
             coeffs[k] = cMid
             val cErr = boxHalfWidth(cBox, cMid)
             if (cErr > 0.0) {
-                val lo = varLower[q]
-                val hi = varUpper[q]
-                rowRoundErr = if (!lo.isFinite() || !hi.isFinite()) {
-                    Double.POSITIVE_INFINITY
-                } else {
-                    addErrorUpper(rowRoundErr, (cErr * max(abs(lo), abs(hi))).nextUp())
-                }
+                val errs = coeffErrs ?: DoubleArray(row.columns.size).also { coeffErrs = it }
+                errs[k] = cErr
             }
         }
         val loErr = row.exactLower?.let { exact ->
@@ -411,8 +411,17 @@ internal fun trySolveDirectNumericalConvexQp(
         } ?: 0.0
         val rhsErr = max(loErr, hiErr)
         val baseSlack = if (row.readsSlack) row.rowSlackInBox(boxes) else 0.0
-        val totalSlack = addErrorUpper(addErrorUpper(baseSlack, rowRoundErr), rhsErr)
-        qpRows.add(NumericalQpLinearRow(cols, coeffs, row.lower, row.upper, rowSlack = totalSlack))
+        val totalSlack = addErrorUpper(baseSlack, rhsErr)
+        qpRows.add(
+            NumericalQpLinearRow(
+                columns = cols,
+                coefficients = coeffs,
+                lower = row.lower,
+                upper = row.upper,
+                rowSlack = totalSlack,
+                coeffSourceErr = coeffErrs,
+            ),
+        )
     }
 
     val qpProblem = NumericalQpProblem(
