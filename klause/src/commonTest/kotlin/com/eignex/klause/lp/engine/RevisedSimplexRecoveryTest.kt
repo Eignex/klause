@@ -1,7 +1,9 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.BasisArithmeticException
+import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.klause.simplex.basis.BasisSolver
+import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -201,5 +203,45 @@ class RevisedSimplexRecoveryTest {
         assertNull(solver.solvedExactState)
         assertNull(solver.infeasibleRay)
         solver.close()
+    }
+
+    @Test
+    fun `near threshold fresh residuals should solve under bounded restart allowance`() {
+        val model = separateRows(40, 1L, Relation.LE, 0L) { addVar(0L, 1L, cost = -1L) }
+        RevisedSimplex(
+            model,
+            basisSolverFactory = { matrix ->
+                val delegate = KotlinBasisSolver(matrix)
+                object : BasisSolver by delegate {
+                    override fun solveQuality(
+                        rhs: DoubleArray,
+                        solution: IndexedVector,
+                        transpose: Boolean,
+                    ): BasisSolveQuality = BasisSolveQuality(3e-8, 3e-8)
+                }
+            },
+        ).use { solver ->
+            val result = assertNotNull(
+                solver.withFloatAllowance(LpFloatAllowance(work = 0L, iterations = 0, restarts = 2)) {
+                    solver.solvePrimal()
+                },
+            )
+
+            assertTrue(result.optimal)
+            assertEquals(0.0, result.objective, 1e-9)
+            assertTrue(verifyExactBasis(model, result.basis).complementary)
+        }
+    }
+
+    @Test
+    fun `residual tolerance override above default backoff ceiling should construct cleanly`() {
+        val tuning = LpEngineTuning.DEFAULT.copy(refactorRelativeResidualTolerance = 1e-4)
+        val model = separateRows(2, 1L, Relation.LE, 1L) { addVar(0L, 1L, cost = -1L) }
+        RevisedSimplex(model, tuning = tuning).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            assertTrue(result.optimal)
+            assertEquals(-2.0, result.objective, 1e-9)
+        }
     }
 }

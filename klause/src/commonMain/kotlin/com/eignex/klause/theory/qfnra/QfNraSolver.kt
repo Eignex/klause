@@ -188,7 +188,7 @@ internal class QfNraQuery(
         } else {
             try {
                 savedReduction.formula.conjoinCondition(
-                    delta, boolCount, realCount, arithmetic, filteredFixed,
+                    delta, boolCount, realCount, arithmetic, filteredFixed, savedReduction.booleanDefinitions,
                 ) { savedReduction.substituteForward(it, arithmetic) }
             } catch (_: PolynomialResourceLimit) {
                 null
@@ -450,12 +450,13 @@ internal class QfNraQuery(
                 yield(QfNraResult.Unsatisfiable(work.snapshot()))
                 return@sequence
             }
-            val checkedWitness = checkNotNull(checked)
-            if (isIntegralOn(checkedWitness, algebraic)) {
-                yield(QfNraResult.Satisfiable(checkedWitness, work.snapshot()))
-                return@sequence
+            if (checked != null) {
+                if (isIntegralOn(checked, algebraic)) {
+                    yield(QfNraResult.Satisfiable(checked, work.snapshot()))
+                    return@sequence
+                }
+                if (fallbackFractionalWitness == null) fallbackFractionalWitness = checked
             }
-            if (fallbackFractionalWitness == null) fallbackFractionalWitness = checkedWitness
         }
         yield(null)
         initRegionStats()
@@ -473,12 +474,11 @@ internal class QfNraQuery(
                 fixed = fixed,
                 algebraic = algebraic,
                 verifyPoint = { region, point ->
-                    val checked = acceptWitness {
-                        val assignment = checkNotNull(awaitResult(prepareSampleCheck(reducedFormula, point,
-                            boolCount, arithmetic, algebraic, region)).assignment)
+                    acceptWitness {
+                        val assignment = awaitResult(prepareSampleCheck(reducedFormula, point,
+                            boolCount, arithmetic, algebraic, region)).assignment ?: return@acceptWitness null
                         restoreSourceWitness(assignment, normalized, formulaReduction, rootReduction, algebraic)
                     }
-                    checked
                 },
             ),
         )
@@ -561,8 +561,8 @@ internal class QfNraQuery(
                 algebraic = algebraic,
                 verifyPoint = { region, point ->
                     acceptWitness {
-                        checkNotNull(awaitResult(prepareSampleCheck(assumptions.formula, point,
-                            boolCount, arithmetic, algebraic, region)).assignment)
+                        awaitResult(prepareSampleCheck(assumptions.formula, point,
+                            boolCount, arithmetic, algebraic, region)).assignment
                     }
                 },
                 buildUnsatCore = { assumptions.coreFromIndices(regionSearch.conflictAssumptionIndices()) },
@@ -603,11 +603,12 @@ internal class QfNraQuery(
         verifyPoint: suspend SequenceScope<QfNraResult?>.(
             PolynomialBooleanRegion,
             Map<Int, AlgebraicReal>,
-        ) -> QfNraAssignment,
+        ) -> QfNraAssignment?,
         buildUnsatCore: (() -> PolynomialConflictCore)? = null,
     ): Iterator<QfNraResult?> = sequence<QfNraResult?> {
         val regions = regionSearch.prepare()
         var incomplete: PolynomialResource? = null
+        var unverifiedRegion = false
         while (true) {
             if (!regions.hasNext()) break
             val region = regions.next()
@@ -655,9 +656,17 @@ internal class QfNraQuery(
                     when (outcome) {
                         is RegionComponentOutcome.Feasible -> {
                             val checked = verifyPoint(region, outcome.point)
-                            arithmetic.step()
-                            yield(QfNraResult.Satisfiable(checked, work.snapshot()))
-                            return@sequence
+                            if (checked != null) {
+                                arithmetic.step()
+                                yield(QfNraResult.Satisfiable(checked, work.snapshot()))
+                                return@sequence
+                            }
+                            unverifiedRegion = true
+                            continue
+                        }
+                        RegionComponentOutcome.Unverified -> {
+                            unverifiedRegion = true
+                            continue
                         }
                         is RegionComponentOutcome.Refuted -> {
                             regionSearch.rejectLastRegion(outcome.coreAtomIds)
@@ -671,6 +680,7 @@ internal class QfNraQuery(
                         combinedPoint[variable] = algebraic.rational(fixed[variable] ?: BigFraction.ZERO)
                     }
                     var refutedCore: IntArray? = null
+                    var componentUnverified = false
                     for (comp in components) {
                         val compAtomIds = IntArray(comp.size) { regionAtomIds[comp[it]] }
                         val compAtoms = ArrayList<PolynomialAtom>(comp.size)
@@ -702,6 +712,10 @@ internal class QfNraQuery(
                                     }
                                 }
                             }
+                            RegionComponentOutcome.Unverified -> {
+                                componentUnverified = true
+                                break
+                            }
                             is RegionComponentOutcome.Refuted -> {
                                 refutedCore = outcome.coreAtomIds
                                 break
@@ -712,10 +726,18 @@ internal class QfNraQuery(
                         regionSearch.rejectLastRegion(refutedCore)
                         continue
                     }
+                    if (componentUnverified) {
+                        unverifiedRegion = true
+                        continue
+                    }
                     val checked = verifyPoint(region, combinedPoint)
-                    arithmetic.step()
-                    yield(QfNraResult.Satisfiable(checked, work.snapshot()))
-                    return@sequence
+                    if (checked != null) {
+                        arithmetic.step()
+                        yield(QfNraResult.Satisfiable(checked, work.snapshot()))
+                        return@sequence
+                    }
+                    unverifiedRegion = true
+                    continue
                 }
             } catch (stop: PolynomialResourceLimit) {
                 // An incomplete region can be skipped for SAT search, but withholds source exhaustion.
@@ -728,7 +750,7 @@ internal class QfNraQuery(
         }
         arithmetic.step()
         yield(
-            if (incomplete == null) {
+            if (incomplete == null && !unverifiedRegion) {
                 QfNraResult.Unsatisfiable(work.snapshot(), buildUnsatCore?.invoke())
             } else {
                 fallbackFractionalWitness?.let { QfNraResult.Satisfiable(it, work.snapshot()) }
@@ -866,8 +888,12 @@ internal class QfNraQuery(
         val candidate = searchResult.point
         if (candidate != null) {
             val point = if (!reduction.changed) candidate else {
-                val assignment = checkNotNull(awaitResult(prepareSampleCheck(activeFormula,
-                    candidate, boolCount, arithmetic, algebraic, activeRegion)).assignment)
+                val assignment = awaitResult(prepareSampleCheck(activeFormula,
+                    candidate, boolCount, arithmetic, algebraic, activeRegion)).assignment
+                if (assignment == null) {
+                    yield(RegionComponentOutcome.Unverified)
+                    return@sequence
+                }
                 awaitResult(reduction.prepareReconstruction(assignment, arithmetic, algebraic))
             }
             yield(RegionComponentOutcome.Feasible(point))
@@ -925,6 +951,7 @@ internal class QfNraQuery(
 
     private sealed interface RegionComponentOutcome {
         class Feasible(val point: Map<Int, AlgebraicReal>) : RegionComponentOutcome
+        data object Unverified : RegionComponentOutcome
         class Refuted(val coreAtomIds: IntArray) : RegionComponentOutcome
     }
 
@@ -935,7 +962,7 @@ internal class QfNraQuery(
         reduction: PolynomialFormulaReduction,
         rootReduction: PolynomialFormulaReduction?,
         algebraic: AlgebraicArithmetic,
-    ): QfNraAssignment {
+    ): QfNraAssignment? {
         val needsNode = reduction.requiresOriginalCheck
         val needsRoot = rootReduction != null && rootReduction.requiresOriginalCheck
         if (!needsNode && !needsRoot) return assignment
@@ -950,7 +977,7 @@ internal class QfNraQuery(
             point = awaitResult(checkNotNull(rootReduction).prepareReconstruction(point, arithmetic, algebraic))
         }
         val checked = awaitResult(prepareSampleCheck(normalized, point, boolCount, arithmetic, algebraic))
-        return checkNotNull(checked.assignment)
+        return checked.assignment
     }
 
     private suspend fun <T> SequenceScope<QfNraResult?>.acceptWitness(

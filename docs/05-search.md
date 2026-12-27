@@ -223,12 +223,16 @@ linear model the typical bottleneck is a fractional relaxation or a branch that 
 feasible but too expensive. What matters there is a strong global bound and LP-guided
 branching.
 
-For closed linear models — both optimization and feasibility-only — the LP-based workers
-use a branch-and-bound engine. It keeps the unexplored nodes explicitly, solves an LP at
-each, and splits on variables that came out fractional. Selection favors the node with the
-lowest bound when optimizing, since the lowest bound among all open nodes is a bound for
-the whole problem, and breaks ties depth-first on feasibility models so a first solution
-turns up quickly. It estimates how much each split will raise the cost from earlier splits
+Branch and bound keeps unexplored nodes explicitly. At each node a theory can refute the
+remaining choices or supply a bound, a candidate and a split. These can coexist. A
+feasible point costing 12 improves the incumbent, but a lower bound of 9 leaves room for
+improvement. The engine keeps the split open until it can rule out that improvement.
+
+On closed linear models the worker solves an LP and splits on variables that came out
+fractional. Optimization favors the node with the lowest bound, since the lowest bound
+among all open nodes is a bound for the whole problem. Feasibility search breaks ties
+depth-first so a first solution turns up quickly. The worker estimates how much each split
+will raise the cost from earlier splits
 on the same variable, and tests candidates by brief trial solves while that experience is
 thin.
 

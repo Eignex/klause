@@ -10,6 +10,7 @@ import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpFloatAllowance
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.adaptedTo
@@ -64,6 +65,7 @@ internal class BnbNodeLpDriver(
     private val localRowOrigins = MutableLongObjectMap<Any>()
     private val scopedOriginDepths = IntArrayList()
     private val scopedOriginIds = LongArrayList()
+    var onCompacted: ((LpLayoutRemap) -> Unit)? = null
 
     fun localRowOrigin(rowId: Long): Any? = localRowOrigins[rowId]
 
@@ -111,7 +113,7 @@ internal class BnbNodeLpDriver(
             if (didPop) {
                 val retired = solver.state.rows.retiredCount
                 if (retired > 0 && (retired >= compactRetiredRows || retired * 2 >= solver.state.rows.size)) {
-                    if (!solver.compact(stop)) return null
+                    if (!compactRows(stop)) return null
                 }
             }
             for (i in pendingSteps.lastIndex downTo 0) {
@@ -326,7 +328,9 @@ internal class BnbNodeLpDriver(
                     probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
                     val term = solver.lastFloatTermination
                     liveFactors = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
-                        term == LpFloatTermination.INFEASIBLE_CANDIDATE
+                        term == LpFloatTermination.INFEASIBLE_CANDIDATE ||
+                        ((term == LpFloatTermination.PIVOTS || term == LpFloatTermination.WORK) &&
+                            solver.hasRetainedFactors)
                 },
             )
         } finally {
@@ -391,7 +395,9 @@ internal class BnbNodeLpDriver(
                 probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
                 val term = solver.lastFloatTermination
                 liveFactors = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
-                    term == LpFloatTermination.INFEASIBLE_CANDIDATE
+                    term == LpFloatTermination.INFEASIBLE_CANDIDATE ||
+                    ((term == LpFloatTermination.PIVOTS || term == LpFloatTermination.WORK) &&
+                        solver.hasRetainedFactors)
                 return when (term) {
                     LpFloatTermination.OPTIMAL_CANDIDATE -> attempt?.second?.let(LpDiveStep::Optimal)
                         ?: LpDiveStep.Stopped
@@ -423,11 +429,18 @@ internal class BnbNodeLpDriver(
             val retired = solver.state.rows.retiredCount
             val shouldCompact = retired > 0 &&
                 (appendedRow || retired >= compactRetiredRows || retired * 2 >= solver.state.rows.size)
-            if (shouldCompact && solver.compact(ExecutionControl.Never)) {
+            if (shouldCompact && compactRows(ExecutionControl.Never)) {
                 liveFactors = false
             }
             if (!liveFactors) lastSolvedNode = null
         }
+    }
+
+    private fun compactRows(stop: ExecutionControl): Boolean {
+        val remap = LpLayoutRemap(solver.state.model.n, solver.state.rows)
+        if (!solver.compact(remap, stop)) return false
+        if (!remap.unchanged) onCompacted?.invoke(remap)
+        return true
     }
 
     private fun popOriginsAbove(depth: Int) {
@@ -496,6 +509,7 @@ internal class BnbNodeLpDriver(
     }
 
     override fun close() {
+        onCompacted = null
         syncedPath.clear()
         pendingSteps.clear()
         lastSolvedNode = null

@@ -20,6 +20,7 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.execution.TheoryTraversal
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
@@ -39,17 +40,13 @@ import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedTranscendentalModel
 import com.eignex.klause.solver.plan.arm
-import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchDecisionBudget
 import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRun
 import com.eignex.klause.solver.search.SearchRunEvent
-import com.eignex.klause.solver.search.SearchSession
-import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
@@ -239,28 +236,16 @@ internal class TranscendentalWorkerAdapter(
             private var end = Long.MAX_VALUE
             private val lifetime = stop or controls.cancellation or ExecutionControl { global() }
             private var component: TranscendentalSearchComponent? = null
-            private var session: SearchSession? = null
             private var run: SearchRun? = null
 
             private fun openTraversal(rootUnknown: Boolean = false) {
                 component = TranscendentalSearchComponent(
                     source, service, condition, depth, rootUnknown, precision = precision,
                 )
-                session = SearchSession(
-                    listOf(requireNotNull(component)),
-                    cancellation = lifetime,
-                    branchers = listOf(requireNotNull(component)),
-                    atoms = SearchAtomRegistry(source.boolCount),
-                )
-                run = requireNotNull(session).openRun(
-                    source.boolCount,
-                    SearchSolveParams(minOf(controls.maxDecisions, controls.maxInstructions ?: Long.MAX_VALUE)),
-                    decisionBudget = SearchDecisionBudget {
-                        if (nodeBudget?.allowance?.exhausted() == true) false else {
-                            nodeBudget?.allowance?.spend()
-                            true
-                        }
-                    },
+                run = TheoryTraversal(
+                    requireNotNull(component), source.boolCount, lifetime,
+                    minOf(controls.maxDecisions, controls.maxInstructions ?: Long.MAX_VALUE), nodeBudget,
+                ).openRun(
                     observer = object : SearchBranchAttemptObserver {
                         override fun onAttempt(decision: SearchDecision, context: SearchContext) {
                             branchObserver?.onAttempt(decision, context)
@@ -336,7 +321,6 @@ internal class TranscendentalWorkerAdapter(
                 if (closed) return
                 closed = true
                 run = null
-                session = null
                 component = null
                 global = ExecutionControl.Never
                 deadline = ExecutionControl.Never

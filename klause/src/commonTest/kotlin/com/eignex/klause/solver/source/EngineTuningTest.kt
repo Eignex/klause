@@ -36,6 +36,9 @@ class EngineTuningTest {
                 "bnb.rounding-heuristic-full-depth=2",
                 "bnb.rounding-heuristic-cadence=4",
                 "bnb.node-lp-compact-retired-rows=64",
+                "bnb.probe-side-node-iteration-factor=3",
+                "bnb.probe-min-iterations-per-side=12",
+                "bnb.probe-node-budget-divisor=6",
                 "bnb.spatial-node-lp-pivot-factor=25",
                 "bnb.spatial-node-lp-pivot-base=100",
                 "bnb.spatial-node-lp-max-restarts=3",
@@ -61,6 +64,9 @@ class EngineTuningTest {
             roundingHeuristicFullDepth = 2,
             roundingHeuristicCadence = 4L,
             nodeLpCompactRetiredRows = 64,
+            probeSideNodeIterationFactor = 3,
+            probeMinIterationsPerSide = 12,
+            probeNodeBudgetDivisor = 6,
             spatialNodeLpPivotFactor = 25,
             spatialNodeLpPivotBase = 100,
             spatialNodeLpMaxRestarts = 3,
@@ -81,7 +87,7 @@ class EngineTuningTest {
         assertEquals(expected, parsed.bnb)
         assertEquals(24, parsed.bnb.spatialExactCutAnchorMaxBits)
         assertEquals(48, parsed.bnb.spatialExactBoundMaxBits)
-        assertEquals(21, BNB_TUNING_SCHEMA.keys.size)
+        assertEquals(24, BNB_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
     }
 

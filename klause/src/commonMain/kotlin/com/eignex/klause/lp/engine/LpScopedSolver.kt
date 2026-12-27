@@ -51,6 +51,7 @@ internal class LpScopedSolver(
         override val workScheduled: Boolean get() = floatInvocation.workScheduled()
     }
     val floatPaused: Boolean get() = pendingFloat != null
+    val hasRetainedFactors: Boolean get() = !closed && pendingFloat == null && solver?.hasRetainedFactors == true
     val pendingFloatWork: Long
         get() = pendingFloat?.let { pending ->
             ((solver as? ResumableLpSolver)?.currentWork ?: 0L) - pending.reported.workOps

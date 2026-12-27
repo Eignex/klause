@@ -167,10 +167,10 @@ object BacktrackCatalog {
         BacktrackArm.ConflictDriven,
         BacktrackArm.SupportAware,
         BacktrackArm.PropagationGuided,
-        // The relaxation refutes a satisfaction node by infeasibility, which needs no objective.
+        // The relaxation refutes a satisfaction node by infeasibility, which needs no objective. Secondary LP
+        // emphases trail selector diversity so rank-filling seats a different branching order rather than a
+        // second LP arm on satisfaction models.
         BacktrackArm.LpDefault,
-        BacktrackArm.LpAggressive,
-        BacktrackArm.LpConservative,
         BacktrackArm.DomWdeg,
         BacktrackArm.FirstFail,
         BacktrackArm.Free,
@@ -178,6 +178,8 @@ object BacktrackCatalog {
         BacktrackArm.Activity,
         BacktrackArm.ClausalBalanced,
         BacktrackArm.ClausalStable,
+        BacktrackArm.LpAggressive,
+        BacktrackArm.LpConservative,
     )
 
     private fun rankedArms(kind: Kind): List<BacktrackArm> = when (kind) {

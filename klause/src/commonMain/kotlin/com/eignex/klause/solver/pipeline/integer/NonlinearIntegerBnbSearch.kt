@@ -16,8 +16,8 @@ import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbConfig
 import com.eignex.klause.bnb.BnbEngine
 import com.eignex.klause.bnb.BnbIncumbentCheck
+import com.eignex.klause.bnb.BnbLpAdapter
 import com.eignex.klause.bnb.BnbNode
-import com.eignex.klause.bnb.BnbNodeAdapter
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.BnbTerminal
@@ -329,7 +329,7 @@ private class NonlinearIntegerBnbAdapter(
     private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     private val initialCadWorkBudget: Long = NONLINEAR_NODE_CAD_INITIAL_WORK,
-) : BnbNodeAdapter, AutoCloseable {
+) : BnbLpAdapter, AutoCloseable {
     private val work = ArithmeticBudget(lifetime, maximumWork)
     private val arithmetic = PolynomialArithmetic(work, limits).also { work.execution = it.execution }
     private val algebraic = AlgebraicArithmetic(arithmetic)
@@ -538,6 +538,7 @@ private class NonlinearIntegerBnbAdapter(
                 try {
                     rootReduction.formula.conjoinCondition(
                         delta, source.boolCount, source.numericCount, arithmetic, filteredFixed,
+                        rootReduction.booleanDefinitions,
                     ) { rootReduction.substituteForward(it, arithmetic) }
                 } catch (_: PolynomialResourceLimit) {
                     null

@@ -5,6 +5,7 @@ import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
@@ -37,9 +38,34 @@ class ArrayTheoryComponent(
     private val selectIntern = MutableLongIntMap()
     private val extensionalityWitnesses = MutableLongIntMap()
 
+    // Active disequalities on registered array sorts, retracted in lockstep with cc.
+    private val activeDiseqLhs = IntArrayList()
+    private val activeDiseqRhs = IntArrayList()
+    private val activeDiseqSort = IntArrayList()
+    private val activeDiseqLevel = IntArrayList()
+
+    // Distinct-constant groups that contain at least one term of a registered array sort.
+    private val distinctArrayGroupSet = IntHashSet()
+    private val distinctArrayGroupIds = IntArrayList()
+
+    // Array terms shared outside pure read/write target positions (uninterpreted functions,
+    // datatype constructors, or array-valued indices of select/store).
+    private val sharedArrayTermSet = IntHashSet()
+    private val sharedArrayTermsBySort = MutableIntObjectMap<IntArrayList>()
+    private val sharedArraySortIds = IntArrayList()
+
+    init {
+        cc.addDisequalityListener(::onDisequality)
+        cc.addRetractListener(::onCcRetract)
+        cc.addDistinctConstantListener(::onDistinctConstant)
+        cc.addApplicationListener(::onApplication)
+    }
+
     /** Register [arraySort] as the sort of arrays mapping [indexSort] to [elementSort]. */
     fun registerArraySort(arraySort: Int, indexSort: Int, elementSort: Int) {
+        val isNew = arraySorts[arraySort] == null
         arraySorts.put(arraySort, ArraySortSpec(indexSort, elementSort))
+        if (isNew) syncExistingSortState(arraySort)
     }
 
     internal fun isArraySort(sortId: Int): Boolean = arraySorts[sortId] != null
@@ -195,68 +221,213 @@ class ArrayTheoryComponent(
     }
 
     private fun checkExtensionality(context: SearchContext): ComponentCheck? {
-        // Group distinct equivalence classes per registered array sort using the smallest term id per class.
-        val classesBySort = MutableIntObjectMap<IntArrayList>()
-        val seenReps = MutableIntIntMap()
-        val sortIds = IntArrayList()
-        for (term in 0 until cc.termCount) {
+        if (activeDiseqLhs.size == 0 && distinctArrayGroupIds.size == 0 && sharedArraySortIds.size == 0) return null
+        val state = ExtensionalityCheckState()
+        for (i in 0 until activeDiseqLhs.size) {
             context.executionControls.cancellation.charge(1L)
             if (context.cancelled()) return ComponentCheck.Indeterminate
+            checkExtensionalityPair(context, state, activeDiseqLhs[i], activeDiseqRhs[i], activeDiseqSort[i])
+                ?.let { return it }
+        }
+        for (gIdx in 0 until distinctArrayGroupIds.size) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return ComponentCheck.Indeterminate
+            checkDistinctArrayGroup(context, state, distinctArrayGroupIds[gIdx])?.let { return it }
+        }
+        for (sIdx in 0 until sharedArraySortIds.size) {
+            checkSharedArraySort(context, state, sharedArraySortIds[sIdx])?.let { return it }
+        }
+        return null
+    }
+
+    private fun checkExtensionalityPair(
+        context: SearchContext,
+        state: ExtensionalityCheckState,
+        a: Int,
+        b: Int,
+        sortId: Int,
+    ): ComponentCheck? {
+        val repA = cc.representative(a)
+        val repB = cc.representative(b)
+        if (repA == repB) return null
+        val checked = state.checkedRepPairs ?: LongHashSet(8).also { state.checkedRepPairs = it }
+        if (!checked.add(CongruenceClosure.unorderedPair(repA, repB))) return null
+        val reads = state.readsByArrayRep
+            ?: buildReadsByArrayRep(context)?.also { state.readsByArrayRep = it }
+            ?: return ComponentCheck.Indeterminate
+        val readsA = reads[repA]
+        val readsB = reads[repB]
+        if (readsA != null && readsB != null) {
+            when (hasSeparatingSelect(context, readsA, readsB)) {
+                1 -> return null
+                -1 -> return ComponentCheck.Indeterminate
+            }
+        }
+        val spec = arraySorts[sortId] ?: return null
+        val pairKey = CongruenceClosure.unorderedPair(a, b)
+        var witness = extensionalityWitnesses.getOrDefault(pairKey, -1)
+        if (witness < 0) {
+            witness = cc.addConstant(sort = spec.indexSort)
+            extensionalityWitnesses.put(pairKey, witness)
+            onNewTerm?.invoke(witness, spec.indexSort)
+        }
+        val readA = addSelect(a, witness)
+        val readB = addSelect(b, witness)
+        if (cc.areDisequal(readA, readB)) return null
+        val eqReads = equalityLiteralProvider(context, readA, readB)
+            ?: return ComponentCheck.Indeterminate
+        if (cc.areDisequal(a, b)) {
+            val diseqProof = cc.explainDisequality(a, b) ?: return ComponentCheck.Indeterminate
+            return injectLemma(context, diseqProof + (eqReads xor 1))
+        }
+        val eqArrays = equalityLiteralProvider(context, a, b) ?: return ComponentCheck.Indeterminate
+        return injectLemma(context, intArrayOf(eqArrays, eqReads xor 1))
+    }
+
+    private fun checkDistinctArrayGroup(
+        context: SearchContext,
+        state: ExtensionalityCheckState,
+        group: Int,
+    ): ComponentCheck? {
+        val bySort = MutableIntObjectMap<IntArrayList>()
+        val sortIds = IntArrayList()
+        cc.forEachDistinctGroupTerm(group) { term ->
             val sort = cc.sortOf(term)
-            if (arraySorts[sort] == null) continue
-            val rep = cc.representative(term)
-            if (seenReps.getOrDefault(rep, -1) >= 0) continue
-            seenReps.put(rep, term)
-            var list = classesBySort[sort]
+            if (arraySorts[sort] == null) return@forEachDistinctGroupTerm
+            var list = bySort[sort]
             if (list == null) {
-                list = IntArrayList()
-                classesBySort.put(sort, list)
+                list = IntArrayList(2)
+                bySort.put(sort, list)
                 sortIds.add(sort)
             }
             list.add(term)
         }
-        val readsByArrayRep = buildReadsByArrayRep(context) ?: return ComponentCheck.Indeterminate
-        for (sIdx in 0 until sortIds.size) {
-            val sortId = sortIds[sIdx]
-            val spec = arraySorts[sortId] ?: continue
-            val reps = classesBySort[sortId] ?: continue
-            for (i in 0 until reps.size) {
-                val a = reps[i]
-                val readsA = readsByArrayRep[cc.representative(a)]
-                for (j in i + 1 until reps.size) {
+        val orderedSorts = sortIds.toIntArray().also { if (it.size > 1) it.sort() }
+        for (sortId in orderedSorts) {
+            val terms = bySort[sortId] ?: continue
+            if (terms.size < 2) continue
+            val sorted = terms.toIntArray()
+            sorted.sort()
+            for (i in sorted.indices) {
+                val a = sorted[i]
+                for (j in i + 1 until sorted.size) {
                     context.executionControls.cancellation.charge(1L)
                     if (context.cancelled()) return ComponentCheck.Indeterminate
-                    val b = reps[j]
-                    if (cc.areEqual(a, b)) continue
-                    val readsB = readsByArrayRep[cc.representative(b)]
-                    if (readsA != null && readsB != null) {
-                        when (hasSeparatingSelect(context, readsA, readsB)) {
-                            1 -> continue
-                            -1 -> return ComponentCheck.Indeterminate
-                        }
-                    }
-                    val pairKey = CongruenceClosure.unorderedPair(a, b)
-                    var witness = extensionalityWitnesses.getOrDefault(pairKey, -1)
-                    if (witness < 0) {
-                        witness = cc.addConstant(sort = spec.indexSort)
-                        extensionalityWitnesses.put(pairKey, witness)
-                        onNewTerm?.invoke(witness, spec.indexSort)
-                    }
-                    val readA = addSelect(a, witness)
-                    val readB = addSelect(b, witness)
-                    if (cc.areDisequal(readA, readB)) continue
-                    val eqReads = equalityLiteralProvider(context, readA, readB)
-                        ?: return ComponentCheck.Indeterminate
-                    if (cc.areDisequal(a, b)) {
-                        val diseqProof = cc.explainDisequality(a, b) ?: return ComponentCheck.Indeterminate
-                        return injectLemma(context, diseqProof + (eqReads xor 1))
-                    }
-                    val eqArrays = equalityLiteralProvider(context, a, b) ?: return ComponentCheck.Indeterminate
-                    return injectLemma(context, intArrayOf(eqArrays, eqReads xor 1))
+                    checkExtensionalityPair(context, state, a, sorted[j], sortId)?.let { return it }
                 }
             }
         }
         return null
+    }
+
+    private fun checkSharedArraySort(
+        context: SearchContext,
+        state: ExtensionalityCheckState,
+        sortId: Int,
+    ): ComponentCheck? {
+        val terms = sharedArrayTermsBySort[sortId] ?: return null
+        if (terms.size < 2) return null
+        val reps = IntArrayList()
+        val seenReps = MutableIntIntMap()
+        for (k in 0 until terms.size) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return ComponentCheck.Indeterminate
+            val term = terms[k]
+            val rep = cc.representative(term)
+            if (seenReps.getOrDefault(rep, -1) >= 0) continue
+            seenReps.put(rep, term)
+            reps.add(term)
+        }
+        for (i in 0 until reps.size) {
+            val a = reps[i]
+            for (j in i + 1 until reps.size) {
+                context.executionControls.cancellation.charge(1L)
+                if (context.cancelled()) return ComponentCheck.Indeterminate
+                checkExtensionalityPair(context, state, a, reps[j], sortId)?.let { return it }
+            }
+        }
+        return null
+    }
+
+    private fun syncExistingSortState(arraySort: Int) {
+        cc.forEachActiveDisequality { lhs, rhs, level ->
+            if (cc.sortOf(lhs) == arraySort && cc.sortOf(rhs) == arraySort) {
+                recordArrayDisequality(lhs, rhs, arraySort, level)
+            }
+        }
+        cc.forEachDistinctGroup { group, term ->
+            if (cc.sortOf(term) == arraySort && distinctArrayGroupSet.add(group)) {
+                distinctArrayGroupIds.add(group)
+            }
+        }
+        cc.forEachApplicationArg { symbol, argIndex, arg ->
+            if (cc.sortOf(arg) == arraySort && isSharedArgPosition(symbol, argIndex)) {
+                recordSharedArrayTerm(arg, arraySort)
+            }
+        }
+    }
+
+    private fun onDisequality(lhs: Int, rhs: Int, level: Int) {
+        val sortId = cc.sortOf(lhs)
+        if (sortId != cc.sortOf(rhs) || arraySorts[sortId] == null) return
+        recordArrayDisequality(lhs, rhs, sortId, level)
+    }
+
+    private fun recordArrayDisequality(lhs: Int, rhs: Int, sortId: Int, level: Int) {
+        activeDiseqLhs.add(lhs)
+        activeDiseqRhs.add(rhs)
+        activeDiseqSort.add(sortId)
+        activeDiseqLevel.add(level)
+    }
+
+    private fun onCcRetract(decisionLevel: Int) {
+        var newSize = activeDiseqLevel.size
+        while (newSize > 0 && activeDiseqLevel[newSize - 1] > decisionLevel) {
+            newSize--
+        }
+        if (newSize < activeDiseqLevel.size) {
+            activeDiseqLhs.truncateTo(newSize)
+            activeDiseqRhs.truncateTo(newSize)
+            activeDiseqSort.truncateTo(newSize)
+            activeDiseqLevel.truncateTo(newSize)
+        }
+    }
+
+    private fun onDistinctConstant(term: Int, group: Int) {
+        if (arraySorts[cc.sortOf(term)] != null && distinctArrayGroupSet.add(group)) {
+            distinctArrayGroupIds.add(group)
+        }
+    }
+
+    private fun onApplication(symbol: Int, args: IntArray) {
+        if (symbol == selectSymbol || symbol == storeSymbol) {
+            if (args.size > 1) markSharedIfArray(args[1])
+            return
+        }
+        for (arg in args) {
+            markSharedIfArray(arg)
+        }
+    }
+
+    private fun isSharedArgPosition(symbol: Int, argIndex: Int): Boolean = when (symbol) {
+        selectSymbol, storeSymbol -> argIndex == 1
+        else -> true
+    }
+
+    private fun markSharedIfArray(term: Int) {
+        val sortId = cc.sortOf(term)
+        if (arraySorts[sortId] != null) recordSharedArrayTerm(term, sortId)
+    }
+
+    private fun recordSharedArrayTerm(term: Int, sortId: Int) {
+        if (!sharedArrayTermSet.add(term)) return
+        var list = sharedArrayTermsBySort[sortId]
+        if (list == null) {
+            list = IntArrayList(4)
+            sharedArrayTermsBySort.put(sortId, list)
+            sharedArraySortIds.add(sortId)
+        }
+        list.add(term)
     }
 
     private fun buildReadsByArrayRep(context: SearchContext): MutableIntObjectMap<ArrayReads>? {
@@ -301,6 +472,11 @@ class ArrayTheoryComponent(
             }
         }
         return 0
+    }
+
+    private class ExtensionalityCheckState {
+        var readsByArrayRep: MutableIntObjectMap<ArrayReads>? = null
+        var checkedRepPairs: LongHashSet? = null
     }
 
     private class ArrayReads {
