@@ -166,10 +166,11 @@ Eligible models have no artificial cap on the number of active objective variabl
 decomposed models the worker sums lower bounds across independent blocks.
 
 The method excels when the optimum breaks only a few preferences, as in many MaxSAT
-problems, and it can be hopeless when costs are spread thinly over many variables. In a
-mixed portfolio the core worker usually joins after there is a first solution and receives
-an initial trial that extends whenever it completes productive cores. Boolean problems with
-differing weights get an early trial.
+problems, and it can be hopeless when costs are spread thinly over many variables. On
+clausal optimization models, the core worker runs from the start alongside Boolean local
+search and complete search. On other mixed optimization models, it joins after there is a
+first solution and receives an initial trial that extends whenever it completes productive
+cores; Boolean problems with differing weights get an early trial.
 
 ## When the run ends
 

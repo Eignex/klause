@@ -306,6 +306,20 @@ class PortfolioBuilderTest {
     }
 
     @Test
+    fun `clausal optimization core worker should join initial admission without auxiliary deferral`() {
+        val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false)))).bake()
+        val objective = LinearObjective(longArrayOf(1, 2))
+        val workers = PortfolioBuilder.build(problem, PortfolioScenario.sequential(Kind.COP), objective)
+
+        workers.useAll {
+            val core = workers.single { it.label == "bt/core-guided" }
+            assertFalse(core.improvementOnly)
+            assertFalse(core.auxiliaryProof)
+            assertFalse(core.retainInitialProofCoverage)
+        }
+    }
+
+    @Test
     fun `explicit core selection should join initial admission`() {
         val problem = Problem(2, 0, emptyArray(), emptyArray()).bake()
         val objective = LinearObjective(longArrayOf(1, 2))

@@ -38,6 +38,7 @@ import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.validation.capturedRealAcceptance
+import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.suppressing
@@ -166,8 +167,11 @@ object PortfolioBuilder {
         fun selectedSweep(): DefinitionalSweep? = viewsProvider.value?.sweep ?: definitionalSweep
         fun selectedObjective(): IncrementalObjective? = viewsProvider.value?.objective ?: lsObjective
         val count = maxOf(configs.size, scenario.cores)
+        // Clausal optimization (MaxSAT) runs core-guided search from the start as a primary complete worker
+        // instead of withholding it behind incumbent discovery and an auxiliary time cap.
+        val maxSat = profile.problemClass == ProblemClass.Sat && scenario.kind == Kind.COP
         val deferCore = scenario.engine == EngineMix.MIXED && scenario.btPool == null &&
-            (count > scenario.cores || scenario.cores == 1)
+            !maxSat && (count > scenario.cores || scenario.cores == 1)
         val clausePeers = (0 until count).count {
             val config = configs[it % configs.size]
             config is BacktrackWorkerConfig || config is CoreGuidedWorkerConfig

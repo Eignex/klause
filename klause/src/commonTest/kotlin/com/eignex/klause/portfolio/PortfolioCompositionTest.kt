@@ -164,14 +164,14 @@ class PortfolioCompositionTest {
             val edit = requested?.let { enabled ->
                 { params: BacktrackParams -> params.copy(lpPlan = params.lpPlan.copy(rootCutHarvest = enabled)) }
             }
-            val scenario = PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.BACKTRACK, arms = 4)
+            val scenario = PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.BACKTRACK, arms = 10)
                 .copy(btEdit = edit)
 
             val params = PortfolioComposition.compose(scenario).filterIsInstance<BacktrackWorkerConfig>()
                 .map { it.recipe.build(1L, null) }.filter { it.lpConfig != null }
 
-            assertEquals(2, params.size)
-            assertEquals(List(2) { requested == true }, params.map { it.lpPlan.rootCutHarvest })
+            assertEquals(3, params.size)
+            assertEquals(List(3) { requested == true }, params.map { it.lpPlan.rootCutHarvest })
         }
     }
 
@@ -289,10 +289,34 @@ class PortfolioCompositionTest {
         assertEquals(
             listOf(
                 "cbls/fixed", "satOptimized", "lp-default", "conflictDriven", "cbls-plateau/ils-basin",
-                "lp-aggressive",
+                "domwdeg",
             ),
             labels,
         )
+    }
+
+    @Test
+    fun `a satisfaction roster with a relaxation should seat only one LP arm`() {
+        val scenario = PortfolioScenario.sequential(Kind.CSP)
+        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile) { true }
+
+        val plan = PortfolioComposition.plan(scenario, facts)
+
+        assertEquals(listOf("lp-default"), plan.arms.map { it.label }.filter { it.startsWith("lp-") })
+        assertEquals("rank/selector-diversity", plan.seats.last())
+    }
+
+    @Test
+    fun `clausal optimization should seat Boolean local search arms in both heuristic slots`() {
+        val scenario = PortfolioScenario.sequential(Kind.COP)
+        val facts = ProblemFacts(
+            ProblemFacts.assumed(Kind.COP, ProblemClass.Sat).profile,
+            booleanObjective = true,
+        ) { false }
+
+        val local = PortfolioComposition.compose(scenario, facts).filterIsInstance<LocalSearchWorkerConfig>()
+
+        assertEquals(listOf("probsat/plain", "probsat-bandit/fixed"), local.map { it.label })
     }
 
     @Test
@@ -496,7 +520,7 @@ class PortfolioCompositionTest {
         val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
 
         assertEquals(
-            listOf("cbls/fixed", "satOptimized", "lp-default", "conflictDriven", "cbls/fixed", "lp-aggressive"),
+            listOf("cbls/fixed", "satOptimized", "lp-default", "conflictDriven", "cbls/fixed", "domwdeg"),
             labels,
         )
     }
