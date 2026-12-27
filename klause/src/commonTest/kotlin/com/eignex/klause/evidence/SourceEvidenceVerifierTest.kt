@@ -857,4 +857,75 @@ class SourceEvidenceVerifierTest {
             context.check(SourceClaim.Bound(BigFraction.ZERO), SourceDerivation.Combination(emptyList())),
         )
     }
+
+    @Test
+    fun `shared linear combination derivations should verify without exponential expansion`() {
+        val upper = inequality(1L, x to 1L)
+        val source = SourceProofContext(scope, setOf(x), mapOf("upper" to SourcePremise(upper)))
+        val half = BigFraction.ofLong(2).reciprocal()
+        var derivation: SourceDerivation = SourceDerivation.Premise("upper")
+        repeat(30) {
+            derivation = SourceDerivation.Combination(
+                listOf(
+                    SourceDerivation.Combination.Term(half, derivation),
+                    SourceDerivation.Combination.Term(half, derivation),
+                ),
+            )
+        }
+        val evidence = SourceEvidence(scope, SourceClaim.Consequence(upper), derivation)
+
+        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(source).verify(evidence, workBudget(10_000L)))
+    }
+
+    @Test
+    fun `discharging a wide Boolean clause should verify without quadratic map copies`() {
+        val count = 10_000
+        val coordinates = (0 until count).map { SourceCoordinate(SourceCoordinate.Kind.Boolean, it) }.toSet()
+        val literals = (0 until count).associateWith { true }
+        val negated = (0 until count).associateWith { false }
+        val source = SourceProofContext(
+            scope,
+            coordinates,
+            mapOf("conflict" to SourcePremise(inequality(-1L), negated)),
+        )
+        val conditional = scope.copy(condition = SourceCondition(bools = negated))
+        val refutation = SourceEvidence(conditional, SourceClaim.Refutation, SourceDerivation.Premise("conflict"))
+        val evidence = SourceEvidence(scope, SourceClaim.Clause(literals), SourceDerivation.Discharge(refutation))
+
+        assertEquals(
+            SourceEvidenceCheck.Checked,
+            SourceEvidenceVerifier(source).verify(evidence, workBudget(100_000L)),
+        )
+    }
+
+    @Test
+    fun `establishing an integer guard with many Boolean pins and guarded premises should avoid repeated map copies`() {
+        val count = 10_000
+        val bools = (0 until count).associateWith { true }
+        val coordinates = buildSet {
+            add(x)
+            add(integer)
+            for (i in 0 until count) add(SourceCoordinate(SourceCoordinate.Kind.Boolean, i))
+        }
+        val rows = buildMap {
+            put("guarded", SourcePremise(lower, emptyMap(), mapOf(integer to BigFraction.ZERO)))
+            put("low", SourcePremise(inequality(0L, integer to -1L), mapOf(0 to true)))
+            put("high", SourcePremise(inequality(0L, integer to 1L), mapOf(0 to true)))
+            for (i in 1 until count) {
+                put("p$i", SourcePremise(inequality(10L, integer to 1L), mapOf(i to true)))
+            }
+        }
+        val conditioned = scope.copy(condition = SourceCondition(bools = bools))
+        val source = SourceProofContext(conditioned, coordinates, rows, mapOf(x to BigFraction.ONE))
+        val evidence = SourceEvidence(
+            conditioned,
+            SourceClaim.Bound(BigFraction.ONE),
+            SourceDerivation.Premise("guarded"),
+        )
+
+        assertEquals(
+            SourceEvidenceCheck.Checked,
+            SourceEvidenceVerifier(source).verify(evidence, workBudget(100_000L)),
+        )
+    }
 }

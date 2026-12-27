@@ -44,11 +44,16 @@ internal data class CutTuning(
 
     // Model cuts: separation and selection. Near-parallel cuts above derived `modelCutMaxCosine` (`1 -
     // cutPoolMinOrthogonality`) are skipped; rows wider than max row width are skipped; exceeding row, pair, divisor,
-    // candidate, cut, or derived work caps stops that loop for the current call and returns cuts found so far.
+    // column-degree, candidate, cut, or derived work caps stops that loop for the current call and returns cuts found
+    // so far.
     val modelCutMaxMirRows: Int = 512,
     val modelCutMaxRowWidth: Int = 128,
     val modelCutMaxPairRows: Int = 64,
+    val modelCutMaxColPairDegree: Int = 16,
     val modelCutMaxDivisorsPerRow: Int = 4,
+    // Fewer MIR divisor trials per aggregated pair than single-row separation because pair generation scales with
+    // shared-column incidence; exceeding it moves to the next candidate pair.
+    val modelCutMaxAggDivisors: Int = 2,
     val modelCutMaxCandidates: Int = 64,
     val modelCutMaxCuts: Int = 16,
 
@@ -65,6 +70,12 @@ internal data class CutTuning(
     val maxRootCuts: Int = 128,
     val rootCutWorkLimit: Long = 2_000_000L,
 
+    // Tree-node cut rounds: share of `modelCutWorkLimit` spent per node cut call (quarter of a root round keeps
+    // per-node separation cheap) and active cut-row ceiling as a multiple of `maxRootCuts` (skipping tree-node
+    // separation once the basis is already heavily augmented so simplex solve cost stays bounded).
+    val nodeCutWorkDivisor: Long = 4L,
+    val nodeCutActiveRowCeilingMultiplier: Int = 2,
+
     // Measured cut separation float margins; defaults live in `CutMargins.kt`.
     val minCutEfficacy: Double = DEFAULT_MIN_CUT_EFFICACY,
     val cutTailingOffRelative: Double = DEFAULT_CUT_TAILING_OFF_RELATIVE,
@@ -78,6 +89,13 @@ internal data class CutTuning(
     val rootCutRoundWorkLimit: Long get() = perRoundCutWorkLimit(rootCutWorkLimit, defaultRootCutRounds)
 
     val modelCutWorkLimit: Long get() = rootCutRoundWorkLimit
+
+    // Per-call work limit for a tree-node local cut round (`modelCutWorkLimit / nodeCutWorkDivisor`).
+    val nodeCutWorkLimit: Long
+        get() = if (modelCutWorkLimit > 0L) (modelCutWorkLimit / nodeCutWorkDivisor).coerceAtLeast(1L) else 0L
+
+    // Active cut-row ceiling above base rows beyond which tree-node local cut separation is skipped.
+    val nodeCutMaxActiveCuts: Int get() = maxRootCuts * nodeCutActiveRowCeilingMultiplier
 
     // Fallback per-call work limit for clique and scheduling-completion separators when no LP root/node work budget is
     // supplied (`1_000_000` at defaults).
@@ -105,7 +123,9 @@ internal data class CutTuning(
         require(modelCutMaxMirRows >= 0) { "modelCutMaxMirRows must be >= 0" }
         require(modelCutMaxRowWidth >= 0) { "modelCutMaxRowWidth must be >= 0" }
         require(modelCutMaxPairRows >= 0) { "modelCutMaxPairRows must be >= 0" }
+        require(modelCutMaxColPairDegree >= 0) { "modelCutMaxColPairDegree must be >= 0" }
         require(modelCutMaxDivisorsPerRow >= 0) { "modelCutMaxDivisorsPerRow must be >= 0" }
+        require(modelCutMaxAggDivisors >= 0) { "modelCutMaxAggDivisors must be >= 0" }
         require(modelCutMaxCandidates >= 0) { "modelCutMaxCandidates must be >= 0" }
         require(modelCutMaxCuts >= 0) { "modelCutMaxCuts must be >= 0" }
         require(modelCutMaxIntCoeff >= 1L) { "modelCutMaxIntCoeff must be >= 1" }
@@ -115,6 +135,8 @@ internal data class CutTuning(
         require(maxRootCutsPerRound >= 0) { "maxRootCutsPerRound must be >= 0" }
         require(maxRootCuts >= 0) { "maxRootCuts must be >= 0" }
         require(rootCutWorkLimit >= 0L) { "rootCutWorkLimit must be >= 0" }
+        require(nodeCutWorkDivisor > 0L) { "nodeCutWorkDivisor must be > 0" }
+        require(nodeCutActiveRowCeilingMultiplier >= 1) { "nodeCutActiveRowCeilingMultiplier must be >= 1" }
         require(minCutEfficacy.isFinite() && minCutEfficacy >= 0.0) { "minCutEfficacy must be >= 0" }
         require(cutTailingOffRelative.isFinite() && cutTailingOffRelative >= 0.0) {
             "cutTailingOffRelative must be >= 0"

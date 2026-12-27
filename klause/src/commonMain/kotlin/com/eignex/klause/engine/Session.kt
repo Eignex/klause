@@ -160,6 +160,7 @@ private fun <P : SolverParams> Session<P>.optimizer(): Optimizer<P> = solver as?
 /** A [Session] retaining assumption scopes and exclusive ownership of open searches. */
 open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : Session<P> {
     private val stack = ArrayDeque<Assumptions>()
+    private var cachedMerged: Assumptions? = null
     private var closed = false
     private var active: AutoCloseable? = null
 
@@ -174,12 +175,14 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
     override fun push(assumptions: Assumptions) {
         ensureAvailable()
         stack.addLast(assumptions)
+        if (!assumptions.isEmpty || !assumptions.deductions.isEmpty) cachedMerged = null
     }
 
     override fun pop() {
         ensureAvailable()
         require(stack.isNotEmpty()) { "Session.pop on an empty assumption stack" }
-        stack.removeLast()
+        val removed = stack.removeLast()
+        if (!removed.isEmpty || !removed.deductions.isEmpty) cachedMerged = null
     }
 
     /** Merge scopes onto parameters, with later pushes winning. */
@@ -189,7 +192,8 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
         return if (stack.isEmpty()) params else params.withAssumptions(mergedStack()) as P
     }
 
-    private fun mergedStack(): Assumptions = stack.fold(Assumptions.None) { scope, next -> scope.mergedWith(next) }
+    private fun mergedStack(): Assumptions =
+        cachedMerged ?: Assumptions.mergeAll(stack).also { cachedMerged = it }
 
     private fun <T> guarded(sequence: Sequence<T>): Sequence<T> = Sequence {
         ensureAvailable()
@@ -356,6 +360,7 @@ open class StatelessSession<P : SolverParams>(override val solver: Solver<P>) : 
         } finally {
             active = null
             stack.clear()
+            cachedMerged = null
         }
     }
 }

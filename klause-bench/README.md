@@ -154,7 +154,9 @@ precedence; it does not compare a counterfactual value order. Last-read scalar c
 are separate from exact cutoff context, which this observer does not capture.
 
 `satcomp-xor-v1` selects 17 hash-pinned graph-parity CNFs from the SAT Competition,
-including original and camouflaged encodings.
+including original and camouflaged encodings. `satcomp-medium-v1` selects 100 hash-pinned
+medium-difficulty SAT Competition main-track CNFs (50 SAT / 50 UNSAT across 50 families,
+disjoint from `satcomp-compact-v1` and `satcomp-xor-v1`).
 
 `scripts/capture-corpus-index.sh` accepts `select` filters in a lab profile job. It writes complete
 input indexes, selected source hashes and provenance under `$OUT` without running a solver.

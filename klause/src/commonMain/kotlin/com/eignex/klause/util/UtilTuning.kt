@@ -7,9 +7,9 @@ package com.eignex.klause.util
 // Cooperative construction: the elements visited between two yields.
 internal const val CONSTRUCTION_BATCH_SIZE: Int = 256
 
-// Contiguous column promotion. Bound both the overlapping allocation and the extra capacity retained if the
-// column later empties; larger columns stay paged.
-internal const val COLUMN_PROMOTION_MAX_BYTES: Int = 4_096
+// Contiguous column promotion. Covers up to 1M byte-column or 256K int-column variables in flat arrays
+// without paged double-indirection while still capping overlapping copy bytes on very large sparse models.
+internal const val COLUMN_PROMOTION_MAX_BYTES: Int = 1_048_576
 
 // The equilibration passes the LP engine runs by default before stopping the scaling loop.
 internal const val DEFAULT_EQUILIBRATION_PASSES: Int = 4

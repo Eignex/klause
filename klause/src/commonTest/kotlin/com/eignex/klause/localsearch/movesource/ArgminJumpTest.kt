@@ -207,7 +207,11 @@ class ArgminJumpTest {
             }
             val state = LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions)
             state.invariants = assertNotNull(DefinitionalSweep.infer(problem, intArrayOf(1))).network(3, 1)
-            if (protection.endsWith("owner")) state.seedImplicitFeasible()
+            if (protection.endsWith("owner")) {
+                state.seedImplicitFeasible()
+                val ownerFid = problem.numFactors - 1
+                state.seeding.setOwners(state, IntArray(3) { if (it == ownerVar || it == 2) ownerFid else -1 })
+            }
             state.assignAndRecompute(0, 1, if (ownerVar == 0) 1L else 0L, bools = booleanArrayOf(true))
             val before = state.assignment.snapshot()
 
@@ -283,7 +287,11 @@ class ArgminJumpTest {
             }.withInt(1, 0)
             val state = LocalSearchState(LocalSearchModel.open(lowered), Random(3), assumptions)
             state.invariants = assertNotNull(DefinitionalSweep.infer(source, intArrayOf(1))).network(3, 1)
-            if (protection == "source owner") state.seedImplicitFeasible()
+            if (protection == "source owner") {
+                state.seedImplicitFeasible()
+                val ownerFid = lowered.numFactors - 1
+                state.seeding.setOwners(state, IntArray(3) { if (it == 0 || it == 2) ownerFid else -1 })
+            }
             state.assignment.setInt(0, 0)
             state.assignment.setInt(2, 1)
             state.assignment.setBool(0, true)

@@ -1,5 +1,7 @@
 package com.eignex.klause.model
 
+import com.eignex.klause.arithmetic.json.BigFractionSerializer
+import com.eignex.util.numbers.BigFraction
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonElement
@@ -181,17 +183,29 @@ data class FloatLinearConstraint(
     val op: IntCmpOp,
     /** Right-hand-side bound. */
     val bound: Double,
+    /** Exact rational coefficients when binary64 [coeffs] would round, parallel to [varNames] when present. */
+    val exactCoeffs: List<
+        @Serializable(with = BigFractionSerializer::class)
+        BigFraction,
+        >? = null,
+    /** Exact rational bound when binary64 [bound] would round. */
+    @Serializable(with = BigFractionSerializer::class)
+    val exactBound: BigFraction? = null,
 ) : BoolExpr {
     init {
         require(coeffs.size == varNames.size) {
             "coeffs/varNames length mismatch: ${coeffs.size} vs ${varNames.size}"
+        }
+        require(exactCoeffs == null || exactCoeffs.size == varNames.size) {
+            "exactCoeffs/varNames length mismatch: ${exactCoeffs?.size} vs ${varNames.size}"
         }
     }
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is FloatLinearConstraint) return false
         return coeffs.contentEquals(other.coeffs) &&
-            varNames == other.varNames && op == other.op && bound == other.bound
+            varNames == other.varNames && op == other.op && bound == other.bound &&
+            exactCoeffs == other.exactCoeffs && exactBound == other.exactBound
     }
     override fun hashCode(): Int {
         var h = coeffs.contentHashCode()
@@ -199,6 +213,8 @@ data class FloatLinearConstraint(
         h = 31 * h + op.hashCode()
         // equals compares bound numerically, so 0.0 and -0.0 must share a hash.
         h = 31 * h + (if (bound == 0.0) 0.0 else bound).hashCode()
+        h = 31 * h + (exactCoeffs?.hashCode() ?: 0)
+        h = 31 * h + (exactBound?.hashCode() ?: 0)
         return h
     }
 }

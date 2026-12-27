@@ -42,6 +42,16 @@ class ArrayTheoryComponent(
         arraySorts.put(arraySort, ArraySortSpec(indexSort, elementSort))
     }
 
+    internal fun isArraySort(sortId: Int): Boolean = arraySorts[sortId] != null
+
+    internal fun elementSortOf(arraySort: Int): Int = arraySorts[arraySort]?.elementSort ?: -1
+
+    internal val selectCount: Int get() = selects.size
+
+    internal fun selectTerm(index: Int): Int = selects[index].term
+
+    internal fun selectArray(index: Int): Int = selects[index].array
+
     /** Snapshot all recorded `select(array, index) = term` nodes, including lazily introduced reads. */
     internal fun selectsSnapshot(): List<Triple<Int, Int, Int>> =
         List(selects.size) { Triple(selects[it].term, selects[it].array, selects[it].index) }
@@ -205,18 +215,26 @@ class ArrayTheoryComponent(
             }
             list.add(term)
         }
+        val readsByArrayRep = buildReadsByArrayRep(context) ?: return ComponentCheck.Indeterminate
         for (sIdx in 0 until sortIds.size) {
             val sortId = sortIds[sIdx]
             val spec = arraySorts[sortId] ?: continue
             val reps = classesBySort[sortId] ?: continue
             for (i in 0 until reps.size) {
                 val a = reps[i]
+                val readsA = readsByArrayRep[cc.representative(a)]
                 for (j in i + 1 until reps.size) {
                     context.executionControls.cancellation.charge(1L)
                     if (context.cancelled()) return ComponentCheck.Indeterminate
                     val b = reps[j]
                     if (cc.areEqual(a, b)) continue
-                    if (hasSeparatingSelect(a, b)) continue
+                    val readsB = readsByArrayRep[cc.representative(b)]
+                    if (readsA != null && readsB != null) {
+                        when (hasSeparatingSelect(context, readsA, readsB)) {
+                            1 -> continue
+                            -1 -> return ComponentCheck.Indeterminate
+                        }
+                    }
                     val pairKey = CongruenceClosure.unorderedPair(a, b)
                     var witness = extensionalityWitnesses.getOrDefault(pairKey, -1)
                     if (witness < 0) {
@@ -241,19 +259,53 @@ class ArrayTheoryComponent(
         return null
     }
 
-    private fun hasSeparatingSelect(a: Int, b: Int): Boolean {
-        val repA = cc.representative(a)
-        val repB = cc.representative(b)
+    private fun buildReadsByArrayRep(context: SearchContext): MutableIntObjectMap<ArrayReads>? {
+        val readsByArrayRep = MutableIntObjectMap<ArrayReads>()
         for (i in 0 until selects.size) {
-            val r1 = selects[i]
-            if (cc.representative(r1.array) != repA) continue
-            for (j in 0 until selects.size) {
-                val r2 = selects[j]
-                if (cc.representative(r2.array) != repB) continue
-                if (cc.areEqual(r1.index, r2.index) && cc.areDisequal(r1.term, r2.term)) return true
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return null
+            val sel = selects[i]
+            val arrRep = cc.representative(sel.array)
+            val idxRep = cc.representative(sel.index)
+            val reads = readsByArrayRep[arrRep] ?: ArrayReads().also { readsByArrayRep.put(arrRep, it) }
+            if (reads.indexToTerm.getOrDefault(idxRep, -1) < 0) {
+                reads.indexToTerm.put(idxRep, sel.term)
+                reads.indices.add(idxRep)
             }
         }
-        return false
+        return readsByArrayRep
+    }
+
+    private fun hasSeparatingSelect(
+        context: SearchContext,
+        readsA: ArrayReads,
+        readsB: ArrayReads,
+    ): Int {
+        val small: ArrayReads
+        val large: ArrayReads
+        if (readsA.indices.size <= readsB.indices.size) {
+            small = readsA
+            large = readsB
+        } else {
+            small = readsB
+            large = readsA
+        }
+        for (k in 0 until small.indices.size) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return -1
+            val idxRep = small.indices[k]
+            val termLarge = large.indexToTerm.getOrDefault(idxRep, -1)
+            if (termLarge >= 0) {
+                val termSmall = small.indexToTerm.getOrDefault(idxRep, -1)
+                if (cc.areDisequal(termSmall, termLarge)) return 1
+            }
+        }
+        return 0
+    }
+
+    private class ArrayReads {
+        val indexToTerm = MutableIntIntMap()
+        val indices = IntArrayList()
     }
 
     private data class ArraySortSpec(val indexSort: Int, val elementSort: Int)

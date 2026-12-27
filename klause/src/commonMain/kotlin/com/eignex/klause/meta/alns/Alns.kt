@@ -197,8 +197,12 @@ internal class Alns(
     }
 
     // The score of sample: one it holds is not computed again.
-    private fun scoreOf(objective: Objective, sample: Sample): ObjectiveScore =
-        ObjectiveScore.binary64(scored?.score(sample) ?: objective.evaluate(sample))
+    private fun scoreOf(objective: Objective, sample: Sample): ObjectiveScore = when {
+        scored != null -> ObjectiveScore.binary64(scored.score(sample))
+        objective is LinearObjective && sample.symbolicReals == null ->
+            ObjectiveScore.exact(objective.evaluateExact(sample))
+        else -> ObjectiveScore.binary64(objective.evaluate(sample))
+    }
 
     // Minimizes a linear objective, or the score this ALNS was built for, valuing every point it holds, returns or
     // shares by it.

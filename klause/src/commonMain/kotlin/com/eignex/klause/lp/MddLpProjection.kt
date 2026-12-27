@@ -19,8 +19,7 @@ internal fun Mdd.emitLpRelaxation(builder: RelaxationBuilder) {
     val stride = recordStride
     val trans = transitions
     val starts = layerStarts
-    val nspl = numStatesPerLayer
-    val flow = LayeredFlowRows(n) { nspl[it] }
+    val flow = LayeredFlowRows(n) { reach[it].size }
     val acceptingSet = IntHashSet(accepting.size).apply { for (a in accepting) add(a) }
     val costArcs = IntArrayList()
     val costWeight = LongArrayList()

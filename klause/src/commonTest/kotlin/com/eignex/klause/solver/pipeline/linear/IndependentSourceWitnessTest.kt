@@ -1,5 +1,9 @@
 package com.eignex.klause.solver.pipeline.linear
 
+import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SourceIntDomains
 import com.eignex.klause.realProblem
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -38,5 +42,37 @@ class IndependentSourceWitnessTest {
 
             assertEquals(expected, assertNotNull(point).realValue(0))
         }
+    }
+
+    @Test
+    fun `unused integer declarations should intersect declared values with model bounds`() {
+        val declared = IntDomain(0, 4).excludeValue(1).excludeValue(3)
+        val modelBounds = IntBounds.fromModelBounds(longArrayOf(1L), longArrayOf(4L), null, null)
+        val source = Problem.of(
+            0,
+            1,
+            SourceIntDomains.ofDomains(arrayOf(declared), modelBounds = modelBounds),
+            emptyArray(),
+        )
+
+        val point = joinIndependentWitnesses(source, emptyList(), ExecutionControl.Never)
+
+        assertEquals("2", assertNotNull(point).intValue(0))
+    }
+
+    @Test
+    fun `unused integer declarations with disjoint values and model bounds should withhold witness composition`() {
+        val declared = assertNotNull(IntDomain(0, 4).excludeValues(longArrayOf(1L, 2L, 3L)))
+        val modelBounds = IntBounds.fromModelBounds(longArrayOf(1L), longArrayOf(3L), null, null)
+        val source = Problem.of(
+            0,
+            1,
+            SourceIntDomains.ofDomains(arrayOf(declared), modelBounds = modelBounds),
+            emptyArray(),
+        )
+
+        val point = joinIndependentWitnesses(source, emptyList(), ExecutionControl.Never)
+
+        assertNull(point)
     }
 }

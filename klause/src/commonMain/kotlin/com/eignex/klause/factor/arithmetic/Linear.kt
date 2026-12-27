@@ -278,8 +278,10 @@ class Linear private constructor(
     // `c·x ⟨=|≠⟩ c·y` keeps its tuple set under any uniform value relabeling; other linear rows do not.
     private fun isBinaryValueRelation(): Boolean {
         val c = plainIntegerConstants ?: return false
-        return (op == LinearOp.EQ || op == LinearOp.NE) && c.bound == 0L &&
-            vars.size == 2 && c.coeff(0) != 0L && c.coeff(0) == -c.coeff(1)
+        if ((op != LinearOp.EQ && op != LinearOp.NE) || c.bound != 0L || vars.size != 2) return false
+        val a = c.coeff(0)
+        val b = c.coeff(1)
+        return a != 0L && a != Long.MIN_VALUE && a == -b
     }
 
     override fun isValueAnonymous(): Boolean = isBinaryValueRelation()

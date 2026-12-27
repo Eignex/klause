@@ -14,6 +14,7 @@ import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
@@ -22,8 +23,8 @@ import com.eignex.util.numbers.subExact
 // A cover `C` with `Σ_C w_i > b` gives `Σ_{i∈C} x_i ≤ |C| − 1`. The violated cover is found greedily by fractional
 // value, minimised, then sequentially up-lifted (Crowder, Johnson and Padberg, "Solving large-scale zero-one
 // linear programming problems", Oper. Res. 1983, https://doi.org/10.1287/opre.31.5.803). The lifting max is a
-// GUB knapsack over at-most-one cliques, which strengthens the lift. Mixed-sign rows would need complementing
-// and are skipped.
+// GUB knapsack over at-most-one cliques, which strengthens the lift. Negative weights and negated literals are
+// complemented to positive `w_i > 0` before cover search and uncomplemented when emitting the cut.
 internal class KnapsackCoverSeparator : CutSeparator {
     override val family: CutFamily = CutFamily.KNAPSACK_COVER
 
@@ -34,43 +35,92 @@ internal class KnapsackCoverSeparator : CutSeparator {
             if (factor is Linear && factor.isPlainIntegerRow && factor.vars.size >= 2) {
                 val row = factor.integerConstants ?: continue
                 if (factor.op == LinearOp.LE || factor.op == LinearOp.EQ) {
-                    separateLinearKnapsack(ctx, factor.vars, row.bound, flip = false, { row.coeff(it) })?.let(cuts::add)
+                    separateLinearKnapsack(ctx, conflict, factor.vars, row.bound, flip = false) { row.coeff(it) }
+                        ?.let(cuts::add)
                 }
                 if (factor.op == LinearOp.GE || factor.op == LinearOp.EQ) {
-                    separateLinearKnapsack(ctx, factor.vars, row.bound, flip = true, { row.coeff(it) })?.let(cuts::add)
+                    separateLinearKnapsack(ctx, conflict, factor.vars, row.bound, flip = true) { row.coeff(it) }
+                        ?.let(cuts::add)
                 }
                 continue
             }
             if (factor !is PseudoBoolean || !permitsLongPseudoBoolean(factor.constants) ||
-                factor.op != PbOp.LE
+                factor.literals.size < 2
             ) continue
-            if (factor.weights.any { it <= 0 } || factor.literals.any { !Lit.isPositive(it) }) continue
-            val k = factor.literals.size
-            if (k < 2) continue
-            val b = factor.bound
-            val cols = IntArray(k)
-            val xstar = DoubleArray(k)
-            var ok = true
-            for (i in 0 until k) {
-                val col = ctx.relaxation.boolColOf[Lit.variable(factor.literals[i])]
-                if (col < 0) {
-                    ok = false
-                    break
-                }
-                cols[i] = col
-                xstar[i] = ctx.primalOf(col)
+            if (factor.op == PbOp.LE || factor.op == PbOp.EQ) {
+                separatePbKnapsack(ctx, conflict, factor, flip = false)?.let(cuts::add)
             }
-            if (!ok) continue
-            val cover = liftedCover(factor.weights, b, xstar, ctx.tuning.maxCoverLiftCapacity) {
-                conflict.cliquePartition(factor.literals)
-            } ?: continue
-            if (cover.activity(xstar) > cover.rhs + cutViolationTolerance(ctx.feasibilityTolerance)) {
-                val cutCols = IntArray(cover.size) { cols[cover.positions[it]] }
-                val cutCoeff = LongArray(cover.size) { cover.coefficients[it] }
-                cuts.add(Cut(SparseLongRow.take(cutCols, cutCoeff), Relation.LE, cover.rhs, global = true))
+            if (factor.op == PbOp.GE || factor.op == PbOp.EQ) {
+                separatePbKnapsack(ctx, conflict, factor, flip = true)?.let(cuts::add)
             }
         }
         return cuts
+    }
+
+    private fun separatePbKnapsack(
+        ctx: CutContext,
+        conflict: ConflictGraph,
+        factor: PseudoBoolean,
+        flip: Boolean,
+    ): Cut? = try {
+        val k = factor.literals.size
+        val cols = IntArray(k)
+        val normLits = IntArray(k)
+        val weights = LongArray(k)
+        val xstar = DoubleArray(k)
+        var b = if (flip) subExact(0L, factor.bound) else factor.bound
+        var count = 0
+        for (i in 0 until k) {
+            val rawW = factor.weights[i]
+            val w = if (flip) subExact(0L, rawW) else rawW
+            if (w == 0L) continue
+            val rawLit = factor.literals[i]
+            val col = ctx.relaxation.boolColOf[Lit.variable(rawLit)]
+            if (col < 0) return null
+            val normLit: Int
+            val posW: Long
+            if (w > 0L) {
+                normLit = rawLit
+                posW = w
+            } else {
+                posW = subExact(0L, w)
+                normLit = Lit.negate(rawLit)
+                b = addExact(b, posW)
+            }
+            cols[count] = col
+            normLits[count] = normLit
+            weights[count] = posW
+            val p = ctx.primalOf(col)
+            xstar[count] = if (Lit.isPositive(normLit)) p else 1.0 - p
+            count++
+        }
+        if (count < 2 || b < 0L) return null
+        val effCols = if (count == k) cols else cols.copyOf(count)
+        val effLits = if (count == k) normLits else normLits.copyOf(count)
+        val effWeights = if (count == k) weights else weights.copyOf(count)
+        val effXstar = if (count == k) xstar else xstar.copyOf(count)
+        val cover = liftedCover(effWeights, b, effXstar, ctx.tuning.maxCoverLiftCapacity) {
+            conflict.cliquePartition(effLits)
+        } ?: return null
+        var rhs = cover.rhs
+        if (cover.activity(effXstar) <= rhs + cutViolationTolerance(ctx.feasibilityTolerance)) return null
+        val coeffByCol = MutableIntLongMap()
+        for (t in 0 until cover.size) {
+            val idx = cover.positions[t]
+            val a = cover.coefficients[t]
+            val col = effCols[idx]
+            if (Lit.isPositive(effLits[idx])) {
+                coeffByCol.put(col, addExact(coeffByCol.getOrDefault(col, 0L), a))
+            } else {
+                coeffByCol.put(col, subExact(coeffByCol.getOrDefault(col, 0L), a))
+                rhs = subExact(rhs, a)
+            }
+        }
+        val terms = SparseLongRow.of(coeffByCol)
+        if (terms.size == 0) return null
+        Cut(terms, Relation.LE, rhs, global = true, family = CutFamily.KNAPSACK_COVER)
+    } catch (_: CheckedLongOverflowException) {
+        null
     }
 
     // `Σ coefficients(t)·x(positions(t)) ≤ rhs` over positions in the separated row.
@@ -183,6 +233,7 @@ internal class KnapsackCoverSeparator : CutSeparator {
 
     private fun separateLinearKnapsack(
         ctx: CutContext,
+        conflict: ConflictGraph,
         vars: IntArray,
         rawBound: Long,
         flip: Boolean,
@@ -216,8 +267,10 @@ internal class KnapsackCoverSeparator : CutSeparator {
             }
         }
         if (b < 0L) return null
-        val cover = liftedCover(weights, b, xstar, ctx.tuning.maxCoverLiftCapacity) { IntArray(k) { it } }
-            ?: return null
+        val keys = IntArray(k) { i -> ConflictGraph.intLiteralKey(vars[i], complemented[i]) }
+        val cover = liftedCover(weights, b, xstar, ctx.tuning.maxCoverLiftCapacity) {
+            conflict.cliquePartition(keys)
+        } ?: return null
         var rhs = cover.rhs
         if (cover.activity(xstar) <= rhs + cutViolationTolerance(ctx.feasibilityTolerance)) return null
         // Uncomplement back into original LP columns: alpha * (1 - x) => -alpha * x and rhs -= alpha.

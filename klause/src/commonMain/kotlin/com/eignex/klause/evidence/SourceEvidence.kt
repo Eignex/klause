@@ -82,9 +82,14 @@ sealed interface SourceClaim {
     /** A disjunction of original-source Boolean literals. */
     class Clause(literals: Map<Int, Boolean>) : SourceClaim {
         private val captured = literals.toMap()
+        internal val literalCount: Int get() = captured.size
 
         /** Boolean coordinates and the values satisfying their literals. */
         val literals: Map<Int, Boolean> get() = captured.toMap()
+
+        internal fun forEachLiteral(visit: (Int, Boolean) -> Unit) {
+            for ((id, value) in captured) visit(id, value)
+        }
 
         init {
             require(captured.keys.all { it >= 0 })

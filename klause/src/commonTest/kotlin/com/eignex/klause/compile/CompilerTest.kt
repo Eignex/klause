@@ -10,6 +10,7 @@ import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.model.BoolRef
 import com.eignex.klause.model.BoolSpec
+import com.eignex.klause.model.CardinalityExpr
 import com.eignex.klause.model.CostMddExpr
 import com.eignex.klause.model.CostRegularExpr
 import com.eignex.klause.model.FloatLinearConstraint
@@ -32,16 +33,21 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.schema.BoolHandle
 import com.eignex.klause.schema.CampaignSchema
 import com.eignex.klause.schema.NominalHandle
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.abs
 import com.eignex.klause.schema.allDifferentExcept
+import com.eignex.klause.schema.atLeast
+import com.eignex.klause.schema.atMost
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.ge
+import com.eignex.klause.schema.iff
 import com.eignex.klause.schema.le
 import com.eignex.klause.schema.lexLeq
 import com.eignex.klause.schema.minus
+import com.eignex.klause.schema.nValueOpt
 import com.eignex.klause.schema.plus
 import com.eignex.klause.schema.times
 import com.eignex.klause.schema.valuePrecede
@@ -367,6 +373,84 @@ class CompilerTest {
 
             assertEquals(expected, sample.boolValue(compiled.boolVarIdByName.getValue("flag")), label)
         }
+    }
+
+    @Test
+    fun `boolean cardinality should accept vacuous bounds`() {
+        val cases = listOf(
+            "atMost above arity" to { b: BoolHandle -> atMost(2, b) },
+            "atLeast below zero" to { b: BoolHandle -> atLeast(-1, b) },
+        )
+        for ((label, build) in cases) {
+            val schema = object : VariableSchema() {
+                val b by boolVar()
+                val c by constraint { build(b) }
+            }
+
+            val result = BacktrackSolver(schema.compile().problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+            assertIs<SolveResult.Sat>(result, label)
+        }
+    }
+
+    @Test
+    fun `boolean cardinality should reject impossible bounds`() {
+        val cases = listOf(
+            "atLeast above arity" to { b: BoolHandle -> atLeast(2, b) },
+            "atMost below zero" to { b: BoolHandle -> atMost(-1, b) },
+            "inverted range" to { b: BoolHandle ->
+                CardinalityExpr(listOf(b.toExpr()), min = 2, max = 1)
+            },
+        )
+        for ((label, build) in cases) {
+            val schema = object : VariableSchema() {
+                val b by boolVar()
+                val c by constraint { build(b) }
+            }
+
+            val result = BacktrackSolver(schema.compile().problem.bake()).solve(BacktrackParams(randomSeed = 0L))
+
+            assertIs<SolveResult.Unsat>(result, label)
+        }
+    }
+
+    @Test
+    fun `reified boolean cardinality should fold vacuous and impossible bounds`() {
+        val cases = listOf(
+            Triple("vacuous atMost", { b: BoolHandle -> atMost(2, b) }, true),
+            Triple("impossible atLeast", { b: BoolHandle -> atLeast(2, b) }, false),
+        )
+        for ((label, build, expected) in cases) {
+            val schema = object : VariableSchema() {
+                val b by boolVar()
+                val flag by boolVar()
+                val c by constraint { flag iff build(b) }
+            }
+
+            val compiled = schema.compile()
+            val assignment = assertIs<SolveResult.Sat>(
+                BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+                label,
+            ).assignment
+
+            assertEquals(expected, assignment.boolValue(compiled.boolVarIdByName.getValue("flag")), label)
+        }
+    }
+
+    @Test
+    fun `direct optional nValue should materialize a literal count`() {
+        class Direct : VariableSchema() {
+            val x by intVar(1, 1)
+            val b by boolVar()
+            val c by constraint { nValueOpt(IntLit(1), listOf(x), listOf(b)) }
+        }
+
+        val compiled = Direct().compile()
+        val assignment = assertIs<SolveResult.Sat>(
+            BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        ).assignment
+
+        assertTrue(assignment.boolValue(compiled.boolVarIdByName.getValue("b")))
     }
 
     @Test

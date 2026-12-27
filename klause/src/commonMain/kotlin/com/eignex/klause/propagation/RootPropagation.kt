@@ -42,8 +42,9 @@ private fun captureRootPropagation(
     if (meter != null && projection.isNativeSatEligible && !meter.admitsNativeConstruction(problem, cancellation)) {
         return null
     }
+    if (cancellation()) return null
     val state = PropagationState.root(projection, assumptions)
-    if (meter == null) {
+    if (cancellation.accounting == null) {
         return collectRootPropagation(exportFilter, state, cancellation, skipExpensiveBake)
     }
     val accounting = RootWorkAccounting(cancellation, state)

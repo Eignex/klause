@@ -15,10 +15,11 @@ internal class RootWorkAccounting(
     private val state: PropagationState,
 ) : ExecutionControl() {
     private val meter = outer.accounting as? RootWorkMeter
+    private val fallback = if (meter == null) outer.accounting else null
     private var reported = 0L
 
     init {
-        meter?.construction(state.problem.rootConstructionEntries())
+        construction(state.problem.rootConstructionEntries())
         flush()
     }
 
@@ -30,15 +31,21 @@ internal class RootWorkAccounting(
     override fun deadline() = outer.deadline()
     override val accounting get() = outer.accounting
     override val admission get() = admissionFrom(outer)
+    override val workScheduled get() = outer.workScheduled
+    override val stopPolling get() = outer.stopPolling
 
     fun construction(entries: Long) {
-        meter?.construction(entries)
+        if (entries <= 0L) return
+        if (meter != null) meter.construction(entries) else fallback?.charge(entries)
     }
 
     fun flush() {
         val current = state.work
-        meter?.propagation(current - reported)
-        reported = current
+        val delta = current - reported
+        if (delta > 0L) {
+            if (meter != null) meter.propagation(delta) else fallback?.charge(delta)
+            reported = current
+        }
     }
 }
 

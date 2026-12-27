@@ -132,6 +132,37 @@ class NumericalLinearLpTest {
     }
 
     @Test
+    fun `node cuts append globally valid cuts from base bounds and keep subsequent child solves tightened`() {
+        // min -x0 - x1 + 2*y s.t. 2*x0 + 2*x1 - y <= 3, y >= 0 (unbounded above), x0, x1 in [0, 2] integer.
+        // Global MIR cut x0 + x1 - 0.5*y <= 1 tightens both the current node and subsequent children to -1.0.
+        val two = ExactLpSide(ExactLpNumber.of(BigFraction.ofLong(2L)))
+        val columns = listOf(
+            ExactLpColumn(ExactLpBounds(zero, two), integral = true),
+            ExactLpColumn(ExactLpBounds(zero, two), integral = true),
+            ExactLpColumn(ExactLpBounds(zero, null), integral = false),
+        )
+        val rows = listOf(exactRow(3L, 0 to 2L, 1 to 2L, 2 to -1L))
+        val costs = listOf(BigFraction.MINUS_ONE, BigFraction.MINUS_ONE, BigFraction.ofLong(2L))
+
+        NumericalLinearLp(columns, costs, SourceLpBudget()).use { lp ->
+            val node1 = assertIs<NumericalLinearLpResult.Optimal>(
+                lp.solve(rows, emptyList(), ExecutionControl.Never),
+            )
+            val cut1 = assertIs<NumericalLinearLpResult.Optimal>(
+                lp.separateNodeCuts(rows, node1, maxCuts = 4, cancellation = ExecutionControl.Never),
+            )
+            val childBounds = listOf(LpBoundAssertion(0, upper = true, one, witness = 10L, depth = 1))
+            val child = assertIs<NumericalLinearLpResult.Optimal>(
+                lp.solve(rows, childBounds, ExecutionControl.Never, warm = cut1.basis),
+            )
+
+            assertEquals(-1.5, node1.bound, 1e-6)
+            assertEquals(-1.0, cut1.bound, 1e-6)
+            assertEquals(-1.0, child.bound, 1e-6)
+        }
+    }
+
+    @Test
     fun `one-shot solve should fund float allowance beyond policy floating defaults`() {
         val funding = SourceLpFunding(1_000_000L, Long.MAX_VALUE).also { it.grant(1_000_000L) }
 

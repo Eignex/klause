@@ -56,7 +56,7 @@ internal fun parseXcspWitness(rendered: String): ParsedWitness {
 }
 
 internal fun parseKeyValueWitness(rendered: String): ParsedWitness = parseTokens(rendered) { token ->
-    val eq = token.indexOf('=')
+    val eq = token.lastIndexOf('=')
     if (eq <= 0) null else token.substring(0, eq) to parseScalarValue(token.substring(eq + 1))
 }
 

@@ -1,5 +1,7 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.global.AffineDistinctInvariant
+import com.eignex.klause.factor.global.AllDifferentInvariant
 import com.eignex.klause.ir.Problem
 import com.eignex.util.collections.IntArrayList
 
@@ -23,10 +25,15 @@ class ImplicitSeeding(
     val electedImplicit: IntArray
         get() = preparedElected ?: electImplicitFactors().also { preparedElected = it }
 
-    /** `ownerInt(v)` is the factor owning int var `v`, or `-1` when `v` is searched freely. Once its global is seeded
-     *  feasibly, only that global's structured moves change it. Null until the first seeding pass. */
+    /** `ownerInt(v)` is the factor owning int var `v`, or `-1` when `v` is searched freely. Coordinates shared with
+     *  side constraints remain `-1` so ordinary repairs and objective moves stay unblocked. Null until seeded. */
     var ownerInt: IntArray? = null
         private set
+
+    internal fun setOwners(state: LocalSearchState, owners: IntArray?) {
+        ownerInt = owners
+        state.moveSink.setOwners(owners)
+    }
 
     private fun electImplicitFactors(): IntArray {
         val out = IntArrayList()
@@ -119,12 +126,25 @@ class ImplicitSeeding(
             if (projection.invariants[fid].seedFeasible(state, fid)) {
                 val scope = problem.factors[fid].intVars
                 for (i in scope.indices) {
-                    owners[scope[i]] = fid
+                    val variable = scope[i]
+                    if (canOwn(fid, variable)) owners[variable] = fid
                     if ((i + 1) % INITIALIZATION_BATCH == 0) yield(Unit)
                 }
             }
         }
         ownerInt = owners
         state.moveSink.setOwners(owners)
+    }
+
+    // Only claim exclusive coordinates (or plain AllDifferent variables shared solely with AffineDistinct, which
+    // delegates repairs through the owner's swap kernel), so side constraints and objective moves stay unblocked.
+    private fun canOwn(fid: Int, variable: Int): Boolean {
+        val occurrences = projection.intOccurrences[variable]
+        if (occurrences.size <= 1) return true
+        if (projection.invariants[fid] !is AllDifferentInvariant) return false
+        for (other in occurrences) {
+            if (other != fid && projection.invariants[other] !is AffineDistinctInvariant) return false
+        }
+        return true
     }
 }

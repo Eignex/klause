@@ -408,6 +408,7 @@ class IndexedPlanningTest {
                 mapOf("set" to "reference-v3", "suite" to "pb-comp-2025") to "OPB",
                 mapOf("set" to "reference-v3", "suite" to "maxsat-unweighted") to "WCNF",
                 mapOf("set" to "reference-v3", "suite" to "maxsat-weighted") to "WCNF",
+                mapOf("suite" to "satcomp-medium-v1", "max" to "4") to "DIMACS",
             )
             for ((params, expectedFormat) in requests) {
                 val cases = KlauseLabSuite.plan(BenchRequest(parameters = params))

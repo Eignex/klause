@@ -191,6 +191,18 @@ internal class NumericalLinearSearch(
         return toBnbLpResult(next, ctx.box, ctx.rows, ctx.offset)
     }
 
+    fun separateNodeCutsForBnb(
+        initial: BnbNodeLpResult.Optimal,
+        maxCuts: Int,
+        stop: ExecutionControl,
+    ): BnbNodeLpResult {
+        val ctx = initial.exactEvidence as? NodeLpContext ?: return initial
+        val opt = ctx.solved as? NumericalLinearLpResult.Optimal ?: return initial
+        val next = lp.separateNodeCuts(ctx.rows, opt, maxCuts, stop)
+        if (next === opt) return initial
+        return toBnbLpResult(next, ctx.box, ctx.rows, ctx.offset)
+    }
+
     fun probeColumnForBnb(
         result: BnbNodeLpResult.Optimal,
         column: Int,

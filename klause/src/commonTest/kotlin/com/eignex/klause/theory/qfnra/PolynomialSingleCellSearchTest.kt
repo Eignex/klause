@@ -258,4 +258,63 @@ class PolynomialSingleCellSearchTest {
 
         assertNotNull(algebraic.exactInteger(sat.realValue(0)))
     }
+
+    @Test
+    fun `integer gap exclusion should refute bounded integer empty real strip`() {
+        val source = unprobedSource(
+            "(assert (and (>= x0 1) (<= x0 4) (>= x1 1) (<= x1 4) (= (* x0 x0) (* 2 (* x1 x1)))))",
+        )
+        val result = QfNraQuery(
+            source.formula,
+            source.boolCount,
+            source.realCount,
+            QfNraParams(witnessWork = 0L),
+            PolynomialCondition(),
+            integerCoordinates = setOf(0, 1),
+        ).use { query ->
+            var done: QfNraResult? = null
+            while (done == null) done = query.next()
+            done
+        }
+
+        assertIs<QfNraResult.Unsatisfiable>(result)
+    }
+
+    @Test
+    fun `integer gap exclusion should jump across non integral range to find integer witness`() {
+        val arithmetic = PolynomialArithmetic()
+        val x0 = Polynomial.variable(0)
+        val x1 = Polynomial.variable(1)
+        val hundred = Polynomial.constant(BigFraction.ofLong(100))
+        val fifty = Polynomial.constant(BigFraction.ofLong(50))
+        val atoms = listOf(
+            PolynomialAtom(x0, PolynomialRelation.GE),
+            PolynomialAtom(arithmetic.subtract(x0, hundred), PolynomialRelation.LE),
+            PolynomialAtom(
+                arithmetic.subtract(arithmetic.multiply(hundred, x1), arithmetic.subtract(x0, fifty)),
+                PolynomialRelation.EQ,
+            ),
+        )
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        val work = QfNraWork(QfNraParams())
+        val searchArithmetic = PolynomialArithmetic(work)
+        val searchAlgebraic = AlgebraicArithmetic(searchArithmetic)
+        val cursor = prepareSingleCellCadSearch(
+            formula,
+            region,
+            2,
+            searchArithmetic,
+            searchAlgebraic,
+            work,
+            emptyMap(),
+            integerCoordinates = setOf(0, 1),
+        )
+        var outcome: PolynomialSingleCellSearch? = null
+        while (outcome == null) outcome = cursor.next()
+
+        val point = assertNotNull(outcome.point)
+        assertEquals(BigFraction.ofLong(50), point[0]?.rational)
+        assertEquals(BigFraction.ZERO, point[1]?.rational)
+    }
 }

@@ -20,24 +20,51 @@ import com.eignex.util.collections.LongArrayList
 // No disaggregated makespan row: through the start channel and the model's M ≥ startᵢ + durᵢ rows the LP
 // makespan is already the expected completion, which dominates any bound linear in one task's x. The
 // cross-task resource rows are what lift the bound.
+internal data class TimeIndexedWindow(val t0: Long, val t1: Long, val horizon: Long, val cols: Long)
+
+// Overflow-safe horizon and column sizing shared by the time-indexed builder and LP auto-config estimator.
+internal class TimeIndexedWindowAccumulator(maxTiHorizon: Int, maxTiCols: Int) {
+    private val maxHorizon = maxTiHorizon.coerceAtLeast(0).toULong()
+    private val maxCols = maxTiCols.coerceAtLeast(0).toULong()
+    private var t0 = Long.MAX_VALUE
+    private var t1 = Long.MIN_VALUE
+    private var cols = 0UL
+    private var count = 0
+
+    fun add(est: Long, lst: Long, duration: Long): Boolean {
+        val endOverflow = (duration > 0L && lst > Long.MAX_VALUE - duration) ||
+            (duration < 0L && lst < Long.MIN_VALUE - duration)
+        if (maxHorizon == 0UL || maxCols == 0UL || lst < est || endOverflow) return false
+        val width = lst.toULong() - est.toULong()
+        if (width >= maxCols - cols) return false
+        cols += width + 1UL
+        val end = lst + duration
+        if (est < t0) t0 = est
+        if (end > t1) t1 = end
+        count++
+        return true
+    }
+
+    fun finish(): TimeIndexedWindow? {
+        if (count == 0 || t1 <= t0) return null
+        val horizon = t1.toULong() - t0.toULong()
+        return if (horizon > maxHorizon) null else TimeIndexedWindow(t0, t1, horizon.toLong(), cols.toLong())
+    }
+}
+
 internal fun RelaxationBuilder.buildCumulativeTimeIndexed(view: SchedulingView) {
     if (!statesBothBounds(view.starts)) return
     val n = view.starts.size
     val est = LongArray(n) { rootDomain(view.starts[it]).min }
     val lst = LongArray(n) { rootDomain(view.starts[it]).max }
-    var t0 = Long.MAX_VALUE
-    var t1 = Long.MIN_VALUE
-    var cols = 0L
-    for (i in 0 until n) {
-        if (lst[i] < est[i]) return // empty root start box — leave to propagation
-        if (est[i] < t0) t0 = est[i]
-        val end = lst[i] + view.durations[i]
-        if (end > t1) t1 = end
-        cols += lst[i] - est[i] + 1
-    }
-    val horizon = t1 - t0
     val relaxTuning = lpTuning.relaxation
-    if (horizon <= 0 || horizon > relaxTuning.maxTiHorizon || cols > relaxTuning.hullExpandedMaxColumns) return
+    val sizing = TimeIndexedWindowAccumulator(relaxTuning.maxTiHorizon, relaxTuning.hullExpandedMaxColumns)
+    for (i in 0 until n) {
+        if (!sizing.add(est[i], lst[i], view.durations[i])) return
+    }
+    val window = sizing.finish() ?: return
+    val t0 = window.t0
+    val t1 = window.t1
 
     // Per-task start-time columns, indexed by t − estᵢ.
     val taskCols = Array(n) { IntArray((lst[it] - est[it] + 1).toInt()) }
@@ -69,7 +96,8 @@ internal fun RelaxationBuilder.buildCumulativeTimeIndexed(view: SchedulingView) 
             val d = view.durations[i]
             val r = view.resources[i]
             if (d <= 0 || r <= 0L) continue
-            val lo = maxOf(est[i], tt - d + 1)
+            val windowStart = if (tt < Long.MIN_VALUE + (d - 1L)) Long.MIN_VALUE else tt - (d - 1L)
+            val lo = maxOf(est[i], windowStart)
             val hi = minOf(lst[i], tt)
             for (t in lo..hi) {
                 rowCols.add(taskCols[i][(t - est[i]).toInt()])

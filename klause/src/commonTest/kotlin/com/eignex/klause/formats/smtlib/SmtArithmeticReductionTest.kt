@@ -1,10 +1,17 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_HI
+import com.eignex.klause.config.DEFAULT_UNBOUNDED_INT_LO
+import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertIs
 
 class SmtArithmeticReductionTest {
     private var diagnostic: String? = null
@@ -333,6 +340,70 @@ class SmtArithmeticReductionTest {
             assertEquals(FiniteSolveVerdict.SAT, result, "$label: $diagnostic")
         }
     }
+
+    @Test
+    fun `equality chain fixing in arithmetic reduction should propagate linearly`() {
+        val n = 400
+        val script = buildString {
+            appendLine("(declare-const u Int)")
+            for (i in 0..n) appendLine("(declare-const x$i Int)")
+            appendLine("(assert (= x0 0))")
+            for (i in 1..n) appendLine("(assert (= x$i x${i - 1}))")
+            appendLine("(assert (= (div u 0) 1))")
+        }
+        val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 40_000L }, WorkMeter { work += it })
+
+        val reduced = reduceSmtArithmetic(captured, control)
+        val problem = lowerReducedArithmetic(reduced)
+        val sat = assertIs<OpenTheoryResult.Sat>(problem.solveThroughSetup())
+
+        assertEquals("0", sat.assignment.intValue(problem.intVarNames.getValue("x$n")))
+    }
+
+    @Test
+    fun `nonzero literal divisions should omit pairwise congruence obligations`() {
+        val n = 400
+        val script = buildString {
+            appendLine("(declare-const u Int)")
+            for (i in 0 until n) appendLine("(declare-const x$i Int)")
+            appendLine("(assert (= (div u 0) 1))")
+            appendLine("(assert (<= 7 x0 7))")
+            appendLine("(assert (= (div x0 2) 3))")
+            appendLine("(assert (= (mod x0 2) 1))")
+            for (i in 1 until n) appendLine("(assert (>= (div x$i 2) 0))")
+        }
+        val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 55_000L }, WorkMeter { work += it })
+
+        val reduced = reduceSmtArithmetic(captured, control)
+        val problem = lowerReducedArithmetic(reduced)
+        val sat = assertIs<OpenTheoryResult.Sat>(problem.solveThroughSetup())
+
+        assertEquals("7", sat.assignment.intValue(problem.intVarNames.getValue("x0")))
+        assertEquals(
+            FiniteSolveVerdict.UNSAT,
+            solve(
+                admitSmt(
+                    "(declare-const u Int) (declare-const x Int) " +
+                        "(assert (= (div u 0) 1)) (assert (<= 7 x 7)) (assert (= (div x 2) 4))",
+                ),
+            ),
+            diagnostic,
+        )
+    }
+
+    private fun lowerReducedArithmetic(reduced: SmtReduction): SmtLibProblem = lowerSmtReduction(
+        reduced,
+        DEFAULT_UNBOUNDED_INT_LO,
+        DEFAULT_UNBOUNDED_INT_HI,
+        KlauseConfig.current.problemSettings(),
+        ExecutionControl.Never,
+        resolveSmtLibSemantics(DEFAULT_UNBOUNDED_INT_LO, DEFAULT_UNBOUNDED_INT_HI),
+        arithmeticReduced = true,
+    ).withSourceWitnessValidation()
 
     private fun solve(input: SmtLibProblem): FiniteSolveVerdict {
         val result = input.solveThroughSetup()

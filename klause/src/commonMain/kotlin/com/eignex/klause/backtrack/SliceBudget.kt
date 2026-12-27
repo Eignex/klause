@@ -16,6 +16,7 @@ internal class SliceBudget(
     preparation: SliceBudget? = null,
     // A containing budget already charges cumulative work and repays overspend for private searches.
     private val ownsWorkDebt: Boolean = true,
+    private val lpWorkPerNode: Long = LP_WORK_PER_NODE,
 ) {
     var deadline: TimeSource.Monotonic.ValueTimeMark? = null
         private set
@@ -92,13 +93,13 @@ internal class SliceBudget(
         val nodes = remainingNodes()
         if (nodes < 0L) return null
         val fractional = (lpWork() - lpWorkMark).coerceAtLeast(0L)
-        val allowance = (nodes - reserveNodes).coerceIn(0L, Long.MAX_VALUE / LP_WORK_PER_NODE) * LP_WORK_PER_NODE
+        val allowance = (nodes - reserveNodes).coerceIn(0L, Long.MAX_VALUE / lpWorkPerNode) * lpWorkPerNode
         return (allowance - fractional).coerceAtLeast(0L)
     }
 
     // Nodes plus LP and propagation work, charged or not.
     fun spent(): Long = saturatedAdd(
-        saturatedAdd(nodeCount(), lpWork() / LP_WORK_PER_NODE), propagationWork() / PROPAGATION_WORK_PER_NODE,
+        saturatedAdd(nodeCount(), lpWork() / lpWorkPerNode), propagationWork() / PROPAGATION_WORK_PER_NODE,
     )
 
     fun expired(): Boolean {
@@ -125,9 +126,9 @@ internal class SliceBudget(
     // if it had explored that many nodes and runs stay reproducible.
     fun charge() {
         if (!workBounded) return
-        val nodes = (lpWork() - lpWorkMark) / LP_WORK_PER_NODE
+        val nodes = (lpWork() - lpWorkMark) / lpWorkPerNode
         auxiliaryNodes = saturatedAdd(auxiliaryNodes, nodes)
-        lpWorkMark += nodes * LP_WORK_PER_NODE
+        lpWorkMark += nodes * lpWorkPerNode
         val propagationNodes = (propagationWork() - propagationWorkMark) / PROPAGATION_WORK_PER_NODE
         auxiliaryNodes = saturatedAdd(auxiliaryNodes, propagationNodes)
         propagationWorkMark += propagationNodes * PROPAGATION_WORK_PER_NODE

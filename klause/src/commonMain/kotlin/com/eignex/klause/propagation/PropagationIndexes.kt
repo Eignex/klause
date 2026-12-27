@@ -1,7 +1,6 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.bool.IndexedPresolveClausePropagator
-import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.util.paused
 import com.eignex.util.arrays.emptyIntArray
@@ -50,7 +49,7 @@ internal class PropagationIndexes(
                 if (prop !== NoPropagator) {
                     val wakesOnBool = prop.initialBoolWatchers == null &&
                         prop !== IndexedPresolveClausePropagator &&
-                        prop !== IndexedPseudoBooleanPropagator
+                        !isBasePbManaged(prop)
                     for (v in problem.factors[fid].boolVars) {
                         boolCounts[v]++
                         if (wakesOnBool) nonBoolCounts[v]++
@@ -98,7 +97,7 @@ internal class PropagationIndexes(
                 if (prop !== NoPropagator) {
                     val wakesOnBool = prop.initialBoolWatchers == null &&
                         prop !== IndexedPresolveClausePropagator &&
-                        prop !== IndexedPseudoBooleanPropagator
+                        !isBasePbManaged(prop)
                     val watchedInts = watched?.get(fid)
                     var singletonWake: IntArray? = null
                     for (v in problem.factors[fid].boolVars) {

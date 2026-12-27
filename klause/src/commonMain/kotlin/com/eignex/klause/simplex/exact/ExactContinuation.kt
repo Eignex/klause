@@ -383,8 +383,9 @@ private class RationalContinuationLane(
     private val admitScalarPeak: (Int) -> Unit,
 ) {
     private val width = input.total + 1
-    private var table: List<MutableList<BigFraction>>
+    private var table: List<List<BigFraction>>
     private var headings: MutableList<Int>
+    private val targetHeadings: BooleanArray
     private var seats: MutableList<BigFraction>
     private var seatEpsilon: MutableList<BigFraction>?
     private var statuses: MutableList<ContinuationStatus>
@@ -393,6 +394,7 @@ private class RationalContinuationLane(
     var position = 0
         private set
     private var ordered = false
+    private var conflictChecked = false
     val ready get() = position == input.m && ordered
     private var scalarPeak = 0
         set(value) {
@@ -404,10 +406,13 @@ private class RationalContinuationLane(
     init {
         budget.step(input.m.toLong() * width, input.m.toLong() * width * 8L + input.total * 48L)
         headings = MutableList(input.m) { input.n + it }
+        targetHeadings = BooleanArray(input.total).also { mask ->
+            for (column in input.headings) mask[column] = true
+        }
         statuses = MutableList(input.total, ::canonical)
         lower = input.lower.map { it?.let { value -> admit(value, budget) } }
         upper = input.upper.map { it?.let { value -> admit(value, budget) } }
-        table = List(input.m) { row ->
+        val initial = List(input.m) { row ->
             MutableList(width) { j ->
                 when (j) {
                     input.n + row -> BigFraction.ONE
@@ -417,8 +422,9 @@ private class RationalContinuationLane(
             }
         }
         for (j in input.columns.indices) {
-            for ((row, value) in input.columns[j]) table[row][j] = admit(value, budget)
+            for ((row, value) in input.columns[j]) initial[row][j] = admit(value, budget)
         }
+        table = initial
         seats = MutableList(input.total) { j ->
             val status = input.statuses[j].takeUnless { it == ContinuationStatus.BASIC } ?: canonical(j)
             statuses[j] = if (j >= input.n) ContinuationStatus.BASIC else status
@@ -469,6 +475,7 @@ private class RationalContinuationLane(
         statuses = nextStatuses
         seats = nextSeats
         seatEpsilon = nextEpsilon
+        conflictChecked = false
     }
 
     fun advance(
@@ -483,12 +490,13 @@ private class RationalContinuationLane(
         if (scalarPeak > budget.limits.maxBits) throw ContinuationStop(ContinuationDecline.BITS)
         budget.phase = ContinuationPhase.IMPORT
         while (position < input.m) {
-            findConflict(budget)?.let { return it }
+            budget.step()
+            ensureNoConflict(budget)?.let { return it }
             val target = input.headings[position]
-            if (target !in headings) {
+            if (statuses[target] != ContinuationStatus.BASIC) {
                 val row = headings.indices.firstOrNull {
                     budget.step()
-                    headings[it] !in input.headings && !table[it][target].isZero
+                    !targetHeadings[headings[it]] && !table[it][target].isZero
                 }
                 if (row == null) {
                     budget.phase = ContinuationPhase.REPAIR
@@ -503,13 +511,15 @@ private class RationalContinuationLane(
             }
             position++
         }
-        findConflict(budget)?.let { return it }
+        ensureNoConflict(budget)?.let { return it }
         if (!ordered) {
             budget.phase = ContinuationPhase.REPAIR
-            budget.step(input.m.toLong(), input.m * 32L)
-            val remaining = headings.filter { it !in input.headings }.sorted().iterator()
-            val order = input.headings.map { if (it in headings) it else remaining.next() }
-            table = order.map { table[headings.indexOf(it)] }
+            budget.step(input.total.toLong(), input.total * 4L + input.m * 32L)
+            val rowOf = IntArray(input.total) { -1 }
+            for (r in headings.indices) rowOf[headings[r]] = r
+            val remaining = headings.filter { !targetHeadings[it] }.sorted().iterator()
+            val order = input.headings.map { if (statuses[it] == ContinuationStatus.BASIC) it else remaining.next() }
+            table = order.map { table[rowOf[it]] }
             headings = order.toMutableList()
             ordered = true
         }
@@ -534,6 +544,13 @@ private class RationalContinuationLane(
             pivot(row, enter, if (direction > 0) ContinuationStatus.LOWER else ContinuationStatus.UPPER, budget)
             pivoted()
         }
+    }
+
+    private fun ensureNoConflict(budget: ContinuationBudget): LaneResult? {
+        if (conflictChecked) return null
+        findConflict(budget)?.let { return it }
+        conflictChecked = true
+        return null
     }
 
     private fun findConflict(budget: ContinuationBudget): LaneResult? {
@@ -692,15 +709,32 @@ private class RationalContinuationLane(
     )
 
     // Publish only a complete pivot. Resource failure leaves the previous basis and tableau usable.
+    // Published row lists are never mutated, so unmodified rows can be shared across pivots.
     private fun pivot(row: Int, enter: Int, seat: ContinuationStatus, budget: ContinuationBudget) {
-        budget.step(input.m.toLong() * width, input.m.toLong() * width * 8L)
-        val next = table.map { it.toMutableList() }
+        budget.step(input.m.toLong(), input.m.toLong() * 8L)
+        val next = table.toMutableList()
         val inverse = reciprocal(table[row][enter], budget)
-        for (j in 0 until width) next[row][j] = multiply(table[row][j], inverse, budget)
+        budget.step(width.toLong(), width.toLong() * 8L)
+        val sourcePivot = table[row]
+        val pivotRow = List(width) { j ->
+            val entry = sourcePivot[j]
+            if (entry.isZero) BigFraction.ZERO else multiply(entry, inverse, budget)
+        }
+        next[row] = pivotRow
         for (i in headings.indices) {
-            if (i == row || table[i][enter].isZero) continue
-            for (j in 0 until width) {
-                next[i][j] = subtract(table[i][j], multiply(table[i][enter], next[row][j], budget), budget)
+            budget.step()
+            if (i == row) continue
+            val factor = table[i][enter]
+            if (factor.isZero) continue
+            budget.step(width.toLong(), width.toLong() * 8L)
+            val sourceRow = table[i]
+            next[i] = List(width) { j ->
+                val pivotEntry = pivotRow[j]
+                if (pivotEntry.isZero) {
+                    sourceRow[j]
+                } else {
+                    subtract(sourceRow[j], multiply(factor, pivotEntry, budget), budget)
+                }
             }
         }
         budget.step()
@@ -711,6 +745,7 @@ private class RationalContinuationLane(
         statuses[enter] = ContinuationStatus.BASIC
         headings[row] = enter
         table = next
+        conflictChecked = false
     }
 
     private fun canonical(j: Int): ContinuationStatus = when {

@@ -49,9 +49,9 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
     is Cardinality -> CardinalityInvariant(boolVars, literals, min, max)
 
     is Circuit -> if (subcircuit) {
-        SubcircuitInvariant(succ, n, CircuitScoring(succ, subcircuit)::computeCost)
+        SubcircuitInvariant(succ, n, CircuitScoring(succ, subcircuit))
     } else {
-        CircuitInvariant(succ, n, CircuitScoring(succ, subcircuit)::computeCost)
+        CircuitInvariant(succ, n, CircuitScoring(succ, subcircuit))
     }
 
     is RootedTree -> RootedTreeInvariant(this)
