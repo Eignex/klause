@@ -316,27 +316,20 @@ private val INT_MAX_BIG = bigIntOf(Int.MAX_VALUE.toLong())
 
 internal fun Lowering.canMaterializeFiniteIntTerm(expr: IntExpr): Boolean {
     if (expr is IntColumn) return !problemBuilder.isOpen(expr.id)
-    val (lo, hi) = exactAffineRange(expr) ?: return false
-    return lo >= INT_MIN_BIG && hi <= INT_MAX_BIG
+    return exactAffineRange(expr) != null && affineFormFitsInt(expr) != null
 }
 
 @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
 private fun Lowering.exactAffineRange(expr: IntExpr): Pair<BigInt, BigInt>? = when (expr) {
-    is IntLit -> if (expr.value == Int.MIN_VALUE) null else bigIntOf(expr.value.toLong()).let { it to it }
+    is IntLit -> bigIntOf(expr.value.toLong()).let { it to it }
     is IntColumn -> if (problemBuilder.isOpen(expr.id)) null else intDomains[expr.id].let {
         bigIntOf(it.min) to bigIntOf(it.max)
     }
-    is IntScale -> {
-        if (expr.coeff == Int.MIN_VALUE) {
-            null
-        } else {
-            exactAffineRange(expr.child)?.let { (lo, hi) ->
-                val c = bigIntOf(expr.coeff.toLong())
-                val scaledLo = if (expr.coeff >= 0) lo * c else hi * c
-                val scaledHi = if (expr.coeff >= 0) hi * c else lo * c
-                if (scaledLo < INT_MIN_BIG || scaledHi > INT_MAX_BIG) null else scaledLo to scaledHi
-            }
-        }
+    is IntScale -> exactAffineRange(expr.child)?.let { (lo, hi) ->
+        val c = bigIntOf(expr.coeff.toLong())
+        val scaledLo = if (expr.coeff >= 0) lo * c else hi * c
+        val scaledHi = if (expr.coeff >= 0) hi * c else lo * c
+        if (scaledLo < INT_MIN_BIG || scaledHi > INT_MAX_BIG) null else scaledLo to scaledHi
     }
     is IntSum -> {
         var lo = BIG_ZERO
@@ -350,14 +343,52 @@ private fun Lowering.exactAffineRange(expr: IntExpr): Pair<BigInt, BigInt>? = wh
             }
             lo += childRange.first
             hi += childRange.second
-            if (lo < INT_MIN_BIG || hi > INT_MAX_BIG) {
-                valid = false
-                break
-            }
         }
-        if (valid) lo to hi else null
+        if (valid && lo >= INT_MIN_BIG && hi <= INT_MAX_BIG) lo to hi else null
     }
     else -> null
+}
+
+// Mirrors `affine(expr)` without throwing so native materialization only runs when every canonical coefficient and
+// constant fits in 32-bit Int.
+@Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
+private fun affineFormFitsInt(expr: IntExpr): Affine? {
+    val intRange = Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()
+    return when (expr) {
+        is IntColumn -> Affine(mapOf(expr.id to 1), 0)
+        is IntLit -> Affine(emptyMap(), expr.value)
+        is IntScale -> {
+            val inner = affineFormFitsInt(expr.child) ?: return null
+            val c = expr.coeff.toLong()
+            val coeffs = HashMap<Int, Int>(inner.coeffs.size)
+            for ((k, v) in inner.coeffs) {
+                val p = v.toLong() * c
+                if (p !in intRange) return null
+                coeffs[k] = p.toInt()
+            }
+            val constant = inner.constant.toLong() * c
+            if (constant !in intRange) return null
+            Affine(coeffs, constant.toInt())
+        }
+        is IntSum -> {
+            val coeffs = HashMap<Int, Long>()
+            var constant = 0L
+            for (ch in expr.children) {
+                val inner = affineFormFitsInt(ch) ?: return null
+                constant += inner.constant.toLong()
+                for ((k, v) in inner.coeffs) coeffs[k] = (coeffs[k] ?: 0L) + v.toLong()
+            }
+            if (constant !in intRange) return null
+            val narrowed = HashMap<Int, Int>(coeffs.size)
+            for ((k, v) in coeffs) {
+                if (v == 0L) continue
+                if (v !in intRange) return null
+                narrowed[k] = v.toInt()
+            }
+            Affine(narrowed, constant.toInt())
+        }
+        else -> null
+    }
 }
 
 internal fun Lowering.assertFloatLinear(constraint: FloatLinearConstraint) {

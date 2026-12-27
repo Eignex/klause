@@ -355,6 +355,23 @@ class CompilerNativeFactorsTest {
             BacktrackSolver(doubleNeg.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
         )
         assertEquals(0L, doubleNegSat.assignment.intValue(0))
+
+        val minConst = SchemaDef<SchemaEntry>(
+            mapOf(
+                "x" to IntSpec(0, 1),
+                "t" to NamedConstraint(
+                    TableConstraint(
+                        terms = listOf(IntSum(listOf(IntRef("x"), IntLit(-2147483647), IntLit(-1)))),
+                        tuples = listOf(listOf(-2147483647)),
+                        negative = false,
+                    ),
+                ),
+            ),
+        ).compile()
+        val minConstSat = assertIs<SolveResult.Sat>(
+            BacktrackSolver(minConst.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        assertEquals(1L, minConstSat.assignment.intValue(0))
     }
 
     @Test
