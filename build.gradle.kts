@@ -31,7 +31,7 @@ val kumulantPins = listOf("kumulant", "kumulant-jvm", "kumulant-linuxx64", "kumu
     .associateWith { "0.3.4-ci.50669543317.1-20261220.192743-1" }
 
 val utilPins = listOf("util", "util-jvm", "util-linuxx64", "util-linuxarm64", "util-macosarm64")
-    .associateWith { "0.0.1-ci.51061822401.1-20261222.125446-1" }
+    .associateWith { "0.0.1-ci.52177262689.1-20261227.215821-1" }
 
 if (providers.environmentVariable("LAB_SOURCE_COMMIT").isPresent) {
     // Lab builds retain complete distributions; each fresh tree discards its incremental indexes.
