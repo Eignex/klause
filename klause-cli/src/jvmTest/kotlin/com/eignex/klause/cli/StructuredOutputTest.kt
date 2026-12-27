@@ -185,18 +185,20 @@ class StructuredOutputTest {
 
         val mps = sourceFile(
             ".mps",
-            "NAME          EQCOL\n" +
-                "ROWS\n" +
-                " N  OBJ\n" +
-                " L  C1\n" +
-                "COLUMNS\n" +
-                "    X=Y       OBJ                 -1\n" +
-                "    X=Y       C1                   1\n" +
-                "RHS\n" +
-                "    RHS1      C1                   2\n" +
-                "BOUNDS\n" +
-                " LO BND       X=Y                  0\n" +
-                "ENDATA\n",
+            """
+            |NAME          EQCOL
+            |ROWS
+            | N  OBJ
+            | L  C1
+            |COLUMNS
+            |    X=Y       OBJ                 -1
+            |    X=Y       C1                   1
+            |RHS
+            |    RHS1      C1                   2
+            |BOUNDS
+            | LO BND       X=Y                  0
+            |ENDATA
+            """.trimMargin() + "\n",
         )
         val json = acceptedCli("--output", "json", mps.absolutePath).trim()
         assertMentions(json, """"status": "optimal"""", """"objective": -2""", """"X=Y": 2""")

@@ -104,7 +104,14 @@ class BufferedBestOutputTest(private val format: String) {
             output.onComplete(Verdict.SATISFIABLE)
         }
 
-        assertEquals("$first\n$second\ns SATISFIABLE\n", text)
+        assertEquals(
+            """
+            $first
+            $second
+            s SATISFIABLE
+            """.trimIndent() + "\n",
+            text,
+        )
     }
 
     private fun capture(block: (ByteArrayOutputStream) -> Unit): String {
