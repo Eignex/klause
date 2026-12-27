@@ -808,8 +808,10 @@ class SymmetryBreakingTest {
     @Test
     fun `precedence generation should bound incidences and respect remaining presolve allowance`() {
         val n = 50
-        val factors = List(n - 1) { i ->
-            Linear(longArrayOf(1L, -1L), intArrayOf(i, i + 1), LinearOp.NE, 0L)
+        val factors = buildList {
+            for (i in 0 until n - 1) add(Linear(longArrayOf(1L, -1L), intArrayOf(i, i + 1), LinearOp.NE, 0L))
+            // Break the chain's reversal symmetry so the anonymous value orbit is the only break candidate.
+            add(Linear(longArrayOf(1L, -1L), intArrayOf(0, 2), LinearOp.NE, 0L))
         }
         val problem = Problem(
             numBoolVars = 0,
@@ -819,23 +821,32 @@ class SymmetryBreakingTest {
         ).bake()
 
         val fundedMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
-        val funded = SymmetryBreaking.breakOnMatrix(fundedMatrix, fundedMatrix.newCursor(), isFinite = true)
+        val fundedBudget = PresolveBudget(Long.MAX_VALUE)
+        val funded = SymmetryBreaking.breakOnMatrix(
+            fundedMatrix,
+            fundedMatrix.newCursor(),
+            isFinite = true,
+            control = fundedBudget.orSpent(ExecutionControl.Never),
+        )
         assertTrue(funded.changed)
         assertFalse(funded.infeasible)
         val reduced = checkNotNull(PresolveMatrixCodec.materialize(fundedMatrix))
         val precedes = reduced.factors.filterIsInstance<ValuePrecede>()
         assertEquals(n - 1, precedes.size)
 
+        val tightLimit = fundedBudget.spent() - 1_000L
         val tightMatrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
-        val tightBudget = PresolveBudget(12_000L)
+        val tightBudget = PresolveBudget(tightLimit)
         val tight = SymmetryBreaking.breakOnMatrix(
             tightMatrix,
             tightMatrix.newCursor(),
             isFinite = true,
             control = tightBudget.orSpent(ExecutionControl.Never),
         )
+        assertFalse(tight.changed)
         assertFalse(tight.infeasible)
-        assertTrue(tightBudget.spent() <= 12_000L)
+        assertTrue(tight.interrupted)
+        assertTrue(tightBudget.spent() <= tightLimit)
         val tightMaterialized = checkNotNull(PresolveMatrixCodec.materialize(tightMatrix))
         assertTrue(tightMaterialized.factors.filterIsInstance<ValuePrecede>().isEmpty())
     }
