@@ -34,6 +34,7 @@ import com.eignex.klause.theory.EncoderSupport
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.qflra.exactTheoryOwnable
 import com.eignex.klause.theory.replacedEncoders
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -331,5 +332,62 @@ class ComponentPlanTest {
         val plan = source.componentPlan()
 
         assertFailsWith<IllegalArgumentException> { plan.forObjectiveRound(holed, appended = false) }
+    }
+
+    @Test
+    fun `pure finite model with CP-only factor should skip linear theory encoding`() {
+        val global = AllDifferent(intArrayOf(0, 1))
+        val row = Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.LE, 5)
+        val source = Problem(0, boundsUpTo(9, 9, 9), arrayOf(global, row))
+        val installations = mutableMapOf<EncodingTarget, Int>()
+        val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
+            val selected = if (factor === global) Encoder(EncoderSupport.UNSUPPORTED)
+            else BuiltInEncoderProvider.select(factor, target)
+            if (!selected.enforcesSource) selected else Encoder(selected.support) { view, encoding ->
+                installations[target] = (installations[target] ?: 0) + 1
+                selected.install(view, encoding)
+            }
+        })
+
+        val plan = source.componentPlan(providers.prepare(source))
+
+        assertEquals(ProblemPipeline.FINITE_CP, plan.theoryPipeline)
+        assertEquals(0, installations[EncodingTarget.LINEAR] ?: 0)
+        assertEquals(0, installations[EncodingTarget.DIFFERENCE] ?: 0)
+    }
+
+    @Test
+    fun `open linear chain should encode once in linear BFS and honor cancellation`() {
+        val n = 400
+        val chain = Array<Factor>(n) { i ->
+            if (i < n - 1) Linear(intArrayOf(1, -1), intArrayOf(i, i + 1), LinearOp.LE, 1)
+            else AllDifferent(intArrayOf(n, n + 1))
+        }
+        val openHi = BooleanArray(n + 2) { it == 0 }
+        val source = Problem(0, n + 2, Array(n + 2) { IntDomain(0, 10) }, chain, openIntHi = openHi)
+        val installations = mutableMapOf<EncodingTarget, Int>()
+        val providers = FactorProjectionProviders(encoder = EncoderProvider { factor, target ->
+            val selected = if (factor is AllDifferent) Encoder(EncoderSupport.UNSUPPORTED)
+            else BuiltInEncoderProvider.select(factor, target)
+            if (!selected.enforcesSource) selected else Encoder(selected.support) { view, encoding ->
+                installations[target] = (installations[target] ?: 0) + 1
+                selected.install(view, encoding)
+            }
+        })
+
+        val plan = source.componentPlan(providers.prepare(source))
+
+        assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
+        assertEquals(n - 1, installations[EncodingTarget.LINEAR])
+        assertFalse(plan.factorEncoded(n - 1))
+        for (i in 0 until n - 1) assertTrue(plan.factorEncoded(i))
+
+        var polls = 0
+        val stopped = source.buildComponentPlan(
+            projections = providers.prepare(source),
+            cancellation = ExecutionControl { ++polls > n + 20 },
+        )
+        assertEquals(ProblemPipeline.UNSUPPORTED_OPEN, stopped.theoryPipeline)
+        assertEquals(EncoderDecline.RESOURCE, stopped.encodingDecline)
     }
 }

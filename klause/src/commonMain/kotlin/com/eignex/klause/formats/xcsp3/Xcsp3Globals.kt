@@ -610,9 +610,26 @@ internal fun Compiler.Builder.binPacking(e: XmlElement) {
         e.child("limits") != null -> {
             val limits = parseInts(e.child("limits")?.textContent)
                 ?: throw UnsupportedXcsp3Exception("binPacking: non-constant <limits>")
-            for (b in limits.indices) {
-                val ind = IntArray(items.size) { i -> eqValue01(items[i], b.toLong() + offset) }
-                factors.add(Linear(sizes.copyOf(), ind, LinearOp.LE, limits[b]))
+            if (limits.any { it < 0 } && sizes.all { it >= 0 }) {
+                factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+                return
+            }
+            val binStart = offset.toLong()
+            val binEnd = binStart + limits.size.toLong() - 1L
+            val uniformLimit = limits.firstOrNull()?.takeIf { cap -> limits.all { it == cap } }
+            val allInRange = uniformLimit != null && items.all {
+                val dom = domains[it]
+                dom.min >= binStart && dom.max <= binEnd
+            }
+            if (uniformLimit != null && uniformLimit >= 0 && sizes.all { it >= 0 } && allInRange) {
+                if (items.isNotEmpty()) {
+                    factors.add(BinPacking(items, LongArray(sizes.size) { sizes[it].toLong() }, uniformLimit.toLong()))
+                }
+            } else {
+                for (b in limits.indices) {
+                    val ind = IntArray(items.size) { i -> eqValue01(items[i], b.toLong() + offset) }
+                    factors.add(Linear(sizes.copyOf(), ind, LinearOp.LE, limits[b]))
+                }
             }
         }
 
@@ -746,28 +763,35 @@ internal fun Compiler.Builder.noOverlapMulti(e: XmlElement, originsText: String)
         throw UnsupportedXcsp3Exception("noOverlap: zeroIgnored=false not supported for boxes")
     }
     val origins = tupleRows(originsText) { ref(it) }
-    val lengths = tupleRows(requireNotNull(e.child("lengths")).textContent) { singleTermVar(it) }
-    require(origins.size == lengths.size) { "noOverlap: <origins>/<lengths> box count mismatch" }
+    val lengthTokens = tupleTokenRows(requireNotNull(e.child("lengths")).textContent)
+    require(origins.size == lengthTokens.size) { "noOverlap: <origins>/<lengths> box count mismatch" }
     if (origins.isEmpty()) return
     val nDim = origins[0].size
-    require(origins.all { it.size == nDim } && lengths.all { it.size == nDim }) {
+    require(origins.all { it.size == nDim } && lengthTokens.all { it.size == nDim }) {
         "noOverlap: inconsistent box dimensionality"
     }
     if (nDim == 2) {
+        val constWidths = parseConstAxis(lengthTokens, axis = 0)
+        val constHeights = parseConstAxis(lengthTokens, axis = 1)
         // Diffn reasons over both axes together, where each pairwise separation clause sees only one pair.
         factors.add(
             Diffn(
                 xs = IntArray(origins.size) { origins[it][0] },
                 ys = IntArray(origins.size) { origins[it][1] },
-                widths = emptyLongArray(),
-                heights = emptyLongArray(),
-                widthVars = IntArray(lengths.size) { lengths[it][0] },
-                heightVars = IntArray(lengths.size) { lengths[it][1] },
+                widths = constWidths ?: emptyLongArray(),
+                heights = constHeights ?: emptyLongArray(),
+                widthVars = if (constWidths != null) null else IntArray(lengthTokens.size) {
+                    singleTermVar(lengthTokens[it][0])
+                },
+                heightVars = if (constHeights != null) null else IntArray(lengthTokens.size) {
+                    singleTermVar(lengthTokens[it][1])
+                },
                 nonStrict = true,
             ),
         )
         return
     }
+    val lengths = lengthTokens.map { row -> IntArray(nDim) { singleTermVar(row[it]) } }
     // A zero length exempts the entire box, even when it lies strictly inside another box.
     val zeroLengths = lengths.map { sides ->
         sides.filter { 0L in domains[it] }.map { reifyLinear(intArrayOf(1), intArrayOf(it), LinearOp.EQ, 0) }
@@ -802,6 +826,28 @@ private inline fun tupleRows(text: String, resolve: (String) -> Int): List<IntAr
         },
     )
     return rows
+}
+
+private fun tupleTokenRows(text: String): List<List<String>> {
+    val rows = ArrayList<List<String>>()
+    val cur = ArrayList<String>()
+    forEachTuple(
+        text,
+        cell = { cur.add(it) },
+        endRow = {
+            rows.add(cur.toList())
+            cur.clear()
+        },
+    )
+    return rows
+}
+
+private fun parseConstAxis(lengthTokens: List<List<String>>, axis: Int): LongArray? {
+    val values = LongArray(lengthTokens.size)
+    for (i in lengthTokens.indices) {
+        values[i] = lengthTokens[i][axis].toLongOrNull() ?: return null
+    }
+    return values
 }
 
 @Suppress("ThrowsCount") // one guard per malformed/unsupported shape (matrix, except, empty list)
