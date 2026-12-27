@@ -1,6 +1,7 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
@@ -9,6 +10,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpEmphasis
@@ -2017,6 +2019,206 @@ class FiniteBnbAdapterTest {
             )
             // Optimum is x0 = 0, x1 = 1, x2 = 0 (or x1 = 0, x2 = 1) with objective -2.
             assertEquals(-2.0, opt.objective, 1e-6)
+        }
+    }
+
+    @Test
+    fun `pure continuous lp reuses node lp solution at fixed leaf without standalone resolve`() {
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = listOf(
+                Linear.real(
+                    intArrayOf(), doubleArrayOf(),
+                    intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, 1.0),
+                    LinearOp.GE, 4.0,
+                ),
+                Linear.real(
+                    intArrayOf(), doubleArrayOf(),
+                    intArrayOf(0, 1), doubleArrayOf(2.0, 1.0),
+                    LinearOp.LE, 6.0,
+                ),
+                Linear.real(
+                    intArrayOf(), doubleArrayOf(),
+                    intArrayOf(1, 2), doubleArrayOf(1.0, 2.0),
+                    LinearOp.LE, 5.0,
+                ),
+            ),
+            numRealVars = 3,
+            realLower = doubleArrayOf(0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(10.0, 10.0, 10.0),
+        ).bake()
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(4.0, 2.0, 1.0))
+        val check: (Sample) -> Boolean = { s ->
+            val y0 = s.reals[0]
+            val y1 = s.reals[1]
+            val y2 = s.reals[2]
+            y0 in -1e-6..10.0 + 1e-6 &&
+                y1 in -1e-6..10.0 + 1e-6 &&
+                y2 in -1e-6..10.0 + 1e-6 &&
+                y0 + y1 + y2 >= 4.0 - 1e-6 &&
+                2.0 * y0 + y1 <= 6.0 + 1e-6 &&
+                y1 + 2.0 * y2 <= 5.0 + 1e-6
+        }
+        val lpConfig = LpConfig(LpEmphasis.DEFAULT)
+
+        FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig, toleranceCheck = check),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            readExternalBound = { Double.POSITIVE_INFINITY },
+        ).use { search ->
+            val opt = assertIs<MinimizeResult.Optimal>(
+                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+            )
+            assertEquals(7.0, opt.objective, 1e-6)
+            assertTrue(check(opt.assignment))
+            assertEquals(0.0, opt.stats.lp.standalonePasses.sum)
+        }
+
+        FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(false),
+            readExternalBound = { Double.POSITIVE_INFINITY },
+        ).use { search ->
+            val opt = assertIs<MinimizeResult.Optimal>(
+                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+            )
+            assertEquals(7.0, opt.objective, 1e-6)
+            assertNotNull(opt.assignment.exactReals)
+            assertTrue(check(opt.assignment))
+        }
+    }
+
+    @Test
+    fun `fixed leaf reoptimizes reals when reduced cost fixing changes discrete assignment`() {
+        // Root LP sits at x0 = 1/3, x1 = 0, y = 2/3 (objective 4/3). Under external cutoff 5.0,
+        // reduced-cost fixing pins x1 = 0 and CP propagates x0 = 1. The stale node LP point y = 2/3
+        // remains feasible for y >= 1 - x0 but is suboptimal (2.667 vs true optimum 2.0 at y = 0).
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
+            factors = listOf(
+                Linear(intArrayOf(3, 3), intArrayOf(0, 1), LinearOp.GE, 1),
+                Linear.real(
+                    intArrayOf(0), doubleArrayOf(-1.0),
+                    intArrayOf(0), doubleArrayOf(-1.0),
+                    LinearOp.LE, -1.0,
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        ).bake()
+        val objective = LinearObjective(
+            intCoefficients = longArrayOf(2L, 100L),
+            realCoefficients = doubleArrayOf(1.0),
+        )
+        val check: (Sample) -> Boolean = { s ->
+            val y = s.reals[0]
+            y in -1e-6..10.0 + 1e-6 &&
+                3L * s.ints[0] + 3L * s.ints[1] >= 1L &&
+                s.ints[0] + y >= 1.0 - 1e-6
+        }
+        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+
+        FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig, toleranceCheck = check),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            readExternalBound = { 5.0 },
+            bnbConfig = BnbConfig(rootCutRounds = false),
+        ).use { search ->
+            val opt = assertIs<MinimizeResult.Optimal>(
+                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+            )
+            assertEquals(2.0, opt.objective, 1e-6)
+            assertEquals(listOf(1L, 0L), opt.assignment.ints.toList())
+            assertEquals(0.0, opt.assignment.reals[0], 1e-6)
+        }
+    }
+
+    @Test
+    fun `fallback branching splits wide sparse integer domain without midpoint overflow`() {
+        val wide = 6_000_000_000_000_000_000L
+        val problem = intProblem(
+            arrayOf(intDomainFromSurvivors(longArrayOf(-wide, wide)), IntDomain(0L, wide)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+            Linear(intArrayOf(-1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(0L, 1L))
+        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+
+        FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig, nodeBudget = NodeBudget(20L)),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            readExternalBound = { Double.POSITIVE_INFINITY },
+            bnbConfig = BnbConfig(rootCutRounds = false),
+        ).use { search ->
+            val opt = assertIs<MinimizeResult.Optimal>(
+                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+            )
+            assertEquals(wide.toDouble(), opt.objective, 1e6)
+            assertTrue(opt.assignment.ints[0] == -wide || opt.assignment.ints[0] == wide)
+            assertEquals(wide, opt.assignment.ints[1])
+        }
+    }
+
+    @Test
+    fun `integral milp node lp reuses real coordinates without standalone resolve`() {
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 3)),
+            factors = listOf(
+                Linear.real(
+                    intArrayOf(0), doubleArrayOf(1.0),
+                    intArrayOf(0), doubleArrayOf(1.0),
+                    LinearOp.GE, 2.5,
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(5.0),
+        ).bake()
+        val objective = LinearObjective(
+            intCoefficients = longArrayOf(3L),
+            realCoefficients = doubleArrayOf(1.0),
+        )
+        val check: (Sample) -> Boolean = { s ->
+            val y = s.reals[0]
+            y in -1e-6..5.0 + 1e-6 && s.ints[0] + y >= 2.5 - 1e-6
+        }
+        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
+
+        FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig, toleranceCheck = check),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            readExternalBound = { Double.POSITIVE_INFINITY },
+            bnbConfig = BnbConfig(rootCutRounds = false),
+        ).use { search ->
+            val opt = assertIs<MinimizeResult.Optimal>(
+                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+            )
+            assertEquals(2.5, opt.objective, 1e-6)
+            assertEquals(0L, opt.assignment.ints[0])
+            assertEquals(2.5, opt.assignment.reals[0], 1e-6)
+            assertEquals(0.0, opt.stats.lp.standalonePasses.sum)
         }
     }
 }
