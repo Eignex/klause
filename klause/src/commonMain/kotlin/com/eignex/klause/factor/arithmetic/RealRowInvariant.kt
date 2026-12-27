@@ -294,7 +294,7 @@ internal class FloatLinearInvariant private constructor(
     private fun bodyDegree(hi: Double, lo: Double, softCap: Int, tol: Double, u: Double): Int {
         val miss = shortfall(hi, lo, tol, u)
         if (miss == 0.0) return 0
-        if (!miss.isFinite()) return softCap
+        if (!miss.isFinite()) return compressViolation(Long.MAX_VALUE, softCap)
         val units = ceil(miss / u)
         return compressViolation(
             if (units >= Long.MAX_VALUE.toDouble()) Long.MAX_VALUE else maxOf(1L, units.toLong()),
@@ -305,7 +305,7 @@ internal class FloatLinearInvariant private constructor(
     private fun degree(sum: CompensatedDoubleSum, active: Boolean, state: LocalSearchState): Int {
         val softCap = state.violationSoftCap
         if (reification == Linear.Reification.IMPLIED && !active) return 0
-        if (sum.overflowed) return softCap
+        if (sum.overflowed) return compressViolation(Long.MAX_VALUE, softCap)
         val tol = toleranceFor(state)
         val u = unitFor(state)
         return when (reification) {

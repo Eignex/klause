@@ -1,9 +1,12 @@
 package com.eignex.klause.factor.scheduling
 
+import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
 import kotlin.random.Random
@@ -109,6 +112,67 @@ class DiffnInvariantTest {
             check.recompute()
             check.apply(move)
             assertEquals(0L, check.cost, "$move")
+        }
+    }
+
+    @Test
+    fun `overlap count above signed int max should remain violated with positive degree`() {
+        val count = 65_537
+        val xs = IntArray(count) { if (it == 0) 2 else 0 }
+        val ys = IntArray(count) { if (it == 0) 3 else 1 }
+        val factor = Diffn(xs, ys, LongArray(count) { 1L }, LongArray(count) { 1L })
+        val problem = Problem(0, 4, Array(4) { IntDomain(0, 1) }, listOf(factor))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+
+        state.assignAndRecompute(0L, 0L, 0L, 0L)
+        val initialPairs = count.toLong() * (count - 1).toLong() / 2L
+        val expectedInitial = compressViolation(initialPairs, state.violationSoftCap)
+        val afterPairs = (count - 1).toLong() * (count - 2).toLong() / 2L
+        val expectedAfter = compressViolation(afterPairs, state.violationSoftCap)
+
+        assertTrue(state.factors[0].isViolated(state, 0))
+        assertEquals(expectedInitial, state.factors[0].violationDegree(state, 0))
+        assertEquals(expectedInitial.toLong(), state.cost)
+        assertEquals(expectedAfter - expectedInitial, state.factors[0].deltaIfIntSet(state, 0, 2, 1L))
+
+        state.apply(Move.IntSet(2, 1L))
+
+        assertTrue(state.factors[0].isViolated(state, 0))
+        assertEquals(expectedAfter, state.factors[0].violationDegree(state, 0))
+        assertEquals(expectedAfter.toLong(), state.cost)
+    }
+
+    @Test
+    fun `sweep overlap count should match pairwise count on touching and extreme rectangles`() {
+        val domain = IntDomain(0, Long.MAX_VALUE)
+        val factor = Diffn(
+            xs = intArrayOf(0, 1, 2, 3, 4, 5),
+            ys = intArrayOf(6, 7, 8, 9, 10, 11),
+            widths = longArrayOf(2, 2, 2, 2, 1, 2),
+            heights = longArrayOf(2, 2, 2, 2, 1, 2),
+        )
+        val problem = Problem(0, 12, Array(12) { domain }, listOf(factor))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignAndRecompute(
+            0L, 2L, 0L, 1L, Long.MAX_VALUE, Long.MAX_VALUE,
+            0L, 0L, 2L, 1L, Long.MAX_VALUE, Long.MAX_VALUE,
+        )
+
+        assertEquals(4, state.factors[0].violationDegree(state, 0))
+
+        for (nonStrict in listOf(true, false)) {
+            val zeroFactor = Diffn(
+                xs = intArrayOf(0, 1),
+                ys = intArrayOf(2, 3),
+                widths = longArrayOf(4, 0),
+                heights = longArrayOf(4, 1),
+                nonStrict = nonStrict,
+            )
+            val zeroProblem = Problem(0, 4, Array(4) { IntDomain(0, 4) }, listOf(zeroFactor))
+            val zeroState = LocalSearchState(LocalSearchModel.open(zeroProblem), Random(0))
+            zeroState.assignAndRecompute(0L, 1L, 0L, 1L)
+
+            assertEquals(if (nonStrict) 0 else 1, zeroState.factors[0].violationDegree(zeroState, 0))
         }
     }
 }
