@@ -1,5 +1,9 @@
 package com.eignex.klause.count
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
+import com.eignex.klause.boolProblem
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -41,15 +45,34 @@ class XorHashFamilyTest {
     }
 
     @Test
-    fun `every hash should range only over the sampling set and be non-empty`() {
+    fun `every hash should range only over the sampling set`() {
         val set = samplingSet.toHashSet()
         for (h in XorHashFamily(samplingSet, seed = 7L).draw(8)) {
-            assertTrue(h.literals.isNotEmpty())
             for (lit in h.literals) {
                 assertTrue(Lit.variable(lit) in set, "hash touched a var outside the sampling set")
             }
             assertTrue(h.targetParity == 0 || h.targetParity == 1)
         }
+    }
+
+    @Test
+    fun `one variable projection should emit empty draws so assignments can collide`() {
+        val hashes = XorHashFamily(intArrayOf(0), seed = 0L).draw(100)
+        val emptyCount = hashes.count { it.literals.isEmpty() }
+        val singletonCount = hashes.count { it.literals.size == 1 }
+
+        assertTrue(emptyCount > 0, "expected empty draws for pairwise independence")
+        assertTrue(singletonCount > 0, "expected singleton draws")
+
+        val base = boolProblem(1).bake()
+        val tautology = BacktrackSolver(base.withHashes(listOf(Xor(intArrayOf(), 0))).bake())
+            .enumerate(BacktrackParams(randomSeed = 0L))
+            .toList()
+        val contradiction = BacktrackSolver(base.withHashes(listOf(Xor(intArrayOf(), 1))).bake())
+            .enumerate(BacktrackParams(randomSeed = 0L))
+            .toList()
+        assertEquals(2, tautology.size)
+        assertEquals(0, contradiction.size)
     }
 
     @Test

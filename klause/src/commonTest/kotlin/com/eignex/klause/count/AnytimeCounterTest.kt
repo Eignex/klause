@@ -97,6 +97,7 @@ class AnytimeCounterTest {
         val solver = BacktrackSolver(Problem(2, 2, Array(2) { IntDomain(0, 2) }, emptyArray()).bake())
         val config = ExactCountConfig(samplingSet = intArrayOf(1), intSamplingSet = intArrayOf(0), reportEvery = 1L)
 
+        val expectedLower = listOf(0L, 0L, 1L, 2L, 3L, 3L, 4L, 5L, 6L)
         for (budget in 1L..9L) {
             val reports = solver.exactCount(config.copy(maxChecks = budget)).toList()
 
@@ -109,7 +110,7 @@ class AnytimeCounterTest {
                 assertTrue(next.lower >= previous.lower)
                 assertTrue(next.upper <= previous.upper)
             }
-            assertEquals(maxOf(0L, budget - 3L), reports.last().lower, "budget=$budget")
+            assertEquals(expectedLower[budget.toInt() - 1], reports.last().lower, "budget=$budget")
             assertEquals(budget == 9L, reports.last().exact, "budget=$budget")
         }
     }
@@ -118,8 +119,8 @@ class AnytimeCounterTest {
     fun `infeasible children should tighten the upper bound without discarding feasible siblings`() {
         val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))))
         val solver = BacktrackSolver(problem.bake())
-        val lowerBounds = listOf(0L, 0L, 0L, 1L, 2L, 2L, 3L)
-        val upperBounds = listOf(4L, 4L, 4L, 4L, 4L, 3L, 3L)
+        val lowerBounds = listOf(0L, 0L, 0L, 1L, 1L, 2L, 3L)
+        val upperBounds = listOf(4L, 4L, 3L, 3L, 3L, 3L, 3L)
 
         for (budget in 1L..7L) {
             val reports = solver.exactCount(ExactCountConfig(maxChecks = budget, reportEvery = 1L)).toList()
@@ -248,5 +249,34 @@ class AnytimeCounterTest {
             assertTrue(next.lower >= previous.lower)
             assertTrue(next.upper <= previous.upper)
         }
+    }
+
+    @Test
+    fun `exact counting over a large free Boolean projection should avoid quadratic suffix storage`() {
+        val solver = BacktrackSolver(boolProblem(100_000).bake())
+
+        val cancelled = solver.exactCount(
+            ExactCountConfig(maxChecks = 1L, cancellation = ExecutionControl { true }),
+        ).last()
+        val singleCheck = solver.exactCount(ExactCountConfig(maxChecks = 1L)).last()
+
+        for (result in listOf(cancelled, singleCheck)) {
+            assertEquals(0L, result.lower)
+            assertEquals(Long.MAX_VALUE, result.upper)
+            assertFalse(result.exact)
+        }
+    }
+
+    @Test
+    fun `exact counting should descend into a child and report before expanding wide siblings`() {
+        val solver = BacktrackSolver(intColumns(IntDomain(1L, 1_000_000L), IntDomain(0L, 1L)).bake())
+
+        val reports = solver.exactCount(ExactCountConfig(maxChecks = 4L, reportEvery = 1L)).toList()
+
+        assertTrue(reports.size >= 4, "expected per-check reports, got ${reports.size}")
+        assertTrue(reports.any { it.lower == 1L }, "expected intermediate leaf report: $reports")
+        assertEquals(2L, reports.last().lower)
+        assertEquals(2_000_000L, reports.last().upper)
+        assertFalse(reports.last().exact)
     }
 }

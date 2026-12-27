@@ -1,8 +1,8 @@
 package com.eignex.klause.count
 
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import kotlin.math.ceil
 import kotlin.math.floor
@@ -19,17 +19,30 @@ import kotlin.random.Random
 // `thresh = 1 + 9.84·(1 + ε/(1+ε))·(1 + 1/ε)²` projected models.
 internal object ApproxMC {
 
-    fun run(problem: BakedProblem, config: ApproxCountConfig): Count =
-        count(problem, config).copy(semantics = problem.semantics)
+    internal data class Estimate(val count: Count, val log2Estimate: Double)
 
-    private fun count(problem: BakedProblem, config: ApproxCountConfig): Count {
+    fun run(problem: BakedProblem, config: ApproxCountConfig): Count =
+        estimate(problem, config).count
+
+    internal fun estimate(problem: BakedProblem, config: ApproxCountConfig): Estimate {
+        val result = count(problem, config)
+        return result.copy(count = result.count.copy(semantics = problem.semantics))
+    }
+
+    private fun count(problem: BakedProblem, config: ApproxCountConfig): Estimate {
         val cancellation = config.cancellation
         if (cancellation()) {
-            return Count(estimate = 0L, lower = 0L, upper = Long.MAX_VALUE, exact = false, confidence = 0.0)
+            return Estimate(
+                Count(estimate = 0L, lower = 0L, upper = Long.MAX_VALUE, exact = false, confidence = 0.0),
+                Double.NEGATIVE_INFINITY,
+            )
         }
         val ctx = CellContext.resolve(problem, config.samplingSet, config.intSamplingSet, cancellation)
         if (cancellation()) {
-            return Count(estimate = 0L, lower = 0L, upper = Long.MAX_VALUE, exact = false, confidence = 0.0)
+            return Estimate(
+                Count(estimate = 0L, lower = 0L, upper = Long.MAX_VALUE, exact = false, confidence = 0.0),
+                Double.NEGATIVE_INFINITY,
+            )
         }
         val eps = config.epsilon
         val thresh = threshold(eps)
@@ -37,39 +50,103 @@ internal object ApproxMC {
         val base = cellCount(ctx, hashes = emptyList(), cap = thresh, cancellation = cancellation)
         if (base.complete) {
             val c = base.count.toLong()
-            return Count(estimate = c, lower = c, upper = c, exact = true, confidence = 1.0)
+            val log2C = if (c > 0L) log2(c.toDouble()) else Double.NEGATIVE_INFINITY
+            return Estimate(Count(estimate = c, lower = c, upper = c, exact = true, confidence = 1.0), log2C)
         }
 
         if (!base.capped) {
             val lo = base.count.toLong()
-            return Count(estimate = lo, lower = lo, upper = Long.MAX_VALUE, exact = false, confidence = 0.0)
+            return Estimate(
+                Count(estimate = lo, lower = lo, upper = Long.MAX_VALUE, exact = false, confidence = 0.0),
+                Double.NEGATIVE_INFINITY,
+            )
         }
         val t = iterationCount(config.delta)
         val baseSeed = config.seed ?: Random.Default.nextLong()
-        val estimates = LongArrayList(t)
+        val estimates = ArrayList<CoreResult>(t)
         // Seed each iteration's m-search from the previous iteration's transition point (ApproxMC2).
         var prevM = 1
         for (i in 0 until t) {
             if (cancellation()) break
             val res = core(ctx, thresh, seed = baseSeed + i.toLong(), startM = prevM, cancellation = cancellation)
                 ?: break
-            estimates.add(res.estimate)
+            estimates.add(res)
             prevM = res.mStar
         }
         if (estimates.size < t) {
             // Dropping interrupted iterations changes both the sample size and its distribution, so
             // the requested confidence does not follow from the surviving cells.
             val lo = base.count.toLong()
-            return Count(estimate = lo, lower = lo, upper = Long.MAX_VALUE, exact = false, confidence = 0.0)
+            return Estimate(
+                Count(estimate = lo, lower = lo, upper = Long.MAX_VALUE, exact = false, confidence = 0.0),
+                Double.NEGATIVE_INFINITY,
+            )
         }
-        val estimate = median(estimates)
+        val med = median(estimates)
+        val estimate = scaleCellCount(med.cellCount, med.hashes)
+        val log2Est = log2(med.cellCount.toDouble()) + med.hashes.toDouble()
         // The (ε, δ) guarantee: the true count lies in [estimate/(1+ε), estimate·(1+ε)] w.p. ≥ 1-δ.
         val lower = floor(estimate / (1.0 + eps)).toLong()
         val upper = ceil(estimate * (1.0 + eps)).toLong()
-        return Count(estimate = estimate, lower = lower, upper = upper, exact = false, confidence = 1.0 - config.delta)
+        return Estimate(
+            Count(estimate = estimate, lower = lower, upper = upper, exact = false, confidence = 1.0 - config.delta),
+            log2Est,
+        )
     }
 
-    private data class CoreResult(val estimate: Long, val mStar: Int)
+    // Represents the exact unsaturated estimate `cellCount * 2^hashes` (`cellCount >= 1`, `hashes >= 0`).
+    private class CoreResult(val cellCount: Int, val hashes: Int, val mStar: Int) : Comparable<CoreResult> {
+        override fun compareTo(other: CoreResult): Int {
+            val bitsA = Int.SIZE_BITS - cellCount.countLeadingZeroBits()
+            val bitsB = Int.SIZE_BITS - other.cellCount.countLeadingZeroBits()
+            val msbA = (bitsA - 1).toLong() + hashes.toLong()
+            val msbB = (bitsB - 1).toLong() + other.hashes.toLong()
+            if (msbA != msbB) return msbA.compareTo(msbB)
+            val normA = cellCount shl (Int.SIZE_BITS - 1 - bitsA)
+            val normB = other.cellCount shl (Int.SIZE_BITS - 1 - bitsB)
+            return normA.compareTo(normB)
+        }
+    }
+
+    // Lazy prefix cache over one random hash family; draws rows on demand while polling cancellation.
+    private class LazyCellOracle(
+        private val ctx: CellContext,
+        private val thresh: Int,
+        seed: Long,
+        private val cancellation: ExecutionControl,
+    ) {
+        private val family = XorHashFamily(ctx.hashDomain, seed)
+        private val drawnHashes = ArrayList<Xor>()
+        private val cache = MutableIntObjectMap<CellResult>()
+        var interrupted: Boolean = false
+            private set
+
+        fun cellAt(m: Int): CellResult? {
+            cache.get(m)?.let { return it }
+            while (drawnHashes.size < m) {
+                val next = family.drawNext(cancellation)
+                if (next == null) {
+                    interrupted = true
+                    return null
+                }
+                drawnHashes.add(next)
+            }
+            val res = cellCount(ctx, drawnHashes.subList(0, m), cap = thresh, cancellation = cancellation)
+            cache.put(m, res)
+            return res
+        }
+
+        // fits(m): the m-hash cell holds ≤ thresh projections; fits(0) is false (caller checked base).
+        fun fits(m: Int): Boolean {
+            if (cancellation()) {
+                interrupted = true
+                return false
+            }
+            val cell = cellAt(m) ?: return false
+            if (!cell.complete && !cell.capped) interrupted = true
+            return cell.complete
+        }
+    }
 
     // One iteration over a nested hash sequence. The cell count is non-increasing in m, so a galloping and
     // bisection search seeded from the previous transition finds the smallest fitting m in O(log n) solves. An
@@ -84,68 +161,59 @@ internal object ApproxMC {
     ): CoreResult? {
         val n = ctx.hashDomain.size
         if (n == 0 || cancellation()) return null
-        val allHashes = XorHashFamily(ctx.hashDomain, seed).draw(n)
-        val cache = MutableIntObjectMap<CellResult>()
-        fun cellAt(m: Int): CellResult = cache.getOrPut(m) {
-            cellCount(ctx, allHashes.subList(0, m), cap = thresh, cancellation = cancellation)
-        }
-
-        // fits(m): the m-hash cell holds ≤ thresh projections; fits(0) is false (caller checked base).
-        var interrupted = false
-        fun fits(m: Int): Boolean {
-            if (cancellation()) {
-                interrupted = true
-                return false
-            }
-            val cell = cellAt(m)
-            if (!cell.complete && !cell.capped) interrupted = true
-            return cell.complete
-        }
+        val oracle = LazyCellOracle(ctx, thresh, seed, cancellation)
 
         // Gallop out from the pivot to bracket lo (largest known non-fitting) < hi (smallest fitting).
         val pivot = startM.coerceIn(1, n)
-        val lo: Int
-        var hi: Int
-        val pivotFits = fits(pivot)
-        if (interrupted) return null
-        if (pivotFits) {
-            hi = pivot
-            var step = 1
-            var probe = pivot - 1
-            while (probe >= 1 && fits(probe)) {
-                hi = probe
-                step *= 2
-                probe -= step
-            }
-            if (interrupted) return null
-            lo = probe.coerceAtLeast(0)
-        } else {
-            var probe = pivot
-            var step = 1
-            hi = pivot + 1
-            while (hi <= n && !fits(hi)) {
-                if (interrupted) return null
-                probe = hi
-                step *= 2
-                hi += step
-            }
-            if (interrupted || hi > n) return null // finest cell still over thresh
-            lo = probe
-        }
-        // Bisect (lo, hi]: !fits(lo), fits(hi).
-        var low = lo
-        var high = hi
+        val pivotFits = oracle.fits(pivot)
+        if (oracle.interrupted) return null
+        val bracket = if (pivotFits) gallopDown(oracle, pivot) else gallopUp(oracle, pivot, n)
+        if (oracle.interrupted || bracket == null) return null
+
+        // Bisect (low, high]: !fits(low), fits(high).
+        var low = bracket.first
+        var high = bracket.second
         while (high - low > 1) {
             val mid = low + (high - low) / 2
-            val midFits = fits(mid)
-            if (interrupted) return null
+            val midFits = oracle.fits(mid)
+            if (oracle.interrupted) return null
             if (midFits) high = mid else low = mid
         }
         val mStar = high
 
-        val cell = cellAt(mStar)
-        if (cell.count > 0) return CoreResult(scaleCellCount(cell.count, mStar), mStar)
-        return CoreResult(scaleCellCount(thresh, mStar - 1), mStar) // empty cell: recover from mStar-1
+        val cell = oracle.cellAt(mStar) ?: return null
+        if (cell.count > 0) return CoreResult(cell.count, mStar, mStar)
+        return CoreResult(thresh, mStar - 1, mStar) // empty cell: recover from mStar-1
+    }
+
+    private fun gallopDown(oracle: LazyCellOracle, pivot: Int): Pair<Int, Int>? {
+        var hi = pivot
+        var step = 1
+        var lo = 0
+        while (hi > step) {
+            val candidate = hi - step
+            if (!oracle.fits(candidate)) {
+                lo = candidate
+                break
+            }
+            hi = candidate
+            step = if (step <= hi / 2) step * 2 else hi
+        }
+        return if (oracle.interrupted) null else lo to hi
+    }
+
+    private fun gallopUp(oracle: LazyCellOracle, pivot: Int, n: Int): Pair<Int, Int>? {
+        var probe = pivot
+        var step = 1
+        while (probe < n) {
+            val candidate = if (n - probe <= step) n else probe + step
+            if (oracle.fits(candidate)) return probe to candidate
+            if (oracle.interrupted) return null
+            probe = candidate
+            val remaining = n - probe
+            step = if (step <= remaining / 2) step * 2 else remaining
+        }
+        return null // finest cell still over thresh
     }
 
     internal fun scaleCellCount(count: Int, hashes: Int): Long = when {
@@ -159,14 +227,16 @@ internal object ApproxMC {
         return ceil(1.0 + 9.84 * factor).toInt()
     }
 
-    // Forced odd so the median is unambiguous.
-    private fun iterationCount(delta: Double): Int {
-        val t = ceil(17.0 * (ln(3.0 / delta) / ln(2.0))).toInt().coerceAtLeast(1)
+    // Forced odd so the median is unambiguous. Subtracting logs avoids 3.0 / delta overflowing on subnormal delta.
+    internal fun iterationCount(delta: Double): Int {
+        val t = ceil(17.0 * ((ln(3.0) - ln(delta)) / ln(2.0))).toInt().coerceAtLeast(1)
         return if (t % 2 == 0) t + 1 else t
     }
 
-    private fun median(values: LongArrayList): Long {
+    private fun median(values: MutableList<CoreResult>): CoreResult {
         values.sort()
         return values[values.size / 2]
     }
+
+    private fun log2(x: Double): Double = ln(x) / ln(2.0)
 }

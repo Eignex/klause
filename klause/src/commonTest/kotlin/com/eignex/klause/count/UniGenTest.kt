@@ -5,9 +5,11 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.bake
@@ -181,5 +183,44 @@ class UniGenTest {
 
         assertEquals(SamplingStopReason.NoUsableCell, stopped.reason)
         assertTrue(callerCancelled, "sampling stopped before caller cancellation fired")
+    }
+
+    @Test
+    fun `accurate sampling should sample past 63 free Booleans when count saturates`() {
+        var polls = 0
+        val model = boolProblem(68).bake()
+        val config = SamplingConfig(
+            quality = SampleQuality.ACCURATE,
+            seed = 0L,
+            countDelta = 0.9,
+            cancellation = ExecutionControl { ++polls > 50_000 },
+        )
+
+        val sample = BacktrackSolver(model).samples(config, BacktrackParams(randomSeed = 0L)).first()
+
+        assertEquals(68, sample.numBoolVars)
+    }
+
+    @Test
+    fun `accurate sampling should draw only needed hashes on wide projections`() {
+        val total = 40_006
+        val units = Array(40_000) { Clause(intArrayOf(Lit.make(it + 6, true))) }
+        val model = Problem(total, 0, emptyArray(), units).bake()
+        val config = SamplingConfig(quality = SampleQuality.ACCURATE, seed = 0L)
+
+        val sample = BacktrackSolver(model).samples(config, BacktrackParams(randomSeed = 0L)).first()
+
+        assertEquals(total, sample.numBoolVars)
+        assertTrue(sample.boolValue(6))
+    }
+
+    @Test
+    fun `accurate sampling should support sparse integers wider than 31 bits`() {
+        val widePair = intDomainFromSurvivors(longArrayOf(0L, 4_294_967_296L))
+        val model = intColumns(widePair)
+
+        val sample = accurateSamples(model, seed = 0L).first()
+
+        assertTrue(sample.intValue(0) == 0L || sample.intValue(0) == 4_294_967_296L)
     }
 }

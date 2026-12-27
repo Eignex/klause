@@ -9,6 +9,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
@@ -92,5 +93,26 @@ class IntBitChannelTest {
         val ch = IntBitChannel.channel(base, intArrayOf())
         assertEquals(base, ch.problem)
         assertTrue(ch.bitsPerVar.isEmpty())
+    }
+
+    @Test
+    fun `sparse domain separated by more than 31 bits should channel by present values`() {
+        val clamp = 1L shl 62
+        val cases = listOf(
+            longArrayOf(0L, 4_294_967_296L) to 1,
+            longArrayOf(-clamp, 0L, clamp) to 2,
+        )
+        for ((survivors, expectedBits) in cases) {
+            val base = ints(listOf(intDomainFromSurvivors(survivors)))
+
+            val ch = IntBitChannel.channel(base, intArrayOf(0))
+
+            assertEquals(expectedBits, ch.bitsPerVar[0].size)
+            val values = BacktrackSolver(ch.problem).enumerate(BacktrackParams(randomSeed = 0L))
+                .map { it.ints[0] }
+                .toList()
+                .sorted()
+            assertEquals(survivors.toList(), values)
+        }
     }
 }

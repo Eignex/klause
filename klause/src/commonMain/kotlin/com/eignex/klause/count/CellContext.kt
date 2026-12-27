@@ -7,6 +7,7 @@ import com.eignex.klause.backtrack.projectedOutcomes
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.withSourceSemantics
 import com.eignex.klause.solution.Sample
@@ -106,17 +107,34 @@ internal class CellContext private constructor(
             intSet: IntArray,
             cancellation: ExecutionControl,
         ): CellContext {
+            // Root-fixed Booleans add only a constant bit to each parity row, which is absorbed into
+            // the uniform random RHS without changing the hash distribution over satisfying models.
+            val freeBools = freeBoolVars(base, boolSet)
             if (intSet.isEmpty()) {
-                return CellContext(base, boolSet, boolSet, intSet, base.numBoolVars, base.numIntVars)
+                return CellContext(base, freeBools, boolSet, intSet, base.numBoolVars, base.numIntVars)
             }
             val channel = IntBitChannel.channel(base, intSet, cancellation)
             val bits = channel.allBits()
-            // The original Boolean projection vars keep their ids; the hashes also range over the
+            // The original free Boolean projection vars keep their ids; the hashes also range over the
             // channel bits that encode the chosen integer variables.
-            val domain = IntArray(boolSet.size + bits.size)
-            boolSet.copyInto(domain)
-            bits.copyInto(domain, destinationOffset = boolSet.size)
+            val domain = IntArray(freeBools.size + bits.size)
+            freeBools.copyInto(domain)
+            bits.copyInto(domain, destinationOffset = freeBools.size)
             return CellContext(channel.problem, domain, boolSet, intSet, base.numBoolVars, base.numIntVars)
+        }
+
+        private fun freeBoolVars(base: BakedProblem, boolSet: IntArray): IntArray {
+            val deductions = base.rootDeductions as? PropagationResult.Implied ?: return boolSet
+            if (deductions.boolKeys.isEmpty() || boolSet.isEmpty()) return boolSet
+            val fixed = BooleanArray(base.numBoolVars)
+            for (v in deductions.boolKeys) fixed[v] = true
+            var freeCount = 0
+            for (v in boolSet) if (v !in fixed.indices || !fixed[v]) freeCount++
+            if (freeCount == boolSet.size) return boolSet
+            val out = IntArray(freeCount)
+            var w = 0
+            for (v in boolSet) if (v !in fixed.indices || !fixed[v]) out[w++] = v
+            return out
         }
     }
 }
