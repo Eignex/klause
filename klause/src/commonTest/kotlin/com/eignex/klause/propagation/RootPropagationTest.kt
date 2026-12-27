@@ -17,6 +17,9 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solver.*
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.emptyBooleanArray
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.arrays.emptyLongArray
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -30,6 +33,10 @@ class RootPropagationTest {
         for (values in listOf(longArrayOf(0, 100_000), longArrayOf(Long.MIN_VALUE, 0, Long.MAX_VALUE))) {
             val problem = Problem(0, 1, arrayOf(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE)), emptyArray())
             val assumptions = Assumptions(
+                emptyIntArray(),
+                emptyBooleanArray(),
+                emptyIntArray(),
+                emptyLongArray(),
                 deductions = DeducedRestrictions(
                     intSetKeys = intArrayOf(0),
                     intSetOffsets = intArrayOf(0, values.size),
