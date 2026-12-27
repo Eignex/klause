@@ -55,6 +55,9 @@ internal class ToleranceRowScale private constructor(
         return ToleranceRowScale(outStart, outExponents)
     }
 
+    fun sameExponents(other: ToleranceRowScale): Boolean =
+        groupStart.contentEquals(other.groupStart) && exponents.contentEquals(other.exponents)
+
     companion object {
         // Equilibrates the rows `forEachEntry` lists over `columns` columns. A non-finite coefficient leaves the
         // whole matrix unscaled, as does one whose nonzero magnitudes all lie inside the no-scaling window. Every

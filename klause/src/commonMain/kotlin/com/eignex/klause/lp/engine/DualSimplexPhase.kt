@@ -227,6 +227,8 @@ internal class DualSimplexPhase(
                     monitor.checkpoint(progress)
                     if (cancellation()) return stop(LpFloatTermination.CANCELLED, false)
                     if (control.workExhausted()) return stop(LpFloatTermination.WORK, false)
+                } else if (tuning.perturbationMaxRounds > 0) {
+                    return DualPhaseResult.STALLED_PRIMAL_HANDOFF
                 }
             }
             if (!feasibilityOnly) reducedPricing.prepare(carryPricing)
@@ -959,6 +961,7 @@ internal enum class DualPhaseResult {
     OPTIMAL,
     RESTART,
     PRIMAL_HANDOFF,
+    STALLED_PRIMAL_HANDOFF,
     STOPPED,
     INFEASIBLE,
     NUMERICAL_FAILURE,

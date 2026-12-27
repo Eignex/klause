@@ -1878,6 +1878,10 @@ internal class RevisedSimplex(
                 costPerturbation.clear()
                 CoreStepOutcome.Done(handArtificialBasisToPrimal(progress, retainedRepair))
             }
+            DualPhaseResult.STALLED_PRIMAL_HANDOFF -> {
+                costPerturbation.clear()
+                CoreStepOutcome.Done(solvePrimalCore(null, reuse = false, reset = false, progress = progress))
+            }
             DualPhaseResult.NUMERICAL_FAILURE -> {
                 costPerturbation.clear()
                 numericalFailure = true

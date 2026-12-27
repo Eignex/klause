@@ -95,10 +95,6 @@ open class Problem internal constructor(
     internal fun toleranceRowScale(control: ExecutionControl): ToleranceRowScale? =
         builtToleranceRowScale ?: equilibratedRowScale(control)?.also { builtToleranceRowScale = it }
 
-    internal fun installToleranceRowScale(scale: ToleranceRowScale) {
-        builtToleranceRowScale = scale
-    }
-
     private var builtToleranceRowScale: ToleranceRowScale? = null
 
     init {

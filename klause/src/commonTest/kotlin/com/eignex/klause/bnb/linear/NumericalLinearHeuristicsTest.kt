@@ -37,7 +37,7 @@ import kotlin.test.assertTrue
 
 class NumericalLinearHeuristicsTest {
     private val numericalSemantics = SourceSemantics(
-        SourceFormat.IR,
+        SourceFormat.FLATZINC,
         feasibilityTolerance = SourceTolerance(
             absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(1_000_000L)),
         ),
@@ -184,26 +184,26 @@ class NumericalLinearHeuristicsTest {
 
         val optimal = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
         assertEquals(11.0, optimal.value.toDouble(), 1e-4)
-        val sample = assertIs<OpenTheoryAssignment.Sampled>(optimal.assignment).sample
-        assertEquals(1L, sample.intValue(0))
-        assertEquals(1L, sample.intValue(1))
-        assertTrue(abs(sample.approximateRealValue(0) - 1.0) <= 1e-4)
-        assertTrue(abs(sample.approximateRealValue(1) - 1.0) <= 1e-4)
+        assertEquals("1", optimal.assignment.intValue(0))
+        assertEquals("1", optimal.assignment.intValue(1))
+        assertTrue(abs(optimal.assignment.realValue(0).toDouble() - 1.0) <= 1e-4)
+        assertTrue(abs(optimal.assignment.realValue(1).toDouble() - 1.0) <= 1e-4)
     }
 
     @Test
     fun `numerical mixed integer splitting preserves parent row tolerance scaling across blocks`() {
         // Absolute tolerance t = 2^-20 with open integer upper bounds (routes to numerical open linear):
-        // Block 0: 2*y + x <= 0, x >= 0, y >= 7*t/4 (full source row exponent -1 admits y = 3*t/4, x = 0).
+        // Block 0: 2*y + x <= 0, x >= 0, y >= 3*t/4 (full source row exponent -1 admits 2*y = 3*t/2 <= 2*t, x = 0;
+        // unscaled alone Block 0 has exponent 0 and rejects 3*t/2 > t).
         // Block 1: 2^30*z + j <= 0, j >= 0, z >= 0 (pulls whole model outside no-scaling window).
         val tDen = 1L shl 20
         val semantics = SourceSemantics(
-            SourceFormat.IR,
+            SourceFormat.FLATZINC,
             feasibilityTolerance = SourceTolerance(
                 absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(tDen)),
             ),
         ).resolve()
-        val yLo = 7.0 / (4.0 * tDen.toDouble())
+        val yLo = 3.0 / (4.0 * tDen.toDouble())
         val model = Problem(
             numBoolVars = 0,
             numIntVars = 2,

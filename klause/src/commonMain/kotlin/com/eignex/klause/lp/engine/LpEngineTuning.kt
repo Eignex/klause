@@ -74,7 +74,8 @@ internal data class LpEngineTuning(
     val artificialBoundFactor: Double = 1e3,
     val artificialBoundFloor: Double = 1e6,
     val artificialBoundCeiling: Double = 1e9,
-    // Maximum cost-perturbation rounds installed during one dual solve; further requests keep current perturbed costs.
+    // Maximum cost-perturbation rounds installed during one dual solve; stalling after perturbation is exhausted or
+    // declined hands off to primal simplex (with Bland anti-cycling).
     val perturbationMaxRounds: Int = 3,
     val perturbationBaseScale: Double = DEFAULT_PERTURBATION_BASE_SCALE,
     val perturbationMaxHealRatio: Double = DEFAULT_PERTURBATION_MAX_HEAL_RATIO,
