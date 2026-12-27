@@ -1,0 +1,969 @@
+package com.eignex.klause.bnb
+
+import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
+import com.eignex.klause.arithmetic.quadratic.NumericalConvexQpSolver
+import com.eignex.klause.arithmetic.quadratic.NumericalQpLinearRow
+import com.eignex.klause.arithmetic.quadratic.NumericalQpProblem
+import com.eignex.klause.arithmetic.quadratic.NumericalQpPsdCheck
+import com.eignex.klause.arithmetic.quadratic.PsdBlockResult
+import com.eignex.klause.arithmetic.quadratic.QP_EIGEN_MAX_RELATIVE_RESIDUAL
+import com.eignex.klause.arithmetic.quadratic.QP_EIGEN_ZERO_TOL
+import com.eignex.klause.arithmetic.quadratic.QP_MAX_DENSE_COMPONENT_DIM
+import com.eignex.klause.arithmetic.quadratic.SparseSymmetricMatrix
+import com.eignex.klause.arithmetic.quadratic.pivotedLdltPsd
+import com.eignex.klause.arithmetic.quadratic.symmetricEigen
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.MutableIntDoubleMap
+import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.nextDown
+import kotlin.math.nextUp
+
+internal enum class EstimatorNeed {
+    BOTH,
+    UNDER_ONLY,
+    OVER_ONLY,
+}
+
+internal class DirectConvexQpOutcome(
+    val fullPoint: DoubleArray,
+    val primalObjective: Double,
+    val certifiedDualBound: Double?,
+    val iterations: Int,
+    val converged: Boolean,
+)
+
+/**
+ * Represents either a direct linear objective (`objRowIdx == -1`) or an objective indirected through
+ * a single free real column `objCol` defined by a single zero-slack equality row `objRowIdx`:
+ * `sum_{k != objCol} a_k x_k + a_obj * objCol == b`, minimizing `c_obj * objCol + objConst`.
+ */
+private class ObjectiveBinding(
+    val objCol: Int,
+    val objRowIdx: Int,
+    val cObj: Double,
+    val aObj: Double,
+    val effectiveCoeffs: MutableIntDoubleMap,
+    val effectiveConstant: Double,
+)
+
+@Suppress("ReturnCount")
+private fun extractObjectiveBinding(graph: SpatialExpressionGraph): ObjectiveBinding? {
+    val objective = graph.objective ?: return null
+    val coeffs = objective.coefficients
+    var singleCol = -1
+    var nonzeroCount = 0
+    for (c in coeffs.indices) {
+        if (coeffs[c] != 0.0) {
+            singleCol = c
+            nonzeroCount++
+        }
+    }
+    if (nonzeroCount == 1 && singleCol >= 0) {
+        val spec = graph.columns[singleCol]
+        val rows = graph.rowsByColumn[singleCol]
+        val ops = graph.opsByColumn[singleCol]
+        val inGuarded = graph.guardedRows.any { g ->
+            g.activatorColumn == singleCol || g.row.columns.any { it == singleCol }
+        }
+        if (spec.kind == BnbColumnKind.REAL &&
+            !spec.lower.isFinite() && !spec.upper.isFinite() &&
+            rows.size == 1 && ops.isEmpty() && !inGuarded
+        ) {
+            val rowIdx = rows[0]
+            val row = graph.linearRows[rowIdx]
+            if (!row.readsSlack && row.lower.isFinite() && row.lower == row.upper) {
+                var aObj = 0.0
+                for (k in row.columns.indices) {
+                    if (row.columns[k] == singleCol) aObj += row.coefficients[k]
+                }
+                if (aObj != 0.0 && aObj.isFinite()) {
+                    val cObj = coeffs[singleCol]
+                    val scale = -cObj / aObj
+                    if (scale.isFinite()) {
+                        val eff = MutableIntDoubleMap(row.columns.size)
+                        for (k in row.columns.indices) {
+                            val col = row.columns[k]
+                            if (col == singleCol) continue
+                            val v = eff.getOrDefault(col, 0.0) + row.coefficients[k] * scale
+                            if (v == 0.0) eff.remove(col) else eff.put(col, v)
+                        }
+                        val effConst = objective.constant + cObj * (row.lower / aObj)
+                        if (effConst.isFinite()) {
+                            return ObjectiveBinding(singleCol, rowIdx, cObj, aObj, eff, effConst)
+                        }
+                    }
+                }
+            }
+        }
+    }
+    val eff = MutableIntDoubleMap(nonzeroCount.coerceAtLeast(1))
+    for (c in coeffs.indices) {
+        if (coeffs[c] != 0.0) eff.put(c, coeffs[c])
+    }
+    return ObjectiveBinding(-1, -1, 1.0, -1.0, eff, objective.constant)
+}
+
+/**
+ * Attempts to recognize [graph] as a pure continuous numerical convex QP and solve it directly in
+ * pure binary64 using [NumericalConvexQpSolver] (zero exact arithmetic).
+ */
+@Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+internal fun trySolveDirectNumericalConvexQp(
+    graph: SpatialExpressionGraph,
+    feasibilityTolerance: Double,
+    stop: ExecutionControl,
+): DirectConvexQpOutcome? {
+    if (stop() || graph.ops.isEmpty() || graph.guardedRows.isNotEmpty()) return null
+    for (spec in graph.columns) {
+        if (spec.kind != BnbColumnKind.REAL) return null
+    }
+    val binding = extractObjectiveBinding(graph) ?: return null
+
+    // Every op must be a zero-slack Product or Square whose result column is exclusive to the objective.
+    val producerOp = IntArray(graph.numColumns) { -1 }
+    val isProductResult = BooleanArray(graph.numColumns)
+    for ((idx, op) in graph.ops.withIndex()) {
+        if (op.readsSlack) return null
+        if (op.operator != NonlinearOperator.Product && op.operator != NonlinearOperator.Square) return null
+        val res = op.result
+        if (producerOp[res] >= 0) return null
+        if (graph.isNonlinearArgument[res]) return null
+        val resSpec = graph.columns[res]
+        if (resSpec.upper.isFinite()) return null
+        if (resSpec.lower.isFinite() && (op.operator != NonlinearOperator.Square || resSpec.lower > 0.0)) return null
+        // Result column may appear only in the objective-defining row (if indirected) or in no linear rows (if direct).
+        val rows = graph.rowsByColumn[res]
+        if (binding.objRowIdx >= 0) {
+            if (rows.size != 1 || rows[0] != binding.objRowIdx) return null
+        } else {
+            if (rows.isNotEmpty()) return null
+        }
+        producerOp[res] = idx
+        isProductResult[res] = true
+    }
+
+    // Build mapping from decision columns (excluding product result columns and objCol) to QP variables 0..n-1.
+    val colToQp = IntArray(graph.numColumns) { -1 }
+    val qpToCol = IntArrayList(graph.numColumns)
+    for (c in 0 until graph.numColumns) {
+        if (c == binding.objCol || isProductResult[c]) continue
+        colToQp[c] = qpToCol.size
+        qpToCol.add(c)
+    }
+    val n = qpToCol.size
+    if (n == 0) return null
+
+    // Extract linear costs and symmetric Hessian H (in 0.5 * x^T H x + c^T x + d).
+    val linearCosts = DoubleArray(n)
+    val hRows = IntArrayList()
+    val hCols = IntArrayList()
+    val hVals = ArrayList<Double>()
+    var badValue = false
+    binding.effectiveCoeffs.forEach { col, coeff ->
+        if (!coeff.isFinite()) {
+            badValue = true
+            return@forEach
+        }
+        val opIdx = producerOp[col]
+        if (opIdx >= 0) {
+            val op = graph.ops[opIdx]
+            val a = colToQp[op.arguments[0]]
+            val b = if (op.operator == NonlinearOperator.Square) a else colToQp[op.arguments[1]]
+            if (a < 0 || b < 0) {
+                badValue = true
+                return@forEach
+            }
+            if (a == b) {
+                hRows.add(a)
+                hCols.add(a)
+                hVals.add(2.0 * coeff)
+            } else {
+                hRows.add(minOf(a, b))
+                hCols.add(maxOf(a, b))
+                hVals.add(coeff)
+            }
+        } else {
+            val q = colToQp[col]
+            if (q < 0) {
+                badValue = true
+                return@forEach
+            }
+            linearCosts[q] += coeff
+        }
+    }
+    if (badValue || hVals.isEmpty()) return null
+    val hessian = SparseSymmetricMatrix.fromUpperEntries(
+        n,
+        hRows.toIntArray(),
+        hCols.toIntArray(),
+        DoubleArray(hVals.size) { hVals[it] },
+    )
+    if (hessian.nnzUpper == 0) return null
+
+    val psdCheck = NumericalConvexQpSolver.checkConvexity(hessian, stop, QP_MAX_DENSE_COMPONENT_DIM)
+    val psd = (psdCheck as? NumericalQpPsdCheck.Convex)?.decomposition ?: return null
+
+    val varLower = DoubleArray(n) { graph.columns[qpToCol[it]].lower }
+    val varUpper = DoubleArray(n) { graph.columns[qpToCol[it]].upper }
+    val qpRows = ArrayList<NumericalQpLinearRow>(graph.linearRows.size)
+    for (rowIdx in graph.linearRows.indices) {
+        if (rowIdx == binding.objRowIdx) continue
+        val row = graph.linearRows[rowIdx]
+        val cols = IntArray(row.columns.size)
+        val coeffs = DoubleArray(row.columns.size)
+        for (k in row.columns.indices) {
+            val q = colToQp[row.columns[k]]
+            if (q < 0) return null
+            cols[k] = q
+            coeffs[k] = row.coefficients[k]
+        }
+        qpRows.add(NumericalQpLinearRow(cols, coeffs, row.lower, row.upper))
+    }
+
+    val qpProblem = NumericalQpProblem(
+        numVars = n,
+        hessian = hessian,
+        linearCosts = linearCosts,
+        constant = binding.effectiveConstant,
+        varLower = varLower,
+        varUpper = varUpper,
+        rows = qpRows,
+    )
+    val solution = NumericalConvexQpSolver.solve(qpProblem, psd, feasibilityTolerance, stop) ?: return null
+
+    // Reconstruct full graph column vector (decision cols + product result cols + optional objCol).
+    val fullPoint = DoubleArray(graph.numColumns)
+    for (q in 0 until n) {
+        fullPoint[qpToCol[q]] = solution.primal[q]
+    }
+    for (op in graph.ops) {
+        val v = if (op.operator == NonlinearOperator.Square) {
+            val a = fullPoint[op.arguments[0]]
+            a * a
+        } else {
+            fullPoint[op.arguments[0]] * fullPoint[op.arguments[1]]
+        }
+        if (!v.isFinite()) return null
+        fullPoint[op.result] = v
+    }
+    if (binding.objCol >= 0) {
+        val objRow = graph.linearRows[binding.objRowIdx]
+        var sumOther = 0.0
+        for (k in objRow.columns.indices) {
+            val col = objRow.columns[k]
+            if (col != binding.objCol) sumOther += objRow.coefficients[k] * fullPoint[col]
+        }
+        val objVal = (objRow.lower - sumOther) / binding.aObj
+        if (!objVal.isFinite()) return null
+        fullPoint[binding.objCol] = objVal
+    }
+    return DirectConvexQpOutcome(
+        fullPoint = fullPoint,
+        primalObjective = solution.primalObjective,
+        certifiedDualBound = solution.certifiedDualBound,
+        iterations = solution.iterations,
+        converged = solution.converged,
+    )
+}
+
+/**
+ * Computes per-operator estimator direction requirements (`UNDER_ONLY`, `OVER_ONLY`, or `BOTH`)
+ * so monotonic quadratic/nonlinear results skip redundant relaxation cuts.
+ *
+ * Columns in [protectedColumns] (such as binary product columns referenced by BQP or RLT cuts)
+ * keep `BOTH` so cutting planes with mixed signs retain both McCormick sides.
+ */
+@Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
+internal fun computeOperatorMonotonicity(
+    graph: SpatialExpressionGraph,
+    protectedColumns: IntHashSet = IntHashSet(),
+): Array<EstimatorNeed> {
+    val numOps = graph.ops.size
+    if (numOps == 0) return emptyArray()
+    val binding = extractObjectiveBinding(graph)
+    val producerCount = IntArray(graph.numColumns)
+    for (op in graph.ops) producerCount[op.result]++
+
+    val guardedCols = IntHashSet()
+    for (g in graph.guardedRows) {
+        guardedCols.add(g.activatorColumn)
+        for (col in g.row.columns) guardedCols.add(col)
+    }
+
+    return Array(numOps) { idx ->
+        val op = graph.ops[idx]
+        val w = op.result
+        if (graph.isNonlinearArgument[w] || producerCount[w] > 1 || w in protectedColumns || w in guardedCols) {
+            return@Array EstimatorNeed.BOTH
+        }
+        var needUnder = false
+        var needOver = false
+        val spec = graph.columns[w]
+        // w >= lo is tightened by overestimators (lo <= over); w <= hi is tightened by underestimators (under <= hi).
+        if (spec.lower.isFinite() && (op.operator != NonlinearOperator.Square || spec.lower > 0.0)) {
+            needOver = true
+        }
+        if (spec.upper.isFinite()) needUnder = true
+
+        if (binding != null) {
+            val effObj = binding.effectiveCoeffs.getOrDefault(w, 0.0)
+            if (effObj > 0.0) needUnder = true
+            else if (effObj < 0.0) needOver = true
+        } else {
+            val directObj = graph.objective?.coefficients?.getOrNull(w) ?: 0.0
+            if (directObj > 0.0) needUnder = true
+            else if (directObj < 0.0) needOver = true
+        }
+
+        val rows = graph.rowsByColumn[w]
+        for (rPos in rows.indices) {
+            val rowIdx = rows[rPos]
+            if (binding != null && rowIdx == binding.objRowIdx) continue
+            val row = graph.linearRows[rowIdx]
+            var coeff = 0.0
+            for (k in row.columns.indices) {
+                if (row.columns[k] == w) coeff += row.coefficients[k]
+            }
+            if (coeff == 0.0) continue
+            // sum <= upper: positive coeff wants w small (needs underestimator); negative coeff wants w large.
+            if (row.upper.isFinite()) {
+                if (coeff > 0.0) needUnder = true else needOver = true
+            }
+            // sum >= lower: positive coeff wants w large (needs overestimator); negative coeff wants w small.
+            if (row.lower.isFinite()) {
+                if (coeff > 0.0) needOver = true else needUnder = true
+            }
+            if (needUnder && needOver) break
+        }
+
+        when {
+            needUnder && !needOver -> EstimatorNeed.UNDER_ONLY
+            needOver && !needUnder -> EstimatorNeed.OVER_ONLY
+            else -> EstimatorNeed.BOTH
+        }
+    }
+}
+
+/**
+ * Numerical quadratic reformulation pass on [SpatialExpressionGraph]:
+ * - Decomposes exclusive quadratic objective blocks (and one-sided quadratic constraint blocks) into
+ *   connected components.
+ * - Replaces non-binary PSD blocks (size >= 2) via complete-pivoting LDL^T with univariate convex
+ *   `Square` ops (`z_p = l_p^T x`, `s_p = z_p^2 >= 0`), yielding globally valid convex tangents even on
+ *   open variables while collapsing O(k^2) bilinear products to at most k squares.
+ * - Replaces dense bounded continuous indefinite objective blocks (`k <= maxEigenDim`, `ops > 2k`) via
+ *   cyclic Jacobi eigendecomposition with at most k univariate `Square` ops.
+ * - Preserves binary-only product blocks intact for BQP and RLT cutting planes, and records every
+ *   eliminated product in [SpatialExpressionGraph.eliminatedProducts] for point reconstruction.
+ */
+@Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+internal fun reformulateNumericalQuadratics(
+    graph: SpatialExpressionGraph,
+    stop: ExecutionControl,
+    maxEigenDim: Int = 64,
+): SpatialExpressionGraph {
+    if (stop() || graph.ops.isEmpty()) return graph
+
+    val producerOp = IntArray(graph.numColumns) { -1 }
+    val producerCount = IntArray(graph.numColumns)
+    for ((idx, op) in graph.ops.withIndex()) {
+        producerCount[op.result]++
+        if (producerOp[op.result] < 0) producerOp[op.result] = idx
+    }
+    val guardedCols = IntHashSet()
+    for (g in graph.guardedRows) {
+        guardedCols.add(g.activatorColumn)
+        for (col in g.row.columns) guardedCols.add(col)
+    }
+
+    fun isExclusiveQuadResult(col: Int, allowedRowIdx: Int): Boolean {
+        val opIdx = producerOp[col]
+        if (opIdx < 0 || producerCount[col] != 1) return false
+        val op = graph.ops[opIdx]
+        if (op.readsSlack) return false
+        if (op.operator != NonlinearOperator.Product && op.operator != NonlinearOperator.Square) return false
+        if (graph.isNonlinearArgument[col] || col in guardedCols) return false
+        val spec = graph.columns[col]
+        if (spec.upper.isFinite()) return false
+        if (spec.lower.isFinite() && (op.operator != NonlinearOperator.Square || spec.lower > 0.0)) return false
+        val rows = graph.rowsByColumn[col]
+        return if (allowedRowIdx >= 0) {
+            rows.size == 1 && rows[0] == allowedRowIdx
+        } else {
+            rows.isEmpty()
+        }
+    }
+
+    fun isBinarySpec(spec: SpatialColumnSpec): Boolean =
+        spec.kind == BnbColumnKind.BOOLEAN ||
+            (spec.kind == BnbColumnKind.INTEGER && spec.lower >= 0.0 && spec.upper <= 1.0)
+
+    // Resolve zero-slack exact mirror equalities `a*c0 - a*c1 = 0` (e.g. `c_i - r_i = 0` from
+    // QuadraticSourceLowering) so real mirrors of binary/integer columns are recognized accurately.
+    val mirrorParent = IntArray(graph.numColumns) { it }
+    fun findMirror(x: Int): Int {
+        var r = x
+        while (mirrorParent[r] != r) r = mirrorParent[r]
+        var cur = x
+        while (cur != r) {
+            val nxt = mirrorParent[cur]
+            mirrorParent[cur] = r
+            cur = nxt
+        }
+        return r
+    }
+    for (row in graph.linearRows) {
+        if (row.readsSlack || row.strictLower || row.strictUpper || row.columns.size != 2) continue
+        if (row.exactLower != BigFraction.ZERO || row.exactUpper != BigFraction.ZERO) continue
+        val c0 = row.columns[0]
+        val c1 = row.columns[1]
+        if (c0 == c1) continue
+        val a0 = row.exactCoeff(0)
+        val a1 = row.exactCoeff(1)
+        if (!a0.isZero && a0 == a1.negated()) {
+            val r0 = findMirror(c0)
+            val r1 = findMirror(c1)
+            if (r0 != r1) mirrorParent[r1] = r0
+        }
+    }
+    val mirrorIsBinary = BooleanArray(graph.numColumns)
+    val mirrorIsDiscrete = BooleanArray(graph.numColumns)
+    for (c in 0 until graph.numColumns) {
+        val rep = findMirror(c)
+        val spec = graph.columns[c]
+        if (spec.kind != BnbColumnKind.REAL) mirrorIsDiscrete[rep] = true
+        if (isBinarySpec(spec)) mirrorIsBinary[rep] = true
+    }
+    fun isBinaryCol(col: Int): Boolean = mirrorIsBinary[findMirror(col)]
+    fun isDiscreteCol(col: Int): Boolean = mirrorIsDiscrete[findMirror(col)]
+
+    val columns = graph.columns.toMutableList()
+    val linearRows = graph.linearRows.toMutableList()
+    val removedOps = BooleanArray(graph.ops.size)
+    val addedOps = ArrayList<SpatialOpNode>()
+    val eliminatedProducts = graph.eliminatedProducts.toMutableList()
+    var objConstantShift = 0.0
+    var changed = false
+    var nextOpId = graph.ops.size
+
+    fun addLinearAux(nodes: IntArray, weights: DoubleArray): Int {
+        val zCol = columns.size
+        columns.add(SpatialColumnSpec("_qform_z$zCol", BnbColumnKind.REAL))
+        val rowCols = IntArrayList(nodes.size + 1)
+        val rowCoeffs = ArrayList<Double>(nodes.size + 1)
+        val exactCoeffs = ArrayList<BigFraction>(nodes.size + 1)
+        for (i in nodes.indices) {
+            val w = weights[i]
+            if (w == 0.0) continue
+            val bf = BigFraction.ofDouble(w) ?: return -1
+            rowCols.add(nodes[i])
+            rowCoeffs.add(w)
+            exactCoeffs.add(bf)
+        }
+        rowCols.add(zCol)
+        rowCoeffs.add(-1.0)
+        exactCoeffs.add(BigFraction.MINUS_ONE)
+        linearRows.add(
+            SpatialLinearRow(
+                columns = rowCols.toIntArray(),
+                coefficients = DoubleArray(rowCoeffs.size) { rowCoeffs[it] },
+                exactCoefficients = exactCoeffs,
+                lower = 0.0,
+                upper = 0.0,
+                exactLower = BigFraction.ZERO,
+                exactUpper = BigFraction.ZERO,
+            ),
+        )
+        return zCol
+    }
+
+    fun addSquareOp(zCol: Int): Int {
+        val sCol = columns.size
+        columns.add(
+            SpatialColumnSpec(
+                name = "_qform_s$sCol",
+                kind = BnbColumnKind.REAL,
+                lower = 0.0,
+                upper = Double.POSITIVE_INFINITY,
+                exactLower = BigFraction.ZERO,
+                exactUpper = null,
+            ),
+        )
+        addedOps.add(SpatialOpNode(nextOpId++, NonlinearOperator.Square, intArrayOf(zCol), sCol, readsSlack = false))
+        return sCol
+    }
+
+    fun retireProductResult(opIdx: Int) {
+        removedOps[opIdx] = true
+        val op = graph.ops[opIdx]
+        val colA = op.arguments[0]
+        val colB = if (op.operator == NonlinearOperator.Square) colA else op.arguments[1]
+        val colW = op.result
+        eliminatedProducts.add(Triple(colA, colB, colW))
+        val spec = columns[colW]
+        val fixed = 0.0.coerceIn(spec.lower, spec.upper)
+        val exactFixed = BigFraction.ofDouble(fixed) ?: BigFraction.ZERO
+        columns[colW] = spec.copy(
+            lower = fixed,
+            upper = fixed,
+            exactLower = exactFixed,
+            exactUpper = exactFixed,
+        )
+    }
+
+    fun residualBoxDelta(nodes: IntArray, rowResidualSums: DoubleArray): Double? {
+        var delta = 0.0
+        for (i in nodes.indices) {
+            val r = rowResidualSums[i]
+            if (r <= 0.0) continue
+            val spec = columns[nodes[i]]
+            if (!spec.lower.isFinite() || !spec.upper.isFinite()) return null
+            val maxX = max(abs(spec.lower), abs(spec.upper))
+            val term = (0.5 * r * maxX * maxX).nextUp()
+            if (!term.isFinite()) return null
+            delta = (delta + term).nextUp()
+        }
+        return delta
+    }
+
+    // --- Part 1: Objective quadratic reformulation ---
+    val binding = extractObjectiveBinding(graph)
+    val directObjCoeffs = if (binding != null && binding.objRowIdx < 0) {
+        graph.objective?.coefficients?.copyOf()
+    } else null
+    val extraObjRowCols = IntArrayList()
+    val extraObjRowCoeffs = ArrayList<Double>()
+    val removedObjCols = IntHashSet()
+
+    if (binding != null) {
+        val quadOpsInObj = IntArrayList()
+        val quadWeights = ArrayList<Double>()
+        binding.effectiveCoeffs.forEach { col, coeff ->
+            if (coeff != 0.0 && coeff.isFinite() && isExclusiveQuadResult(col, binding.objRowIdx)) {
+                quadOpsInObj.add(producerOp[col])
+                quadWeights.add(coeff)
+            }
+        }
+        if (quadOpsInObj.size >= 2) {
+            val hRows = IntArrayList(quadOpsInObj.size)
+            val hCols = IntArrayList(quadOpsInObj.size)
+            val hVals = ArrayList<Double>(quadOpsInObj.size)
+            for (k in 0 until quadOpsInObj.size) {
+                val op = graph.ops[quadOpsInObj[k]]
+                val coeff = quadWeights[k]
+                val a = op.arguments[0]
+                val b = if (op.operator == NonlinearOperator.Square) a else op.arguments[1]
+                if (a == b) {
+                    hRows.add(a)
+                    hCols.add(a)
+                    hVals.add(2.0 * coeff)
+                } else {
+                    hRows.add(minOf(a, b))
+                    hCols.add(maxOf(a, b))
+                    hVals.add(coeff)
+                }
+            }
+            val hessian = SparseSymmetricMatrix.fromUpperEntries(
+                graph.numColumns,
+                hRows.toIntArray(),
+                hCols.toIntArray(),
+                DoubleArray(hVals.size) { hVals[it] },
+            )
+            val components = hessian.connectedComponents(stop)
+            if (components != null) {
+                val globalToLocal = IntArray(graph.numColumns) { -1 }
+                val colToComp = IntArray(graph.numColumns) { -1 }
+                for (cIdx in components.indices) {
+                    for (v in components[cIdx]) colToComp[v] = cIdx
+                }
+                val compOpLists = Array(components.size) { IntArrayList() }
+                for (k in 0 until quadOpsInObj.size) {
+                    val op = graph.ops[quadOpsInObj[k]]
+                    val cIdx = colToComp[op.arguments[0]]
+                    if (cIdx >= 0) compOpLists[cIdx].add(quadOpsInObj[k])
+                }
+                for (cIdx in components.indices) {
+                    if (stop()) break
+                    val nodes = components[cIdx]
+                    if (nodes.size < 2 || nodes.size > QP_MAX_DENSE_COMPONENT_DIM) continue
+                    // Preserve binary-only blocks so BQP triangle/odd-cycle and RLT cuts keep their product graph.
+                    if (nodes.all { isBinaryCol(it) }) continue
+                    val compOps = compOpLists[cIdx]
+                    if (compOps.isEmpty()) continue
+                    val dense = hessian.extractDenseBlock(nodes, globalToLocal)
+                    val psd = pivotedLdltPsd(dense, stop, allowGershgorinShift = true)
+                    if (psd is PsdBlockResult.PositiveSemidefinite) {
+                        val delta = if (psd.gershgorinCertifiedPsd) 0.0 else {
+                            residualBoxDelta(nodes, psd.rowResidualSums) ?: continue
+                        }
+                        val savedCols = columns.size
+                        val savedRows = linearRows.size
+                        val savedOps = addedOps.size
+                        val savedNextOpId = nextOpId
+                        val newSCols = IntArrayList(psd.rank)
+                        val newSWeights = ArrayList<Double>(psd.rank)
+                        var ok = true
+                        for (p in 0 until psd.rank) {
+                            val halfD = 0.5 * psd.pivots[p]
+                            if (!halfD.isFinite() || BigFraction.ofDouble(halfD) == null) {
+                                ok = false
+                                break
+                            }
+                            val zCol = addLinearAux(nodes, psd.factors[p])
+                            if (zCol < 0) {
+                                ok = false
+                                break
+                            }
+                            val sCol = addSquareOp(zCol)
+                            newSCols.add(sCol)
+                            newSWeights.add(halfD)
+                        }
+                        if (!ok) {
+                            while (columns.size > savedCols) columns.removeAt(columns.lastIndex)
+                            while (linearRows.size > savedRows) linearRows.removeAt(linearRows.lastIndex)
+                            while (addedOps.size > savedOps) addedOps.removeAt(addedOps.lastIndex)
+                            nextOpId = savedNextOpId
+                            continue
+                        }
+                        for (i in 0 until compOps.size) {
+                            val opIdx = compOps[i]
+                            removedObjCols.add(graph.ops[opIdx].result)
+                            retireProductResult(opIdx)
+                        }
+                        for (i in 0 until newSCols.size) {
+                            extraObjRowCols.add(newSCols[i])
+                            extraObjRowCoeffs.add(newSWeights[i])
+                        }
+                        if (delta > 0.0) objConstantShift = (objConstantShift + delta).nextUp()
+                        changed = true
+                    } else if (psd == PsdBlockResult.Indefinite &&
+                        nodes.size <= maxEigenDim &&
+                        compOps.size > 2 * nodes.size &&
+                        nodes.all { !isDiscreteCol(it) &&
+                            columns[it].lower.isFinite() && columns[it].upper.isFinite() }
+                    ) {
+                        val eig = symmetricEigen(dense, stop) ?: continue
+                        val delta = residualBoxDelta(nodes, eig.rowResidualSums) ?: continue
+                        var maxXSq = 1.0
+                        for (v in nodes) {
+                            val m = max(abs(columns[v].lower), abs(columns[v].upper))
+                            maxXSq = max(maxXSq, m * m)
+                        }
+                        if (delta > QP_EIGEN_MAX_RELATIVE_RESIDUAL * max(1.0, eig.matrixInfNorm * maxXSq)) continue
+                        val zeroCut = QP_EIGEN_ZERO_TOL * eig.matrixInfNorm
+                        val savedCols = columns.size
+                        val savedRows = linearRows.size
+                        val savedOps = addedOps.size
+                        val savedNextOpId = nextOpId
+                        val newSCols = IntArrayList(nodes.size)
+                        val newSWeights = ArrayList<Double>(nodes.size)
+                        var ok = true
+                        for (p in eig.eigenvalues.indices) {
+                            val lam = eig.eigenvalues[p]
+                            if (abs(lam) <= zeroCut) continue
+                            val halfLam = 0.5 * lam
+                            if (!halfLam.isFinite() || BigFraction.ofDouble(halfLam) == null) {
+                                ok = false
+                                break
+                            }
+                            val zCol = addLinearAux(nodes, eig.eigenvectors[p])
+                            if (zCol < 0) {
+                                ok = false
+                                break
+                            }
+                            val sCol = addSquareOp(zCol)
+                            newSCols.add(sCol)
+                            newSWeights.add(halfLam)
+                        }
+                        if (!ok) {
+                            while (columns.size > savedCols) columns.removeAt(columns.lastIndex)
+                            while (linearRows.size > savedRows) linearRows.removeAt(linearRows.lastIndex)
+                            while (addedOps.size > savedOps) addedOps.removeAt(addedOps.lastIndex)
+                            nextOpId = savedNextOpId
+                            continue
+                        }
+                        for (i in 0 until compOps.size) {
+                            val opIdx = compOps[i]
+                            removedObjCols.add(graph.ops[opIdx].result)
+                            retireProductResult(opIdx)
+                        }
+                        for (i in 0 until newSCols.size) {
+                            extraObjRowCols.add(newSCols[i])
+                            extraObjRowCoeffs.add(newSWeights[i])
+                        }
+                        if (delta > 0.0) objConstantShift = (objConstantShift + delta).nextUp()
+                        changed = true
+                    }
+                }
+            }
+        }
+    }
+
+    // Apply objective row / direct objective updates if any objective blocks were reformulated.
+    var updatedObjective = graph.objective
+    if (changed && binding != null) {
+        if (binding.objRowIdx >= 0) {
+            val origRow = linearRows[binding.objRowIdx]
+            val backScale = -binding.aObj / binding.cObj
+            val newCols = IntArrayList(origRow.columns.size + extraObjRowCols.size)
+            val newCoeffs = ArrayList<Double>(origRow.columns.size + extraObjRowCols.size)
+            val newExact = ArrayList<BigFraction>(origRow.columns.size + extraObjRowCols.size)
+            for (k in origRow.columns.indices) {
+                val c = origRow.columns[k]
+                if (c in removedObjCols) continue
+                newCols.add(c)
+                newCoeffs.add(origRow.coefficients[k])
+                newExact.add(origRow.exactCoeff(k))
+            }
+            for (i in 0 until extraObjRowCols.size) {
+                val coeff = extraObjRowCoeffs[i] * backScale
+                val bf = BigFraction.ofDouble(coeff) ?: return graph
+                newCols.add(extraObjRowCols[i])
+                newCoeffs.add(coeff)
+                newExact.add(bf)
+            }
+            linearRows[binding.objRowIdx] = SpatialLinearRow(
+                columns = newCols.toIntArray(),
+                coefficients = DoubleArray(newCoeffs.size) { newCoeffs[it] },
+                exactCoefficients = newExact,
+                lower = origRow.lower,
+                upper = origRow.upper,
+                exactLower = origRow.exactLower,
+                exactUpper = origRow.exactUpper,
+                strictLower = origRow.strictLower,
+                strictUpper = origRow.strictUpper,
+                readsSlack = origRow.readsSlack,
+                exactRowAbsTol = origRow.exactRowAbsTol,
+                exactRowRelTol = origRow.exactRowRelTol,
+            )
+            if (objConstantShift > 0.0 && updatedObjective != null) {
+                val nextConst = (updatedObjective.constant - objConstantShift).nextDown()
+                val nextExact = BigFraction.ofDouble(nextConst) ?: updatedObjective.exactConstant
+                updatedObjective = SpatialObjective(
+                    coefficients = updatedObjective.coefficients.copyOf(columns.size),
+                    exactCoefficients = updatedObjective.exactCoefficients?.let { list ->
+                        List(columns.size) { if (it < list.size) list[it] else BigFraction.ZERO }
+                    },
+                    constant = nextConst,
+                    exactConstant = nextExact,
+                )
+            }
+        } else if (directObjCoeffs != null && updatedObjective != null) {
+            val resized = DoubleArray(columns.size)
+            for (c in directObjCoeffs.indices) {
+                if (c !in removedObjCols) resized[c] = directObjCoeffs[c]
+            }
+            for (i in 0 until extraObjRowCols.size) {
+                resized[extraObjRowCols[i]] += extraObjRowCoeffs[i]
+            }
+            val nextConst = if (objConstantShift > 0.0) {
+                (updatedObjective.constant - objConstantShift).nextDown()
+            } else updatedObjective.constant
+            val nextExact = BigFraction.ofDouble(nextConst) ?: updatedObjective.exactConstant
+            updatedObjective = SpatialObjective(resized, constant = nextConst, exactConstant = nextExact)
+        }
+    }
+
+    // --- Part 2: One-sided convex quadratic constraint reformulation ---
+    val origRowCount = graph.linearRows.size
+    for (rowIdx in 0 until origRowCount) {
+        if (stop()) break
+        if (binding != null && rowIdx == binding.objRowIdx) continue
+        val row = linearRows[rowIdx]
+        val hasLo = row.lower.isFinite()
+        val hasHi = row.upper.isFinite()
+        if (hasLo == hasHi) continue // skip equalities and doubly-bounded/free rows
+        // Sign flips so the constraint reads `sum_k signedCoeff * x_k <= rhs`.
+        val rowSign = if (hasHi) 1.0 else -1.0
+        val quadOpsInRow = IntArrayList()
+        val quadWeights = ArrayList<Double>()
+        for (k in row.columns.indices) {
+            val col = row.columns[k]
+            val coeff = row.coefficients[k] * rowSign
+            if (coeff != 0.0 && coeff.isFinite() && isExclusiveQuadResult(col, rowIdx)) {
+                val opIdx = producerOp[col]
+                if (!removedOps[opIdx]) {
+                    quadOpsInRow.add(opIdx)
+                    quadWeights.add(coeff)
+                }
+            }
+        }
+        if (quadOpsInRow.size < 2) continue
+        val hRows = IntArrayList(quadOpsInRow.size)
+        val hCols = IntArrayList(quadOpsInRow.size)
+        val hVals = ArrayList<Double>(quadOpsInRow.size)
+        for (k in 0 until quadOpsInRow.size) {
+            val op = graph.ops[quadOpsInRow[k]]
+            val coeff = quadWeights[k]
+            val a = op.arguments[0]
+            val b = if (op.operator == NonlinearOperator.Square) a else op.arguments[1]
+            if (a == b) {
+                hRows.add(a)
+                hCols.add(a)
+                hVals.add(2.0 * coeff)
+            } else {
+                hRows.add(minOf(a, b))
+                hCols.add(maxOf(a, b))
+                hVals.add(coeff)
+            }
+        }
+        val hessian = SparseSymmetricMatrix.fromUpperEntries(
+            graph.numColumns,
+            hRows.toIntArray(),
+            hCols.toIntArray(),
+            DoubleArray(hVals.size) { hVals[it] },
+        )
+        val components = hessian.connectedComponents(stop) ?: continue
+        val globalToLocal = IntArray(graph.numColumns) { -1 }
+        val colToComp = IntArray(graph.numColumns) { -1 }
+        for (cIdx in components.indices) {
+            for (v in components[cIdx]) colToComp[v] = cIdx
+        }
+        val compOpLists = Array(components.size) { IntArrayList() }
+        for (k in 0 until quadOpsInRow.size) {
+            val op = graph.ops[quadOpsInRow[k]]
+            val cIdx = colToComp[op.arguments[0]]
+            if (cIdx >= 0) compOpLists[cIdx].add(quadOpsInRow[k])
+        }
+        val removedRowCols = IntHashSet()
+        val extraRowCols = IntArrayList()
+        val extraRowCoeffs = ArrayList<Double>()
+        var rowDelta = 0.0
+        var rowChanged = false
+        for (cIdx in components.indices) {
+            if (stop()) break
+            val nodes = components[cIdx]
+            if (nodes.size < 2 || nodes.size > QP_MAX_DENSE_COMPONENT_DIM) continue
+            if (nodes.all { isBinaryCol(it) }) continue
+            val compOps = compOpLists[cIdx]
+            if (compOps.isEmpty()) continue
+            val dense = hessian.extractDenseBlock(nodes, globalToLocal)
+            val psd = pivotedLdltPsd(dense, stop, allowGershgorinShift = true)
+            if (psd !is PsdBlockResult.PositiveSemidefinite) continue
+            val delta = if (psd.gershgorinCertifiedPsd) 0.0 else {
+                residualBoxDelta(nodes, psd.rowResidualSums) ?: continue
+            }
+            val savedCols = columns.size
+            val savedRows = linearRows.size
+            val savedOps = addedOps.size
+            val savedNextOpId = nextOpId
+            val newSCols = IntArrayList(psd.rank)
+            val newSWeights = ArrayList<Double>(psd.rank)
+            var ok = true
+            for (p in 0 until psd.rank) {
+                val halfD = 0.5 * psd.pivots[p] * rowSign
+                if (!halfD.isFinite() || BigFraction.ofDouble(halfD) == null) {
+                    ok = false
+                    break
+                }
+                val zCol = addLinearAux(nodes, psd.factors[p])
+                if (zCol < 0) {
+                    ok = false
+                    break
+                }
+                val sCol = addSquareOp(zCol)
+                newSCols.add(sCol)
+                newSWeights.add(halfD)
+            }
+            if (!ok) {
+                while (columns.size > savedCols) columns.removeAt(columns.lastIndex)
+                while (linearRows.size > savedRows) linearRows.removeAt(linearRows.lastIndex)
+                while (addedOps.size > savedOps) addedOps.removeAt(addedOps.lastIndex)
+                nextOpId = savedNextOpId
+                continue
+            }
+            for (i in 0 until compOps.size) {
+                val opIdx = compOps[i]
+                removedRowCols.add(graph.ops[opIdx].result)
+                retireProductResult(opIdx)
+            }
+            for (i in 0 until newSCols.size) {
+                extraRowCols.add(newSCols[i])
+                extraRowCoeffs.add(newSWeights[i])
+            }
+            if (delta > 0.0) rowDelta = (rowDelta + delta).nextUp()
+            rowChanged = true
+        }
+        if (rowChanged) {
+            val newCols = IntArrayList(row.columns.size + extraRowCols.size)
+            val newCoeffs = ArrayList<Double>(row.columns.size + extraRowCols.size)
+            val newExact = ArrayList<BigFraction>(row.columns.size + extraRowCols.size)
+            for (k in row.columns.indices) {
+                val c = row.columns[k]
+                if (c in removedRowCols) continue
+                newCols.add(c)
+                newCoeffs.add(row.coefficients[k])
+                newExact.add(row.exactCoeff(k))
+            }
+            var ok = true
+            for (i in 0 until extraRowCols.size) {
+                val coeff = extraRowCoeffs[i]
+                val bf = BigFraction.ofDouble(coeff)
+                if (bf == null) {
+                    ok = false
+                    break
+                }
+                newCols.add(extraRowCols[i])
+                newCoeffs.add(coeff)
+                newExact.add(bf)
+            }
+            if (!ok) continue
+            val newLo = if (hasLo && rowDelta > 0.0) (row.lower - rowDelta).nextDown() else row.lower
+            val newHi = if (hasHi && rowDelta > 0.0) (row.upper + rowDelta).nextUp() else row.upper
+            val newExactLo = if (hasLo && rowDelta > 0.0) BigFraction.ofDouble(newLo) else row.exactLower
+            val newExactHi = if (hasHi && rowDelta > 0.0) BigFraction.ofDouble(newHi) else row.exactUpper
+            linearRows[rowIdx] = SpatialLinearRow(
+                columns = newCols.toIntArray(),
+                coefficients = DoubleArray(newCoeffs.size) { newCoeffs[it] },
+                exactCoefficients = newExact,
+                lower = newLo,
+                upper = newHi,
+                exactLower = newExactLo,
+                exactUpper = newExactHi,
+                strictLower = row.strictLower,
+                strictUpper = row.strictUpper,
+                readsSlack = row.readsSlack,
+                exactRowAbsTol = row.exactRowAbsTol,
+                exactRowRelTol = row.exactRowRelTol,
+            )
+            changed = true
+        }
+    }
+
+    if (!changed) return graph
+
+    val finalOps = ArrayList<SpatialOpNode>(graph.ops.size + addedOps.size)
+    for (idx in graph.ops.indices) {
+        if (!removedOps[idx]) {
+            val op = graph.ops[idx]
+            finalOps.add(SpatialOpNode(finalOps.size, op.operator, op.arguments, op.result, op.readsSlack))
+        }
+    }
+    for (op in addedOps) {
+        finalOps.add(SpatialOpNode(finalOps.size, op.operator, op.arguments, op.result, op.readsSlack))
+    }
+    val finalObjective = updatedObjective?.let { obj ->
+        if (obj.coefficients.size < columns.size) {
+            SpatialObjective(
+                coefficients = obj.coefficients.copyOf(columns.size),
+                exactCoefficients = obj.exactCoefficients?.let { list ->
+                    List(columns.size) { if (it < list.size) list[it] else BigFraction.ZERO }
+                },
+                constant = obj.constant,
+                exactConstant = obj.exactConstant,
+            )
+        } else obj
+    }
+    return SpatialExpressionGraph(
+        columns = columns,
+        linearRows = linearRows,
+        ops = finalOps,
+        objective = finalObjective,
+        guardedRows = graph.guardedRows,
+        eliminatedProducts = eliminatedProducts,
+    )
+}

@@ -13,6 +13,7 @@ import com.eignex.klause.lp.cut.RltProductRep
 import com.eignex.klause.lp.cut.RltSystem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
@@ -27,6 +28,7 @@ internal class SpatialQuadraticCuts private constructor(
     private val isBinary: BooleanArray,
     private val bqpGraph: BqpProductGraph,
     private val rltSystem: RltSystem,
+    val protectedProductColumns: IntHashSet,
 ) {
     val hasStructure: Boolean get() = !bqpGraph.isEmpty || !rltSystem.isEmpty
 
@@ -189,6 +191,7 @@ internal class SpatialQuadraticCuts private constructor(
             val vertexCols = IntArrayList()
             val bqpEdges = ArrayList<BqpEdge>()
             val bqpEdgeSeen = MutableLongIntMap()
+            val bqpProductCols = IntHashSet()
             for (op in graph.ops) {
                 if (hasOperatorSlack && op.readsSlack) continue
                 when (op.operator) {
@@ -199,6 +202,7 @@ internal class SpatialQuadraticCuts private constructor(
                         val r = canonical[op.result]
                         rltProducts.add(RltProductRep(minOf(a, b), maxOf(a, b), r))
                         if (a != b && isBinary[a] && isBinary[b]) {
+                            bqpProductCols.add(op.result)
                             val u = colToVertex.getOrDefault(a, -1).let { existing ->
                                 if (existing >= 0) existing else vertexCols.size.also {
                                     vertexCols.add(a)
@@ -319,6 +323,7 @@ internal class SpatialQuadraticCuts private constructor(
                 isBinary = isBinary,
                 bqpGraph = BqpProductGraph(vertexCols.toIntArray(), bqpEdges),
                 rltSystem = RltSystem(n, rltRows, rltProducts),
+                protectedProductColumns = bqpProductCols,
             )
         }
     }

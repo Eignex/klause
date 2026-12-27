@@ -9,6 +9,7 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.SpatialBnbConfig
+import com.eignex.klause.bnb.SpatialBnbGraphBuild
 import com.eignex.klause.bnb.SpatialBnbGraphBuilder
 import com.eignex.klause.bnb.SpatialBnbGraphResult
 import com.eignex.klause.bnb.SpatialWitnessChecker
@@ -16,6 +17,7 @@ import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.bnb.linear.NumericalSourceRays
 import com.eignex.klause.bnb.runNumericalSpatialBnb
 import com.eignex.klause.bnb.toOutwardUpperDouble
+import com.eignex.klause.bnb.trySolveDirectNumericalConvexQp
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.LinearStorage
@@ -38,6 +40,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.closesGap
 import com.eignex.klause.solver.open.OpenEvidence
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -232,7 +235,7 @@ private class NumericalPolynomialExecution(
         )) {
             SpatialBnbGraphResult.Infeasible -> return true
             is SpatialBnbGraphResult.Ready -> {
-                val build = built.build
+                val rawBuild = built.build
                 val discreteSource = quadraticSource == null &&
                     (factorQuadratic?.original ?: model.source).numRealVars == 0
                 val config = SpatialBnbConfig(
@@ -249,42 +252,65 @@ private class NumericalPolynomialExecution(
                     lpEngineTuning = lpTuning.engine,
                     cutTuning = lpTuning.cut,
                 )
-                val checker = SpatialWitnessChecker { point, _, checkStop ->
-                    val rawSample = build.toSample(point, config.integralityTolerance)
-                        ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
-                    val sample = reconstruct(rawSample)
-                        ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
-                    if (discrete != null) {
-                        when (discrete.check(Candidate(sample, Unit), checkStop, backtrack.assumptions)) {
-                            is Verification.Accepted -> Unit
-                            is Verification.Rejected -> return@SpatialWitnessChecker if (discreteSource) {
-                                SpatialWitnessOutcome.Refuted
-                            } else {
-                                SpatialWitnessOutcome.Rejected
+                fun makeChecker(targetBuild: SpatialBnbGraphBuild) =
+                    SpatialWitnessChecker { point, _, checkStop ->
+                        val rawSample = targetBuild.toSample(point, config.integralityTolerance)
+                            ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                        val sample = reconstruct(rawSample)
+                            ?: return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                        if (discrete != null) {
+                            when (discrete.check(Candidate(sample, Unit), checkStop, backtrack.assumptions)) {
+                                is Verification.Accepted -> Unit
+                                is Verification.Rejected -> return@SpatialWitnessChecker if (discreteSource) {
+                                    SpatialWitnessOutcome.Refuted
+                                } else {
+                                    SpatialWitnessOutcome.Rejected
+                                }
+                                is Verification.Indeterminate ->
+                                    return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                             }
-                            is Verification.Indeterminate ->
-                                return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                        } else if (!assumptionsAdmit(backtrack.assumptions, sample)) {
+                            return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
                         }
-                    } else if (!assumptionsAdmit(backtrack.assumptions, sample)) {
-                        return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+                        val reals = DoubleArray(model.source.numRealVars) { sample.approximateRealValue(it) }
+                        val before = incumbent
+                        val beforeVal = value
+                        val outcome = consider(sample, reals, discreteSource)
+                        if (outcome == ConsiderOutcome.ACCEPTED || incumbent !== before || value < beforeVal) {
+                            val best = incumbent ?: sample
+                            SpatialWitnessOutcome.Accepted(
+                                objective = if (objective == null) 0.0 else value,
+                                exactObjective = exactValue,
+                                witness = best,
+                            )
+                        } else if (outcome == ConsiderOutcome.REFUTED && discreteSource) {
+                            SpatialWitnessOutcome.Refuted
+                        } else {
+                            SpatialWitnessOutcome.Rejected
+                        }
                     }
-                    val reals = DoubleArray(model.source.numRealVars) { sample.approximateRealValue(it) }
-                    val before = incumbent
-                    val beforeVal = value
-                    val outcome = consider(sample, reals, discreteSource)
-                    if (outcome == ConsiderOutcome.ACCEPTED || incumbent !== before || value < beforeVal) {
-                        val best = incumbent ?: sample
-                        SpatialWitnessOutcome.Accepted(
-                            objective = if (objective == null) 0.0 else value,
-                            exactObjective = exactValue,
-                            witness = best,
-                        )
-                    } else if (outcome == ConsiderOutcome.REFUTED && discreteSource) {
-                        SpatialWitnessOutcome.Refuted
-                    } else {
-                        SpatialWitnessOutcome.Rejected
+
+                // Direct pure-binary64 convex QP fast path (zero exact arithmetic): closes continuous
+                // convex QPs (including open-variable QPs such as HS52) without entering spatial B&B.
+                if (objective != null && !stop()) {
+                    val directQp = trySolveDirectNumericalConvexQp(rawBuild.graph, absoluteFeasibility, stop)
+                    if (directQp != null) {
+                        val directOutcome = makeChecker(rawBuild).check(directQp.fullPoint, null, stop)
+                        val dual = directQp.certifiedDualBound
+                        if (directOutcome is SpatialWitnessOutcome.Accepted && dual != null && dual.isFinite()) {
+                            if (closesDirectQpGap(directOutcome.objective, directOutcome.exactObjective, dual)) {
+                                val bound = if (dual < directOutcome.objective) dual else directOutcome.objective
+                                closedBound = minOf(closedBound, bound)
+                                return true
+                            }
+                        }
                     }
                 }
+
+                val build = rawBuild.withNumericalQuadraticReformulation(
+                    stop, bnbTuning.spatialQuadraticReformulationMaxEigenDim,
+                )
+                val checker = makeChecker(build)
                 val quadraticRays = if (quadraticSource != null && objective != null) {
                     val quad = checkNotNull(quadraticSource.quadratic)
                     NumericalQuadraticRays(
@@ -367,6 +393,8 @@ private class NumericalPolynomialExecution(
                     checkUnboundedRay = rayChecker,
                     extraPrimalProposals = null,
                     stop = stop,
+                    externalCutoff = { value },
+                    externalExactCutoff = { exactValue },
                 )
                 if (terminal != null) {
                     return when (terminal) {
@@ -394,6 +422,25 @@ private class NumericalPolynomialExecution(
             }
             SpatialBnbGraphResult.Unsupported -> return false
         }
+    }
+
+    private fun closesDirectQpGap(
+        incumbentObj: Double,
+        exactIncumbent: BigFraction?,
+        dualBound: Double,
+    ): Boolean {
+        val inc = exactIncumbent ?: BigFraction.ofDouble(incumbentObj) ?: return false
+        val bnd = BigFraction.ofDouble(dualBound) ?: return false
+        val tol = tolerance
+        if (tol != null) return tol.closesGap(inc, bnd)
+        if (bnd >= inc) return true
+        val absGap = BigFraction.ofDouble(absoluteGap) ?: BigFraction.ZERO
+        val relGap = BigFraction.ofDouble(relativeGap) ?: BigFraction.ZERO
+        if (absGap.isZero && relGap.isZero) return false
+        val incMag = if (inc.signum() < 0) inc.negated() else inc
+        val relTerm = relGap * incMag
+        val gap = if (absGap >= relTerm) absGap else relTerm
+        return bnd >= inc - gap
     }
 
     private fun considerRay(

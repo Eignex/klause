@@ -72,7 +72,23 @@ internal data class SpatialBnbGraphBuild(
             if (!v.isFinite()) return null
             v
         }
+        for ((colA, colB, colW) in graph.eliminatedProducts) {
+            val realIdx = colW - realOffset
+            if (realIdx in 0 until sourceRealCount) {
+                val prod = point[colA] * point[colB]
+                if (!prod.isFinite()) return null
+                reals[realIdx] = prod
+            }
+        }
         return Sample(bools, ints, reals)
+    }
+
+    fun withNumericalQuadraticReformulation(
+        stop: ExecutionControl,
+        maxEigenDim: Int,
+    ): SpatialBnbGraphBuild {
+        val next = reformulateNumericalQuadratics(graph, stop, maxEigenDim)
+        return if (next === graph) this else copy(graph = next)
     }
 
     // Discrete columns at their nearest integers, with operator results recomputed from them.
