@@ -34,8 +34,8 @@ import com.eignex.klause.lp.prepareRootBoxes
 import com.eignex.klause.lp.prepareStatesBothBounds
 import com.eignex.klause.lp.relaxation.CumulativeRelaxation
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
-import com.eignex.klause.lp.relaxation.prepareCandidateArcCount
 import com.eignex.klause.lp.relaxation.TimeIndexedWindowAccumulator
+import com.eignex.klause.lp.relaxation.prepareCandidateArcCount
 import com.eignex.klause.lp.relaxation.prepareSchedulingViews
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.solver.objective.LinearObjective
