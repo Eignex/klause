@@ -171,4 +171,67 @@ class MddInvariantTest {
         assertTrue(offBefore)
         assertEquals(-invariant.violationDegree(state, 0), delta)
     }
+
+    @Test
+    fun `weighted mdd scoring should not depend on the order of matching transitions`() {
+        val orders = listOf(
+            longArrayOf(0, 7, 0, 0, 0, 7, 0, 2),
+            longArrayOf(0, 7, 0, 2, 0, 7, 0, 0),
+        )
+        for (transitions in orders) {
+            val factor = Mdd(
+                seq = intArrayOf(0),
+                numStatesPerLayer = intArrayOf(1, 1),
+                layerStarts = intArrayOf(0, 8),
+                transitions = transitions,
+                initial = 0,
+                accepting = intArrayOf(0),
+                recordStride = 4,
+                cost = 1,
+            )
+            val problem = Problem(0, 2, arrayOf(IntDomain(7, 7), IntDomain(0, 2)), arrayOf(factor))
+            val state = LocalSearchState(problem.bake(), Random(0))
+            state.assignAndRecompute(7, 2)
+            val invariant = state.factors[0]
+
+            assertFalse(invariant.isViolated(state, 0))
+            assertEquals(0, invariant.violationDegree(state, 0))
+            assertEquals(1, invariant.deltaIfIntSet(state, 0, 1, 1L))
+            assertEquals(0, invariant.deltaIfIntSet(state, 0, 1, 0L))
+            state.applySteps(Move.IntSet(0, 7L)).forEach { }
+            assertEquals(0, invariant.violationDegree(state, 0))
+        }
+    }
+
+    @Test
+    fun `weighted mdd local scoring should retain cost violations outside signed Long distance`() {
+        val factor = Mdd(
+            seq = intArrayOf(0),
+            numStatesPerLayer = intArrayOf(1, 1),
+            layerStarts = intArrayOf(0, 4),
+            transitions = longArrayOf(0, 7, 0, 1L),
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 4,
+            cost = 1,
+        )
+        val problem = Problem(
+            0,
+            2,
+            arrayOf(IntDomain(7, 7), IntDomain(Long.MIN_VALUE, 1L)),
+            arrayOf(factor),
+        )
+        val state = LocalSearchState(problem.bake(), Random(0))
+        state.assignAndRecompute(7, Long.MIN_VALUE)
+        val invariant = state.factors[0]
+
+        val degree = invariant.violationDegree(state, 0)
+        val deltaToValid = invariant.deltaIfIntSet(state, 0, 1, 1L)
+        val deltaOnNoOp = invariant.deltaIfIntSet(state, 0, 0, 7L)
+
+        assertTrue(invariant.isViolated(state, 0))
+        assertTrue(degree > 0)
+        assertEquals(-degree, deltaToValid)
+        assertEquals(0, deltaOnNoOp)
+    }
 }
