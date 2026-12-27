@@ -79,6 +79,8 @@ internal class ParityCubeTable(initialCapacity: Int, private val maxCapacity: In
     var masks: ByteArray = ByteArray(initialCapacity)
         private set
     private var size = 0
+    var hasCompleteCube: Boolean = false
+        private set
 
     fun record(c0: Int, c1: Int, c2: Int, forbidden: Int, budget: InprocessingBudget): Boolean {
         if (size * 2 >= capacity && capacity < maxCapacity) {
@@ -100,7 +102,13 @@ internal class ParityCubeTable(initialCapacity: Int, private val maxCapacity: In
                 return true
             }
             if (existing0 == c0 && col1[slot] == c1 && col2[slot] == c2) {
-                masks[slot] = (masks[slot].toInt() or (1 shl forbidden)).toByte()
+                val updated = (masks[slot].toInt() and 0xFF) or (1 shl forbidden)
+                masks[slot] = updated.toByte()
+                if (!hasCompleteCube) {
+                    val even = if (c2 == PARITY_BINARY_SENTINEL) BINARY_EVEN_MASK else TERNARY_EVEN_MASK
+                    val odd = if (c2 == PARITY_BINARY_SENTINEL) BINARY_ODD_MASK else TERNARY_ODD_MASK
+                    if ((updated and even) == even || (updated and odd) == odd) hasCompleteCube = true
+                }
                 return true
             }
             if (++probes >= capacity) return true
@@ -180,6 +188,8 @@ internal class WideParityCubeTable(initialCapacity: Int, private val maxCapacity
     private var poolSize: Int = 0
     private val maxPoolInts: Int = minOf(Int.MAX_VALUE / 2, maxCapacity * PARITY_MAX_CUBE_WIDTH)
     private var size: Int = 0
+    var hasCompleteCube: Boolean = false
+        private set
 
     fun record(cols: IntArray, width: Int, forbidden: Int, budget: InprocessingBudget): Boolean {
         if (size * 2 >= capacity && capacity < maxCapacity) {
@@ -208,7 +218,13 @@ internal class WideParityCubeTable(initialCapacity: Int, private val maxCapacity
                 return true
             }
             if (widths[slot].toInt() == width && hashes[slot] == h && matchesPool(existingOffset, cols, width)) {
-                masks[slot] = masks[slot] or (1L shl forbidden)
+                val updated = masks[slot] or (1L shl forbidden)
+                masks[slot] = updated
+                if (!hasCompleteCube) {
+                    val even = wideEvenMask(width)
+                    val odd = wideOddMask(width)
+                    if ((updated and even) == even || (updated and odd) == odd) hasCompleteCube = true
+                }
                 return true
             }
             if (++probes >= capacity) return true
@@ -335,9 +351,11 @@ internal class ExtractedRowsBuilder(private val numBoolVars: Int) {
         return numBoolVars + index
     }
 
-    fun markGateAlreadyBinaryZero(gateCol: Int) {
+    fun markGateAlreadyBinaryZero(gateCol: Int): Boolean {
         val index = gateCol - numBoolVars
-        if (index in gateBinaryZero.indices) gateBinaryZero[index] = true
+        if (index !in gateBinaryZero.indices || gateBinaryZero[index]) return false
+        gateBinaryZero[index] = true
+        return true
     }
 
     fun hasGateRow(gateCol: Int): Boolean {

@@ -88,16 +88,20 @@ internal class ParityInprocessingPass(
         val derivedBinaries = IntArrayList()
         val zeroGates = IntArrayList()
         val rowsBuilder = ExtractedRowsBuilder(session.problem.numBoolVars)
+        var foldComplete = true
         if (buffer != null) {
             if (wideTable != null && !buffer.recordPlainWideCubes(wideTable, budget)) return
             if (buffer.hasWideClauses) {
                 val folder = ParityGateFolder(
                     buffer = buffer,
-                    numBoolVars = session.problem.numBoolVars,
                     maxWidth = maxWidth,
                     scratchLimit = scratchLimit,
                 )
-                if (!folder.foldAndRecord(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) return
+                when (folder.foldAndRecord(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) {
+                    ParityFoldOutcome.Stopped -> return
+                    ParityFoldOutcome.Partial -> foldComplete = false
+                    ParityFoldOutcome.Complete -> Unit
+                }
             }
         }
 
@@ -110,8 +114,10 @@ internal class ParityInprocessingPass(
         }
         val extracted = rowsBuilder.build()
         if (extracted.count == 0 && derivedPins.size == 0) {
-            completedOnce = true
-            lastScannedPins = beforePins
+            if (foldComplete) {
+                completedOnce = true
+                lastScannedPins = beforePins
+            }
             return
         }
         if (extracted.count > 0) budget.note("Rows", extracted.count.toLong())
@@ -148,8 +154,10 @@ internal class ParityInprocessingPass(
             if (session.isUnsatAtRoot || session.fixpointCancelled) return
         }
 
-        completedOnce = true
-        lastScannedPins = session.explanationState.boolPinOrder.size
+        if (foldComplete) {
+            completedOnce = true
+            lastScannedPins = session.explanationState.boolPinOrder.size
+        }
     }
 
     private fun applyDerivedClauses(

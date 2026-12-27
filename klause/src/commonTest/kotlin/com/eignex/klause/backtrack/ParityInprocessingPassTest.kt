@@ -490,4 +490,44 @@ class ParityInprocessingPassTest {
             .run(session4, BacktrackParams(randomSeed = 0L), null)
         assertTrue(session4.isUnsatAtRoot)
     }
+
+    @Test
+    fun `low cooccurrence camouflaged wide xor gate with unrelated clauses should prove root unsat`() {
+        // 0^1^(2&3)==0, 4^5^(2&3)==0, and 0^1^4^5==1 with 10 unrelated ternary clauses per polarity on 2 and 3.
+        val row01 = listOf(
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false), Lit.make(3, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false), Lit.make(3, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, true), Lit.make(3, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, true), Lit.make(3, false))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, false), Lit.make(3, true))),
+        )
+        val row45 = listOf(
+            Clause(intArrayOf(Lit.make(4, true), Lit.make(5, true), Lit.make(2, false), Lit.make(3, false))),
+            Clause(intArrayOf(Lit.make(4, false), Lit.make(5, false), Lit.make(2, false), Lit.make(3, false))),
+            Clause(intArrayOf(Lit.make(4, true), Lit.make(5, false), Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(4, true), Lit.make(5, false), Lit.make(2, true), Lit.make(3, false))),
+            Clause(intArrayOf(Lit.make(4, true), Lit.make(5, false), Lit.make(2, false), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(4, false), Lit.make(5, true), Lit.make(2, true), Lit.make(3, true))),
+            Clause(intArrayOf(Lit.make(4, false), Lit.make(5, true), Lit.make(2, true), Lit.make(3, false))),
+            Clause(intArrayOf(Lit.make(4, false), Lit.make(5, true), Lit.make(2, false), Lit.make(3, true))),
+        )
+        val noise = ArrayList<Clause>()
+        var nextVar = 6
+        for (gateVar in listOf(2, 3)) {
+            for (pos in listOf(true, false)) {
+                repeat(10) {
+                    val u = nextVar++
+                    val v = nextVar++
+                    noise.add(Clause(intArrayOf(Lit.make(gateVar, pos), Lit.make(u, true), Lit.make(v, true))))
+                }
+            }
+        }
+        val problem = parityProblem(nextVar, row01, row45, xorClauses(0, 1, 4, 5, rhs = 1), noise)
+
+        val unsat = assertIs<SolveResult.Unsat>(solve(problem, native = true))
+        assertEquals(0L, unsat.stats.search.nodes.sum.toLong())
+    }
 }

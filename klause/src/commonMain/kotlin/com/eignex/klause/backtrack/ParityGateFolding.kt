@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableLongIntMap
 
 // Compact buffer of active unassigned clauses (width 2..maxWidth) using local variable ids 0 until activeVarCount.
 // Tracks per-variable polarity counts on width>=4 clauses for plain wide-XOR pre-filtering and caps retained bytes.
@@ -111,13 +112,18 @@ private fun sortByVar(lits: IntArray, width: Int) {
     }
 }
 
+internal enum class ParityFoldOutcome {
+    Stopped,
+    Partial,
+    Complete,
+}
+
 // Discovers 2-literal conjunction gates g = (l1 && l2) camouflaging XOR clauses (whether un-subsumed,
 // partially subsumed, or fully subsumed), folds clauses over those gates via exact 4-bit truth-table masks,
 // and records the folded clauses into the parity cube tables. Every folded clause is a sound consequence
 // under g := (l1 && l2).
 internal class ParityGateFolder(
     private val buffer: ParityClauseBuffer,
-    private val numBoolVars: Int,
     private val maxWidth: Int,
     private val scratchLimit: Long,
 ) {
@@ -139,21 +145,89 @@ internal class ParityGateFolder(
         directPins: IntArrayList,
         zeroGates: IntArrayList,
         budget: InprocessingBudget,
-    ): Boolean {
-        if (initialClauseCount < 3 || activeVars < 2) return true
+    ): ParityFoldOutcome {
+        if (initialClauseCount < 3 || activeVars < 2) return ParityFoldOutcome.Complete
         val occBytes = activeVars.toLong() * 2L * Int.SIZE_BYTES * 2L +
             buffer.lits.size.toLong() * Int.SIZE_BYTES
-        if (occBytes > scratchLimit / 2L) return true
-        if (!budget.visit(initialClauseCount)) return false
+        if (occBytes > scratchLimit / 2L) return ParityFoldOutcome.Complete
+        if (!budget.visit(initialClauseCount)) return ParityFoldOutcome.Stopped
 
         val litOccStart = IntArray(activeVars * 2 + 1)
         val hasWidthGe3 = BooleanArray(activeVars * 2)
         val litOcc = buildInitialOccurrenceIndex(litOccStart, hasWidthGe3)
-
-        val candidates = discoverCandidates(litOccStart, litOcc, hasWidthGe3, budget) ?: return false
-        if (candidates.isEmpty()) return true
+        val testedPairs = LongHashSet()
         val ctx = FoldingContext(binaryTernary, wide, rowsBuilder, directPins, zeroGates, budget)
-        return applyFolding(candidates, ctx)
+
+        val priority = discoverPriorityCandidates(litOccStart, litOcc, hasWidthGe3, testedPairs, budget)
+            ?: return ParityFoldOutcome.Stopped
+        val priorityCols = if (priority.isNotEmpty()) {
+            val cols = registerGates(priority, rowsBuilder)
+            if (!applyFolding(priority, cols, ctx)) return ParityFoldOutcome.Stopped
+            if (!hasLiveWideClause()) return ParityFoldOutcome.Complete
+            cols
+        } else {
+            IntArray(0)
+        }
+
+        val hasPreexistingRows = binaryTernary.hasCompleteCube ||
+            (wide?.hasCompleteCube == true) ||
+            directPins.size > 0
+        val tier2StopSpent = if (hasPreexistingRows) {
+            budget.spent + maxOf(1L, budget.remaining / 2L)
+        } else {
+            Long.MAX_VALUE
+        }
+        val extra = ArrayList<GateCandidate>()
+        val outcome = discoverRemainingCandidates(
+            litOccStart, litOcc, testedPairs, priority.isNotEmpty(), tier2StopSpent, extra, budget,
+        )
+        if (outcome == ParityFoldOutcome.Stopped) return ParityFoldOutcome.Stopped
+        if (extra.isNotEmpty()) {
+            val extraCols = registerGates(extra, rowsBuilder)
+            if (!foldExtraCandidates(priority, priorityCols, extra, extraCols, ctx)) {
+                return ParityFoldOutcome.Stopped
+            }
+        }
+        return outcome
+    }
+
+    private fun registerGates(candidates: List<GateCandidate>, rowsBuilder: ExtractedRowsBuilder): IntArray =
+        IntArray(candidates.size) { gi ->
+            val c = candidates[gi]
+            val lit1 = Lit.make(buffer.localToVar[c.lo], (c.polarity and 2) != 0)
+            val lit2 = Lit.make(buffer.localToVar[c.hi], (c.polarity and 1) != 0)
+            rowsBuilder.registerGate(lit1, lit2)
+        }
+
+    private fun foldExtraCandidates(
+        priority: List<GateCandidate>,
+        priorityCols: IntArray,
+        extra: List<GateCandidate>,
+        extraCols: IntArray,
+        ctx: FoldingContext,
+    ): Boolean {
+        if (priority.isEmpty()) return applyFolding(extra, extraCols, ctx)
+        val combined = ArrayList<GateCandidate>(priority.size + extra.size)
+        combined.addAll(priority)
+        combined.addAll(extra)
+        val combinedCols = IntArray(combined.size) { i ->
+            if (i < priorityCols.size) priorityCols[i] else extraCols[i - priorityCols.size]
+        }
+        return applyFolding(combined, combinedCols, ctx)
+    }
+
+    private fun hasLiveWideClause(): Boolean {
+        val count = workOffsets.size - 1
+        for (cid in 0 until count) {
+            if (clauseAlive[cid] && workOffsets[cid + 1] - workOffsets[cid] >= 4) return true
+        }
+        return false
+    }
+
+    private fun hasBothPolarities(localVar: Int, litOccStart: IntArray): Boolean {
+        val posLit = localVar shl 1
+        return litOccStart[posLit + 1] > litOccStart[posLit] &&
+            litOccStart[posLit + 2] > litOccStart[posLit + 1]
     }
 
     private fun buildInitialOccurrenceIndex(litOccStart: IntArray, hasWidthGe3: BooleanArray): IntArray {
@@ -181,13 +255,13 @@ internal class ParityGateFolder(
         return litOcc
     }
 
-    private fun discoverCandidates(
+    private fun discoverPriorityCandidates(
         litOccStart: IntArray,
         litOcc: IntArray,
         hasWidthGe3: BooleanArray,
+        testedPairs: LongHashSet,
         budget: InprocessingBudget,
     ): List<GateCandidate>? {
-        val testedPairs = LongHashSet()
         val coCounts = IntArray(activeVars)
         val coVars = IntArrayList()
         val touched = IntArrayList()
@@ -205,7 +279,7 @@ internal class ParityGateFolder(
                 val v = coVars[i]
                 val count = coCounts[v]
                 coCounts[v] = 0
-                if (count < threshold) continue
+                if (count < threshold || !hasBothPolarities(v, litOccStart)) continue
                 val lo = minOf(u, v)
                 val hi = maxOf(u, v)
                 if (!testedPairs.add((lo.toLong() shl 32) or hi.toLong())) continue
@@ -215,13 +289,131 @@ internal class ParityGateFolder(
             }
             coVars.clear()
         }
+        sortCandidates(candidates)
+        return candidates
+    }
+
+    private fun sortCandidates(candidates: ArrayList<GateCandidate>) {
         candidates.sortWith(
             compareByDescending<GateCandidate> { it.score }
                 .thenBy { it.lo }
                 .thenBy { it.hi }
                 .thenBy { it.polarity },
         )
-        return candidates
+    }
+
+    // Evaluates all untested co-occurring pairs in descending (wideCoCount, totalCoCount) priority order,
+    // funded directly from the work budget so unrelated clauses never permanently exclude a recoverable gate.
+    @Suppress("LongParameterList")
+    private fun discoverRemainingCandidates(
+        litOccStart: IntArray,
+        litOcc: IntArray,
+        testedPairs: LongHashSet,
+        useWorkClauses: Boolean,
+        tier2StopSpent: Long,
+        out: ArrayList<GateCandidate>,
+        budget: InprocessingBudget,
+    ): ParityFoldOutcome {
+        val pairs = PairPriorityQueue(
+            maxPairs = ((scratchLimit / 4L) / 64L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+        )
+        val collectOutcome = collectRemainingPairs(
+            pairs, litOccStart, testedPairs, useWorkClauses, tier2StopSpent, budget,
+        )
+        if (collectOutcome == ParityFoldOutcome.Stopped) return ParityFoldOutcome.Stopped
+        if (pairs.size == 0) {
+            return if (collectOutcome == ParityFoldOutcome.Partial || pairs.overflowed) {
+                ParityFoldOutcome.Partial
+            } else {
+                ParityFoldOutcome.Complete
+            }
+        }
+        val evalOutcome = evaluatePairQueue(pairs, litOccStart, litOcc, testedPairs, tier2StopSpent, out, budget)
+        if (evalOutcome == ParityFoldOutcome.Stopped) return ParityFoldOutcome.Stopped
+        sortCandidates(out)
+        val partial = collectOutcome == ParityFoldOutcome.Partial ||
+            evalOutcome == ParityFoldOutcome.Partial ||
+            pairs.overflowed
+        return if (partial) ParityFoldOutcome.Partial else ParityFoldOutcome.Complete
+    }
+
+    @Suppress("LongParameterList")
+    private fun collectRemainingPairs(
+        pairs: PairPriorityQueue,
+        litOccStart: IntArray,
+        testedPairs: LongHashSet,
+        useWorkClauses: Boolean,
+        tier2StopSpent: Long,
+        budget: InprocessingBudget,
+    ): ParityFoldOutcome {
+        val clauseCount = if (useWorkClauses) workOffsets.size - 1 else initialClauseCount
+        val srcLits = if (useWorkClauses) workLits else buffer.lits
+        val srcOffsets = if (useWorkClauses) workOffsets else buffer.offsets
+        for (cid in 0 until clauseCount) {
+            if (useWorkClauses && !clauseAlive[cid]) continue
+            if (!budget.visit(1)) return ParityFoldOutcome.Stopped
+            if (budget.spent >= tier2StopSpent) return ParityFoldOutcome.Partial
+            val start = srcOffsets[cid]
+            val end = srcOffsets[cid + 1]
+            if (end - start < 2) continue
+            if (!addClausePairs(srcLits, start, end, end - start >= 4, litOccStart, testedPairs, pairs, budget)) {
+                return ParityFoldOutcome.Stopped
+            }
+        }
+        return ParityFoldOutcome.Complete
+    }
+
+    @Suppress("LongParameterList")
+    private fun addClausePairs(
+        srcLits: IntArrayList,
+        start: Int,
+        end: Int,
+        isWide: Boolean,
+        litOccStart: IntArray,
+        testedPairs: LongHashSet,
+        pairs: PairPriorityQueue,
+        budget: InprocessingBudget,
+    ): Boolean {
+        for (i in start until end) {
+            val u = Lit.variable(srcLits[i])
+            if (u >= activeVars || !hasBothPolarities(u, litOccStart)) continue
+            for (j in i + 1 until end) {
+                val v = Lit.variable(srcLits[j])
+                if (v >= activeVars || !hasBothPolarities(v, litOccStart)) continue
+                val lo = minOf(u, v)
+                val hi = maxOf(u, v)
+                val key = (lo.toLong() shl 32) or hi.toLong()
+                if (testedPairs.contains(key)) continue
+                if (!pairs.increment(key, lo, hi, isWide, budget)) return false
+            }
+        }
+        return true
+    }
+
+    @Suppress("LongParameterList")
+    private fun evaluatePairQueue(
+        pairs: PairPriorityQueue,
+        litOccStart: IntArray,
+        litOcc: IntArray,
+        testedPairs: LongHashSet,
+        tier2StopSpent: Long,
+        out: ArrayList<GateCandidate>,
+        budget: InprocessingBudget,
+    ): ParityFoldOutcome {
+        if (!pairs.buildHeap(budget)) return ParityFoldOutcome.Stopped
+        val touched = IntArrayList()
+        while (pairs.heapSize > 0) {
+            if (budget.spent >= tier2StopSpent) return ParityFoldOutcome.Partial
+            if (!budget.visit(1)) return ParityFoldOutcome.Stopped
+            val top = pairs.popMax()
+            val lo = pairs.loAt(top)
+            val hi = pairs.hiAt(top)
+            testedPairs.add((lo.toLong() shl 32) or hi.toLong())
+            val candidate = evaluateInitialPair(lo, hi, litOccStart, litOcc, touched, budget)
+            if (budget.stopped()) return ParityFoldOutcome.Stopped
+            if (candidate != null) out.add(candidate)
+        }
+        return ParityFoldOutcome.Complete
     }
 
     private fun collectCooccurrences(
@@ -372,7 +564,11 @@ internal class ParityGateFolder(
         return i == subLen
     }
 
-    private fun applyFolding(candidates: List<GateCandidate>, ctx: FoldingContext): Boolean {
+    private fun applyFolding(
+        candidates: List<GateCandidate>,
+        globalGateCols: IntArray,
+        ctx: FoldingContext,
+    ): Boolean {
         val varGateCount = IntArray(activeVars)
         for (c in candidates) {
             varGateCount[c.lo]++
@@ -382,15 +578,11 @@ internal class ParityGateFolder(
 
         val gateCount = candidates.size
         val localGateCols = IntArray(gateCount)
-        val globalGateCols = IntArray(gateCount)
         val gateExclusive = BooleanArray(gateCount)
         val varHasExclusiveGate = BooleanArray(activeVars)
         val varToGates = arrayOfNulls<IntArrayList>(activeVars)
         for (gi in 0 until gateCount) {
             val c = candidates[gi]
-            val lit1 = Lit.make(buffer.localToVar[c.lo], (c.polarity and 2) != 0)
-            val lit2 = Lit.make(buffer.localToVar[c.hi], (c.polarity and 1) != 0)
-            globalGateCols[gi] = ctx.rowsBuilder.registerGate(lit1, lit2)
             localGateCols[gi] = activeVars + gi
             val exclusive = varGateCount[c.lo] == 1 && varGateCount[c.hi] == 1
             gateExclusive[gi] = exclusive
@@ -402,7 +594,9 @@ internal class ParityGateFolder(
             (varToGates[c.hi] ?: IntArrayList().also { varToGates[c.hi] = it }).add(gi)
         }
 
-        val state = FoldLoopState(maxWidth, scratchLimit / 4L, varOcc, varToGates, varHasExclusiveGate, gateCount)
+        val state = FoldLoopState(
+            maxWidth, scratchLimit / 4L, varOcc, varToGates, varHasExclusiveGate, globalGateCols, gateCount,
+        )
         for (pass in 0 until maxWidth) {
             var anyFolded = false
             for (gi in 0 until gateCount) {
@@ -422,6 +616,8 @@ internal class ParityGateFolder(
 
     private fun initWorkStore(varGateCount: IntArray, budget: InprocessingBudget): Array<IntArrayList?>? {
         if (!budget.visit(initialClauseCount)) return null
+        workLits.clear()
+        workOffsets.clear()
         workOffsets.add(0)
         for (i in 0 until buffer.lits.size) workLits.add(buffer.lits[i])
         for (cid in 1..initialClauseCount) workOffsets.add(buffer.offsets[cid])
@@ -656,8 +852,9 @@ internal class ParityGateFolder(
         ctx: FoldingContext,
     ): Boolean {
         if (remLen == 0) {
-            ctx.zeroGates.add(globalGateCol)
-            ctx.rowsBuilder.markGateAlreadyBinaryZero(globalGateCol)
+            if (ctx.rowsBuilder.markGateAlreadyBinaryZero(globalGateCol)) {
+                ctx.zeroGates.add(globalGateCol)
+            }
             return false
         }
         return tryEmitFoldedClause(remTable.pool, remStart, remLen, Lit.make(localGateCol, false), state, ctx)
@@ -699,7 +896,7 @@ internal class ParityGateFolder(
                     for (k in 0 until gates.size) state.gateDirty[gates[k]] = true
                 }
             }
-            val gCol = if (lv < activeVars) buffer.localToVar[lv] else numBoolVars + (lv - activeVars)
+            val gCol = if (lv < activeVars) buffer.localToVar[lv] else state.globalGateCols[lv - activeVars]
             state.emitGlobal[i] = Lit.make(gCol, Lit.isPositive(lit))
         }
         workOffsets.add(workLits.size)
@@ -801,6 +998,7 @@ internal class ParityGateFolder(
         val varOcc: Array<IntArrayList?>,
         val varToGates: Array<IntArrayList?>,
         val varHasExclusiveGate: BooleanArray,
+        val globalGateCols: IntArray,
         gateCount: Int,
     ) {
         var foldedBytes: Long = 0L
@@ -814,6 +1012,96 @@ internal class ParityGateFolder(
         val emitLocal = IntArray(maxWidth)
         val emitGlobal = IntArray(maxWidth)
         val colsScratch = IntArray(maxWidth)
+    }
+
+    // Primitive max-heap ordering untested variable pairs by (wideCoCount, totalCoCount) descending,
+    // tie-breaking deterministically by (lo, hi) ascending.
+    private class PairPriorityQueue(private val maxPairs: Int) {
+        private val pairIndex = MutableLongIntMap()
+        private val pairLo = IntArrayList()
+        private val pairHi = IntArrayList()
+        private val pairWide = IntArrayList()
+        private val pairTotal = IntArrayList()
+        private var heap = IntArray(0)
+        var heapSize: Int = 0
+            private set
+        var overflowed: Boolean = false
+            private set
+
+        val size: Int get() = pairLo.size
+
+        fun loAt(index: Int): Int = pairLo[index]
+
+        fun hiAt(index: Int): Int = pairHi[index]
+
+        fun increment(key: Long, lo: Int, hi: Int, isWide: Boolean, budget: InprocessingBudget): Boolean {
+            val idx = pairIndex.getOrDefault(key, -1)
+            if (idx >= 0) {
+                if (isWide) pairWide[idx] = pairWide[idx] + 1
+                pairTotal[idx] = pairTotal[idx] + 1
+                return true
+            }
+            if (pairLo.size >= maxPairs) {
+                overflowed = true
+                return true
+            }
+            if (!budget.visit(1)) return false
+            val newIdx = pairLo.size
+            pairIndex.put(key, newIdx)
+            pairLo.add(lo)
+            pairHi.add(hi)
+            pairWide.add(if (isWide) 1 else 0)
+            pairTotal.add(1)
+            return true
+        }
+
+        fun buildHeap(budget: InprocessingBudget): Boolean {
+            heapSize = pairLo.size
+            heap = IntArray(heapSize) { it }
+            for (i in (heapSize / 2) - 1 downTo 0) {
+                if ((i and 15) == 0 && !budget.visit(1)) return false
+                siftDown(i)
+            }
+            return true
+        }
+
+        fun popMax(): Int {
+            val top = heap[0]
+            heapSize--
+            if (heapSize > 0) {
+                heap[0] = heap[heapSize]
+                siftDown(0)
+            }
+            return top
+        }
+
+        private fun siftDown(start: Int) {
+            var idx = start
+            while (true) {
+                val left = (idx shl 1) + 1
+                if (left >= heapSize) break
+                val right = left + 1
+                val bestChild = if (right < heapSize && higherPriority(heap[right], heap[left])) right else left
+                if (!higherPriority(heap[bestChild], heap[idx])) break
+                val tmp = heap[idx]
+                heap[idx] = heap[bestChild]
+                heap[bestChild] = tmp
+                idx = bestChild
+            }
+        }
+
+        private fun higherPriority(a: Int, b: Int): Boolean {
+            val wa = pairWide[a]
+            val wb = pairWide[b]
+            if (wa != wb) return wa > wb
+            val ta = pairTotal[a]
+            val tb = pairTotal[b]
+            if (ta != tb) return ta > tb
+            val la = pairLo[a]
+            val lb = pairLo[b]
+            if (la != lb) return la < lb
+            return pairHi[a] < pairHi[b]
+        }
     }
 
     // Reusable open-addressed table mapping sorted literal remainders R to dense entry ids with 4-bit masks.
