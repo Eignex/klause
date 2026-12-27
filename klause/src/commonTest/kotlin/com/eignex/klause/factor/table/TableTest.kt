@@ -230,26 +230,35 @@ class TableTest {
 
     @Test
     fun `affine table substitution should compute exact inverse images near 64-bit limits`() {
-        val maxTable = Table(intArrayOf(0), longArrayOf(Long.MAX_VALUE))
-        assertTrue(maxTable.canSubstituteAffine(x = 0, scale = 2, offset = -1, replacement = 1))
-        val rewritten = assertIs<Table>(maxTable.substituteAffine(x = 0, scale = 2, offset = -1, replacement = 1))
-        assertContentEquals(intArrayOf(1), rewritten.xs)
-        assertContentEquals(longArrayOf(4_611_686_018_427_387_904L), rewritten.tuples)
+        val cases = listOf(
+            Triple(Long.MAX_VALUE, 2 to -1, 4_611_686_018_427_387_904L),
+            Triple(Long.MIN_VALUE, -2 to 2, 4_611_686_018_427_387_905L),
+            Triple(Long.MIN_VALUE, -1 to -1, Long.MAX_VALUE),
+        )
+        for ((cell, transform, expected) in cases) {
+            val (scale, offset) = transform
+            val table = Table(intArrayOf(0), longArrayOf(cell))
 
-        val minTable = Table(intArrayOf(0), longArrayOf(Long.MIN_VALUE))
-        assertTrue(minTable.canSubstituteAffine(x = 0, scale = -2, offset = 2, replacement = 1))
-        val negRewritten = assertIs<Table>(minTable.substituteAffine(x = 0, scale = -2, offset = 2, replacement = 1))
-        assertContentEquals(longArrayOf(4_611_686_018_427_387_905L), negRewritten.tuples)
+            assertTrue(table.canSubstituteAffine(x = 0, scale = scale, offset = offset, replacement = 1))
+            val rewritten = assertIs<Table>(
+                table.substituteAffine(x = 0, scale = scale, offset = offset, replacement = 1),
+            )
+            assertContentEquals(intArrayOf(1), rewritten.xs)
+            assertContentEquals(longArrayOf(expected), rewritten.tuples)
+        }
+    }
 
-        assertTrue(minTable.canSubstituteAffine(x = 0, scale = -1, offset = -1, replacement = 1))
-        val unitNeg = assertIs<Table>(minTable.substituteAffine(x = 0, scale = -1, offset = -1, replacement = 1))
-        assertContentEquals(longArrayOf(Long.MAX_VALUE), unitNeg.tuples)
+    @Test
+    fun `affine table substitution should decline unit rewrites whose inverse overflows 64-bit signed range`() {
+        val cases = listOf(
+            Triple(longArrayOf(0L, Long.MAX_VALUE), 1, -1),
+            Triple(longArrayOf(Long.MIN_VALUE), -1, 0),
+        )
+        for ((tuples, scale, offset) in cases) {
+            val table = Table(intArrayOf(0), tuples)
 
-        val mixed = Table(intArrayOf(0), longArrayOf(0L, Long.MAX_VALUE))
-        assertFalse(mixed.canSubstituteAffine(x = 0, scale = 1, offset = -1, replacement = 1))
-        assertNull(mixed.substituteAffine(x = 0, scale = 1, offset = -1, replacement = 1))
-
-        assertFalse(minTable.canSubstituteAffine(x = 0, scale = -1, offset = 0, replacement = 1))
-        assertNull(minTable.substituteAffine(x = 0, scale = -1, offset = 0, replacement = 1))
+            assertFalse(table.canSubstituteAffine(x = 0, scale = scale, offset = offset, replacement = 1))
+            assertNull(table.substituteAffine(x = 0, scale = scale, offset = offset, replacement = 1))
+        }
     }
 }
