@@ -46,12 +46,15 @@ internal const val NATIVE_MIN_TAIL_POSTINGS: Int = 16
 internal const val NATIVE_CONTIGUOUS_BYTE_BUDGET: Long = 16L * NATIVE_POSTING_SIZE * Long.SIZE_BYTES
 internal const val NATIVE_CONTIGUOUS_COPY_LIMIT: Long = NATIVE_CONTIGUOUS_BYTE_BUDGET * 4L
 
-// Native base watch positions: promote up to 256K base clauses into a flat byte array; wider models stay paged.
-internal const val NATIVE_BASE_WATCH_MAX_CONTIGUOUS_BYTES: Int = 262_144
+// Native base watch positions: wider allocations stay paged instead of copying into a contiguous array.
+internal const val NATIVE_BASE_WATCH_MAX_CONTIGUOUS_BYTES: Int = 2_048
 
-// Learned row storage: initial policy array grows dynamically; direct-mapped payload cache overwrites on collision.
+// Learned row storage: initial policy array grows dynamically; direct-mapped payload cache overwrites on collision;
+// each learned-payload page starts its literal slab at least at this floor, doubling on overflow and compacting
+// down to live literals (at least this floor) on trim.
 internal const val LEARNED_POLICY_INITIAL_ROWS: Int = 8
 internal const val NATIVE_PAYLOAD_CACHE_SIZE: Int = 2048
+internal const val NATIVE_PAYLOAD_MIN_SLAB_CAPACITY: Int = 16
 
 // Learned PB watch-posting budget: clauses take two watch postings per row, so PB rows are capped at twice the
 // learned-clause cap in total postings and reduced to half that ceiling on trigger to amortize retirement passes.

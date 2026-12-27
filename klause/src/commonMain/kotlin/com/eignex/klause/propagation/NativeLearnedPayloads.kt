@@ -22,7 +22,13 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
             var work = 0L
             if (required > lengths.size) work += capacityFor(required) * 4L + lengths.size * 2L + 4L
             val neededSlab = slabUsed + addedLiterals
-            if (neededSlab > slab.size) work += slabCapacityFor(slab.size, neededSlab) * 2L + slabUsed + 4L
+            if (neededSlab > slab.size) {
+                work += if (liveLiterals == slabUsed) {
+                    slabCapacityFor(slab.size, neededSlab) * 2L + slabUsed + 4L
+                } else {
+                    slabCapacityFor(0, liveLiterals + addedLiterals) * 2L + liveLiterals + lengths.size + 4L
+                }
+            }
             return work
         }
 
@@ -37,16 +43,32 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
         fun ensureSlab(addedLiterals: Int): Long {
             val needed = slabUsed + addedLiterals
             if (needed <= slab.size) return 0L
-            val cap = slabCapacityFor(slab.size, needed)
-            val work = cap * 2L + slabUsed + 4L
-            slab = slab.copyOf(cap)
-            return work
+            if (liveLiterals == slabUsed) {
+                val cap = slabCapacityFor(slab.size, needed)
+                val work = cap * 2L + slabUsed + 4L
+                slab = slab.copyOf(cap)
+                return work
+            }
+            val cap = slabCapacityFor(0, liveLiterals + addedLiterals)
+            val nextSlab = IntArray(cap)
+            var dst = 0
+            for (slotIdx in lengths.indices) {
+                val len = lengths[slotIdx]
+                if (len == 0) continue
+                val src = offsets[slotIdx]
+                slab.copyInto(nextSlab, destinationOffset = dst, startIndex = src, endIndex = src + len)
+                offsets[slotIdx] = dst
+                dst += len
+            }
+            slab = nextSlab
+            slabUsed = dst
+            return cap * 2L + dst + lengths.size + 4L
         }
 
         fun compactSlabIfSparse(): Long {
             if (live == 0) return 0L
-            if (slab.size <= MIN_SLAB_CAPACITY || liveLiterals * 2 >= slab.size) return 0L
-            val tightCap = maxOf(liveLiterals, MIN_SLAB_CAPACITY)
+            if (slab.size <= NATIVE_PAYLOAD_MIN_SLAB_CAPACITY || liveLiterals * 2 >= slab.size) return 0L
+            val tightCap = maxOf(liveLiterals, NATIVE_PAYLOAD_MIN_SLAB_CAPACITY)
             val nextSlab = IntArray(tightCap)
             var dst = 0
             for (slotIdx in lengths.indices) {
@@ -70,6 +92,7 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
     private var emptyHead: Page? = null
     private var emptyTail: Page? = null
     private var budget: ReclamationPreparation? = null
+    private var totalLiveLiterals = 0L
     var size = 0
         private set
     val preparationWork: Long get() = 46L + cachedIndices.size * 2L + cachedPages.size * 2L
@@ -134,6 +157,7 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
         page.lengths[slot] = literals.size
         page.slabUsed = start + literals.size
         page.liveLiterals += literals.size
+        totalLiveLiterals += literals.size
         page.live++
         size++
     }
@@ -177,6 +201,7 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
         if (len == 0) return
         page.lengths[slot] = 0
         page.liveLiterals -= len
+        totalLiveLiterals -= len
         page.live--
         if (page.live == 0) empty(page)
     }
@@ -303,9 +328,14 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
 
     fun prepareRemap(budget: ReclamationPreparation) {
         val pages = ((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).coerceAtLeast(1L)
+        val slabInts = if (totalLiveLiterals == 0L) {
+            0L
+        } else {
+            totalLiveLiterals + pages * NATIVE_PAYLOAD_MIN_SLAB_CAPACITY
+        }
         budget.atomic(
-            size * 8L + directory.size * 8L + pages * PAGE_SIZE * 2L,
-            pages * (PAGE_SIZE * Long.SIZE_BYTES * 2L + 128L),
+            size * 8L + directory.size * 8L + pages * PAGE_SIZE * 2L + slabInts * 2L,
+            pages * (PAGE_SIZE * Long.SIZE_BYTES * 2L + 128L) + slabInts * 3L * Int.SIZE_BYTES,
         )
     }
 
@@ -314,12 +344,11 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
         const val PAGE_SHIFT = 6
         const val PAGE_SIZE = 1 shl PAGE_SHIFT
         const val PAGE_MASK = PAGE_SIZE - 1
-        private const val MIN_SLAB_CAPACITY = 16
 
         fun capacityFor(count: Int): Int = 1 shl (Int.SIZE_BITS - (count - 1).countLeadingZeroBits())
 
         fun slabCapacityFor(current: Int, needed: Int): Int {
-            var cap = maxOf(current, MIN_SLAB_CAPACITY)
+            var cap = maxOf(current, NATIVE_PAYLOAD_MIN_SLAB_CAPACITY)
             while (cap < needed) cap = cap shl 1
             return cap
         }

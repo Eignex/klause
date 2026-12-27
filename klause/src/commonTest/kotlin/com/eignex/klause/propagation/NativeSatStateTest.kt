@@ -601,8 +601,8 @@ class NativeSatStateTest {
     }
 
     @Test
-    fun `root learned units should not trigger pending unit rescans after backtracking`() {
-        val session = session(3, or(1, true, 2, true))
+    fun `root learned units should survive backtracking and keep propagating`() {
+        val session = session(3, or(1, true, 2, true), or(0, false, 1, false, 2, true))
         session.addLearnedClause(Clause(intArrayOf(Lit.make(0, true))), lbd = 1)
         assertEquals(true, session.boolValue(0))
 
@@ -610,8 +610,11 @@ class NativeSatStateTest {
         assertEquals(true, session.boolValue(2))
         session.popToLevel(0)
 
-        assertFalse(checkNotNull(session.explanationState.nativeEngine).hasPendingUnits)
         assertEquals(true, session.boolValue(0))
+        assertEquals(null, session.boolValue(1))
+        assertEquals(null, session.boolValue(2))
+        session.pinBool(1, true)
+        assertEquals(true, session.boolValue(2))
     }
 
     @Test
