@@ -2,15 +2,20 @@ package com.eignex.klause.solver.source
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.flatzinc.linearObjective
+import com.eignex.klause.formats.flatzinc.parseFlatZinc
 import com.eignex.klause.intProblem
+import com.eignex.klause.ir.BoundOverride
+import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.theory.BuiltInEncoderProvider
@@ -207,5 +212,38 @@ class SourceRoutingPolicyTest {
         val route = assertIs<SourceProblemRoute.UnsupportedOpen>(invocation.route)
         assertEquals(PreparedPlanDecline.RESOURCE, route.preparedPlan.decline)
         assertTrue(charged > 0)
+    }
+
+    @Test
+    fun `inferred real product choices should preserve source factor identities on open polynomial routes`() {
+        val program = parseFlatZinc(
+            """
+            var int: n;
+            var 2.0..2.0: a;
+            var float: b;
+            var float: c;
+            var float: d;
+            var float: e;
+            var float: f;
+            constraint float_times(a, b, c);
+            constraint float_times(d, e, f);
+            solve satisfy;
+            """.trimIndent(),
+            exactFloats = true,
+            semanticOverrides = SemanticOverrides(
+                undeclaredIntegers = BoundsOverride(BoundOverride.Open, BoundOverride.Open),
+            ),
+        )
+
+        val invocation = prepareSource(SourceAttachment(program.problem))
+
+        val route = assertIs<SourceProblemRoute.IntegerPolynomial>(invocation.route)
+        val projection = assertNotNull(assertIs<PreparedExecution.NonlinearInteger>(route.preparedPlan.execution)
+            .projection)
+        assertSame(program.problem, route.preparedPlan.originalSource)
+        for (index in program.problem.factors.indices) {
+            assertSame(program.problem.factors[index], projection.model.factors[index])
+        }
+        assertTrue(assertNotNull(invocation.admission).runnable)
     }
 }

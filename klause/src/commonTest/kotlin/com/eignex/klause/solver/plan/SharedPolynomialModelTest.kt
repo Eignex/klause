@@ -3,8 +3,11 @@ package com.eignex.klause.solver.plan
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.compile.compile
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
@@ -204,6 +207,38 @@ class SharedPolynomialModelTest {
         val interrupted = model.finitePointCheck(null, ExecutionControl { true })
 
         assertNotSame(interrupted, model.finitePointCheck(null, ExecutionControl.Never))
+    }
+
+    @Test
+    fun `polynomial participation should propagate through reversed clause chains in linear work`() {
+        val chainLength = 300
+        val factors = Array<Factor>(chainLength + 2) { index ->
+            when {
+                index < chainLength -> Clause(intArrayOf(Lit.make(index, false), Lit.make(index + 1, true)))
+                index == chainLength -> Linear.reified(
+                    Lit.make(chainLength, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                    LinearOp.GE, 3.0,
+                )
+                else -> Product.real(0, 0, 1)
+            }
+        }
+        val source = realProblem(
+            *factors,
+            numBoolVars = chainLength + 1,
+            realLower = doubleArrayOf(0.0, 4.0),
+            realUpper = doubleArrayOf(3.0, 4.0),
+        )
+        var polls = 0
+        val stop = ExecutionControl { ++polls > 15_000 }
+        val projections = FactorProjectionProviders.Default.prepare(source)
+
+        val model = assertNotNull(SharedPolynomialModel.lower(source, null, projections, stop) {})
+
+        assertEquals(factors.size, model.encodingAttributions.size)
+        model.service.invocation().use { query ->
+            assertIs<QfNraResult.Unsatisfiable>(query.check(PolynomialCondition(bools = mapOf(0 to true))))
+            assertIs<QfNraResult.Satisfiable>(query.check(PolynomialCondition(bools = mapOf(0 to false))))
+        }
     }
 
     // Rows of a scope are told apart by identity, so every call makes a new one.
