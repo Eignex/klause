@@ -602,7 +602,11 @@ class NativeSatStateTest {
 
     @Test
     fun `root learned units should survive backtracking and keep propagating`() {
-        val session = session(3, or(1, true, 2, true), or(0, false, 1, false, 2, true))
+        val session = session(
+            3,
+            or(1, true, 2, true),
+            intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true)),
+        )
         session.addLearnedClause(Clause(intArrayOf(Lit.make(0, true))), lbd = 1)
         assertEquals(true, session.boolValue(0))
 

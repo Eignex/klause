@@ -6,7 +6,6 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.util.collections.IntArrayList
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
-import kotlin.test.assertEquals
 
 class ClauseMinimizerTest {
 
@@ -40,37 +39,35 @@ class ClauseMinimizerTest {
     }
 
     @Test
-    fun `abstract level mask should prune antecedents at levels absent from the clause`() {
-        val state = PropagationState(Problem(4, 0, emptyArray(), emptyList()), Assumptions.None)
-        var absentLevelQueries = 0
+    fun `literals depending on levels absent from the clause should not be minimized away`() {
+        val state = PropagationState(Problem(5, 0, emptyArray(), emptyList()), Assumptions.None)
         val graph = object : ReasonGraph {
-            override fun universeSize(): Int = 4
+            override fun universeSize(): Int = 5
 
             override fun levelOf(v: Int): Int = when (v) {
                 0 -> 1
                 1 -> 3
                 2 -> 2
-                else -> 2
+                3 -> 2
+                else -> 1
             }
 
             override fun antecedentsOf(v: Int): IntArray? = when (v) {
                 0 -> intArrayOf(Lit.make(2, false))
-                2 -> {
-                    absentLevelQueries++
-                    intArrayOf(Lit.make(3, false))
-                }
+                2 -> intArrayOf(Lit.make(3, false))
+                4 -> intArrayOf(Lit.make(0, false))
                 else -> null
             }
         }
         val minimizer = ClauseMinimizer(state, graph)
         val learned = IntArrayList().also {
             it.add(Lit.make(0, false))
+            it.add(Lit.make(4, false))
             it.add(Lit.make(1, false))
         }
 
         val reduced = minimizer.reduce(learned, 3).toIntArray()
 
-        assertContentEquals(learned.toIntArray(), reduced)
-        assertEquals(0, absentLevelQueries)
+        assertContentEquals(intArrayOf(Lit.make(0, false), Lit.make(1, false)), reduced)
     }
 }

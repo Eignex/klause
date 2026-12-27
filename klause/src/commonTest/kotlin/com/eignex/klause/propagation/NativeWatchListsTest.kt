@@ -35,7 +35,10 @@ class NativeWatchListsTest {
         first.removeLast(0)
         first.append(4, packNativeWatch(0, 2))
 
-        assertContentEquals(longArrayOf(packNativeWatch(1, 6, binary = true)), LongArray(first.size(0)) { first[0, it] })
+        assertContentEquals(
+            longArrayOf(packNativeWatch(1, 6, binary = true)),
+            LongArray(first.size(0)) { first[0, it] },
+        )
         assertContentEquals(
             longArrayOf(packNativeWatch(0, 2), packNativeWatch(1, 6, binary = true)),
             LongArray(second.size(0)) { second[0, it] },
