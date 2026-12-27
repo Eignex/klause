@@ -1,7 +1,11 @@
 package com.eignex.klause.arithmetic.quadratic
 
+import com.eignex.klause.util.DEKKER_MAX_NORMAL
+import com.eignex.klause.util.DEKKER_MIN_NORMAL
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
+import com.eignex.klause.util.VELTKAMP_SPLIT
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -373,12 +377,12 @@ private fun runRawPivotedLdlt(
                 val lj = usedFactors[p][j]
                 if (li == 0.0 || lj == 0.0) continue
                 val term = dp * li * lj
-                if (abs(term) < DOUBLE_MIN_NORMAL) anyUnderflow = true
+                if (abs(term) < MIN_NORMAL) anyUnderflow = true
                 recon += term
                 reconMag += abs(term)
             }
             val diff = abs(matrix[i][j] - recon)
-            val underflowSlack = if (anyUnderflow) DOUBLE_MIN_NORMAL else 0.0
+            val underflowSlack = if (anyUnderflow) MIN_NORMAL else 0.0
             // Include binary64 evaluation rounding and underflow bounds for `A[i][j] - sum d_p l_p[i] l_p[j]`.
             val errBound = if (!anyUnderflow && diff == 0.0 &&
                 isExactBinary64Sum(matrix[i][j], usedPivots, usedFactors, i, j)
@@ -432,13 +436,6 @@ private fun isExactBinary64Sum(
     return sum == target
 }
 
-// Binary64 normal range bounds for Dekker 27-bit exact-product verification:
-// 2^-450 stays above sqrt(2^-1022) so low-half products cannot underflow into subnormals;
-// 2^450 stays below 2^1023 / (2^27 + 1) so the split cannot overflow.
-private const val DEKKER_MIN_NORMAL: Double = 3.4375748966041736e-136
-private const val DEKKER_MAX_NORMAL: Double = 2.9090275120554368e+135
-private const val DOUBLE_MIN_NORMAL: Double = 2.2250738585072014e-308
-
 private fun exactProductCheck(a: Double, b: Double, p: Double): Boolean {
     if (!p.isFinite()) return false
     if (a == 0.0 || b == 0.0) return p == 0.0
@@ -452,11 +449,10 @@ private fun exactProductCheck(a: Double, b: Double, p: Double): Boolean {
         return false
     }
     // Dekker split (27-bit halves) to verify a * b == p with zero rounding error in binary64.
-    val split = 134217729.0 // 2^27 + 1
-    val ca = split * a
+    val ca = VELTKAMP_SPLIT * a
     val ah = ca - (ca - a)
     val al = a - ah
-    val cb = split * b
+    val cb = VELTKAMP_SPLIT * b
     val bh = cb - (cb - b)
     val bl = b - bh
     if (!ca.isFinite() || !cb.isFinite()) return false

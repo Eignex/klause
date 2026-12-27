@@ -2,6 +2,8 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
+import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.arithmetic.quadratic.NumericalConvexQpSolver
 import com.eignex.klause.arithmetic.quadratic.NumericalQpLinearRow
 import com.eignex.klause.arithmetic.quadratic.NumericalQpProblem
@@ -18,6 +20,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntDoubleMap
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.max
@@ -49,11 +52,25 @@ private class ObjectiveBinding(
     val cObj: Double,
     val aObj: Double,
     val effectiveCoeffs: MutableIntDoubleMap,
+    val effectiveCoeffErrors: MutableIntDoubleMap,
     val effectiveConstant: Double,
+    val effectiveConstantError: Double = 0.0,
     val objRowSlack: Double = 0.0,
 )
 
-@Suppress("ReturnCount")
+private fun exactFractionBox(value: BigFraction): RealBox =
+    RealBox(value.toOutwardLowerDouble(), value.toOutwardUpperDouble())
+
+private fun boxHalfWidth(box: RealBox, mid: Double): Double =
+    if (box.isPoint) 0.0 else max(box.upper - mid, mid - box.lower).nextUp()
+
+private fun addErrorUpper(a: Double, b: Double): Double = when {
+    a == 0.0 -> b
+    b == 0.0 -> a
+    else -> outwardAddUpper(a, b)
+}
+
+@Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
 private fun extractObjectiveBinding(
     graph: SpatialExpressionGraph,
     allowObjRowSlack: Boolean = false,
@@ -63,7 +80,7 @@ private fun extractObjectiveBinding(
     var singleCol = -1
     var nonzeroCount = 0
     for (c in coeffs.indices) {
-        if (coeffs[c] != 0.0) {
+        if (coeffs[c] != 0.0 || objective.exactCoefficients?.get(c)?.isZero == false) {
             singleCol = c
             nonzeroCount++
         }
@@ -81,32 +98,77 @@ private fun extractObjectiveBinding(
         ) {
             val rowIdx = rows[0]
             val row = graph.linearRows[rowIdx]
-            if ((!row.readsSlack || allowObjRowSlack) && row.lower.isFinite() && row.lower == row.upper) {
-                var aObj = 0.0
+            if ((!row.readsSlack || allowObjRowSlack) && row.lower.isFinite() && row.lower == row.upper &&
+                row.exactLower == row.exactUpper
+            ) {
+                var aObjExact = BigFraction.ZERO
+                var aObjDbl = 0.0
                 for (k in row.columns.indices) {
-                    if (row.columns[k] == singleCol) aObj += row.coefficients[k]
+                    if (row.columns[k] == singleCol) {
+                        aObjExact += row.exactCoeff(k)
+                        aObjDbl += row.coefficients[k]
+                    }
                 }
-                if (aObj != 0.0 && aObj.isFinite()) {
+                if (!aObjExact.isZero && aObjDbl != 0.0 && aObjDbl.isFinite()) {
+                    val cObjExact = objective.exactCoeff(singleCol)
                     val cObj = coeffs[singleCol]
-                    val scale = -cObj / aObj
-                    if (scale.isFinite()) {
+                    val exactScale = (cObjExact * aObjExact.reciprocal()).negated()
+                    val scaleBox = exactFractionBox(exactScale)
+                    if (scaleBox.isBounded) {
                         val eff = MutableIntDoubleMap(row.columns.size)
+                        val effErr = MutableIntDoubleMap(row.columns.size)
+                        val exactMerged = MutableIntObjectMap<BigFraction>(row.columns.size)
                         for (k in row.columns.indices) {
                             val col = row.columns[k]
                             if (col == singleCol) continue
-                            val v = eff.getOrDefault(col, 0.0) + row.coefficients[k] * scale
-                            if (v == 0.0) eff.remove(col) else eff.put(col, v)
+                            val prev = exactMerged[col]
+                            val next = if (prev == null) row.exactCoeff(k) else prev + row.exactCoeff(k)
+                            if (next.isZero) exactMerged.remove(col) else exactMerged.put(col, next)
                         }
-                        val effConst = objective.constant + cObj * (row.lower / aObj)
-                        if (effConst.isFinite()) {
+                        var exactOk = true
+                        exactMerged.forEach { col, exactCoeff ->
+                            if (!exactOk) return@forEach
+                            val prod = exactCoeff * exactScale
+                            val box = exactFractionBox(prod)
+                            if (!box.isBounded) {
+                                exactOk = false
+                                return@forEach
+                            }
+                            val mid = box.midpoint()
+                            if (!mid.isFinite()) {
+                                exactOk = false
+                                return@forEach
+                            }
+                            val err = boxHalfWidth(box, mid)
+                            eff.put(col, mid)
+                            if (err > 0.0) effErr.put(col, err)
+                        }
+                        if (!exactOk) return null
+                        val rowRhsExact = row.exactLower ?: BigFraction.ofDouble(row.lower) ?: return null
+                        val effConstExact = objective.exactConstant + cObjExact * (rowRhsExact * aObjExact.reciprocal())
+                        val constBox = exactFractionBox(effConstExact)
+                        if (constBox.isBounded) {
+                            val constMid = constBox.midpoint()
+                            val constErr = boxHalfWidth(constBox, constMid)
                             val slack = if (row.readsSlack) {
                                 val boxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
                                 val rawSlack = row.rowSlackInBox(boxes)
-                                if (rawSlack.isFinite()) (rawSlack * abs(scale)).nextUp() else Double.POSITIVE_INFINITY
+                                val scaleMag = max(abs(scaleBox.lower), abs(scaleBox.upper))
+                                if (rawSlack.isFinite()) (rawSlack * scaleMag).nextUp() else Double.POSITIVE_INFINITY
                             } else {
                                 0.0
                             }
-                            return ObjectiveBinding(singleCol, rowIdx, cObj, aObj, eff, effConst, slack)
+                            return ObjectiveBinding(
+                                objCol = singleCol,
+                                objRowIdx = rowIdx,
+                                cObj = cObj,
+                                aObj = aObjDbl,
+                                effectiveCoeffs = eff,
+                                effectiveCoeffErrors = effErr,
+                                effectiveConstant = constMid,
+                                effectiveConstantError = constErr,
+                                objRowSlack = slack,
+                            )
                         }
                     }
                 }
@@ -114,10 +176,25 @@ private fun extractObjectiveBinding(
         }
     }
     val eff = MutableIntDoubleMap(nonzeroCount.coerceAtLeast(1))
+    val effErr = MutableIntDoubleMap(nonzeroCount.coerceAtLeast(1))
     for (c in coeffs.indices) {
-        if (coeffs[c] != 0.0) eff.put(c, coeffs[c])
+        val exact = objective.exactCoefficients?.get(c)
+        if (exact != null) {
+            if (exact.isZero) continue
+            val box = exactFractionBox(exact)
+            if (!box.isBounded) return null
+            val mid = box.midpoint()
+            val err = boxHalfWidth(box, mid)
+            eff.put(c, mid)
+            if (err > 0.0) effErr.put(c, err)
+        } else if (coeffs[c] != 0.0) {
+            eff.put(c, coeffs[c])
+        }
     }
-    return ObjectiveBinding(-1, -1, 1.0, -1.0, eff, objective.constant)
+    val constBox = exactFractionBox(objective.exactConstant)
+    val constMid = if (constBox.isBounded) constBox.midpoint() else objective.constant
+    val constErr = if (constBox.isBounded) boxHalfWidth(constBox, constMid) else 0.0
+    return ObjectiveBinding(-1, -1, 1.0, -1.0, eff, effErr, constMid, constErr)
 }
 
 /**
@@ -199,8 +276,12 @@ internal fun trySolveDirectNumericalConvexQp(
     }
     if (estimatedKkt > QP_IPM_MAX_KKT_DIM) return null
 
-    // Extract linear costs and symmetric Hessian H (in 0.5 * x^T H x + c^T x + d).
+    // Extract linear costs, symmetric Hessian H (in 0.5 * x^T H x + c^T x + d), and outward source-rounding errors.
     val linearCosts = DoubleArray(n)
+    val linearCostSourceErr = DoubleArray(n)
+    val hessianSourceErr = DoubleArray(n)
+    var anyLinearErr = false
+    var anyHessianErr = false
     val hRows = IntArrayList()
     val hCols = IntArrayList()
     val hVals = ArrayList<Double>()
@@ -210,6 +291,7 @@ internal fun trySolveDirectNumericalConvexQp(
             badValue = true
             return@forEach
         }
+        val coeffErr = binding.effectiveCoeffErrors.getOrDefault(col, 0.0)
         val opIdx = producerOp[col]
         if (opIdx >= 0) {
             val op = graph.ops[opIdx]
@@ -223,10 +305,19 @@ internal fun trySolveDirectNumericalConvexQp(
                 hRows.add(a)
                 hCols.add(a)
                 hVals.add(2.0 * coeff)
+                if (coeffErr > 0.0) {
+                    hessianSourceErr[a] = addErrorUpper(hessianSourceErr[a], (2.0 * coeffErr).nextUp())
+                    anyHessianErr = true
+                }
             } else {
                 hRows.add(minOf(a, b))
                 hCols.add(maxOf(a, b))
                 hVals.add(coeff)
+                if (coeffErr > 0.0) {
+                    hessianSourceErr[a] = addErrorUpper(hessianSourceErr[a], coeffErr)
+                    hessianSourceErr[b] = addErrorUpper(hessianSourceErr[b], coeffErr)
+                    anyHessianErr = true
+                }
             }
         } else {
             val q = colToQp[col]
@@ -235,6 +326,10 @@ internal fun trySolveDirectNumericalConvexQp(
                 return@forEach
             }
             linearCosts[q] += coeff
+            if (coeffErr > 0.0) {
+                linearCostSourceErr[q] = addErrorUpper(linearCostSourceErr[q], coeffErr)
+                anyLinearErr = true
+            }
         }
     }
     if (badValue || hVals.isEmpty()) return null
@@ -258,14 +353,38 @@ internal fun trySolveDirectNumericalConvexQp(
         val row = graph.linearRows[rowIdx]
         val cols = IntArray(row.columns.size)
         val coeffs = DoubleArray(row.columns.size)
+        var rowRoundErr = 0.0
         for (k in row.columns.indices) {
-            val q = colToQp[row.columns[k]]
+            val origCol = row.columns[k]
+            val q = colToQp[origCol]
             if (q < 0) return null
             cols[k] = q
-            coeffs[k] = row.coefficients[k]
+            val cBox = row.coeffBox(k)
+            val cMid = if (cBox.isPoint) row.coefficients[k] else cBox.midpoint()
+            coeffs[k] = cMid
+            val cErr = boxHalfWidth(cBox, cMid)
+            if (cErr > 0.0) {
+                val lo = varLower[q]
+                val hi = varUpper[q]
+                rowRoundErr = if (!lo.isFinite() || !hi.isFinite()) {
+                    Double.POSITIVE_INFINITY
+                } else {
+                    addErrorUpper(rowRoundErr, (cErr * max(abs(lo), abs(hi))).nextUp())
+                }
+            }
         }
-        val slack = if (row.readsSlack) row.rowSlackInBox(boxes) else 0.0
-        qpRows.add(NumericalQpLinearRow(cols, coeffs, row.lower, row.upper, rowSlack = slack))
+        val loErr = row.exactLower?.let { exact ->
+            val b = exactFractionBox(exact)
+            if (b.isPoint) 0.0 else max(abs(b.upper - row.lower), abs(row.lower - b.lower)).nextUp()
+        } ?: 0.0
+        val hiErr = row.exactUpper?.let { exact ->
+            val b = exactFractionBox(exact)
+            if (b.isPoint) 0.0 else max(abs(b.upper - row.upper), abs(row.upper - b.lower)).nextUp()
+        } ?: 0.0
+        val rhsErr = max(loErr, hiErr)
+        val baseSlack = if (row.readsSlack) row.rowSlackInBox(boxes) else 0.0
+        val totalSlack = addErrorUpper(addErrorUpper(baseSlack, rowRoundErr), rhsErr)
+        qpRows.add(NumericalQpLinearRow(cols, coeffs, row.lower, row.upper, rowSlack = totalSlack))
     }
 
     val qpProblem = NumericalQpProblem(
@@ -276,6 +395,9 @@ internal fun trySolveDirectNumericalConvexQp(
         varLower = varLower,
         varUpper = varUpper,
         rows = qpRows,
+        hessianSourceErr = if (anyHessianErr) hessianSourceErr else null,
+        linearCostSourceErr = if (anyLinearErr) linearCostSourceErr else null,
+        constantSourceErr = binding.effectiveConstantError,
     )
     val solution = NumericalConvexQpSolver.solve(qpProblem, psd, feasibilityTolerance, stop) ?: return null
 
@@ -593,10 +715,24 @@ internal fun reformulateNumericalQuadratics(
     if (binding != null) {
         val quadOpsInObj = IntArrayList()
         val quadWeights = ArrayList<Double>()
+        val objSourceErr = DoubleArray(graph.numColumns)
         binding.effectiveCoeffs.forEach { col, coeff ->
             if (coeff != 0.0 && coeff.isFinite() && isExclusiveQuadResult(col, binding.objRowIdx)) {
-                quadOpsInObj.add(producerOp[col])
+                val opIdx = producerOp[col]
+                quadOpsInObj.add(opIdx)
                 quadWeights.add(coeff)
+                val coeffErr = binding.effectiveCoeffErrors.getOrDefault(col, 0.0)
+                if (coeffErr > 0.0) {
+                    val op = graph.ops[opIdx]
+                    val a = op.arguments[0]
+                    val b = if (op.operator == NonlinearOperator.Square) a else op.arguments[1]
+                    if (a == b) {
+                        objSourceErr[a] = addErrorUpper(objSourceErr[a], (2.0 * coeffErr).nextUp())
+                    } else {
+                        objSourceErr[a] = addErrorUpper(objSourceErr[a], coeffErr)
+                        objSourceErr[b] = addErrorUpper(objSourceErr[b], coeffErr)
+                    }
+                }
             }
         }
         if (quadOpsInObj.size >= 2) {
@@ -648,9 +784,11 @@ internal fun reformulateNumericalQuadratics(
                     val dense = hessian.extractDenseBlock(nodes, globalToLocal)
                     val psd = pivotedLdltPsd(dense, stop, allowGershgorinShift = true)
                     if (psd is PsdBlockResult.PositiveSemidefinite) {
-                        val delta = if (psd.gershgorinCertifiedPsd) 0.0 else {
-                            residualBoxDelta(nodes, psd.rowResidualSums) ?: continue
+                        val combinedResid = DoubleArray(nodes.size) { local ->
+                            val base = if (psd.gershgorinCertifiedPsd) 0.0 else psd.rowResidualSums[local]
+                            addErrorUpper(base, objSourceErr[nodes[local]])
                         }
+                        val delta = residualBoxDelta(nodes, combinedResid) ?: continue
                         val savedCols = columns.size
                         val savedRows = linearRows.size
                         val savedOps = addedOps.size
@@ -700,7 +838,10 @@ internal fun reformulateNumericalQuadratics(
                         }
                     ) {
                         val eig = symmetricEigen(dense, stop) ?: continue
-                        var delta = residualBoxDelta(nodes, eig.rowResidualSums) ?: continue
+                        val combinedResid = DoubleArray(nodes.size) { local ->
+                            addErrorUpper(eig.rowResidualSums[local], objSourceErr[nodes[local]])
+                        }
+                        var delta = residualBoxDelta(nodes, combinedResid) ?: continue
                         var maxXSq = 1.0
                         for (v in nodes) {
                             val m = max(abs(columns[v].lower), abs(columns[v].upper))
@@ -862,14 +1003,29 @@ internal fun reformulateNumericalQuadratics(
         val rowSign = if (hasHi) 1.0 else -1.0
         val quadOpsInRow = IntArrayList()
         val quadWeights = ArrayList<Double>()
+        val rowSourceErr = DoubleArray(graph.numColumns)
         for (k in row.columns.indices) {
             val col = row.columns[k]
-            val coeff = row.coefficients[k] * rowSign
+            val cBox = row.coeffBox(k)
+            val cMid = if (cBox.isPoint) row.coefficients[k] else cBox.midpoint()
+            val coeff = cMid * rowSign
             if (coeff != 0.0 && coeff.isFinite() && isExclusiveQuadResult(col, rowIdx, checkObjectiveUnused = true)) {
                 val opIdx = producerOp[col]
                 if (!removedOps[opIdx]) {
                     quadOpsInRow.add(opIdx)
                     quadWeights.add(coeff)
+                    val cErr = boxHalfWidth(cBox, cMid)
+                    if (cErr > 0.0) {
+                        val op = graph.ops[opIdx]
+                        val a = op.arguments[0]
+                        val b = if (op.operator == NonlinearOperator.Square) a else op.arguments[1]
+                        if (a == b) {
+                            rowSourceErr[a] = addErrorUpper(rowSourceErr[a], (2.0 * cErr).nextUp())
+                        } else {
+                            rowSourceErr[a] = addErrorUpper(rowSourceErr[a], cErr)
+                            rowSourceErr[b] = addErrorUpper(rowSourceErr[b], cErr)
+                        }
+                    }
                 }
             }
         }
@@ -925,9 +1081,11 @@ internal fun reformulateNumericalQuadratics(
             val dense = hessian.extractDenseBlock(nodes, globalToLocal)
             val psd = pivotedLdltPsd(dense, stop, allowGershgorinShift = true)
             if (psd !is PsdBlockResult.PositiveSemidefinite) continue
-            val delta = if (psd.gershgorinCertifiedPsd) 0.0 else {
-                residualBoxDelta(nodes, psd.rowResidualSums) ?: continue
+            val combinedResid = DoubleArray(nodes.size) { local ->
+                val base = if (psd.gershgorinCertifiedPsd) 0.0 else psd.rowResidualSums[local]
+                addErrorUpper(base, rowSourceErr[nodes[local]])
             }
+            val delta = residualBoxDelta(nodes, combinedResid) ?: continue
             val savedCols = columns.size
             val savedRows = linearRows.size
             val savedOps = addedOps.size

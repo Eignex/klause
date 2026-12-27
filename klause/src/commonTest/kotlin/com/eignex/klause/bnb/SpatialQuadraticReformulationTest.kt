@@ -7,11 +7,13 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SpatialQuadraticReformulationTest {
@@ -90,6 +92,49 @@ class SpatialQuadraticReformulationTest {
         val direct = assertNotNull(trySolveDirectNumericalConvexQp(graph, 1e-3, ExecutionControl.Never))
         val dual = assertNotNull(direct.certifiedDualBound)
         assertTrue(dual <= 0.998001, "Dual bound $dual must not exceed tolerance-feasible objective 0.998001")
+    }
+
+    @Test
+    fun `non-dyadic quadratic coefficient on unbounded variables declines dual certification and reformulation`() {
+        // Exact objective x^2 - 2xy + (1 - 2^-55)y^2 over free x, y is unbounded below along x = y.
+        // Its binary64 rounding looks like (x - y)^2, so source-coefficient error must block false certification.
+        val two55 = 1L shl 55
+        val almostOne = BigFraction.of(bigIntOf(two55 - 1L), bigIntOf(two55))
+        val cols = listOf(
+            SpatialColumnSpec("x0", BnbColumnKind.REAL),
+            SpatialColumnSpec("x1", BnbColumnKind.REAL),
+            SpatialColumnSpec("w00", BnbColumnKind.REAL),
+            SpatialColumnSpec("w01", BnbColumnKind.REAL),
+            SpatialColumnSpec("w11", BnbColumnKind.REAL),
+            SpatialColumnSpec("obj", BnbColumnKind.REAL),
+        )
+        val rows = listOf(
+            SpatialLinearRow(
+                columns = intArrayOf(2, 3, 4, 5),
+                coefficients = doubleArrayOf(1.0, -2.0, almostOne.toDouble(), -1.0),
+                exactCoefficients = listOf(BigFraction.ONE, BigFraction.ofLong(-2L), almostOne, BigFraction.MINUS_ONE),
+                lower = 0.0,
+                upper = 0.0,
+            ),
+        )
+        val ops = listOf(
+            SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 2, readsSlack = false),
+            SpatialOpNode(1, NonlinearOperator.Product, intArrayOf(0, 1), 3, readsSlack = false),
+            SpatialOpNode(2, NonlinearOperator.Square, intArrayOf(1), 4, readsSlack = false),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = rows,
+            ops = ops,
+            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 1.0)),
+        )
+
+        val direct = trySolveDirectNumericalConvexQp(graph, 1e-6, ExecutionControl.Never)
+        if (direct != null) {
+            assertNull(direct.certifiedDualBound)
+        }
+        val reformulated = reformulateNumericalQuadratics(graph, ExecutionControl.Never)
+        assertEquals(graph, reformulated)
     }
 
     @Test

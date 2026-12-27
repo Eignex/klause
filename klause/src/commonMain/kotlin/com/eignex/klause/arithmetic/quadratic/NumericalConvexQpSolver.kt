@@ -31,6 +31,9 @@ internal class NumericalQpProblem(
     val varLower: DoubleArray,
     val varUpper: DoubleArray,
     val rows: List<NumericalQpLinearRow>,
+    val hessianSourceErr: DoubleArray? = null,
+    val linearCostSourceErr: DoubleArray? = null,
+    val constantSourceErr: Double = 0.0,
 )
 
 internal class NumericalQpPsdDecomposition(
@@ -589,7 +592,24 @@ internal object NumericalConvexQpSolver {
         var c0 = problem.constant
         var c0Mag = abs(c0)
         var c0Terms = 1
-        var deltaE = 0.0
+        var deltaE = problem.constantSourceErr
+        if (!deltaE.isFinite() || deltaE < 0.0) return null
+
+        // Account for non-dyadic source-coefficient rounding in H on each variable (bounded box required).
+        val hSrcErr = problem.hessianSourceErr
+        if (hSrcErr != null) {
+            for (j in 0 until n) {
+                val rSum = hSrcErr[j]
+                if (rSum <= 0.0) continue
+                val lo = problem.varLower[j]
+                val hi = problem.varUpper[j]
+                if (!lo.isFinite() || !hi.isFinite()) return null
+                val maxX = max(abs(lo), abs(hi))
+                val term = (0.5 * rSum * maxX * maxX).nextUp()
+                if (!term.isFinite()) return null
+                deltaE = (deltaE + term).nextUp()
+            }
+        }
 
         for (compIdx in psd.components.indices) {
             val nodes = psd.components[compIdx]
@@ -690,14 +710,19 @@ internal object NumericalConvexQpSolver {
             }
         }
 
+        val cSrcErr = problem.linearCostSourceErr
         var margin = 0.0
         for (j in 0 until n) {
             val d = g[j] - aTy[j]
             val termCount = gTerms[j] + aTyTerms[j] + 2
             val colMag = gMag[j] + aTyMag[j] + abs(g[j]) + abs(aTy[j])
-            val roundErr = (termCount * UNIT_ROUNDOFF * colMag).nextUp()
+            val baseRoundErr = (termCount * UNIT_ROUNDOFF * colMag).nextUp()
+            val srcErr = cSrcErr?.get(j) ?: 0.0
+            if (!srcErr.isFinite() || srcErr < 0.0) return null
+            val roundErr = if (srcErr > 0.0) (baseRoundErr + srcErr).nextUp() else baseRoundErr
             val lo = problem.varLower[j]
             val hi = problem.varUpper[j]
+            if (srcErr > 0.0 && (!lo.isFinite() || !hi.isFinite())) return null
             if (abs(d) > roundErr) {
                 val side = if (d > 0.0) lo else hi
                 if (!side.isFinite()) return null
