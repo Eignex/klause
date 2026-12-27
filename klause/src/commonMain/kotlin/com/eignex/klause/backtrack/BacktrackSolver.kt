@@ -122,7 +122,10 @@ class BacktrackSolver internal constructor(
     // objectiveBoundSupplier.
     @Suppress("TooGenericExceptionCaught") // the repair owner must preserve arbitrary primary and cleanup failures
     internal fun openRepair(
-        objective: LinearObjective, params: BacktrackParams, deferredPreparation: Boolean = false,
+        objective: LinearObjective,
+        params: BacktrackParams,
+        deferredPreparation: Boolean = false,
+        ownsWorkDebt: Boolean = !deferredPreparation,
     ): RepairSearch {
         var activeCutoff = Double.POSITIVE_INFINITY
         var activeExactCutoff: BigFraction? = null
@@ -144,7 +147,7 @@ class BacktrackSolver internal constructor(
                 cancellation = handleCancellation.withLifetime(handleCancellation)),
             rebindable = true,
             exactObjectiveBoundSupplier = { activeExactCutoff.takeIf { exactCompletion } },
-            ownsWorkDebt = !deferredPreparation,
+            ownsWorkDebt = ownsWorkDebt,
             deferredInstallation = deferredPreparation,
         )
         return object : RepairSearch {

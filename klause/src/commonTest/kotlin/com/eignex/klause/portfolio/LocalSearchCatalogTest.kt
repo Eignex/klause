@@ -14,9 +14,9 @@ class LocalSearchCatalogTest {
     }
 
     @Test
-    fun `clausal optimization should retain its general local search leader`() {
-        val recipes = LocalSearchCatalog.diverse(Kind.COP, 1, ProblemClass.Sat)
+    fun `clausal optimization should lead with Boolean local search recipes`() {
+        val recipes = LocalSearchCatalog.diverse(Kind.COP, 2, ProblemClass.Sat)
 
-        assertEquals("cbls/fixed", recipes.single().label)
+        assertEquals(listOf("probsat/plain", "probsat-bandit/fixed"), recipes.map { it.label })
     }
 }

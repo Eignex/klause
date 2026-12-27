@@ -334,6 +334,54 @@ class DimacsTest {
     }
 
     @Test
+    fun `parseWcnf should not depend on source chunk boundaries`() {
+        val crlf = "\r" + "\n"
+        val legacy = listOf(
+            "c comment",
+            "% pre-header",
+            "p wcnf 3 4 10",
+            "  10\t1 -2 0  ",
+            "0 3 0",
+            "4 0",
+        ).joinToString(crlf) + "\n" + listOf("+5 -1 2 3 0", "%", "0", "").joinToString("\n")
+        val modern = listOf(
+            "c new format",
+            "h 1 -2 3 0",
+            "9223372036854775807 -3 0",
+        ).joinToString(crlf) + "\n" + listOf("7 0", "0 2 0").joinToString("\n") + crlf + "h 2 3 0"
+        for (text in listOf(legacy, modern)) {
+            val whole = Dimacs.parseWcnf(StringCharSource(text))
+            val chunked = Dimacs.parseWcnf(perCharSource(text))
+            assertEquals(whole.numOriginalBoolVars, chunked.numOriginalBoolVars, text)
+            assertEquals(whole.triviallyUnsat, chunked.triviallyUnsat, text)
+            assertEquals(whole.fixedCost, chunked.fixedCost, text)
+            assertEquals(whole.hardClauses.map { it.toList() }, chunked.hardClauses.map { it.toList() }, text)
+            assertEquals(
+                whole.softClauses.map { it.weight to it.literals.toList() },
+                chunked.softClauses.map { it.weight to it.literals.toList() },
+                text,
+            )
+        }
+    }
+
+    @Test
+    fun `parseWcnf should reject overflowing weights and malformed tokens`() {
+        val malformed = listOf(
+            "9223372036854775808 1 0\n",
+            "+ 1 0\n",
+            "-abc 1 0\n",
+            "1 2147483648 0\n",
+            "1 -2147483649 0\n",
+            "h 1 + 0\n",
+            "h 1 - 0\n",
+            "h 1 2a 0\n",
+        )
+        for (text in malformed) {
+            assertFailsWith<DimacsFormatException>(text) { Dimacs.parseWcnf(text) }
+        }
+    }
+
+    @Test
     fun `high Boolean variable ids should survive Clause linear row projection`() {
         val problem = prepareCnf("p cnf 536870913 1\n536870913 0\n")
         val clause = assertIs<Clause>(problem.factors.single())

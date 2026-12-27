@@ -63,7 +63,6 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
-import kotlin.math.floor
 import kotlin.math.round
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -73,6 +72,39 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class BnbEngineTest {
+    @Test
+    fun `a theory witness should leave its improving branch open across slices`() {
+        val adapter = object : BnbTheoryAdapter {
+            override val integralObjective = true
+            override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
+
+            override fun evaluateNode(node: BnbNode, stop: ExecutionControl, shouldPause: (() -> Boolean)?) =
+                object : BnbNodePoint {
+                    override val objective = 1.0
+                    override val certifiedBound = 1.0
+
+                    override fun check(node: BnbNode, stop: ExecutionControl): BnbIncumbentCheck {
+                        if (node.depth > 0) return BnbIncumbentCheck.Feasible(1.0, null, "child", canCloseLeaf = true)
+                        val children = listOf(BnbBranchChild(adapterState = 1), BnbBranchChild(adapterState = 2))
+                        val split = BnbBranch(children, BnbBranchSource.ADAPTER)
+                        return BnbIncumbentCheck.Feasible(2.0, null, "root",
+                            followUp = BnbIncumbentCheck.NeedsBranching(split))
+                    }
+                }
+        }
+
+        BnbEngine(adapter).use { engine ->
+            assertNull(engine.runSlice(ExecutionControl.Never, sliceNodes = 1))
+            assertEquals("root", engine.incumbentWitness)
+            assertEquals(1.0, engine.globalDualBound)
+
+            val optimum = assertIs<BnbTerminal.Optimal>(engine.run(ExecutionControl.Never))
+
+            assertEquals("child", optimum.witness)
+            assertEquals(1.0, optimum.objective)
+        }
+    }
+
     @Test
     fun `pseudocost store retains history past 128 visits and falls back to global average`() {
         val store = PseudocostStore(reliabilityThreshold = 4)
@@ -636,7 +668,7 @@ class BnbEngineTest {
         val brancher = ReliabilityBrancher(store, BnbConfig(reliabilityThreshold = 2))
         val root = rootNode(bound = 0.0)
         val lpRes = relaxationOptimum(0.0, doubleArrayOf(0.5, 0.5))
-        val sel = brancher.select(root, lpRes, adapter, BnbStats(), ExecutionControl.Never)
+        val sel = brancher.select(root, BnbLpPoint(adapter, lpRes), adapter, BnbStats(), ExecutionControl.Never)
         val split = assertIs<BranchSelection.Split>(sel)
         assertEquals(0, split.column)
         assertEquals(BnbBranchSource.PSEUDOCOST, split.source)
@@ -1044,6 +1076,36 @@ class BnbEngineTest {
     }
 
     @Test
+    fun `interrupted branch replay retracts partial pins before resuming the same child`() {
+        val session = PropagationSession(intProblem(arrayOf(IntDomain(0, 10))).bake(), ExecutionControl.Never)
+        val root = rootNode()
+        val child = BnbNode(
+            id = 2L, parent = root, depth = 1,
+            boundChanges = listOf(
+                BnbBoundChange(0, upper = false, ExactLpNumber.of(3L)),
+                BnbBoundChange(0, upper = true, ExactLpNumber.of(6L)),
+            ),
+            localRows = emptyList(), dualBound = -10.0, exactDualBound = null, warmBasis = null,
+            branchColumn = 0, branchUpper = true, branchFraction = 0.5, parentLpObjective = -10.0, estimate = -10.0,
+        )
+        var interrupt = true
+        val trail = BnbCpTrail(session, rootLevel = 0) { step ->
+            for (change in step.boundChanges) {
+                if (!session.pinIntBound(change.column, change)) return@BnbCpTrail false
+                if (interrupt) return@BnbCpTrail null
+            }
+            true
+        }
+
+        assertNull(trail.syncTo(child, ExecutionControl.Never))
+        assertEquals(0L, session.intDomain(0).min)
+        interrupt = false
+        assertEquals(true, trail.syncTo(child, ExecutionControl.Never))
+        assertEquals(3L, session.intDomain(0).min)
+        assertEquals(6L, session.intDomain(0).max)
+    }
+
+    @Test
     fun `cp trail and lp driver stay synchronized across descent sibling switch and backtrack`() {
         val problem = intProblem(arrayOf(IntDomain(0, 10))).bake()
         val session = PropagationSession(problem, ExecutionControl.Never)
@@ -1304,7 +1366,7 @@ class BnbEngineTest {
     private abstract class IntegerNodeAdapter(
         override val numColumns: Int,
         private val upper: Double,
-    ) : BnbNodeAdapter {
+    ) : BnbLpAdapter {
         override val integralObjective: Boolean = false
         override val numericalMode: Boolean = true
         override fun columnKind(column: Int) = BnbColumnKind.INTEGER
@@ -1323,20 +1385,15 @@ class BnbEngineTest {
 
         override fun createIntegerChildren(
             node: BnbNode,
-            column: Int,
-            value: Double,
-            floorValue: Long,
-            result: BnbNodeLpResult.Optimal,
-            downEstimate: Double,
-            upEstimate: Double,
-            preferUpper: Boolean,
+            split: BranchSelection.Split,
+            objective: Double,
         ): List<BnbBranchChild> = children(node)
     }
 
     private class SimpleMipAdapter(
         private val driver: BnbNodeLpDriver,
         private val model: ExactLpModel,
-    ) : BnbNodeAdapter {
+    ) : BnbLpAdapter {
         override val numColumns: Int get() = model.n
         override val integralObjective: Boolean get() = true
         override val numericalMode: Boolean get() = true
@@ -1398,36 +1455,6 @@ class BnbEngineTest {
                 BigFraction.ofDouble(result.objective),
                 result.primal.copyOf(),
             )
-        }
-
-        override fun createIntegerChildren(
-            node: BnbNode,
-            column: Int,
-            value: Double,
-            floorValue: Long,
-            result: BnbNodeLpResult.Optimal,
-            downEstimate: Double,
-            upEstimate: Double,
-            preferUpper: Boolean,
-        ): List<BnbBranchChild> {
-            val frac = value - floor(value)
-            val down = BnbBranchChild(
-                boundChanges = listOf(BnbBoundChange(column, upper = true, ExactLpNumber.of(floorValue))),
-                preferred = !preferUpper,
-                branchColumn = column,
-                branchUpper = true,
-                branchFraction = frac,
-                estimatedBound = downEstimate,
-            )
-            val up = BnbBranchChild(
-                boundChanges = listOf(BnbBoundChange(column, upper = false, ExactLpNumber.of(floorValue + 1L))),
-                preferred = preferUpper,
-                branchColumn = column,
-                branchUpper = false,
-                branchFraction = frac,
-                estimatedBound = upEstimate,
-            )
-            return listOf(down, up)
         }
     }
 
@@ -1627,5 +1654,209 @@ class BnbEngineTest {
         assertTrue(treeA === registry.getOrCreate(keySame, cfg))
         assertTrue(treeA !== registry.getOrCreate(keyExact, cfg))
         assertTrue(treeA !== registry.getOrCreate(keyPermuted, cfg))
+    }
+
+    @Test
+    fun `reliability brancher prefers history candidate over fallback when probe budget is exhausted`() {
+        val store = PseudocostStore(reliabilityThreshold = 8)
+        // Column 0 has positive observed gains below global average (pulled up by column 2).
+        store.observe(column = 0, upper = true, deltaObjective = 2.5, fraction = 0.5)
+        store.observe(column = 0, upper = false, deltaObjective = 2.5, fraction = 0.5)
+        store.observe(column = 2, upper = true, deltaObjective = 25.0, fraction = 0.5)
+        store.observe(column = 2, upper = false, deltaObjective = 25.0, fraction = 0.5)
+
+        val adapter = object : IntegerNodeAdapter(numColumns = 3, upper = 1.0) {
+            override fun relaxation(node: BnbNode): BnbNodeLpResult = error("unused")
+            override fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck = error("unused")
+            override fun children(node: BnbNode): List<BnbBranchChild> = emptyList()
+            override fun probeColumn(
+                node: BnbNode,
+                result: BnbNodeLpResult.Optimal,
+                column: Int,
+                floorValue: Long,
+                iterationLimit: Int,
+                stop: ExecutionControl,
+            ): BnbProbeResult = error("must not probe once budget is exhausted")
+        }
+        val config = BnbConfig(reliabilityThreshold = 8, initialProbeIterations = 100L, probeIterationRatio = 0.0)
+        val stats = BnbStats().apply { probeLpIterations = 100L }
+        val brancher = ReliabilityBrancher(store, config)
+        val split = assertIs<BranchSelection.Split>(
+            brancher.select(
+                rootNode(bound = 0.0),
+                BnbLpPoint(adapter, relaxationOptimum(0.0, doubleArrayOf(0.5, 0.5, 0.0))),
+                adapter,
+                stats,
+                ExecutionControl.Never,
+            ),
+        )
+        assertEquals(0, split.column)
+        assertEquals(BnbBranchSource.PSEUDOCOST, split.source)
+    }
+
+    @Test
+    fun `reliability brancher does not overwrite reliable candidate ranked below an unobserved candidate`() {
+        val store = PseudocostStore(reliabilityThreshold = 2)
+        // Column 0 is reliable with strong gain; column 2 inflates global average so unseen column 1 sorts first.
+        repeat(2) {
+            store.observe(column = 0, upper = true, deltaObjective = 10.0, fraction = 0.5)
+            store.observe(column = 0, upper = false, deltaObjective = 10.0, fraction = 0.5)
+            store.observe(column = 2, upper = true, deltaObjective = 50.0, fraction = 0.5)
+            store.observe(column = 2, upper = false, deltaObjective = 50.0, fraction = 0.5)
+        }
+        val adapter = object : IntegerNodeAdapter(numColumns = 3, upper = 1.0) {
+            override fun relaxation(node: BnbNode): BnbNodeLpResult = error("unused")
+            override fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck = error("unused")
+            override fun children(node: BnbNode): List<BnbBranchChild> = emptyList()
+            override fun probeColumn(
+                node: BnbNode,
+                result: BnbNodeLpResult.Optimal,
+                column: Int,
+                floorValue: Long,
+                iterationLimit: Int,
+                stop: ExecutionControl,
+            ): BnbProbeResult = BnbProbeResult(
+                down = BnbProbeSide(objective = result.objective + 1e-9, infeasible = false, iterations = 2),
+                up = BnbProbeSide(objective = result.objective + 1e-9, infeasible = false, iterations = 2),
+            )
+        }
+        val brancher = ReliabilityBrancher(store, BnbConfig(reliabilityThreshold = 2))
+        val split = assertIs<BranchSelection.Split>(
+            brancher.select(
+                rootNode(bound = 0.0),
+                BnbLpPoint(adapter, relaxationOptimum(0.0, doubleArrayOf(0.4, 0.5, 0.0))),
+                adapter,
+                BnbStats(),
+                ExecutionControl.Never,
+            ),
+        )
+        assertEquals(0, split.column)
+        assertEquals(BnbBranchSource.PSEUDOCOST, split.source)
+    }
+
+    @Test
+    fun `reliability brancher keeps partially observed candidate as pseudocost once budget tightens`() {
+        val store = PseudocostStore(reliabilityThreshold = 8)
+        repeat(4) {
+            store.observe(column = 0, upper = true, deltaObjective = 5.0, fraction = 0.5)
+            store.observe(column = 0, upper = false, deltaObjective = 5.0, fraction = 0.5)
+        }
+        val adapter = object : IntegerNodeAdapter(numColumns = 2, upper = 1.0) {
+            override fun relaxation(node: BnbNode): BnbNodeLpResult = error("unused")
+            override fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck = error("unused")
+            override fun children(node: BnbNode): List<BnbBranchChild> = emptyList()
+            override fun probeColumn(
+                node: BnbNode,
+                result: BnbNodeLpResult.Optimal,
+                column: Int,
+                floorValue: Long,
+                iterationLimit: Int,
+                stop: ExecutionControl,
+            ): BnbProbeResult = BnbProbeResult(
+                down = BnbProbeSide(objective = result.objective + 1.0, infeasible = false, iterations = 4),
+                up = BnbProbeSide(objective = result.objective + 1.0, infeasible = false, iterations = 4),
+            )
+        }
+        val config = BnbConfig(
+            reliabilityThreshold = 8,
+            initialProbeIterations = 1000L,
+            probeIterationRatio = 0.0,
+            maxProbeIterationsPerSide = 100,
+        )
+        // With 40% probe budget remaining, 4 observations per side already qualifies as reliable.
+        val stats = BnbStats().apply {
+            nonRootLpSolves = 10L
+            nonRootLpIterations = 120L
+            probeLpIterations = 600L
+        }
+        val split = assertIs<BranchSelection.Split>(
+            ReliabilityBrancher(store, config).select(
+                rootNode(bound = 0.0),
+                BnbLpPoint(adapter, relaxationOptimum(0.0, doubleArrayOf(0.5, 0.5))),
+                adapter,
+                stats,
+                ExecutionControl.Never,
+            ),
+        )
+        assertEquals(0, split.column)
+        assertEquals(BnbBranchSource.PSEUDOCOST, split.source)
+    }
+
+    @Test
+    fun `reliability brancher falls back to unseen candidate when all known candidates have zero gain`() {
+        val store = PseudocostStore(reliabilityThreshold = 8)
+        store.observe(column = 0, upper = true, deltaObjective = 0.0, fraction = 0.5)
+        store.observe(column = 0, upper = false, deltaObjective = 0.0, fraction = 0.5)
+        store.observe(column = 2, upper = true, deltaObjective = 10.0, fraction = 0.5)
+        store.observe(column = 2, upper = false, deltaObjective = 10.0, fraction = 0.5)
+        val adapter = object : IntegerNodeAdapter(numColumns = 3, upper = 1.0) {
+            override fun relaxation(node: BnbNode): BnbNodeLpResult = error("unused")
+            override fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck = error("unused")
+            override fun children(node: BnbNode): List<BnbBranchChild> = emptyList()
+        }
+        val config = BnbConfig(initialProbeIterations = 10L, probeIterationRatio = 0.0)
+        val stats = BnbStats().apply { probeLpIterations = 10L }
+        val split = assertIs<BranchSelection.Split>(
+            ReliabilityBrancher(store, config).select(
+                rootNode(bound = 0.0),
+                BnbLpPoint(adapter, relaxationOptimum(0.0, doubleArrayOf(0.5, 0.5, 0.0))),
+                adapter,
+                stats,
+                ExecutionControl.Never,
+            ),
+        )
+        assertEquals(1, split.column)
+        assertEquals(BnbBranchSource.FALLBACK, split.source)
+    }
+
+    @Test
+    fun `driver solves accurately after pivot capped strong branching probes and matching warm starts`() {
+        val model = binaryKnapsackModel()
+        numericalDriver(model).use { driver ->
+            val root = rootNode()
+            assertEquals(true, driver.syncTo(root))
+            val (_, rootOpt) = driver.solveCurrentFloat(root, null, ExecutionControl.Never)
+            val optimalRoot = requireNotNull(rootOpt)
+            assertEquals(-22.0 / 3.0, optimalRoot.objective, 1e-6)
+
+            // A 1-pivot probe leaves the driver able to resume accurately with the retained basis.
+            val probe = requireNotNull(
+                driver.probeColumnFloat(
+                    column = 0,
+                    floorValue = 0L,
+                    parentBasis = optimalRoot.basis,
+                    iterationLimit = 1,
+                    stop = ExecutionControl.Never,
+                ),
+            )
+            assertTrue(probe.down.infeasible || probe.down.objective != null)
+            assertTrue(probe.up.infeasible || probe.up.objective != null)
+
+            val (_, resumed) = requireNotNull(
+                driver.solver.solveFloat(warm = optimalRoot.basis, token = ExecutionControl.Never),
+            )
+            val resumedOpt = requireNotNull(resumed)
+            assertTrue(resumedOpt.optimal)
+            assertEquals(-22.0 / 3.0, resumedOpt.objective, 1e-6)
+
+            val child = BnbNode(
+                id = 2L,
+                parent = root,
+                depth = 1,
+                boundChanges = listOf(BnbBoundChange(0, upper = false, ExactLpNumber.of(1L))),
+                localRows = emptyList(),
+                dualBound = optimalRoot.objective,
+                exactDualBound = null,
+                warmBasis = optimalRoot.basis,
+                branchColumn = 0,
+                branchUpper = false,
+                branchFraction = 1.0 / 3.0,
+                parentLpObjective = optimalRoot.objective,
+                estimate = optimalRoot.objective,
+            )
+            assertEquals(true, driver.syncTo(child))
+            val (_, childOpt) = driver.solveCurrentFloat(child, child.warmBasis, ExecutionControl.Never)
+            assertEquals(-7.0, requireNotNull(childOpt).objective, 1e-6)
+        }
     }
 }

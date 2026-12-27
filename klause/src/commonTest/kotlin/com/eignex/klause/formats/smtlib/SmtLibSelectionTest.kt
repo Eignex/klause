@@ -8,6 +8,7 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.pipeline.linear.candidateHints
 import com.eignex.klause.solver.pipeline.linear.search
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.ProblemPipeline

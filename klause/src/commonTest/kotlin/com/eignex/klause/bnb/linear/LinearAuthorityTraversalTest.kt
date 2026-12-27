@@ -19,12 +19,20 @@ import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.evidence.premise
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.ObjectiveSense
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
@@ -155,7 +163,7 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
         ).use { adapter ->
             val node = rootNode(id = 0L)
             repeat(65) {
-                val branch = assertNotNull(adapter.preLpBranch(node, ExecutionControl.Never))
+                val branch = assertNotNull(adapter.beforeEvaluation(node, ExecutionControl.Never))
                 assertEquals(2, branch.children.size)
             }
             assertNull(adapter.allocationStop)
@@ -174,13 +182,77 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
             incumbent = { null },
         ).use { adapter ->
             val node = rootNode(id = 0L)
-            val first = assertNotNull(adapter.preLpBranch(node, ExecutionControl.Never))
+            val first = assertNotNull(adapter.beforeEvaluation(node, ExecutionControl.Never))
             assertEquals(2, first.children.size)
             assertNull(adapter.allocationStop)
 
-            val second = assertNotNull(adapter.preLpBranch(node, ExecutionControl.Never))
+            val second = assertNotNull(adapter.beforeEvaluation(node, ExecutionControl.Never))
             assertTrue(second.children.isEmpty())
             assertEquals(TerminationReason.BudgetExhausted, adapter.allocationStop)
+        }
+    }
+
+    @Test
+    fun `numerical boolean splits keep pending leaf count non negative through propagation prunes`() {
+        val problem = Problem.of(
+            numBoolVars = 3,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 2)),
+            factors = listOf(
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
+                Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
+                Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1),
+            ),
+        )
+        val objective = LinearObjective(intCoefficients = longArrayOf(1L))
+        val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE).apply { grant(Long.MAX_VALUE) }
+        val model = assertNotNull(
+            NumericalLinearModel.capture(
+                problem = problem,
+                objective = objective,
+                funding = funding,
+                stop = ExecutionControl.Never,
+                rangedIndicators = true,
+            ),
+        )
+        val budget = SourceLpBudget(
+            funding = funding,
+            solveContext = { LpSolveContext.finite(numerical = true) },
+        )
+        var standing: Pair<Sample, BigFraction>? = null
+        lateinit var engine: BnbEngine
+        val search = NumericalLinearSearch(
+            source = model,
+            budget = budget,
+            tolerance = null,
+            accept = { _, _ -> true },
+            checkRay = { _, _, _ -> false },
+            publish = { sample, value ->
+                if (standing == null || value < standing!!.second) {
+                    standing = sample to value
+                    engine.acceptIncumbent(value.toDouble(), value, sample)
+                }
+            },
+        )
+        LinearAuthorityTraversal(
+            source = model.context,
+            budget = budget,
+            cancellation = ExecutionControl.Never,
+            onIncumbent = {},
+            incumbent = { standing },
+            numerical = search,
+        ).use { adapter ->
+            engine = BnbEngine(adapter)
+            var terminal: BnbTerminal? = null
+            while (terminal == null) {
+                terminal = engine.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes = 1L)
+                assertTrue(adapter.pendingLeaves >= 0L)
+            }
+
+            assertIs<BnbTerminal.Optimal>(terminal)
+            assertEquals(BigFraction.ONE, assertNotNull(standing).second)
+            assertEquals(0L, adapter.pendingLeaves)
         }
     }
 

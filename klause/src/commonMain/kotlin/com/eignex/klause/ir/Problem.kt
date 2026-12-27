@@ -64,6 +64,9 @@ open class Problem internal constructor(
     val settings: ProblemSettings = ProblemSettings(),
     /** Declared defaults and effective caller policy captured before source lowering. */
     override val semantics: EffectiveSourceSemantics = defaultIrSemantics,
+    // Internal callers that preserve an already-validated factor array over non-shrinking coordinates
+    // can bypass re-scanning every factor's variable lists on large clausal models.
+    skipFactorValidation: Boolean = false,
 ) : SourceSemanticsOwner {
     /**
      * Model-level bounds of the integer columns. Either side may be absent when a finite search domain
@@ -123,20 +126,23 @@ open class Problem internal constructor(
         require(realLower.size == numRealVars && realUpper.size == numRealVars) {
             "real bound arrays (${realLower.size}/${realUpper.size}) != numRealVars $numRealVars"
         }
-        factors.forEachIndexed { factorId, factor ->
-            factor.boolVars.forEach { variable ->
-                require(variable in 0 until numBoolVars) {
-                    "factor $factorId references Boolean variable $variable outside [0, $numBoolVars)"
+        if (!skipFactorValidation) {
+            for (factorId in factors.indices) {
+                val vars = factors[factorId].variables
+                for (variable in vars.boolVars) {
+                    require(variable in 0 until numBoolVars) {
+                        "factor $factorId references Boolean variable $variable outside [0, $numBoolVars)"
+                    }
                 }
-            }
-            factor.intVars.forEach { variable ->
-                require(variable in 0 until numIntVars) {
-                    "factor $factorId references integer variable $variable outside [0, $numIntVars)"
+                for (variable in vars.ints) {
+                    require(variable in 0 until numIntVars) {
+                        "factor $factorId references integer variable $variable outside [0, $numIntVars)"
+                    }
                 }
-            }
-            factor.variables.reals.forEach { variable ->
-                require(variable in 0 until numRealVars) {
-                    "factor $factorId references real variable $variable outside [0, $numRealVars)"
+                for (variable in vars.reals) {
+                    require(variable in 0 until numRealVars) {
+                        "factor $factorId references real variable $variable outside [0, $numRealVars)"
+                    }
                 }
             }
         }
@@ -187,6 +193,7 @@ open class Problem internal constructor(
         modelBounds: IntBounds? = null,
         settings: ProblemSettings = ProblemSettings(),
         semantics: EffectiveSourceSemantics = defaultIrSemantics,
+        skipFactorValidation: Boolean = false,
     ) : this(
         numBoolVars = numBoolVars,
         numIntVars = numIntVars,
@@ -206,6 +213,7 @@ open class Problem internal constructor(
         realUpper = realUpper,
         settings = settings,
         semantics = semantics,
+        skipFactorValidation = skipFactorValidation,
     )
 
     internal constructor(
@@ -267,6 +275,7 @@ open class Problem internal constructor(
         realUpper = realUpper,
         settings = settings,
         semantics = semantics,
+        skipFactorValidation = factors === this.factors && numRealVars >= this.numRealVars,
     )
 
     /** Copy the logical model with explicit resource [settings], leaving preparation deferred. */

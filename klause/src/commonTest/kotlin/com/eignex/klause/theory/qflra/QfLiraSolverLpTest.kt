@@ -36,6 +36,7 @@ import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.solver.pipeline.linear.search
+import com.eignex.klause.solver.pipeline.linear.theory
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult

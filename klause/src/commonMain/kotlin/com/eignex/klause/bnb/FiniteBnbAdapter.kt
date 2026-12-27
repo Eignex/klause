@@ -50,6 +50,7 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpScopedRow
@@ -86,6 +87,7 @@ import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.floatReals
+import com.eignex.klause.lp.relaxation.withCompactedModel
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConflictAnalyzer
@@ -97,6 +99,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.solver.validation.verifyRealCoordinates
@@ -148,7 +151,7 @@ internal class FiniteBnbAdapter(
     private val lastPublishedLo: LongArray = LongArray(problem.numIntVars) { problem.rootIntDomain(it).min },
     private val lastPublishedHi: LongArray = LongArray(problem.numIntVars) { problem.rootIntDomain(it).max },
     initialPeerDeductions: Boolean = false,
-) : BnbNodeAdapter, CutSharing, AutoCloseable {
+) : BnbLpAdapter, CutSharing, AutoCloseable {
 
     private val cpTrail = BnbCpTrail(session, rootCpLevel, ::applyCpStep)
     private val baseRelaxation: LpRelaxation = relaxation
@@ -240,7 +243,12 @@ internal class FiniteBnbAdapter(
     private val hasIncompleteRealProduct: Boolean =
         hasReals && problem.factors.any { it is Product && it.isReal && !it.hasCompleteLpCompletion() }
     private var createdLeafRealSolver: LeafRealSolver? = null
+    private var pendingCompactions: ArrayList<LpLayoutRemap>? = null
     val objectiveConstant: Double = relaxation.objectiveConstant.toDouble()
+
+    init {
+        driver.onCompacted = ::onLpCompacted
+    }
 
     override val numColumns: Int get() = relaxation.model.n
     override val integralObjective: Boolean = objective == null || (
@@ -405,12 +413,13 @@ internal class FiniteBnbAdapter(
             val applied = applyCpBoundChange(change, onUnsat = handleUnsat)
             if (applied != true) return applied
         }
-        // Also handle adapter-specific CP decisions for variables outside the LP (e.g., domain holes).
-        val extra = step.adapterState as? CpBranchAction ?: return true
-        val res = when (extra) {
-            is CpBranchAction.BoolPin -> assumeBool(extra.varId, extra.value)
-            is CpBranchAction.IntAtMost -> session.pinIntAtMost(extra.varId, extra.bound)
-            is CpBranchAction.IntAtLeast -> session.pinIntAtLeast(extra.varId, extra.bound)
+        val res = when (val extra = step.decision) {
+            is SearchDecision.Bool -> assumeBool(Lit.variable(extra.literal), Lit.isPositive(extra.literal))
+            is SearchDecision.IntAtMost -> session.pinIntAtMost(extra.variable, extra.upper)
+            is SearchDecision.IntAtLeast -> session.pinIntAtLeast(extra.variable, extra.lower)
+            is SearchDecision.IntEqual -> session.pinInt(extra.variable, extra.value)
+            is SearchDecision.Theory -> error("Unexpected theory decision on a finite branch")
+            null -> return true
         }
         if (res is PropagationResult.Unsat) {
             handleUnsat(res)
@@ -427,13 +436,7 @@ internal class FiniteBnbAdapter(
         if (col !in relaxation.colVarId.indices) return true
         val v = relaxation.colVarId[col]
         if (v < 0 || relaxation.colRealId[col] >= 0) return true
-        val stands = if (relaxation.colIsBool[col]) {
-            session.pinBoolBound(v, change, onUnsat) ?: return true
-        } else {
-            session.pinIntBound(v, change, onUnsat)
-        }
-        if (!stands) return false
-        return if (session.fixpointCancelled) null else true
+        return session.pinColumnBound(v, relaxation.colIsBool[col], change, onUnsat)
     }
 
     private fun assumeBool(id: Int, value: Boolean): PropagationResult = when (session.boolValue(id)) {
@@ -522,7 +525,7 @@ internal class FiniteBnbAdapter(
                 if (numericalMode) {
                     if (workingModel != null && canLearnFromNode(node) && !stop()) {
                         driver.solver.floatFarkasCertificate(stop)?.let { cert ->
-                            val curRel = relaxation.withModel(workingModel)
+                            val curRel = rebindRelaxation(workingModel)
                             LpExplanation.infeasibilityClause(curRel, cert, session)?.let { raw ->
                                 recordLpConflictClause(raw, node)
                             }
@@ -534,7 +537,7 @@ internal class FiniteBnbAdapter(
                     val certified = certifyInfeasibleExact(workingModel, stop)
                     if (certified != null) {
                         if (workingModel != null && canLearnFromNode(node) && !stop()) {
-                            val curRel = relaxation.withModel(workingModel)
+                            val curRel = rebindRelaxation(workingModel)
                             val raw = certified.farkasRay?.let {
                                 LpExplanation.infeasibilityClause(curRel, it, session)
                             } ?: certified.infeasibleRows?.let {
@@ -981,10 +984,15 @@ internal class FiniteBnbAdapter(
                 }
                 if (refuted) return true
             }
-            when (val extra = cursor.adapterState as? CpBranchAction) {
-                is CpBranchAction.BoolPin -> if (session.boolValue(extra.varId) == !extra.value) return true
-                is CpBranchAction.IntAtMost -> if (extra.bound < session.intDomain(extra.varId).min) return true
-                is CpBranchAction.IntAtLeast -> if (extra.bound > session.intDomain(extra.varId).max) return true
+            when (val extra = cursor.decision) {
+                is SearchDecision.Bool -> {
+                    val current = session.boolValue(Lit.variable(extra.literal))
+                    if (current != null && !Lit.evaluate(extra.literal, current)) return true
+                }
+                is SearchDecision.IntAtMost -> if (extra.upper < session.intDomain(extra.variable).min) return true
+                is SearchDecision.IntAtLeast -> if (extra.lower > session.intDomain(extra.variable).max) return true
+                is SearchDecision.IntEqual -> if (extra.value !in session.intDomain(extra.variable)) return true
+                is SearchDecision.Theory -> error("Unexpected theory decision on a finite branch")
                 null -> Unit
             }
             cursor = cursor.parent
@@ -1553,6 +1561,34 @@ internal class FiniteBnbAdapter(
         return nextCutRowId++
     }
 
+    private fun onLpCompacted(remap: LpLayoutRemap) {
+        val workingModel = driver.solver.state.ownerWorkingModel()
+        if (workingModel != null) {
+            val remaps = pendingCompactions
+            relaxation = if (remaps != null && remaps.isNotEmpty()) {
+                remaps.add(remap)
+                relaxation.withCompactedModel(workingModel, remaps, sources = relaxation.sourceMap).also {
+                    remaps.clear()
+                }
+            } else {
+                relaxation.withModel(workingModel, sources = relaxation.sourceMap, remap = remap)
+            }
+        } else {
+            (pendingCompactions ?: ArrayList<LpLayoutRemap>(1).also { pendingCompactions = it }).add(remap)
+        }
+    }
+
+    private fun rebindRelaxation(workingModel: LpModel): LpRelaxation {
+        val remaps = pendingCompactions
+        if (remaps != null && remaps.isNotEmpty()) {
+            val rebound = relaxation.withCompactedModel(workingModel, remaps)
+            remaps.clear()
+            relaxation = rebound
+            return rebound
+        }
+        return relaxation.withModel(workingModel)
+    }
+
     // Structural separators from lp/cut (KnapsackCover, Clique, AggregationMir, FlowCover, etc.)
     private fun separateStructuralCuts(
         round: RootCutRound,
@@ -1560,7 +1596,7 @@ internal class FiniteBnbAdapter(
         stop: ExecutionControl,
         allowGlobalExport: Boolean = !hasAssumptions,
     ) {
-        val curRel = relaxation.withModel(round.model)
+        val curRel = rebindRelaxation(round.model)
         relaxation = curRel
         if (structuralSeparators.isEmpty() || stop()) return
         val ctx = CutContext(
@@ -2545,7 +2581,7 @@ internal class FiniteBnbAdapter(
             BnbBranchChild(
                 boundChanges = if (col < 0) emptyList()
                 else listOf(BnbBoundChange(col, upper = !value, ExactLpNumber.of(if (value) 1L else 0L))),
-                adapterState = CpBranchAction.BoolPin(id, value),
+                decision = SearchDecision.Bool(Lit.make(id, value)),
                 preferred = value == preferred,
             )
         }
@@ -2566,8 +2602,8 @@ internal class FiniteBnbAdapter(
                     return BnbBranchChild(
                         boundChanges = if (col < 0) emptyList()
                         else listOf(BnbBoundChange(col, upper, ExactLpNumber.of(bound))),
-                        adapterState = if (upper) CpBranchAction.IntAtMost(i, bound)
-                        else CpBranchAction.IntAtLeast(i, bound),
+                        decision = if (upper) SearchDecision.IntAtMost(i, bound)
+                        else SearchDecision.IntAtLeast(i, bound),
                         preferred = upper,
                     )
                 }
@@ -2576,24 +2612,6 @@ internal class FiniteBnbAdapter(
         }
         return null
     }
-
-    override fun createIntegerChildren(
-        node: BnbNode,
-        column: Int,
-        value: Double,
-        floorValue: Long,
-        result: BnbNodeLpResult.Optimal,
-        downEstimate: Double,
-        upEstimate: Double,
-        preferUpper: Boolean,
-    ): List<BnbBranchChild> = integerBranchChildren(
-        column = column,
-        floorValue = floorValue,
-        fraction = value - floor(value),
-        preferUpper = preferUpper,
-        downEstimate = downEstimate,
-        upEstimate = upEstimate,
-    )
 
     override fun externalIncumbentCutoff(): Double {
         if (objective == null) return Double.POSITIVE_INFINITY
@@ -2669,6 +2687,7 @@ internal class FiniteBnbAdapter(
     }
 
     override fun close() {
+        driver.onCompacted = null
         if (clauseExchangeStarted) {
             params.clauseExchange?.onSearchClose(session)
         }
@@ -2681,12 +2700,6 @@ internal class FiniteBnbAdapter(
 
     // Marks a chosen side by index into `conditionalRows.rows` so stolen nodes remain portable across workers.
     private data class SideSplit(val rowIndex: Int)
-
-    private sealed interface CpBranchAction {
-        data class BoolPin(val varId: Int, val value: Boolean) : CpBranchAction
-        data class IntAtMost(val varId: Int, val bound: Long) : CpBranchAction
-        data class IntAtLeast(val varId: Int, val bound: Long) : CpBranchAction
-    }
 
     internal sealed interface OpenOutcome {
         data class Ready(val adapter: FiniteBnbAdapter) : OpenOutcome

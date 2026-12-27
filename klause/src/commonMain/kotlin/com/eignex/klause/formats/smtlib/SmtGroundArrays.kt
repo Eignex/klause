@@ -34,7 +34,10 @@ internal fun hasSmtArraySort(input: SmtReduction, cancellation: ExecutionControl
         when (command.polynomialHead()) {
             "declare-const" -> command.items.lastOrNull()?.let(work::addLast)
             "declare-fun" -> {
-                (command.items.getOrNull(2) as? SExpr.SList)?.items?.forEach(work::addLast)
+                (command.items.getOrNull(2) as? SExpr.SList)?.items?.forEach {
+                    cancellation.polynomialSourceCheckpoint(1)
+                    work.addLast(it)
+                }
                 command.items.lastOrNull()?.let(work::addLast)
             }
             "define-sort" -> command.items.lastOrNull()?.let(work::addLast)
@@ -155,6 +158,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         checks.addAll(input.checks)
         val originalArrays = arrays.values.toList()
         for (array in originalArrays) {
+            step()
             registerDefaults((array.term.sort as SmtSort.Array).element)
         }
         for (array in arrays.values) {
@@ -269,12 +273,16 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             val head = (resolved as? SExpr.Atom)?.text?.takeUnless { it in symbols }
             when {
                 head == "and" && list.items.size > 1 -> {
-                    for (index in list.items.lastIndex downTo 1) work.addLast(list.items[index])
+                    for (index in list.items.lastIndex downTo 1) {
+                        step()
+                        work.addLast(list.items[index])
+                    }
                 }
                 head == "=" && list.items.size >= 3 -> {
                     val args = List(list.items.size - 1) { rewrite(list.items[it + 1]) }
                     if (args[0].sort is SmtSort.Array) {
                         for (index in 0 until args.lastIndex) {
+                            step()
                             val left = args[index]
                             val right = args[index + 1]
                             if (!tryAliasBaseArray(left, right)) output += assertion(equal(left, right))
@@ -372,6 +380,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private fun recordAssertedEqualities(args: List<Term>) {
         var constant: OffsetKey? = null
         for (arg in args) {
+            step()
             val offset = offsets[arg.id]
             if (offset != null && offset.baseId == CONSTANT_BASE) {
                 constant = offset
@@ -380,6 +389,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         }
         if (constant == null) return
         for (arg in args) {
+            step()
             if (arg.id !in offsets) offsets[arg.id] = constant
         }
     }
@@ -398,6 +408,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         }
         val groupId = nextDistinctGroup++
         for (arg in args) {
+            step()
             val id = canonicalId(arg)
             val groups = distinctGroups[id] ?: IntArrayList(2).also { distinctGroups.put(id, it) }
             groups.add(groupId)
@@ -436,7 +447,10 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
                         values.addLast(term)
                     } else {
                         work.addLast(Frame(expression, true))
-                        for (argument in expression.items.drop(1).asReversed()) work.addLast(Frame(argument, false))
+                        for (index in expression.items.lastIndex downTo 1) {
+                            step()
+                            work.addLast(Frame(expression.items[index], false))
+                        }
                     }
                 }
             }
@@ -461,9 +475,18 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             name == "ite" && args[1].sort is SmtSort.Array -> array(resolved,
                 listOf(capture(args[0]), args[1], args[2]), args[1].sort as SmtSort.Array, "ite")
             name in setOf("=", "distinct") && args[0].sort is SmtSort.Array -> {
-                val comparisons = if (name == "=") args.zipWithNext().map { equal(it.first, it.second) }
-                else args.indices.flatMap { i ->
-                    (i + 1 until args.size).map { j -> form1(ATOM_NOT, equal(args[i], args[j])) }
+                val comparisons = if (name == "=") {
+                    args.zipWithNext().map {
+                        step()
+                        equal(it.first, it.second)
+                    }
+                } else {
+                    args.indices.flatMap { i ->
+                        (i + 1 until args.size).map { j ->
+                            step()
+                            form1(ATOM_NOT, equal(args[i], args[j]))
+                        }
+                    }
                 }
                 intern(ATOM_AND, comparisons.map { raw(it, SmtSort.Bool) }, SmtSort.Bool)
             }
@@ -573,6 +596,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             val indices = collectWriteIndices(left, right, dominator)
             val comparisons = ArrayList<SExpr>(indices.size)
             for (index in indices) {
+                step()
                 val comparison = equal(read(left, index), read(right, index))
                 if (comparison !== ATOM_TRUE) comparisons.add(comparison)
             }
@@ -609,14 +633,17 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         a = left
         b = right
         while (depthA > depthB) {
+            step()
             a = a!!.idom
             depthA--
         }
         while (depthB > depthA) {
+            step()
             b = b!!.idom
             depthB--
         }
         while (a != null && b != null) {
+            step()
             if (a === b) return a
             a = a.idom
             b = b.idom
@@ -711,10 +738,12 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         parent.nestedReads = null
         val processed = ArrayList<Read>()
         for (read in parent.reads.values) {
+            step()
             if (!read.processed) break
             processed.add(read)
         }
         for (read in processed) {
+            step()
             emitBaseCongruence(parent, read)
         }
     }
@@ -1059,7 +1088,10 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     }
 
     private fun fresh(sort: SmtSort): Term {
-        val name = generateSequence { "@klause.array.${nextName++}" }.first(usedNames::add)
+        val name = generateSequence {
+            step()
+            "@klause.array.${nextName++}"
+        }.first(usedNames::add)
         val term = atom(name, sort)
         if (sort !is SmtSort.Array) {
             output.add(queryPosition ?: output.size, form2(ATOM_DECLARE_CONST, term.expression, sortSyntax(sort)))
@@ -1147,6 +1179,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         if (leftConcat != null && rightConcat != null && leftConcat.size == rightConcat.size) {
             var widthsMatch = true
             for (i in leftConcat.indices) {
+                step()
                 if (leftConcat[i].sort != rightConcat[i].sort) {
                     widthsMatch = false
                     break
@@ -1154,6 +1187,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
             }
             if (widthsMatch) {
                 for (i in leftConcat.indices) {
+                    step()
                     if (definitelyDistinct(leftConcat[i], rightConcat[i], depth + 1)) return true
                 }
             }
@@ -1180,6 +1214,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         var i = 0
         var j = 0
         while (i < left.size && j < right.size) {
+            step()
             val a = left[i]
             val b = right[j]
             when {
@@ -1194,6 +1229,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private fun concatDistinctFromConstant(parts: List<Term>, constant: OffsetKey): Boolean {
         var remainingWidth = constant.width
         for (part in parts) {
+            step()
             val partSort = part.sort as? SmtSort.BitVector ?: return false
             remainingWidth -= partSort.width
             if (remainingWidth < 0) return false
@@ -1276,6 +1312,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         if (args.isEmpty()) return null
         var total = BIG_ZERO
         for (arg in args) {
+            step()
             val argSort = arg.sort as? SmtSort.BitVector ?: return null
             val offset = offsetOf(arg) ?: return null
             if (offset.baseId != CONSTANT_BASE) return null
@@ -1312,6 +1349,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         var baseId = CONSTANT_BASE
         var total = BIG_ZERO
         for (index in args.indices) {
+            step()
             val operand = offsetOf(args[index]) ?: return null
             if (operand.width != width) return null
             val negate = subtractTail && index > 0
@@ -1336,7 +1374,10 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         nodes.getOrPut(Node(head, arguments.map { it.id })) {
             val items = ArrayList<SExpr>(arguments.size + 1)
             items.add(head)
-            for (argument in arguments) items.add(argument.expression)
+            for (argument in arguments) {
+                step()
+                items.add(argument.expression)
+            }
             raw(SExpr.SList(items), sort)
         }
     private fun Term.expressionName(): String = (expression as SExpr.Atom).text
@@ -1434,6 +1475,7 @@ private data class SmtNestedBaseArrayReconstruction(
             val outerKey = values.value(outerIndexName)
             var bucket: MutableList<Pair<SmtValue, SmtValue>>? = null
             for ((existingKey, existingEntries) in groups) {
+                values.checkpoint()
                 val same = values.equal(existingKey, outerKey) ?: throw SmtSourceCheckingUnavailable()
                 if (same) {
                     bucket = existingEntries

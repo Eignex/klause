@@ -141,7 +141,7 @@ kotlin {
         commonMain {
             kotlin.srcDir(generateEmbeddedMznLib)
             dependencies {
-                implementation("com.eignex:util:0.0.1-ci.51061822401.1-20261222.125446-1")
+                implementation("com.eignex:util:0.0.1-ci.52177262689.1-20261227.215821-1")
                 implementation(project(":klause"))
                 implementation("co.touchlab:kermit:2.1.0")
                 implementation("com.github.ajalt.clikt:clikt:5.2.1")
@@ -162,6 +162,9 @@ val cliTierJvmOpt = "-XX:TieredStopAtLevel=1"
 // check. A rejected cache logs to stdout, where solver output goes, so both runs silence its log tags.
 val aotCacheName = "klause-cli.aot"
 val aotLogJvmOpt = "-Xlog:aot*=off,cds*=off"
+// Flight Recorder startup adds `jdk.jfr` to the root module set; include it during training and launch so
+// the archived module graph matches recorded and ordinary runs alike.
+val aotModulesJvmOpt = "--add-modules=jdk.jfr"
 val aotTrainingCorpus = rootProject.layout.projectDirectory.dir("klause-bench/smoke-corpus")
 val aotTrainingCases = listOf(
     listOf("smtlib/lra-scoped-near-parallel.smt2"),
@@ -260,7 +263,7 @@ val recordAotCache = tasks.register<JavaExec>("recordAotCache") {
     inputs.property("trainingCases", cases)
     // Training runs tiny smoke cases; cap the heap and clear inherited JVM option env vars so the training JVM
     // and its `-XX:AOTMode=create` child do not each reserve a multi-gigabyte build heap in constrained containers.
-    jvmArgs(cliTierJvmOpt, aotLogJvmOpt, "-Xmx512m")
+    jvmArgs(cliTierJvmOpt, aotModulesJvmOpt, aotLogJvmOpt, "-Xmx512m")
     jvmArgumentProviders += CommandLineArgumentProvider {
         listOf("-XX:AOTCacheOutput=${cache.get().asFile.absolutePath}")
     }

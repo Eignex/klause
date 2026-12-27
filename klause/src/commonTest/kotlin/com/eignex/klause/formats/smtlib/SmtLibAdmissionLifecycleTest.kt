@@ -4,6 +4,7 @@ import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -51,6 +52,64 @@ class SmtLibAdmissionLifecycleTest {
         val ready = assertIs<DeferredSourceOutcome.Ready>(document.prepare(ProblemSettings()))
         val problem = assertIs<SmtLibProblem>(ready.metadata)
         assertEquals(mapOf("x" to 0), problem.realVarNames)
+    }
+
+    @Test
+    fun `ground array reduction should honor logical poll limit during inner distinct group checks`() {
+        val script = buildString {
+            appendLine("(set-logic QF_AX)")
+            appendLine("(declare-const a (Array Int Int))")
+            appendLine("(declare-const d0 Int)")
+            appendLine("(declare-const d1 Int)")
+            appendLine("(declare-const k0 Int)")
+            appendLine("(declare-const k1 Int)")
+            repeat(80) {
+                appendLine("(assert (distinct k0 d0 d1))")
+                appendLine("(assert (distinct k1 d0 d1))")
+            }
+            var chain = "a"
+            for (i in 0 until 40) chain = "(store $chain k0 $i)"
+            appendLine("(assert (= (select $chain k1) 0))")
+            appendLine("(check-sat)")
+        }
+        val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+        val exposed = exposeSmtGroundFunctions(captured, ExecutionControl.Never)
+        var polls = 0
+        val stop = ExecutionControl(Cancellation { ++polls >= 5_000 })
+
+        assertFailsWith<PolynomialSourceInterrupted> {
+            reduceSmtGroundArrays(exposed, stop)
+        }
+    }
+
+    @Test
+    fun `ground function reduction should honor logical poll limit during inner congruence checks`() {
+        val half = 15
+        val script = buildString {
+            appendLine("(set-logic QF_UF)")
+            appendLine("(declare-sort U 0)")
+            appendLine("(declare-fun f (U) U)")
+            appendLine("(declare-const d U)")
+            for (i in 0 until half * 2) {
+                appendLine("(declare-const k$i U)")
+                appendLine("(declare-const r$i U)")
+            }
+            val evens = (0 until half * 2 step 2).joinToString(" ") { "k$it" }
+            val odds = (1 until half * 2 step 2).joinToString(" ") { "k$it" }
+            repeat(60) {
+                appendLine("(assert (distinct d $evens))")
+                appendLine("(assert (distinct d $odds))")
+            }
+            for (i in 0 until half * 2) appendLine("(assert (= (f k$i) r$i))")
+            appendLine("(check-sat)")
+        }
+        val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+        var polls = 0
+        val stop = ExecutionControl(Cancellation { ++polls >= 15_000 })
+
+        assertFailsWith<PolynomialSourceInterrupted> {
+            reduceSmtGroundFunctions(captured, stop)
+        }
     }
 
     @Test

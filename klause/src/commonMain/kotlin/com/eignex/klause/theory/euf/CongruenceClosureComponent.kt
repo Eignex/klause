@@ -75,6 +75,9 @@ class CongruenceClosureComponent : SearchComponent {
 
     private val mergeListeners = ArrayList<(absorbedRep: Int, survivingRep: Int) -> Unit>()
     private val retractListeners = ArrayList<(decisionLevel: Int) -> Unit>()
+    private val diseqListeners = ArrayList<(lhs: Int, rhs: Int, level: Int) -> Unit>()
+    private val distinctConstantListeners = ArrayList<(term: Int, group: Int) -> Unit>()
+    private val applicationListeners = ArrayList<(symbol: Int, args: IntArray) -> Unit>()
     private var context: SearchContext? = null
     private var pendingLateRecheck = false
 
@@ -113,6 +116,7 @@ class CongruenceClosureComponent : SearchComponent {
             current = next
         }
         if (cc.hasPendingMerges()) context?.requestPropagation()
+        for (i in 0 until applicationListeners.size) applicationListeners[i](symbol, args)
         return current
     }
 
@@ -126,6 +130,7 @@ class CongruenceClosureComponent : SearchComponent {
         val level = context?.decisionLevel ?: 0
         indexDistinctAtLevel(term, group, level)
         if (level > 0) lateDistinctConstants.add(LateDistinct(term, group, level))
+        for (i in 0 until distinctConstantListeners.size) distinctConstantListeners[i](term, group)
     }
 
     private fun indexDistinctAtLevel(term: Int, group: Int, level: Int) {
@@ -266,6 +271,39 @@ class CongruenceClosureComponent : SearchComponent {
 
     internal fun addRetractListener(listener: (decisionLevel: Int) -> Unit) {
         retractListeners.add(listener)
+    }
+
+    internal fun addDisequalityListener(listener: (lhs: Int, rhs: Int, level: Int) -> Unit) {
+        diseqListeners.add(listener)
+    }
+
+    internal fun addDistinctConstantListener(listener: (term: Int, group: Int) -> Unit) {
+        distinctConstantListeners.add(listener)
+    }
+
+    internal fun addApplicationListener(listener: (symbol: Int, args: IntArray) -> Unit) {
+        applicationListeners.add(listener)
+    }
+
+    internal fun forEachActiveDisequality(action: (lhs: Int, rhs: Int, level: Int) -> Unit) {
+        for (i in 0 until activeDiseqs.size) {
+            val diseq = activeDiseqs[i]
+            action(diseq.lhs, diseq.rhs, diseq.level)
+        }
+    }
+
+    internal fun forEachDistinctGroup(action: (group: Int, term: Int) -> Unit) {
+        distinctRepByGroup.forEach { group, groupMap ->
+            groupMap.forEach { _, term -> action(group, term) }
+        }
+    }
+
+    internal fun forEachDistinctGroupTerm(group: Int, action: (term: Int) -> Unit) {
+        distinctRepByGroup[group]?.forEach { _, term -> action(term) }
+    }
+
+    internal fun forEachApplicationArg(action: (symbol: Int, argIndex: Int, arg: Int) -> Unit) {
+        cc.forEachApplicationArg(action)
     }
 
     override fun initialize(context: SearchContext): ComponentResult {
@@ -511,6 +549,7 @@ class CongruenceClosureComponent : SearchComponent {
         diseqsByRep[repL].add(index)
         diseqsByRep[repR].add(index)
         pushWatchUndo(level, WATCH_UNDO_DISEQ_ADD, repL, repR)
+        for (i in 0 until diseqListeners.size) diseqListeners[i](lhs, rhs, level)
         return null
     }
 

@@ -92,6 +92,19 @@ internal class CongruenceClosure {
     fun classMembersOf(representative: Int): IntArrayList = classMembers[representative]
     fun hasPendingMerges(): Boolean = pendingHead < pendingA.size
 
+    fun forEachApplicationArg(action: (symbol: Int, argIndex: Int, arg: Int) -> Unit) {
+        for (node in 0 until nodeCount) {
+            var head = left[node]
+            if (head < 0) continue
+            var argIndex = 0
+            while (left[head] >= 0) {
+                head = left[head]
+                argIndex++
+            }
+            action(head, argIndex, right[node])
+        }
+    }
+
     fun enqueueEquality(a: Int, b: Int, literal: Int) {
         if (rep[a] == rep[b]) return
         enqueueMerge(a, b, literal, -1, -1)

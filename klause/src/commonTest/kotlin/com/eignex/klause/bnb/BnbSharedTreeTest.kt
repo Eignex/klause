@@ -19,7 +19,7 @@ class BnbSharedTreeTest {
 
     private abstract class StubAdapter(
         override val numericalMode: Boolean = false,
-    ) : BnbNodeAdapter {
+    ) : BnbLpAdapter {
         override val numColumns: Int = 1
         override val integralObjective: Boolean = false
         override fun columnKind(column: Int) = BnbColumnKind.INTEGER
@@ -28,13 +28,8 @@ class BnbSharedTreeTest {
         override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
         override fun createIntegerChildren(
             node: BnbNode,
-            column: Int,
-            value: Double,
-            floorValue: Long,
-            result: BnbNodeLpResult.Optimal,
-            downEstimate: Double,
-            upEstimate: Double,
-            preferUpper: Boolean,
+            split: BranchSelection.Split,
+            objective: Double,
         ): List<BnbBranchChild> = children(node)
 
         open fun children(node: BnbNode): List<BnbBranchChild> = emptyList()
