@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.util.ExecutionControl
@@ -388,5 +389,61 @@ class QfNraReductionTest {
         val result = source.solve()
 
         assertIs<QfNraResult.Unsatisfiable>(result)
+    }
+
+    @Test
+    fun `conditioned queries over boolean reduced prepared root enforce eliminated boolean definitions`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const b Bool) (declare-const x Real) (declare-const y Real) " +
+                "(assert (= b (>= x 0))) (assert (= x (+ y 1))) (assert (<= y 2))",
+        )
+        val preparedRoot = PreparedPolynomialRoot(PolynomialFormula.normalize(source.formula, PolynomialArithmetic()))
+        QfNraQuery(source.formula, 1, 2, QfNraParams(), PolynomialCondition(), preparedRoot = preparedRoot).use { q ->
+            var res = q.next()
+            while (res == null) res = q.next()
+            assertIs<QfNraResult.Satisfiable>(res)
+        }
+        assertTrue(preparedRoot.reduction?.requiresOriginalCheck == true)
+
+        val unsatCondition = PolynomialCondition(
+            bools = mapOf(0 to true),
+            upper = mapOf(1 to BigFraction.ofLong(-2)),
+        )
+        QfNraQuery(source.formula, 1, 2, QfNraParams(), unsatCondition, preparedRoot = preparedRoot).use { q ->
+            var res = q.next()
+            while (res == null) res = q.next()
+            assertIs<QfNraResult.Unsatisfiable>(res)
+        }
+
+        val satTrueCondition = PolynomialCondition(
+            bools = mapOf(0 to true),
+            lower = mapOf(1 to BigFraction.ofLong(-2)),
+        )
+        QfNraQuery(source.formula, 1, 2, QfNraParams(), satTrueCondition, preparedRoot = preparedRoot).use { q ->
+            var res = q.next()
+            while (res == null) res = q.next()
+            val sat = assertIs<QfNraResult.Satisfiable>(res).assignment
+            assertEquals(true, sat.boolValue(0))
+            assertTrue(algebraic.sign(sat.realValue(0)) >= 0)
+            assertEquals(
+                0,
+                algebraic.compare(
+                    sat.realValue(0),
+                    algebraic.add(sat.realValue(1), algebraic.rational(BigFraction.ONE)),
+                ),
+            )
+        }
+
+        val satFalseCondition = PolynomialCondition(
+            bools = mapOf(0 to false),
+            lower = mapOf(1 to BigFraction.ofLong(-2)),
+        )
+        QfNraQuery(source.formula, 1, 2, QfNraParams(), satFalseCondition, preparedRoot = preparedRoot).use { q ->
+            var res = q.next()
+            while (res == null) res = q.next()
+            val sat = assertIs<QfNraResult.Satisfiable>(res).assignment
+            assertEquals(false, sat.boolValue(0))
+            assertTrue(algebraic.sign(sat.realValue(0)) < 0)
+        }
     }
 }

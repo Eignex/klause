@@ -27,7 +27,7 @@ internal class PolynomialFormulaReduction private constructor(
     val formula: PolynomialFormula,
     private val fibres: FormulaFibre?,
     val inconsistent: Boolean,
-    private val booleansReduced: Boolean,
+    val booleanDefinitions: Map<Int, PolynomialBooleanDefinition>,
     val finished: Boolean,
 ) {
     private val forwardFibres: Array<FormulaFibre> = run {
@@ -48,7 +48,7 @@ internal class PolynomialFormulaReduction private constructor(
     }
 
     val eliminatedCount: Int get() = fibres?.count ?: 0
-    val requiresOriginalCheck: Boolean get() = booleansReduced || fibres != null
+    val requiresOriginalCheck: Boolean get() = booleanDefinitions.isNotEmpty() || fibres != null
     val eliminatedVariables: Set<Int> = if (forwardFibres.isEmpty()) {
         emptySet()
     } else {
@@ -134,7 +134,7 @@ internal class PolynomialFormulaReduction private constructor(
             var fibres: FormulaFibre? = null
             var inconsistent = false
             var signsChecked = false
-            var booleansReduced = false
+            var booleanDefinitions: Map<Int, PolynomialBooleanDefinition> = emptyMap()
 
             // A representation decline before the assignments leaves the last completed stage in place.
             fun commit(rewritten: List<PolynomialAtom>, sections: List<Pair<Int, Polynomial>>) {
@@ -153,14 +153,18 @@ internal class PolynomialFormulaReduction private constructor(
                 }
             }
 
-            yield(PolynomialFormulaReduction(current, fibres, false, booleansReduced, false))
+            yield(PolynomialFormulaReduction(current, fibres, false, booleanDefinitions, false))
             try {
                 while (true) {
                     arithmetic.step()
-                    val reducedBooleans = current.reduceBooleanDefinitions(arithmetic)
+                    val reducedBooleans = current.reduceBooleanDefinitionsWithMap(arithmetic)
                     if (reducedBooleans != null) {
-                        current = reducedBooleans
-                        booleansReduced = true
+                        current = reducedBooleans.first
+                        booleanDefinitions = if (booleanDefinitions.isEmpty()) {
+                            reducedBooleans.second
+                        } else {
+                            booleanDefinitions + reducedBooleans.second
+                        }
                         yield(null)
                     }
                     val forced = current.forcedAtoms(arithmetic)
@@ -217,7 +221,7 @@ internal class PolynomialFormulaReduction private constructor(
                             yield(null)
                         }
                         commit(rewritten, replacements.toList())
-                        yield(PolynomialFormulaReduction(current, fibres, false, booleansReduced, false))
+                        yield(PolynomialFormulaReduction(current, fibres, false, booleanDefinitions, false))
                         continue
                     }
                     if (equations.isEmpty()) {
@@ -255,14 +259,14 @@ internal class PolynomialFormulaReduction private constructor(
                         break
                     }
                     commit(indexed.buildAtoms(current.atoms), batch)
-                    yield(PolynomialFormulaReduction(current, fibres, false, booleansReduced, false))
+                    yield(PolynomialFormulaReduction(current, fibres, false, booleanDefinitions, false))
                     if (limitHit) break
                 }
             } catch (_: PolynomialResourceLimit) {
                 // Only completed total substitutions and their reverse fibres survive a representation decline.
             }
             arithmetic.step()
-            yield(PolynomialFormulaReduction(current, fibres, inconsistent, booleansReduced, true))
+            yield(PolynomialFormulaReduction(current, fibres, inconsistent, booleanDefinitions, true))
         }.iterator()
     }
 }
