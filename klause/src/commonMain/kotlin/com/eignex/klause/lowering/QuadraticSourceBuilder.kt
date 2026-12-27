@@ -49,7 +49,23 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
         )
     }
 
+    private val binaryTolerance: Boolean =
+        source.semantics.effective.feasibilityTolerance?.let {
+            it.absolute < SemanticRational.ONE && it.relative < SemanticRational.ONE
+        } ?: true
+
+    private fun isBinaryColumn(column: Int): Boolean {
+        if (column in source.binaryColumns) return true
+        if (!binaryTolerance || column !in source.variableValues.indices) return false
+        val variable = source.variableValues[column]
+        if (!variable.integer) return false
+        val lo = variable.lower ?: return false
+        val hi = variable.upper ?: return false
+        return lo >= SemanticRational.ZERO && hi <= SemanticRational.ONE
+    }
+
     fun product(left: Int, right: Int): Int {
+        if (left == right && isBinaryColumn(left)) return left
         val pair = minOf(left, right) to maxOf(left, right)
         return products.getOrPut(pair) { add(QuadraticSourceDefinition.Product(left, right, columns.size)) }
     }

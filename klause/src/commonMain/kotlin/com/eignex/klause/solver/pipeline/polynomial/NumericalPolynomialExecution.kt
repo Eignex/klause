@@ -247,6 +247,7 @@ private class NumericalPolynomialExecution(
                     discreteSource = discreteSource,
                     tuning = bnbTuning,
                     lpEngineTuning = lpTuning.engine,
+                    cutTuning = lpTuning.cut,
                 )
                 val checker = SpatialWitnessChecker { point, _, checkStop ->
                     val rawSample = build.toSample(point, config.integralityTolerance)
