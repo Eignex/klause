@@ -1,7 +1,10 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.backtrack.selector.SelectorNeeds
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.backtrack.selector.needsConflictFactors
+import com.eignex.klause.backtrack.selector.needsPropagationImplied
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
@@ -43,7 +46,10 @@ internal class SelectorPortfolio(
 
     val current: Arm get() = arms[currentArm]
 
-    val variableSelector: VariableSelector = object : VariableSelector {
+    val variableSelector: VariableSelector = object : VariableSelector, SelectorNeeds {
+        override val needsConflictFactors: Boolean = arms.any { it.variableSelector.needsConflictFactors() }
+        override val needsPropagationImplied: Boolean = arms.any { it.variableSelector.needsPropagationImplied() }
+
         // The portfolio drives arm switching across a single search; not reused across solves.
         override fun fresh() = this
         override fun pick(session: PropagationSession, rng: Random) = current.variableSelector.pick(session, rng)

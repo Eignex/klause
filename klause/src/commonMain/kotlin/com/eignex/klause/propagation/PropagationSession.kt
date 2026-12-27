@@ -963,10 +963,19 @@ class PropagationSession private constructor(
         trail.clear()
     }
 
+    internal var collectConflictFactors: Boolean = true
+
+    internal fun isDecisionBoolPinned(v: Int): Boolean = decisionBoolPin(v) != -1
+
     /** Push one bool pin at a fresh decision level. Returns newly-implied facts (diff). */
     fun pinBool(v: Int, value: Boolean): PropagationResult {
         bakedUnsat?.let { return it }
         return pushBool(v, value)
+    }
+
+    internal fun pinBoolWithoutImplied(v: Int, value: Boolean): PropagationResult.Unsat? {
+        bakedUnsat?.let { return it }
+        return pushBool(v, value, reportImplied = false) as? PropagationResult.Unsat
     }
 
     /** Push one int pin at a fresh decision level. */
@@ -1104,12 +1113,39 @@ class PropagationSession private constructor(
     // Registers whichever form the analysis learned and propagates it.
     internal fun addLearned(learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint): PropagationResult =
         when (learned) {
-            is ConflictAnalyzer.AnalysisResult.Learned -> addLearnedClause(Clause(learned.literals), learned.lbd)
+            is ConflictAnalyzer.AnalysisResult.Learned -> registerAndPropagate(base = state.undoTop) {
+                state.addLearnedLiterals(learned.literals, learned.lbd)
+            }
             is ConflictAnalyzer.AnalysisResult.LearnedPb -> learned.compactWeights
                 ?.let { addLearnedPb(it, learned.literals, learned.compactDegree, learned.lbd) }
                 ?: addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd)
             is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> addLearnedIntegerRow(learned)
         }
+
+    internal fun addLearnedWithoutImplied(
+        learned: ConflictAnalyzer.AnalysisResult.LearnedConstraint,
+    ): PropagationResult.Unsat? {
+        val result = when (learned) {
+            is ConflictAnalyzer.AnalysisResult.Learned -> registerAndPropagate(
+                base = state.undoTop,
+                reportImplied = false,
+            ) {
+                state.addLearnedLiterals(learned.literals, learned.lbd)
+            }
+            is ConflictAnalyzer.AnalysisResult.LearnedPb -> {
+                val weights = learned.compactWeights
+                registerAndPropagate(base = state.undoTop, reportImplied = false) {
+                    if (weights != null) {
+                        state.addLearnedPb(weights, learned.literals, learned.compactDegree, learned.lbd)
+                    } else {
+                        state.addLearnedPb(learned.weights, learned.literals, learned.degree, learned.lbd)
+                    }
+                }
+            }
+            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> addLearnedIntegerRow(learned)
+        }
+        return result as? PropagationResult.Unsat
+    }
 
     internal fun configureArithmeticLearning(workLimit: Long, allocationBytes: Long) {
         state.arithmeticLearningLimits = ArithmeticLearningLimits(workLimit, allocationBytes)
@@ -1144,7 +1180,7 @@ class PropagationSession private constructor(
         if (result is PropagationResult.Unsat || fixpointCancelled) return result
         val fallback = learned.fallbackClause
         return registerAndPropagate(base = publicationBase, attachmentStage = if (capture) "clause" else null) {
-            state.addLearnedClause(Clause(fallback.literals), fallback.lbd)
+            state.addLearnedLiterals(fallback.literals, fallback.lbd)
         }
     }
 
@@ -1172,6 +1208,7 @@ class PropagationSession private constructor(
     private inline fun registerAndPropagate(
         base: Int,
         attachmentStage: String? = null,
+        reportImplied: Boolean = true,
         register: () -> Int,
     ): PropagationResult {
         bakedUnsat?.let { return it }
@@ -1195,7 +1232,7 @@ class PropagationSession private constructor(
         // re-derive the same conflict forever.
         if (state.runCancelled) return PropagationResult.Implied.EMPTY
         levelStates[levelTop - 1] = state.mark()
-        return impliedSince(base)
+        return if (reportImplied) impliedSince(base) else PropagationResult.Implied.EMPTY
     }
 
     /**
@@ -2006,15 +2043,16 @@ class PropagationSession private constructor(
     // `levels` uses the failed push's level encoding, which the restore wipes.
     private fun revertAndUnsat(levels: IntArray, integerProbe: Boolean = false): PropagationResult.Unsat {
         // Must extract factors *before* restoring — restore wipes the seed + reason arrays.
-        val factors = state.extractConflictFactors()
+        val factors = if (collectConflictFactors) state.extractConflictFactors() else emptyIntArray()
         // Analysis also runs before the restore, which rewinds the antecedents and trail it walks. A decision or
         // assumption against an earlier pin yields only the clause that made the pin, so it teaches nothing.
         val learned: ConflictAnalyzer.AnalysisResult? = run {
+            val nativeClause = state.nativeConflictClause
             val nativeReason = state.nativeConflictReason
             val nativePbRow = state.nativeConflictPbRow
             val failingFid = state.currentFactor
             val cutoffDirect = state.nativeCutoffConflict ||
-                (failingFid >= 0 && nativeReason == null &&
+                (failingFid >= 0 && nativeReason == null && nativeClause < 0 &&
                     state.objectiveCutoffIndex >= 0 &&
                     failingFid == state.baseFactorCount + state.objectiveCutoffIndex)
             when {
@@ -2023,6 +2061,8 @@ class PropagationSession private constructor(
                 nativePbRow >= 0 -> state.conflictAnalyzer.analyzeNativePbConflict(nativePbRow)
 
                 state.nativeCutoffConflict -> state.conflictAnalyzer.analyzeNativeCutoffConflict()
+
+                nativeClause >= 0 -> state.conflictAnalyzer.analyzeNativeClauseConflict(nativeClause)
 
                 // Native lane: the conflicting clause's literals are stashed directly (its factor id
                 // does not index the general learned store), so seed 1UIP from them.
@@ -2131,14 +2171,20 @@ class PropagationSession private constructor(
         )
     }
 
+    private var impliedBoolScratch: IntArrayList? = null
+    private var impliedIntScratch: IntArrayList? = null
+    private var impliedIntKeysScratch: IntArrayList? = null
+    private var impliedIntValsScratch: LongArrayList? = null
+
     // Read off the undo log in O(changes) rather than scanning every variable; keys come out sorted as
     // `PropagationResult.Implied` requires.
     private fun impliedSince(base: Int): PropagationResult.Implied {
         if (state.runCancelled) return PropagationResult.Implied.EMPTY
         val top = state.undoTop
         if (top <= base) return PropagationResult.Implied.EMPTY
-        val bRaw = IntArrayList()
-        val iRaw = IntArrayList()
+        if (problem.numIntVars == 0) return impliedBoolsSince(base, top)
+        val bRaw = (impliedBoolScratch ?: IntArrayList().also { impliedBoolScratch = it }).apply { clear() }
+        val iRaw = (impliedIntScratch ?: IntArrayList().also { impliedIntScratch = it }).apply { clear() }
         for (i in base until top) {
             val v = state.undoVarAt(i)
             if (state.undoIsBoolAt(i)) {
@@ -2150,7 +2196,7 @@ class PropagationSession private constructor(
             }
         }
         var boolKeys = emptyIntArray()
-        var boolValues = BooleanArray(0)
+        var boolValues = EMPTY_BOOLEAN_ARRAY
         if (bRaw.size > 0) {
             val sorted = bRaw.toIntArray()
             sorted.sort()
@@ -2160,18 +2206,20 @@ class PropagationSession private constructor(
                 if (v == prev) continue
                 prev = v
                 if (decisionBoolPin(v) != -1) continue // decision var — excluded from implied
-                if (state.boolValues[v] == null) continue // must be determined
+                if (!state.boolAssignedAt(v)) continue // must be determined
                 sorted[count++] = v
             }
             if (count > 0) {
                 boolKeys = if (count == sorted.size) sorted else sorted.copyOf(count)
-                boolValues = BooleanArray(count) { checkNotNull(state.boolValues[boolKeys[it]]) }
+                boolValues = BooleanArray(count) { state.boolValueAt(boolKeys[it]) }
             }
         }
-        val iKeys = IntArrayList()
-        val iVals = LongArrayList()
+        var intKeys = emptyIntArray()
+        var intValues = emptyLongArray()
         var deductions = DeducedRestrictions.None
         if (iRaw.size > 0) {
+            val iKeys = (impliedIntKeysScratch ?: IntArrayList().also { impliedIntKeysScratch = it }).apply { clear() }
+            val iVals = (impliedIntValsScratch ?: LongArrayList().also { impliedIntValsScratch = it }).apply { clear() }
             val sorted = iRaw.toIntArray()
             sorted.sort()
             val mins = IntArrayList()
@@ -2196,6 +2244,10 @@ class PropagationSession private constructor(
                     }
                 }
             }
+            if (iKeys.size > 0) {
+                intKeys = iKeys.toIntArray()
+                intValues = iVals.toLongArray()
+            }
             if (mins.size + maxs.size > 0) {
                 deductions = DeducedRestrictions(
                     intMinKeys = mins.toIntArray(),
@@ -2205,12 +2257,58 @@ class PropagationSession private constructor(
                 )
             }
         }
+        if (boolKeys.isEmpty() && intKeys.isEmpty() && deductions === DeducedRestrictions.None) {
+            return PropagationResult.Implied.EMPTY
+        }
         return PropagationResult.Implied(
             boolKeys = boolKeys,
             boolValues = boolValues,
-            intKeys = iKeys.toIntArray(),
-            intValues = iVals.toLongArray(),
+            intKeys = intKeys,
+            intValues = intValues,
             deductions = deductions,
         )
     }
+
+    // Pure-Boolean undo entries are distinct pins in [base, top), so count and materialize directly without
+    // allocating scratch lists or integer containers.
+    private fun impliedBoolsSince(base: Int, top: Int): PropagationResult.Implied {
+        var count = 0
+        var lastVar = -1
+        for (i in base until top) {
+            val v = state.undoVarAt(i)
+            if (decisionBoolPin(v) != -1 || !state.boolAssignedAt(v)) continue
+            lastVar = v
+            count++
+        }
+        if (count == 0) return PropagationResult.Implied.EMPTY
+        if (count == 1) {
+            return PropagationResult.Implied(
+                boolKeys = intArrayOf(lastVar),
+                boolValues = booleanArrayOf(state.boolValueAt(lastVar)),
+                intKeys = emptyIntArray(),
+                intValues = emptyLongArray(),
+            )
+        }
+        val keys = IntArray(count)
+        var w = 0
+        var prev = -1
+        var sorted = true
+        for (i in base until top) {
+            val v = state.undoVarAt(i)
+            if (decisionBoolPin(v) != -1 || !state.boolAssignedAt(v)) continue
+            if (v < prev) sorted = false
+            prev = v
+            keys[w++] = v
+        }
+        if (!sorted) keys.sort()
+        val values = BooleanArray(count) { state.boolValueAt(keys[it]) }
+        return PropagationResult.Implied(
+            boolKeys = keys,
+            boolValues = values,
+            intKeys = emptyIntArray(),
+            intValues = emptyLongArray(),
+        )
+    }
 }
+
+private val EMPTY_BOOLEAN_ARRAY = BooleanArray(0)

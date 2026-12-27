@@ -19,7 +19,7 @@ class NativeWatchListsTest {
 
         val entries = LongArray(watches.size(0)) { watches[0, it] }
 
-        assertContentEquals(longArrayOf(packNativeWatch(0, 4), packNativeWatch(2, 2)), entries)
+        assertContentEquals(longArrayOf(packNativeWatch(0, 4, binary = true), packNativeWatch(2, 2)), entries)
     }
 
     @Test
@@ -35,9 +35,12 @@ class NativeWatchListsTest {
         first.removeLast(0)
         first.append(4, packNativeWatch(0, 2))
 
-        assertContentEquals(longArrayOf(packNativeWatch(1, 6)), LongArray(first.size(0)) { first[0, it] })
         assertContentEquals(
-            longArrayOf(packNativeWatch(0, 2), packNativeWatch(1, 6)),
+            longArrayOf(packNativeWatch(1, 6, binary = true)),
+            LongArray(first.size(0)) { first[0, it] },
+        )
+        assertContentEquals(
+            longArrayOf(packNativeWatch(0, 2), packNativeWatch(1, 6, binary = true)),
             LongArray(second.size(0)) { second[0, it] },
         )
         assertEquals(0, second.size(4))
