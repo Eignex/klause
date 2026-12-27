@@ -381,7 +381,9 @@ class IncrementalLiraComponent : SearchComponent,
         if (core.candidatePoint == null && core.hasFloatCandidate) {
             val recovered = withinOperation(context) {
                 val rows = core.collectActiveCompactInequalities()
-                core.recoverFromFloatCandidate(rows, context, lpStop)
+                core.recoverFromFloatCandidate(
+                    rows, context, lpStop, fallbackPremises = { core.allActivePremise() },
+                )
             }
             when (recovered) {
                 is MixedRecoveryOutcome.Conflict -> {
