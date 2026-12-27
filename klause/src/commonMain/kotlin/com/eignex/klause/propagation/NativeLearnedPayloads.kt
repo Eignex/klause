@@ -67,7 +67,11 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
 
         fun compactSlabIfSparse(): Long {
             if (live == 0) return 0L
-            if (slab.size <= NATIVE_PAYLOAD_MIN_SLAB_CAPACITY || liveLiterals * 2 >= slab.size) return 0L
+            if (slab.size <= NATIVE_PAYLOAD_MIN_SLAB_CAPACITY ||
+                liveLiterals * NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR >= slab.size
+            ) {
+                return 0L
+            }
             val tightCap = maxOf(liveLiterals, NATIVE_PAYLOAD_MIN_SLAB_CAPACITY)
             val nextSlab = IntArray(tightCap)
             var dst = 0

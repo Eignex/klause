@@ -51,10 +51,11 @@ internal const val NATIVE_BASE_WATCH_MAX_CONTIGUOUS_BYTES: Int = 2_048
 
 // Learned row storage: initial policy array grows dynamically; direct-mapped payload cache overwrites on collision;
 // each learned-payload page starts its literal slab at least at this floor, doubling on overflow and compacting
-// down to live literals (at least this floor) on trim.
+// on trim when live literals drop below 1 / NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR of slab capacity.
 internal const val LEARNED_POLICY_INITIAL_ROWS: Int = 8
 internal const val NATIVE_PAYLOAD_CACHE_SIZE: Int = 2048
 internal const val NATIVE_PAYLOAD_MIN_SLAB_CAPACITY: Int = 16
+internal const val NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR: Int = 2
 
 // Learned PB watch-posting budget: clauses take two watch postings per row, so PB rows are capped at twice the
 // learned-clause cap in total postings and reduced to half that ceiling on trigger to amortize retirement passes.
