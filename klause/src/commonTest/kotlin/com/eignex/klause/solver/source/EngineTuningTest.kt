@@ -195,7 +195,7 @@ class EngineTuningTest {
             ),
         )
         assertEquals(expected, parsed.backtrack)
-        assertEquals(50, BACKTRACK_TUNING_SCHEMA.keys.size)
+        assertEquals(52, BACKTRACK_TUNING_SCHEMA.keys.size)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
         assertEquals(PresolveTuning.DEFAULT, parsed.presolve)
         assertEquals(LocalSearchTuning.DEFAULT, parsed.localSearch)

@@ -20,6 +20,9 @@ internal const val PROBE_IMPLICATION_ADMISSION_WORK: Int = 8
 // Initial cube-table capacity for parity inprocessing; grows dynamically.
 internal const val PARITY_INITIAL_TABLE_CAPACITY: Int = 256
 
+// Structural upper bound on XOR cube width whose full truth table fits in one 64-bit Long word (2^6 = 64).
+internal const val PARITY_MAX_CUBE_WIDTH: Int = 6
+
 // Every heuristic tuning constant of the backtracking search outside its params types, carried on BacktrackSolver so
 // lab sweeps can override individual values via .copy(...) without touching defaults or adding public options.
 @Suppress("LongParameterList")
@@ -44,10 +47,16 @@ internal data class BacktrackTuning(
     // Parity inprocessing: default work cap when BacktrackParams.inprocessingRootWork is unlimited (Long.MAX_VALUE),
     // and parityMaxBytes (per-component scratch limit and total attached Gaussian XOR byte cap); exceeding aborts the
     // pass or skips attaching further Gaussian XOR components (leaving clauses to normal CDCL/CP). Learned binaries
-    // past parityMaxLearnedBinaryScan are omitted from parity cube extraction.
+    // past parityMaxLearnedBinaryScan are omitted from parity cube extraction. Clauses wider than
+    // parityMaxClauseWidth (up to 6, matching a single 64-bit truth-table word covering plain 4..6-literal XOR cubes
+    // and up to 3-camouflaged 3-XORs) are skipped and left to normal CDCL/CP. Candidate 2-literal conjunction gate
+    // discovery scans at most parityGateSampleClauses width>=3 occurrences per literal so high-degree non-XOR
+    // variables stay bounded; exceeding stops sampling further occurrences for that literal.
     val parityWorkCap: Long = 4_194_304L,
     val parityMaxBytes: Long = 4L * 1024L * 1024L,
     val parityMaxLearnedBinaryScan: Int = 256,
+    val parityMaxClauseWidth: Int = 6,
+    val parityGateSampleClauses: Int = 32,
     // Share of the effective root LP work allowance (`rootWorkLimit / lpVerifyWorkDivisor`, 2_000_000 ops at default
     // `rootMaxWork = 200_000_000`) granted to admitting a pooled or previous candidate (pin check, discrete float rows,
     // and real completion). Exceeding drops that initial candidate without adopting it and starts search normally.
@@ -108,6 +117,10 @@ internal data class BacktrackTuning(
         require(parityWorkCap >= 0L) { "parityWorkCap must be non-negative" }
         require(parityMaxBytes >= 0L) { "parityMaxBytes must be non-negative" }
         require(parityMaxLearnedBinaryScan >= 0) { "parityMaxLearnedBinaryScan must be non-negative" }
+        require(parityMaxClauseWidth in 2..PARITY_MAX_CUBE_WIDTH) {
+            "parityMaxClauseWidth must be in 2..$PARITY_MAX_CUBE_WIDTH"
+        }
+        require(parityGateSampleClauses >= 1) { "parityGateSampleClauses must be positive" }
         require(lpVerifyWorkDivisor >= 1L) { "lpVerifyWorkDivisor must be positive" }
         require(clausePrimalInitialWork >= 0L) { "clausePrimalInitialWork must be non-negative" }
         require(clausePrimalWorkDivisor >= 1L) { "clausePrimalWorkDivisor must be positive" }

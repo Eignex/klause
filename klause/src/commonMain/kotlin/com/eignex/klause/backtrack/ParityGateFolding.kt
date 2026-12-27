@@ -1,0 +1,746 @@
+package com.eignex.klause.backtrack
+
+import com.eignex.klause.ir.Lit
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongHashSet
+import com.eignex.util.collections.MutableIntIntMap
+
+// Compact buffer of active unassigned clauses (width 2..maxWidth) using local variable ids 0 until activeVarCount.
+// Tracks per-variable polarity counts on width>=4 clauses for plain wide-XOR pre-filtering and caps retained bytes.
+internal class ParityClauseBuffer(private val maxBytes: Long) {
+    private val varToLocal = MutableIntIntMap(64)
+    val localToVar = IntArrayList()
+    val lits = IntArrayList()
+    val offsets = IntArrayList().apply { add(0) }
+    val widePosCount = IntArrayList()
+    val wideNegCount = IntArrayList()
+    var hasWideClauses: Boolean = false
+        private set
+    var overflowed: Boolean = false
+        private set
+    private var usedBytes: Long = 0L
+
+    val activeVarCount: Int get() = localToVar.size
+    val clauseCount: Int get() = offsets.size - 1
+
+    fun addSortedGlobalClause(sortedGlobalLits: IntArray, width: Int, localScratch: IntArray) {
+        if (overflowed) return
+        val addBytes = (width.toLong() * 2L + 2L) * Int.SIZE_BYTES
+        if (usedBytes + addBytes > maxBytes) {
+            overflowed = true
+            return
+        }
+        val trackWide = width >= 4
+        if (trackWide) hasWideClauses = true
+        for (i in 0 until width) {
+            val gLit = sortedGlobalLits[i]
+            val localVar = intern(Lit.variable(gLit))
+            val pos = Lit.isPositive(gLit)
+            localScratch[i] = Lit.make(localVar, pos)
+            if (trackWide) {
+                if (pos) widePosCount[localVar] = widePosCount[localVar] + 1
+                else wideNegCount[localVar] = wideNegCount[localVar] + 1
+            }
+        }
+        sortByVar(localScratch, width)
+        for (i in 0 until width) lits.add(localScratch[i])
+        offsets.add(lits.size)
+        usedBytes += addBytes
+    }
+
+    fun recordPlainWideCubes(
+        wideTable: WideParityCubeTable,
+        budget: InprocessingBudget,
+    ): Boolean {
+        if (!hasWideClauses) return true
+        val globalLits = IntArray(PARITY_MAX_CUBE_WIDTH)
+        val colsScratch = IntArray(PARITY_MAX_CUBE_WIDTH)
+        for (cid in 0 until clauseCount) {
+            val start = offsets[cid]
+            val end = offsets[cid + 1]
+            val width = end - start
+            if (width < 4) continue
+            if (!budget.visit(width)) return false
+            if (!meetsPlainWideDegree(start, end, 1 shl (width - 2))) continue
+            for (i in 0 until width) {
+                val localLit = lits[start + i]
+                globalLits[i] = Lit.make(localToVar[Lit.variable(localLit)], Lit.isPositive(localLit))
+            }
+            sortByVar(globalLits, width)
+            var forbidden = 0
+            for (i in 0 until width) {
+                val lit = globalLits[i]
+                colsScratch[i] = Lit.variable(lit)
+                if (!Lit.isPositive(lit)) forbidden = forbidden or (1 shl i)
+            }
+            if (!wideTable.record(colsScratch, width, forbidden, budget)) return false
+        }
+        return true
+    }
+
+    private fun meetsPlainWideDegree(start: Int, end: Int, minDeg: Int): Boolean {
+        for (i in start until end) {
+            val lv = Lit.variable(lits[i])
+            if (widePosCount[lv] < minDeg || wideNegCount[lv] < minDeg) return false
+        }
+        return true
+    }
+
+    private fun intern(globalVar: Int): Int {
+        val existing = varToLocal.getOrDefault(globalVar, -1)
+        if (existing >= 0) return existing
+        val id = localToVar.size
+        localToVar.add(globalVar)
+        widePosCount.add(0)
+        wideNegCount.add(0)
+        varToLocal.put(globalVar, id)
+        return id
+    }
+}
+
+private fun sortByVar(lits: IntArray, width: Int) {
+    for (i in 1 until width) {
+        val cur = lits[i]
+        val curVar = Lit.variable(cur)
+        var j = i - 1
+        while (j >= 0 && Lit.variable(lits[j]) > curVar) {
+            lits[j + 1] = lits[j]
+            j--
+        }
+        lits[j + 1] = cur
+    }
+}
+
+// Discovers 2-literal conjunction gates g = (l1 && l2) camouflaging XOR clauses (whether un-subsumed,
+// partially subsumed, or fully subsumed), folds clauses over those gates via exact 4-bit truth-table masks,
+// and records the folded clauses into the parity cube tables. Every folded clause is a sound consequence
+// under g := (l1 && l2).
+internal class ParityGateFolder(
+    private val buffer: ParityClauseBuffer,
+    private val numBoolVars: Int,
+    private val maxWidth: Int,
+    private val sampleClauses: Int,
+    private val scratchLimit: Long,
+) {
+    private val initialClauseCount = buffer.clauseCount
+    private val activeVars = buffer.activeVarCount
+
+    private val workLits = IntArrayList()
+    private val workOffsets = IntArrayList()
+    private var clauseAlive = BooleanArray(0)
+    private var clauseStamp = IntArray(0)
+    private var currentStamp = 0
+
+    private val remTable = RemainderMaskTable()
+
+    fun foldAndRecord(
+        binaryTernary: ParityCubeTable,
+        wide: WideParityCubeTable?,
+        rowsBuilder: ExtractedRowsBuilder,
+        directPins: IntArrayList,
+        zeroGates: IntArrayList,
+        budget: InprocessingBudget,
+    ): Boolean {
+        if (initialClauseCount < 3 || activeVars < 2) return true
+        val occBytes = activeVars.toLong() * 2L * Int.SIZE_BYTES * 2L +
+            buffer.lits.size.toLong() * Int.SIZE_BYTES
+        if (occBytes > scratchLimit / 2L) return true
+        if (!budget.visit(activeVars * 2 + buffer.lits.size)) return false
+
+        val litOccStart = IntArray(activeVars * 2 + 1)
+        val hasWidthGe3 = BooleanArray(activeVars * 2)
+        val litOcc = buildInitialOccurrenceIndex(litOccStart, hasWidthGe3)
+
+        val candidates = discoverCandidates(litOccStart, litOcc, hasWidthGe3, budget) ?: return false
+        if (candidates.isEmpty()) return true
+        val ctx = FoldingContext(binaryTernary, wide, rowsBuilder, directPins, zeroGates, budget)
+        return applyFolding(candidates, ctx)
+    }
+
+    private fun buildInitialOccurrenceIndex(litOccStart: IntArray, hasWidthGe3: BooleanArray): IntArray {
+        for (cid in 0 until initialClauseCount) {
+            val start = buffer.offsets[cid]
+            val end = buffer.offsets[cid + 1]
+            val wide3 = end - start >= 3
+            for (i in start until end) {
+                val lit = buffer.lits[i]
+                litOccStart[lit + 1]++
+                if (wide3) hasWidthGe3[lit] = true
+            }
+        }
+        for (lit in 1 until litOccStart.size) litOccStart[lit] += litOccStart[lit - 1]
+        val litOcc = IntArray(litOccStart[activeVars * 2])
+        val cursor = litOccStart.copyOf(activeVars * 2)
+        for (cid in 0 until initialClauseCount) {
+            val start = buffer.offsets[cid]
+            val end = buffer.offsets[cid + 1]
+            for (i in start until end) {
+                val lit = buffer.lits[i]
+                litOcc[cursor[lit]++] = cid
+            }
+        }
+        return litOcc
+    }
+
+    private fun discoverCandidates(
+        litOccStart: IntArray,
+        litOcc: IntArray,
+        hasWidthGe3: BooleanArray,
+        budget: InprocessingBudget,
+    ): List<GateCandidate>? {
+        val testedPairs = LongHashSet()
+        val coCounts = IntArray(activeVars)
+        val coVars = IntArrayList()
+        val touched = IntArrayList()
+        clauseStamp = IntArray(initialClauseCount)
+        val candidates = ArrayList<GateCandidate>()
+
+        for (litA in 0 until activeVars * 2) {
+            if (!budget.visit(2)) return null
+            if (!hasWidthGe3[litA] || litOccStart[(litA xor 1) + 1] == litOccStart[litA xor 1]) continue
+            val u = Lit.variable(litA)
+            val sampled = collectCooccurrences(litA, u, litOccStart, litOcc, coCounts, coVars, budget)
+            if (sampled < 0) return null
+            val threshold = if (sampled == 1) 1 else maxOf(2, (sampled + 1) / 2)
+            for (i in 0 until coVars.size) {
+                val v = coVars[i]
+                val count = coCounts[v]
+                coCounts[v] = 0
+                if (count < threshold) continue
+                val lo = minOf(u, v)
+                val hi = maxOf(u, v)
+                if (!testedPairs.add((lo.toLong() shl 32) or hi.toLong())) continue
+                val candidate = evaluateInitialPair(lo, hi, litOccStart, litOcc, touched, budget)
+                if (budget.stopped()) return null
+                if (candidate != null) candidates.add(candidate)
+            }
+            coVars.clear()
+        }
+        candidates.sortWith(
+            compareByDescending<GateCandidate> { it.score }
+                .thenBy { it.lo }
+                .thenBy { it.hi }
+                .thenBy { it.polarity },
+        )
+        return candidates
+    }
+
+    private fun collectCooccurrences(
+        litA: Int,
+        u: Int,
+        litOccStart: IntArray,
+        litOcc: IntArray,
+        coCounts: IntArray,
+        coVars: IntArrayList,
+        budget: InprocessingBudget,
+    ): Int {
+        var sampled = 0
+        for (oi in litOccStart[litA] until litOccStart[litA + 1]) {
+            if (sampled >= sampleClauses) break
+            val cid = litOcc[oi]
+            val cStart = buffer.offsets[cid]
+            val cEnd = buffer.offsets[cid + 1]
+            if (cEnd - cStart < 3) continue
+            if (!budget.visit(cEnd - cStart)) return -1
+            sampled++
+            for (ci in cStart until cEnd) {
+                val v = Lit.variable(buffer.lits[ci])
+                if (v == u) continue
+                if (coCounts[v] == 0) coVars.add(v)
+                coCounts[v]++
+            }
+        }
+        return sampled
+    }
+
+    private fun evaluateInitialPair(
+        lo: Int,
+        hi: Int,
+        litOccStart: IntArray,
+        litOcc: IntArray,
+        touched: IntArrayList,
+        budget: InprocessingBudget,
+    ): GateCandidate? {
+        touched.clear()
+        val stamp = nextStamp(initialClauseCount)
+        if (!collectPairClauses(lo, litOccStart, litOcc, stamp, touched, budget)) return null
+        if (!collectPairClauses(hi, litOccStart, litOcc, stamp, touched, budget)) return null
+        if (touched.size < 2) return null
+
+        remTable.reset(touched.size)
+        val remBuf = IntArray(maxWidth)
+        for (i in 0 until touched.size) {
+            val cid = touched[i]
+            val start = buffer.offsets[cid]
+            val end = buffer.offsets[cid + 1]
+            if (!budget.visit(end - start + 2)) return null
+            val packed = extractRemainderBits(buffer.lits, start, end, lo, hi, remBuf)
+            remTable.record(remBuf, packed ushr 16, packed and 0xF, (packed ushr 4) and 0xF, hasNew = true)
+        }
+        return selectBestPolarity(lo, hi)
+    }
+
+    private fun collectPairClauses(
+        localVar: Int,
+        litOccStart: IntArray,
+        litOcc: IntArray,
+        stamp: Int,
+        out: IntArrayList,
+        budget: InprocessingBudget,
+    ): Boolean {
+        for (sign in 0..1) {
+            val lit = (localVar shl 1) or sign
+            val start = litOccStart[lit]
+            val end = litOccStart[lit + 1]
+            if (!budget.visit(end - start + 1)) return false
+            for (i in start until end) {
+                val cid = litOcc[i]
+                if (clauseStamp[cid] != stamp) {
+                    clauseStamp[cid] = stamp
+                    out.add(cid)
+                }
+            }
+        }
+        return true
+    }
+
+    private fun selectBestPolarity(lo: Int, hi: Int): GateCandidate? {
+        var bestP = -1
+        var bestMin = 0
+        var bestSum = 0
+        for (p in 0..3) {
+            val negBit = 1 shl p
+            val posBits = 0xF xor negBit
+            var posCount = 0
+            var negCount = 0
+            for (id in 0 until remTable.entryCount) {
+                val m = remTable.masks[id].toInt() and 0xF
+                if ((m and posBits) == posBits) posCount++
+                if (m == negBit || (m == 0xF && (remTable.bothBits[id].toInt() and negBit) != 0)) negCount++
+            }
+            if (posCount == 0 || negCount == 0) continue
+            val minSide = minOf(posCount, negCount)
+            val sum = posCount + negCount
+            if (minSide > bestMin || (minSide == bestMin && sum > bestSum)) {
+                bestP = p
+                bestMin = minSide
+                bestSum = sum
+            }
+        }
+        return if (bestP >= 0) GateCandidate(lo, hi, bestP, bestSum) else null
+    }
+
+    private fun applyFolding(candidates: List<GateCandidate>, ctx: FoldingContext): Boolean {
+        val varGateCount = IntArray(activeVars)
+        for (c in candidates) {
+            varGateCount[c.lo]++
+            varGateCount[c.hi]++
+        }
+        val varOcc = initWorkStore(varGateCount, ctx.budget) ?: return false
+
+        val gateCount = candidates.size
+        val localGateCols = IntArray(gateCount)
+        val globalGateCols = IntArray(gateCount)
+        val gateExclusive = BooleanArray(gateCount)
+        for (gi in 0 until gateCount) {
+            val c = candidates[gi]
+            val lit1 = Lit.make(buffer.localToVar[c.lo], (c.polarity and 2) != 0)
+            val lit2 = Lit.make(buffer.localToVar[c.hi], (c.polarity and 1) != 0)
+            globalGateCols[gi] = ctx.rowsBuilder.registerGate(lit1, lit2)
+            localGateCols[gi] = activeVars + gi
+            gateExclusive[gi] = varGateCount[c.lo] == 1 && varGateCount[c.hi] == 1
+        }
+
+        val state = FoldLoopState(maxWidth, scratchLimit / 4L, varOcc)
+        var prevPassStart = 0
+        for (pass in 0 until maxWidth) {
+            val passStart = workOffsets.size - 1
+            var anyFolded = false
+            for (gi in 0 until gateCount) {
+                val folded = foldSingleGate(
+                    candidates[gi], localGateCols[gi], globalGateCols[gi], gateExclusive[gi],
+                    pass == 0, prevPassStart, state, ctx,
+                )
+                if (ctx.budget.stopped()) return false
+                if (folded) anyFolded = true
+            }
+            if (!anyFolded) break
+            prevPassStart = passStart
+        }
+        return true
+    }
+
+    private fun initWorkStore(varGateCount: IntArray, budget: InprocessingBudget): Array<IntArrayList?>? {
+        workOffsets.add(0)
+        for (i in 0 until buffer.lits.size) workLits.add(buffer.lits[i])
+        for (cid in 1..initialClauseCount) workOffsets.add(buffer.offsets[cid])
+        clauseAlive = BooleanArray(maxOf(16, initialClauseCount * 2)) { it < initialClauseCount }
+        clauseStamp = IntArray(clauseAlive.size)
+        currentStamp = 0
+
+        val varOcc = arrayOfNulls<IntArrayList>(activeVars)
+        for (v in 0 until activeVars) {
+            if (varGateCount[v] > 0) varOcc[v] = IntArrayList()
+        }
+        for (cid in 0 until initialClauseCount) {
+            val start = workOffsets[cid]
+            val end = workOffsets[cid + 1]
+            if (!budget.visit(end - start)) return null
+            for (i in start until end) varOcc[Lit.variable(workLits[i])]?.add(cid)
+        }
+        return varOcc
+    }
+
+    @Suppress("LongParameterList")
+    private fun foldSingleGate(
+        gate: GateCandidate,
+        localGateCol: Int,
+        globalGateCol: Int,
+        exclusive: Boolean,
+        firstPass: Boolean,
+        prevPassStart: Int,
+        state: FoldLoopState,
+        ctx: FoldingContext,
+    ): Boolean {
+        val occLo = state.varOcc[gate.lo] ?: return false
+        val occHi = state.varOcc[gate.hi] ?: return false
+        state.touched.clear()
+        val stamp = nextStamp(workOffsets.size - 1)
+        if (!collectLiveWorkClauses(occLo, localGateCol, stamp, state.touched, ctx.budget)) return false
+        if (!collectLiveWorkClauses(occHi, localGateCol, stamp, state.touched, ctx.budget)) return false
+        if (state.touched.isEmpty()) return false
+
+        remTable.reset(state.touched.size)
+        state.touchedEntries.clear()
+        var hasNew = false
+        for (i in 0 until state.touched.size) {
+            val cid = state.touched[i]
+            val start = workOffsets[cid]
+            val end = workOffsets[cid + 1]
+            if (!ctx.budget.visit(end - start + 2)) return false
+            val packed = extractRemainderBits(workLits, start, end, gate.lo, gate.hi, state.remBuf)
+            val isNew = firstPass || cid >= prevPassStart
+            if (isNew) hasNew = true
+            val id = remTable.record(state.remBuf, packed ushr 16, packed and 0xF, (packed ushr 4) and 0xF, isNew)
+            state.touchedEntries.add(id)
+        }
+        if (!hasNew) return false
+
+        val entryEmitted = BooleanArray(remTable.entryCount)
+        val folded = emitRemaindersForGate(gate, localGateCol, globalGateCol, entryEmitted, state, ctx)
+        if (ctx.budget.stopped()) return false
+        if (exclusive) {
+            for (i in 0 until state.touched.size) {
+                val id = state.touchedEntries[i]
+                if (id >= 0 && entryEmitted[id]) clauseAlive[state.touched[i]] = false
+            }
+        }
+        return folded
+    }
+
+    private fun emitRemaindersForGate(
+        gate: GateCandidate,
+        localGateCol: Int,
+        globalGateCol: Int,
+        entryEmitted: BooleanArray,
+        state: FoldLoopState,
+        ctx: FoldingContext,
+    ): Boolean {
+        val negBit = 1 shl gate.polarity
+        val posBits = 0xF xor negBit
+        var anyFolded = false
+        for (id in 0 until remTable.entryCount) {
+            if (!remTable.hasNew[id]) continue
+            val remLen = remTable.lengths[id]
+            if (!ctx.budget.visit(remLen + 2)) return false
+            val m = remTable.masks[id].toInt() and 0xF
+            val emitPos = (m and posBits) == posBits
+            val emitNeg = m == negBit || (m == 0xF && (remTable.bothBits[id].toInt() and negBit) != 0)
+            if (!emitPos && !emitNeg) continue
+            entryEmitted[id] = true
+            val remStart = remTable.offsets[id]
+            if (emitPos && emitPositiveFold(gate, localGateCol, remStart, remLen, state, ctx)) anyFolded = true
+            if (ctx.budget.stopped()) return false
+            if (emitNeg && emitNegativeFold(localGateCol, globalGateCol, remStart, remLen, state, ctx)) anyFolded = true
+            if (ctx.budget.stopped()) return false
+        }
+        return anyFolded
+    }
+
+    private fun emitPositiveFold(
+        gate: GateCandidate,
+        localGateCol: Int,
+        remStart: Int,
+        remLen: Int,
+        state: FoldLoopState,
+        ctx: FoldingContext,
+    ): Boolean {
+        if (remLen == 0) {
+            ctx.directPins.add(Lit.make(buffer.localToVar[gate.lo], (gate.polarity and 2) != 0))
+            ctx.directPins.add(Lit.make(buffer.localToVar[gate.hi], (gate.polarity and 1) != 0))
+            return false
+        }
+        return tryEmitFoldedClause(remStart, remLen, Lit.make(localGateCol, true), state, ctx)
+    }
+
+    private fun emitNegativeFold(
+        localGateCol: Int,
+        globalGateCol: Int,
+        remStart: Int,
+        remLen: Int,
+        state: FoldLoopState,
+        ctx: FoldingContext,
+    ): Boolean {
+        if (remLen == 0) {
+            ctx.zeroGates.add(globalGateCol)
+            ctx.rowsBuilder.markGateAlreadyBinaryZero(globalGateCol)
+            return false
+        }
+        return tryEmitFoldedClause(remStart, remLen, Lit.make(localGateCol, false), state, ctx)
+    }
+
+    private fun tryEmitFoldedClause(
+        remStart: Int,
+        remLen: Int,
+        localGateLit: Int,
+        state: FoldLoopState,
+        ctx: FoldingContext,
+    ): Boolean {
+        if (remLen + 1 > maxWidth) return false
+        val addBytes = (remLen + 2L) * Int.SIZE_BYTES
+        if (state.foldedBytes + addBytes > state.maxFoldedBytes) return false
+        state.foldedBytes += addBytes
+        val width = remLen + 1
+        for (i in 0 until remLen) state.emitLocal[i] = remTable.pool[remStart + i]
+        state.emitLocal[remLen] = localGateLit
+        sortByVar(state.emitLocal, width)
+
+        val newCid = workOffsets.size - 1
+        if (newCid >= clauseAlive.size) {
+            val next = clauseAlive.size * 2
+            clauseAlive = clauseAlive.copyOf(next)
+            clauseStamp = clauseStamp.copyOf(next)
+        }
+        clauseAlive[newCid] = true
+        for (i in 0 until width) {
+            val lit = state.emitLocal[i]
+            workLits.add(lit)
+            val lv = Lit.variable(lit)
+            if (lv < activeVars) state.varOcc[lv]?.add(newCid)
+            val gCol = if (lv < activeVars) buffer.localToVar[lv] else numBoolVars + (lv - activeVars)
+            state.emitGlobal[i] = Lit.make(gCol, Lit.isPositive(lit))
+        }
+        workOffsets.add(workLits.size)
+        sortByVar(state.emitGlobal, width)
+        return parityRecordSortedLiterals(
+            state.emitGlobal, width, state.colsScratch, ctx.binaryTernary, ctx.wide, ctx.budget,
+        )
+    }
+
+    private fun collectLiveWorkClauses(
+        occ: IntArrayList,
+        skipLocalCol: Int,
+        stamp: Int,
+        out: IntArrayList,
+        budget: InprocessingBudget,
+    ): Boolean {
+        if (!budget.visit(occ.size + 1)) return false
+        for (i in 0 until occ.size) {
+            val cid = occ[i]
+            if (!clauseAlive[cid] || clauseStamp[cid] == stamp) continue
+            if (clauseContainsCol(workLits, workOffsets[cid], workOffsets[cid + 1], skipLocalCol)) continue
+            clauseStamp[cid] = stamp
+            out.add(cid)
+        }
+        return true
+    }
+
+    private fun clauseContainsCol(lits: IntArrayList, start: Int, end: Int, localCol: Int): Boolean {
+        for (i in start until end) {
+            if (Lit.variable(lits[i]) == localCol) return true
+        }
+        return false
+    }
+
+    private fun extractRemainderBits(
+        lits: IntArrayList,
+        start: Int,
+        end: Int,
+        lo: Int,
+        hi: Int,
+        remOut: IntArray,
+    ): Int {
+        var remLen = 0
+        var hasLo = 0
+        var hasHi = 0
+        for (i in start until end) {
+            val lit = lits[i]
+            val v = Lit.variable(lit)
+            if (v == lo) hasLo = if (Lit.isPositive(lit)) 1 else 2
+            else if (v == hi) hasHi = if (Lit.isPositive(lit)) 1 else 2
+            else remOut[remLen++] = lit
+        }
+        val bits = truthBits(hasLo, hasHi)
+        val both = if (hasLo != 0 && hasHi != 0) bits else 0
+        return (remLen shl 16) or (both shl 4) or bits
+    }
+
+    private fun truthBits(hasLo: Int, hasHi: Int): Int = when {
+        hasLo == 1 && hasHi == 1 -> 0x1
+        hasLo == 1 && hasHi == 2 -> 0x2
+        hasLo == 2 && hasHi == 1 -> 0x4
+        hasLo == 2 && hasHi == 2 -> 0x8
+        hasLo == 1 -> 0x3
+        hasLo == 2 -> 0xC
+        hasHi == 1 -> 0x5
+        hasHi == 2 -> 0xA
+        else -> 0
+    }
+
+    private fun nextStamp(minSize: Int): Int {
+        if (clauseStamp.size < minSize) {
+            clauseStamp = IntArray(maxOf(minSize, clauseStamp.size * 2))
+            currentStamp = 0
+        }
+        if (++currentStamp == Int.MAX_VALUE) {
+            clauseStamp.fill(0)
+            currentStamp = 1
+        }
+        return currentStamp
+    }
+
+    private class GateCandidate(
+        val lo: Int,
+        val hi: Int,
+        val polarity: Int,
+        val score: Int,
+    )
+
+    private class FoldingContext(
+        val binaryTernary: ParityCubeTable,
+        val wide: WideParityCubeTable?,
+        val rowsBuilder: ExtractedRowsBuilder,
+        val directPins: IntArrayList,
+        val zeroGates: IntArrayList,
+        val budget: InprocessingBudget,
+    )
+
+    private class FoldLoopState(
+        maxWidth: Int,
+        val maxFoldedBytes: Long,
+        val varOcc: Array<IntArrayList?>,
+    ) {
+        var foldedBytes: Long = 0L
+        val touched = IntArrayList()
+        val touchedEntries = IntArrayList()
+        val remBuf = IntArray(maxWidth)
+        val emitLocal = IntArray(maxWidth)
+        val emitGlobal = IntArray(maxWidth)
+        val colsScratch = IntArray(maxWidth)
+    }
+
+    // Reusable open-addressed table mapping sorted literal remainders R to dense entry ids with 4-bit truth-table masks.
+    private class RemainderMaskTable {
+        private var tableCapacity: Int = 16
+        private var slotToId: IntArray = IntArray(16) { -1 }
+        var entryCount: Int = 0
+            private set
+        var offsets: IntArray = IntArray(16)
+            private set
+        var lengths: IntArray = IntArray(16)
+            private set
+        private var hashes: IntArray = IntArray(16)
+        var masks: ByteArray = ByteArray(16)
+            private set
+        var bothBits: ByteArray = ByteArray(16)
+            private set
+        var hasNew: BooleanArray = BooleanArray(16)
+            private set
+        var pool: IntArray = IntArray(64)
+            private set
+        private var poolSize: Int = 0
+
+        fun reset(expectedEntries: Int) {
+            val target = maxOf(16, parityHighestPowerOfTwo(maxOf(16, expectedEntries * 2)) * 2)
+            if (target > tableCapacity) {
+                tableCapacity = target
+                slotToId = IntArray(target) { -1 }
+            } else {
+                slotToId.fill(-1, 0, tableCapacity)
+            }
+            entryCount = 0
+            poolSize = 0
+        }
+
+        fun record(rem: IntArray, len: Int, bits: Int, both: Int, hasNew: Boolean): Int {
+            if (entryCount * 2 >= tableCapacity) growTable()
+            val h = hashRem(rem, len)
+            val mask = tableCapacity - 1
+            var slot = h and mask
+            while (true) {
+                val id = slotToId[slot]
+                if (id < 0) {
+                    val newId = entryCount++
+                    if (newId >= offsets.size) growEntries()
+                    if (poolSize + len > pool.size) {
+                        pool = pool.copyOf(maxOf(poolSize + len, pool.size * 2))
+                    }
+                    val start = poolSize
+                    for (i in 0 until len) pool[start + i] = rem[i]
+                    poolSize += len
+                    offsets[newId] = start
+                    lengths[newId] = len
+                    hashes[newId] = h
+                    masks[newId] = bits.toByte()
+                    bothBits[newId] = both.toByte()
+                    this.hasNew[newId] = hasNew
+                    slotToId[slot] = newId
+                    return newId
+                }
+                if (lengths[id] == len && hashes[id] == h && matches(offsets[id], rem, len)) {
+                    masks[id] = (masks[id].toInt() or bits).toByte()
+                    bothBits[id] = (bothBits[id].toInt() or both).toByte()
+                    if (hasNew) this.hasNew[id] = true
+                    return id
+                }
+                slot = (slot + 1) and mask
+            }
+        }
+
+        private fun matches(start: Int, rem: IntArray, len: Int): Boolean {
+            for (i in 0 until len) {
+                if (pool[start + i] != rem[i]) return false
+            }
+            return true
+        }
+
+        private fun growEntries() {
+            val next = offsets.size * 2
+            offsets = offsets.copyOf(next)
+            lengths = lengths.copyOf(next)
+            hashes = hashes.copyOf(next)
+            masks = masks.copyOf(next)
+            bothBits = bothBits.copyOf(next)
+            hasNew = hasNew.copyOf(next)
+        }
+
+        private fun growTable() {
+            val newCap = tableCapacity * 2
+            val newSlots = IntArray(newCap) { -1 }
+            val mask = newCap - 1
+            for (id in 0 until entryCount) {
+                var slot = hashes[id] and mask
+                while (newSlots[slot] >= 0) slot = (slot + 1) and mask
+                newSlots[slot] = id
+            }
+            tableCapacity = newCap
+            slotToId = newSlots
+        }
+
+        private fun hashRem(rem: IntArray, len: Int): Int {
+            var h = len * -1640531527
+            for (i in 0 until len) h = (h * 31) xor (rem[i] * -2048144777)
+            return h xor (h ushr 16)
+        }
+    }
+}

@@ -12,9 +12,10 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.MutableIntIntMap
 
-// Recovers 2- and 3-literal XOR equations from clauses at a safe root, eliminates each connected
-// component over GF(2) to derive root contradictions and units, and attaches surviving coupled
-// components directly to the live PropagationSession as GaussianXor propagators.
+// Recovers plain 2..6-literal XOR cubes and 2-literal conjunction-camouflaged XOR equations from
+// clauses at a safe root, eliminates each connected component over GF(2) (pivoting virtual gate
+// columns first) to derive root contradictions, units, and binary clauses, and attaches surviving
+// pure-variable coupled components directly to the live PropagationSession as GaussianXor propagators.
 internal class ParityInprocessingPass(
     private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) : InprocessingPass {
@@ -59,61 +60,87 @@ internal class ParityInprocessingPass(
         budget: InprocessingBudget,
     ) {
         val scratchLimit = minOf(params.learnedMemoryScratchBytes, tuning.parityMaxBytes)
-        val maxSlots = highestPowerOfTwo((scratchLimit / CUBE_SLOT_BYTES).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt())
+        val maxSlots = parityHighestPowerOfTwo(
+            (scratchLimit / PARITY_CUBE_SLOT_BYTES).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+        )
         if (maxSlots < PARITY_INITIAL_TABLE_CAPACITY) return
+
+        val maxWidth = tuning.parityMaxClauseWidth
+        val wideMaxSlots = if (maxWidth >= 4) {
+            parityHighestPowerOfTwo(
+                ((scratchLimit / 4L) / PARITY_WIDE_SLOT_BYTES).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
+            )
+        } else {
+            0
+        }
+        val wideTable = if (wideMaxSlots >= PARITY_INITIAL_TABLE_CAPACITY) {
+            WideParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, wideMaxSlots)
+        } else {
+            null
+        }
+        val buffer = if (maxWidth >= 4) ParityClauseBuffer(scratchLimit / 4L) else null
 
         val beforePins = session.explanationState.boolPinOrder.size
         val table = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, maxSlots)
-        if (!collectClauses(session, table, budget)) return
+        if (!collectClauses(session, table, buffer, maxWidth, budget)) return
 
-        val extracted = extractRows(table, budget) ?: return
-        if (extracted.count == 0) {
+        val derivedPins = IntArrayList()
+        val derivedBinaries = IntArrayList()
+        val zeroGates = IntArrayList()
+        val rowsBuilder = ExtractedRowsBuilder(session.problem.numBoolVars)
+        if (buffer != null) {
+            if (wideTable != null && !buffer.recordPlainWideCubes(wideTable, budget)) return
+            if (buffer.hasWideClauses) {
+                val folder = ParityGateFolder(
+                    buffer = buffer,
+                    numBoolVars = session.problem.numBoolVars,
+                    maxWidth = maxWidth,
+                    sampleClauses = tuning.parityGateSampleClauses,
+                    scratchLimit = scratchLimit,
+                )
+                if (!folder.foldAndRecord(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) return
+            }
+        }
+
+        if (!table.extractInto(rowsBuilder, budget)) return
+        if (wideTable != null && !wideTable.extractInto(rowsBuilder, budget)) return
+        for (i in 0 until zeroGates.size) {
+            val gateCol = zeroGates[i]
+            if (rowsBuilder.hasColumn(gateCol)) rowsBuilder.addRow1(gateCol, 0)
+        }
+        val extracted = rowsBuilder.build()
+        if (extracted.count == 0 && derivedPins.size == 0) {
             completedOnce = true
             lastScannedPins = beforePins
             return
         }
-        budget.note("Rows", extracted.count.toLong())
+        if (extracted.count > 0) budget.note("Rows", extracted.count.toLong())
 
-        val derivedPins = IntArrayList()
         val attached = ArrayList<GaussianXor>()
         val attachByteCap = minOf(params.learnedMemoryScratchBytes, tuning.parityMaxBytes)
         var attachedBytes = 0L
-        val components = partitionComponents(extracted, budget) ?: return
-        for (component in components) {
-            if (budget.stopped()) return
-            if (component.rowIndices.size < 2) continue
-            val outcome = eliminateComponent(
-                extracted, component, scratchLimit, attachByteCap - attachedBytes, budget, derivedPins,
-            ) ?: return
-            if (outcome.unsat) {
-                budget.note("RootUnsat")
-                session.markRootUnsat()
-                return
-            }
-            outcome.gaussian?.let { gaussian ->
-                attached.add(gaussian)
-                attachedBytes += outcome.attachedBytes
-            }
-        }
-
-        for (i in 0 until derivedPins.size) {
-            if (budget.stopped() || !session.canSimplifyRoot) return
-            val lit = derivedPins[i]
-            val existing = session.boolValue(Lit.variable(lit))
-            if (existing != null) {
-                if (existing != Lit.isPositive(lit)) {
+        if (extracted.count > 0) {
+            val components = partitionComponents(extracted, budget) ?: return
+            for (component in components) {
+                if (budget.stopped()) return
+                if (component.rowIndices.size < 2) continue
+                val outcome = eliminateComponent(
+                    extracted, component, scratchLimit, attachByteCap - attachedBytes, budget,
+                    derivedPins, derivedBinaries,
+                ) ?: return
+                if (outcome.unsat) {
                     budget.note("RootUnsat")
                     session.markRootUnsat()
                     return
                 }
-                continue
+                outcome.gaussian?.let { gaussian ->
+                    attached.add(gaussian)
+                    attachedBytes += outcome.attachedBytes
+                }
             }
-            if (!budget.visit(4)) return
-            session.addRootDerivedClause(Clause(intArrayOf(lit)), 1, OWN_ORIGIN, sourceReplacement = true)
-            budget.note("Pins")
-            if (session.isUnsatAtRoot || session.fixpointCancelled) return
         }
 
+        if (!applyDerivedClauses(session, derivedPins, derivedBinaries, budget)) return
         if (attached.isNotEmpty() && !budget.stopped() && session.canSimplifyRoot) {
             if (!budget.visit(attached.size * 16)) return
             session.attachRootParities(attached)
@@ -125,20 +152,84 @@ internal class ParityInprocessingPass(
         lastScannedPins = session.explanationState.boolPinOrder.size
     }
 
+    private fun applyDerivedClauses(
+        session: PropagationSession,
+        derivedPins: IntArrayList,
+        derivedBinaries: IntArrayList,
+        budget: InprocessingBudget,
+    ): Boolean {
+        for (i in 0 until derivedPins.size) {
+            if (budget.stopped() || !session.canSimplifyRoot) return false
+            val lit = derivedPins[i]
+            val existing = session.boolValue(Lit.variable(lit))
+            if (existing != null) {
+                if (existing != Lit.isPositive(lit)) {
+                    budget.note("RootUnsat")
+                    session.markRootUnsat()
+                    return false
+                }
+                continue
+            }
+            if (!budget.visit(4)) return false
+            session.addRootDerivedClause(Clause(intArrayOf(lit)), 1, OWN_ORIGIN, sourceReplacement = true)
+            budget.note("Pins")
+            if (session.isUnsatAtRoot || session.fixpointCancelled) return false
+        }
+
+        var bi = 0
+        while (bi < derivedBinaries.size) {
+            if (budget.stopped() || !session.canSimplifyRoot) return false
+            val a = derivedBinaries[bi++]
+            val b = derivedBinaries[bi++]
+            val va = session.boolValue(Lit.variable(a))
+            val vb = session.boolValue(Lit.variable(b))
+            if (va != null && va == Lit.isPositive(a)) continue
+            if (vb != null && vb == Lit.isPositive(b)) continue
+            if (va != null && vb != null) {
+                budget.note("RootUnsat")
+                session.markRootUnsat()
+                return false
+            }
+            if (!budget.visit(8)) return false
+            if (va != null) {
+                session.addRootDerivedClause(Clause(intArrayOf(b)), 1, OWN_ORIGIN, sourceReplacement = true)
+                budget.note("Pins")
+            } else if (vb != null) {
+                session.addRootDerivedClause(Clause(intArrayOf(a)), 1, OWN_ORIGIN, sourceReplacement = true)
+                budget.note("Pins")
+            } else {
+                session.addRootDerivedClause(
+                    Clause(intArrayOf(a, b)), 2, OWN_ORIGIN, sourceReplacement = true, ownedLiterals = true,
+                )
+                budget.note("Binaries")
+            }
+            if (session.isUnsatAtRoot || session.fixpointCancelled) return false
+        }
+        return true
+    }
+
     private fun collectClauses(
         session: PropagationSession,
         table: ParityCubeTable,
+        buffer: ParityClauseBuffer?,
+        maxWidth: Int,
         budget: InprocessingBudget,
     ): Boolean {
         val problem = session.problem
         val numBoolVars = problem.numBoolVars
         val factors = problem.factors
+        val litBuf = IntArray(maxWidth)
+        val localScratch = IntArray(maxWidth)
         for (index in factors.indices) {
             if (!budget.visit(2)) return false
             val factor = factors[index] as? Clause ?: continue
             if (factor.tautological) continue
             if (session.rootSourceClauseSize(index) == 0) continue
-            if (!recordClause(session, factor.literals, numBoolVars, table, budget)) return false
+            if (!recordClause(session, factor.literals, numBoolVars, maxWidth, litBuf, localScratch,
+                    table, buffer, budget)
+            ) {
+                return false
+            }
         }
         val learnedCount = session.learnedClauseCount
         if (learnedCount > 0) {
@@ -150,23 +241,29 @@ internal class ParityInprocessingPass(
                 if (!session.isLearnedClause(index) || session.learnedClauseLiteralCount(index) != 2) continue
                 checked++
                 val literals = session.learnedClauseLiterals(index)
-                if (!recordClause(session, literals, numBoolVars, table, budget)) return false
+                if (!recordClause(session, literals, numBoolVars, maxWidth, litBuf, localScratch,
+                        table, buffer, budget)
+                ) {
+                    return false
+                }
             }
         }
         return true
     }
 
+    @Suppress("LongParameterList")
     private fun recordClause(
         session: PropagationSession,
         literals: IntArray,
         numBoolVars: Int,
+        maxWidth: Int,
+        litBuf: IntArray,
+        localScratch: IntArray,
         table: ParityCubeTable,
+        buffer: ParityClauseBuffer?,
         budget: InprocessingBudget,
     ): Boolean {
         var width = 0
-        var a = 0
-        var b = 0
-        var c = 0
         var scanned = 0
         for (i in literals.indices) {
             scanned++
@@ -179,78 +276,47 @@ internal class ParityInprocessingPass(
                 if (Lit.evaluate(lit, value)) return budget.visitRemainder(scanned)
                 continue
             }
-            when (width) {
-                0 -> a = lit
-                1 -> b = lit
-                2 -> c = lit
-                else -> return budget.visitRemainder(scanned)
-            }
-            width++
+            if (width >= maxWidth) return budget.visitRemainder(scanned)
+            litBuf[width++] = lit
         }
         if (!budget.visitRemainder(scanned)) return false
         if (width < 2) return true
-        if (Lit.variable(a) > Lit.variable(b)) {
-            val tmp = a
-            a = b
-            b = tmp
+        for (i in 1 until width) {
+            val cur = litBuf[i]
+            val curVar = Lit.variable(cur)
+            var j = i - 1
+            while (j >= 0 && Lit.variable(litBuf[j]) > curVar) {
+                litBuf[j + 1] = litBuf[j]
+                j--
+            }
+            litBuf[j + 1] = cur
         }
+        for (i in 1 until width) {
+            if (Lit.variable(litBuf[i]) == Lit.variable(litBuf[i - 1])) return true
+        }
+        buffer?.addSortedGlobalClause(litBuf, width, localScratch)
         if (width == 2) {
-            val c0 = Lit.variable(a)
-            val c1 = Lit.variable(b)
-            if (c0 == c1) return true
+            val a = litBuf[0]
+            val b = litBuf[1]
             val forbidden = (if (Lit.isPositive(a)) 0 else 1) or (if (Lit.isPositive(b)) 0 else 2)
-            return table.record(c0, c1, BINARY_SENTINEL, forbidden, budget)
+            return table.record(Lit.variable(a), Lit.variable(b), PARITY_BINARY_SENTINEL, forbidden, budget)
         }
-        if (Lit.variable(b) > Lit.variable(c)) {
-            val tmp = b
-            b = c
-            c = tmp
+        if (width == 3) {
+            val a = litBuf[0]
+            val b = litBuf[1]
+            val c = litBuf[2]
+            val forbidden = (if (Lit.isPositive(a)) 0 else 1) or
+                (if (Lit.isPositive(b)) 0 else 2) or
+                (if (Lit.isPositive(c)) 0 else 4)
+            return table.record(Lit.variable(a), Lit.variable(b), Lit.variable(c), forbidden, budget)
         }
-        if (Lit.variable(a) > Lit.variable(b)) {
-            val tmp = a
-            a = b
-            b = tmp
-        }
-        val c0 = Lit.variable(a)
-        val c1 = Lit.variable(b)
-        val c2 = Lit.variable(c)
-        if (c0 == c1 || c1 == c2) return true
-        val forbidden = (if (Lit.isPositive(a)) 0 else 1) or
-            (if (Lit.isPositive(b)) 0 else 2) or
-            (if (Lit.isPositive(c)) 0 else 4)
-        return table.record(c0, c1, c2, forbidden, budget)
+        return true
     }
 
     // The scan charges full blocks of 64 literals as it goes, and the rest of the last block when it ends.
     private fun InprocessingBudget.visitRemainder(scanned: Int): Boolean {
         val rem = scanned and 63
         return rem == 0 || visit(rem)
-    }
-
-    private fun extractRows(table: ParityCubeTable, budget: InprocessingBudget): ExtractedRows? {
-        val rowC0 = IntArrayList()
-        val rowC1 = IntArrayList()
-        val rowC2 = IntArrayList()
-        val rowRhs = IntArrayList()
-        for (slot in 0 until table.capacity) {
-            if (!budget.visit(1)) return null
-            val c0 = table.col0[slot]
-            if (c0 == EMPTY_COL) continue
-            val c1 = table.col1[slot]
-            val c2 = table.col2[slot]
-            val mask = table.masks[slot].toInt() and 0xFF
-            val even = if (c2 == BINARY_SENTINEL) BINARY_EVEN_MASK else TERNARY_EVEN_MASK
-            val odd = if (c2 == BINARY_SENTINEL) BINARY_ODD_MASK else TERNARY_ODD_MASK
-            for (rhs in 1 downTo 0) {
-                val forbidden = if (rhs == 1) even else odd
-                if (mask and forbidden != forbidden) continue
-                rowC0.add(c0)
-                rowC1.add(c1)
-                rowC2.add(c2)
-                rowRhs.add(rhs)
-            }
-        }
-        return ExtractedRows(rowC0.toIntArray(), rowC1.toIntArray(), rowC2.toIntArray(), rowRhs.toIntArray())
     }
 
     private fun partitionComponents(rows: ExtractedRows, budget: InprocessingBudget): List<ParityComponent>? {
@@ -264,21 +330,21 @@ internal class ParityInprocessingPass(
             varToLocal.put(v, id)
             return id
         }
-        val rowLocal0 = IntArray(rows.count)
-        val rowLocal1 = IntArray(rows.count)
-        val rowLocal2 = IntArray(rows.count)
+        val rowLocals = IntArray(rows.vars.size)
         for (r in 0 until rows.count) {
-            if (!budget.visit(3)) return null
-            rowLocal0[r] = intern(rows.c0[r])
-            rowLocal1[r] = intern(rows.c1[r])
-            rowLocal2[r] = if (rows.c2[r] == BINARY_SENTINEL) BINARY_SENTINEL else intern(rows.c2[r])
+            val start = rows.offsets[r]
+            val end = rows.offsets[r + 1]
+            if (!budget.visit(end - start + 1)) return null
+            for (i in start until end) rowLocals[i] = intern(rows.vars[i])
         }
         val n = activeVars.size
         val sets = IntDisjointSet(n)
         for (r in 0 until rows.count) {
-            if (!budget.visit(2)) return null
-            sets.union(rowLocal0[r], rowLocal1[r])
-            if (rowLocal2[r] != BINARY_SENTINEL) sets.union(rowLocal1[r], rowLocal2[r])
+            val start = rows.offsets[r]
+            val end = rows.offsets[r + 1]
+            if (!budget.visit(end - start)) return null
+            val first = rowLocals[start]
+            for (i in start + 1 until end) sets.union(first, rowLocals[i])
         }
         val rootToComp = MutableIntIntMap()
         val compRows = ArrayList<IntArrayList>()
@@ -297,17 +363,28 @@ internal class ParityInprocessingPass(
         }
         for (r in 0 until rows.count) {
             if (!budget.visit(1)) return null
-            val idx = rootToComp.getOrDefault(sets.find(rowLocal0[r]), -1)
+            val idx = rootToComp.getOrDefault(sets.find(rowLocals[rows.offsets[r]]), -1)
             compRows[idx].add(r)
         }
+        val numBoolVars = rows.numBoolVars
         val result = ArrayList<ParityComponent>(compRows.size)
         for (i in compRows.indices) {
+            // Sorting places plain variables (< numBoolVars) before virtual gates (>= numBoolVars), so
+            // elimination from cols - 1 downTo 0 pivots all virtual gates out before plain variables.
             val vars = compVars[i].toIntArray().also { it.sort() }
-            result.add(ParityComponent(vars, compRows[i].toIntArray()))
+            var plainCount = vars.size
+            for (k in vars.indices) {
+                if (vars[k] >= numBoolVars) {
+                    plainCount = k
+                    break
+                }
+            }
+            result.add(ParityComponent(vars, plainCount, compRows[i].toIntArray()))
         }
         return result
     }
 
+    @Suppress("LongParameterList")
     private fun eliminateComponent(
         rows: ExtractedRows,
         component: ParityComponent,
@@ -315,8 +392,10 @@ internal class ParityInprocessingPass(
         remainingAttachBytes: Long,
         budget: InprocessingBudget,
         derivedPins: IntArrayList,
+        derivedBinaries: IntArrayList,
     ): ComponentOutcome? {
         val vars = component.variables
+        val plainCount = component.plainCount
         val cols = vars.size
         val rowIndices = component.rowIndices
         val rowCount = rowIndices.size
@@ -328,9 +407,7 @@ internal class ParityInprocessingPass(
             cols.toLong() * Int.SIZE_BYTES * 2L
         if (matrixBytes > scratchLimit) return ComponentOutcome(unsat = false, gaussian = null, attachedBytes = 0L)
         val setupWork = minOf(Int.MAX_VALUE.toLong(), rowCount.toLong() * words + cols.toLong() * rowWords).toInt()
-        if (!budget.visit(setupWork)) {
-            return null
-        }
+        if (!budget.visit(setupWork)) return null
 
         val colOfVar = MutableIntIntMap(cols * 2)
         for (i in vars.indices) colOfVar.put(vars[i], i)
@@ -340,13 +417,13 @@ internal class ParityInprocessingPass(
         val rhs = IntArray(rowCount)
         val pivotColumns = IntArray(rowCount)
         for (r in 0 until rowCount) {
-            if (!budget.visit(4)) return null
             val src = rowIndices[r]
+            val start = rows.offsets[src]
+            val end = rows.offsets[src + 1]
+            if (!budget.visit(end - start + 1)) return null
             rhs[r] = rows.rhs[src]
-            setMatrixBit(masks, colRows, r, colOfVar.getOrDefault(rows.c0[src], -1))
-            setMatrixBit(masks, colRows, r, colOfVar.getOrDefault(rows.c1[src], -1))
-            if (rows.c2[src] != BINARY_SENTINEL) {
-                setMatrixBit(masks, colRows, r, colOfVar.getOrDefault(rows.c2[src], -1))
+            for (i in start until end) {
+                setMatrixBit(masks, colRows, r, colOfVar.getOrDefault(rows.vars[i], -1))
             }
         }
 
@@ -370,8 +447,12 @@ internal class ParityInprocessingPass(
 
         val coordinates = IntArray(cols) { -1 }
         for (r in 0 until rank) coordinates[pivotColumns[r]] = r
-        var freeCount = 0
-        for (col in 0 until cols) {
+        var plainFreeCount = 0
+        for (col in 0 until plainCount) {
+            if (coordinates[col] < 0) coordinates[col] = -(++plainFreeCount)
+        }
+        var freeCount = plainFreeCount
+        for (col in plainCount until cols) {
             if (coordinates[col] < 0) coordinates[col] = -(++freeCount)
         }
         val freeWords = (freeCount + 63) ushr 6
@@ -383,7 +464,8 @@ internal class ParityInprocessingPass(
 
         val dependencies = Array(rank) { LongArray(freeWords) }
         val pinnedCol = BooleanArray(cols)
-        var pinnedCount = 0
+        var pinnedPlainCount = 0
+        var unpinnedPlainRank = 0
         for (r in rank - 1 downTo 0) {
             if (!budget.visit(2)) return null
             val pivotCol = pivotColumns[r]
@@ -397,59 +479,114 @@ internal class ParityInprocessingPass(
             }
             if (forced) {
                 pinnedCol[pivotCol] = true
-                pinnedCount++
-                derivedPins.add(Lit.make(vars[pivotCol], rhs[r] != 0))
+                if (pivotCol < plainCount) {
+                    pinnedPlainCount++
+                    derivedPins.add(Lit.make(vars[pivotCol], rhs[r] != 0))
+                } else {
+                    val gateIdx = vars[pivotCol] - rows.numBoolVars
+                    val lit1 = rows.gateLit1[gateIdx]
+                    val lit2 = rows.gateLit2[gateIdx]
+                    if (rhs[r] != 0) {
+                        derivedPins.add(lit1)
+                        derivedPins.add(lit2)
+                    } else if (!rows.gateAlreadyBinaryZero[gateIdx]) {
+                        derivedBinaries.add(Lit.negate(lit1))
+                        derivedBinaries.add(Lit.negate(lit2))
+                    }
+                }
+            } else if (pivotCol < plainCount) {
+                unpinnedPlainRank++
             }
         }
 
-        val unpinnedRank = rank - pinnedCount
-        if (freeCount == 0 || unpinnedRank < 1 || unpinnedRank + freeCount < 3) {
+        if (plainFreeCount == 0 || unpinnedPlainRank < 1 || unpinnedPlainRank + plainFreeCount < 3) {
             return ComponentOutcome(unsat = false, gaussian = null, attachedBytes = 0L)
         }
 
-        val seedVarCount = cols - pinnedCount
-        val estimatedBytes = AffineXorSeed.modeledBytes(seedVarCount, unpinnedRank, freeCount)
+        val seedVarCount = plainCount - pinnedPlainCount
+        val estimatedBytes = AffineXorSeed.modeledBytes(seedVarCount, unpinnedPlainRank, plainFreeCount)
         if (estimatedBytes > remainingAttachBytes ||
-            AffineXorSeed.initializationWork(seedVarCount, freeCount) > Int.MAX_VALUE
+            AffineXorSeed.initializationWork(seedVarCount, plainFreeCount) > Int.MAX_VALUE
         ) {
             return ComponentOutcome(unsat = false, gaussian = null, attachedBytes = 0L)
         }
 
+        val plainFreeWords = (plainFreeCount + 63) ushr 6
         val seedVars = IntArray(seedVarCount)
         val seedCoords = IntArray(seedVarCount)
-        val seedRhs = IntArray(unpinnedRank)
-        val seedDeps = Array(unpinnedRank) { LongArray(freeWords) }
+        val seedRhs = IntArray(unpinnedPlainRank)
+        val seedDeps = Array(unpinnedPlainRank) { LongArray(plainFreeWords) }
+        val freePlainVars = IntArray(plainFreeCount)
         var nextRow = 0
         var nextVar = 0
-        for (col in 0 until cols) {
+        for (col in 0 until plainCount) {
             if (pinnedCol[col]) continue
             seedVars[nextVar] = vars[col]
             val coord = coordinates[col]
             if (coord >= 0) {
                 seedCoords[nextVar] = nextRow
                 seedRhs[nextRow] = rhs[coord]
-                dependencies[coord].copyInto(seedDeps[nextRow])
+                dependencies[coord].copyInto(seedDeps[nextRow], endIndex = plainFreeWords)
                 nextRow++
             } else {
                 seedCoords[nextVar] = coord
+                freePlainVars[-coord - 1] = vars[col]
             }
             nextVar++
         }
 
-        val xorConstraints = ArrayList<Xor>(rowCount)
-        for (r in 0 until rowCount) {
-            if (!budget.visit(2)) return null
-            val src = rowIndices[r]
-            val lits = if (rows.c2[src] == BINARY_SENTINEL) {
-                intArrayOf(Lit.make(rows.c0[src], true), Lit.make(rows.c1[src], true))
-            } else {
-                intArrayOf(Lit.make(rows.c0[src], true), Lit.make(rows.c1[src], true), Lit.make(rows.c2[src], true))
-            }
-            xorConstraints.add(Xor(lits, rows.rhs[src]))
-        }
-        val seed = AffineXorSeed.compact(seedVars, seedCoords, seedRhs, seedDeps, freeCount)
+        val xorConstraints = buildGaussianXors(
+            rows, rowIndices, plainCount == cols, seedVars, seedCoords, seedRhs, seedDeps, freePlainVars, budget,
+        ) ?: return null
+        val seed = AffineXorSeed.compact(seedVars, seedCoords, seedRhs, seedDeps, plainFreeCount)
         val gaussian = GaussianXor(xorConstraints, seed)
         return ComponentOutcome(unsat = false, gaussian = gaussian, attachedBytes = seed.modeledBytes())
+    }
+
+    @Suppress("LongParameterList")
+    private fun buildGaussianXors(
+        rows: ExtractedRows,
+        rowIndices: IntArray,
+        purePlainComponent: Boolean,
+        seedVars: IntArray,
+        seedCoords: IntArray,
+        seedRhs: IntArray,
+        seedDeps: Array<LongArray>,
+        freePlainVars: IntArray,
+        budget: InprocessingBudget,
+    ): List<Xor>? {
+        if (purePlainComponent) {
+            val xorConstraints = ArrayList<Xor>(rowIndices.size)
+            for (r in rowIndices.indices) {
+                val src = rowIndices[r]
+                val start = rows.offsets[src]
+                val end = rows.offsets[src + 1]
+                if (!budget.visit(end - start + 1)) return null
+                val lits = IntArray(end - start) { i -> Lit.make(rows.vars[start + i], true) }
+                xorConstraints.add(Xor(lits, rows.rhs[src]))
+            }
+            return xorConstraints
+        }
+        val xorConstraints = ArrayList<Xor>(seedRhs.size)
+        val litScratch = IntArrayList()
+        for (i in seedVars.indices) {
+            val row = seedCoords[i]
+            if (row < 0) continue
+            litScratch.clear()
+            litScratch.add(Lit.make(seedVars[i], true))
+            val dep = seedDeps[row]
+            for (w in dep.indices) {
+                if (!budget.visit(1)) return null
+                var bits = dep[w]
+                while (bits != 0L) {
+                    val freeIdx = (w shl 6) + bits.countTrailingZeroBits()
+                    bits = bits and (bits - 1L)
+                    litScratch.add(Lit.make(freePlainVars[freeIdx], true))
+                }
+            }
+            xorConstraints.add(Xor(litScratch.toIntArray(), seedRhs[row]))
+        }
+        return xorConstraints
     }
 
     private fun setMatrixBit(masks: Array<LongArray>, colRows: Array<LongArray>, row: Int, col: Int) {
@@ -583,98 +720,9 @@ internal class ParityInprocessingPass(
         return true
     }
 
-    private class ParityCubeTable(initialCapacity: Int, private val maxCapacity: Int) {
-        var capacity: Int = initialCapacity
-            private set
-        var col0: IntArray = IntArray(initialCapacity) { EMPTY_COL }
-            private set
-        var col1: IntArray = IntArray(initialCapacity)
-            private set
-        var col2: IntArray = IntArray(initialCapacity)
-            private set
-        var masks: ByteArray = ByteArray(initialCapacity)
-            private set
-        private var size = 0
-
-        fun record(c0: Int, c1: Int, c2: Int, forbidden: Int, budget: InprocessingBudget): Boolean {
-            if (size * 2 >= capacity && capacity < maxCapacity) {
-                if (!grow(budget)) return false
-            }
-            val mask = capacity - 1
-            var slot = hash(c0, c1, c2) and mask
-            var probes = 0
-            while (true) {
-                if (!budget.visit(1)) return false
-                val existing0 = col0[slot]
-                if (existing0 == EMPTY_COL) {
-                    if (size * 2 >= capacity) return true
-                    col0[slot] = c0
-                    col1[slot] = c1
-                    col2[slot] = c2
-                    masks[slot] = (1 shl forbidden).toByte()
-                    size++
-                    return true
-                }
-                if (existing0 == c0 && col1[slot] == c1 && col2[slot] == c2) {
-                    masks[slot] = (masks[slot].toInt() or (1 shl forbidden)).toByte()
-                    return true
-                }
-                if (++probes >= capacity) return true
-                slot = (slot + 1) and mask
-            }
-        }
-
-        private fun grow(budget: InprocessingBudget): Boolean {
-            val newCapacity = capacity * 2
-            if (!budget.visit(capacity)) return false
-            val old0 = col0
-            val old1 = col1
-            val old2 = col2
-            val oldMasks = masks
-            val new0 = IntArray(newCapacity) { EMPTY_COL }
-            val new1 = IntArray(newCapacity)
-            val new2 = IntArray(newCapacity)
-            val newMasks = ByteArray(newCapacity)
-            val mask = newCapacity - 1
-            for (i in old0.indices) {
-                val c0 = old0[i]
-                if (c0 == EMPTY_COL) continue
-                val c1 = old1[i]
-                val c2 = old2[i]
-                var slot = hash(c0, c1, c2) and mask
-                while (new0[slot] != EMPTY_COL) slot = (slot + 1) and mask
-                new0[slot] = c0
-                new1[slot] = c1
-                new2[slot] = c2
-                newMasks[slot] = oldMasks[i]
-            }
-            col0 = new0
-            col1 = new1
-            col2 = new2
-            masks = newMasks
-            capacity = newCapacity
-            return true
-        }
-
-        private fun hash(c0: Int, c1: Int, c2: Int): Int {
-            var h = c0 * -1640531527
-            h = (h xor (c1 * -2048144777))
-            h = (h xor (c2 * -1028477379))
-            return h xor (h ushr 16)
-        }
-    }
-
-    private class ExtractedRows(
-        val c0: IntArray,
-        val c1: IntArray,
-        val c2: IntArray,
-        val rhs: IntArray,
-    ) {
-        val count: Int get() = c0.size
-    }
-
     private class ParityComponent(
         val variables: IntArray,
+        val plainCount: Int,
         val rowIndices: IntArray,
     )
 
@@ -683,17 +731,4 @@ internal class ParityInprocessingPass(
         val gaussian: GaussianXor?,
         val attachedBytes: Long,
     )
-
-    companion object {
-        private const val CUBE_SLOT_BYTES = 13L
-        private const val EMPTY_COL = -1
-        private const val BINARY_SENTINEL = -2
-        private const val BINARY_EVEN_MASK = 0x9
-        private const val BINARY_ODD_MASK = 0x6
-        private const val TERNARY_EVEN_MASK = 0x69
-        private const val TERNARY_ODD_MASK = 0x96
-
-        private fun highestPowerOfTwo(value: Int): Int =
-            if (value <= 0) 0 else 1 shl (Int.SIZE_BITS - 1 - value.countLeadingZeroBits())
-    }
 }
