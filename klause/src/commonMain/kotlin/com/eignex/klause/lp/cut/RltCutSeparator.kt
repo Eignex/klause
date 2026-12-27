@@ -210,8 +210,8 @@ internal class RltSystem(
                 addCoeffBox(k, rhsValBox)
                 rhsValBox.timesOutward(boundBox)
             } else {
-                addCoeffBox(k, rhsValBox.negated())
-                rhsValBox.timesOutward(boundBox).negated()
+                addCoeffBox(k, rhsValBox.negate())
+                rhsValBox.timesOutward(boundBox).negate()
             }
             var representedProducts = 0
             for (t in row.cols.indices) {
@@ -262,7 +262,7 @@ internal class RltSystem(
                         addCoeffBox(k, abj)
                         rhsBox = rhsBox.plusOutward(abj.timesOutward(boundBox))
                     } else {
-                        addCoeffBox(k, abj.negated())
+                        addCoeffBox(k, abj.negate())
                         rhsBox = rhsBox.minusOutward(abj.timesOutward(boundBox))
                     }
                 }
@@ -350,7 +350,7 @@ internal class RltSystem(
                 val ka = multList[a]
                 val kb = multList[b]
                 val byBin = isBinary[kb].compareTo(isBinary[ka])
-                if (byBin != 0) byBin else multHits.getValue(kb).compareTo(multHits.getValue(ka))
+                if (byBin != 0) byBin else multHits.getOrDefault(kb, 0L).compareTo(multHits.getOrDefault(ka, 0L))
             }
             val limit = minOf(multOrder.size, maxMults)
             for (mIdx in 0 until limit) {
@@ -574,7 +574,7 @@ internal class RltSystem(
                 val ka = multList[a]
                 val kb = multList[b]
                 val byBin = isBinary[kb].compareTo(isBinary[ka])
-                if (byBin != 0) byBin else multHits.getValue(kb).compareTo(multHits.getValue(ka))
+                if (byBin != 0) byBin else multHits.getOrDefault(kb, 0L).compareTo(multHits.getOrDefault(ka, 0L))
             }
             val limit = minOf(multOrder.size, maxMults)
             for (mIdx in 0 until limit) {
@@ -758,7 +758,7 @@ internal class RltSystem(
             var lhs = 0.0
             var normSq = 0.0
             for (i in 0 until nnz) {
-                val v = coeffMap.getValue(cols[i])
+                val v = coeffMap.getOrDefault(cols[i], 0L)
                 longs[i] = v
                 val d = v.toDouble()
                 dbls[i] = d
@@ -798,7 +798,7 @@ internal class RltSystem(
                 val ka = multList[a]
                 val kb = multList[b]
                 val byBin = isBinary[kb].compareTo(isBinary[ka])
-                if (byBin != 0) byBin else multHits.getValue(kb).compareTo(multHits.getValue(ka))
+                if (byBin != 0) byBin else multHits.getOrDefault(kb, 0L).compareTo(multHits.getOrDefault(ka, 0L))
             }
             val limit = minOf(multOrder.size, maxMults)
             for (mIdx in 0 until limit) {
@@ -918,7 +918,7 @@ internal class RltCutSeparator : CutSeparator {
                 return
             }
             for (i in cols.indices) {
-                val raw = merged.getValue(cols[i])
+                val raw = merged.getOrDefault(cols[i], 0L)
                 val v = try {
                     if (flip) mulExact(-1L, raw) else raw
                 } catch (_: CheckedLongOverflowException) {

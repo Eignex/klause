@@ -220,7 +220,7 @@ internal class BqpProductGraph(
             var out = 0
             scratchCoeffs.forEach { c, v -> if (v != 0L) cols[out++] = c }
             cols.sort()
-            val coeffs = LongArray(nnz) { scratchCoeffs.getValue(cols[it]) }
+            val coeffs = LongArray(nnz) { scratchCoeffs.getOrDefault(cols[it], 0L) }
             var lhs = 0.0
             var normSq = 0.0
             for (i in 0 until nnz) {
