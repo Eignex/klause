@@ -80,8 +80,11 @@ internal fun Problem.integerPolynomialProjection(
         for (id in 0 until numIntVars) {
             checkpoint()
             boundedIntegers[id] = intBounds.hasLower(id) && intBounds.hasUpper(id)
-            if (boundedIntegers[id] && intBounds.lower(id) == intBounds.upper(id)) {
-                fixedIntegers[SourceIntId(id)] = bigIntOf(intBounds.lower(id))
+            if (boundedIntegers[id]) {
+                val effective = declaredIntDomains.boundedFiniteDomain(id)
+                if (effective != null && effective.isFixed) {
+                    fixedIntegers[SourceIntId(id)] = bigIntOf(effective.min)
+                }
             }
         }
         val canKeepFinite = BooleanArray(numFactors) { index ->
@@ -157,9 +160,20 @@ internal fun Problem.integerPolynomialProjection(
             checkpoint()
             if (ownership?.intOwner(id) == IntVariableOwner.CP) continue
             val value = integer(id)
-            if (intBounds.hasLower(id)) bound(value, PolynomialRelation.GE, intBounds.lower(id))
-            if (intBounds.hasUpper(id)) bound(value, PolynomialRelation.LE, intBounds.upper(id))
-            val domain = intDomainOrNull(id) ?: continue
+            if (!boundedIntegers[id]) {
+                if (intBounds.hasLower(id)) bound(value, PolynomialRelation.GE, intBounds.lower(id))
+                if (intBounds.hasUpper(id)) bound(value, PolynomialRelation.LE, intBounds.upper(id))
+                continue
+            }
+            val domain = declaredIntDomains.boundedFiniteDomain(id)
+            if (domain == null) {
+                val empty = PolynomialRealFormula.Constant(false)
+                formulas += empty
+                discreteChecks?.add(empty)
+                continue
+            }
+            bound(value, PolynomialRelation.GE, domain.min)
+            bound(value, PolynomialRelation.LE, domain.max)
             if (domain.holeCount == 0L) continue
             val members = domain.spanOrNull(domain.holeCount)
             if (members != null) {

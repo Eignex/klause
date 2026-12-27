@@ -12,6 +12,7 @@ import com.eignex.klause.factor.global.NValue
 import com.eignex.klause.formats.flatzinc.flatZincSemantics
 import com.eignex.klause.formats.smtlib.admitSmt
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -376,6 +377,60 @@ class FactorPolynomialProjectionTest {
             source,
             invalid = mapOf(0 to BigFraction.ZERO, 1 to BigFraction.ONE),
             valid = mapOf(0 to BigFraction.ZERO, 1 to BigFraction.ofLong(2)),
+        )
+    }
+
+    @Test
+    fun `integer projection should preserve narrower declared endpoints beside wider model bounds`() {
+        val bounds = IntBounds.fromFiniteBounds(
+            lowerBounds = longArrayOf(0L, 0L, 1L),
+            upperBounds = longArrayOf(10L, 0L, 1L),
+            openLo = booleanArrayOf(false, true, false),
+            openHi = booleanArrayOf(false, true, false),
+            packedOpenLo = null,
+            packedOpenHi = null,
+        )
+        val source = Problem(
+            numBoolVars = 0,
+            numIntVars = 3,
+            intDomains = arrayOf(IntDomain(3, 5), IntDomain(0, 0), IntDomain(1, 1)),
+            factors = arrayOf(Product(0, 1, 2)),
+            modelBounds = bounds,
+        )
+        val invocation = prepareSource(SourceAttachment(source))
+
+        val execution = solvePolynomial(SourceExecutionRequest(invocation))
+
+        assertIs<OpenTheoryResult.Unsat>(execution)
+    }
+
+    @Test
+    fun `integer projection should preserve narrower endpoints when excluding interior holes`() {
+        val bounds = IntBounds.fromFiniteBounds(
+            lowerBounds = longArrayOf(0L, 0L),
+            upperBounds = longArrayOf(0L, 10L),
+            openLo = booleanArrayOf(true, false),
+            openHi = booleanArrayOf(true, false),
+            packedOpenLo = null,
+            packedOpenHi = null,
+        )
+        val source = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(0, 0), IntDomain(3, 9).excludeValue(6)),
+            factors = emptyArray(),
+            modelBounds = bounds,
+        )
+
+        assertProjectionSeparates(
+            source,
+            invalid = mapOf(0 to BigFraction.ZERO, 1 to BigFraction.ONE),
+            valid = mapOf(0 to BigFraction.ZERO, 1 to BigFraction.ofLong(3)),
+        )
+        assertProjectionSeparates(
+            source,
+            invalid = mapOf(0 to BigFraction.ZERO, 1 to BigFraction.ofLong(6)),
+            valid = mapOf(0 to BigFraction.ZERO, 1 to BigFraction.ofLong(9)),
         )
     }
 
