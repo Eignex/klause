@@ -243,7 +243,7 @@ internal class SymmetryIncidence private constructor(
             val realVisits = LongArray(problem.numRealVars)
             var arcs = 0
             for (fi in problem.factors.indices) {
-                if ((fi and 63) == 0 && cancellation()) return null
+                if ((fi and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return null
                 val factor = problem.factors[fi]
                 val weight = factor.symmetryKeyWeight()
                 var factorArcs = 0L
@@ -491,7 +491,7 @@ internal class RefinementPartition private constructor(
     private fun collectDirtyFactors(roundStamp: Int, cancellation: ExecutionControl): Boolean {
         dirtyFactors.clear()
         for (i in 0 until changedVertices.size) {
-            if ((i and 63) == 0 && cancellation()) return false
+            if ((i and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return false
             val u = changedVertices[i]
             val inc = incidence.incident(u)
             cancellation.charge(1L + inc.size.toLong())
@@ -508,7 +508,7 @@ internal class RefinementPartition private constructor(
     private fun collectDirtyCells(roundStamp: Int, cancellation: ExecutionControl): Boolean {
         dirtyCells.clear()
         for (i in 0 until dirtyFactors.size) {
-            if ((i and 63) == 0 && cancellation()) return false
+            if ((i and SYMMETRY_SCAN_POLL_MASK) == 0 && cancellation()) return false
             val factor = problem.factors[dirtyFactors[i]]
             val ints = factor.intVars
             val bools = factor.boolVars

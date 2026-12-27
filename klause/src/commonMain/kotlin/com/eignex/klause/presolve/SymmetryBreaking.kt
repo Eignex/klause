@@ -146,7 +146,7 @@ internal object SymmetryBreaking {
         for (slot in 0 until matrix.slotCount) {
             if (!matrix.isLive(slot)) continue
             control.charge(1L)
-            if ((slot and 63) == 0 && control()) {
+            if ((slot and SYMMETRY_SCAN_POLL_MASK) == 0 && control()) {
                 return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
             }
             val f = matrix.factorOrNull(slot) ?: matrix.originOrNull(slot)
