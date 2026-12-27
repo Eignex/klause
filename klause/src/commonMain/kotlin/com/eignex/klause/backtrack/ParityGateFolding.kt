@@ -138,7 +138,50 @@ internal class ParityGateFolder(
 
     private val remTable = RemainderMaskTable()
 
-    fun foldAndRecord(
+    private var litOccStart = IntArray(0)
+    private var litOcc = IntArray(0)
+    private val testedPairs = LongHashSet()
+    private var priorityCandidates: List<GateCandidate> = emptyList()
+    private var priorityCols = IntArray(0)
+    var hasRemainingWideClauses: Boolean = false
+        private set
+    var addedRemainingGates: Boolean = false
+        private set
+
+    fun foldPriority(
+        binaryTernary: ParityCubeTable,
+        wide: WideParityCubeTable?,
+        rowsBuilder: ExtractedRowsBuilder,
+        directPins: IntArrayList,
+        zeroGates: IntArrayList,
+        budget: InprocessingBudget,
+    ): Boolean {
+        hasRemainingWideClauses = false
+        if (initialClauseCount < 3 || activeVars < 2) return true
+        val occBytes = activeVars.toLong() * 2L * Int.SIZE_BYTES * 2L +
+            buffer.lits.size.toLong() * Int.SIZE_BYTES
+        if (occBytes > scratchLimit / 2L) return true
+        if (!budget.visit(initialClauseCount)) return false
+
+        litOccStart = IntArray(activeVars * 2 + 1)
+        val hasWidthGe3 = BooleanArray(activeVars * 2)
+        litOcc = buildInitialOccurrenceIndex(litOccStart, hasWidthGe3)
+        val ctx = FoldingContext(binaryTernary, wide, rowsBuilder, directPins, zeroGates, budget)
+
+        val priority = discoverPriorityCandidates(litOccStart, litOcc, hasWidthGe3, testedPairs, budget)
+            ?: return false
+        priorityCandidates = priority
+        if (priority.isNotEmpty()) {
+            priorityCols = registerGates(priority, rowsBuilder)
+            if (!applyFolding(priority, priorityCols, ctx)) return false
+            hasRemainingWideClauses = hasLiveWideClause()
+        } else {
+            hasRemainingWideClauses = buffer.hasWideClauses
+        }
+        return true
+    }
+
+    fun foldRemaining(
         binaryTernary: ParityCubeTable,
         wide: WideParityCubeTable?,
         rowsBuilder: ExtractedRowsBuilder,
@@ -146,47 +189,20 @@ internal class ParityGateFolder(
         zeroGates: IntArrayList,
         budget: InprocessingBudget,
     ): ParityFoldOutcome {
-        if (initialClauseCount < 3 || activeVars < 2) return ParityFoldOutcome.Complete
-        val occBytes = activeVars.toLong() * 2L * Int.SIZE_BYTES * 2L +
-            buffer.lits.size.toLong() * Int.SIZE_BYTES
-        if (occBytes > scratchLimit / 2L) return ParityFoldOutcome.Complete
-        if (!budget.visit(initialClauseCount)) return ParityFoldOutcome.Stopped
-
-        val litOccStart = IntArray(activeVars * 2 + 1)
-        val hasWidthGe3 = BooleanArray(activeVars * 2)
-        val litOcc = buildInitialOccurrenceIndex(litOccStart, hasWidthGe3)
-        val testedPairs = LongHashSet()
+        addedRemainingGates = false
+        if (!hasRemainingWideClauses) return ParityFoldOutcome.Complete
         val ctx = FoldingContext(binaryTernary, wide, rowsBuilder, directPins, zeroGates, budget)
-
-        val priority = discoverPriorityCandidates(litOccStart, litOcc, hasWidthGe3, testedPairs, budget)
-            ?: return ParityFoldOutcome.Stopped
-        val priorityCols = if (priority.isNotEmpty()) {
-            val cols = registerGates(priority, rowsBuilder)
-            if (!applyFolding(priority, cols, ctx)) return ParityFoldOutcome.Stopped
-            if (!hasLiveWideClause()) return ParityFoldOutcome.Complete
-            cols
-        } else {
-            IntArray(0)
-        }
-
-        val hasPreexistingRows = binaryTernary.hasCompleteCube ||
-            (wide?.hasCompleteCube == true) ||
-            directPins.size > 0
-        val tier2StopSpent = if (hasPreexistingRows) {
-            budget.spent + maxOf(1L, budget.remaining / 2L)
-        } else {
-            Long.MAX_VALUE
-        }
         val extra = ArrayList<GateCandidate>()
         val outcome = discoverRemainingCandidates(
-            litOccStart, litOcc, testedPairs, priority.isNotEmpty(), tier2StopSpent, extra, budget,
+            litOccStart, litOcc, testedPairs, priorityCandidates.isNotEmpty(), extra, budget,
         )
         if (outcome == ParityFoldOutcome.Stopped) return ParityFoldOutcome.Stopped
         if (extra.isNotEmpty()) {
             val extraCols = registerGates(extra, rowsBuilder)
-            if (!foldExtraCandidates(priority, priorityCols, extra, extraCols, ctx)) {
+            if (!foldExtraCandidates(priorityCandidates, priorityCols, extra, extraCols, ctx)) {
                 return ParityFoldOutcome.Stopped
             }
+            addedRemainingGates = true
         }
         return outcome
     }
@@ -310,57 +326,46 @@ internal class ParityGateFolder(
         litOcc: IntArray,
         testedPairs: LongHashSet,
         useWorkClauses: Boolean,
-        tier2StopSpent: Long,
         out: ArrayList<GateCandidate>,
         budget: InprocessingBudget,
     ): ParityFoldOutcome {
         val pairs = PairPriorityQueue(
             maxPairs = ((scratchLimit / 4L) / 64L).coerceIn(0L, Int.MAX_VALUE.toLong()).toInt(),
         )
-        val collectOutcome = collectRemainingPairs(
-            pairs, litOccStart, testedPairs, useWorkClauses, tier2StopSpent, budget,
-        )
-        if (collectOutcome == ParityFoldOutcome.Stopped) return ParityFoldOutcome.Stopped
-        if (pairs.size == 0) {
-            return if (collectOutcome == ParityFoldOutcome.Partial || pairs.overflowed) {
-                ParityFoldOutcome.Partial
-            } else {
-                ParityFoldOutcome.Complete
-            }
+        if (!collectRemainingPairs(pairs, litOccStart, testedPairs, useWorkClauses, budget)) {
+            return ParityFoldOutcome.Stopped
         }
-        val evalOutcome = evaluatePairQueue(pairs, litOccStart, litOcc, testedPairs, tier2StopSpent, out, budget)
-        if (evalOutcome == ParityFoldOutcome.Stopped) return ParityFoldOutcome.Stopped
+        if (pairs.size == 0) {
+            return if (pairs.overflowed) ParityFoldOutcome.Partial else ParityFoldOutcome.Complete
+        }
+        if (!evaluatePairQueue(pairs, litOccStart, litOcc, testedPairs, out, budget)) {
+            return ParityFoldOutcome.Stopped
+        }
         sortCandidates(out)
-        val partial = collectOutcome == ParityFoldOutcome.Partial ||
-            evalOutcome == ParityFoldOutcome.Partial ||
-            pairs.overflowed
-        return if (partial) ParityFoldOutcome.Partial else ParityFoldOutcome.Complete
+        return if (pairs.overflowed) ParityFoldOutcome.Partial else ParityFoldOutcome.Complete
     }
 
-    @Suppress("LongParameterList")
     private fun collectRemainingPairs(
         pairs: PairPriorityQueue,
         litOccStart: IntArray,
         testedPairs: LongHashSet,
         useWorkClauses: Boolean,
-        tier2StopSpent: Long,
         budget: InprocessingBudget,
-    ): ParityFoldOutcome {
+    ): Boolean {
         val clauseCount = if (useWorkClauses) workOffsets.size - 1 else initialClauseCount
         val srcLits = if (useWorkClauses) workLits else buffer.lits
         val srcOffsets = if (useWorkClauses) workOffsets else buffer.offsets
         for (cid in 0 until clauseCount) {
             if (useWorkClauses && !clauseAlive[cid]) continue
-            if (!budget.visit(1)) return ParityFoldOutcome.Stopped
-            if (budget.spent >= tier2StopSpent) return ParityFoldOutcome.Partial
+            if (!budget.visit(1)) return false
             val start = srcOffsets[cid]
             val end = srcOffsets[cid + 1]
             if (end - start < 2) continue
             if (!addClausePairs(srcLits, start, end, end - start >= 4, litOccStart, testedPairs, pairs, budget)) {
-                return ParityFoldOutcome.Stopped
+                return false
             }
         }
-        return ParityFoldOutcome.Complete
+        return true
     }
 
     @Suppress("LongParameterList")
@@ -396,24 +401,22 @@ internal class ParityGateFolder(
         litOccStart: IntArray,
         litOcc: IntArray,
         testedPairs: LongHashSet,
-        tier2StopSpent: Long,
         out: ArrayList<GateCandidate>,
         budget: InprocessingBudget,
-    ): ParityFoldOutcome {
-        if (!pairs.buildHeap(budget)) return ParityFoldOutcome.Stopped
+    ): Boolean {
+        if (!pairs.buildHeap(budget)) return false
         val touched = IntArrayList()
         while (pairs.heapSize > 0) {
-            if (budget.spent >= tier2StopSpent) return ParityFoldOutcome.Partial
-            if (!budget.visit(1)) return ParityFoldOutcome.Stopped
+            if (!budget.visit(1)) return false
             val top = pairs.popMax()
             val lo = pairs.loAt(top)
             val hi = pairs.hiAt(top)
             testedPairs.add((lo.toLong() shl 32) or hi.toLong())
             val candidate = evaluateInitialPair(lo, hi, litOccStart, litOcc, touched, budget)
-            if (budget.stopped()) return ParityFoldOutcome.Stopped
+            if (budget.stopped()) return false
             if (candidate != null) out.add(candidate)
         }
-        return ParityFoldOutcome.Complete
+        return true
     }
 
     private fun collectCooccurrences(

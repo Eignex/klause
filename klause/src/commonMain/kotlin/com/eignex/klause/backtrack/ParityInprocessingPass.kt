@@ -88,56 +88,100 @@ internal class ParityInprocessingPass(
         val derivedBinaries = IntArrayList()
         val zeroGates = IntArrayList()
         val rowsBuilder = ExtractedRowsBuilder(session.problem.numBoolVars)
-        var foldComplete = true
+        var folder: ParityGateFolder? = null
         if (buffer != null) {
             if (wideTable != null && !buffer.recordPlainWideCubes(wideTable, budget)) return
             if (buffer.hasWideClauses) {
-                val folder = ParityGateFolder(
+                val gateFolder = ParityGateFolder(
                     buffer = buffer,
                     maxWidth = maxWidth,
                     scratchLimit = scratchLimit,
                 )
-                when (folder.foldAndRecord(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) {
-                    ParityFoldOutcome.Stopped -> return
-                    ParityFoldOutcome.Partial -> foldComplete = false
-                    ParityFoldOutcome.Complete -> Unit
+                if (!gateFolder.foldPriority(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) return
+                folder = gateFolder
+            }
+        }
+
+        val hasRowsOrPins = table.hasCompleteCube || (wideTable?.hasCompleteCube == true) || derivedPins.size > 0
+        if (hasRowsOrPins) {
+            if (!extractAndEliminate(
+                    session, params, table, wideTable, rowsBuilder, derivedPins, derivedBinaries, zeroGates,
+                    scratchLimit, budget,
+                )
+            ) {
+                return
+            }
+        }
+
+        var foldComplete = true
+        if (folder != null && folder.hasRemainingWideClauses) {
+            when (folder.foldRemaining(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) {
+                ParityFoldOutcome.Stopped -> return
+                ParityFoldOutcome.Partial -> foldComplete = false
+                ParityFoldOutcome.Complete -> Unit
+            }
+            if (folder.addedRemainingGates) {
+                if (!extractAndEliminate(
+                        session, params, table, wideTable, rowsBuilder, derivedPins, derivedBinaries, zeroGates,
+                        scratchLimit, budget,
+                    )
+                ) {
+                    return
                 }
             }
         }
 
-        if (!table.extractInto(rowsBuilder, budget)) return
-        if (wideTable != null && !wideTable.extractInto(rowsBuilder, budget)) return
+        if (foldComplete) {
+            completedOnce = true
+            lastScannedPins = if (hasRowsOrPins || (folder?.addedRemainingGates == true)) {
+                session.explanationState.boolPinOrder.size
+            } else {
+                beforePins
+            }
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun extractAndEliminate(
+        session: PropagationSession,
+        params: BacktrackParams,
+        table: ParityCubeTable,
+        wideTable: WideParityCubeTable?,
+        rowsBuilder: ExtractedRowsBuilder,
+        derivedPins: IntArrayList,
+        derivedBinaries: IntArrayList,
+        zeroGates: IntArrayList,
+        scratchLimit: Long,
+        budget: InprocessingBudget,
+    ): Boolean {
+        rowsBuilder.clearRows()
+        if (!table.extractInto(rowsBuilder, budget)) return false
+        if (wideTable != null && !wideTable.extractInto(rowsBuilder, budget)) return false
         for (i in 0 until zeroGates.size) {
-            if (!budget.visit(1)) return
+            if (!budget.visit(1)) return false
             val gateCol = zeroGates[i]
             if (rowsBuilder.hasGateRow(gateCol)) rowsBuilder.addRow1(gateCol, 0)
         }
         val extracted = rowsBuilder.build()
-        if (extracted.count == 0 && derivedPins.size == 0) {
-            if (foldComplete) {
-                completedOnce = true
-                lastScannedPins = beforePins
-            }
-            return
-        }
+        if (extracted.count == 0 && derivedPins.size == 0) return true
         if (extracted.count > 0) budget.note("Rows", extracted.count.toLong())
 
         val attached = ArrayList<GaussianXor>()
         val attachByteCap = minOf(params.learnedMemoryScratchBytes, tuning.parityMaxBytes)
         var attachedBytes = 0L
         if (extracted.count > 0) {
-            val components = partitionComponents(extracted, budget) ?: return
+            val components = partitionComponents(extracted, budget) ?: return false
             for (component in components) {
-                if (budget.stopped()) return
+                if (budget.stopped()) return false
                 if (component.rowIndices.size < 2) continue
                 val outcome = eliminateComponent(
                     extracted, component, scratchLimit, attachByteCap - attachedBytes, budget,
-                    derivedPins, derivedBinaries,
-                ) ?: return
+                    derivedPins, derivedBinaries, rowsBuilder,
+                ) ?: return false
                 if (outcome.unsat) {
                     budget.note("RootUnsat")
                     session.markRootUnsat()
-                    return
+                    return false
                 }
                 outcome.gaussian?.let { gaussian ->
                     attached.add(gaussian)
@@ -146,18 +190,16 @@ internal class ParityInprocessingPass(
             }
         }
 
-        if (!applyDerivedClauses(session, derivedPins, derivedBinaries, budget)) return
+        if (!applyDerivedClauses(session, derivedPins, derivedBinaries, budget)) return false
+        derivedPins.clear()
+        derivedBinaries.clear()
         if (attached.isNotEmpty() && !budget.stopped() && session.canSimplifyRoot) {
-            if (!budget.visit(attached.size * 16)) return
+            if (!budget.visit(attached.size * 16)) return false
             session.attachRootParities(attached)
             budget.note("AttachedSystems", attached.size.toLong())
-            if (session.isUnsatAtRoot || session.fixpointCancelled) return
+            if (session.isUnsatAtRoot || session.fixpointCancelled) return false
         }
-
-        if (foldComplete) {
-            completedOnce = true
-            lastScannedPins = session.explanationState.boolPinOrder.size
-        }
+        return true
     }
 
     private fun applyDerivedClauses(
@@ -401,6 +443,7 @@ internal class ParityInprocessingPass(
         budget: InprocessingBudget,
         derivedPins: IntArrayList,
         derivedBinaries: IntArrayList,
+        rowsBuilder: ExtractedRowsBuilder,
     ): ComponentOutcome? {
         val vars = component.variables
         val plainCount = component.plainCount
@@ -498,6 +541,7 @@ internal class ParityInprocessingPass(
                         derivedPins.add(lit1)
                         derivedPins.add(lit2)
                     } else if (!rows.gateAlreadyBinaryZero[gateIdx]) {
+                        rowsBuilder.markGateAlreadyBinaryZero(vars[pivotCol])
                         derivedBinaries.add(Lit.negate(lit1))
                         derivedBinaries.add(Lit.negate(lit2))
                     }

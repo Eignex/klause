@@ -363,6 +363,14 @@ internal class ExtractedRowsBuilder(private val numBoolVars: Int) {
         return index in gateSeenInRow.indices && gateSeenInRow[index]
     }
 
+    fun clearRows() {
+        vars.clear()
+        offsets.clear()
+        offsets.add(0)
+        rhs.clear()
+        gateSeenInRow.fill(false, 0, gateLit1.size)
+    }
+
     fun addRow1(c0: Int, targetParity: Int) {
         vars.add(c0)
         markGateSeen(c0)

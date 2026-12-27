@@ -330,8 +330,34 @@ class ParityInprocessingPassTest {
     }
 
     @Test
-    fun `satisfiable camouflaged xor system should derive pins and binaries and attach pure gaussian parity`() {
-        // Forces g1=(5&6)==1 and g2=(7&8)==0 while attaching a 5-variable pure-Boolean GaussianXor over {0,1,3,4,9}.
+    fun `camouflaged xor system with forced gate should pin gate inputs at root`() {
+        // 0^1^(5&6)==1, 0^1^2==0, and ~2 force (5&6)==1, pinning both 5 and 6 true at root.
+        val row01g1 = listOf(
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(5, false), Lit.make(6, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(5, false), Lit.make(6, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(5, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(6, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(5, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(6, true))),
+        )
+        val problem = parityProblem(
+            7,
+            row01g1,
+            xorClauses(0, 1, 2, rhs = 0),
+            listOf(Clause(intArrayOf(Lit.make(2, false)))),
+        )
+        val session = PropagationSession(problem, nativeSat = true)
+
+        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L), null)
+
+        assertFalse(session.isUnsatAtRoot)
+        assertEquals(true, session.boolValue(5))
+        assertEquals(true, session.boolValue(6))
+    }
+
+    @Test
+    fun `satisfiable camouflaged xor system should attach pure gaussian parity after eliminating gates`() {
+        // Eliminating g1=(5&6) and g2=(7&8) leaves a coupled pure-Boolean parity system over {0,1,3,4,9}.
         val row01g1 = listOf(
             Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(5, false), Lit.make(6, false))),
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(5, false), Lit.make(6, false))),
@@ -374,13 +400,51 @@ class ParityInprocessingPassTest {
         ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L), null)
 
         assertFalse(session.isUnsatAtRoot)
-        assertEquals(true, session.boolValue(5))
-        assertEquals(true, session.boolValue(6))
         assertEquals(1, session.explanationState.attachedParities?.size)
+    }
+
+    @Test
+    fun `satisfiable camouflaged xor system should solve with valid witness across native and legacy engines`() {
+        val row01g1 = listOf(
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(5, false), Lit.make(6, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(5, false), Lit.make(6, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(5, true))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(6, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(5, true))),
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(6, true))),
+        )
+        val row2g1g2 = listOf(
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(5, false), Lit.make(6, false),
+                Lit.make(7, false), Lit.make(8, false))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(5, false), Lit.make(6, false), Lit.make(7, true))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(5, false), Lit.make(6, false), Lit.make(8, true))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(5, true), Lit.make(7, false), Lit.make(8, false))),
+            Clause(intArrayOf(Lit.make(2, false), Lit.make(6, true), Lit.make(7, false), Lit.make(8, false))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(5, true), Lit.make(7, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(5, true), Lit.make(8, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(6, true), Lit.make(7, true))),
+            Clause(intArrayOf(Lit.make(2, true), Lit.make(6, true), Lit.make(8, true))),
+        )
+        val row34g2 = listOf(
+            Clause(intArrayOf(Lit.make(3, true), Lit.make(4, true), Lit.make(7, false), Lit.make(8, false))),
+            Clause(intArrayOf(Lit.make(3, false), Lit.make(4, false), Lit.make(7, false), Lit.make(8, false))),
+            Clause(intArrayOf(Lit.make(3, false), Lit.make(4, true), Lit.make(7, true))),
+            Clause(intArrayOf(Lit.make(3, false), Lit.make(4, true), Lit.make(8, true))),
+            Clause(intArrayOf(Lit.make(3, true), Lit.make(4, false), Lit.make(7, true))),
+            Clause(intArrayOf(Lit.make(3, true), Lit.make(4, false), Lit.make(8, true))),
+        )
+        val problem = parityProblem(
+            10,
+            row01g1,
+            xorClauses(0, 1, 2, rhs = 0),
+            row2g1g2,
+            row34g2,
+            xorClauses(0, 3, 9, rhs = 0),
+            listOf(Clause(intArrayOf(Lit.make(2, false)))),
+        )
+
         for (native in listOf(true, false)) {
-            val sat = assertWitness(problem, solve(problem, native))
-            assertEquals(true, sat.assignment.boolValue(5))
-            assertEquals(true, sat.assignment.boolValue(6))
+            assertWitness(problem, solve(problem, native))
         }
     }
 
