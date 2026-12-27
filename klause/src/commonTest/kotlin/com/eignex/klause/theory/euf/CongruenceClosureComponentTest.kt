@@ -268,7 +268,7 @@ class CongruenceClosureComponentTest {
         assertTrue(cc.addEqualityLiteral(Lit.make(1, true), fx, c1))
         assertTrue(cc.addEqualityLiteral(Lit.make(2, true), fc0, c1))
 
-        val session = startedSession(3, cc)
+        val session = startedSession(4, cc)
         // Level 1: x = c0 (merges fx with fc0), Level 2: fx = c1 (moves c1 into fx/fc0), Level 3: fc0 = c0 -> conflict.
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
@@ -283,5 +283,35 @@ class CongruenceClosureComponentTest {
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
         assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(3, true))))
+    }
+
+    @Test
+    fun `cancelled unconditional merge should be preserved and enforced when resumed`() {
+        val cc = CongruenceClosureComponent()
+        val f = cc.addFunctionSymbol()
+        val a = cc.addConstant(sort = 1)
+        val b = cc.addConstant(sort = 1)
+        repeat(64) {
+            val arg = cc.addConstant(sort = 1)
+            cc.addApplication(f, intArrayOf(arg, a), sort = 1)
+        }
+        cc.markDistinctConstant(a, group = 0)
+        cc.markDistinctConstant(b, group = 0)
+        assertTrue(cc.addUnconditionalEquality(a, b))
+
+        var budget = 1L
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = { charged >= budget },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(0))
+        session.attachExecutionControls(SearchExecutionControlAdapter(control))
+
+        assertIs<ComponentResult.Indeterminate>(session.initialize())
+        assertFalse(cc.areEqual(a, b))
+
+        budget = Long.MAX_VALUE
+        assertIs<SearchResult.Unsatisfiable>(session.solve(0))
     }
 }

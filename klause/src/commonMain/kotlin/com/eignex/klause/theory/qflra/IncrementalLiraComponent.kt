@@ -417,7 +417,6 @@ class IncrementalLiraComponent : SearchComponent,
             }
             core.solvePendingConflict(
                 context,
-                sparsePointRecovery = true,
                 fallbackPremises = { core.allActivePremise() },
             )?.let { return@withinOperation it }
             val exact = retainedExactPoint
@@ -648,7 +647,6 @@ class IncrementalLiraComponent : SearchComponent,
         if (flushResult !is ComponentResult.Consistent) return@withinOperation flushResult
         core.solvePendingConflict(
             context,
-            sparsePointRecovery = true,
             fallbackPremises = { core.allActivePremise() },
         )?.let { return@withinOperation it }
         val exact = retainedExactPoint
@@ -744,7 +742,6 @@ class IncrementalLiraComponent : SearchComponent,
     private fun solveCurrentRelaxation(context: SearchContext, partialConflictOnly: Boolean): ComponentResult {
         core.solvePendingConflict(
             context,
-            sparsePointRecovery = true,
             fallbackPremises = { core.allActivePremise() },
         )?.let { return it }
         if (!context.consumeCheck()) return ComponentResult.Indeterminate
@@ -752,7 +749,6 @@ class IncrementalLiraComponent : SearchComponent,
         val solved = core.solveRelaxation(
             context = context,
             partialConflictOnly = partialConflictOnly,
-            sparsePointRecovery = true,
             requirePositiveMargin = hasStrict,
             stop = lpStop,
             onZeroMarginCandidate = { result ->

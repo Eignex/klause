@@ -130,10 +130,12 @@ internal class CongruenceClosure {
                 val lit = pendingLit[pendingHead]
                 val p = pendingP[pendingHead]
                 val q = pendingQ[pendingHead]
-                pendingHead++
                 var repA = rep[a]
                 var repB = rep[b]
-                if (repA == repB) continue
+                if (repA == repB) {
+                    pendingHead++
+                    continue
+                }
                 var u = a
                 var v = b
                 if (classMembers[repA].size > classMembers[repB].size) {
@@ -152,6 +154,7 @@ internal class CongruenceClosure {
                     pendingCharge = 0L
                     if (cancelled()) return false
                 }
+                pendingHead++
                 val removedStart = trailRemovedSigKeys.size
                 for (i in 0 until usesA.size) {
                     val app = usesA[i]

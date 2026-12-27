@@ -596,12 +596,6 @@ internal class IncrementalLiraCore(
             dirty = true
             return true
         }
-        if (lp.state?.depth?.let { it > 0 } == true) {
-            val stop = context.executionControls.cancellation
-            if (!preAppendPendingSlackRows(hasPendingUnconditional, gcdTightening, stop)) {
-                return ComponentResult.Indeterminate
-            }
-        }
         if (hasPendingUnconditional) {
             for (row in unconditionalRows) {
                 if (row.assertedDepth >= 0) continue
@@ -642,42 +636,6 @@ internal class IncrementalLiraCore(
         }
         if (!flushBatch()) return ComponentResult.Indeterminate
         return ComponentResult.Consistent
-    }
-
-    private fun preAppendPendingSlackRows(
-        hasPendingUnconditional: Boolean,
-        gcdTightening: Boolean,
-        stop: ExecutionControl,
-    ): Boolean {
-        val missing = ArrayList<SmtTermSlot>()
-        val seen = HashSet<ExactOrderedTerms>()
-        fun collect(relation: NormalizedLinearRelation) {
-            if (relation.ordered.isEmpty() || relation.op == LinearOp.NE) return
-            val effective = if (gcdTightening && relation.allInteger && !relation.integerReduced) {
-                when (val reduced = reducePureInteger(relation)) {
-                    is ReducedIntegerRelation.Relation -> reduced.relation
-                    ReducedIntegerRelation.Tautology, ReducedIntegerRelation.Contradiction -> return
-                }
-            } else {
-                relation
-            }
-            if (effective.op == LinearOp.NE || effective.ordered.isEmpty()) return
-            collectMissingSlot(effective.ordered, missing, seen)
-            if (usesStrictMargin && effective.strict) {
-                val upper = effective.op == LinearOp.LE
-                val interior = withMarginTerm(effective.ordered, if (upper) BigFraction.ONE else BigFraction.MINUS_ONE)
-                collectMissingSlot(interior, missing, seen)
-            }
-        }
-        if (hasPendingUnconditional) {
-            for (row in unconditionalRows) {
-                if (row.assertedDepth < 0) collect(row.relation)
-            }
-        }
-        for (i in flushedCount until assertedStack.size) {
-            collect(assertedStack[i].relation)
-        }
-        return appendMissingSlackRows(missing, stop)
     }
 
     private fun collectRelationBounds(
@@ -846,27 +804,6 @@ internal class IncrementalLiraCore(
         committed: (Int) -> Unit,
     ): Boolean {
         if (stop() || lp.state == null) return false
-        if (lp.state?.depth?.let { it > 0 } == true && comparisons.isNotEmpty() && lp.state?.conflict == null) {
-            val missing = ArrayList<SmtTermSlot>()
-            val seen = HashSet<ExactOrderedTerms>()
-            val rows = ArrayList<ExactRationalInequality>(2)
-            for (input in comparisons) {
-                if (stop.pollStop()) return false
-                val comparison = input.comparison
-                require(comparison.op != LinearOp.NE)
-                rows.clear()
-                comparison.integerTightened().rowsInto(rows)
-                for ((side, row) in rows.withIndex()) {
-                    val negated = comparison.op == LinearOp.GE || (comparison.op == LinearOp.EQ && side == 1)
-                    val ordered = if (negated) comparison.ordered.negated() else comparison.ordered
-                    collectMissingSlot(ordered, missing, seen)
-                    if (usesStrictMargin && row.strict) {
-                        collectMissingSlot(withMarginTerm(ordered, BigFraction.ONE), missing, seen)
-                    }
-                }
-            }
-            if (!appendMissingSlackRows(missing, stop)) return false
-        }
         val batch = CoreSourceBoundBatch(lp, { index, strict ->
             if (strict && usesStrictMargin) activeStrictLevels.add(lp.state?.depth ?: 0)
             committed(index)
@@ -2120,55 +2057,6 @@ internal class IncrementalLiraCore(
         val interiorBound = prepareBound(interior, upper, threshold, strict = false, premise, beforeDefinition)
             ?: return null
         return listOf(original, interiorBound)
-    }
-
-    private fun collectMissingSlot(
-        ordered: ExactOrderedTerms,
-        missing: ArrayList<SmtTermSlot>,
-        seen: HashSet<ExactOrderedTerms>,
-    ) {
-        val slot = normalized.getOrPut(ordered) { SmtTermSlot(intern(ordered, declaredFixed)) }
-        val canonical = slot.term.ordered
-        if (canonical.size <= 1 || slot.slackRowIndex >= 0) return
-        val existing = slackRowIndexByTerm[canonical]
-        if (existing != null) {
-            slot.slackRowIndex = existing
-            return
-        }
-        if (seen.add(canonical)) missing.add(slot)
-    }
-
-    private fun appendMissingSlackRows(missing: List<SmtTermSlot>, stop: ExecutionControl): Boolean {
-        if (missing.isEmpty()) return true
-        val live = lp.state ?: return false
-        val baseId = live.rows.lastId + 1L
-        val baseRow = live.model.m
-        val rows = ArrayList<LpScopedRow>(missing.size)
-        for (i in missing.indices) {
-            if (stop.pollStop()) return false
-            val ordered = missing[i].term.ordered
-            val rowTerms = ExactLpRowTerms.Builder()
-            ordered.forEach { column, coefficient ->
-                rowTerms.add(column, ExactLpNumber.of(coefficient.negated()))
-            }
-            rows.add(
-                LpScopedRow(
-                    baseId + i.toLong(),
-                    rowTerms.build(),
-                    ExactLpNumber.of(0L),
-                    ExactLpColumn(ExactLpBounds(), integral = false),
-                ),
-            )
-        }
-        if (!lp.append(emptyList(), rows, scoped = false)) return false
-        for (i in missing.indices) {
-            val slot = missing[i]
-            val rowIndex = baseRow + i
-            slackRowIndexByTerm[slot.term.ordered] = rowIndex
-            slackTermsByRowIndex.add(slot.term.ordered)
-            slot.slackRowIndex = rowIndex
-        }
-        return true
     }
 
     private fun resolveExistingColumn(slot: SmtTermSlot, state: LpExactState): Int? {
