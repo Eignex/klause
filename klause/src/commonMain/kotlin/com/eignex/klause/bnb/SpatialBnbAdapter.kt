@@ -1655,15 +1655,20 @@ internal class SpatialBnbAdapter(
         val maxDiveSteps = config.tuning.spatialPrimalDiveMaxSteps
         if (stepIters <= 0) return null
 
+        val completionCadence = if (hasIncumbent) {
+            config.tuning.spatialPrimalCompletionIncumbentCadence
+        } else {
+            config.tuning.spatialPrimalCompletionCadence
+        }
         val runCompletion = node.depth == 0 ||
             node.depth <= config.tuning.roundingHeuristicFullDepth ||
-            checkIndex % (if (hasIncumbent) config.tuning.roundingHeuristicCadence * 2L else 4L) == 0L
+            checkIndex % completionCadence == 0L
         if (runCompletion) {
             tryFixedDiscreteLpCompletion(node, primal, lpResult, stepIters, stop)?.let { return it }
         }
         if (stop() || maxDiveSteps <= 0) return null
         val diveCadence = if (hasIncumbent) {
-            config.tuning.spatialPrimalDiveCadence * 4L
+            config.tuning.spatialPrimalDiveIncumbentCadence
         } else {
             config.tuning.spatialPrimalDiveCadence
         }

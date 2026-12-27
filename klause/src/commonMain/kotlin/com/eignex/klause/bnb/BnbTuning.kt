@@ -107,15 +107,19 @@ internal data class BnbTuning(
     val polishObjectiveReprojRounds: Int = 2,
     // Spatial primal exploration: before finding a first incumbent, numerical spatial B&B plunges up to
     // `spatialPreIncumbentPlungeLimit` levels to reach feasible leaves and preserve live LU factors; fractional
-    // discrete nodes run bounded float LP completions and fractionality-guided dives (up to
+    // discrete nodes run bounded float LP completions (every `spatialPrimalCompletionCadence` checks before an
+    // incumbent and `spatialPrimalCompletionIncumbentCadence` after) and fractionality-guided dives (up to
     // `spatialPrimalDiveMaxSteps` fixing rounds at `spatialPrimalDiveStepIterations` pivots per step every
-    // `spatialPrimalDiveCadence` fractional nodes without an incumbent, 4x sparser once an incumbent exists);
+    // `spatialPrimalDiveCadence` checks before an incumbent and `spatialPrimalDiveIncumbentCadence` after);
     // continuous/integral nodes without an incumbent run multi-start midpoint/blended polish every
     // `spatialMultistartPolishCadence` checks. Exceeding any cap skips the heuristic and branches normally.
     val spatialPreIncumbentPlungeLimit: Int = 64,
+    val spatialPrimalCompletionCadence: Long = 4L,
+    val spatialPrimalCompletionIncumbentCadence: Long = 16L,
     val spatialPrimalDiveMaxSteps: Int = 24,
     val spatialPrimalDiveStepIterations: Int = 80,
     val spatialPrimalDiveCadence: Long = 8L,
+    val spatialPrimalDiveIncumbentCadence: Long = 32L,
     val spatialMultistartPolishCadence: Long = 8L,
     // Incremental spatial estimator refresh: at non-root nodes, box-dependent estimators for an operator are
     // re-emitted only when an operand box narrows by at least `spatialEstimatorRefreshMinShrink` (or changes
@@ -216,9 +220,14 @@ internal data class BnbTuning(
         require(polishObjectiveBacktracks >= 0) { "polishObjectiveBacktracks must be >= 0" }
         require(polishObjectiveReprojRounds >= 0) { "polishObjectiveReprojRounds must be >= 0" }
         require(spatialPreIncumbentPlungeLimit >= 0) { "spatialPreIncumbentPlungeLimit must be >= 0" }
+        require(spatialPrimalCompletionCadence > 0L) { "spatialPrimalCompletionCadence must be > 0" }
+        require(spatialPrimalCompletionIncumbentCadence > 0L) {
+            "spatialPrimalCompletionIncumbentCadence must be > 0"
+        }
         require(spatialPrimalDiveMaxSteps >= 0) { "spatialPrimalDiveMaxSteps must be >= 0" }
         require(spatialPrimalDiveStepIterations >= 0) { "spatialPrimalDiveStepIterations must be >= 0" }
         require(spatialPrimalDiveCadence > 0L) { "spatialPrimalDiveCadence must be > 0" }
+        require(spatialPrimalDiveIncumbentCadence > 0L) { "spatialPrimalDiveIncumbentCadence must be > 0" }
         require(spatialMultistartPolishCadence > 0L) { "spatialMultistartPolishCadence must be > 0" }
         require(
             spatialEstimatorRefreshMinShrink.isFinite() &&
