@@ -20,13 +20,19 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.stats.OpenHintUsageStats
+import com.eignex.klause.stats.OpenTheoryClauseStats
+import com.eignex.klause.stats.SmtStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -199,8 +205,9 @@ class ResumableOpenTheoryTest {
         assertTrue(slices > 1, "slices=$slices")
     }
 
-    // b_i ⇔ x_i ≥ 5 over open x_i, every pair summing to at most 9, and two clauses each wanting one b true.
-    private fun conflictingPairs(): Problem {
+    @Test
+    fun `closing a paused search should keep its learned progress exactly once`() {
+        // b_i ⇔ x_i ≥ 5 over open x_i, every pair summing to at most 9, and two clauses each wanting one b true.
         val n = 4
         val factors = ArrayList<Factor>()
         for (i in 0 until n) factors += Linear.reified(Lit.make(i, true), intArrayOf(1), intArrayOf(i), LinearOp.GE, 5)
@@ -210,12 +217,7 @@ class ResumableOpenTheoryTest {
         }
         factors += Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
         factors += Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true)))
-        return Problem(n, intBounds = openBounds(n), factors = factors.toTypedArray())
-    }
-
-    @Test
-    fun `closing a paused search should keep its learned progress exactly once`() {
-        val search = resumable(conflictingPairs())
+        val search = resumable(Problem(n, intBounds = openBounds(n), factors = factors.toTypedArray()))
         var pausedGlue = 0.0
 
         while (search.slice() == null) {
@@ -233,22 +235,31 @@ class ResumableOpenTheoryTest {
     }
 
     @Test
-    fun `paused stats should include open clause and smt snapshots across close`() {
-        val search = resumable(conflictingPairs())
+    fun `paused stats should include open clause smt and hint snapshots across close`() {
+        val state = OpenTheorySolveState(TheoryParams())
+        val seededSession = SearchSession(emptyList())
+        seededSession.learn(SearchExplanation(intArrayOf(0, 2)))
+        state.capture(seededSession)
+        state.smt.observeConflict(3)
+        state.smt.hintUsage.callerConsulted()
+        val search = ResumableOpenTheory(
+            OpenTheoryEngine(preparedChain(), ExecutionControl.Never, reuseOpeningBoundAttempt = true),
+            TheoryParams(),
+            state,
+        )
 
-        while (search.slice() == null) {
-            if (search.stats.openTheoryClauses.learned > 0L && search.stats.smt.conflicts > 0L) break
-        }
-        assertFalse(search.isDone)
-        val before = search.stats
+        assertNull(search.slice())
+        val paused = search.stats
+        assertEquals(state.smt.snapshot(), paused.smt)
+        assertEquals(search.clauseStats, paused.openTheoryClauses)
+        assertEquals(state.hints, paused.openHints)
+        assertNotEquals(OpenTheoryClauseStats(), paused.openTheoryClauses)
+        assertNotEquals(SmtStats(), paused.smt)
+        assertNotEquals(OpenHintUsageStats(), paused.openHints)
 
         search.close()
         search.close()
-        val after = search.stats
 
-        assertTrue(before.openTheoryClauses.learned > 0L, "before=${before.openTheoryClauses}")
-        assertTrue(before.openTheoryClauses.assertingConflicts > 0L, "before=${before.openTheoryClauses}")
-        assertTrue(before.smt.conflicts > 0L, "before=${before.smt}")
-        assertEquals(before, after)
+        assertEquals(paused, search.stats)
     }
 }
