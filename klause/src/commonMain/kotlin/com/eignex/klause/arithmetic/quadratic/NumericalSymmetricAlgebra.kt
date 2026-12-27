@@ -12,6 +12,7 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
 import kotlin.math.abs
 import kotlin.math.hypot
+import kotlin.math.nextDown
 import kotlin.math.nextUp
 
 /**
@@ -299,36 +300,42 @@ internal fun pivotedLdltPsd(
     if (raw !is PsdBlockResult.PositiveSemidefinite) return raw
     if (raw.gershgorinCertifiedPsd || !allowGershgorinShift) return raw
 
-    // Try certifying A = L~ D~ L~^T + (delta*I + E~) where delta >= ||E~||_inf => delta*I + E~ is PSD by Gershgorin.
-    val delta = (QP_PSD_GERSHGORIN_SHIFT_FACTOR * raw.residualInfNorm).nextUp()
-    if (delta > 0.0 && delta.isFinite() && delta < QP_PSD_MAX_SHIFT_RATIO * infNorm) {
+    // Try certifying A = L~ D~ L~^T + (D_shift + E~) where each diagonal shift >= delta >= ||E~||_inf
+    // => D_shift + E~ is diagonally dominant with nonnegative diagonal, hence PSD everywhere by Gershgorin.
+    // Shifting previously exact rows can slightly raise ||E~||_inf, so retry up to QP_PSD_GERSHGORIN_MAX_ATTEMPTS
+    // using the observed shifted residual norm.
+    var delta = (QP_PSD_GERSHGORIN_SHIFT_FACTOR * raw.residualInfNorm).nextUp()
+    var attempt = 0
+    while (attempt < QP_PSD_GERSHGORIN_MAX_ATTEMPTS) {
+        attempt++
+        if (!(delta > 0.0) || !delta.isFinite() || delta >= QP_PSD_MAX_SHIFT_RATIO * infNorm) break
         val shifted = Array(k) { i ->
-            DoubleArray(k) { j -> if (i == j) matrix[i][i] - delta else matrix[i][j] }
+            // Round shifted diagonal downward so the true mathematical difference `matrix[i][i] - shifted[i][i]`
+            // is guaranteed >= delta even with binary64 subtraction rounding.
+            DoubleArray(k) { j -> if (i == j) (matrix[i][i] - delta).nextDown() else matrix[i][j] }
         }
         val shiftedRes = runRawPivotedLdlt(shifted, infNorm, stop)
-        if (shiftedRes is PsdBlockResult.PositiveSemidefinite) {
-            // Recompute E_orig = A - L~ D~ L~^T = (shifted - L~ D~ L~^T) + delta*I.
-            // On row i, diagonal of E_orig is delta + E~[i][i], off-diagonals are E~[i][j].
-            // If every row satisfies delta >= sum_j |E~[i][j]| (outward), then E_orig is diagonally dominant
-            // with non-negative diagonal, hence PSD everywhere (even on open variables).
-            var certified = true
-            for (i in 0 until k) {
-                if (shiftedRes.rowResidualSums[i] > delta) {
-                    certified = false
-                    break
-                }
-            }
-            if (certified) {
-                return PsdBlockResult.PositiveSemidefinite(
-                    factors = shiftedRes.factors,
-                    pivots = shiftedRes.pivots,
-                    pivotIndices = shiftedRes.pivotIndices,
-                    rowResidualSums = DoubleArray(k),
-                    residualInfNorm = 0.0,
-                    gershgorinCertifiedPsd = true,
-                )
+        if (shiftedRes !is PsdBlockResult.PositiveSemidefinite) break
+        var certified = true
+        for (i in 0 until k) {
+            if (shiftedRes.rowResidualSums[i] > delta) {
+                certified = false
+                break
             }
         }
+        if (certified) {
+            return PsdBlockResult.PositiveSemidefinite(
+                factors = shiftedRes.factors,
+                pivots = shiftedRes.pivots,
+                pivotIndices = shiftedRes.pivotIndices,
+                rowResidualSums = DoubleArray(k),
+                residualInfNorm = 0.0,
+                gershgorinCertifiedPsd = true,
+            )
+        }
+        val nextDelta = (QP_PSD_GERSHGORIN_SHIFT_FACTOR * maxOf(delta, shiftedRes.residualInfNorm)).nextUp()
+        if (nextDelta <= delta) break
+        delta = nextDelta
     }
     return raw
 }

@@ -3,6 +3,10 @@ package com.eignex.klause.arithmetic.quadratic
 // Heuristic tuning constants for numerical quadratic algebra and the direct convex QP IPM solver.
 // Every limit falls back cleanly to spatial branch-and-bound when exceeded; none ever drops soundness.
 
+// Maximum Gershgorin diagonal-shift retry attempts when certifying a strictly PD block whose shifted
+// factorization loses exactness on previously dyadic rows; exceeding keeps the unshifted residual bound.
+internal const val QP_PSD_GERSHGORIN_MAX_ATTEMPTS: Int = 3
+
 // Maximum sweeps in cyclic Jacobi symmetric eigendecomposition; exceeding returns null and keeps the
 // original bilinear formulation.
 internal const val QP_EIGEN_MAX_SWEEPS: Int = 50
