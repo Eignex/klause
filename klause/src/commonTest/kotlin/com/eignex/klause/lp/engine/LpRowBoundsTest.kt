@@ -470,6 +470,30 @@ class LpRowBoundsTest {
         assertTrue(bounds.any { it.column == 0 && !it.upper && it.integerBound() == 1L })
     }
 
+    @Test
+    fun `wide mixed equality lattice projection should leave work for later lattice rows`() {
+        val wideCount = 500
+        var target = -1
+        val model = LpBuilder().apply {
+            val wideCols = IntArray(wideCount + 1) { index ->
+                if (index < wideCount) addVar(0L, 2L) else addRealVar(0.0, 0.5)
+            }
+            val wideCoeffs = DoubleArray(wideCount + 1) { index -> if (index < wideCount) 2.0 else 1.0 }
+            addRealRow(wideCols, wideCoeffs, Relation.EQ, 2.0)
+            target = addVar(0L, 1L)
+            val other = addVar(0L, 2L)
+            val real = addRealVar(0.0, 1.0)
+            addRealRow(intArrayOf(target, other, real), doubleArrayOf(3.0, 4.0, 1.0), Relation.EQ, 5.0)
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
+
+        val bounds = mixedRowBounds(
+            model,
+            meter = MixedCertificateMeter(ExecutionControl.Never, maxWork = 220_000L),
+        )
+
+        assertTrue(bounds.any { it.column == target && it.upper && it.integerBound() == 0L })
+    }
+
     // 3x + 4y + r = 5 over binary x, y up to 2 and a continuous r of at least 0.
     private fun residueModel(realUpper: Double?): LpModel =
         singleRowLp(longArrayOf(3L, 4L, 1L), Relation.EQ, 5L) {
