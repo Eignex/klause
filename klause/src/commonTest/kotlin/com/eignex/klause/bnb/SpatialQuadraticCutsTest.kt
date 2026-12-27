@@ -44,10 +44,11 @@ class SpatialQuadraticCutsTest {
             SpatialColumnSpec("w02", BnbColumnKind.REAL, 0.0, 1.0, BigFraction.ZERO, BigFraction.ONE),
             SpatialColumnSpec("w12", BnbColumnKind.REAL, 0.0, 1.0, BigFraction.ZERO, BigFraction.ONE),
         )
+        val eqCoeffs = listOf(BigFraction.ONE, BigFraction.MINUS_ONE)
         val links = listOf(
-            SpatialLinearRow(intArrayOf(0, 3), doubleArrayOf(1.0, -1.0), listOf(BigFraction.ONE, BigFraction.MINUS_ONE), 0.0, 0.0),
-            SpatialLinearRow(intArrayOf(1, 4), doubleArrayOf(1.0, -1.0), listOf(BigFraction.ONE, BigFraction.MINUS_ONE), 0.0, 0.0),
-            SpatialLinearRow(intArrayOf(2, 5), doubleArrayOf(1.0, -1.0), listOf(BigFraction.ONE, BigFraction.MINUS_ONE), 0.0, 0.0),
+            SpatialLinearRow(intArrayOf(0, 3), doubleArrayOf(1.0, -1.0), eqCoeffs, 0.0, 0.0),
+            SpatialLinearRow(intArrayOf(1, 4), doubleArrayOf(1.0, -1.0), eqCoeffs, 0.0, 0.0),
+            SpatialLinearRow(intArrayOf(2, 5), doubleArrayOf(1.0, -1.0), eqCoeffs, 0.0, 0.0),
         )
         val ops = listOf(
             SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(3, 4), 6, readsSlack = false),
@@ -57,7 +58,9 @@ class SpatialQuadraticCutsTest {
         val objective = SpatialObjective(doubleArrayOf(-1.0, -1.0, -1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0))
         val graph = SpatialExpressionGraph(columns, links, ops, objective)
         val checker = SpatialWitnessChecker { pt, _, _ ->
-            for (c in 0..2) if (abs(pt[c] - round(pt[c])) > 1e-6) return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+            for (c in 0..2) {
+                if (abs(pt[c] - round(pt[c])) > 1e-6) return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+            }
             val x = DoubleArray(3) { round(pt[it]) }
             val obj = -x[0] - x[1] - x[2] + x[0] * x[1] + x[0] * x[2] + x[1] * x[2]
             SpatialWitnessOutcome.Accepted(obj, BigFraction.ofDouble(obj), x)
@@ -85,7 +88,9 @@ class SpatialQuadraticCutsTest {
             End
         """.trimIndent()
         val parsed = Lp.parse(lpText)
-        val inv = prepareSource(SourceAttachment(parsed, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
+        val inv = prepareSource(
+            SourceAttachment(parsed, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
+        )
         val result = SourceSetup.execute(
             SourceExecutionRequest(
                 inv,

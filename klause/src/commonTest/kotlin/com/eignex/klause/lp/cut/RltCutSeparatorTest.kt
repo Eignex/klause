@@ -2,9 +2,9 @@ package com.eignex.klause.lp.cut
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -108,17 +108,12 @@ class RltCutSeparatorTest {
 
     @Test
     fun `finite RLT separator emits valid exact cut from linear row and integer products`() {
-        val zeroOne = IntDomain.range(0L, 1L)
         // x0, x1, x2 in {0, 1}; w01 = x0*x1 (v3), w02 = x0*x2 (v4); row x0 + x1 + x2 <= 2.
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 5,
-            declaredIntDomains = Array(5) { zeroOne },
-            factors = arrayOf(
-                Linear(intArrayOf(0, 1, 2), longArrayOf(1L, 1L, 1L), LinearOp.LE, 2L),
-                Product(0, 1, 3),
-                Product(0, 2, 4),
-            ),
+        val problem = intProblem(
+            Array(5) { IntDomain(0L, 1L) },
+            Linear(longArrayOf(1L, 1L, 1L), intArrayOf(0, 1, 2), LinearOp.LE, 2L),
+            Product(0, 1, 3),
+            Product(0, 2, 4),
         )
         val session = PropagationSession(problem)
         val rel = CpToLpRelaxation(problem, LinearObjective(intCoefficients = LongArray(5))).build(session)

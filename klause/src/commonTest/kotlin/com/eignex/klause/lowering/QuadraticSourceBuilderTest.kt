@@ -12,8 +12,10 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.execution.SourceAnswer
@@ -41,14 +43,14 @@ class QuadraticSourceBuilderTest {
     fun `binary square collapses to original column without allocating a product definition`() {
         val vars = listOf(
             LinearSourceVariable("b", integer = true, lower = SemanticRational.ZERO, upper = SemanticRational.ONE),
-            LinearSourceVariable("x", integer = false, lower = SemanticRational.ZERO, upper = SemanticRational.ofLong(10L)),
-            LinearSourceVariable("g", integer = true, lower = SemanticRational.ZERO, upper = SemanticRational.ofLong(3L)),
+            LinearSourceVariable("x", false, lower = SemanticRational.ZERO, upper = SemanticRational.ofLong(10L)),
+            LinearSourceVariable("g", true, lower = SemanticRational.ZERO, upper = SemanticRational.ofLong(3L)),
         )
         val source = LinearSourceProblem(
             variables = vars,
             rows = emptyList(),
             objective = LinearSourceObjective(emptyList(), SemanticRational.ZERO, ObjectiveSense.MINIMIZE),
-            semantics = EffectiveSourceSemantics(SourceSemantics(), SourceSemantics()),
+            semantics = EffectiveSourceSemantics(SourceSemantics(SourceFormat.LP), SourceSemantics(SourceFormat.LP)),
             binaryColumns = setOf(0),
         )
         val builder = QuadraticSourceBuilder(source)
@@ -70,12 +72,18 @@ class QuadraticSourceBuilderTest {
             LinearSourceVariable("z", integer = true, lower = SemanticRational.ZERO, upper = SemanticRational.ONE),
         )
         val tight = SourceSemantics(
-            feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(1L, 1_000_000L)),
+            format = SourceFormat.LP,
+            feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(1_000_000L)),
+            ),
         )
         val wide = SourceSemantics(
+            format = SourceFormat.LP,
             feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ONE),
         )
-        val tightSource = LinearSourceProblem(vars, emptyList(), null, EffectiveSourceSemantics(tight, tight), emptySet())
+        val tightSource = LinearSourceProblem(
+            vars, emptyList(), null, EffectiveSourceSemantics(tight, tight), emptySet(),
+        )
         val wideSource = LinearSourceProblem(vars, emptyList(), null, EffectiveSourceSemantics(wide, wide), emptySet())
 
         val tightBuilder = QuadraticSourceBuilder(tightSource)
@@ -103,7 +111,9 @@ class QuadraticSourceBuilderTest {
         val quad = assertIs<QuadraticSourceProblem>(ready.attachment.originalSource)
         assertTrue(quad.hasAffineForm)
 
-        val inv = prepareSource(SourceAttachment(parsed, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED)
+        val inv = prepareSource(
+            SourceAttachment(parsed, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
+        )
         val result = SourceSetup.execute(
             SourceExecutionRequest(
                 inv,

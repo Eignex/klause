@@ -278,22 +278,30 @@ internal class BqpProductGraph(
                                 triEdges[2] = euw
                                 // 1. z_uv + z_vw + z_uw <= 2
                                 if (zuv + zvw + zuw - 2.0 > triThreshold) {
-                                    triInF[0] = true; triInF[1] = true; triInF[2] = true
+                                    triInF[0] = true
+                                    triInF[1] = true
+                                    triInF[2] = true
                                     considerCycle(triVerts, triEdges, triInF, 3)
                                 }
                                 // 2. z_uv - z_vw - z_uw <= 0
                                 if (zuv - zvw - zuw > triThreshold) {
-                                    triInF[0] = true; triInF[1] = false; triInF[2] = false
+                                    triInF[0] = true
+                                    triInF[1] = false
+                                    triInF[2] = false
                                     considerCycle(triVerts, triEdges, triInF, 3)
                                 }
                                 // 3. z_vw - z_uv - z_uw <= 0
                                 if (zvw - zuv - zuw > triThreshold) {
-                                    triInF[0] = false; triInF[1] = true; triInF[2] = false
+                                    triInF[0] = false
+                                    triInF[1] = true
+                                    triInF[2] = false
                                     considerCycle(triVerts, triEdges, triInF, 3)
                                 }
                                 // 4. z_uw - z_uv - z_vw <= 0
                                 if (zuw - zuv - zvw > triThreshold) {
-                                    triInF[0] = false; triInF[1] = false; triInF[2] = true
+                                    triInF[0] = false
+                                    triInF[1] = false
+                                    triInF[2] = true
                                     considerCycle(triVerts, triEdges, triInF, 3)
                                 }
                                 if (candidates.size >= maxCandidates) break@outer
@@ -360,7 +368,7 @@ internal class BqpProductGraph(
                 if (w < best) best = w
             }
             minIncident[v] = best
-            // Every edge on a violated cycle of length >= 3 has weight < cutoff, and at least one has weight < cutoff/3.
+            // Any violated cycle of length >= 3 has at least one edge below cutoff / 3.
             if (best < cutoff * 0.5) activeVerts.add(v)
         }
         if (activeVerts.size < 3) return
@@ -655,7 +663,8 @@ internal fun extractFiniteQuadraticProducts(
         for (lit in factor.boolLits) {
             val col = relaxation.boolColOf.getOrElse(Lit.variable(lit)) { -1 }
             if (col < 0) {
-                ok = false; break
+                ok = false
+                break
             }
             val raw = constants.coeff(idx)
             val coeff = if (Lit.isPositive(lit)) raw else {
@@ -663,9 +672,11 @@ internal fun extractFiniteQuadraticProducts(
                 -raw
             }
             if (idx == 0) {
-                c0 = col; a0 = coeff
+                c0 = col
+                a0 = coeff
             } else {
-                c1 = col; a1 = coeff
+                c1 = col
+                a1 = coeff
             }
             idx++
         }
@@ -673,13 +684,16 @@ internal fun extractFiniteQuadraticProducts(
         for (v in factor.vars) {
             val col = relaxation.intColOf.getOrElse(v) { -1 }
             if (col < 0) {
-                ok = false; break
+                ok = false
+                break
             }
             val raw = constants.coeff(idx)
             if (idx == 0) {
-                c0 = col; a0 = raw
+                c0 = col
+                a0 = raw
             } else {
-                c1 = col; a1 = raw
+                c1 = col
+                a1 = raw
             }
             idx++
         }
@@ -749,9 +763,15 @@ internal fun extractFiniteQuadraticProducts(
                 val posU: Boolean
                 val posV: Boolean
                 if (cA < cB) {
-                    uCol = cA; vCol = cB; posU = Lit.isPositive(a); posV = Lit.isPositive(b)
+                    uCol = cA
+                    vCol = cB
+                    posU = Lit.isPositive(a)
+                    posV = Lit.isPositive(b)
                 } else {
-                    uCol = cB; vCol = cA; posU = Lit.isPositive(b); posV = Lit.isPositive(a)
+                    uCol = cB
+                    vCol = cA
+                    posU = Lit.isPositive(b)
+                    posV = Lit.isPositive(a)
                 }
                 val posT = Lit.isPositive(t)
                 val su = if (posU) 1L else -1L

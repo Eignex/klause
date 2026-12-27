@@ -3,9 +3,9 @@ package com.eignex.klause.lp.cut
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
@@ -139,16 +139,11 @@ class BqpCutSeparatorTest {
 
     @Test
     fun `separator extracts zero one integer products`() {
-        val zeroOne = IntDomain.range(0L, 1L)
-        val problem = Problem(
-            numBoolVars = 0,
-            numIntVars = 6,
-            declaredIntDomains = Array(6) { zeroOne },
-            factors = arrayOf(
-                Product(0, 1, 3),
-                Product(0, 2, 4),
-                Product(1, 2, 5),
-            ),
+        val problem = intProblem(
+            Array(6) { IntDomain(0L, 1L) },
+            Product(0, 1, 3),
+            Product(0, 2, 4),
+            Product(1, 2, 5),
         )
         val session = PropagationSession(problem)
         val rel = CpToLpRelaxation(problem, LinearObjective(intCoefficients = LongArray(6))).build(session)

@@ -160,7 +160,8 @@ internal class RltSystem(
             for (t in row.cols.indices) {
                 val c = row.cols[t]
                 if (c !in primal.indices || !primal[c].isFinite()) {
-                    finite = false; break
+                    finite = false
+                    break
                 }
                 act += row.coeffs[t] * primal[c]
                 if (productNeighbors[c].isNotEmpty()) hasProductCol = true
@@ -420,7 +421,8 @@ internal class RltSystem(
             for (t in row.cols.indices) {
                 val c = row.cols[t]
                 if (c !in primal.indices || !primal[c].isFinite()) {
-                    finite = false; break
+                    finite = false
+                    break
                 }
                 act += row.coeffs[t] * primal[c]
                 if (productNeighbors[c].isNotEmpty()) hasProductCol = true
@@ -647,7 +649,8 @@ internal class RltSystem(
             for (t in row.cols.indices) {
                 val c = row.cols[t]
                 if (c !in primal.indices || !primal[c].isFinite()) {
-                    finite = false; break
+                    finite = false
+                    break
                 }
                 act += row.coeffs[t] * primal[c]
                 if (productNeighbors[c].isNotEmpty()) hasProductCol = true
@@ -774,7 +777,9 @@ internal class RltSystem(
             if (!efficacy.isFinite() || efficacy <= efficacyFloor) return
             val key = rltLongCutSignature(cols, longs, rhs)
             if (!localSeen.add(key)) return
-            val cut = Cut(SparseLongRow.takeSorted(cols, longs), Relation.LE, rhs, global = true, family = CutFamily.RLT)
+            val cut = Cut(
+                SparseLongRow.takeSorted(cols, longs), Relation.LE, rhs, global = true, family = CutFamily.RLT,
+            )
             candidates.add(RltCut(cols, dbls, rhsD, efficacy, intCut = cut))
         }
 
@@ -951,7 +956,8 @@ internal class RltCutSeparator : CutSeparator {
                     for (lit in factor.boolLits) {
                         val rawCol = relaxation.boolColOf.getOrElse(Lit.variable(lit)) { -1 }
                         if (rawCol < 0) {
-                            ok = false; break
+                            ok = false
+                            break
                         }
                         val col = canonical[rawCol]
                         val w = constants.coeff(idx++)
@@ -966,7 +972,8 @@ internal class RltCutSeparator : CutSeparator {
                     for (v in factor.vars) {
                         val rawCol = relaxation.intColOf.getOrElse(v) { -1 }
                         if (rawCol < 0) {
-                            ok = false; break
+                            ok = false
+                            break
                         }
                         val col = canonical[rawCol]
                         val w = constants.coeff(idx++)
@@ -990,7 +997,8 @@ internal class RltCutSeparator : CutSeparator {
                         val lit = factor.literals[i]
                         val rawCol = relaxation.boolColOf.getOrElse(Lit.variable(lit)) { -1 }
                         if (rawCol < 0) {
-                            ok = false; break
+                            ok = false
+                            break
                         }
                         val col = canonical[rawCol]
                         val w = factor.weights[i]

@@ -256,7 +256,8 @@ internal class SpatialQuadraticCuts private constructor(
                         val v = mergedExact.getValue(cols[i])
                         val d = v.toDouble()
                         if (!d.isFinite()) {
-                            finite = false; break
+                            finite = false
+                            break
                         }
                         exactList.add(v)
                         dblCoeffs[i] = d
