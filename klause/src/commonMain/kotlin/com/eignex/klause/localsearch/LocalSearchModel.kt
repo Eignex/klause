@@ -42,10 +42,10 @@ class LocalSearchModel private constructor(
      * The pins [assumptions] imply together with the root's own, or `null` when root reasoning refutes them. A
      * `null` is a proof only under [refutesModel].
      */
-    fun pinsUnder(
-        assumptions: Assumptions,
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): Assumptions? = rootPins(assumptions, cancellation)
+    fun pinsUnder(assumptions: Assumptions): Assumptions? = pinsUnder(assumptions, ExecutionControl.Never)
+
+    internal fun pinsUnder(assumptions: Assumptions, cancellation: ExecutionControl): Assumptions? =
+        rootPins(assumptions, cancellation)
 
     /** The two ways a model reaches local search. */
     companion object {

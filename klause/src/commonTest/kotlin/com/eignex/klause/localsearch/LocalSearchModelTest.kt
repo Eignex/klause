@@ -173,7 +173,7 @@ class LocalSearchModelTest {
             assertEquals(0L, sliceCharged)
             assertIs<SolveResult.Sat>(handle.runSlice(sliceControl, Long.MAX_VALUE, -1L))
             assertTrue(sliceCharged > 0L)
-            assertTrue(handle.auxiliaryWork > 0L)
+            assertTrue(handle.work > 0L)
         }
     }
 }
