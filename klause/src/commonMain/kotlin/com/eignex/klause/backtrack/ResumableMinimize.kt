@@ -52,10 +52,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.SingleIntObjective
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.FiniteFactorEnforcer
 import com.eignex.klause.solver.search.PreparingSearchComponent
-import com.eignex.klause.solver.search.SearchAtomRegistry
-import com.eignex.klause.solver.search.SearchComponentSet
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchDecisionBudget
@@ -524,28 +521,21 @@ internal class ResumableMinimize(
             it.attachTo(cp)
         }
         yield(Unit)
-        searchSession = SearchComponentSet(
+        searchSession = params.openFiniteSession(
+            problem,
             buildList {
                 add(cp)
                 addAll(params.componentFactory?.invoke().orEmpty().also { components ->
                     components.forEach(resources::ownComponent)
-                    cp.useEnforcingPeers(components.filterIsInstance<FiniteFactorEnforcer>()
-                        .flatMap { it.enforcingFiniteFactors(problem) }.toSet())
+                    cp.bindPeers(problem, components)
                 })
                 if (lpEngine.lpRelaxer != null) {
                     lpEngine.cpAdapter.attach(session, feasibility = false)
                     add(lpEngine.propagator)
                 }
             },
-            branchers = listOf(brancher),
-        ).session(
-            cancellation = params.cancellation,
-            learnedDb = params.sharedLearnedDb(),
-            atoms = if (params.effectiveIntegerRowLearning(problem) || (rebindable && problem.numIntVars > 0)) {
-                SearchAtomRegistry(problem.numBoolVars)
-            } else {
-                null
-            },
+            brancher,
+            rebindable,
         )
         yield(Unit)
         val seeded = if (deferredInstallation) {

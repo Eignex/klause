@@ -23,11 +23,8 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.FiniteFactorEnforcer
 import com.eignex.klause.solver.search.PreparingSearchComponent
-import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchComponent
-import com.eignex.klause.solver.search.SearchComponentSet
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchDecisionBudget
@@ -308,8 +305,7 @@ internal class CpSatisfactionTraversal(
             components += params.componentFactory?.invoke().orEmpty()
             components.forEach(resources::ownComponent)
             resources.own(AutoCloseable { params.clauseExchange?.onSearchClose(cp.session) })
-            cp.useEnforcingPeers(components.filterIsInstance<FiniteFactorEnforcer>()
-                .flatMap { it.enforcingFiniteFactors(problem) }.toSet())
+            cp.bindPeers(problem, components)
             deferredRoot = deferredInitialization &&
                 (preparedSession != null || components.any { it is PreparingSearchComponent })
             val sharedCancellation = if (deferredRoot) cancelledWhen({
@@ -320,15 +316,8 @@ internal class CpSatisfactionTraversal(
                 if (run == null) propagationCancellation() else params.cancellation()
             } else params.cancellation
             executionControls = SearchExecutionControlAdapter(sharedCancellation, traversal.executionAccounting)
-            val session = SearchComponentSet(components, branchers = listOf(traversal.brancher)).session(
-                cancellation = sharedCancellation,
-                learnedDb = params.sharedLearnedDb(),
-                atoms = if (params.effectiveIntegerRowLearning(problem) || (rebindable && problem.numIntVars > 0)) {
-                    SearchAtomRegistry(problem.numBoolVars)
-                } else {
-                    null
-                },
-                executionControls = executionControls,
+            val session = params.openFiniteSession(
+                problem, components, traversal.brancher, rebindable, executionControls,
             )
             learningSession = session
             val seed = preparedSeed ?: cp.session.seed(params.assumptions)

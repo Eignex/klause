@@ -325,9 +325,16 @@ internal object PortfolioComposition {
 
     private fun annotation(scenario: PortfolioScenario): BacktrackWorkerConfig? {
         val params = scenario.annotationArm ?: return null
-        return BacktrackWorkerConfig(
-            BacktrackWorkerConfig.ofParams(ANNOTATION, params.copy(nodeBudget = scenario.nodeBudget)),
-        )
+        val bounded = if (params.maxLearnedClauses == null) {
+            params.copy(
+                nodeBudget = scenario.nodeBudget,
+                maxLearnedClauses = ANNOTATION_MAX_LEARNED_CLAUSES,
+                tieredLearnedDb = true,
+            )
+        } else {
+            params.copy(nodeBudget = scenario.nodeBudget)
+        }
+        return BacktrackWorkerConfig(BacktrackWorkerConfig.ofParams(ANNOTATION, bounded))
     }
 
     // The caller's btEdit applies after the automatic satisfaction defaults.

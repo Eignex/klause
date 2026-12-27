@@ -32,6 +32,10 @@ internal data class NodeLpSolveOutcome(
 )
 
 internal interface BnbPrimalLpScope {
+    fun pushScope(stepStop: ExecutionControl): Int
+
+    fun popScope(depth: Int)
+
     fun assertBoundsAndSolve(
         bounds: List<BnbBoundChange>,
         workLimit: Long,
@@ -56,10 +60,13 @@ internal class BnbNodeLpDriver(
     tuning: BnbTuning = BnbTuning.DEFAULT,
 ) : AutoCloseable {
     private val compactRetiredRows = tuning.nodeLpCompactRetiredRows
+    private val liveReuseMaxPopDepth = tuning.nodeLpLiveReuseMaxPopDepth
     private val active = BnbPath()
     private var witnessSeq = 1L
     private var nextLocalRowId = 1L
     private var lastSolvedNode: BnbNode? = null
+    private var liveBasisReusable = false
+    private var shallowBacktrackReusable = false
     private var pendingFloatNode: BnbNode? = null
     private val localRowOrigins = MutableLongObjectMap<Any>()
     private val scopedOriginDepths = IntArrayList()
@@ -92,26 +99,52 @@ internal class BnbNodeLpDriver(
     ): Boolean? {
         if (hasPendingFloat(target) && extraBounds.isEmpty() && extraRows.isEmpty()) return true
         pendingFloatNode = null
-        var didPop = false
+        var popLevels = 0
+        var lcaDepth = 0
+        var lcaShared = 0
+        shallowBacktrackReusable = false
         val synced = active.move(
             target, keepConflict = true,
-            retract = { _, depth ->
-                didPop = solver.state.depth > depth
-                if (didPop) {
-                    if (!solver.pop(depth, stop)) return@move false
+            retract = { shared, depth ->
+                lcaShared = shared
+                lcaDepth = depth
+                popLevels = solver.state.depth - depth
+                if (popLevels <= 0) {
+                    true
+                } else if (!solver.pop(depth, stop)) {
+                    false
+                } else {
                     popOriginsAbove(depth)
                     lastSolvedNode = null
+                    true
                 }
-                true
             },
             afterRetraction = {
-                val retired = solver.state.rows.retiredCount
-                !didPop || retired == 0 ||
-                    (retired < compactRetiredRows && retired * 2 < solver.state.rows.size) || compactRows(stop)
+                if (popLevels <= 0) {
+                    true
+                } else {
+                    val retired = solver.state.rows.retiredCount
+                    val needsCompact = retired > 0 &&
+                        (retired >= compactRetiredRows || retired * 2 >= solver.state.rows.size)
+                    if (needsCompact && !compactRows(stop)) {
+                        false
+                    } else {
+                        val enterSteps = if (lcaShared == 0) target.depth + 1 else target.depth - lcaDepth
+                        if (needsCompact || popLevels > liveReuseMaxPopDepth || enterSteps > liveReuseMaxPopDepth) {
+                            liveBasisReusable = false
+                        } else if (liveBasisReusable && solver.hasRetainedFactors) {
+                            shallowBacktrackReusable = true
+                        }
+                        true
+                    }
+                }
             },
         ) { step ->
-            if (step.depth > solver.state.depth && !solver.push(stop)) return@move null
-            applyNodeEdits(step.boundChanges, step.localRows, stop)
+            if (step.depth > solver.state.depth && !solver.push(stop)) {
+                null
+            } else {
+                applyNodeEdits(step.boundChanges, step.localRows, stop)
+            }
         }
         if (synced != true) return synced
         if (extraBounds.isNotEmpty() || extraRows.isNotEmpty()) {
@@ -154,7 +187,13 @@ internal class BnbNodeLpDriver(
             ) {
                 return null
             }
-            lastSolvedNode = null
+            // Monolithic LpScopedSolver.append extends and factorizes the live retained basis once via
+            // prepareBasis; keep live-reuse tracking so the subsequent solve avoids a redundant refactor.
+            if (!liveBasisReusable || !solver.hasRetainedFactors || solver.componentOwnerIdentity != null) {
+                lastSolvedNode = null
+                liveBasisReusable = false
+                shallowBacktrackReusable = false
+            }
             val depth = solver.state.depth
             for (i in localRows.indices) {
                 val origin = localRows[i].origin ?: continue
@@ -203,8 +242,13 @@ internal class BnbNodeLpDriver(
     ): Pair<LpFloatTermination?, FloatLpResult?> {
         val resuming = hasPendingFloat(node)
         if (!resuming) pendingFloatNode = null
-        val directPlunge = !resuming && node.parent != null && lastSolvedNode === node.parent
-        val effectiveWarm = if (resuming || directPlunge) {
+        val reuseLive = !resuming && liveBasisReusable && (
+            lastSolvedNode === node ||
+                (node.parent != null && lastSolvedNode === node.parent) ||
+                shallowBacktrackReusable
+            )
+        shallowBacktrackReusable = false
+        val effectiveWarm = if (resuming || reuseLive) {
             null
         } else {
             warm?.adaptedTo(solver.state.model)
@@ -228,9 +272,10 @@ internal class BnbNodeLpDriver(
         }
         pendingFloatNode = null
         val term = solver.lastFloatTermination
-        lastSolvedNode = node.takeIf {
-            term == LpFloatTermination.OPTIMAL_CANDIDATE || term == LpFloatTermination.INFEASIBLE_CANDIDATE
-        }
+        val solvedClean = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
+            term == LpFloatTermination.INFEASIBLE_CANDIDATE
+        lastSolvedNode = node.takeIf { solvedClean }
+        liveBasisReusable = solvedClean
         lastFloatRecession = attempt?.first?.floatRecession
         return term to attempt?.second
     }
@@ -290,7 +335,7 @@ internal class BnbNodeLpDriver(
     ): BnbProbeResult? {
         if (iterationLimit <= 0 || stop()) return null
         pendingFloatNode = null
-        var liveFactors = lastSolvedNode != null
+        var liveFactors = liveBasisReusable
         return try {
             solver.probeColumn(
                 column,
@@ -318,7 +363,11 @@ internal class BnbNodeLpDriver(
         } finally {
             // Retain `lastSolvedNode` when live dual-feasible LU factors survived probing so the next
             // candidate or child plunge avoids a redundant refactorization.
-            if (!liveFactors) lastSolvedNode = null
+            if (!liveFactors) {
+                lastSolvedNode = null
+                liveBasisReusable = false
+                shallowBacktrackReusable = false
+            }
         }
     }
 
@@ -353,9 +402,21 @@ internal class BnbNodeLpDriver(
         val savedDepth = solver.state.depth
         if (!solver.push(stop)) return null
         pendingFloatNode = null
-        var liveFactors = lastSolvedNode != null
+        var liveFactors = liveBasisReusable
         var appendedRow = false
         val scope = object : BnbPrimalLpScope {
+            override fun pushScope(stepStop: ExecutionControl): Int {
+                if (stepStop()) return -1
+                val depthBefore = solver.state.depth
+                return if (solver.push(stepStop)) depthBefore else -1
+            }
+
+            override fun popScope(depth: Int) {
+                if (solver.state.depth > depth) {
+                    solver.pop(depth, ExecutionControl.Never)
+                }
+            }
+
             override fun assertBoundsAndSolve(
                 bounds: List<BnbBoundChange>,
                 workLimit: Long,
@@ -414,7 +475,11 @@ internal class BnbNodeLpDriver(
             if (shouldCompact && compactRows(ExecutionControl.Never)) {
                 liveFactors = false
             }
-            if (!liveFactors) lastSolvedNode = null
+            if (!liveFactors) {
+                lastSolvedNode = null
+                liveBasisReusable = false
+                shallowBacktrackReusable = false
+            }
         }
     }
 
@@ -441,7 +506,11 @@ internal class BnbNodeLpDriver(
         if (rows.isEmpty()) return true
         if (solver.floatPaused || stop()) return false
         val appended = solver.append(emptyList(), rows, scoped = false, token = stop)
-        if (appended) lastSolvedNode = null
+        if (appended) {
+            lastSolvedNode = null
+            liveBasisReusable = false
+            shallowBacktrackReusable = false
+        }
         return appended
     }
 
@@ -452,12 +521,17 @@ internal class BnbNodeLpDriver(
         }
         pendingFloatNode = null
         lastSolvedNode = null
+        liveBasisReusable = false
+        shallowBacktrackReusable = false
         stats.observeSolve()
         val attempt = solver.solveFloat(warm = null, token = stop)
         val metrics = solver.lastMetrics
         stats.observeEngineCost(LpRoute.ROOT, metrics)
         lastFloatRecession = attempt?.first?.floatRecession
-        return NodeLpSolveOutcome(solver.lastFloatTermination, attempt?.second, metrics.pivots)
+        val term = solver.lastFloatTermination
+        liveBasisReusable = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
+            term == LpFloatTermination.INFEASIBLE_CANDIDATE
+        return NodeLpSolveOutcome(term, attempt?.second, metrics.pivots)
     }
 
     // Pop the LP back to depth 0 while keeping any depth-0 root entry in the held path.
@@ -469,6 +543,8 @@ internal class BnbNodeLpDriver(
         }
         active.retainRoot()
         lastSolvedNode = null
+        liveBasisReusable = false
+        shallowBacktrackReusable = false
         pendingFloatNode = null
         return true
     }
@@ -477,12 +553,16 @@ internal class BnbNodeLpDriver(
     fun resetSyncTracking() {
         active.clear()
         lastSolvedNode = null
+        liveBasisReusable = false
+        shallowBacktrackReusable = false
         pendingFloatNode = null
     }
 
     // Invalidate live-plunge basis reuse without clearing the held path (e.g., after probing another objective).
     fun clearLastSolved() {
         lastSolvedNode = null
+        liveBasisReusable = false
+        shallowBacktrackReusable = false
         pendingFloatNode = null
     }
 

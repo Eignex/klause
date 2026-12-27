@@ -10,6 +10,7 @@ import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.boundsMidpoint
 import com.eignex.klause.backtrack.selector.needsConflictFactors
 import com.eignex.klause.backtrack.selector.needsPropagationImplied
+import com.eignex.klause.backtrack.selector.primitiveUnassignOrNull
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.values
@@ -17,6 +18,7 @@ import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.LeafColumns
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.VariableUndoListener
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.BranchingConflict
@@ -83,12 +85,25 @@ internal class BacktrackBrancher(
         variables.onSessionCreated(session)
         session.collectConflictFactors = variables.needsConflictFactors()
         if (params.phaseSaving || params.targetPhasing) {
-            session.retractingListener = { phase.capture(it, session) }
+            session.retractingListener = VariableUndoListener { phase.capture(it, session) }
         }
         if (variables.tracksUnassign) {
             val numBool = session.problem.numBoolVars
-            session.unassignListener = { encoded ->
-                variables.onUnassign(if (encoded < numBool) VarRef.Bool(encoded) else VarRef.IntVar(encoded - numBool))
+            val primitive = variables.primitiveUnassignOrNull()
+            session.primitiveUnassignListener = if (primitive != null) {
+                VariableUndoListener { encoded ->
+                    if (encoded < numBool) {
+                        primitive.onUnassignBool(encoded)
+                    } else {
+                        primitive.onUnassignInt(encoded - numBool)
+                    }
+                }
+            } else {
+                VariableUndoListener { encoded ->
+                    variables.onUnassign(
+                        if (encoded < numBool) VarRef.Bool(encoded) else VarRef.IntVar(encoded - numBool),
+                    )
+                }
             }
         }
     }

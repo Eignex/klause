@@ -603,6 +603,8 @@ class PortfolioCompositionTest {
             val params = (plan.arms[source] as BacktrackWorkerConfig).recipe.build(1L, null)
             assertSame(SmallestDomain, params.variableSelector)
             assertSame(budget, params.nodeBudget)
+            assertEquals(ANNOTATION_MAX_LEARNED_CLAUSES, params.maxLearnedClauses)
+            assertTrue(params.tieredLearnedDb)
         }
     }
 

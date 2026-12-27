@@ -307,32 +307,34 @@ internal class ElementPropagator(
             state.refPayload[factorId] = fresh
             fresh
         }
-        val delta = state.drainIntEventDirtyVars(factorId)
-        var changed = cache.cachedDoms[0] == null
-        if (!changed) {
+        val changed = if (cache.cachedDoms[0] == null) {
+            state.clearIntEventDirtyVars(factorId)
+            true
+        } else {
             val idxDom = state.intDomains[idx]
-            for (vid in delta) {
-                val k = cache.posOf[vid]
-                if (k < 0 || cache.cachedDoms[k] === state.intDomains[vid]) continue
-                if (vid == idx || vid == result) {
-                    changed = true
-                    break
-                }
-                var pos = cache.cellFirstPos[vid]
-                while (pos >= 0) {
-                    if (indexOffset + pos.toLong() in idxDom) {
-                        changed = true
-                        break
-                    }
-                    pos = cache.cellNextPos[pos]
-                }
-                if (changed) break
-            }
+            state.anyIntEventDirtyVar(factorId) { vid -> isDirtyVarLive(state, cache, idxDom, vid) }
         }
         if (!changed) return true
         if (!elementPropagateVarArray(state, cache)) return false
         for (k in intVars.indices) cache.cachedDoms[k] = state.intDomains[intVars[k]]
         return true
+    }
+
+    private fun isDirtyVarLive(
+        state: PropagationState,
+        cache: ElementCache,
+        idxDom: IntDomain,
+        vid: Int,
+    ): Boolean {
+        val k = cache.posOf[vid]
+        if (k < 0 || cache.cachedDoms[k] === state.intDomains[vid]) return false
+        if (vid == idx || vid == result) return true
+        var pos = cache.cellFirstPos[vid]
+        while (pos >= 0) {
+            if (indexOffset + pos.toLong() in idxDom) return true
+            pos = cache.cellNextPos[pos]
+        }
+        return false
     }
 
     private fun taggedValuesPayload(tag: Int, values: LongArrayList): IntArray = IntArray(1 + 2 * values.size) { k ->

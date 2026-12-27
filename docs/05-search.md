@@ -27,7 +27,15 @@ flowchart TD
     U --> P
 ```
 
-Decisions are recorded on a *trail*, an ordered log of everything decided and everything
+One engine runs this loop with two ways to keep the unfinished work. A depth-first
+frontier keeps the choices still to try at each level of the current path. A best-bound
+frontier keeps open nodes explicitly and can give a promising sibling to another worker.
+Both give the engine one region at a time. A region stays with its worker while it checks
+a candidate and decides whether to split. If a slice ends partway through, the region
+stays available for the next slice. Only when every region has been accounted for can
+the engine decide what exhaustion proves.
+
+Depth-first search records decisions on a *trail*, an ordered log of everything decided and everything
 deduced, with the reason for each deduction. Every decision opens a new level. Undoing a
 level takes the log back to where it was, so nothing has to be copied when the search
 moves between branches.
@@ -215,7 +223,7 @@ exhausted. If it is still undecided, the search cannot claim to have covered the
 space. In numerical mode the answer may then be `UNKNOWN`. It does not trigger an exact
 computation.
 
-## The other traversal: branch and bound
+## The best-bound frontier
 
 Conflict-driven search is depth-first and trusts learning to keep it from returning to old
 mistakes. That works well when conflicts are frequent and explain a lot. In a purely
@@ -232,9 +240,8 @@ On closed linear models the worker solves an LP and splits on variables that cam
 fractional. Optimization favors the node with the lowest bound, since the lowest bound
 among all open nodes is a bound for the whole problem. Feasibility search breaks ties
 depth-first so a first solution turns up quickly. The worker estimates how much each split
-will raise the cost from earlier splits
-on the same variable, and tests candidates by brief trial solves while that experience is
-thin.
+will raise the cost from earlier splits on the same variable, and tests candidates by
+brief trial solves while that experience is thin.
 
 On the pumps, the root LP costs 19.8 with `x = 10`, `y = 2`, `a = 1` and `b = 0.2`. The
 only fractional choice is `b`. With `b = 0` the demand cannot be met, and with `b = 1` the

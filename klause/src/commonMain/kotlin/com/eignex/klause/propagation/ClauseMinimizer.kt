@@ -37,6 +37,7 @@ internal interface ReasonGraph {
 // strictly stronger implied clause, so the result stays an asserting nogood.
 internal class ClauseMinimizer(private val state: PropagationState, private val graph: ReasonGraph) {
     private var inClause = DynamicBits()
+    private var litInClause = DynamicBits()
     private var toDrop = DynamicBits()
     private val toDropVars = IntArrayList()
     private val redundancyCache = MutableIntIntMap()
@@ -128,13 +129,19 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
         if (uipCount != 1 || Lit.variable(uip) >= state.problem.numBoolVars) return clause
 
         val universeSize = graph.universeSize()
+        val litUniverse = universeSize * 2
+        litInClause = ensureSized(litInClause, litUniverse)
         toDrop = ensureSized(toDrop, universeSize)
         toDropVars.clear()
+        for (i in 0 until clause.size) {
+            val lit = clause[i]
+            if (lit in 0 until litUniverse) litInClause[lit] = true
+        }
         try {
             state.forEachBinaryPartner(uip) { x ->
                 val neg = x xor 1 // ¬x
                 val v = Lit.variable(neg)
-                if (neg != uip && v < universeSize && !toDrop[v] && clauseContains(clause, neg)) {
+                if (neg != uip && neg in 0 until litUniverse && !toDrop[v] && litInClause[neg]) {
                     toDrop[v] = true
                     toDropVars.add(v)
                 }
@@ -149,14 +156,12 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
             }
             return out
         } finally {
+            for (i in 0 until clause.size) {
+                val lit = clause[i]
+                if (lit in 0 until litUniverse) litInClause[lit] = false
+            }
             for (i in 0 until toDropVars.size) toDrop[toDropVars[i]] = false
         }
-    }
-
-    // Clauses are short, so a scan beats a per-conflict set allocation.
-    private fun clauseContains(clause: IntArrayList, lit: Int): Boolean {
-        for (i in 0 until clause.size) if (clause[i] == lit) return true
-        return false
     }
 
     // Redundant iff every antecedent chain ends in a clause literal or a level-0 fact; a decision leaf or a level

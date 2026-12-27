@@ -70,4 +70,31 @@ class SpatialPointPolishTest {
         assertEquals(2.0, point[1], 1e-12)
         assertEquals(0.0, point[2], 1e-12)
     }
+
+    @Test
+    fun `damped backtracking should converge when a full newton step overshoots a nonconvex constraint`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                column(BnbColumnKind.REAL, 0.0, 2.0),
+                column(BnbColumnKind.REAL, 0.0, 2.0),
+                column(BnbColumnKind.REAL, 0.0, 4.0),
+            ),
+            linearRows = listOf(
+                SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 2.0, upper = 2.0),
+                SpatialLinearRow(intArrayOf(2), doubleArrayOf(1.0), lower = 0.75, upper = 0.75),
+            ),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2)),
+            objective = null,
+        )
+        val start = doubleArrayOf(0.95, 1.05, 0.75)
+
+        val undamped = SpatialPointPolish(graph, 1e-6, BnbTuning.DEFAULT.copy(polishLineSearchBacktracks = 0))
+        assertNull(undamped.polish(start, ExecutionControl.Never))
+
+        val damped = SpatialPointPolish(graph, 1e-6, BnbTuning.DEFAULT)
+        val point = assertNotNull(damped.polish(start, ExecutionControl.Never))
+        assertEquals(2.0, point[0] + point[1], 1e-9)
+        assertEquals(0.75, point[0] * point[1], 1e-9)
+        assertEquals(0.75, point[2], 1e-9)
+    }
 }

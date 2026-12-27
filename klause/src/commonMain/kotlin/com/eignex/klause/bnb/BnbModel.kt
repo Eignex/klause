@@ -336,6 +336,7 @@ internal data class BnbConfig(
     // open nodes reach maxOpenNodes, which forces plunging to bound heap growth without dropping nodes; a
     // positive restartNodeInterval ends the current plunge after that many processed nodes.
     val plungeLimit: Int = 16,
+    val preIncumbentPlungeLimit: Int = plungeLimit,
     val restartNodeInterval: Long = 0L,
     val inRootRestarts: Boolean = true,
     val rootCutRounds: Boolean = true,

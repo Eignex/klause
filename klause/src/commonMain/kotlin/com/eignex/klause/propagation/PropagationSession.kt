@@ -168,7 +168,13 @@ class PropagationSession private constructor(
             state.unassignListener = value
         }
 
-    internal var retractingListener: ((Int) -> Unit)?
+    internal var primitiveUnassignListener: VariableUndoListener?
+        get() = state.primitiveUnassignListener
+        set(value) {
+            state.primitiveUnassignListener = value
+        }
+
+    internal var retractingListener: VariableUndoListener?
         get() = state.retractingListener
         set(value) {
             state.retractingListener = value
@@ -722,6 +728,10 @@ class PropagationSession private constructor(
     /** Current bool value: pinned by decision OR forced by propagation. `null` = free. */
     fun boolValue(v: Int): Boolean? = state.boolValues[v]
 
+    internal fun boolAssignedAt(v: Int): Boolean = state.assignments.assignedAt(v)
+
+    internal fun boolValueAt(v: Int): Boolean = state.assignments.valueAt(v)
+
     internal inline fun forEachAssignedBool(action: (Int, Boolean) -> Unit) {
         explanationState.assignments.forEachAssigned(action)
     }
@@ -739,7 +749,7 @@ class PropagationSession private constructor(
         leafColumns = columns
     }
 
-    internal fun needsBoolDecision(v: Int): Boolean = state.boolValues[v] == null && leafColumns?.bool(v) != true
+    internal fun needsBoolDecision(v: Int): Boolean = !state.assignments.assignedAt(v) && leafColumns?.bool(v) != true
 
     internal fun needsIntDecision(v: Int): Boolean = !state.intDomains[v].isFixed && leafColumns?.int(v) != true
 

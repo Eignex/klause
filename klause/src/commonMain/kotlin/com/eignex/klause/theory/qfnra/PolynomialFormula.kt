@@ -13,6 +13,7 @@ import com.eignex.klause.ir.children
 import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.polynomialDistinctEncoding
 import com.eignex.klause.lowering.polynomialSelectionEncoding
+import com.eignex.klause.solver.search.BooleanRegionResult
 import com.eignex.klause.util.foldGraph
 import com.eignex.klause.util.postOrder
 import com.eignex.util.collections.IntArrayDeque
@@ -719,22 +720,11 @@ internal class ConditionedPolynomialAssumptions(
         if (!state.initialize() || !state.assignConstantAtoms(atoms)) {
             return ForcedAssumptionState.Conflict(PolynomialConflictCore.EMPTY)
         }
-        while (true) {
-            arithmetic.step()
-            val conflict = state.propagateConflict()
-            if (conflict != PolynomialBooleanPropagation.NO_CONFLICT) {
-                if (!state.analyzeAndBackjump(conflict)) {
-                    return ForcedAssumptionState.Conflict(PolynomialConflictCore.EMPTY)
-                }
-                continue
-            }
-            if (state.currentLevel >= assumptionLits.size) break
-            when (state.assumeNext()) {
-                BooleanDecideOutcome.DECIDED, BooleanDecideOutcome.RESTARTED -> Unit
-                BooleanDecideOutcome.ASSUMPTION_CONFLICT ->
-                    return ForcedAssumptionState.Conflict(coreFromIndices(state.conflictAssumptionIndices))
-                BooleanDecideOutcome.COMPLETE -> break
-            }
+        when (state.search(assumptionsOnly = true)) {
+            BooleanRegionResult.Witness -> Unit
+            BooleanRegionResult.Refuted -> return ForcedAssumptionState.Conflict(PolynomialConflictCore.EMPTY)
+            BooleanRegionResult.AssumptionConflict ->
+                return ForcedAssumptionState.Conflict(coreFromIndices(state.conflictAssumptionIndices))
         }
         val forcedAtoms = ArrayList<PolynomialAtom>()
         val forcedNodes = IntArrayList()
@@ -758,18 +748,10 @@ internal class ConditionedPolynomialAssumptions(
             assumptions = assumptionLits,
         )
         if (!state.initialize() || !state.assignConstantAtoms(atoms)) return PolynomialConflictCore.EMPTY
-        while (true) {
-            arithmetic.step()
-            val conflict = state.propagateConflict()
-            if (conflict != PolynomialBooleanPropagation.NO_CONFLICT) {
-                if (!state.analyzeAndBackjump(conflict)) return PolynomialConflictCore.EMPTY
-                continue
-            }
-            when (state.decideNext()) {
-                BooleanDecideOutcome.DECIDED, BooleanDecideOutcome.RESTARTED -> Unit
-                BooleanDecideOutcome.COMPLETE -> return null
-                BooleanDecideOutcome.ASSUMPTION_CONFLICT -> return coreFromIndices(state.conflictAssumptionIndices)
-            }
+        return when (state.search()) {
+            BooleanRegionResult.Witness -> null
+            BooleanRegionResult.Refuted -> PolynomialConflictCore.EMPTY
+            BooleanRegionResult.AssumptionConflict -> coreFromIndices(state.conflictAssumptionIndices)
         }
     }
 }

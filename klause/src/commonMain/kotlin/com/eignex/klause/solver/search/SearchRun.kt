@@ -274,146 +274,144 @@ class SearchRun internal constructor(
                 )?.let { return it }
             }
         }
-        while (true) {
+        return checkNotNull(traversal.drive())
+    }
+
+    private val traversal = TrailedSearch()
+
+    private inner class TrailedSearch : SearchEngine<SearchRunEvent>() {
+        private var branches: List<SearchDecision> = emptyList()
+
+        override fun admit(): SearchStep {
             val pollDue = cancellationPoller.due()
             if (session.consumeCancellationPollRequest() || pollDue) {
-                if (session.cancelled()) {
-                    return lifecycle.onCancellation(session).toEvent(SearchComponentStop.Site.ExecutionControl)
-                        ?: finish(SearchRunEvent.Indeterminate.Cancelled)
-                }
+                if (session.cancelled()) return cancelled()
                 cancellationPoller.rearm()
             }
-            when (val node = if (pendingCheck) SearchNodeDisposition.Expand else nodePolicy.beforeBranch(session)) {
-                SearchNodeDisposition.Expand -> Unit
+            return SearchStep.Select
+        }
 
+        private fun cancelled(): SearchStep = emit(
+            lifecycle.onCancellation(session).toEvent(SearchComponentStop.Site.ExecutionControl)
+                ?: finish(SearchRunEvent.Indeterminate.Cancelled),
+        )
+
+        override fun evaluate(): SearchStep {
+            if (pendingCheck) return checkLeaf()
+            when (val node = nodePolicy.beforeBranch(session)) {
+                SearchNodeDisposition.Expand -> Unit
                 SearchNodeDisposition.Prune -> {
                     observer.onConflict(null)
                     failuresWithoutReason++
-                    if (!backtrack()) return stopAfterBacktrack()
-                    continue
+                    return SearchStep.Refuted
                 }
-
-                is SearchNodeDisposition.Backjump -> {
-                    observer.onConflict(null)
-                    observer.onLearnedNodeBackjump()
-                    when (applyLearnedConflict(node.consequence, retainPropagation = true)) {
-                        SearchLearnedConflictResult.Resume -> continue
-
-                        SearchLearnedConflictResult.Exhausted -> return finish(SearchRunEvent.Exhausted)
-
-                        SearchLearnedConflictResult.Chronological -> if (!backtrack()) return stopAfterBacktrack()
-
-                        SearchLearnedConflictResult.Indeterminate -> {
-                            if (learnedPropagationPending) return pauseLearnedPropagation()
-                            return finish(
-                                SearchRunEvent.Indeterminate.Component, SearchComponentStop.Site.LearnedConflict,
-                            )
-                        }
-
-                        is SearchLearnedConflictResult.Backjump -> error("learned conflict cascade did not terminate")
-                    }
-                    continue
-                }
-
-                SearchNodeDisposition.Indeterminate -> return finish(
-                    SearchRunEvent.Indeterminate.Component, SearchComponentStop.Site.NodePolicy,
+                is SearchNodeDisposition.Backjump -> return backjump(node)
+                SearchNodeDisposition.Indeterminate -> return emit(
+                    finish(SearchRunEvent.Indeterminate.Component, SearchComponentStop.Site.NodePolicy),
                 )
-
-                // Nothing was decided at this node yet, so the frame stack resumes here unchanged.
-                SearchNodeDisposition.Pause -> return SearchRunEvent.Paused
+                SearchNodeDisposition.Pause -> return SearchStep.Pause
             }
-            when (val alternatives = if (pendingCheck) Alternatives.Leaf else alternatives()) {
-                is Alternatives.Leaf -> {
-                    val leaf = session.checkForRun()
-                    if (leaf === SearchSession.LeafCheckResult.Rebranch) {
-                        pendingCheck = false
-                        continue
-                    }
-                    when (val result = (leaf as SearchSession.LeafCheckResult.Check).result.also {
-                        pendingCheck = it == ComponentCheck.Paused
-                    }) {
-                        ComponentCheck.Paused -> return SearchRunEvent.Paused
+            val choices = alternatives() ?: return checkLeaf()
+            if (session.consumeCancellationPollRequest() && session.cancelled()) return cancelled()
+            if (choices.isEmpty()) return SearchStep.Refuted
+            if (restartDue()) return SearchStep.Restart
+            branches = choices
+            return SearchStep.Split
+        }
 
-                        ComponentCheck.Feasible -> {
-                            params.restart.onSolution()
-                            val model = session.model().also {
-                                lastModel = it
-                                observer.onModel(it)
-                            }
-                            completeModel(model)?.let { return it }
-                        }
-
-                        is ComponentCheck.Infeasible -> {
-                            observer.onConflict(null)
-                            if (session.decisionLevel == queryRoot) {
-                                session.recordQueryRootConflict(result.explanation)
-                            }
-                            when (resolveExplainedConflict(result.explanation)) {
-                                LearnedOutcome.RESUMED -> {
-                                    if (decisionsSinceRestart > 0 &&
-                                        params.restart.shouldRestart(decisionsSinceRestart)
-                                    ) {
-                                        restart()?.let { return it }
-                                    }
-                                    continue
-                                }
-
-                                LearnedOutcome.ABANDONED -> {
-                                    if (!backtrack()) return stopAfterBacktrack()
-                                    continue
-                                }
-
-                                LearnedOutcome.UNAPPLIED -> Unit
-                            }
-                            retainExplanation(result.explanation)
-                            if (decisionsSinceRestart > 0 && params.restart.shouldRestart(decisionsSinceRestart)) {
-                                restart()?.let { return it }
-                                continue
-                            }
-                            if (!resolveConflict() && !backtrack()) {
-                                return stopAfterBacktrack()
-                            }
-                        }
-
-                        ComponentCheck.Indeterminate -> {
-                            val cancelledDisposition =
-                                if (session.cancelled()) lifecycle.onCancellation(session) else null
-                            if (cancelledDisposition == SearchRunDisposition.Pause) return SearchRunEvent.Paused
-                            if (cancelledDisposition != null) {
-                                rememberIndeterminate()
-                                return cancelledDisposition.toEvent(SearchComponentStop.Site.ExecutionControl)
-                                    ?: finish(SearchRunEvent.Indeterminate.Cancelled)
-                            }
-                            retainLeaf()
-                            if (!backtrack()) return stopAfterBacktrack(indeterminate = true)
-                        }
-                    }
-                }
-
-                is Alternatives.Branch -> {
-                    if (session.consumeCancellationPollRequest() && session.cancelled()) {
-                        return lifecycle.onCancellation(session).toEvent(SearchComponentStop.Site.ExecutionControl)
-                            ?: finish(SearchRunEvent.Indeterminate.Cancelled)
-                    }
-                    if (alternatives.decisions.isEmpty()) {
-                        if (!backtrack()) return stopAfterBacktrack()
-                        continue
-                    }
-                    if (decisionsSinceRestart > 0 && params.restart.shouldRestart(decisionsSinceRestart)) {
-                        restart()?.let { return it }
-                        continue
-                    }
-                    frontier.split(alternatives.decisions)
-                    when (advanceFrontier(fresh = true)) {
-                        TrailAdvance.Expanded -> Unit
-                        TrailAdvance.Paused -> return SearchRunEvent.Paused
-                        TrailAdvance.Cancelled -> return cancelledAssertion()
-                        TrailAdvance.Budget -> return finish(SearchRunEvent.Indeterminate.Budget)
-                        TrailAdvance.Exhausted -> if (!backtrack()) return stopAfterBacktrack()
-                    }
-                }
+        private fun backjump(node: SearchNodeDisposition.Backjump): SearchStep {
+            observer.onConflict(null)
+            observer.onLearnedNodeBackjump()
+            return when (applyLearnedConflict(node.consequence, retainPropagation = true)) {
+                SearchLearnedConflictResult.Resume -> SearchStep.Next
+                SearchLearnedConflictResult.Exhausted -> emit(finish(SearchRunEvent.Exhausted))
+                SearchLearnedConflictResult.Chronological -> SearchStep.Refuted
+                SearchLearnedConflictResult.Indeterminate -> emit(
+                    if (learnedPropagationPending) pauseLearnedPropagation()
+                    else finish(SearchRunEvent.Indeterminate.Component, SearchComponentStop.Site.LearnedConflict),
+                )
+                is SearchLearnedConflictResult.Backjump -> error("learned conflict cascade did not terminate")
             }
         }
+
+        private fun checkLeaf(): SearchStep {
+            val leaf = session.checkForRun()
+            if (leaf === SearchSession.LeafCheckResult.Rebranch) {
+                pendingCheck = false
+                return SearchStep.Next
+            }
+            val result = (leaf as SearchSession.LeafCheckResult.Check).result
+            pendingCheck = result == ComponentCheck.Paused
+            return when (result) {
+                ComponentCheck.Paused -> SearchStep.Pause
+                ComponentCheck.Feasible -> SearchStep.Candidate
+                ComponentCheck.Indeterminate -> SearchStep.Unresolved
+                is ComponentCheck.Infeasible -> conflict(result.explanation)
+            }
+        }
+
+        private fun conflict(explanation: SearchExplanation?): SearchStep {
+            observer.onConflict(null)
+            if (session.decisionLevel == queryRoot) session.recordQueryRootConflict(explanation)
+            when (resolveExplainedConflict(explanation)) {
+                LearnedOutcome.RESUMED -> return if (restartDue()) SearchStep.Restart else SearchStep.Next
+                LearnedOutcome.ABANDONED -> return SearchStep.Refuted
+                LearnedOutcome.UNAPPLIED -> retainExplanation(explanation)
+            }
+            if (restartDue()) return SearchStep.Restart
+            return if (resolveConflict()) SearchStep.Next else SearchStep.Refuted
+        }
+
+        override fun accept(): SearchStep {
+            params.restart.onSolution()
+            val model = session.model()
+            lastModel = model
+            observer.onModel(model)
+            return completeModel(model)?.let(::emit) ?: SearchStep.Next
+        }
+
+        override fun split(): SearchStep {
+            frontier.split(branches)
+            branches = emptyList()
+            return when (advanceFrontier(fresh = true)) {
+                TrailAdvance.Expanded -> SearchStep.Next
+                TrailAdvance.Paused -> SearchStep.Pause
+                TrailAdvance.Cancelled -> emit(cancelledAssertion())
+                TrailAdvance.Budget -> emit(finish(SearchRunEvent.Indeterminate.Budget))
+                TrailAdvance.Exhausted -> SearchStep.Refuted
+            }
+        }
+
+        override fun unresolved(): SearchStep {
+            val disposition = if (session.cancelled()) lifecycle.onCancellation(session) else null
+            if (disposition == SearchRunDisposition.Pause) return SearchStep.Pause
+            if (disposition != null) {
+                rememberIndeterminate()
+                return emit(
+                    disposition.toEvent(SearchComponentStop.Site.ExecutionControl)
+                        ?: finish(SearchRunEvent.Indeterminate.Cancelled),
+                )
+            }
+            retainLeaf()
+            return retreat(indeterminate = true)
+        }
+
+        override fun refuted(): SearchStep = retreat(indeterminate = false)
+
+        private fun retreat(indeterminate: Boolean): SearchStep = when {
+            backtrack() -> SearchStep.Next
+            frontier.empty && !pendingCancellation && !pendingAdvance && !budgetInterrupted -> SearchStep.Exhausted
+            else -> emit(stopAfterBacktrack(indeterminate))
+        }
+
+        private fun restartDue(): Boolean =
+            decisionsSinceRestart > 0 && params.restart.shouldRestart(decisionsSinceRestart)
+
+        override fun restart(): SearchStep = this@SearchRun.restart()?.let(::emit) ?: SearchStep.Next
+
+        override fun exhausted(): SearchRunEvent = stopAfterBacktrack()
+
+        override fun pause(): SearchRunEvent = SearchRunEvent.Paused
     }
 
     internal fun surfaceSkippedModel() {
@@ -500,14 +498,12 @@ class SearchRun internal constructor(
             ?: finish(SearchRunEvent.Indeterminate.Cancelled)
     }
 
-    private fun alternatives(): Alternatives {
-        val decisions = if (branchSources == null) {
+    private fun alternatives(): List<SearchDecision>? =
+        if (branchSources == null) {
             booleanBranching.alternatives(session) ?: session.unassignedLemmaBranch() ?: session.branchAlternatives()
         } else {
             branchSelection.alternatives(branchSources)
         }
-        return if (decisions == null) Alternatives.Leaf else Alternatives.Branch(decisions)
-    }
 
     private fun advanceFrontier(fresh: Boolean = false): TrailAdvance =
         frontier.advance(fresh, ::beforeDecision, ::enterDecision)
@@ -880,11 +876,6 @@ class SearchRun internal constructor(
         session.beginTraversal()
         cancellationPoller.reset()
         params.restart.beginRun()
-    }
-
-    private sealed interface Alternatives {
-        data object Leaf : Alternatives
-        data class Branch(val decisions: List<SearchDecision>) : Alternatives
     }
 
     private fun consumeDecision(decision: SearchDecision): Boolean {

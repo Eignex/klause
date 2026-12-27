@@ -882,4 +882,61 @@ class SymmetryBreakingTest {
         assertFalse(cancelled)
         assertTrue(result.changed)
     }
+
+    @Test
+    fun `component scoped refinement should finish many disconnected clauses without exhausting work`() {
+        val components = 60
+        val factors = ArrayList<Clause>(components * 2)
+        val objectiveBools = HashSet<Int>(components)
+        for (i in 0 until components) {
+            val base = 3 * i
+            objectiveBools.add(base)
+            factors.add(Clause(intArrayOf(pos(base), pos(base + 1), pos(base + 2))))
+            factors.add(Clause(intArrayOf(Lit.make(base + 1, false), Lit.make(base + 2, false))))
+        }
+        val problem = Problem(components * 3, 0, emptyArray(), factors).bake()
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        val budget = PresolveBudget(500_000L)
+
+        val result = SymmetryBreaking.breakOnMatrix(
+            matrix = matrix,
+            cursor = matrix.newCursor(),
+            isFinite = true,
+            objectiveBoolVars = objectiveBools,
+            control = budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertFalse(result.infeasible)
+        assertFalse(result.interrupted)
+        assertTrue(result.changed)
+        val reduced = checkNotNull(PresolveMatrixCodec.materialize(matrix))
+        assertEquals(components * 3, reduced.factors.count { it is Clause })
+    }
+
+    @Test
+    fun `split profile mismatch should reject non isomorphic regular components while keeping internal symmetries`() {
+        // K_{3,3} (0..5) and the triangular prism (6..11) are both 3-regular with 6 vertices and 9 edges,
+        // so they share one base colour cell and identical component sizes, diverging only on refinement splits.
+        val edges = listOf(
+            0 to 3, 0 to 4, 0 to 5,
+            1 to 3, 1 to 4, 1 to 5,
+            2 to 3, 2 to 4, 2 to 5,
+            6 to 7, 7 to 8, 8 to 6,
+            9 to 10, 10 to 11, 11 to 9,
+            6 to 9, 7 to 10, 8 to 11,
+        )
+        val factors = edges.map { (u, v) -> Clause(intArrayOf(pos(u), pos(v))) }
+        val problem = Problem(12, 0, emptyArray(), factors).bake()
+
+        val presolved = Presolver.run(problem, symConfig)
+        val reduced = presolved.problem
+
+        assertTrue(presolved.passesFired.isNotEmpty())
+        assertTrue(countFeasible(reduced) in 1 until countFeasible(problem))
+        val symmetry = reduced.factors.filterIsInstance<SymmetryHandling>().single()
+        for ((_, boolMap) in symmetry.generators) {
+            for (v in 0 until 6) assertTrue(boolMap[v] in 0 until 6)
+            for (v in 6 until 12) assertTrue(boolMap[v] in 6 until 12)
+        }
+    }
 }
