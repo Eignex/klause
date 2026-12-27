@@ -905,7 +905,7 @@ internal class DualSimplexPhase(
             for (i in 0 until nG) elig[greaterStart + i] = greaterScratch[i]
 
             if (nL > 0 && (unboundedLess || acc + capLess >= target)) {
-                slowSplits = if (nL > span - (span ushr 2)) slowSplits + 1 else 0
+                slowSplits = if (nL > span - span / DUAL_BFRT_MIN_SHRINK_DIVISOR) slowSplits + 1 else 0
                 hi = equalStart
                 continue
             }
@@ -954,7 +954,7 @@ internal class DualSimplexPhase(
                     ratioBuf, pivotRowEntry, leavingRow, enforced, model, numerical, zeroObjective,
                 )
             }
-            slowSplits = if (nG > span - (span ushr 2)) slowSplits + 1 else 0
+            slowSplits = if (nG > span - span / DUAL_BFRT_MIN_SHRINK_DIVISOR) slowSplits + 1 else 0
         }
         // Stable insertion sort of the small active slice [lo, hi).
         for (i in lo + 1 until hi) {
@@ -1007,7 +1007,7 @@ internal class DualSimplexPhase(
         slowSplits: Int,
     ): Double {
         val span = hi - lo
-        if (slowSplits >= 3) {
+        if (slowSplits >= DUAL_BFRT_SLOW_SPLIT_LIMIT) {
             val step = ((slowSplits.toLong() * GOLDEN_GAMMA) ushr 33).toInt()
             return ratioBuf[elig[lo + (step % span)]]
         }

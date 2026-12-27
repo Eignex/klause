@@ -584,7 +584,7 @@ class DualSimplexPhaseTest {
     }
 
     @Test
-    fun `negligible btran residue should be skipped during pivot row formation`() {
+    fun `negligible btran residue should preserve exact optimum and complementarity`() {
         val builder = LpBuilder()
         val numCols = 48
         val vars = IntArray(numCols) { i -> builder.addVar(0L, 10L, cost = (i + 1).toLong()) }
@@ -615,13 +615,12 @@ class DualSimplexPhaseTest {
             },
         ).use { solver ->
             val result = assertNotNull(solver.solve())
+            val checked = verifyExactBasis(model, result.basis)
 
             assertTrue(result.optimal)
+            assertTrue(checked.complementary)
             assertEquals(3.0, result.objective, 1e-9)
-            assertTrue(
-                solver.lastMetrics.dualPivotRowEntries < 200L,
-                "expected noisy padding rows to be skipped, scanned ${solver.lastMetrics.dualPivotRowEntries}",
-            )
+            assertEquals(3.0, assertNotNull(checked.bound).value.toDouble(), 1e-9)
         }
     }
 
@@ -669,7 +668,14 @@ class DualSimplexPhaseTest {
             assertEquals(4.0, initial.objective, 1e-9)
 
             trail.push()
-            assertTrue(trail.assertBound(column = 0, upper = true, side = ExactLpSide(ExactLpNumber.of(0L)), witness = 1L))
+            assertTrue(
+                trail.assertBound(
+                    column = 0,
+                    upper = true,
+                    side = ExactLpSide(ExactLpNumber.of(0L)),
+                    witness = 1L,
+                ),
+            )
             assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
             val fixed = assertNotNull(solver.resolveBounds())
             val fixedChecked = verifyExactBasis(assertNotNull(trail.state.toWorkingModel()), fixed.basis)

@@ -16,6 +16,13 @@ internal const val SIMPLEX_CANCEL_POLL: Int = 32
 // insertion sort. Below 16 elements, linear insertion sort beats another 3-way partition pass.
 internal const val DUAL_BFRT_PARTITION_CUTOFF: Int = 16
 
+// Bound-flipping ratio test fallback guards against adversarial pivot orders: a partition that removes less
+// than `1 / DUAL_BFRT_MIN_SHRINK_DIVISOR` of the active span counts as slow, and after
+// `DUAL_BFRT_SLOW_SPLIT_LIMIT` consecutive slow splits pivot choice switches from median-of-3 to a
+// deterministic pseudo-random index. Exceeding only changes pivot selection; termination stays guaranteed.
+internal const val DUAL_BFRT_MIN_SHRINK_DIVISOR: Int = 4
+internal const val DUAL_BFRT_SLOW_SPLIT_LIMIT: Int = 3
+
 // Pivots run per checkpoint quantum in exact optimization; yields to checkpoint() and resumes up to pivotLimit.
 internal const val EXACT_OPTIMIZATION_PIVOT_QUANTUM: Int = 20
 
