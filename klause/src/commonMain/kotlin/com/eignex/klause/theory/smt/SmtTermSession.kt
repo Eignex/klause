@@ -180,7 +180,7 @@ class SmtTermSession(
             equalityLiteralProvider = { ctx, a, b -> sharer.equalityLiteral(ctx, a, b) },
             onNewTerm = { ccNode, sortId -> onDynamicTheoryTerm(ccNode, sortId) },
             isFiniteNonDatatypeSort = ::isFiniteSortId,
-        )
+        ).also { it.attachArrays(arrays) }
 
         atoms = SearchAtomRegistry(0)
         branching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)
@@ -1500,28 +1500,41 @@ class SmtTermSession(
         }
 
         val heights = MutableIntIntMap()
-        var maxHeight = 0
+        val hasFreeDescendant = MutableIntIntMap()
+        var maxConcreteDepth = maxBaseDepth
+        var maxFreeHeight = 0
         for (i in 0 until postOrder.size) {
             val rep = postOrder[i]
             val app = dtSnap.constructorForRep(rep)
             var h = 0
+            var hasFree = app == null
             if (app != null) {
                 for (arg in app.args) {
                     if (ccSnap.sortOf(arg) in datatypeDeclarations) {
-                        val ch = heights.getOrDefault(ccSnap.representative(arg), 0) + 1
+                        val childRep = ccSnap.representative(arg)
+                        val ch = heights.getOrDefault(childRep, 0) + 1
                         if (ch > h) h = ch
+                        if (hasFreeDescendant.getOrDefault(childRep, 0) == 1) hasFree = true
                     }
                 }
             }
             heights.put(rep, h)
-            if (h > maxHeight) maxHeight = h
+            hasFreeDescendant.put(rep, if (hasFree) 1 else 0)
+            if (hasFree) {
+                if (h > maxFreeHeight) maxFreeHeight = h
+            } else {
+                val depth = h + maxBaseDepth
+                if (depth > maxConcreteDepth) maxConcreteDepth = depth
+            }
         }
 
-        // Assign distinct values to constructor-free infinite E-classes using disjoint depth bands.
+        // Assign distinct values to constructor-free infinite E-classes using disjoint depth bands,
+        // extending each recursive sort's previous witness so shared spines stay linear in size.
         val repValues = HashMap<Int, SmtTermValue.Datatype>(dtReps.size * 2)
         val cycleCache = HashMap<Int, List<RecursiveCycleStep>?>()
+        val lastWitness = HashMap<Int, Pair<SmtTermValue.Datatype, Int>>()
         var freshIndex = 0
-        var nextMinDepth = maxBaseDepth + maxHeight + 1
+        var nextMinDepth = maxConcreteDepth + 1
         for (i in 0 until postOrder.size) {
             val rep = postOrder[i]
             if (dtSnap.constructorForRep(rep) != null) continue
@@ -1532,8 +1545,9 @@ class SmtTermSession(
             val value = if (datatypes.isRecursiveSort(sortId)) {
                 val cycle = cycleCache.getOrPut(sortId) { findRecursiveCycle(sortId) }
                 if (cycle != null) {
-                    var cur = base
-                    var curDepth = baseDepths.getOrDefault(sortId, 0)
+                    val previous = lastWitness[sortId]
+                    var cur = previous?.first ?: base
+                    var curDepth = previous?.second ?: baseDepths.getOrDefault(sortId, 0)
                     while (curDepth < nextMinDepth) {
                         for (step in cycle.asReversed()) {
                             val stepDecl = datatypeDeclarations.getValue(step.sortId)
@@ -1552,10 +1566,11 @@ class SmtTermSession(
                             curDepth = nextDepth
                         }
                     }
-                    nextMinDepth = curDepth + maxHeight + 1
+                    lastWitness[sortId] = cur to curDepth
+                    nextMinDepth = curDepth + maxFreeHeight + 1
                     cur
                 } else {
-                    base
+                    buildFreshNonRecursiveDatatypeValue(decl, base, k, maxInt, maxReal, ::defaultFieldValue)
                 }
             } else {
                 buildFreshNonRecursiveDatatypeValue(decl, base, k, maxInt, maxReal, ::defaultFieldValue)
