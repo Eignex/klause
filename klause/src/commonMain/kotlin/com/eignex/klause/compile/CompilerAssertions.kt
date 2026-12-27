@@ -455,13 +455,13 @@ internal fun Lowering.assertRegular(expr: RegularExpr) {
 
 internal fun Lowering.assertIntCompare(expr: IntCompare) {
     val (op, normBound) = normalize(expr.op, 0L)
-    val combined = subtract(affine(lift(expr.left)), affine(lift(expr.right)))
+    val combined = subtractForComparison(affine(lift(expr.left)), affine(lift(expr.right)))
     val coeffs = combined.coeffs
-    val bound = normBound - combined.constant.toLong()
+    val bound = normBound - combined.constant
     emitTopLevelCmp(coeffs, op, bound)
 }
 
-internal fun Lowering.emitTopLevelCmp(coeffs: Map<Int, Int>, op: IntCmpOp, bound: Long) {
+internal fun Lowering.emitTopLevelCmp(coeffs: Map<Int, Long>, op: IntCmpOp, bound: Long) {
     if (coeffs.isEmpty()) {
         if (!constRelationHolds(op.toLinearOp(), bound)) {
             factors.postContradiction(newBoolVar())
@@ -484,12 +484,12 @@ internal fun Lowering.emitTopLevelCmp(coeffs: Map<Int, Int>, op: IntCmpOp, bound
     }
 }
 
-internal fun Lowering.emitSingleVar(varId: Int, coeff: Int, op: IntCmpOp, bound: Long) {
+internal fun Lowering.emitSingleVar(varId: Int, coeff: Long, op: IntCmpOp, bound: Long) {
     // For c ≠ ±1 a Linear factor avoids dividing the bound by c.
-    factors += if (coeff == -1) {
+    factors += if (coeff == -1L) {
         Linear(longArrayOf(1L), intArrayOf(varId), op.mirrored().toLinearOp(), -bound)
     } else {
-        Linear(longArrayOf(coeff.toLong()), intArrayOf(varId), op.toLinearOp(), bound)
+        Linear(longArrayOf(coeff), intArrayOf(varId), op.toLinearOp(), bound)
     }
 }
 

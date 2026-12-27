@@ -317,9 +317,9 @@ internal class Lowering(
 
     fun reifyIntCompare(expr: IntCompare): Int {
         val (op, normBound) = normalize(expr.op, 0L)
-        val combined = subtract(affine(lift(expr.left)), affine(lift(expr.right)))
+        val combined = subtractForComparison(affine(lift(expr.left)), affine(lift(expr.right)))
         val coeffs = combined.coeffs
-        val bound = normBound - combined.constant.toLong()
+        val bound = normBound - combined.constant
         if (coeffs.isEmpty()) return if (constRelationHolds(op.toLinearOp(), bound)) trueLit() else falseLit()
         if (coeffs.size == 1) {
             val (id, c) = coeffs.entries.first()
@@ -338,12 +338,12 @@ internal class Lowering(
         return Lit.make(aux, positive = !negated)
     }
 
-    internal fun reifySingleVar(varId: Int, coeff: Int, op: IntCmpOp, bound: Long): Int {
+    internal fun reifySingleVar(varId: Int, coeff: Long, op: IntCmpOp, bound: Long): Int {
         // Normalize so the var has unit coefficient when possible; else fall back to a reified Linear.
         val (effectiveOp, effectiveBound) = when (coeff) {
-            1 -> op to bound
-            -1 -> op.mirrored() to -bound
-            else -> return reifyRow(longArrayOf(coeff.toLong()), intArrayOf(varId), op, bound)
+            1L -> op to bound
+            -1L -> op.mirrored() to -bound
+            else -> return reifyRow(longArrayOf(coeff), intArrayOf(varId), op, bound)
         }
         val aux = newBoolVar()
         factors += Linear.reified(
@@ -404,7 +404,7 @@ private fun Lowering.run(def: SchemaDef<SchemaEntry>): CompiledSchema {
 
             is NominalSpec -> {
                 val ids = LinkedHashMap<String, Int>()
-                for (label in entry.labels) ids[label] = newBoolVar()
+                for (label in entry.labels) ids.getOrPut(label) { newBoolVar() }
                 nominalIndicators[name] = ids
                 val lits = IntArray(ids.size)
                 var i = 0

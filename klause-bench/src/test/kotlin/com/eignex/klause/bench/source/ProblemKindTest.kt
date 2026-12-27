@@ -32,6 +32,33 @@ class ProblemKindTest {
             Arguments.of("[2] +1 x1 >= 1 ;", true),
             Arguments.of("* min: comment\n+1 x1 >= 1 ;", false),
         )
+
+        @JvmStatic
+        fun xcsp3Sources(): List<Arguments> = listOf(
+            Arguments.of(
+                """<instance format="XCSP3" type="CSP"><!-- <objectives> removed -->""" +
+                    """<variables><var id="x">0..1</var></variables></instance>""",
+                false,
+            ),
+            Arguments.of(
+                """<instance format="XCSP3" type="CSP"><!-- type="COP" <objective/> -->""" +
+                    """<variables><var id="x">0..1</var></variables></instance>""",
+                false,
+            ),
+            Arguments.of(
+                """<instance format="XCSP3" type="CSP"><objectives/></instance>""",
+                false,
+            ),
+            Arguments.of(
+                """<instance format="XCSP3" type="COP"><variables><var id="x">0..1</var></variables></instance>""",
+                true,
+            ),
+            Arguments.of(
+                """<instance><variables><var id="x">0..1</var></variables>""" +
+                    """<objectives><minimize>x</minimize></objectives></instance>""",
+                true,
+            ),
+        )
     }
 
     @Test
@@ -66,6 +93,19 @@ class ProblemKindTest {
     ) {
         val source = root.resolve("source.opb").toFile().apply { writeText(text) }
         val ref = ProblemRef("source", Format.OPB, ProblemSource.Prepared(source), Category.CSP, Expected.Unknown)
+
+        assertEquals(cop, ProblemKind.isCop(ref))
+    }
+
+    @ParameterizedTest
+    @MethodSource("xcsp3Sources")
+    fun `XCSP3 classification should ignore commented objectives and read active declarations`(
+        text: String,
+        cop: Boolean,
+        @TempDir root: Path,
+    ) {
+        val source = root.resolve("source.xml").toFile().apply { writeText(text) }
+        val ref = ProblemRef("source", Format.XCSP3, ProblemSource.Prepared(source), Category.CSP, Expected.Unknown)
 
         assertEquals(cop, ProblemKind.isCop(ref))
     }

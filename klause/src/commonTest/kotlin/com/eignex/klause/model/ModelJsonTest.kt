@@ -140,6 +140,23 @@ class ModelJsonTest {
     }
 
     @Test
+    fun `flat sums and conjunctions should serialize and round trip without stack overflow`() {
+        val sum = IntSum(List(1_000) { x })
+        val conjunction = And(List(1_000) { p })
+        val deepJson = Json { maxNestingDepth = 3_000 }
+
+        val sumText = Json.encodeToString(IntExpr.serializer(), sum)
+        val andText = Json.encodeToString(BoolExpr.serializer(), conjunction)
+        val sumElement = Json.encodeToJsonElement(IntExpr.serializer(), sum)
+        val andElement = Json.encodeToJsonElement(BoolExpr.serializer(), conjunction)
+
+        assertEquals(sum, deepJson.decodeFromString(IntExpr.serializer(), sumText))
+        assertEquals(conjunction, deepJson.decodeFromString(BoolExpr.serializer(), andText))
+        assertEquals(sum, Json.decodeFromJsonElement(IntExpr.serializer(), sumElement))
+        assertEquals(conjunction, Json.decodeFromJsonElement(BoolExpr.serializer(), andElement))
+    }
+
+    @Test
     fun `chains nested in the right operand keep their grouping`() {
         assertShapes(
             IntExpr.serializer(),
