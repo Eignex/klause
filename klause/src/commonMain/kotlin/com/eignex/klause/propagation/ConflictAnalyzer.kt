@@ -223,7 +223,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             state.arithmeticLearningTrace?.record("analysis.decline.root")
             return@boundedAnalysis AnalysisResult.NotApplicable
         }
-        if (handle >= native.baseCount) {
+        if (handle >= state.problem.numFactors) {
             state.noteLearnedUse(handle)
             recomputeLearnedLbd(handle, seedSlice.data, seedSlice.start, seedSlice.end)
         }
