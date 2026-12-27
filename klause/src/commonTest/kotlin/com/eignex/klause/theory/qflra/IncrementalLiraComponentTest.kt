@@ -332,6 +332,62 @@ class IncrementalLiraComponentTest {
         }
     }
 
+    @Test
+    fun `empty incremental arithmetic component should accept dynamic variables added mid-search`() {
+        IncrementalLiraComponent().use { lira ->
+            var added = -1
+            val peer = object : SearchComponent {
+                override fun check(context: SearchContext): ComponentCheck {
+                    if (added < 0) {
+                        added = lira.addIntVariable(lower = bigIntOf(4), upper = bigIntOf(4))
+                    }
+                    return ComponentCheck.Feasible
+                }
+            }
+            val session = startedSession(1, lira, peer)
+
+            val result = assertIs<SearchResult.Satisfied>(session.solve(1))
+            assertTrue(added >= 0)
+            assertEquals(bigIntOf(4), result.model.valueOf(SearchExactIntValue(SourceIntId(added))))
+        }
+    }
+
+    @Test
+    fun `pre-reduced guarded parity contradiction should force complement literal across backtracking`() {
+        IncrementalLiraComponent().use { lira ->
+            val x = lira.addIntVariable(lower = bigIntOf(0), upper = bigIntOf(2))
+            val y = lira.addIntVariable(lower = bigIntOf(0), upper = bigIntOf(2))
+            // b0 <=> (2x - 2y = 1): impossible for integers, so b0 must be false while its complement holds.
+            assertTrue(
+                lira.addGuardedRow(
+                    Lit.make(0, true),
+                    listOf(intTerm(x, 2), intTerm(y, -2)),
+                    LinearOp.EQ,
+                    BigFraction.ONE,
+                    reified = true,
+                ),
+            )
+            // b1 => (x + y >= 3) and !b1 => (x + y <= 1), exercising partial propagation and backtracking.
+            assertTrue(
+                lira.addGuardedRow(
+                    Lit.make(1, true),
+                    listOf(intTerm(x, 1), intTerm(y, 1)),
+                    LinearOp.GE,
+                    BigFraction.of(3L, 1L),
+                    reified = false,
+                ),
+            )
+
+            val session = startedSession(2, lira)
+            val result = assertIs<SearchResult.Satisfied>(session.solve(2))
+            assertEquals(false, result.model.valueOf(com.eignex.klause.solver.search.SearchBoolValue(0)))
+            val xv = assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(x))))
+            val yv = assertNotNull(result.model.valueOf(SearchExactIntValue(SourceIntId(y))))
+            assertTrue(xv >= bigIntOf(0) && xv <= bigIntOf(2))
+            assertTrue(yv >= bigIntOf(0) && yv <= bigIntOf(2))
+        }
+    }
+
     private fun intTerm(variable: Int, coeff: Long): SourceBoundTerm =
         SourceBoundTerm(SearchIntValue(variable), BigFraction.of(coeff, 1L))
 }

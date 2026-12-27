@@ -220,4 +220,26 @@ class EqualitySharingComponentTest {
             }
         }
     }
+
+    @Test
+    fun `arrangement check should batch multiple CC disequalities into distinct integer values`() {
+        IncrementalLiraComponent().use { lira ->
+            val cc = CongruenceClosureComponent()
+            val sharer = EqualitySharingComponent(cc, lira)
+
+            val terms = IntArray(4) { cc.addConstant(sort = 1) }
+            val vars = IntArray(4) { lira.addIntVariable(lower = bigIntOf(0), upper = bigIntOf(3)) }
+            for (i in terms.indices) sharer.shareIntTerm(terms[i], vars[i])
+            for (i in terms.indices) {
+                for (j in i + 1 until terms.size) {
+                    cc.separate(terms[i], terms[j])
+                }
+            }
+
+            val session = startedSession(0, cc, lira, sharer)
+            val sat = assertIs<SearchResult.Satisfied>(session.solve(0))
+            val values = vars.map { assertNotNull(sat.model.valueOf(SearchExactIntValue(SourceIntId(it)))) }
+            assertEquals(4, values.toSet().size)
+        }
+    }
 }

@@ -1354,7 +1354,7 @@ class ExactLiraSearchComponent internal constructor(
         }
         val hasNumericVars = model.numRealVars > 0 || model.numIntVars > 0
         val partialConflictOnly = completeTraversalObserved && unassignedBooleans > 0 &&
-            context.decisionLevel > 0 && hasNumericVars &&
+            (context.decisionLevel > 0 || !firstNumericalQuery) && hasNumericVars &&
             solveContext.certificationPolicy === ProductionLpCertificationPolicy
         if (completeTraversalObserved && acceptsRetainedSourcePoint()) {
             if (!context.consumeCheck()) return ComponentResult.Indeterminate
