@@ -1318,6 +1318,9 @@ internal class RevisedSimplex(
         }
     }
 
+    override val hasRetainedFactors: Boolean
+        get() = activeSolve == null && basisLifecycle.kept && basisLifecycle.factorized
+
     override fun retainedBasis(): Basis? {
         if (activeSolve != null) return null
         if (!basisLifecycle.kept || !basisLifecycle.factorized || basicVar.distinct().size != m ||
@@ -1759,8 +1762,14 @@ internal class RevisedSimplex(
             if (cancellation()) observations.termination = LpFloatTermination.CANCELLED
             return CoreStepOutcome.Done(null)
         }
-        var kept = reuse && basisLifecycle.kept && basisLifecycle.factorized
+        val hadLive = basisLifecycle.kept && basisLifecycle.factorized
+        var kept = reuse && hadLive
         basisLifecycle.kept = false
+        if (!kept && warm != null && hadLive && warm.basicVars.contentEquals(basicVar) &&
+            tryWarmStart(warm)
+        ) {
+            kept = true
+        }
         if (pricing.crashViolatedLogicals && reset && kept && warm == null && enforced == null &&
             !preparedCrashAttempted && model.exactState?.depth == 0 &&
             basicValueCache.model == null &&
@@ -1923,16 +1932,30 @@ internal class RevisedSimplex(
                 solvedExactState = model.exactState
                 CoreStepOutcome.Done(stopped(LpFloatTermination.INFEASIBLE_CANDIDATE))
             }
-            DualPhaseResult.STOPPED -> CoreStepOutcome.Done(
-                stopped(
-                    checkNotNull(dualPhase.termination),
-                    if (!feasibilityOnly && dualPhase.publishStoppedBound) {
-                        boundOnly(beta, refresh = !dualPhase.betaCurrent)
-                    } else {
-                        null
+            DualPhaseResult.STOPPED -> {
+                val reason = checkNotNull(dualPhase.termination)
+                val bounded = if (!feasibilityOnly && dualPhase.publishStoppedBound) {
+                    boundOnly(beta, refresh = !dualPhase.betaCurrent)
+                } else {
+                    null
+                }
+                val keepLive = bounded != null && basisLifecycle.factorized &&
+                    (reason == LpFloatTermination.PIVOTS || reason == LpFloatTermination.WORK)
+                CoreStepOutcome.Done(
+                    stopped(reason, bounded).also {
+                        if (keepLive) {
+                            basisLifecycle.kept = true
+                            basicValueCache.retain(
+                                model,
+                                numerical,
+                                status,
+                                beta,
+                                unpriced = progress.dualCarriedPricingUsed,
+                            )
+                        }
                     },
-                ),
-            )
+                )
+            }
         }
     }
 
