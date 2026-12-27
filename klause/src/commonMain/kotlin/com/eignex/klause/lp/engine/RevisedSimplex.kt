@@ -1712,8 +1712,18 @@ internal class RevisedSimplex(
                 is CoreStepOutcome.Done -> return step.result
                 is CoreStepOutcome.Restart -> {
                     if (!beginRestart(progress)) return stopped(requireNotNull(observations.termination))
+                    val restartBlock = tuning.perturbationMaxRounds + 1
+                    if (step.enforced == null && tuning.perturbationMaxRounds > 0 &&
+                        progress.restarts >= 2 * restartBlock
+                    ) {
+                        costPerturbation.clear()
+                        return solvePrimalCore(null, reuse = false, reset = false, progress = progress)
+                    }
                     curWarm = null
-                    curReuse = true
+                    val resetCold = step.enforced == null && tuning.perturbationMaxRounds > 0 &&
+                        progress.restarts == restartBlock
+                    curReuse = !resetCold
+                    if (resetCold) basisLifecycle.kept = false
                     curEnforced = step.enforced
                     curReset = false
                 }
@@ -2856,6 +2866,11 @@ internal class RevisedSimplex(
                 is CoreStepOutcome.Done -> return step.result
                 is CoreStepOutcome.Restart -> {
                     if (!beginRestart(progress)) return stopped(requireNotNull(observations.termination))
+                    if (tuning.perturbationMaxRounds > 0 &&
+                        progress.restarts >= 3 * (tuning.perturbationMaxRounds + 1)
+                    ) {
+                        return stopped(LpFloatTermination.NUMERICAL)
+                    }
                     curWarm = null
                     curReuse = true
                     curReset = false

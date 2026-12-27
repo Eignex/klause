@@ -103,9 +103,9 @@ internal class DualSimplexPhase(
         // Whether an iterate's basic values are in `beta`, so a solve that stops short can still hand
         // back its bound. The buffer is reused, and holds the last iterate the loop completed.
         var haveBeta = false
-        var pivotsSincePerturb = 0L
         iterations@ while (control.iterationsRemain(progress)) {
             monitor.checkpoint(progress)
+            progress.dualEpochSteps++
             val iteration = progress.dualIterations++
             // Cooperative deadline, phased off the first iteration so a spent budget never starts.
             if (iteration % SIMPLEX_CANCEL_POLL == 0 && cancellation()) {
@@ -221,11 +221,14 @@ internal class DualSimplexPhase(
             val dualStallThreshold = maxOf(tuning.dualStallThreshold, 2 * model.m)
             val dualEpochLimit = tuning.dualStallEpochFactor.toLong() * dualStallThreshold.toLong()
             if (!feasibilityOnly && !zeroObjective && enforced == null &&
-                (progress.dualStallPressure >= dualStallThreshold || pivotsSincePerturb >= dualEpochLimit)
+                (progress.dualStallPressure >= dualStallThreshold || progress.dualEpochSteps >= dualEpochLimit)
             ) {
                 progress.dualStallPressure = 0
-                pivotsSincePerturb = 0L
-                if (costPerturbation.install(model, numerical, operations, work)) {
+                progress.dualEpochSteps = 0L
+                progress.dualEscalations++
+                if (progress.dualEscalations <= tuning.perturbationMaxRounds &&
+                    costPerturbation.install(model, numerical, operations, work)
+                ) {
                     reducedPricing.clear()
                     monitor.checkpoint(progress)
                     if (cancellation()) return stop(LpFloatTermination.CANCELLED, false)
@@ -380,7 +383,6 @@ internal class DualSimplexPhase(
             val dualStep = maxOf(0.0, ratioBuf[q])
             progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
                 dualStep, tolerance)
-            pivotsSincePerturb++
             if (dualStep <= tolerance || choice.ministep) {
                 progress.dualStallPressure++
             } else {
