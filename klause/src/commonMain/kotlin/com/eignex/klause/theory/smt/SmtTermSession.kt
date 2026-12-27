@@ -1361,11 +1361,19 @@ class SmtTermSession(
         val intVals = Array<BigInt?>(lira.intVarCount) { v -> lira.currentIntValue(v) ?: BIG_ZERO }
         val realVals = Array<BigFraction?>(lira.realVarCount) { v -> lira.currentRealValue(v) ?: BigFraction.ZERO }
         val ccSnap: CongruenceModel = cc.snapshotModel()
-        val datatypeRepValues = synthesizeDatatypeValues(ccSnap, dtSnap, intVals, realVals)
+        val rawDatatypeRepValues = synthesizeDatatypeValues(ccSnap, dtSnap, intVals, realVals)
         val affineSnapshot = termAffine.toList()
         val evalAffine: (Int) -> BigFraction? = { termId ->
             affineSnapshot.getOrNull(termId)?.evaluate(intVals, realVals)
         }
+        val arrayCanonicalReps = synthesizeArrayCanonicalReps(
+            ccSnap = ccSnap,
+            boolVals = boolVals,
+            evalAffine = evalAffine,
+            allSelects = allSelects,
+            datatypeRepValues = rawDatatypeRepValues,
+        )
+        val datatypeRepValues = canonicalizeDatatypeArrayFields(rawDatatypeRepValues, arrayCanonicalReps)
         val appsCopy = HashMap<Int, List<Pair<List<SmtTerm>, SmtTerm>>>(functionApps.size * 2)
         for ((symId, list) in functionApps) appsCopy[symId] = list.toList()
         return SmtTermModel(
@@ -1379,7 +1387,220 @@ class SmtTermSession(
             arrayStores = arrayStoreEntries.toList(),
             datatypeSelectors = allSelectors,
             datatypeRepValues = datatypeRepValues,
+            arrayCanonicalReps = arrayCanonicalReps,
         )
+    }
+
+    private fun synthesizeArrayCanonicalReps(
+        ccSnap: CongruenceModel,
+        boolVals: BooleanArray,
+        evalAffine: (Int) -> BigFraction?,
+        allSelects: List<SmtArraySelectEntry>,
+        datatypeRepValues: Map<Int, SmtTermValue.Datatype>,
+    ): IntArray {
+        val repsBySortId = MutableIntObjectMap<IntArrayList>()
+        val seenReps = IntHashSet()
+        val sortIdsList = IntArrayList()
+        for (node in 0 until ccSnap.termCount) {
+            val sortId = ccSnap.sortOf(node)
+            if (idToSort.getOrNull(sortId) !is SmtTermSort.Array) continue
+            val rep = ccSnap.representative(node)
+            if (!seenReps.add(rep)) continue
+            var list = repsBySortId[sortId]
+            if (list == null) {
+                list = IntArrayList(4)
+                repsBySortId.put(sortId, list)
+                sortIdsList.add(sortId)
+            }
+            list.add(rep)
+        }
+        if (sortIdsList.size == 0) return IntArray(0)
+
+        val selectsByRep = MutableIntObjectMap<ArrayList<SmtArraySelectEntry>>()
+        for (sel in allSelects) {
+            val ccNode = termCcNode[sel.array.id]
+            if (ccNode !in 0 until ccSnap.termCount) continue
+            val rep = ccSnap.representative(ccNode)
+            val list = selectsByRep[rep] ?: ArrayList<SmtArraySelectEntry>(2).also { selectsByRep.put(rep, it) }
+            list.add(sel)
+        }
+        val storeByResultRep = MutableIntObjectMap<SmtArrayStoreEntry>()
+        for (st in arrayStoreEntries) {
+            val resNode = termCcNode[st.result.id]
+            val baseNode = termCcNode[st.base.id]
+            if (resNode !in 0 until ccSnap.termCount || baseNode !in 0 until ccSnap.termCount) continue
+            val rep = ccSnap.representative(resNode)
+            val baseRep = ccSnap.representative(baseNode)
+            if (rep != baseRep && storeByResultRep[rep] == null) {
+                storeByResultRep.put(rep, st)
+            }
+        }
+
+        val orderedSortIds = ArrayList<Int>(sortIdsList.size).apply {
+            for (i in 0 until sortIdsList.size) add(sortIdsList[i])
+            sortWith(compareBy({ arraySortDepth(idToSort[it]) }, { it }))
+        }
+
+        val concreteByRep = HashMap<Int, CanonicalArrayValue>(seenReps.size * 2)
+        val canonicalReps = IntArray(ccSnap.termCount) { it }
+        val baseDatatypeValues = computeBaseDatatypeValues()
+
+        fun defaultElementKey(sort: SmtTermSort): Any = when (sort) {
+            SmtTermSort.Bool -> false
+            SmtTermSort.Int -> BIG_ZERO
+            SmtTermSort.Real -> BigFraction.ZERO
+            is SmtTermSort.Uninterpreted -> -1
+            is SmtTermSort.Array -> CanonicalArrayValue(sort, emptyMap())
+            is SmtTermSort.Datatype -> sortIds[sort]?.let { baseDatatypeValues[it] } ?: Unit
+        }
+
+        fun termValueKey(term: SmtTerm): Any = when (val sort = term.sort) {
+            SmtTermSort.Bool -> {
+                val lit = termBoolLit[term.id]
+                val variable = lit ushr 1
+                val assigned = if (variable in boolVals.indices) boolVals[variable] else false
+                if ((lit and 1) == 0) assigned else !assigned
+            }
+
+            SmtTermSort.Int -> evalAffine(term.id)?.num ?: BIG_ZERO
+            SmtTermSort.Real -> evalAffine(term.id) ?: BigFraction.ZERO
+            is SmtTermSort.Uninterpreted -> {
+                val node = termCcNode[term.id]
+                if (node in 0 until ccSnap.termCount) ccSnap.representative(node) else -1
+            }
+
+            is SmtTermSort.Datatype -> {
+                val node = termCcNode[term.id]
+                val rep = if (node in 0 until ccSnap.termCount) ccSnap.representative(node) else -1
+                datatypeRepValues[rep] ?: rep
+            }
+
+            is SmtTermSort.Array -> {
+                val node = termCcNode[term.id]
+                val rep = if (node in 0 until ccSnap.termCount) ccSnap.representative(node) else -1
+                concreteByRep[rep] ?: CanonicalArrayValue(sort, emptyMap())
+            }
+        }
+
+        val building = IntHashSet()
+        fun buildArrayValue(sort: SmtTermSort.Array, rep: Int): CanonicalArrayValue {
+            concreteByRep[rep]?.let { return it }
+            if (!building.add(rep)) return CanonicalArrayValue(sort, emptyMap())
+            val result = try {
+                val defaultElem = defaultElementKey(sort.element)
+                val store = storeByResultRep[rep]
+                val entryMap = LinkedHashMap<Any, Any>()
+                if (store != null) {
+                    val baseRep = ccSnap.representative(termCcNode[store.base.id])
+                    if (baseRep !in building) {
+                        for ((k, v) in buildArrayValue(sort, baseRep).entries) entryMap[k] = v
+                    }
+                }
+                selectsByRep[rep]?.forEach { sel ->
+                    val idxKey = termValueKey(sel.index)
+                    val elemKey = termValueKey(sel.result)
+                    if (elemKey == defaultElem) entryMap.remove(idxKey) else entryMap[idxKey] = elemKey
+                }
+                if (store != null) {
+                    val idxKey = termValueKey(store.index)
+                    val elemKey = termValueKey(store.value)
+                    if (elemKey == defaultElem) entryMap.remove(idxKey) else entryMap[idxKey] = elemKey
+                }
+                CanonicalArrayValue(sort, entryMap)
+            } finally {
+                building.remove(rep)
+            }
+            concreteByRep[rep] = result
+            return result
+        }
+
+        for (sortId in orderedSortIds) {
+            val sort = idToSort[sortId] as SmtTermSort.Array
+            val reps = repsBySortId[sortId] ?: continue
+            val sortedReps = reps.toIntArray().also { it.sort() }
+            val canonicalByValue = HashMap<CanonicalArrayValue, Int>(sortedReps.size * 2)
+            for (rep in sortedReps) {
+                val value = buildArrayValue(sort, rep)
+                val canonical = canonicalByValue.getOrPut(value) { rep }
+                canonicalReps[rep] = canonical
+            }
+        }
+        return canonicalReps
+    }
+
+    private fun arraySortDepth(sort: SmtTermSort): Int = when (sort) {
+        is SmtTermSort.Array -> 1 + maxOf(arraySortDepth(sort.index), arraySortDepth(sort.element))
+        else -> 0
+    }
+
+    private fun computeBaseDatatypeValues(): Map<Int, SmtTermValue.Datatype> {
+        if (datatypeDeclarations.isEmpty()) return emptyMap()
+        val baseValues = HashMap<Int, SmtTermValue.Datatype>(datatypeDeclarations.size * 2)
+        fun defaultField(sort: SmtTermSort): SmtTermValue? = when (sort) {
+            SmtTermSort.Bool -> SmtTermValue.Bool(false)
+            SmtTermSort.Int -> SmtTermValue.Int(BIG_ZERO)
+            SmtTermSort.Real -> SmtTermValue.Real(BigFraction.ZERO)
+            is SmtTermSort.Uninterpreted -> SmtTermValue.Uninterpreted(sort, -1)
+            is SmtTermSort.Array -> SmtTermValue.Array(sort, -1)
+            is SmtTermSort.Datatype -> sortIds[sort]?.let { baseValues[it] }
+        }
+        var progress = true
+        while (progress) {
+            progress = false
+            for ((sortId, decl) in datatypeDeclarations) {
+                if (sortId in baseValues) continue
+                for (ctor in decl.constructors) {
+                    val args = ArrayList<SmtTermValue>(ctor.fields.size)
+                    var ok = true
+                    for (field in ctor.fields) {
+                        val v = defaultField(field.sort)
+                        if (v == null) {
+                            ok = false
+                            break
+                        }
+                        args.add(v)
+                    }
+                    if (ok) {
+                        baseValues[sortId] = SmtTermValue.Datatype(decl.sort, ctor.name, args)
+                        progress = true
+                        break
+                    }
+                }
+            }
+        }
+        return baseValues
+    }
+
+    private fun canonicalizeDatatypeArrayFields(
+        datatypeRepValues: Map<Int, SmtTermValue.Datatype>,
+        arrayCanonicalReps: IntArray,
+    ): Map<Int, SmtTermValue.Datatype> {
+        if (datatypeRepValues.isEmpty() || arrayCanonicalReps.isEmpty()) return datatypeRepValues
+        fun rewriteValue(value: SmtTermValue): SmtTermValue = when (value) {
+            is SmtTermValue.Array -> {
+                val rep = value.representative
+                val canonical = if (rep in arrayCanonicalReps.indices) arrayCanonicalReps[rep] else rep
+                if (canonical == rep) value else SmtTermValue.Array(value.sort, canonical)
+            }
+
+            is SmtTermValue.Datatype -> {
+                var changed = false
+                val rewritten = ArrayList<SmtTermValue>(value.arguments.size)
+                for (arg in value.arguments) {
+                    val next = rewriteValue(arg)
+                    if (next !== arg) changed = true
+                    rewritten.add(next)
+                }
+                if (changed) SmtTermValue.Datatype(value.sort, value.constructor, rewritten) else value
+            }
+
+            else -> value
+        }
+        val out = HashMap<Int, SmtTermValue.Datatype>(datatypeRepValues.size * 2)
+        for ((rep, dtVal) in datatypeRepValues) {
+            out[rep] = rewriteValue(dtVal) as SmtTermValue.Datatype
+        }
+        return out
     }
 
     private fun synthesizeDatatypeValues(
@@ -1700,6 +1921,11 @@ class SmtTermSession(
         }
         return fallback
     }
+
+    private data class CanonicalArrayValue(
+        val sort: SmtTermSort.Array,
+        val entries: Map<Any, Any>,
+    )
 
     private data class RecursiveCycleStep(val sortId: Int, val ctorIndex: Int, val fieldIndex: Int)
 
