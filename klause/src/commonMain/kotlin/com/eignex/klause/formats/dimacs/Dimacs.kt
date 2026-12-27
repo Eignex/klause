@@ -7,6 +7,7 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
+import com.eignex.util.io.forEachLine
 
 /** Raised when a DIMACS CNF/WCNF document is malformed, so a caller can catch it via [FormatException]
  *  like the other input formats. */
@@ -58,81 +59,82 @@ object Dimacs {
         val current = IntArrayList()
         var inClause = false
 
-        forEachLine(source) { buf, lineStart, lineEnd ->
-            var s = lineStart
-            var e = lineEnd
-            while (s < e && isInlineSpace(buf[s])) s++
-            while (e > s && isInlineSpace(buf[e - 1])) e--
-            if (s == e || buf[s] == 'c') return@forEachLine true
-            when (section) {
-                Section.TRAILER -> return@forEachLine false
+        run {
+            source.forEachLine { buf, lineStart, lineEnd ->
+                var s = lineStart
+                var e = lineEnd
+                while (s < e && isInlineSpace(buf[s])) s++
+                while (e > s && isInlineSpace(buf[e - 1])) e--
+                if (s == e || buf[s] == 'c') return@forEachLine
+                when (section) {
+                    Section.TRAILER -> return@run
 
-                Section.HEADER -> {
-                    // Pre-header `%` lines are comments; only a post-header `%` opens the SATLIB trailer.
-                    if (buf[s] == '%') return@forEachLine true
-                    if (!isHeaderPrefix(buf, s, e)) {
-                        dimacsError("DIMACS body before `p cnf` header: '${buf.substring(lineStart, lineEnd)}'")
+                    Section.HEADER -> {
+                        // Pre-header `%` lines are comments; only a post-header `%` opens the SATLIB trailer.
+                        if (buf[s] == '%') return@forEachLine
+                        if (!isHeaderPrefix(buf, s, e)) {
+                            dimacsError("DIMACS body before `p cnf` header: '${buf.substring(lineStart, lineEnd)}'")
+                        }
+                        val parts = buf.substring(s, e).splitWhitespace()
+                        dimacsRequire(parts.size == 4 && parts[1] == "cnf") {
+                            "Expected `p cnf <nvars> <nclauses>` header, got: '${buf.substring(lineStart, lineEnd)}'"
+                        }
+                        numVars = dimacsInt(parts[2], "`p cnf` variable count")
+                        declaredClauses = dimacsInt(parts[3], "`p cnf` clause count")
+                        dimacsRequire(numVars in 0..Lit.MAX_BOOL_VARS) {
+                            "DIMACS `p cnf` variable count must be in [0, ${Lit.MAX_BOOL_VARS}]: $numVars"
+                        }
+                        dimacsRequire(declaredClauses >= 0) { "DIMACS `p cnf` clause count must be non-negative" }
+                        section = Section.BODY
+                        return@forEachLine
                     }
-                    val parts = buf.substring(s, e).splitWhitespace()
-                    dimacsRequire(parts.size == 4 && parts[1] == "cnf") {
-                        "Expected `p cnf <nvars> <nclauses>` header, got: '${buf.substring(lineStart, lineEnd)}'"
-                    }
-                    numVars = dimacsInt(parts[2], "`p cnf` variable count")
-                    declaredClauses = dimacsInt(parts[3], "`p cnf` clause count")
-                    dimacsRequire(numVars in 0..Lit.MAX_BOOL_VARS) {
-                        "DIMACS `p cnf` variable count must be in [0, ${Lit.MAX_BOOL_VARS}]: $numVars"
-                    }
-                    dimacsRequire(declaredClauses >= 0) { "DIMACS `p cnf` clause count must be non-negative" }
-                    section = Section.BODY
-                    return@forEachLine true
-                }
 
-                Section.BODY -> {
-                    if (buf[s] == '%') {
-                        section = Section.TRAILER
-                        return@forEachLine true
-                    }
-                    if (isHeaderPrefix(buf, s, e)) {
-                        dimacsError("DIMACS file has more than one `p cnf` header")
+                    Section.BODY -> {
+                        if (buf[s] == '%') {
+                            section = Section.TRAILER
+                            return@run
+                        }
+                        if (isHeaderPrefix(buf, s, e)) {
+                            dimacsError("DIMACS file has more than one `p cnf` header")
+                        }
                     }
                 }
-            }
-            var pos = s
-            while (pos < e) {
-                while (pos < e && isInlineSpace(buf[pos])) pos++
-                if (pos >= e) break
-                val tokStart = pos
-                while (pos < e && !isInlineSpace(buf[pos])) pos++
-                val parsed = parseIntToken(buf, tokStart, pos)
-                if (parsed == INVALID_INT_TOKEN) {
-                    dimacsError("Unparseable DIMACS token: '${buf.substring(tokStart, pos)}'")
-                }
-                val lit = parsed.toInt()
-                if (lit == 0) {
-                    if (inClause && !current.isEmpty()) {
-                        clauses += current.toIntArray()
+                var pos = s
+                while (pos < e) {
+                    while (pos < e && isInlineSpace(buf[pos])) pos++
+                    if (pos >= e) break
+                    val tokStart = pos
+                    while (pos < e && !isInlineSpace(buf[pos])) pos++
+                    val parsed = parseIntToken(buf, tokStart, pos)
+                    if (parsed == INVALID_INT_TOKEN) {
+                        dimacsError("Unparseable DIMACS token: '${buf.substring(tokStart, pos)}'")
+                    }
+                    val lit = parsed.toInt()
+                    if (lit == 0) {
+                        if (inClause && !current.isEmpty()) {
+                            clauses += current.toIntArray()
+                        } else {
+                            triviallyUnsat = true
+                        }
+                        parsedClauses++
+                        current.clear()
+                        inClause = false
                     } else {
-                        triviallyUnsat = true
+                        if (lit == Int.MIN_VALUE) {
+                            dimacsError(
+                                "DIMACS literal index exceeds the supported 32-bit range: " +
+                                    "'${buf.substring(tokStart, pos)}'",
+                            )
+                        }
+                        val v = (if (lit < 0) -lit else lit) - 1
+                        dimacsRequire(v in 0 until numVars) {
+                            "Literal $lit out of range [1, $numVars]"
+                        }
+                        current.add(Lit.make(v, positive = lit > 0))
+                        inClause = true
                     }
-                    parsedClauses++
-                    current.clear()
-                    inClause = false
-                } else {
-                    if (lit == Int.MIN_VALUE) {
-                        dimacsError(
-                            "DIMACS literal index exceeds the supported 32-bit range: " +
-                                "'${buf.substring(tokStart, pos)}'",
-                        )
-                    }
-                    val v = (if (lit < 0) -lit else lit) - 1
-                    dimacsRequire(v in 0 until numVars) {
-                        "Literal $lit out of range [1, $numVars]"
-                    }
-                    current.add(Lit.make(v, positive = lit > 0))
-                    inClause = true
                 }
             }
-            true
         }
         dimacsRequire(!inClause) { "DIMACS file ends mid-clause (no terminating 0)" }
         dimacsRequire(numVars >= 0) { "DIMACS file has no `p cnf` header" }
@@ -184,125 +186,126 @@ object Dimacs {
         var section = Section.HEADER
         val lits = IntArrayList()
 
-        forEachLine(source) { buf, lineStart, lineEnd ->
-            var s = lineStart
-            var e = lineEnd
-            while (s < e && isInlineSpace(buf[s])) s++
-            while (e > s && isInlineSpace(buf[e - 1])) e--
-            if (s == e || buf[s] == 'c') return@forEachLine true
-            when (section) {
-                Section.TRAILER -> return@forEachLine false
+        run {
+            source.forEachLine { buf, lineStart, lineEnd ->
+                var s = lineStart
+                var e = lineEnd
+                while (s < e && isInlineSpace(buf[s])) s++
+                while (e > s && isInlineSpace(buf[e - 1])) e--
+                if (s == e || buf[s] == 'c') return@forEachLine
+                when (section) {
+                    Section.TRAILER -> return@run
 
-                Section.HEADER -> {
-                    if (buf[s] == '%') return@forEachLine true
-                    if (isHeaderPrefix(buf, s, e)) {
-                        val parts = buf.substring(s, e).splitWhitespace()
-                        dimacsRequire((parts.size == 4 || parts.size == 5) && parts[1] == "wcnf") {
-                            "Expected `p wcnf <nvars> <nclauses> [<top>]` header, got: " +
-                                "'${buf.substring(lineStart, lineEnd)}'"
+                    Section.HEADER -> {
+                        if (buf[s] == '%') return@forEachLine
+                        if (isHeaderPrefix(buf, s, e)) {
+                            val parts = buf.substring(s, e).splitWhitespace()
+                            dimacsRequire((parts.size == 4 || parts.size == 5) && parts[1] == "wcnf") {
+                                "Expected `p wcnf <nvars> <nclauses> [<top>]` header, got: " +
+                                    "'${buf.substring(lineStart, lineEnd)}'"
+                            }
+                            numVars = dimacsInt(parts[2], "`p wcnf` variable count")
+                            declaredClauses = dimacsInt(parts[3], "`p wcnf` clause count")
+                            dimacsRequire(numVars in 0..Lit.MAX_BOOL_VARS) {
+                                "DIMACS `p wcnf` variable count must be in [0, ${Lit.MAX_BOOL_VARS}]: $numVars"
+                            }
+                            dimacsRequire(declaredClauses >= 0) { "DIMACS `p wcnf` clause count must be non-negative" }
+                            if (parts.size >= 5) {
+                                val top = parts[4].toLongOrNull() ?: dimacsError(
+                                    "DIMACS `p wcnf` top is not a 64-bit integer: '${parts[4]}'",
+                                )
+                                dimacsRequire(top > 0) { "DIMACS `p wcnf` top must be positive: $top" }
+                                topWeight = top
+                            }
+                            hasOldHeader = true
+                            section = Section.BODY
+                            return@forEachLine
                         }
-                        numVars = dimacsInt(parts[2], "`p wcnf` variable count")
-                        declaredClauses = dimacsInt(parts[3], "`p wcnf` clause count")
-                        dimacsRequire(numVars in 0..Lit.MAX_BOOL_VARS) {
-                            "DIMACS `p wcnf` variable count must be in [0, ${Lit.MAX_BOOL_VARS}]: $numVars"
-                        }
-                        dimacsRequire(declaredClauses >= 0) { "DIMACS `p wcnf` clause count must be non-negative" }
-                        if (parts.size >= 5) {
-                            val top = parts[4].toLongOrNull() ?: dimacsError(
-                                "DIMACS `p wcnf` top is not a 64-bit integer: '${parts[4]}'",
-                            )
-                            dimacsRequire(top > 0) { "DIMACS `p wcnf` top must be positive: $top" }
-                            topWeight = top
-                        }
-                        hasOldHeader = true
                         section = Section.BODY
-                        return@forEachLine true
                     }
-                    section = Section.BODY
-                }
 
-                Section.BODY -> {
-                    if (buf[s] == '%') {
-                        section = Section.TRAILER
-                        return@forEachLine true
+                    Section.BODY -> {
+                        if (buf[s] == '%') {
+                            section = Section.TRAILER
+                            return@run
+                        }
+                        if (isHeaderPrefix(buf, s, e)) {
+                            dimacsError(
+                                if (hasOldHeader) "DIMACS file has more than one `p wcnf` header"
+                                else "DIMACS `p wcnf` header must precede clauses",
+                            )
+                        }
                     }
-                    if (isHeaderPrefix(buf, s, e)) {
+                }
+                var pos = s
+                while (pos < e && !isInlineSpace(buf[pos])) pos++
+                val tokEnd = pos
+                val isHard: Boolean
+                val weight: Long
+                if (tokEnd - s == 1 && buf[s] == 'h') {
+                    isHard = true
+                    weight = 0L
+                } else {
+                    weight = parseWeightToken(buf, s, tokEnd)
+                    isHard = hasOldHeader && weight >= topWeight
+                }
+                lits.clear()
+                var terminated = false
+                while (pos < e) {
+                    while (pos < e && isInlineSpace(buf[pos])) pos++
+                    if (pos >= e) break
+                    val litStart = pos
+                    while (pos < e && !isInlineSpace(buf[pos])) pos++
+                    val parsed = parseIntToken(buf, litStart, pos)
+                    if (parsed == INVALID_INT_TOKEN) {
+                        dimacsError("Unparseable wcnf literal: '${buf.substring(litStart, pos)}'")
+                    }
+                    val lit = parsed.toInt()
+                    if (lit == 0) {
+                        terminated = true
+                        break
+                    }
+                    if (lit == Int.MIN_VALUE) {
                         dimacsError(
-                            if (hasOldHeader) "DIMACS file has more than one `p wcnf` header"
-                            else "DIMACS `p wcnf` header must precede clauses",
+                            "wcnf literal index exceeds the supported 32-bit range: '${buf.substring(litStart, pos)}'",
                         )
                     }
+                    val v = (if (lit < 0) -lit else lit) - 1
+                    // Headerless files grow the variable count to fit; a header bounds it, as in CNF.
+                    if (hasOldHeader) {
+                        dimacsRequire(v in 0 until numVars) { "Literal $lit out of range [1, $numVars]" }
+                    } else {
+                        dimacsRequire(v <= Lit.MAX_VARIABLE) {
+                            "wcnf literal index exceeds the supported literal range: '${buf.substring(litStart, pos)}'"
+                        }
+                        if (v + 1 > numVars) numVars = v + 1
+                    }
+                    lits.add(Lit.make(v, positive = lit > 0))
                 }
-            }
-            var pos = s
-            while (pos < e && !isInlineSpace(buf[pos])) pos++
-            val tokEnd = pos
-            val isHard: Boolean
-            val weight: Long
-            if (tokEnd - s == 1 && buf[s] == 'h') {
-                isHard = true
-                weight = 0L
-            } else {
-                weight = parseWeightToken(buf, s, tokEnd)
-                isHard = hasOldHeader && weight >= topWeight
-            }
-            lits.clear()
-            var terminated = false
-            while (pos < e) {
+                dimacsRequire(terminated) { "wcnf clause not terminated by 0: '${buf.substring(lineStart, lineEnd)}'" }
                 while (pos < e && isInlineSpace(buf[pos])) pos++
-                if (pos >= e) break
-                val litStart = pos
-                while (pos < e && !isInlineSpace(buf[pos])) pos++
-                val parsed = parseIntToken(buf, litStart, pos)
-                if (parsed == INVALID_INT_TOKEN) {
-                    dimacsError("Unparseable wcnf literal: '${buf.substring(litStart, pos)}'")
+                dimacsRequire(pos == e) {
+                    "wcnf clause has trailing tokens after 0: '${buf.substring(lineStart, lineEnd)}'"
                 }
-                val lit = parsed.toInt()
-                if (lit == 0) {
-                    terminated = true
-                    break
-                }
-                if (lit == Int.MIN_VALUE) {
-                    dimacsError(
-                        "wcnf literal index exceeds the supported 32-bit range: '${buf.substring(litStart, pos)}'",
-                    )
-                }
-                val v = (if (lit < 0) -lit else lit) - 1
-                // Headerless files grow the variable count to fit; a header bounds it, as in CNF.
-                if (hasOldHeader) {
-                    dimacsRequire(v in 0 until numVars) { "Literal $lit out of range [1, $numVars]" }
-                } else {
-                    dimacsRequire(v <= Lit.MAX_VARIABLE) {
-                        "wcnf literal index exceeds the supported literal range: '${buf.substring(litStart, pos)}'"
+                parsedClauses++
+                when {
+                    isHard && lits.isEmpty() -> triviallyUnsat = true
+
+                    isHard -> hardClause(lits.toIntArray())
+
+                    // A zero-weight soft clause contributes no cost and imposes no constraint.
+                    weight == 0L -> Unit
+
+                    lits.isEmpty() -> {
+                        dimacsRequire(fixedCost <= Long.MAX_VALUE - weight) {
+                            "DIMACS wcnf fixed objective cost exceeds the supported 64-bit range"
+                        }
+                        fixedCost += weight
                     }
-                    if (v + 1 > numVars) numVars = v + 1
+
+                    else -> softClause(weight, lits.toIntArray())
                 }
-                lits.add(Lit.make(v, positive = lit > 0))
             }
-            dimacsRequire(terminated) { "wcnf clause not terminated by 0: '${buf.substring(lineStart, lineEnd)}'" }
-            while (pos < e && isInlineSpace(buf[pos])) pos++
-            dimacsRequire(pos == e) {
-                "wcnf clause has trailing tokens after 0: '${buf.substring(lineStart, lineEnd)}'"
-            }
-            parsedClauses++
-            when {
-                isHard && lits.isEmpty() -> triviallyUnsat = true
-
-                isHard -> hardClause(lits.toIntArray())
-
-                // A zero-weight soft clause contributes no cost and imposes no constraint.
-                weight == 0L -> Unit
-
-                lits.isEmpty() -> {
-                    dimacsRequire(fixedCost <= Long.MAX_VALUE - weight) {
-                        "DIMACS wcnf fixed objective cost exceeds the supported 64-bit range"
-                    }
-                    fixedCost += weight
-                }
-
-                else -> softClause(weight, lits.toIntArray())
-            }
-            true
         }
         if (numVars < 0) numVars = 0
         if (hasOldHeader) {
@@ -312,49 +315,6 @@ object Dimacs {
         }
 
         return WcnfCounts(numVars, triviallyUnsat, fixedCost)
-    }
-
-    // Stream lines directly out of CharSource chunks, copying into `carry` only when a line crosses a chunk boundary.
-    private inline fun forEachLine(
-        source: CharSource,
-        action: (buf: CharSequence, start: Int, end: Int) -> Boolean,
-    ) {
-        val carry = StringBuilder()
-        while (true) {
-            val chunk = source.next()
-            if (chunk == null) {
-                if (carry.isNotEmpty()) {
-                    val end = if (carry[carry.length - 1] == '\r') carry.length - 1 else carry.length
-                    action(carry, 0, end)
-                }
-                return
-            }
-            var start = 0
-            val len = chunk.length
-            while (start < len) {
-                val nl = chunk.indexOf('\n', start)
-                if (nl < 0) {
-                    carry.append(chunk, start, len)
-                    break
-                }
-                val keepGoing = if (carry.isEmpty()) {
-                    val end = if (nl > start && chunk[nl - 1] == '\r') nl - 1 else nl
-                    action(chunk, start, end)
-                } else {
-                    carry.append(chunk, start, nl)
-                    val end = if (carry.isNotEmpty() && carry[carry.length - 1] == '\r') {
-                        carry.length - 1
-                    } else {
-                        carry.length
-                    }
-                    val res = action(carry, 0, end)
-                    carry.setLength(0)
-                    res
-                }
-                if (!keepGoing) return
-                start = nl + 1
-            }
-        }
     }
 
     private fun isInlineSpace(ch: Char): Boolean =

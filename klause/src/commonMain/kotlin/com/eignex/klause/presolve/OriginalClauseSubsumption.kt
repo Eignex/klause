@@ -22,6 +22,7 @@ internal class ClauseSubsumptionState {
     var pendingTouched: IntArray? = null
     var pendingTouchedIdx: Int = 0
     var interrupted: Boolean = false
+
     // Cached 64-bit Bloom signatures keyed by immutable Clause identity so resumed invocations
     // avoid recomputing signatures while automatically invalidating any edited or tombstoned slot.
     var sigs: LongArray = LongArray(0)

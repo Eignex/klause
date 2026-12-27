@@ -335,11 +335,21 @@ class DimacsTest {
 
     @Test
     fun `parseWcnf should not depend on source chunk boundaries`() {
-        val samples = listOf(
-            "c comment\r\n% pre-header\r\np wcnf 3 5 10\r\n  10\t1 -2 0  \r\n0 3 0\n4 0\r\n+5 -1 2 3 0\n%\n0\n",
-            "c new format\r\nh 1 -2 3 0\r\n9223372036854775807 -3 0\n7 0\n0 2 0\r\nh 2 3 0",
-        )
-        for (text in samples) {
+        val crlf = "\r" + "\n"
+        val legacy = listOf(
+            "c comment",
+            "% pre-header",
+            "p wcnf 3 4 10",
+            "  10\t1 -2 0  ",
+            "0 3 0",
+            "4 0",
+        ).joinToString(crlf) + "\n" + listOf("+5 -1 2 3 0", "%", "0", "").joinToString("\n")
+        val modern = listOf(
+            "c new format",
+            "h 1 -2 3 0",
+            "9223372036854775807 -3 0",
+        ).joinToString(crlf) + "\n" + listOf("7 0", "0 2 0").joinToString("\n") + crlf + "h 2 3 0"
+        for (text in listOf(legacy, modern)) {
             val whole = Dimacs.parseWcnf(StringCharSource(text))
             val chunked = Dimacs.parseWcnf(perCharSource(text))
             assertEquals(whole.numOriginalBoolVars, chunked.numOriginalBoolVars, text)
