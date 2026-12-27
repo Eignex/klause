@@ -1,7 +1,9 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.selector.boundsMidpoint
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -66,6 +68,7 @@ import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.solveCertificationWork
+import com.eignex.klause.lp.hasCompleteLpCompletion
 import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.lp.primal.LpRoundingMode
 import com.eignex.klause.lp.primal.PumpPinOutcome
@@ -82,6 +85,7 @@ import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.lp.relaxation.floatReals
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConflictAnalyzer
@@ -94,6 +98,7 @@ import com.eignex.klause.solver.incumbent.IncumbentSubscription
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
+import com.eignex.klause.solver.validation.permitsToleranceOptimum
 import com.eignex.klause.solver.validation.verifyRealCoordinates
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SharingChannel
@@ -132,7 +137,7 @@ internal class FiniteBnbAdapter(
     rootCpLevel: Int,
     private var relaxation: LpRelaxation,
     val driver: BnbNodeLpDriver,
-    private val leafRealSolver: LeafRealSolver?,
+    private val createLeafRealSolver: (() -> LeafRealSolver)?,
     private val conditionalRows: BnbConditionalRows,
     private val boundSupplier: () -> Double,
     private val onLocalIncumbent: (Sample, Double) -> Unit,
@@ -232,6 +237,9 @@ internal class FiniteBnbAdapter(
     }
 
     val hasReals: Boolean = problem.numRealVars > 0
+    private val hasIncompleteRealProduct: Boolean =
+        hasReals && problem.factors.any { it is Product && it.isReal && !it.hasCompleteLpCompletion() }
+    private var createdLeafRealSolver: LeafRealSolver? = null
     val objectiveConstant: Double = relaxation.objectiveConstant.toDouble()
 
     override val numColumns: Int get() = relaxation.model.n
@@ -680,6 +688,10 @@ internal class FiniteBnbAdapter(
         stop: ExecutionControl,
     ): BnbNodeLpResult {
         if (rootCutsApplied || !lpConfig.resolved(LpTechnique.CUTS)) return initial
+        if (allDiscreteFixed()) {
+            rootCutsApplied = true
+            return initial
+        }
         if (stop()) {
             return if (deferRootCutsForNextSlice()) cancelledNodeLp(0, paused = true) else initial
         }
@@ -1787,13 +1799,13 @@ internal class FiniteBnbAdapter(
         // Propagation or reduced-cost fixing may already have fixed every discrete variable in session,
         // even when the pre-fixing LP primal vector still has fractional entries.
         if (allDiscreteFixed()) {
-            return checkFixedLeaf(if (hasReals) stop else params.cancellation)
+            return checkFixedLeaf(if (hasReals) stop else params.cancellation, result)
         }
 
         val allLpDiscreteIntegral = isLpDiscreteIntegral(result.primal)
         if (allLpDiscreteIntegral) {
             val verifyStop = if (hasReals) stop else params.cancellation
-            when (val outcome = tryVerifyRoundedPoint(result.primal, verifyStop)) {
+            when (val outcome = tryVerifyRoundedPoint(result, verifyStop)) {
                 is LeafOutcome.Feasible -> {
                     val fixedLeaf = allDiscreteFixed() && outcome.optimalCompletion
                     val numLpOptimal = numericalMode && outcome.optimalCompletion && result.objective.isFinite() &&
@@ -1837,7 +1849,7 @@ internal class FiniteBnbAdapter(
     ): Any? {
         val obj = objective ?: return null
         if (!hasReals || stop() || findUnfixedCpBranch() != null) return null
-        val solver = leafRealSolver ?: return null
+        val solver = leafRealSolver() ?: return null
         val bools = BooleanArray(problem.numBoolVars) { session.boolValue(it) ?: return null }
         val ints = LongArray(problem.numIntVars) {
             val d = session.intDomain(it)
@@ -1893,8 +1905,11 @@ internal class FiniteBnbAdapter(
         return null
     }
 
-    private fun checkFixedLeaf(stop: ExecutionControl): BnbIncumbentCheck =
-        when (val outcome = completeAndScoreSample(stop)) {
+    private fun checkFixedLeaf(
+        stop: ExecutionControl,
+        nodeLp: BnbNodeLpResult.Optimal? = null,
+    ): BnbIncumbentCheck =
+        when (val outcome = completeAndScoreSample(stop, nodeLp)) {
             is LeafOutcome.Feasible -> outcome.check.copy(canCloseLeaf = outcome.optimalCompletion)
             LeafOutcome.Infeasible -> BnbIncumbentCheck.Infeasible
             LeafOutcome.Paused -> BnbIncumbentCheck.Paused
@@ -1923,7 +1938,8 @@ internal class FiniteBnbAdapter(
         return true
     }
 
-    private fun tryVerifyRoundedPoint(primal: DoubleArray, stop: ExecutionControl): LeafOutcome {
+    private fun tryVerifyRoundedPoint(result: BnbNodeLpResult.Optimal, stop: ExecutionControl): LeafOutcome {
+        val primal = result.primal
         val savedLevel = session.decisionLevel
         try {
             val limit = minOf(primal.size, relaxation.colVarId.size)
@@ -1959,7 +1975,7 @@ internal class FiniteBnbAdapter(
                     if (session.fixpointCancelled) return LeafOutcome.Paused
                 }
             }
-            return completeAndScoreSample(stop)
+            return completeAndScoreSample(stop, result)
         } finally {
             session.popToLevel(savedLevel)
         }
@@ -2363,7 +2379,80 @@ internal class FiniteBnbAdapter(
         }
     }
 
-    private fun completeAndScoreSample(stop: ExecutionControl): LeafOutcome {
+    private fun leafRealSolver(): LeafRealSolver? =
+        createdLeafRealSolver ?: createLeafRealSolver?.invoke()?.also { createdLeafRealSolver = it }
+
+    // Returns 1 when every discrete column matches `sample` exactly, 0 when all match within integrality
+    // tolerance, or -1 when any discrete column disagrees or cannot be compared safely in binary64.
+    private fun matchNodeLpDiscrete(primal: DoubleArray, sample: Sample): Int {
+        if (primal.size < relaxation.colVarId.size) return -1
+        var exact = true
+        for (col in relaxation.colVarId.indices) {
+            val v = relaxation.colVarId[col]
+            if (v < 0 || relaxation.colRealId[col] >= 0) continue
+            val value = primal[col]
+            if (!value.isFinite()) return -1
+            val target = if (relaxation.colIsBool[col]) {
+                if (sample.bools[v]) 1.0 else 0.0
+            } else {
+                val intVal = sample.ints[v]
+                if (intVal !in -MAX_EXACT_INTEGER..MAX_EXACT_INTEGER) return -1
+                intVal.toDouble()
+            }
+            val diff = abs(value - target)
+            if (diff > integralityTolerance) return -1
+            if (diff > 0.0) exact = false
+        }
+        return if (exact) 1 else 0
+    }
+
+    private fun hasViolatedUnboundConditionalRow(primal: DoubleArray): Boolean {
+        for (index in conditionalRows.rows.indices) {
+            if (isBinding[index]) continue
+            val row = conditionalRows.rows[index]
+            if (!row.statedByRelaxation && guardValue(row) == true && row.violatedAt(primal, rowTolerance)) {
+                return true
+            }
+        }
+        return false
+    }
+
+    // In numerical mode, a node LP optimum whose discrete coordinates agree with the fixed leaf and whose
+    // extracted reals pass source tolerance already optimizes the leaf LP without a standalone re-solve.
+    private fun tryReuseNodeLpReals(sample: Sample, nodeLp: BnbNodeLpResult.Optimal): LeafOutcome.Feasible? {
+        if (!numericalMode || !params.toleranceCheck.permitsToleranceOptimum() ||
+            nodeLp.isFallback || problem.hasEmptyRealDomain() || hasIncompleteRealProduct
+        ) {
+            return null
+        }
+        val primal = nodeLp.primal
+        val discreteMatch = matchNodeLpDiscrete(primal, sample)
+        if (discreteMatch < 0 || hasViolatedUnboundConditionalRow(primal)) return null
+        val reals = relaxation.floatReals(primal, problem)
+        if (!reals.all { it.isFinite() }) return null
+        val candidate = sample.copy(reals = reals)
+        if (params.toleranceCheck?.invoke(candidate) != true) return null
+        val obj = objective ?: return LeafOutcome.Feasible(
+            BnbIncumbentCheck.Feasible(0.0, null, candidate),
+            optimalCompletion = true,
+        )
+        val exactObj = (params.toleranceCheck as? FiniteSourceAcceptance)?.objective?.invoke(candidate)
+        val objDouble = exactObj?.toDouble() ?: obj.evaluate(candidate)
+        val objectiveOk = objDouble.isFinite() && (
+            discreteMatch > 0 ||
+                (nodeLp.objective.isFinite() && objDouble <= nodeLp.objective + objectiveClosureTolerance)
+            )
+        if (!objectiveOk) return null
+        return LeafOutcome.Feasible(
+            BnbIncumbentCheck.Feasible(objDouble, exactObj, candidate),
+            optimalCompletion = true,
+        )
+    }
+
+    private fun completeAndScoreSample(
+        stop: ExecutionControl,
+        nodeLp: BnbNodeLpResult.Optimal? = null,
+    ): LeafOutcome {
         if (stop()) return LeafOutcome.Paused
         val bools = BooleanArray(problem.numBoolVars) { session.boolValue(it) ?: return LeafOutcome.Infeasible }
         val ints = LongArray(problem.numIntVars) {
@@ -2374,7 +2463,9 @@ internal class FiniteBnbAdapter(
         var sample = Sample(bools, ints)
         var optimalCompletion = true
         if (hasReals) {
-            val leaf = leafRealSolver?.solve(sample, stop, params.toleranceCheck)
+            nodeLp?.let { tryReuseNodeLpReals(sample, it) }?.let { return it }
+            if (stop()) return LeafOutcome.Paused
+            val leaf = leafRealSolver()?.solve(sample, stop, params.toleranceCheck)
                 ?: return LeafOutcome.Indeterminate(TerminationReason.Unsupported)
             when (leaf.verdict) {
                 LpVerdict.ATTAINED_OPTIMUM, LpVerdict.TOLERANCE_OPTIMUM -> optimalCompletion = true
@@ -2468,7 +2559,7 @@ internal class FiniteBnbAdapter(
         for (i in 0 until problem.numIntVars) {
             val dom = session.intDomain(i)
             if (!dom.isFixed) {
-                val mid = dom.min + (dom.max - dom.min) / 2L
+                val mid = boundsMidpoint(dom)
                 val col = relaxation.intColOf[i]
                 fun child(upper: Boolean): BnbBranchChild {
                     val bound = if (upper) mid else mid + 1L
@@ -2581,7 +2672,7 @@ internal class FiniteBnbAdapter(
         if (clauseExchangeStarted) {
             params.clauseExchange?.onSearchClose(session)
         }
-        leafRealSolver?.close()
+        createdLeafRealSolver?.close()
         driver.close()
         session.releaseRetainedState()
     }
@@ -2701,8 +2792,8 @@ internal class FiniteBnbAdapter(
                 pricing = pricing,
             )
             val driver = BnbNodeLpDriver(scopedSolver, tuning)
-            val leafSolver = if (problem.numRealVars > 0) {
-                LeafRealSolver(problem, objective, sink.lp, solveContext, pricing)
+            val createLeafSolver: (() -> LeafRealSolver)? = if (problem.numRealVars > 0) {
+                { LeafRealSolver(problem, objective, sink.lp, solveContext, pricing) }
             } else null
             val adapter = FiniteBnbAdapter(
                 problem = problem,
@@ -2716,7 +2807,7 @@ internal class FiniteBnbAdapter(
                 rootCpLevel = rootCpLevel,
                 relaxation = relaxation,
                 driver = driver,
-                leafRealSolver = leafSolver,
+                createLeafRealSolver = createLeafSolver,
                 conditionalRows = conditionalRows,
                 boundSupplier = boundSupplier,
                 onLocalIncumbent = onLocalIncumbent,
