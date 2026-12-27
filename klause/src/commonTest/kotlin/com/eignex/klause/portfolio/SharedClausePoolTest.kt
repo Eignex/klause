@@ -946,20 +946,35 @@ class SharedClausePoolTest {
     @Test
     fun `repeated cooperative pauses should export incrementally without rescanning prior clauses`() {
         val count = 1_000
+        val maxPolls = count * 20
         for (native in listOf(false, true)) {
-            val problem = Problem(count + 2, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
+            val problem = Problem(count + 3, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
             val pool = SharedClausePool(cap = count * 2, booleanOnly = true)
             val exchange = PoolClauseExchange(pool, origin = 1)
-            val session = PropagationSession(problem, nativeSat = native)
+            var counting = false
+            var polls = 0
+            val session = PropagationSession(
+                problem,
+                nativeSat = native,
+                cancellation = ExecutionControl { counting && ++polls > maxPolls },
+            )
             exchange.onSearchStart(session)
 
             for (i in 0 until count) {
                 session.addLearnedClause(Clause(intArrayOf(Lit.make(i, true), Lit.make(i + 1, true))), lbd = 1)
+                counting = true
                 exchange.onSearchPause(session)
+                counting = false
             }
+            counting = true
             repeat(count) { exchange.onSearchPause(session) }
+            counting = false
+            session.addLearnedClause(Clause(intArrayOf(Lit.make(count, true), Lit.make(count + 1, true))), lbd = 1)
+            counting = true
+            exchange.onSearchPause(session)
+            counting = false
 
-            assertEquals(count, pool.drainSince(0).clauses.size)
+            assertEquals(count + 1, pool.drainSince(0).clauses.size)
         }
     }
 

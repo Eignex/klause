@@ -204,9 +204,15 @@ class ClauseSearchComponentTest {
         val unitCount = 5_000
         val freeVar = unitCount
         val units = List(unitCount) { Clause(intArrayOf(Lit.make(it, true))) }
-        val session = SearchSession(listOf(ClauseSearchComponent(units)))
+        var counting = false
+        var polls = 0
+        val session = SearchSession(
+            listOf(ClauseSearchComponent(units)),
+            cancellation = ExecutionControl { counting && ++polls > 10 },
+        )
         assertIs<ComponentResult.Consistent>(session.initialize())
 
+        counting = true
         repeat(2_000) {
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(freeVar, true))))
             session.popTo(0)
