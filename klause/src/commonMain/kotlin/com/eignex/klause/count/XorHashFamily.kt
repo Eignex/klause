@@ -5,6 +5,8 @@ import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import kotlin.random.Random
 
@@ -26,9 +28,8 @@ class XorHashFamily(
     private val rng = Random(seed)
 
     /**
-     * Draw [m] independent parity hashes over [samplingSet]; empty when `m == 0`. An all-excluded draw would be a
-     * constant constraint, so one uniformly chosen variable is force-included instead, slightly over-weighting
-     * singleton subsets.
+     * Draw [m] independent parity hashes over [samplingSet]; empty when `m == 0` or [samplingSet] is empty.
+     * An all-excluded draw is kept as an empty parity row (`0 == parityBit`) to preserve 3-wise independence.
      */
     fun draw(m: Int): List<Xor> {
         require(m >= 0) { "m must be non-negative, was $m" }
@@ -38,14 +39,24 @@ class XorHashFamily(
         return hashes
     }
 
+    internal fun drawNext(cancellation: ExecutionControl): Xor? {
+        if (samplingSet.isEmpty()) return null
+        return ScanMeter(cancellation).use { scan ->
+            if (!scan.check()) return@use null
+            val chosen = IntArrayList(samplingSet.size / 2 + 1)
+            for (v in samplingSet) {
+                if (!scan.visit(1L)) return@use null
+                if (rng.nextBoolean()) chosen.add(Lit.make(v, positive = true))
+            }
+            val parity = if (rng.nextBoolean()) 1 else 0
+            Xor(chosen.toIntArray(), parity)
+        }
+    }
+
     private fun drawOne(): Xor {
-        val chosen = IntArrayList(samplingSet.size)
+        val chosen = IntArrayList(samplingSet.size / 2 + 1)
         for (v in samplingSet) {
             if (rng.nextBoolean()) chosen.add(Lit.make(v, positive = true))
-        }
-        if (chosen.isEmpty()) {
-            val v = samplingSet[rng.nextInt(samplingSet.size)]
-            chosen.add(Lit.make(v, positive = true))
         }
         val parity = if (rng.nextBoolean()) 1 else 0
         return Xor(chosen.toIntArray(), parity)

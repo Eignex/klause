@@ -13,7 +13,8 @@ import com.eignex.klause.ir.materializeKey
 
 /**
  * `XOR(lit_1, ..., lit_n) == targetParity`. `targetParity = 1` means an odd number of literals
- * must be true; `targetParity = 0` means even.
+ * must be true; `targetParity = 0` means even. An empty [literals] array has parity `0`, so
+ * `targetParity = 0` is a tautology and `targetParity = 1` is a contradiction.
  */
 class Xor(
     /** The literals whose parity is constrained. */
@@ -23,7 +24,6 @@ class Xor(
 ) : Factor {
 
     init {
-        require(literals.isNotEmpty()) { "Xor needs at least one literal" }
         require(targetParity == 0 || targetParity == 1) { "targetParity must be 0 or 1" }
     }
 

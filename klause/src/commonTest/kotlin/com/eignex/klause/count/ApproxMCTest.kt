@@ -3,8 +3,11 @@ package com.eignex.klause.count
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.intColumns
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Assumptions
@@ -139,6 +142,61 @@ class ApproxMCTest {
         assertEquals(0.0, count.confidence)
         assertEquals(Long.MAX_VALUE, count.upper)
         assertTrue(count.lower in 0L..128L)
+    }
+
+    @Test
+    fun `approximate counting should probe the final hash prefix when galloping overshoots`() {
+        val model = boolProblem(15).bake()
+
+        val count = BacktrackSolver(model).approximateCount(
+            ApproxCountConfig(epsilon = 0.8, delta = 0.9, seed = 0L),
+        )
+
+        assertFalse(count.exact)
+        assertEquals(0.1, count.confidence, 1e-12)
+        assertWithinBand(1L shl 15, count.estimate, 0.8)
+    }
+
+    @Test
+    fun `subnormal failure probability should not overflow iteration count`() {
+        assertEquals(17_535, ApproxMC.iterationCount(1e-310))
+        val minCount = ApproxMC.iterationCount(Double.MIN_VALUE)
+        assertTrue(minCount in 18_000..19_000 && minCount % 2 == 1)
+
+        var polls = 0
+        val count = BacktrackSolver(boolProblem(7).bake()).approximateCount(
+            ApproxCountConfig(delta = 1e-310, seed = 0L, cancellation = ExecutionControl { ++polls > 40 }),
+        )
+
+        assertFalse(count.exact)
+        assertEquals(0.0, count.confidence)
+    }
+
+    @Test
+    fun `approximate counting should draw hash rows lazily on wide projections`() {
+        var polls = 0
+        val count = BacktrackSolver(boolProblem(100_000).bake()).approximateCount(
+            ApproxCountConfig(seed = 0L, cancellation = ExecutionControl { ++polls > 300 }),
+        )
+
+        assertFalse(count.exact)
+        assertEquals(0.0, count.confidence)
+    }
+
+    @Test
+    fun `approximate counting should handle sparse integers wider than 31 bits`() {
+        val widePair = intDomainFromSurvivors(longArrayOf(0L, 4_294_967_296L))
+        val single = BacktrackSolver(intColumns(widePair).bake()).approximateCount(ApproxCountConfig(seed = 0L))
+        assertTrue(single.exact)
+        assertEquals(2L, single.estimate)
+
+        val seven = Problem(0, 7, Array(7) { widePair }, emptyArray()).bake()
+        val hashed = BacktrackSolver(seven).approximateCount(
+            ApproxCountConfig(epsilon = 0.8, delta = 0.9, seed = 0L),
+        )
+        assertFalse(hashed.exact)
+        assertEquals(0.1, hashed.confidence, 1e-12)
+        assertWithinBand(128L, hashed.estimate, 0.8)
     }
 
     private fun assertWithinBand(exact: Long, estimate: Long, eps: Double) {

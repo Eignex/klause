@@ -9,9 +9,10 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.times
 
@@ -25,7 +26,8 @@ internal class BooleanCountComponents private constructor(
     fun run(config: ExactCountConfig, budget: CountCheckBudget): Sequence<ExactCountInterval> = sequence {
         val suffix = Array(components.size + 1) { BIG_ONE }
         for (i in components.indices.reversed()) {
-            suffix[i] = booleanMass(components[i].projection.size) * suffix[i + 1]
+            val product = booleanMass(components[i].projection.size) * suffix[i + 1]
+            suffix[i] = if (product.fitsLong()) product else AnytimeCounter.ABOVE_LONG_MAX
         }
         var completed = ExactCountInterval(freeMass, freeMass)
         yield(completed * ExactCountInterval(BIG_ZERO, suffix[0]))
@@ -125,10 +127,8 @@ internal class BooleanCountComponents private constructor(
             return BooleanCountComponents(problem, components, booleanMass(free))
         }
 
-        private fun booleanMass(size: Int): BigInt {
-            var mass = BIG_ONE
-            repeat(size) { mass *= BIG_TWO }
-            return mass
-        }
+        // Any power past Long.MAX_VALUE clamps identically after multiplication with any positive factor.
+        private fun booleanMass(size: Int): BigInt =
+            if (size >= Long.SIZE_BITS - 1) AnytimeCounter.ABOVE_LONG_MAX else bigIntOf(1L shl size)
     }
 }
