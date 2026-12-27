@@ -51,7 +51,7 @@ internal object BoundedIntegerProbing {
             val result = ProbeRun(problem, base, config, session, accounting, tuning).run()
             if (result is PropagationResult.Unsat) return result
             accounting.charge(problem.numBoolVars.toLong() + problem.numIntVars)
-            val extra = state.rootDeductions(base.toAssumptions())
+            val extra = state.rootDeductions(base.toAssumptions(), accounting)
             if (extra.isEmpty && extra.deductions.isEmpty) result
             else (result as PropagationResult.Implied).merge(extra)
         } finally {

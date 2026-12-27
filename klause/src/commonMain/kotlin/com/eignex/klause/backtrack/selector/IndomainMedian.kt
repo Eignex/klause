@@ -1,6 +1,5 @@
 package com.eignex.klause.backtrack.selector
 
-import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.VarRef
 import kotlin.random.Random
@@ -19,7 +18,8 @@ object IndomainMedian : ValueSelector {
             val d = session.intDomain(varRef.varId)
             // A non-enumerable domain has no positional index; the bounds midpoint is the exact median of
             // a hole-free interval.
-            val median = if ((d.spanOrNull() == null)) boundsMidpoint(d) else d.values.valueAt(d.values.size / 2)
+            val span = d.spanOrNull()
+            val median = if (span == null) boundsMidpoint(d) else span.valueAt(span.size / 2)
             centeredDomainValues(d, median)
         }
     }

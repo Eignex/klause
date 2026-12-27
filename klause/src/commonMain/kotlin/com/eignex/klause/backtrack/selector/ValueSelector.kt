@@ -2,7 +2,6 @@ package com.eignex.klause.backtrack.selector
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.randomValue
-import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationResult.Unsat
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
@@ -41,20 +40,30 @@ interface ValueSelector {
 // Shift-and-carry: `d.max - d.min` wraps on spans wider than `Long.MAX_VALUE`.
 internal fun boundsMidpoint(d: IntDomain): Long = (d.min shr 1) + (d.max shr 1) + (d.min and d.max and 1L)
 
-// Cursor-based rather than `center ± offset`: the offset arithmetic wraps near the ends of the `Long`
-// range and spins forever.
+// Walks outward from `center` using neighbour queries so wide gaps are skipped in O(log runs) rather than
+// stepped through one integer at a time, and unsigned distances avoid signed overflow across the Long range.
 internal fun centeredDomainValues(d: IntDomain, center: Long): Sequence<Long> = sequence {
     if (center in d) yield(center)
-    var up = center
-    var down = center
-    while (up < d.max || down > d.min) {
-        if (up < d.max) {
-            up++
-            if (up in d) yield(up)
+    var hasUp = center < d.max
+    var nextUp = if (hasUp) {
+        if (center < d.min) d.min else d.higher(center)
+    } else 0L
+    var hasDown = center > d.min
+    var nextDown = if (hasDown) {
+        if (center > d.max) d.max else d.lower(center)
+    } else 0L
+    while (hasUp || hasDown) {
+        val pickUp = when {
+            !hasDown -> true
+            !hasUp -> false
+            else -> (nextUp - center).toULong() <= (center - nextDown).toULong()
         }
-        if (down > d.min) {
-            down--
-            if (down in d) yield(down)
+        if (pickUp) {
+            yield(nextUp)
+            if (nextUp == d.max) hasUp = false else nextUp = d.higher(nextUp)
+        } else {
+            yield(nextDown)
+            if (nextDown == d.min) hasDown = false else nextDown = d.lower(nextDown)
         }
     }
 }
@@ -169,10 +178,20 @@ internal fun logRemainingDomainProduct(session: PropagationSession, visit: (() -
     return s
 }
 
-internal fun domainValuesAscending(d: IntDomain): Sequence<Long> =
-    sequence { for (i in 0 until d.values.size) yield(d.values.valueAt(i)) }
+internal fun domainValuesAscending(d: IntDomain): Sequence<Long> = sequence {
+    var v = d.min
+    while (true) {
+        yield(v)
+        if (v == d.max) break
+        v = d.higher(v)
+    }
+}
 
 internal fun domainValuesDescending(d: IntDomain): Sequence<Long> = sequence {
-    // O(max - min) membership walk, holes included.
-    for (v in d.max downTo d.min) if (v in d) yield(v)
+    var v = d.max
+    while (true) {
+        yield(v)
+        if (v == d.min) break
+        v = d.lower(v)
+    }
 }

@@ -9,14 +9,18 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.intdomain.RunsDomain
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solver.*
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 import kotlin.test.fail
 
 class RootPropagationTest {
@@ -24,8 +28,14 @@ class RootPropagationTest {
     @Test
     fun `unchanged sparse sets should not repeat input assumptions`() {
         for (values in listOf(longArrayOf(0, 100_000), longArrayOf(Long.MIN_VALUE, 0, Long.MAX_VALUE))) {
-            val problem = Problem(0, 1, arrayOf(intDomainFromSurvivors(values)), emptyArray())
-            val assumptions = implied(problem.propagate()).toAssumptions()
+            val problem = Problem(0, 1, arrayOf(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE)), emptyArray())
+            val assumptions = Assumptions(
+                deductions = DeducedRestrictions(
+                    intSetKeys = intArrayOf(0),
+                    intSetOffsets = intArrayOf(0, values.size),
+                    intSetValues = values,
+                ),
+            )
 
             val result = implied(problem.propagate(assumptions))
 
@@ -34,7 +44,7 @@ class RootPropagationTest {
     }
 
     @Test
-    fun `sparse signed word domains should capture survivors without walking gaps`() {
+    fun `sparse signed word domains should capture narrowed survivors without walking gaps`() {
         val cases = listOf(
             longArrayOf(Long.MIN_VALUE, 0, Long.MAX_VALUE),
             longArrayOf(Long.MIN_VALUE, -1),
@@ -42,14 +52,58 @@ class RootPropagationTest {
             longArrayOf(Long.MIN_VALUE, Long.MIN_VALUE + 1, Long.MAX_VALUE - 1, Long.MAX_VALUE),
         )
         for (values in cases) {
-            val problem = Problem(0, 1, arrayOf(intDomainFromSurvivors(values)), emptyArray())
+            val withExtra = (values.asList() + 1L).sorted().toLongArray()
+            val problem = Problem(0, 1, arrayOf(intDomainFromSurvivors(withExtra)), emptyArray())
 
-            val result = implied(problem.propagate())
+            val result = implied(problem.propagate(Assumptions.None.withIntHole(0, 1L)))
 
             assertEquals(listOf(0), result.deductions.intSetKeys.toList())
             assertEquals(values.toList(), result.deductions.intSetValues.toList())
             assertEquals(0, result.deductions.intHoleValues.size)
         }
+    }
+
+    @Test
+    fun `unchanged compact domains should not expand survivors or walk huge gaps`() {
+        val twoRuns = RunsDomain(0L, 1_000_010_000L, longArrayOf(0L, 10_000L, 1_000_000_000L, 1_000_010_000L))
+        val wideWithOutlier = RunsDomain(
+            0L,
+            1_000_000_000_000L,
+            longArrayOf(0L, 3_000_000_000L, 1_000_000_000_000L, 1_000_000_000_000L),
+        )
+
+        val twoRunsResult = implied(Problem(0, 1, arrayOf(twoRuns), emptyArray()).propagate())
+        val wideUnchanged = implied(Problem(0, 1, arrayOf(wideWithOutlier), emptyArray()).propagate())
+        val wideNarrowed = implied(
+            intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1), wideWithOutlier).propagate(),
+        )
+
+        assertTrue(twoRunsResult.deductions.isEmpty)
+        assertTrue(wideUnchanged.deductions.isEmpty)
+        assertEquals(1L, wideNarrowed.deductions.intMinOrNull(0))
+        assertEquals(0, wideNarrowed.deductions.intHoleValues.size)
+    }
+
+    @Test
+    fun `root propagation should poll cancellation while exporting survivors and new holes`() {
+        val twoRuns = RunsDomain(0L, 1_000_002_000L, longArrayOf(0L, 2_000L, 1_000_000_000L, 1_000_002_000L))
+        val narrowedProblem = intProblem(Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 1), twoRuns)
+        var survivorPolls = 0
+        val survivorResult = implied(
+            narrowedProblem.propagate(cancellation = ExecutionControl { ++survivorPolls > 25 }),
+        )
+
+        assertTrue(survivorPolls <= 40, "expected early cancellation, got $survivorPolls polls")
+        assertEquals(emptyList(), survivorResult.deductions.intSetKeys.toList())
+
+        val wideProblem = Problem(0, 1, arrayOf(IntDomain(0L, 3_000_000_000L)), emptyArray())
+        val state = PropagationState(wideProblem, Assumptions.None)
+        state.intDomains[0] = RunsDomain(0L, 3_000_000_000L, longArrayOf(0L, 10L, 100_000L, 3_000_000_000L))
+        var holePolls = 0
+        val holeResult = state.rootDeductions(Assumptions.None, ExecutionControl { ++holePolls > 25 })
+
+        assertTrue(holePolls <= 40, "expected early cancellation, got $holePolls polls")
+        assertTrue(holeResult.deductions.intHoleValues.size < 40)
     }
 
     @Test

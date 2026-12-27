@@ -1,6 +1,5 @@
 package com.eignex.klause.backtrack.selector
 
-import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.VarRef
 import kotlin.random.Random
@@ -21,12 +20,7 @@ object IndomainSplit : ValueSelector {
             val mid = boundsMidpoint(d)
             // The ascending tail keeps the sequence complete for a consumer that enumerates past the
             // midpoint, which may sit in a hole.
-            sequenceOf(mid) + sequence {
-                for (i in 0 until d.values.size) {
-                    val v = d.values.valueAt(i)
-                    if (v != mid) yield(v)
-                }
-            }
+            sequenceOf(mid) + domainValuesAscending(d).filter { it != mid }
         }
     }
 }
