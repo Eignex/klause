@@ -407,8 +407,10 @@ internal object NumericalConvexQpSolver {
         }
         val stopTol = min(QP_IPM_DEFAULT_TOL, feasibilityTolerance * QP_IPM_STOP_TOL_RATIO)
             .coerceAtLeast(QP_IPM_STOP_TOL_FLOOR)
+        val muTightTol = min(stopTol, QP_IPM_COMPLEMENTARITY_TOL)
 
         var converged = false
+        var looselyConverged = false
         var iters = 0
         for (iter in 0 until QP_IPM_MAX_ITERATIONS) {
             if (stop.stoppedAfter((ldl.factorNnz + kktDim).toLong())) break
@@ -454,9 +456,12 @@ internal object NumericalConvexQpSolver {
             val mu = muSum / numBounds
             val relP = max(maxRp, maxBoundRes) / bNorm
             val relD = maxRd / cNorm
-            if (relP <= stopTol && relD <= stopTol && mu <= stopTol * max(1.0, cNorm)) {
-                converged = true
-                break
+            if (relP <= stopTol && relD <= stopTol) {
+                if (mu <= stopTol * max(1.0, cNorm)) looselyConverged = true
+                if (mu <= muTightTol * max(1.0, cNorm)) {
+                    converged = true
+                    break
+                }
             }
 
             // Assemble barrier diagonal Theta and factorize KKT once per Mehrotra iteration.
@@ -560,7 +565,7 @@ internal object NumericalConvexQpSolver {
         val fullY = reconstructFullRowDuals(problem.rows.size, activeRowIndices, y, offset = 0)
         val obj = evaluateObjective(problem, fullX)
         val dualBound = certifyDualBound(problem, psd, fullX, fullY, feasibilityTolerance)
-        return NumericalQpSolution(fullX, fullY, obj, dualBound, iters, converged)
+        return NumericalQpSolution(fullX, fullY, obj, dualBound, iters, converged || looselyConverged)
     }
 
     /**
@@ -585,7 +590,55 @@ internal object NumericalConvexQpSolver {
         if (xHat.size != n || rowDuals.size != m) return null
         if (xHat.any { !it.isFinite() } || rowDuals.any { !it.isFinite() }) return null
 
-        // 1. Compute supporting linear objective g^T x + c0 - deltaE <= 0.5 x^T H x + c^T x + d.
+        // 1. Project row duals to valid signs for each row's finite sides and accumulate A^T * duals.
+        var maxDual = 0.0
+        for (y in rowDuals) maxDual = max(maxDual, abs(y))
+        var gradScale = 0.0
+        for (j in 0 until n) gradScale = max(gradScale, abs(problem.linearCosts[j]))
+        var maxXHat = 0.0
+        for (j in 0 until n) maxXHat = max(maxXHat, abs(xHat[j]))
+        if (maxXHat > 0.0) {
+            val hVals = problem.hessian.values
+            for (k in hVals.indices) {
+                val prod = abs(hVals[k]) * maxXHat
+                if (prod.isFinite() && prod > gradScale) gradScale = prod
+            }
+        }
+        val dualScale = max(maxDual, gradScale)
+        val duals = DoubleArray(m)
+        for (i in 0 until m) {
+            val row = problem.rows[i]
+            var yi = rowDuals[i]
+            var rowMaxCoeff = 1.0
+            for (c in row.coefficients) {
+                val a = abs(c)
+                if (a > rowMaxCoeff) rowMaxCoeff = a
+            }
+            if (abs(yi) * rowMaxCoeff <= QP_DUAL_NEGLIGIBLE_MULTIPLIER * dualScale) yi = 0.0
+            if (yi > 0.0 && !row.lower.isFinite()) yi = 0.0
+            if (yi < 0.0 && !row.upper.isFinite()) yi = 0.0
+            duals[i] = yi
+        }
+        val aTy = DoubleArray(n)
+        val aTyMag = DoubleArray(n)
+        val aTyTerms = IntArray(n)
+        for (i in 0 until m) {
+            val yi = duals[i]
+            if (yi == 0.0) continue
+            val row = problem.rows[i]
+            for (k in row.columns.indices) {
+                val col = row.columns[k]
+                val prod = row.coefficients[k] * yi
+                aTy[col] += prod
+                aTyMag[col] += abs(prod)
+                aTyTerms[col]++
+            }
+        }
+
+        // 2. Compute supporting linear objective g^T x + c0 - deltaE <= 0.5 x^T H x + c^T x + d.
+        //    Because `0.5 * d_p * (l_p^T x)^2 >= d_p * alpha_p * (l_p^T x) - 0.5 * d_p * alpha_p^2` holds
+        //    for every scalar `alpha_p`, we may adjust `alpha_p` within each PSD block's column space to
+        //    eliminate tiny IPM/regularization reduced-cost violations on open variable sides.
         val g = problem.linearCosts.copyOf()
         val gMag = DoubleArray(n) { abs(g[it]) }
         val gTerms = IntArray(n) { 1 }
@@ -619,6 +672,7 @@ internal object NumericalConvexQpSolver {
             }
         }
 
+        val cSrcErr = problem.linearCostSourceErr
         for (compIdx in psd.components.indices) {
             val nodes = psd.components[compIdx]
             val block = psd.blocks[compIdx]
@@ -637,15 +691,89 @@ internal object NumericalConvexQpSolver {
                     deltaE = (deltaE + term).nextUp()
                 }
             }
+            val alphas = DoubleArray(block.rank) { p ->
+                val lp = block.factors[p]
+                var a = 0.0
+                for (local in nodes.indices) {
+                    val lv = lp[local]
+                    if (lv != 0.0) a += lv * xHat[nodes[local]]
+                }
+                a
+            }
+            if (alphas.any { !it.isFinite() }) return null
+
+            // Check if any variable in this block has an open-side reduced-cost violation that can be removed
+            // by shifting `alphas` via unit lower-triangular forward substitution on `L`.
+            var hasOpenSide = false
+            for (local in nodes.indices) {
+                val col = nodes[local]
+                if (!problem.varLower[col].isFinite() || !problem.varUpper[col].isFinite()) {
+                    hasOpenSide = true
+                    break
+                }
+            }
+            if (hasOpenSide && block.rank > 0) {
+                val deltaR = DoubleArray(nodes.size)
+                var needsShift = false
+                for (local in nodes.indices) {
+                    val col = nodes[local]
+                    val lo = problem.varLower[col]
+                    val hi = problem.varUpper[col]
+                    if (lo.isFinite() && hi.isFinite()) continue
+                    var gLocal = problem.linearCosts[col]
+                    var gLocalMag = abs(gLocal)
+                    for (p in 0 until block.rank) {
+                        val lv = block.factors[p][local]
+                        if (lv == 0.0) continue
+                        val contrib = block.pivots[p] * alphas[p] * lv
+                        gLocal += contrib
+                        gLocalMag += abs(contrib)
+                    }
+                    val d = gLocal - aTy[col]
+                    val colMag = gLocalMag + aTyMag[col] + abs(gLocal) + abs(aTy[col])
+                    val estErr = ((block.rank + aTyTerms[col] + 4) * UNIT_ROUNDOFF * colMag).nextUp() +
+                        (cSrcErr?.get(col) ?: 0.0)
+                    when {
+                        !lo.isFinite() && !hi.isFinite() -> if (abs(d) > estErr) {
+                            deltaR[local] = -d
+                            needsShift = true
+                        }
+                        !hi.isFinite() && d < 2.0 * estErr -> {
+                            deltaR[local] = 2.0 * estErr - d
+                            needsShift = true
+                        }
+                        !lo.isFinite() && d > -2.0 * estErr -> {
+                            deltaR[local] = -2.0 * estErr - d
+                            needsShift = true
+                        }
+                    }
+                }
+                if (needsShift) {
+                    val shifted = alphas.copyOf()
+                    val v = DoubleArray(block.rank)
+                    var ok = true
+                    for (p in 0 until block.rank) {
+                        val pivRow = block.pivotIndices[p]
+                        var rhs = deltaR[pivRow]
+                        for (q in 0 until p) rhs -= block.factors[q][pivRow] * v[q]
+                        val dAlpha = rhs / block.pivots[p]
+                        if (!dAlpha.isFinite()) {
+                            ok = false
+                            break
+                        }
+                        v[p] = rhs
+                        shifted[p] += dAlpha
+                    }
+                    if (ok && shifted.all { it.isFinite() }) {
+                        for (p in 0 until block.rank) alphas[p] = shifted[p]
+                    }
+                }
+            }
+
             for (p in 0 until block.rank) {
                 val dp = block.pivots[p]
                 val lp = block.factors[p]
-                var alpha = 0.0
-                for (local in nodes.indices) {
-                    val lv = lp[local]
-                    if (lv != 0.0) alpha += lv * xHat[nodes[local]]
-                }
-                if (!alpha.isFinite()) return null
+                val alpha = alphas[p]
                 val scale = dp * alpha
                 if (!scale.isFinite()) return null
                 // Exact supporting hyperplane for this exact binary64 scalar `alpha`:
@@ -672,27 +800,21 @@ internal object NumericalConvexQpSolver {
         var magnitude = abs(c0) + abs(c0Error) + abs(deltaE)
         if (!value.isFinite()) return null
 
-        // 2. Project row duals to valid signs for each row's finite sides.
-        var maxDual = 0.0
-        for (y in rowDuals) maxDual = max(maxDual, abs(y))
-        val duals = DoubleArray(m)
+        // 3. Accumulate row dual contributions (including source row tolerance slack).
         for (i in 0 until m) {
+            val yi = duals[i]
+            if (yi == 0.0) continue
             val row = problem.rows[i]
-            var yi = rowDuals[i]
-            if (abs(yi) <= QP_DUAL_NEGLIGIBLE_MULTIPLIER * maxDual) yi = 0.0
-            if (yi > 0.0 && !row.lower.isFinite()) yi = 0.0
-            if (yi < 0.0 && !row.upper.isFinite()) yi = 0.0
-            duals[i] = yi
             if (yi > 0.0) {
                 val term = yi * row.lower
                 value += term
                 magnitude += abs(term)
-            } else if (yi < 0.0) {
+            } else {
                 val term = yi * row.upper
                 value += term
                 magnitude += abs(term)
             }
-            if (yi != 0.0 && row.rowSlack > 0.0) {
+            if (row.rowSlack > 0.0) {
                 if (!row.rowSlack.isFinite()) return null
                 val penalty = (abs(yi) * row.rowSlack).nextUp()
                 if (!penalty.isFinite()) return null
@@ -701,24 +823,7 @@ internal object NumericalConvexQpSolver {
             }
         }
 
-        // 3. Accumulate A^T * duals and price reduced costs g - A^T * duals against variable bounds.
-        val aTy = DoubleArray(n)
-        val aTyMag = DoubleArray(n)
-        val aTyTerms = IntArray(n)
-        for (i in 0 until m) {
-            val yi = duals[i]
-            if (yi == 0.0) continue
-            val row = problem.rows[i]
-            for (k in row.columns.indices) {
-                val col = row.columns[k]
-                val prod = row.coefficients[k] * yi
-                aTy[col] += prod
-                aTyMag[col] += abs(prod)
-                aTyTerms[col]++
-            }
-        }
-
-        val cSrcErr = problem.linearCostSourceErr
+        // 4. Price reduced costs g - A^T * duals against variable bounds.
         var margin = 0.0
         for (j in 0 until n) {
             val d = g[j] - aTy[j]

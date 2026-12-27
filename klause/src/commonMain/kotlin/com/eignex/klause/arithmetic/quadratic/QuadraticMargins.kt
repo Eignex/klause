@@ -54,13 +54,16 @@ internal const val QP_IPM_INIT_BOX_FRACTION: Double = 0.1
 internal const val QP_IPM_INIT_BOX_SLACK_SCALE: Double = 0.01
 
 // Stopping tolerance margins for the direct convex QP IPM solver: targets QP_IPM_STOP_TOL_RATIO times
-// feasibilityTolerance (capped by QP_IPM_DEFAULT_TOL and floored at QP_IPM_STOP_TOL_FLOOR) so primal points
-// satisfy source feasibility cleanly; equality-only 1-step KKT uses QP_IPM_EQUALITY_STOP_RATIO.
+// feasibilityTolerance (capped by QP_IPM_DEFAULT_TOL and floored at QP_IPM_STOP_TOL_FLOOR) for primal/dual
+// residuals, and QP_IPM_COMPLEMENTARITY_TOL for the complementarity gap so weakly active bounds (whose
+// primal error scales as sqrt(mu)) still settle within 1e-6; equality-only 1-step KKT uses
+// QP_IPM_EQUALITY_STOP_RATIO.
 internal const val QP_IPM_DEFAULT_TOL: Double = 1e-9
+internal const val QP_IPM_COMPLEMENTARITY_TOL: Double = 1e-13
 internal const val QP_IPM_STOP_TOL_RATIO: Double = 1e-2
 internal const val QP_IPM_STOP_TOL_FLOOR: Double = 1e-11
 internal const val QP_IPM_EQUALITY_STOP_RATIO: Double = 0.1
 
-// Negligible dual multiplier noise floor relative to ||y||_inf in pure-binary64 QP dual certification
-// (matches FloatEvidence NEGLIGIBLE_DUAL = 1e-13).
+// Negligible dual multiplier noise floor relative to max(||y||_inf, gradient scale) in pure-binary64 QP
+// dual certification (matches FloatEvidence NEGLIGIBLE_DUAL = 1e-13).
 internal const val QP_DUAL_NEGLIGIBLE_MULTIPLIER: Double = 1e-13

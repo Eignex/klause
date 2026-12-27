@@ -224,6 +224,7 @@ internal sealed interface PsdBlockResult {
     class PositiveSemidefinite(
         val factors: Array<DoubleArray>,
         val pivots: DoubleArray,
+        val pivotIndices: IntArray,
         val rowResidualSums: DoubleArray,
         val residualInfNorm: Double,
         val gershgorinCertifiedPsd: Boolean,
@@ -248,7 +249,9 @@ internal fun pivotedLdltPsd(
 ): PsdBlockResult {
     val k = matrix.size
     if (k == 0) {
-        return PsdBlockResult.PositiveSemidefinite(emptyArray(), DoubleArray(0), DoubleArray(0), 0.0, true)
+        return PsdBlockResult.PositiveSemidefinite(
+            emptyArray(), DoubleArray(0), IntArray(0), DoubleArray(0), 0.0, true,
+        )
     }
     var infNorm = 0.0
     for (i in 0 until k) {
@@ -261,7 +264,9 @@ internal fun pivotedLdltPsd(
         if (rowSum > infNorm) infNorm = rowSum
     }
     if (infNorm == 0.0) {
-        return PsdBlockResult.PositiveSemidefinite(emptyArray(), DoubleArray(0), DoubleArray(k), 0.0, true)
+        return PsdBlockResult.PositiveSemidefinite(
+            emptyArray(), DoubleArray(0), IntArray(0), DoubleArray(k), 0.0, true,
+        )
     }
     val raw = runRawPivotedLdlt(matrix, infNorm, stop)
     if (raw !is PsdBlockResult.PositiveSemidefinite) return raw
@@ -290,6 +295,7 @@ internal fun pivotedLdltPsd(
                 return PsdBlockResult.PositiveSemidefinite(
                     factors = shiftedRes.factors,
                     pivots = shiftedRes.pivots,
+                    pivotIndices = shiftedRes.pivotIndices,
                     rowResidualSums = DoubleArray(k),
                     residualInfNorm = 0.0,
                     gershgorinCertifiedPsd = true,
@@ -421,6 +427,7 @@ private fun runRawPivotedLdlt(
     return PsdBlockResult.PositiveSemidefinite(
         factors = usedFactors,
         pivots = usedPivots,
+        pivotIndices = perm.copyOf(rank),
         rowResidualSums = rowResidualSums,
         residualInfNorm = residualInfNorm,
         gershgorinCertifiedPsd = allZero,
