@@ -1057,15 +1057,16 @@ internal class IncrementalLiraCore(
     ): Boolean {
         if (!enforceMargin || result.verdict == LpVerdict.INFEASIBLE) return false
         val certifiedConflict = result.lowerBound?.let { it >= BigFraction.ZERO } == true
+        if (!isZeroFloatMargin(result)) return certifiedConflict
         if (!allowBoundReconstruction) {
-            if (!certifiedConflict && isZeroFloatMargin(result)) strictMarginBoundBackoff.recordSkipped()
+            if (!certifiedConflict) strictMarginBoundBackoff.recordSkipped()
             return false
         }
         if (result.reconstruction != null) {
             strictMarginBoundBackoff.recordReconstructionResult(result)
             return true
         }
-        return certifiedConflict || (result.exactPrimal == null && isZeroFloatMargin(result))
+        return certifiedConflict || result.exactPrimal == null
     }
 
     private fun isZeroFloatMargin(result: CertifiedLpResult): Boolean {
