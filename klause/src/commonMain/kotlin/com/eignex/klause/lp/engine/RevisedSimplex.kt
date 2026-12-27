@@ -337,6 +337,7 @@ internal class RevisedSimplex(
         RefactorPolicyConfig(
             hardUpdateCap = refactorUpdateLimit,
             relativeResidualTolerance = tuning.refactorRelativeResidualTolerance,
+            maxRelativeResidualTolerance = tuning.refactorMaxRelativeResidualTolerance,
             syntheticWorkEnabled = syntheticWorkEnabled,
         ),
     )
@@ -862,6 +863,10 @@ internal class RevisedSimplex(
             solver.solveQuality(rhs, solution, transpose)
         } catch (_: ArithmeticException) {
             BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
+        }
+        if (solver.updateCount == 0) {
+            refactorPolicy.recordFreshResidual(quality)
+            return
         }
         val pending = pendingSolveQuality
         if (pending == null || quality.relativeResidual > pending.relativeResidual ||
@@ -1414,6 +1419,7 @@ internal class RevisedSimplex(
             RefactorPolicyConfig(
                 hardUpdateCap = refactorUpdateLimit,
                 relativeResidualTolerance = tuning.refactorRelativeResidualTolerance,
+                maxRelativeResidualTolerance = tuning.refactorMaxRelativeResidualTolerance,
                 syntheticWorkEnabled = syntheticWorkEnabled,
             ),
         )
@@ -2063,8 +2069,7 @@ internal class RevisedSimplex(
             BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
         }
         qualitySampleDue = false
-        return quality.relativeResidual.isFinite() &&
-            quality.relativeResidual <= tuning.refactorRelativeResidualTolerance
+        return refactorPolicy.checkPivotalRowResidual(quality, solver.updateCount)
     }
 
     private fun refactorAtQualitySafePoint(): SimplexBasisRefactor? {
