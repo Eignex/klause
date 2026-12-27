@@ -1204,7 +1204,8 @@ internal object SymmetryBreaking {
         return PresolveShared.matchesMultiset(problem.factors.asList(), base) { it.remap(mapping) }
     }
 
-    // Charges `pairCost` per pair tested, skipping pairs already connected.
+    // Charges `pairCost` per pair tested. Transposition symmetry is an equivalence relation, so each sweep
+    // removes every member merged into the current representative's class instead of revisiting connected pairs.
     private inline fun unionVerifiedPairs(
         ds: IntDisjointSet,
         scope: IntArray,
@@ -1212,17 +1213,30 @@ internal object SymmetryBreaking {
         cancellation: ExecutionControl = ExecutionControl.Never,
         verify: (Int, Int) -> Boolean,
     ) {
-        for (i in scope.indices) {
-            for (j in i + 1 until scope.size) {
+        if (scope.size < 2) return
+        val remaining = scope.copyOf()
+        var size = remaining.size
+        val charge = maxOf(1L, pairCost)
+        while (size >= 2) {
+            val u = remaining[0]
+            var nextSize = 0
+            for (k in 1 until size) {
                 // Each pair may re-key the whole factor set, so the budget is polled per pair; bailing keeps
                 // the unions found so far.
                 if (cancellation()) return
-                val u = scope[i]
-                val v = scope[j]
-                if (ds.connected(u, v)) continue
-                cancellation.charge(pairCost)
-                if (verify(u, v)) ds.union(u, v)
+                val v = remaining[k]
+                if (ds.connected(u, v)) {
+                    cancellation.charge(1L)
+                    continue
+                }
+                cancellation.charge(charge)
+                if (verify(u, v)) {
+                    ds.union(u, v)
+                } else {
+                    remaining[nextSize++] = v
+                }
             }
+            size = nextSize
         }
     }
 }

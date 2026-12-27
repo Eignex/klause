@@ -243,4 +243,35 @@ class SingletonInequalityProjectionTest {
         assertTrue(result.changed)
         assertEquals(0, matrix.occurrences.intDegree(0))
     }
+
+    @Test
+    fun `grouped singleton projection should collapse a long inequality in one linear pass`() {
+        val count = 5_000
+        val bound = count.toLong() * (count + 1L) / 2L
+        val model = Problem(
+            numBoolVars = 0,
+            numIntVars = count,
+            intDomains = Array(count) { IntDomain(0L, 2L) },
+            factors = listOf(
+                Linear(LongArray(count) { it + 1L }, IntArray(count) { it }, LinearOp.LE, bound),
+            ),
+        )
+        val matrix = assertNotNull(PresolveMatrixCodec.load(model, foldSingleVar = false))
+        val budget = PresolveBudget(1_000_000L)
+
+        val result = SingletonInequalityProjection.projectOnMatrix(
+            matrix,
+            matrix.newCursor(),
+            emptySet(),
+            budget.orSpent(ExecutionControl.Never),
+        )
+
+        assertTrue(result.changed)
+        assertFalse(result.interrupted)
+        assertEquals(1, matrix.rowOrNull(0)?.size)
+        val ints = LongArray(count) { 2L }
+        matrix.composedRebuilds().rebuildInto(BooleanArray(0), ints)
+        for (i in 0 until count - 1) assertEquals(0L, ints[i])
+        assertEquals(2L, ints[count - 1])
+    }
 }

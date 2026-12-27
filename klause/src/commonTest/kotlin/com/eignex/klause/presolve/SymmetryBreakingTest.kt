@@ -30,6 +30,7 @@ import com.eignex.klause.propagation.conditionedRoot
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import com.eignex.util.numbers.BigFraction
@@ -849,5 +850,36 @@ class SymmetryBreakingTest {
         assertTrue(tightBudget.spent() <= tightLimit)
         val tightMaterialized = checkNotNull(PresolveMatrixCodec.materialize(tightMatrix))
         assertTrue(tightMaterialized.factors.filterIsInstance<ValuePrecede>().isEmpty())
+    }
+
+    @Test
+    fun `value orbit verification should settle connected classes in linear sweeps`() {
+        val domain = IntDomain(0L, 2_000L)
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1, 2), exceptSet = longArrayOf(0L)),
+            domain,
+            domain,
+            domain,
+        ).bake()
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
+        var polls = 0
+        var cancelled = false
+        val control = ExecutionControl(
+            Cancellation {
+                if (++polls >= 100_000) {
+                    cancelled = true
+                    true
+                } else {
+                    false
+                }
+            },
+        )
+
+        val result = SymmetryBreaking.breakOnMatrix(matrix, matrix.newCursor(), isFinite = true, control = control)
+
+        assertFalse(result.infeasible)
+        assertFalse(result.interrupted)
+        assertFalse(cancelled)
+        assertTrue(result.changed)
     }
 }

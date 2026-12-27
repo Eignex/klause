@@ -325,8 +325,12 @@ private class IntegerRealImages(private val source: Problem, private val scan: S
         return Image(terms, image.constant * scale)
     }
 
-    private fun domain(id: Int): IntDomain =
-        if (id < source.numIntVars) source.finiteIntDomain(id) else domains[id - source.numIntVars]
+    private fun domain(id: Int): IntDomain? =
+        if (id < source.numIntVars) {
+            source.declaredIntDomains.boundedFiniteDomain(id)?.withStorage(source.settings.storage)
+        } else {
+            domains[id - source.numIntVars]
+        }
 
     private fun multiply(index: Int, product: Product): Image? {
         val left = if (product.isMixed) Image(mapOf(product.intOperand to BigFraction.ONE))
@@ -336,7 +340,9 @@ private class IntegerRealImages(private val source: Problem, private val scan: S
         if (right.terms.isEmpty()) return scaled(left, right.constant)
         val a = left.singleTerm ?: return null
         val b = right.singleTerm ?: return null
-        val bounds = productBounds(domain(a.key), domain(b.key)) ?: return null
+        val leftDomain = domain(a.key) ?: return null
+        val rightDomain = domain(b.key) ?: return null
+        val bounds = productBounds(leftDomain, rightDomain) ?: return null
         val id = source.numIntVars + domains.size
         domains.add(bounds)
         products[index] = Product(a.key, b.key, id)
@@ -370,8 +376,11 @@ private class IntegerRealImages(private val source: Problem, private val scan: S
         }
         if (domains.isEmpty() && extraReals == 0) return source.withFactors(factors.toTypedArray(), mask)
         visit(source.numIntVars.toLong() + source.numRealVars)
+        val existingDomains = Array(source.numIntVars) { id ->
+            source.declaredIntDomains.boundedFiniteDomain(id)?.withStorage(source.settings.storage) ?: return null
+        }
         return Problem(
-            source.numBoolVars, source.numIntVars + domains.size, source.finiteIntDomains() + domains,
+            source.numBoolVars, source.numIntVars + domains.size, existingDomains + domains,
             factors.toTypedArray(), mask, source.hasSymmetryBreaking, source.numRealVars + extraReals,
             source.realLower + DoubleArray(extraReals) { Double.NEGATIVE_INFINITY },
             source.realUpper + DoubleArray(extraReals) { Double.POSITIVE_INFINITY },

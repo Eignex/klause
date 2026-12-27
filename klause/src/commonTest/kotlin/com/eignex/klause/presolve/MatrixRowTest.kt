@@ -15,6 +15,7 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.unaryMinus
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -553,6 +554,43 @@ class MatrixRowTest {
 
         assertEquals(0, result.changedBool)
         assertEquals(false, cols.boolValueOrNull(0))
+    }
+
+    @Test
+    fun `numerical folding should retain a wide singleton integer bound that overflows to infinity`() {
+        val mps = tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L)
+        val bounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(1L), null, null)
+        val cols = MatrixColumns.fromProblem(Problem.of(0, bounds, emptyArray(), semantics = mps))
+        val row = MatrixRow.ofWide(
+            refs = intArrayOf(Term.ofIntVar(0)),
+            coeffs = arrayOf(BIG_ONE),
+            lower = null,
+            upper = -(BIG_ONE shl 1400),
+        )
+
+        val result = row.foldUnconditional(cols)
+
+        assertIs<RowFoldResult.Retain>(result)
+    }
+
+    @Test
+    fun `numerical folding should retain a binding integer row whose violation exceeds source slack`() {
+        val mps = tolerantSemantics(SourceFormat.MPS, absolute = 10_000_000L)
+        val bounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(1L), null, null)
+        val cols = MatrixColumns.fromProblem(Problem.of(0, bounds, emptyArray(), semantics = mps))
+        val row = MatrixRow.ofLong(
+            refs = intArrayOf(Term.ofIntVar(0)),
+            coeffs = longArrayOf(6_000_000L),
+            hasLower = false,
+            lower = 0L,
+            hasUpper = true,
+            upper = 5_999_999L,
+        )
+
+        val result = row.foldUnconditional(cols)
+
+        assertIs<RowFoldResult.Retain>(result)
+        assertEquals(1L, cols.intUpper(0))
     }
 
     // The relation, bound and strictness left after pinning the activator of [row] to false.
