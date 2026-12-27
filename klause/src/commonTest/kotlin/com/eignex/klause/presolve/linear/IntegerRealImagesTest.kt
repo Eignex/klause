@@ -1,7 +1,9 @@
 package com.eignex.klause.presolve.linear
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Factor
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
@@ -104,5 +106,37 @@ class IntegerRealImagesTest {
         assertEquals(1, projectedIntRows.size)
         assertEquals(count, projectedIntRows.single().vars.size)
         assertEquals(LinearOp.LE, projectedIntRows.single().op)
+    }
+
+    @Test
+    fun `adding an integer product image should preserve narrower source model bounds`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0L, 2L)),
+            factors = listOf(
+                Linear(
+                    intVars = intArrayOf(0),
+                    intCoeffs = doubleArrayOf(-1.0),
+                    realVars = intArrayOf(0),
+                    realCoeffs = doubleArrayOf(1.0),
+                    op = LinearOp.EQ,
+                    bound = 0.0,
+                ),
+                Product.real(0, 0, 1),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 0.0),
+            modelBounds = IntBounds.fromModelBounds(longArrayOf(1L), longArrayOf(2L), openLo = null, openHi = null),
+        )
+
+        val projected = assertNotNull(problem.withIntegerRealImages(ExecutionControl.Never))
+
+        assertEquals(2, projected.numIntVars)
+        assertEquals(1L, projected.intBounds.lower(0))
+        assertEquals(2L, projected.intBounds.upper(0))
+        assertEquals(IntDomain(1L, 2L), projected.finiteIntDomain(0))
+        assertEquals(IntDomain(1L, 4L), projected.finiteIntDomain(1))
     }
 }

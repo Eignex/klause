@@ -1610,6 +1610,7 @@ private fun foldSingleIntLong(
     if (equilSlackAdmitsInt) {
         val dL = row.lowerDivisor.toDouble()
         val dU = row.upperDivisor.toDouble()
+        if (!dL.isFinite() || dL <= 0.0 || !dU.isFinite() || dU <= 0.0) return RowFoldResult.Retain(row)
         val lo = if (row.hasLower) row.lower.toDouble() / dL else Double.NEGATIVE_INFINITY
         val hi = if (row.hasUpper) row.upper.toDouble() / dU else Double.POSITIVE_INFINITY
         val aL = a.toDouble() / dL
@@ -1798,8 +1799,8 @@ private fun foldSingleIntFloatNumerical(
     journal: MatrixUndoJournal?,
 ): RowFoldResult {
     if (lowerStrict || upperStrict) return RowFoldResult.Retain(row)
-    if (lower.isFinite() && (!aLower.isFinite() || aLower == 0.0)) return RowFoldResult.Retain(row)
-    if (upper.isFinite() && (!aUpper.isFinite() || aUpper == 0.0)) return RowFoldResult.Retain(row)
+    if (row.hasLower && (!lower.isFinite() || !aLower.isFinite() || aLower == 0.0)) return RowFoldResult.Retain(row)
+    if (row.hasUpper && (!upper.isFinite() || !aUpper.isFinite() || aUpper == 0.0)) return RowFoldResult.Retain(row)
     var changed = false
     var allFolded = true
 
@@ -1851,10 +1852,10 @@ private fun foldSingleIntFloatNumerical(
             }
         }
     }
-    if (lower.isFinite()) {
+    if (row.hasLower) {
         foldSide(lower, -widenUpperBoundFloat(-lower, aLower, columns), aLower, below = aLower > 0.0)
     }
-    if (!columns.infeasible && upper.isFinite()) {
+    if (!columns.infeasible && row.hasUpper) {
         foldSide(upper, widenUpperBoundFloat(upper, aUpper, columns), aUpper, below = aUpper < 0.0)
     }
     val ch = if (changed) v else -1
@@ -1881,7 +1882,12 @@ private fun endpointSatisfiesRowSide(
     if (row is MatrixRow.DoubleRow && violation <= 0.0 && (x == 0.0 || isExactDoubleDivision(prod, a, x))) {
         return true
     }
-    val slack = maxOf(columns.absTolerance * maxOf(1.0, 2.0 * abs(a)), columns.rowSlack(origSide, abs(prod)))
+    // Tombstoning requires a guaranteed lower bound on source slack, not the 2*|a| equilibration upper bound.
+    // Power-of-two equilibration keeps 2^-p >= 1 for |a| >= 1 and >= |a|/2 below 1.
+    val relaxes = columns.semantics.relaxesRows(0)
+    val absScale = if (abs(a) >= 1.0) 1.0 else 0.5 * abs(a)
+    val relScale = maxOf(if (origSide.isFinite()) abs(origSide) else 0.0, abs(prod))
+    val slack = if (relaxes) maxOf(columns.absTolerance * absScale, columns.relTolerance * relScale) else 0.0
     val errOps = if (row is MatrixRow.DoubleRow) 2.0 else 4.0
     val err = errOps * HIGHAM_U * maxOf(abs(prod), abs(origSide))
     return violation + err <= slack
