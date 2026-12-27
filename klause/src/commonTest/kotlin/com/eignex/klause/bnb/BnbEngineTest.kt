@@ -63,7 +63,6 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
-import kotlin.math.floor
 import kotlin.math.round
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -1077,6 +1076,36 @@ class BnbEngineTest {
     }
 
     @Test
+    fun `interrupted branch replay retracts partial pins before resuming the same child`() {
+        val session = PropagationSession(intProblem(arrayOf(IntDomain(0, 10))).bake(), ExecutionControl.Never)
+        val root = rootNode()
+        val child = BnbNode(
+            id = 2L, parent = root, depth = 1,
+            boundChanges = listOf(
+                BnbBoundChange(0, upper = false, ExactLpNumber.of(3L)),
+                BnbBoundChange(0, upper = true, ExactLpNumber.of(6L)),
+            ),
+            localRows = emptyList(), dualBound = -10.0, exactDualBound = null, warmBasis = null,
+            branchColumn = 0, branchUpper = true, branchFraction = 0.5, parentLpObjective = -10.0, estimate = -10.0,
+        )
+        var interrupt = true
+        val trail = BnbCpTrail(session, rootLevel = 0) { step ->
+            for (change in step.boundChanges) {
+                if (!session.pinIntBound(change.column, change)) return@BnbCpTrail false
+                if (interrupt) return@BnbCpTrail null
+            }
+            true
+        }
+
+        assertNull(trail.syncTo(child, ExecutionControl.Never))
+        assertEquals(0L, session.intDomain(0).min)
+        interrupt = false
+        assertEquals(true, trail.syncTo(child, ExecutionControl.Never))
+        assertEquals(3L, session.intDomain(0).min)
+        assertEquals(6L, session.intDomain(0).max)
+    }
+
+    @Test
     fun `cp trail and lp driver stay synchronized across descent sibling switch and backtrack`() {
         val problem = intProblem(arrayOf(IntDomain(0, 10))).bake()
         val session = PropagationSession(problem, ExecutionControl.Never)
@@ -1356,13 +1385,8 @@ class BnbEngineTest {
 
         override fun createIntegerChildren(
             node: BnbNode,
-            column: Int,
-            value: Double,
-            floorValue: Long,
-            result: BnbNodeLpResult.Optimal,
-            downEstimate: Double,
-            upEstimate: Double,
-            preferUpper: Boolean,
+            split: BranchSelection.Split,
+            objective: Double,
         ): List<BnbBranchChild> = children(node)
     }
 
@@ -1431,36 +1455,6 @@ class BnbEngineTest {
                 BigFraction.ofDouble(result.objective),
                 result.primal.copyOf(),
             )
-        }
-
-        override fun createIntegerChildren(
-            node: BnbNode,
-            column: Int,
-            value: Double,
-            floorValue: Long,
-            result: BnbNodeLpResult.Optimal,
-            downEstimate: Double,
-            upEstimate: Double,
-            preferUpper: Boolean,
-        ): List<BnbBranchChild> {
-            val frac = value - floor(value)
-            val down = BnbBranchChild(
-                boundChanges = listOf(BnbBoundChange(column, upper = true, ExactLpNumber.of(floorValue))),
-                preferred = !preferUpper,
-                branchColumn = column,
-                branchUpper = true,
-                branchFraction = frac,
-                estimatedBound = downEstimate,
-            )
-            val up = BnbBranchChild(
-                boundChanges = listOf(BnbBoundChange(column, upper = false, ExactLpNumber.of(floorValue + 1L))),
-                preferred = preferUpper,
-                branchColumn = column,
-                branchUpper = false,
-                branchFraction = frac,
-                estimatedBound = upEstimate,
-            )
-            return listOf(down, up)
         }
     }
 

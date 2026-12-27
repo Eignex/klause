@@ -240,6 +240,12 @@ On the pumps, the root LP costs 19.8 with `x = 10`, `y = 2`, `a = 1` and `b = 0.
 only fractional choice is `b`. With `b = 0` the demand cannot be met, and with `b = 1` the
 LP gives 23 with every choice whole. One split settles the problem.
 
+Moving to a different open node changes only the part of the path below the last
+common ancestor. Propagation and the LP both undo the old suffix and replay the new
+decisions in order. Each keeps its own place on the path. If propagation finishes a
+step but the LP pauses while adding a row, the LP can resume from its last completed
+step without repeating the propagation or taking a row into a sibling branch.
+
 The engine still learns from dead ends. Both LP infeasibility proofs and propagation
 conflicts produce learned clauses that are flushed at the root and shared with peer
 workers alongside cuts, variable bounds and incumbents, while keeping cutoff-relative

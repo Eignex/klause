@@ -19,6 +19,7 @@ internal fun certifyExactRealEqualities(
     problem: Problem,
     stop: ExecutionControl,
 ): ExactRealCertificationOutcome {
+    if (problem.numRealVars == 0) return ExactRealCertificationOutcome.Certified(problem)
     var hasUncertified = false
     for (factor in problem.factors) {
         if (factor is ExactRealEquality && !factor.value.certified) {

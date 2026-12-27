@@ -105,8 +105,11 @@ Products of bounded integers are handled by [propagation](05-search.md), like an
 finite constraint. When some integers are unbounded, Klause relaxes integrality and works
 on the resulting real problem, just as in the linear case. If the polynomial constraints
 have no real solution, they have no integer solution either. If the real solution found is
-integral, it solves the problem. Otherwise an integer with a fractional value is split
-into the values below and the values above.
+integral, it solves the problem. Otherwise the polynomial solver gives the search tree
+the exact floor of each fractional integer coordinate. The tree can use approximations
+to choose a coordinate, but the two branches always use the exact floor and its successor.
+Even when these two integers round to the same floating-point number, the split covers
+every integer exactly once.
 
 For example, `x*x + y*y = 3` has real solutions but no integer ones. The constraint itself
 limits both variables to -1, 0 and 1. A few splits exhaust those values, and every case

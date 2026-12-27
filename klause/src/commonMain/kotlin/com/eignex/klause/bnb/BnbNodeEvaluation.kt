@@ -49,10 +49,8 @@ internal class BnbLpPoint(
 
     override fun check(node: BnbNode, stop: ExecutionControl) = adapter.checkPrimalPoint(node, result, stop)
 
-    override fun split(node: BnbNode, selection: BranchSelection.Split) = adapter.createIntegerChildren(
-        node, selection.column, selection.value, selection.floorValue, result,
-        objective + selection.downGain, objective + selection.upGain, selection.upGain < selection.downGain,
-    )
+    override fun split(node: BnbNode, selection: BranchSelection.Split) =
+        adapter.createIntegerChildren(node, selection, objective)
 
     override fun fallback(node: BnbNode, stop: ExecutionControl) = adapter.fallbackBranch(node, result, stop)
 }

@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.impliedLinearRows
@@ -13,6 +14,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.equalityIsIndivisible
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.hash.splitmix64
 import com.eignex.util.numbers.BIG_ONE
@@ -64,7 +66,7 @@ internal class MatrixParallelRows {
     private val reifiedRows = HashMap<ReifiedRowKey, Int>()
 
     // Two-tier shallowKey -> structuralKey deduplication for non-linear Factor slots (including Clauses).
-    private val shallowSingle = MutableLongObjectMap<Int>()
+    private val shallowSingle = MutableLongIntMap()
     private val shallowMulti = MutableLongObjectMap<HashMap<StructuralKey, Int>>()
 
     // Per-slot indexed state for O(1) retraction when a slot is modified or tombstoned.
@@ -361,9 +363,10 @@ internal class MatrixParallelRows {
         }
 
         // Pure Clauses stay out of linear buckets; LinearForm.Disjunction has empty impliedLinearRows.
-        val offers = ArrayList<SlotRecord.Bucketed<*, *>>(1)
-
-        if (factor !is Clause) {
+        val offers: List<SlotRecord.Bucketed<*, *>> = if (factor is Clause) {
+            emptyList()
+        } else {
+            val list = ArrayList<SlotRecord.Bucketed<*, *>>(1)
             val implied = factor.impliedLinearRows
             if (implied.isNotEmpty()) {
                 val droppable = factor.linearForm is LinearForm.Conjunction && implied.size == 1
@@ -376,9 +379,10 @@ internal class MatrixParallelRows {
                     if (mRow.size == 0) continue
                     val offer = bucketRow(matrix, mRow, slot, droppable, realDroppable = false, scan)
                     if (matrix.infeasible) return true
-                    if (offer != null) offers.add(offer) else if (scan.stopped) return false
+                    if (offer != null) list.add(offer) else if (scan.stopped) return false
                 }
             }
+            list
         }
 
         indexedSlots.put(slot, SlotRecord.NonLinearRec(factor, sk, offers))
@@ -427,17 +431,27 @@ internal class MatrixParallelRows {
     // --- Two-tier non-linear duplicate registration ---
 
     private fun shallowKey(f: Factor, scan: PresolveScan): Long {
+        if (f is Clause && !f.tautological) {
+            val lits = f.literals
+            var vsum = 0L
+            scan.charge(workWeight * (1L + lits.size))
+            for (lit in lits) {
+                vsum += splitmix64(Lit.variable(lit).toLong() or BOOL_VAR_MARK)
+            }
+            return vsum * 31L + lits.size
+        }
         var vsum = 0L
         scan.charge(workWeight)
-        for (v in f.intVars) {
+        val vars = f.variables
+        for (v in vars.ints) {
             scan.charge(workWeight)
             vsum += splitmix64(v.toLong())
         }
-        for (v in f.boolVars) {
+        for (v in vars.boolVars) {
             scan.charge(workWeight)
             vsum += splitmix64(v.toLong() or BOOL_VAR_MARK)
         }
-        for (r in f.variables.reals) {
+        for (r in vars.reals) {
             scan.charge(workWeight)
             vsum += splitmix64(r.toLong() or REAL_VAR_MARK)
         }
@@ -445,8 +459,62 @@ internal class MatrixParallelRows {
     }
 
     private fun fullKey(factor: Factor, scan: PresolveScan): StructuralKey {
-        scan.charge(workWeight * (1L + factor.structuralKeyWeight))
+        val weight = if (factor is Clause && !factor.tautological) factor.literals.size else factor.structuralKeyWeight
+        scan.charge(workWeight * (1L + weight))
         return factor.structuralKey()
+    }
+
+    private fun sameShortClause(a: Clause, b: Clause): Boolean {
+        val la = a.literals
+        val lb = b.literals
+        if (la.size != lb.size) return false
+        if (la.contentEquals(lb)) return true
+        return when (la.size) {
+            2 -> la[0] == lb[1] && la[1] == lb[0]
+            3 -> sameTriple(la[0], la[1], la[2], lb[0], lb[1], lb[2])
+            else -> false
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun sameTriple(x0: Int, x1: Int, x2: Int, y0: Int, y1: Int, y2: Int): Boolean {
+        var a0 = x0
+        var a1 = x1
+        var a2 = x2
+        if (a0 > a1) {
+            val t = a0
+            a0 = a1
+            a1 = t
+        }
+        if (a1 > a2) {
+            val t = a1
+            a1 = a2
+            a2 = t
+        }
+        if (a0 > a1) {
+            val t = a0
+            a0 = a1
+            a1 = t
+        }
+        var b0 = y0
+        var b1 = y1
+        var b2 = y2
+        if (b0 > b1) {
+            val t = b0
+            b0 = b1
+            b1 = t
+        }
+        if (b1 > b2) {
+            val t = b1
+            b1 = b2
+            b2 = t
+        }
+        if (b0 > b1) {
+            val t = b0
+            b0 = b1
+            b1 = t
+        }
+        return a0 == b0 && a1 == b1 && a2 == b2
     }
 
     private fun registerNonLinearP1(
@@ -465,8 +533,8 @@ internal class MatrixParallelRows {
             multi[fk] = slot
             return true
         }
-        val singleSlot = shallowSingle[sk]
-        if (singleSlot == null || !matrix.isLive(singleSlot)) {
+        val singleSlot = shallowSingle.getOrDefault(sk, ABSENT_SLOT)
+        if (singleSlot == ABSENT_SLOT || !matrix.isLive(singleSlot)) {
             shallowSingle.put(sk, slot)
             return true
         }
@@ -474,6 +542,13 @@ internal class MatrixParallelRows {
         if (singleFactor == null) {
             shallowSingle.put(sk, slot)
             return true
+        }
+        if (singleFactor is Clause && factor is Clause && sameShortClause(singleFactor, factor)) {
+            val w1 = if (!singleFactor.tautological) singleFactor.literals.size else singleFactor.structuralKeyWeight
+            val w2 = if (!factor.tautological) factor.literals.size else factor.structuralKeyWeight
+            scan.charge(workWeight * (2L + w1 + w2))
+            scan.poll()
+            return false
         }
         val singleKey = fullKey(singleFactor, scan)
         val fKey = fullKey(factor, scan)
@@ -495,7 +570,7 @@ internal class MatrixParallelRows {
             } else if (multi.isEmpty()) {
                 shallowMulti.remove(sk)
             }
-        } else if (shallowSingle[sk] == slot) {
+        } else if (shallowSingle.getOrDefault(sk, ABSENT_SLOT) == slot) {
             shallowSingle.remove(sk)
         }
     }
@@ -1598,6 +1673,7 @@ internal class MatrixParallelRows {
     }
 
     companion object {
+        private const val ABSENT_SLOT = -1
         private const val BOOL_VAR_MARK = 1L shl 40
         private const val REAL_VAR_MARK = 1L shl 41
 

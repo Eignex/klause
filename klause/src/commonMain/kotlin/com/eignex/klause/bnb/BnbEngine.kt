@@ -44,17 +44,15 @@ internal class BnbEngine(
     val tree: BnbTree get() = shared.tree
     val stats = BnbStats()
     private val brancher = ReliabilityBrancher(pseudocosts, config)
-    private val workerSlot: BnbSharedTree.WorkerSlot = shared.registerWorker()
+    private val frontier = BestBoundFrontier(shared, config, stats)
 
     init {
         adapter.attachPseudocosts(pseudocosts)
     }
 
-    private var plungeDepth = 0
     private var nodesSinceRestart = 0L
     private var autoInRootRestarts = 0
     private var nextInRootRestartNodes = config.tuning.inRootRestartMinNodes
-    private var closed = false
 
     val incumbentObjective: Double get() = shared.incumbentObjective
     val exactIncumbentObjective: BigFraction? get() = shared.exactIncumbentObjective
@@ -69,8 +67,7 @@ internal class BnbEngine(
     // discarding any open node, performs a full in-root restart (root propagation, bounded probing,
     // and root cuts), and preserves the persistent global dual bound.
     fun restart(stop: ExecutionControl = ExecutionControl.Never) {
-        shared.releasePlunge(workerSlot)
-        plungeDepth = 0
+        frontier.restart()
         nodesSinceRestart = 0L
         stats.restarts++
         reprocessAtRoot(stop, fullInRoot = true)
@@ -101,7 +98,7 @@ internal class BnbEngine(
         adapter.consumeRestartDualBound()?.let { (rawBound, exactBound) ->
             val eff = effectiveDualBound(rawBound, adapter.integralObjective, config.boundPruningTolerance)
             if (eff.isFinite() || exactBound != null) {
-                if (shared.raiseOpenDualBounds(eff, exactBound, workerSlot)) changed = true
+                if (frontier.raiseBounds(eff, exactBound)) changed = true
             }
         }
         if (changed) refreshDualBound()
@@ -158,14 +155,14 @@ internal class BnbEngine(
         var sliceProcessed = 0L
 
         fun pauseSlice(): BnbTerminal? {
-            if (shared.concurrent) shared.releasePlunge(workerSlot)
+            frontier.pause()
             return null
         }
 
         while (true) {
             shared.terminal?.let { return it }
             if (stop()) {
-                if (shared.concurrent) shared.releasePlunge(workerSlot)
+                frontier.pause()
                 return shared.finishStopped(TerminationReason.Cancelled)
             }
             if (sliceProcessed > 0L) {
@@ -175,7 +172,7 @@ internal class BnbEngine(
             }
 
             if (shared.concurrent) {
-                adapter.syncFromSharedTree(shared, workerSlot.id, sliceStop)
+                adapter.syncFromSharedTree(shared, frontier.workerId, sliceStop)
             }
 
             val triggerInterval = config.restartNodeInterval > 0L && nodesSinceRestart >= config.restartNodeInterval
@@ -209,7 +206,7 @@ internal class BnbEngine(
                 pruneOpenTree(cutoffBeforePop)
             }
 
-            val claimed = when (val claim = shared.claimNext(workerSlot)) {
+            val claimed = when (val claim = frontier.claim()) {
                 is BnbClaimResult.Terminated -> return claim.terminal
                 BnbClaimResult.Exhausted -> return shared.finishExhausted(adapter)
                 BnbClaimResult.Wait -> {
@@ -237,15 +234,6 @@ internal class BnbEngine(
             }
 
             val node = claimed.node
-            if (!claimed.fromPlunge) {
-                plungeDepth = 0
-            }
-            if (claimed.stolen) {
-                stats.nodesStolen++
-            } else if (node.depth == 0) {
-                stats.peakOpenNodes = maxOf(stats.peakOpenNodes, 1L)
-            }
-
             var requeueOnFailure: BnbNode? = node
             try {
                 val cutoffInfo = shared.effectiveCutoffInfo(adapter)
@@ -263,13 +251,13 @@ internal class BnbEngine(
                     stats.prunedByCutoffBeforeSolve++
                     adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = null)
                     requeueOnFailure = null
-                    shared.releaseActive(workerSlot, null)
+                    frontier.release()
                     refreshDualBound()
                     checkGapClosed()?.let { return it }
                     continue
                 }
 
-                shared.updateActiveBound(workerSlot, node.dualBound, node.exactDualBound)
+                frontier.updateBound(node.dualBound, node.exactDualBound)
                 refreshDualBound()
                 checkGapClosed()?.let { done ->
                     requeueOnFailure = null
@@ -294,7 +282,7 @@ internal class BnbEngine(
                     is NodeOutcome.Done -> return outcome.terminal
                 }
             } finally {
-                shared.releaseActive(workerSlot, requeueOnFailure)
+                frontier.release(requeueOnFailure)
             }
             refreshDualBound()
             checkGapClosed()?.let { return it }
@@ -395,7 +383,7 @@ internal class BnbEngine(
                 } else {
                     strongerExactBound(node.exactDualBound, evaluation.exactBound)
                 }
-                shared.updateActiveBound(workerSlot, nodeBound, nodeExactBound)
+                frontier.updateBound(nodeBound, nodeExactBound)
                 refreshDualBound()
 
                 val cutoffInfo = shared.effectiveCutoffInfo(adapter)
@@ -492,7 +480,7 @@ internal class BnbEngine(
                                 } else {
                                     strongerExactBound(nodeExactBound, point.exactBound)
                                 }
-                                shared.updateActiveBound(workerSlot, nodeBound, nodeExactBound)
+                                frontier.updateBound(nodeBound, nodeExactBound)
                                 refreshDualBound()
                                 if (pruneByBound(
                                         node, point, nodeBound, nodeExactBound, shared.effectiveCutoffInfo(adapter),
@@ -741,7 +729,7 @@ internal class BnbEngine(
                         node, tightened, nodeBound, nodeExactBound, point.warmBasis, point.objective,
                         nodeDualBoundCap,
                     )
-                    shared.setPlungeNode(workerSlot, child)
+                    frontier.tighten(child)
                     NodeOutcome.Continue
                 } else if (selection.fallbackSplit != null) {
                     applySplit(node, point, nodeBound, nodeExactBound, nodeDualBoundCap, selection.fallbackSplit)
@@ -811,8 +799,9 @@ internal class BnbEngine(
         parentLpObjective = lpObjective,
         estimate = if (spec.estimatedBound.isFinite()) spec.estimatedBound else dualBound,
         adapterState = spec.adapterState,
+        decision = spec.decision,
         dualBoundCap = minOf(dualBoundCap, spec.dualBoundCap),
-        ownerSlotId = workerSlot.id,
+        ownerSlotId = frontier.workerId,
     )
 
     @Suppress("LongParameterList")
@@ -825,24 +814,16 @@ internal class BnbEngine(
         parentLpObjective: Double,
         parentDualBoundCap: Double,
     ) {
-        val nodes = ArrayList<BnbNode>(branch.children.size)
-        var preferredChild: BnbNode? = null
-        for (spec in branch.children) {
-            val child = childNode(
-                parent, spec, parentDualBound, parentExactDualBound, warmBasis, parentLpObjective, parentDualBoundCap,
-            )
-            nodes.add(child)
-            if (spec.preferred && preferredChild == null) preferredChild = child
-        }
-        adapter.onNodeSplit(parent, branch, nodes)
-
-        val plungeCandidate = if (plungeDepth < config.plungeLimit || shared.openCount >= config.maxOpenNodes) {
-            preferredChild ?: nodes.first()
-        } else null
-        if (plungeCandidate != null) plungeDepth++
-
-        val liveOpen = shared.enqueueChildren(workerSlot, nodes, plungeCandidate)
-        if (liveOpen > stats.peakOpenNodes) stats.peakOpenNodes = liveOpen
+        frontier.split(
+            branch,
+            child = { spec ->
+                childNode(
+                    parent, spec, parentDualBound, parentExactDualBound, warmBasis, parentLpObjective,
+                    parentDualBoundCap,
+                )
+            },
+            register = { nodes -> adapter.onNodeSplit(parent, branch, nodes) },
+        )
     }
 
     private fun pruneOpenTree(info: BnbCutoffInfo): Int =
@@ -879,11 +860,7 @@ internal class BnbEngine(
         else -> if (b > a) b else a
     }
 
-    override fun close() {
-        if (closed) return
-        closed = true
-        shared.unregisterWorker(workerSlot)
-    }
+    override fun close() = frontier.close()
 
     companion object {
         // Run work-stealing parallel branch-and-bound over one shared open-node tree, pseudocost store,

@@ -299,4 +299,24 @@ class OriginalClauseSubsumptionTest {
         assertFalse(result.interrupted)
         assertTrue(polls < 32, "expected batched polling, got $polls polls")
     }
+
+    @Test
+    fun `resumed subsumption should invalidate cached signatures after external clause edits`() {
+        val problem = Problem(4, 0, emptyArray(), listOf(clause(0, 2, 4), clause(2, 4, 6)))
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+        val cursor = matrix.newCursor()
+        val state = ClauseSubsumptionState()
+
+        val first = OriginalClauseSubsumption.simplifyOnMatrix(matrix, cursor, ExecutionControl.Never, state)
+        assertFalse(first.changed)
+
+        // Shorten slot 0 externally so it now subsumes slot 1; cached signature must refresh.
+        matrix.replaceFactor(0, clause(2, 4))
+        val second = OriginalClauseSubsumption.simplifyOnMatrix(matrix, cursor, ExecutionControl.Never, state)
+
+        assertTrue(second.changed)
+        assertFalse(second.interrupted)
+        assertTrue(matrix.isLive(0))
+        assertFalse(matrix.isLive(1))
+    }
 }

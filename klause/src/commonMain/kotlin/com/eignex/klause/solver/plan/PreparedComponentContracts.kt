@@ -67,14 +67,18 @@ internal fun checkedCompletionContract(
 
 internal fun Problem.finiteRealCompletionSupported(
     projections: PreparedFactorProjections = selectedFactorProjections(),
-): Boolean = realLower.none { it.isNaN() } && realUpper.none { it.isNaN() } && factors.indices.all { index ->
-    finiteRealFactorSupported(index, projections)
+): Boolean = if (numRealVars == 0) {
+    projections.supportsPropagation
+} else {
+    realLower.none { it.isNaN() } && realUpper.none { it.isNaN() } && factors.indices.all { index ->
+        finiteRealFactorSupported(index, projections)
+    }
 }
 
 internal fun Problem.finiteRealFactorSupported(index: Int, projections: PreparedFactorProjections): Boolean {
     val factor = factors[index]
     if (projections.capabilities(index).propagation == PropagationCapability.UNSUPPORTED) return false
-    if (factor.variables.reals.isEmpty()) return true
+    if (numRealVars == 0 || factor.variables.reals.isEmpty()) return true
     val encoder = projections.encoder(index, EncodingTarget.LINEAR)
     if (factor is Linear && !factor.hasRealStorage) {
         return encoder.enforcesSource && factor.finiteRelaxationSupported()
@@ -105,6 +109,21 @@ internal fun Problem.finiteComponentContract(
     authorities: Set<ExecutionClaimAuthority> = completeAuthority,
 ): ComponentExecutionContract {
     projections?.requireSource(this)
+    if (numIntVars == 0 && numRealVars == 0 && projections != null &&
+        projections.uniformDeclarations && numFactors > 0
+    ) {
+        val selected = projections.capabilities(0)
+        val exactComplete = selected.propagation != PropagationCapability.UNSUPPORTED &&
+            selected.propagationCheck == AssignmentCheckCapability.EXACT
+        val exactScore = selected.scoring != ScoringCapability.UNSUPPORTED &&
+            (selected.assignmentCheck == AssignmentCheckCapability.EXACT ||
+                selected.assignmentCheck == AssignmentCheckCapability.REDUNDANT)
+        if (exactComplete && exactScore) {
+            val complete = ComponentStrategySupport(ProcedureCompleteness.DECISION, authorities)
+            val local = ComponentStrategySupport(ProcedureCompleteness.WITNESS_SEARCH, witnessAuthority)
+            return ComponentExecutionContract(complete, local, local)
+        }
+    }
     fun capabilities(index: Int) = projections?.capabilities(index) ?: this.factors[index].executionCapabilities()
     fun completeCheck(index: Int): Boolean {
         val factor = this.factors[index]

@@ -99,13 +99,23 @@ internal class PseudocostStore(
 internal sealed interface BranchSelection {
     data class Split(
         val column: Int,
-        val value: Double,
         val floorValue: Long,
         val fraction: Double,
         val downGain: Double,
         val upGain: Double,
         val source: BnbBranchSource,
-    ) : BranchSelection
+    ) : BranchSelection {
+        fun children(
+            objective: Double,
+            downState: Any? = null,
+            upState: Any? = null,
+            dualBoundCap: Double = Double.POSITIVE_INFINITY,
+        ): List<BnbBranchChild> = integerBranchChildren(
+            column, floorValue, fraction, preferUpper = upGain < downGain,
+            downState = downState, upState = upState,
+            downEstimate = objective + downGain, upEstimate = objective + upGain, dualBoundCap = dualBoundCap,
+        )
+    }
 
     // A strong-branching probe discovered both children infeasible (or one infeasible child tightened the node).
     data class DomainTightening(
@@ -144,7 +154,6 @@ internal class ReliabilityBrancher(
             val floorLong = fl.toLong()
             return BranchSelection.Split(
                 column = col,
-                value = value,
                 floorValue = floorLong,
                 fraction = frac,
                 downGain = store.estimatedDownGain(col, frac),
@@ -154,7 +163,6 @@ internal class ReliabilityBrancher(
         }
 
         val count = candidates.size
-        val values = DoubleArray(count)
         val fractions = DoubleArray(count)
         val floorLongs = LongArray(count)
         val estScores = DoubleArray(count)
@@ -174,7 +182,6 @@ internal class ReliabilityBrancher(
             val v = result.guideValue(col)
             val fl = floor(v)
             val frac = (v - fl).coerceIn(config.integralityTolerance, 1.0 - config.integralityTolerance)
-            values[i] = v
             fractions[i] = frac
             floorLongs[i] = fl.toLong()
             val dg = store.estimatedDownGain(col, frac)
@@ -328,7 +335,6 @@ internal class ReliabilityBrancher(
         }
         val split = BranchSelection.Split(
             column = candidates[bestIdx],
-            value = values[bestIdx],
             floorValue = floorLongs[bestIdx],
             fraction = fractions[bestIdx],
             downGain = downGains[bestIdx],

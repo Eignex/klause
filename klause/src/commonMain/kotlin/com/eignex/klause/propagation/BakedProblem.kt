@@ -63,6 +63,7 @@ class BakedProblem internal constructor(
     } else {
         Array(intDomains.size) { intDomains[it].withStorage(settings.storage) }
     },
+    skipFactorValidation: Boolean = false,
 ) : Problem(
     settings = settings,
     semantics = semantics,
@@ -83,6 +84,7 @@ class BakedProblem internal constructor(
     numRealVars = numRealVars,
     realLower = realLower,
     realUpper = realUpper,
+    skipFactorValidation = skipFactorValidation,
 ) {
     internal val factorProjections: PreparedFactorProjections? by lazy {
         projectionSelection?.invoke(this) ?: projectionProviders?.prepare(this)
@@ -253,6 +255,7 @@ class BakedProblem internal constructor(
             semantics = base.semantics,
             rootDomainRefutation = rootDomainRefutation,
             trustedRootDeductions = trustedRootDeductions,
+            skipFactorValidation = factors === base.factors && numBoolVars >= base.numBoolVars,
         )
     }
 }

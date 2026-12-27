@@ -6046,6 +6046,19 @@ sealed interface com.eignex.klause.theory.smt/SmtTermSort { // com.eignex.klause
         final fun toString(): kotlin/String // com.eignex.klause.theory.smt/SmtTermSort.Array.toString|toString(){}[0]
     }
 
+    final class BitVector : com.eignex.klause.theory.smt/SmtTermSort { // com.eignex.klause.theory.smt/SmtTermSort.BitVector|null[0]
+        constructor <init>(kotlin/Int) // com.eignex.klause.theory.smt/SmtTermSort.BitVector.<init>|<init>(kotlin.Int){}[0]
+
+        final val width // com.eignex.klause.theory.smt/SmtTermSort.BitVector.width|{}width[0]
+            final fun <get-width>(): kotlin/Int // com.eignex.klause.theory.smt/SmtTermSort.BitVector.width.<get-width>|<get-width>(){}[0]
+
+        final fun component1(): kotlin/Int // com.eignex.klause.theory.smt/SmtTermSort.BitVector.component1|component1(){}[0]
+        final fun copy(kotlin/Int = ...): com.eignex.klause.theory.smt/SmtTermSort.BitVector // com.eignex.klause.theory.smt/SmtTermSort.BitVector.copy|copy(kotlin.Int){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.theory.smt/SmtTermSort.BitVector.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.theory.smt/SmtTermSort.BitVector.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.theory.smt/SmtTermSort.BitVector.toString|toString(){}[0]
+    }
+
     final class Datatype : com.eignex.klause.theory.smt/SmtTermSort { // com.eignex.klause.theory.smt/SmtTermSort.Datatype|null[0]
         constructor <init>(kotlin/String, kotlin.collections/List<com.eignex.klause.theory.smt/SmtTermSort> = ...) // com.eignex.klause.theory.smt/SmtTermSort.Datatype.<init>|<init>(kotlin.String;kotlin.collections.List<com.eignex.klause.theory.smt.SmtTermSort>){}[0]
 
@@ -6112,6 +6125,21 @@ sealed interface com.eignex.klause.theory.smt/SmtTermValue { // com.eignex.klaus
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.theory.smt/SmtTermValue.Array.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.theory.smt/SmtTermValue.Array.hashCode|hashCode(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.theory.smt/SmtTermValue.Array.toString|toString(){}[0]
+    }
+
+    final class BitVector : com.eignex.klause.theory.smt/SmtTermValue { // com.eignex.klause.theory.smt/SmtTermValue.BitVector|null[0]
+        constructor <init>(kotlin/String) // com.eignex.klause.theory.smt/SmtTermValue.BitVector.<init>|<init>(kotlin.String){}[0]
+
+        final val bits // com.eignex.klause.theory.smt/SmtTermValue.BitVector.bits|{}bits[0]
+            final fun <get-bits>(): kotlin/String // com.eignex.klause.theory.smt/SmtTermValue.BitVector.bits.<get-bits>|<get-bits>(){}[0]
+        final val width // com.eignex.klause.theory.smt/SmtTermValue.BitVector.width|{}width[0]
+            final fun <get-width>(): kotlin/Int // com.eignex.klause.theory.smt/SmtTermValue.BitVector.width.<get-width>|<get-width>(){}[0]
+
+        final fun component1(): kotlin/String // com.eignex.klause.theory.smt/SmtTermValue.BitVector.component1|component1(){}[0]
+        final fun copy(kotlin/String = ...): com.eignex.klause.theory.smt/SmtTermValue.BitVector // com.eignex.klause.theory.smt/SmtTermValue.BitVector.copy|copy(kotlin.String){}[0]
+        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.theory.smt/SmtTermValue.BitVector.equals|equals(kotlin.Any?){}[0]
+        final fun hashCode(): kotlin/Int // com.eignex.klause.theory.smt/SmtTermValue.BitVector.hashCode|hashCode(){}[0]
+        final fun toString(): kotlin/String // com.eignex.klause.theory.smt/SmtTermValue.BitVector.toString|toString(){}[0]
     }
 
     final class Bool : com.eignex.klause.theory.smt/SmtTermValue { // com.eignex.klause.theory.smt/SmtTermValue.Bool|null[0]
@@ -17831,13 +17859,17 @@ final class com.eignex.klause.theory.euf/DatatypeTheoryComponent : com.eignex.kl
 
     final fun addConstructor(kotlin/Int, kotlin/Int, kotlin/IntArray, kotlin/Boolean = ...): kotlin/Int // com.eignex.klause.theory.euf/DatatypeTheoryComponent.addConstructor|addConstructor(kotlin.Int;kotlin.Int;kotlin.IntArray;kotlin.Boolean){}[0]
     final fun addSelector(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Boolean = ...): kotlin/Int // com.eignex.klause.theory.euf/DatatypeTheoryComponent.addSelector|addSelector(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+    final fun assert(com.eignex.klause.solver.search/SearchDecision, com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.euf/DatatypeTheoryComponent.assert|assert(com.eignex.klause.solver.search.SearchDecision;com.eignex.klause.solver.search.SearchContext){}[0]
     final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.theory.euf/DatatypeTheoryComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun getOrRegisterTesterLiteral(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Function0<kotlin/Int>): kotlin/Int // com.eignex.klause.theory.euf/DatatypeTheoryComponent.getOrRegisterTesterLiteral|getOrRegisterTesterLiteral(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Function0<kotlin.Int>){}[0]
+    final fun initialize(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.euf/DatatypeTheoryComponent.initialize|initialize(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun isDatatypeSort(kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/DatatypeTheoryComponent.isDatatypeSort|isDatatypeSort(kotlin.Int){}[0]
     final fun isFiniteSort(kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/DatatypeTheoryComponent.isFiniteSort|isFiniteSort(kotlin.Int){}[0]
     final fun isRecursiveSort(kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.euf/DatatypeTheoryComponent.isRecursiveSort|isRecursiveSort(kotlin.Int){}[0]
+    final fun propagate(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.euf/DatatypeTheoryComponent.propagate|propagate(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun registerDatatypeGroup(kotlin.collections/List<kotlin/Pair<kotlin/Int, kotlin.collections/List<com.eignex.klause.theory.euf/DatatypeConstructorSpec>>>) // com.eignex.klause.theory.euf/DatatypeTheoryComponent.registerDatatypeGroup|registerDatatypeGroup(kotlin.collections.List<kotlin.Pair<kotlin.Int,kotlin.collections.List<com.eignex.klause.theory.euf.DatatypeConstructorSpec>>>){}[0]
     final fun registerTerm(kotlin/Int, kotlin/Int, kotlin/Boolean = ...) // com.eignex.klause.theory.euf/DatatypeTheoryComponent.registerTerm|registerTerm(kotlin.Int;kotlin.Int;kotlin.Boolean){}[0]
+    final fun retract(kotlin/Int) // com.eignex.klause.theory.euf/DatatypeTheoryComponent.retract|retract(kotlin.Int){}[0]
     final fun snapshotModel(): com.eignex.klause.theory.euf/DatatypeModelSnapshot // com.eignex.klause.theory.euf/DatatypeTheoryComponent.snapshotModel|snapshotModel(){}[0]
 }
 
@@ -18138,6 +18170,7 @@ final class com.eignex.klause.theory.smt/SmtTermModel { // com.eignex.klause.the
         final fun <get-datatypeSelectors>(): kotlin.collections/List<com.eignex.klause.theory.smt/SmtDatatypeSelectorEntry> // com.eignex.klause.theory.smt/SmtTermModel.datatypeSelectors.<get-datatypeSelectors>|<get-datatypeSelectors>(){}[0]
 
     final fun areEqual(com.eignex.klause.theory.smt/SmtTerm, com.eignex.klause.theory.smt/SmtTerm): kotlin/Boolean // com.eignex.klause.theory.smt/SmtTermModel.areEqual|areEqual(com.eignex.klause.theory.smt.SmtTerm;com.eignex.klause.theory.smt.SmtTerm){}[0]
+    final fun bitVectorValue(com.eignex.klause.theory.smt/SmtTerm): kotlin/String // com.eignex.klause.theory.smt/SmtTermModel.bitVectorValue|bitVectorValue(com.eignex.klause.theory.smt.SmtTerm){}[0]
     final fun boolValue(com.eignex.klause.theory.smt/SmtTerm): kotlin/Boolean // com.eignex.klause.theory.smt/SmtTermModel.boolValue|boolValue(com.eignex.klause.theory.smt.SmtTerm){}[0]
     final fun datatypeValue(com.eignex.klause.theory.smt/SmtTerm): com.eignex.klause.theory.smt/SmtTermValue.Datatype // com.eignex.klause.theory.smt/SmtTermModel.datatypeValue|datatypeValue(com.eignex.klause.theory.smt.SmtTerm){}[0]
     final fun functionApplications(com.eignex.klause.theory.smt/SmtFunctionSymbol): kotlin.collections/List<kotlin/Pair<kotlin.collections/List<com.eignex.klause.theory.smt/SmtTerm>, com.eignex.klause.theory.smt/SmtTerm>> // com.eignex.klause.theory.smt/SmtTermModel.functionApplications|functionApplications(com.eignex.klause.theory.smt.SmtFunctionSymbol){}[0]
@@ -18160,6 +18193,9 @@ final class com.eignex.klause.theory.smt/SmtTermSession : kotlin/AutoCloseable {
     final fun apply(com.eignex.klause.theory.smt/SmtFunctionSymbol, kotlin.collections/List<com.eignex.klause.theory.smt/SmtTerm>): com.eignex.klause.theory.smt/SmtTerm // com.eignex.klause.theory.smt/SmtTermSession.apply|apply(com.eignex.klause.theory.smt.SmtFunctionSymbol;kotlin.collections.List<com.eignex.klause.theory.smt.SmtTerm>){}[0]
     final fun assertFormula(com.eignex.klause.theory.smt/SmtTerm, kotlin/String? = ...) // com.eignex.klause.theory.smt/SmtTermSession.assertFormula|assertFormula(com.eignex.klause.theory.smt.SmtTerm;kotlin.String?){}[0]
     final fun boolConst(kotlin/Boolean): com.eignex.klause.theory.smt/SmtTerm // com.eignex.klause.theory.smt/SmtTermSession.boolConst|boolConst(kotlin.Boolean){}[0]
+    final fun bvBits(com.eignex.klause.theory.smt/SmtTerm): kotlin.collections/List<com.eignex.klause.theory.smt/SmtTerm> // com.eignex.klause.theory.smt/SmtTermSession.bvBits|bvBits(com.eignex.klause.theory.smt.SmtTerm){}[0]
+    final fun bvConst(kotlin/String): com.eignex.klause.theory.smt/SmtTerm // com.eignex.klause.theory.smt/SmtTermSession.bvConst|bvConst(kotlin.String){}[0]
+    final fun bvFromBits(kotlin.collections/List<com.eignex.klause.theory.smt/SmtTerm>): com.eignex.klause.theory.smt/SmtTerm // com.eignex.klause.theory.smt/SmtTermSession.bvFromBits|bvFromBits(kotlin.collections.List<com.eignex.klause.theory.smt.SmtTerm>){}[0]
     final fun checkSat(kotlin.collections/List<com.eignex.klause.theory.smt/SmtTerm> = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Boolean = ..., com.eignex.klause.backtrack/NodeBudget? = ...): com.eignex.klause.theory.smt/SmtTermCheckResult // com.eignex.klause.theory.smt/SmtTermSession.checkSat|checkSat(kotlin.collections.List<com.eignex.klause.theory.smt.SmtTerm>;com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Long;kotlin.Boolean;com.eignex.klause.backtrack.NodeBudget?){}[0]
     final fun close() // com.eignex.klause.theory.smt/SmtTermSession.close|close(){}[0]
     final fun construct(com.eignex.klause.theory.smt/SmtTermSort.Datatype, kotlin/Int, kotlin.collections/List<com.eignex.klause.theory.smt/SmtTerm> = ...): com.eignex.klause.theory.smt/SmtTerm // com.eignex.klause.theory.smt/SmtTermSession.construct|construct(com.eignex.klause.theory.smt.SmtTermSort.Datatype;kotlin.Int;kotlin.collections.List<com.eignex.klause.theory.smt.SmtTerm>){}[0]

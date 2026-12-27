@@ -34,6 +34,10 @@ internal class RewardSettlement(
         improving = true
         ledger.resetPhase()
         proofLedger?.resetPhase()
+        for (arm in workers.indices) {
+            ledger.suppress(arm, Signal.Violation)
+            proofLedger?.suppress(arm, Signal.Violation)
+        }
         (bandit as? DiscountedThompson)?.fade(phaseRetention)
     }
 
@@ -74,7 +78,7 @@ internal class RewardSettlement(
     fun observe(arm: Int, newSearch: Boolean, stats: SolveStats?) {
         val observer = if (workers[arm].auxiliaryProof) checkNotNull(proofProgress) else progress
         if (newSearch) observer.startSearch(arm)
-        if (stats != null) observer.observe(ledgerFor(arm), arm, stats)
+        if (stats != null) observer.observe(ledgerFor(arm), arm, stats, creditViolation = !improving)
     }
 
     fun settle(claim: PortfolioClaim, work: Long, paidWork: Long, failed: Boolean): PortfolioProgress {

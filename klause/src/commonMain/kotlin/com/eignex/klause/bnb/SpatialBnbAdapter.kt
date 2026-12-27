@@ -1443,14 +1443,9 @@ internal class SpatialBnbAdapter(
 
     override fun createIntegerChildren(
         node: BnbNode,
-        column: Int,
-        value: Double,
-        floorValue: Long,
-        result: BnbNodeLpResult.Optimal,
-        downEstimate: Double,
-        upEstimate: Double,
-        preferUpper: Boolean,
-    ): List<BnbBranchChild> = splitInteger(node, column, value, floorValue, downEstimate, upEstimate, preferUpper)
+        split: BranchSelection.Split,
+        objective: Double,
+    ): List<BnbBranchChild> = split.children(objective, node.adapterState, node.adapterState, node.dualBoundCap)
 
     private fun splitInteger(
         node: BnbNode,
@@ -3449,24 +3444,17 @@ internal class SpatialBnbAdapter(
         return changes
     }
 
-    // Whether every change stands without a conflict, or null once an interrupted pin leaves the session partial: its
-    // unfinished domain mutation admits no further pin.
     private fun applyBoundsToCp(cp: PropagationSession, changes: List<BnbBoundChange>): Boolean? {
         for (change in changes) {
             val spec = graph.columns[change.column]
-            val stands = when (spec.kind) {
+            val variable = when (spec.kind) {
                 BnbColumnKind.REAL -> continue
-                BnbColumnKind.BOOLEAN -> {
-                    if (spec.boolVarId < 0) continue
-                    cp.pinBoolBound(spec.boolVarId, change) ?: continue
-                }
-                BnbColumnKind.INTEGER -> {
-                    if (spec.intVarId < 0) continue
-                    cp.pinIntBound(spec.intVarId, change)
-                }
+                BnbColumnKind.BOOLEAN -> spec.boolVarId
+                BnbColumnKind.INTEGER -> spec.intVarId
             }
-            if (!stands) return false
-            if (cp.fixpointCancelled) return null
+            if (variable < 0) continue
+            val applied = cp.pinColumnBound(variable, spec.kind == BnbColumnKind.BOOLEAN, change)
+            if (applied != true) return applied
         }
         return true
     }
