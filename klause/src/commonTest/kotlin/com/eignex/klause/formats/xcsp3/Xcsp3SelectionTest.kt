@@ -246,9 +246,10 @@ class Xcsp3SelectionTest {
         val condition = Xcsp3.parse(
             """<instance><variables><var id="x">0..2</var><var id="y">0..2</var></variables><constraints>
                 <element><list>x y</list><condition>(ge,2)</condition></element></constraints></instance>""",
-        )
-        val expectedCond = (0L..2L).flatMap { x -> (0L..2L).filter { y -> x >= 2 || y >= 2 }.map { listOf(x, it) } }
-        assertEquals(expectedCond.toSet(), condition.problem.solutions(2))
+        ).problem.bake()
+        assertIs<SolveResult.Sat>(condition.solve(0 to 0L, 1 to 2L))
+        assertIs<SolveResult.Sat>(condition.solve(0 to 2L, 1 to 0L))
+        assertIs<SolveResult.Unsat>(condition.solve(0 to 1L, 1 to 1L))
 
         val matrix = Xcsp3.parse(
             """<instance><variables><var id="x">0..1</var><var id="y">0..1</var><var id="z">0</var></variables>

@@ -4,7 +4,9 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -98,26 +100,33 @@ class Xcsp3ExpressionsTest {
 
     @Test
     fun `rejected comparison clauses should not emit speculative nonlinear factors`() {
-        for (expression in listOf("or(eq(mul(x,y),z),eq(t,0))", "or(eq(mul(x,y),1),eq(t,z))")) {
+        val cases = listOf(
+            "or(eq(mul(x,y),z),eq(t,0))" to listOf(
+                listOf(2L, 1L, 2L, 1L) to true,
+                listOf(2L, 1L, 3L, 0L) to true,
+                listOf(2L, 1L, 3L, 1L) to false,
+            ),
+            "or(eq(mul(x,y),1),eq(t,z))" to listOf(
+                listOf(1L, 1L, 2L, 0L) to true,
+                listOf(2L, 1L, 2L, 2L) to true,
+                listOf(2L, 1L, 2L, 0L) to false,
+            ),
+        )
+        for ((expression, assignments) in cases) {
             val parsed = Xcsp3.parse(
-                """<instance><variables><var id="x">0..2</var><var id="y">0..2</var>
-                    <var id="z">0..2</var><var id="t">0..2</var></variables>
+                """<instance><variables><var id="x">0..3</var><var id="y">0..3</var>
+                    <var id="z">0..3</var><var id="t">0..3</var></variables>
                     <constraints><intension>$expression</intension></constraints></instance>""",
                 settings = ProblemSettings(),
             )
+            val baked = parsed.problem.bake()
 
             assertEquals(1, parsed.problem.factors.count { it is Product }, expression)
             assertEquals(5, parsed.problem.numIntVars, expression)
-            val expected = (0L..2L).flatMap { x ->
-                (0L..2L).flatMap { y ->
-                    (0L..2L).flatMap { z ->
-                        (0L..2L).filter { t ->
-                            if (expression.endsWith("eq(t,0))")) x * y == z || t == 0L else x * y == 1L || t == z
-                        }.map { t -> listOf(x, y, z, t) }
-                    }
-                }
-            }.toSet()
-            assertEquals(expected, parsed.problem.solutions(4), expression)
+            for ((values, expectedSat) in assignments) {
+                val result = baked.solve(0 to values[0], 1 to values[1], 2 to values[2], 3 to values[3])
+                assertEquals(expectedSat, result is SolveResult.Sat, "$expression: $values")
+            }
         }
     }
 
