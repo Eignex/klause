@@ -198,6 +198,37 @@ internal data class BnbTuning(
     val frontierRefutationWorkDivisor: Long = 8L,
     val compactRefutationMaxDepth: Int = 32,
     val compactRefutationMaxVisited: Int = 128,
+    // Numerical polynomial portfolio slicing (when mixed mode interleaves spatial B&B with numerical LS on fewer
+    // cores than workers): `spatialPortfolioBaseSliceWork` (32 nodes, growing by 1.5x up to
+    // `spatialPortfolioMaxSliceWork`) and `spatialPortfolioProbeSliceMillis` (500 ms) let easy spatial B&B solves
+    // finish in their first probe before constructing LS, while ensuring harder solves yield to LS within tight
+    // node budgets.
+    val spatialPortfolioBaseSliceWork: Long = 32L,
+    val spatialPortfolioMaxSliceWork: Long = 1024L,
+    val spatialPortfolioProbeSliceMillis: Long = 500L,
+    // Numerical spatial local search (`NumericalSpatialLocalSearch`):
+    // - `spatialLsTabuTenure` (7) forbids immediate reversal of recently moved decision columns unless aspiration
+    //   beats the best violation or objective.
+    // - `spatialLsWeightSmoothCadence` (32) and `spatialLsWeightSmoothFactor` (0.8, matching CBLS `smoothFactor`)
+    //   decay adaptive constraint weights on stalls so early hard rows do not dominate indefinitely.
+    // - `spatialLsMaxStallsBeforeRestart` (64) triggers a basin-hopping perturbation or fresh multi-start once a
+    //   walk makes no progress; exceeding it restarts from the best/elite basin or a new random box sample.
+    // - `spatialLsPolishCadence` (8) throttles coupled Newton/projected-descent `SpatialPointPolish` calls during
+    //   stalled walks on models with continuous variables, and `spatialLsMaxConsecutivePolishSteps` (4) caps
+    //   consecutive feasible polish descent bursts before returning to discrete/coordinate exploration.
+    // - `spatialLsSampleViolatedRows` (4, matching CBLS `violatedSampleCount`) caps violated constraints sampled
+    //   per infeasible repair pick; `spatialLsObjectiveWindow` (64) caps the rotating window of decision columns
+    //   scanned per feasible descent step; `spatialLsPairSwapSample` (16) caps opposite-value discrete pair swaps
+    //   probed at feasible 1-move local optima; exceeding each cap defers remaining candidates to subsequent steps.
+    val spatialLsTabuTenure: Int = 7,
+    val spatialLsWeightSmoothCadence: Int = 32,
+    val spatialLsWeightSmoothFactor: Double = 0.8,
+    val spatialLsMaxStallsBeforeRestart: Int = 64,
+    val spatialLsPolishCadence: Int = 8,
+    val spatialLsMaxConsecutivePolishSteps: Int = 4,
+    val spatialLsSampleViolatedRows: Int = 4,
+    val spatialLsObjectiveWindow: Int = 64,
+    val spatialLsPairSwapSample: Int = 16,
 ) {
     val spatialExactCutAnchorMaxBits: Int get() = spatialExactRoundingBits
     val spatialExactBoundMaxBits: Int get() = 2 * spatialExactRoundingBits
@@ -287,6 +318,26 @@ internal data class BnbTuning(
         require(frontierRefutationWorkDivisor >= 1L) { "frontierRefutationWorkDivisor must be >= 1" }
         require(compactRefutationMaxDepth > 0) { "compactRefutationMaxDepth must be > 0" }
         require(compactRefutationMaxVisited > 0) { "compactRefutationMaxVisited must be > 0" }
+        require(spatialPortfolioBaseSliceWork > 0L) { "spatialPortfolioBaseSliceWork must be > 0" }
+        require(spatialPortfolioMaxSliceWork >= spatialPortfolioBaseSliceWork) {
+            "spatialPortfolioMaxSliceWork must be >= spatialPortfolioBaseSliceWork"
+        }
+        require(spatialPortfolioProbeSliceMillis > 0L) { "spatialPortfolioProbeSliceMillis must be > 0" }
+        require(spatialLsTabuTenure >= 0) { "spatialLsTabuTenure must be >= 0" }
+        require(spatialLsWeightSmoothCadence > 0) { "spatialLsWeightSmoothCadence must be > 0" }
+        require(
+            spatialLsWeightSmoothFactor.isFinite() &&
+                spatialLsWeightSmoothFactor > 0.0 &&
+                spatialLsWeightSmoothFactor <= 1.0,
+        ) {
+            "spatialLsWeightSmoothFactor must be in (0, 1]"
+        }
+        require(spatialLsMaxStallsBeforeRestart > 0) { "spatialLsMaxStallsBeforeRestart must be > 0" }
+        require(spatialLsPolishCadence > 0) { "spatialLsPolishCadence must be > 0" }
+        require(spatialLsMaxConsecutivePolishSteps >= 0) { "spatialLsMaxConsecutivePolishSteps must be >= 0" }
+        require(spatialLsSampleViolatedRows > 0) { "spatialLsSampleViolatedRows must be > 0" }
+        require(spatialLsObjectiveWindow > 0) { "spatialLsObjectiveWindow must be > 0" }
+        require(spatialLsPairSwapSample >= 0) { "spatialLsPairSwapSample must be >= 0" }
     }
 
     companion object {

@@ -140,3 +140,8 @@ internal const val SPATIAL_GLOBAL_TANGENT_MIN_ANCHOR_GAP: Double = 5e-2
 
 internal fun spatialCutoffFbbtMargin(cutoff: Double, feasibilityTolerance: Double): Double =
     maxOf(feasibilityTolerance, SPATIAL_CUTOFF_FBBT_REL_MARGIN * maxOf(1.0, abs(cutoff)))
+
+// Violation threshold below which numerical spatial local search treats its live point as feasible and
+// invokes source checking: follows `spatialViolationTolerance` directly.
+internal fun spatialLsViolationTolerance(feasibilityTolerance: Double): Double =
+    spatialViolationTolerance(feasibilityTolerance)

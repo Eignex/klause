@@ -1,0 +1,136 @@
+package com.eignex.klause.solver.pipeline.polynomial
+
+import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.formats.lp.Lp
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.solver.execution.SourceAnswer
+import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.ExecutionOptions
+import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.prepareSource
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
+
+class NumericalPolynomialPortfolioTest {
+
+    private val binaryQuboLp = """
+        Minimize
+         obj: -3 x0 - 2 x1 - 4 x2 + [ 12 x0 * x1 + 10 x1 * x2 ] / 2
+        Subject To
+         c1: x0 + x1 + x2 <= 2
+        Binary
+         x0 x1 x2
+        End
+    """.trimIndent()
+
+    private val infeasibleMiqpLp = """
+        Minimize
+         obj: x0 + [ 2 x0 * x1 ] / 2
+        Subject To
+         c1: x0 + x1 >= 3
+        Binary
+         x0 x1
+        End
+    """.trimIndent()
+
+    @Test
+    fun `numerical local search should find checked solution on binary quadratic source without claiming optimal`() {
+        val parsed = Lp.parse(binaryQuboLp)
+        val invocation = prepareSource(
+            SourceAttachment(parsed, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.LOCAL_SEARCH,
+        )
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(
+                invocation = invocation,
+                executionOptions = ExecutionOptions(),
+                cores = 1,
+                nodeBudget = NodeBudget(100),
+            ),
+        )
+
+        assertIs<SourceAnswer.Incumbent>(result.answer)
+        val checked = assertNotNull(result.linearSource?.incumbent?.objective)
+        assertTrue(checked.toDouble() <= -3.0 + 1e-6)
+        assertTrue(result.stats.ls.moves.sum > 0.0)
+    }
+
+    @Test
+    fun `numerical local search should never claim infeasible on unsolvable quadratic source`() {
+        val parsed = Lp.parse(infeasibleMiqpLp)
+        val invocation = prepareSource(
+            SourceAttachment(parsed, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.LOCAL_SEARCH,
+        )
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(
+                invocation = invocation,
+                executionOptions = ExecutionOptions(),
+                cores = 1,
+                nodeBudget = NodeBudget(50),
+            ),
+        )
+
+        assertIs<SourceAnswer.Undecided>(result.answer)
+    }
+
+    @Test
+    fun `numerical mixed portfolio should prove optimum across single and multi core runs`() {
+        val parsed = Lp.parse(binaryQuboLp)
+        for (cores in listOf(1, 2)) {
+            val invocation = prepareSource(
+                SourceAttachment(parsed, ProblemSettings()),
+                ExecutionOperation.OPTIMIZE,
+                FiniteEngine.MIXED,
+            )
+
+            val result = SourceSetup.execute(
+                SourceExecutionRequest(
+                    invocation = invocation,
+                    executionOptions = ExecutionOptions(),
+                    cores = cores,
+                    nodeBudget = NodeBudget(200),
+                ),
+            )
+
+            assertIs<SourceAnswer.Optimal>(result.answer)
+            val checked = assertNotNull(result.linearSource?.incumbent?.objective)
+            assertEquals(-7.0, checked.toDouble(), 1e-6)
+        }
+    }
+
+    @Test
+    fun `numerical explicit backtrack should stay LS free and prove optimum even with multiple cores`() {
+        val parsed = Lp.parse(binaryQuboLp)
+        val invocation = prepareSource(
+            SourceAttachment(parsed, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.BACKTRACK,
+        )
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(
+                invocation = invocation,
+                executionOptions = ExecutionOptions(),
+                cores = 4,
+                nodeBudget = NodeBudget(200),
+            ),
+        )
+
+        assertIs<SourceAnswer.Optimal>(result.answer)
+        val checked = assertNotNull(result.linearSource?.incumbent?.objective)
+        assertEquals(-7.0, checked.toDouble(), 1e-6)
+        assertEquals(0.0, result.stats.ls.moves.sum)
+    }
+}

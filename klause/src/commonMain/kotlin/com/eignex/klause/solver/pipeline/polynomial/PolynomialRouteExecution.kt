@@ -77,7 +77,7 @@ internal fun executePolynomialRoute(
     val model = original.resolvedModel().source
     if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
         val objective = invocation.workingLinearObjective
-        if (invocation.request.engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS) ||
+        if (invocation.request.engine == FiniteEngine.ALNS ||
             (invocation.operation == ExecutionOperation.OPTIMIZE && objective == null)
         ) {
             return PolynomialRouteExecution.Declined(TerminationReason.Unsupported, null)
@@ -97,10 +97,16 @@ internal fun executePolynomialRoute(
         } else {
             PreparedSource.unchanged(model, presolveBudget)
         }
-        if (prepared.infeasible) return PolynomialRouteExecution.Refuted(prepared.stats)
+        if (prepared.infeasible) {
+            return if (invocation.request.engine == FiniteEngine.LOCAL_SEARCH) {
+                PolynomialRouteExecution.Declined(TerminationReason.BudgetExhausted, prepared.stats)
+            } else {
+                PolynomialRouteExecution.Refuted(prepared.stats)
+            }
+        }
         val onAccepted = forwardQuadraticIncumbent(onLinearIncumbent, onQuadraticIncumbent)
         val numerical = executeNumericalPolynomial(
-            invocation, original, prepared, params, nodeBudget, onAccepted, bnbTuning, lpTuning,
+            invocation, original, prepared, params, cores, nodeBudget, onAccepted, bnbTuning, lpTuning,
         )
         val stats = prepared.stats
         return when (numerical) {
