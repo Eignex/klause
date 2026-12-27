@@ -1823,8 +1823,8 @@ class PropagationSession private constructor(
         maxLen: Int,
         skipPermanent: Boolean,
         alreadyShared: ((Long) -> Boolean?)? = null,
-        cancelled: () -> Boolean,
         minAdmissionKey: Long = 0L,
+        cancelled: () -> Boolean,
     ): List<SharedClause>? {
         if (cancelled()) return null
         val out = ArrayList<SharedClause>()

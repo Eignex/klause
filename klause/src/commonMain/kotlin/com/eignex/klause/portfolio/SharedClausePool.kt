@@ -451,8 +451,8 @@ internal class PoolClauseExchange(
             maxLen,
             skipPermanent,
             alreadyShared = exportLookup(),
-            cancelled = { session.cancelRequested },
             minAdmissionKey = minAdmissionKey,
+            cancelled = { session.cancelRequested },
         ) ?: return null
         return if (maxExportBoolVars == Int.MAX_VALUE) exported else exported.filter(::withinExportBoolVars)
     }
