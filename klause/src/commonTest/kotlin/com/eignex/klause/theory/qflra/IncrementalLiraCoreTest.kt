@@ -8,6 +8,7 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactOrderedTerms
+import com.eignex.klause.lp.bounding.LpEffortProfile
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.engine.Basis
@@ -993,12 +994,12 @@ class IncrementalLiraCoreTest {
                 }
             },
             refinementLimits = LpRefinementLimits(maxRounds = 0, maxCoordinates = 0),
-            exactContinuationLimits = ExactContinuationLimits(maxRows = 0, maxColumns = 0),
         )
         val lp = LpPropagator(
             policy = object : LpSearchPolicy {
                 override val eagerAssertionScopes: Boolean get() = false
             },
+            effort = { LpEffortProfile(continuation = ExactContinuationLimits(maxRows = 0, maxColumns = 0)) },
             solveContext = context,
             cancellation = stop,
             certificationObserver = object : LpCertificationObserver {
