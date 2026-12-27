@@ -112,6 +112,17 @@ class SourceCondition(
         return sharing(bools = capturedBools + (id to value))
     }
 
+    internal fun pinAll(sizeHint: Int, populate: ((Int, Boolean) -> Unit) -> Unit): SourceCondition {
+        if (sizeHint == 0) return this
+        val next = LinkedHashMap<Int, Boolean>(capturedBools.size + sizeHint)
+        next.putAll(capturedBools)
+        populate { id, value ->
+            require(id >= 0)
+            next[id] = value
+        }
+        return sharing(bools = next)
+    }
+
     internal fun bound(id: SourceCoordinate, value: BigFraction, upper: Boolean): SourceCondition {
         require(id.kind != SourceCoordinate.Kind.Boolean)
         return if (upper) sharing(upper = capturedUpper + (id to
