@@ -158,8 +158,8 @@ internal fun numericalLpRefutation(
 
 // Under numerical deductions an LP the engine stops on as unbounded under its own scaled tolerances is unbounded, as
 // `LpCertificationSession.acceptFloat` takes its optimality. The engine's iterate must pass `floatAccept` like a float
-// optimum, and its ray is checked against the box alone by `floatRecedes`; the rows are the engine's, whose ratio test
-// found none to block the ray. Null when the solve did not stop on an unbounded candidate or either check refuses.
+// optimum, and its ray is checked against the box, every active model row, and the objective by `floatRecedes`. Null
+// when the solve did not stop on an unbounded candidate or either check refuses.
 internal fun numericalLpUnboundedness(
     model: LpModel,
     solver: LpSolver,
