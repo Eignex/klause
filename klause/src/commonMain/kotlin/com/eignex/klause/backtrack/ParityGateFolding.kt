@@ -5,29 +5,26 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
 
-// Compact bounded batch of active unassigned clauses (width 2..maxWidth) using local variable ids
-// 0 until activeVarCount. Accounts for both stored literals and the transient literal-occurrence index
-// inside maxBytes so every batch fits within the caller's scratch share without dropping later batches.
-internal class ParityClauseBuffer(private val maxBytes: Long) {
+// Compact buffer of active unassigned wide-touching clauses (width 2..maxWidth) using local variable ids
+// 0 until activeVarCount; insertion is funded directly from InprocessingBudget so no fixed byte cap drops gates.
+internal class ParityClauseBuffer {
     private val varToLocal = MutableIntIntMap(64)
     val localToVar = IntArrayList()
     val lits = IntArrayList()
     val offsets = IntArrayList().apply { add(0) }
     var hasWideClauses: Boolean = false
         private set
-    private var usedBytes: Long = 0L
 
     val activeVarCount: Int get() = localToVar.size
     val clauseCount: Int get() = offsets.size - 1
 
-    fun tryAddSortedGlobalClause(sortedGlobalLits: IntArray, width: Int, localScratch: IntArray): Boolean {
-        var newVars = 0
-        for (i in 0 until width) {
-            if (varToLocal.getOrDefault(Lit.variable(sortedGlobalLits[i]), -1) < 0) newVars++
-        }
-        // Stored literals + occurrence index entry (2 Ints/lit), clause offset (1 Int), and per-var index (5 Ints).
-        val addBytes = (width.toLong() * 2L + 1L + newVars.toLong() * 5L) * Int.SIZE_BYTES
-        if (usedBytes + addBytes > maxBytes) return false
+    fun addSortedGlobalClause(
+        sortedGlobalLits: IntArray,
+        width: Int,
+        localScratch: IntArray,
+        budget: InprocessingBudget,
+    ): Boolean {
+        if (!budget.visit(width + 1)) return false
         if (width >= 4) hasWideClauses = true
         for (i in 0 until width) {
             val gLit = sortedGlobalLits[i]
@@ -36,7 +33,6 @@ internal class ParityClauseBuffer(private val maxBytes: Long) {
         sortByVar(localScratch, width)
         for (i in 0 until width) lits.add(localScratch[i])
         offsets.add(lits.size)
-        usedBytes += addBytes
         return true
     }
 
@@ -531,7 +527,7 @@ internal class ParityGateFolder(
         }
 
         val state = FoldLoopState(
-            maxWidth, subtableScratchLimit, varOcc, varToGates, varHasExclusiveGate, globalGateCols, gateCount,
+            maxWidth, varOcc, varToGates, varHasExclusiveGate, globalGateCols, gateCount,
         )
         for (pass in 0 until maxWidth) {
             var anyFolded = false
@@ -804,11 +800,9 @@ internal class ParityGateFolder(
         state: FoldLoopState,
         ctx: FoldingContext,
     ): Boolean {
-        if (remLen + 1 > maxWidth) return false
-        val addBytes = (remLen + 2L) * Int.SIZE_BYTES
-        if (state.foldedBytes + addBytes > state.maxFoldedBytes) return false
-        state.foldedBytes += addBytes
         val width = remLen + 1
+        if (width > maxWidth) return false
+        if (!ctx.budget.visit(width)) return false
         for (i in 0 until remLen) state.emitLocal[i] = remSource[remStart + i]
         state.emitLocal[remLen] = localGateLit
         sortByVar(state.emitLocal, width)
@@ -930,14 +924,12 @@ internal class ParityGateFolder(
 
     private class FoldLoopState(
         maxWidth: Int,
-        val maxFoldedBytes: Long,
         val varOcc: Array<IntArrayList?>,
         val varToGates: Array<IntArrayList?>,
         val varHasExclusiveGate: BooleanArray,
         val globalGateCols: IntArray,
         gateCount: Int,
     ) {
-        var foldedBytes: Long = 0L
         val gateDirty = BooleanArray(gateCount) { true }
         val gateWatermark = IntArray(gateCount)
         val touched = IntArrayList()

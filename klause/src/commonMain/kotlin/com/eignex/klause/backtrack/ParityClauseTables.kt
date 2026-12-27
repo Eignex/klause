@@ -2,6 +2,7 @@ package com.eignex.klause.backtrack
 
 import com.eignex.klause.ir.Lit
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableLongIntMap
 
 internal const val PARITY_CUBE_SLOT_BYTES: Long = 13L
 internal const val PARITY_WIDE_SLOT_BYTES: Long = 40L
@@ -337,19 +338,27 @@ internal class ExtractedRowsBuilder(private val numBoolVars: Int) {
     private val rhs = IntArrayList()
     private val gateLit1 = IntArrayList()
     private val gateLit2 = IntArrayList()
+    private val gateByPair = MutableLongIntMap()
     private var gateBinaryZero = BooleanArray(16)
     private var gateSeenInRow = BooleanArray(16)
 
     fun registerGate(lit1: Int, lit2: Int): Int {
+        val lo = minOf(lit1, lit2)
+        val hi = maxOf(lit1, lit2)
+        val key = (lo.toLong() shl 32) or (hi.toLong() and 0xFFFF_FFFFL)
+        val existing = gateByPair.getOrDefault(key, -1)
+        if (existing >= 0) return existing
         val index = gateLit1.size
-        gateLit1.add(lit1)
-        gateLit2.add(lit2)
+        gateLit1.add(lo)
+        gateLit2.add(hi)
         if (index >= gateBinaryZero.size) {
             val next = gateBinaryZero.size * 2
             gateBinaryZero = gateBinaryZero.copyOf(next)
             gateSeenInRow = gateSeenInRow.copyOf(next)
         }
-        return numBoolVars + index
+        val col = numBoolVars + index
+        gateByPair.put(key, col)
+        return col
     }
 
     fun markGateAlreadyBinaryZero(gateCol: Int): Boolean {

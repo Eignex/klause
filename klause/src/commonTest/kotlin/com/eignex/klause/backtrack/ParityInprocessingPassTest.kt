@@ -703,7 +703,7 @@ class ParityInprocessingPassTest {
             Clause(intArrayOf(Lit.make(480, false), Lit.make(482, true), Lit.make(483, true), Lit.make(484, false))),
             Clause(intArrayOf(Lit.make(480, false), Lit.make(482, true), Lit.make(483, false), Lit.make(484, true))),
         )
-        val problem = parityProblem(485, precedingWide, row01, row02, xorClauses(481, 482, rhs = 1))
+        val problem = parityProblem(485, row01, precedingWide, row02, xorClauses(481, 482, rhs = 1))
         val session = PropagationSession(problem, nativeSat = true)
 
         ParityInprocessingPass(BacktrackTuning.DEFAULT.copy(parityMaxBytes = 16_384L))

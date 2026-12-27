@@ -49,10 +49,10 @@ internal data class BacktrackTuning(
     // pass or skips attaching further Gaussian XOR components (leaving clauses to normal CDCL/CP). Learned binaries
     // past parityMaxLearnedBinaryScan are omitted from parity cube extraction. Clauses wider than
     // parityMaxClauseWidth (up to 6, matching one 64-bit truth-table word covering plain 4..6-literal XOR cubes and
-    // up to 3-camouflaged 3-XORs) are skipped and left to normal CDCL/CP. parityScratchSubtableDivisor partitions
-    // parityMaxBytes equally across the four concurrent scratch structures (wide cube table, bounded clause/occurrence
-    // batch, folded-clause store, and secondary pair-queue batch); exceeding flushes clause or pair batches while
-    // keeping peak scratch within parityMaxBytes.
+    // up to 3-camouflaged 3-XORs) are skipped and left to normal CDCL/CP. parityScratchSubtableDivisor sizes the wide
+    // cube table and bounded secondary pair-queue batch as a quarter share of parityMaxBytes so they coexist with the
+    // narrow cube table and GF(2) scratch; exceeding the wide-table capacity stops admitting further wide cubes, while
+    // secondary pair batches flush and continue under the work budget.
     val parityWorkCap: Long = 4_194_304L,
     val parityMaxBytes: Long = 4L * 1024L * 1024L,
     val parityMaxLearnedBinaryScan: Int = 256,
