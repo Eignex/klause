@@ -343,7 +343,7 @@ internal object SpatialNumericalPresolve {
                 else -> continue
             }
             fun canEliminate(col: Int, into: Int): Boolean {
-                if (col == freeObjCol || colSpecs[col].kind != BnbColumnKind.REAL) return false
+                if (col == freeObjCol || into == freeObjCol || colSpecs[col].kind != BnbColumnKind.REAL) return false
                 if (isOpResult[col] || isGuardedActivator[col]) return false
                 if (sign < 0.0 && (isInNonEvenOp[col] || isInGuardedRow[col])) return false
                 // Never turn `y = f(x)` into a self-referential op `y = f(y)`.
@@ -480,25 +480,42 @@ internal object SpatialNumericalPresolve {
                 }
                 ops[opIdx] = newOp
             }
+            // Re-read colSpecs[keep] in case forced-inactive guarded row handling above tightened keep.
+            val curKSpec = colSpecs[keep]
+            val finalLo = maxOf(curKSpec.lower, mergedLo)
+            val finalHi = minOf(curKSpec.upper, mergedHi)
+            val finalStrictLo = when {
+                mergedLo > curKSpec.lower -> mergedStrictLo
+                curKSpec.lower > mergedLo -> curKSpec.strictLower
+                else -> curKSpec.strictLower || mergedStrictLo
+            }
+            val finalStrictHi = when {
+                mergedHi < curKSpec.upper -> mergedStrictHi
+                curKSpec.upper < mergedHi -> curKSpec.strictUpper
+                else -> curKSpec.strictUpper || mergedStrictHi
+            }
+            if (finalLo > finalHi || (finalLo == finalHi && (finalStrictLo || finalStrictHi))) {
+                return SpatialNumericalPresolveResult.Infeasible
+            }
             val newExactLo = when {
-                kSpec.exactLower == null -> mappedExactLo
-                mappedExactLo == null -> kSpec.exactLower
-                mappedExactLo > kSpec.exactLower -> mappedExactLo
-                else -> kSpec.exactLower
+                curKSpec.exactLower == null -> mappedExactLo
+                mappedExactLo == null -> curKSpec.exactLower
+                mappedExactLo > curKSpec.exactLower -> mappedExactLo
+                else -> curKSpec.exactLower
             }
             val newExactHi = when {
-                kSpec.exactUpper == null -> mappedExactHi
-                mappedExactHi == null -> kSpec.exactUpper
-                mappedExactHi < kSpec.exactUpper -> mappedExactHi
-                else -> kSpec.exactUpper
+                curKSpec.exactUpper == null -> mappedExactHi
+                mappedExactHi == null -> curKSpec.exactUpper
+                mappedExactHi < curKSpec.exactUpper -> mappedExactHi
+                else -> curKSpec.exactUpper
             }
-            colSpecs[keep] = kSpec.copy(
-                lower = mergedLo,
-                upper = mergedHi,
+            colSpecs[keep] = curKSpec.copy(
+                lower = finalLo,
+                upper = finalHi,
                 exactLower = newExactLo,
                 exactUpper = newExactHi,
-                strictLower = mergedStrictLo,
-                strictUpper = mergedStrictHi,
+                strictLower = finalStrictLo,
+                strictUpper = finalStrictHi,
             )
             // Pin eliminated column to 0 in the LP so it carries zero degrees of freedom; reconstruction restores it.
             colSpecs[target] = tSpec.copy(
@@ -524,11 +541,13 @@ internal object SpatialNumericalPresolve {
             if (r == null) continue
             for (c in r.columns) rowUseCounts[c]++
         }
+        val maxSubArity = tuning.spatialPresolveMaxSubstitutionRowArity
+        val maxSubUses = tuning.spatialPresolveMaxSubstitutionRowUses
         for (rIdx in rows.indices) {
             if (stop()) break
             val row = rows[rIdx] ?: continue
             val m = row.columns.size
-            if (m < 2 || m > 4 || !rowExactBinary64(row)) continue
+            if (m < 2 || m > maxSubArity || !rowExactBinary64(row)) continue
             var targetPos = -1
             for (k in 0 until m) {
                 val col = row.columns[k]
@@ -537,7 +556,7 @@ internal object SpatialNumericalPresolve {
                 val spec = colSpecs[col]
                 if (spec.kind != BnbColumnKind.REAL || spec.lower.isFinite() || spec.upper.isFinite()) continue
                 if (isInAnyOp[col] || isGuardedActivator[col] || isInGuardedRow[col]) continue
-                if (rowUseCounts[col] > 4) continue
+                if (rowUseCounts[col] > maxSubUses) continue
                 targetPos = k
                 break
             }

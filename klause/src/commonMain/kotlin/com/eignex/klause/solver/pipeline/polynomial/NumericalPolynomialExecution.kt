@@ -393,7 +393,7 @@ private class NumericalPolynomialExecution(
                         ) {
                             val leaf = build.toSample(primal, config.integralityTolerance)?.let(::reconstruct)
                             if (leaf != null) {
-                                val rayPoint = DoubleArray(realCount) { primal[build.realOffset + it] }
+                                val rayPoint = DoubleArray(realCount) { leaf.approximateRealValue(it) }
                                 val rayDir = DoubleArray(realCount) { direction[build.realOffset + it] }
                                 if (considerRay(leaf, rayPoint, rayDir, plan)) {
                                     confirmed = unbounded

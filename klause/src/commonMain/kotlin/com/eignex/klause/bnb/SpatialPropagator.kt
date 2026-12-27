@@ -64,8 +64,8 @@ internal object SpatialPropagator {
             null
         }
         var usedCutoff = false
-        var cutoffTriggers = 0
-        val maxCutoffTriggers = tuning.spatialCutoffFbbtMaxTriggers
+        var cutoffSteps = 0
+        val cutoffStepLimit = minOf(maxSteps, maxOf(tuning.spatialCutoffFbbtMaxSteps, 2 * n))
         val cutoffMinImprovement = maxOf(minImprovement, SPATIAL_CUTOFF_FBBT_MIN_IMPROVEMENT)
 
         fun enqueue(col: Int) {
@@ -96,7 +96,8 @@ internal object SpatialPropagator {
             val nextStrictLo = if (next.lower > old.lower) false else strictLower[col]
             val nextStrictHi = if (next.upper < old.upper) false else strictUpper[col]
             if (next.isEmpty || (next.isPoint && (nextStrictLo || nextStrictHi))) return false
-            if (isMeaningfulTightening(old, next, minImprovement)) {
+            val threshold = if (usedCutoff) cutoffMinImprovement else minImprovement
+            if (isMeaningfulTightening(old, next, threshold)) {
                 strictLower[col] = nextStrictLo
                 strictUpper[col] = nextStrictHi
                 boxes[col] = next
@@ -127,17 +128,20 @@ internal object SpatialPropagator {
 
         var steps = 0
         while (queue.isNotEmpty() && steps < maxSteps && !stop()) {
+            if (usedCutoff && cutoffSteps >= cutoffStepLimit) break
             val col = queue.removeFirst()
             inQueue[col] = false
             steps++
+            if (usedCutoff) cutoffSteps++
             activateGuardedFor(col)
+            val rowMinImprovement = if (usedCutoff) cutoffMinImprovement else minImprovement
 
             // 1. Propagate incident linear rows.
             for (rowIdx in graph.rowsByColumn[col]) {
                 if (stop()) break
                 val conflictCol = propagateLinearRowNumerical(
                     graph, graph.linearRows[rowIdx], boxes, strictLower, strictUpper,
-                    integralityTol, ::enqueue, touched, minImprovement,
+                    integralityTol, ::enqueue, touched, rowMinImprovement,
                 )
                 if (conflictCol >= 0) {
                     return SpatialPropagationResult.Conflict(conflictCol, usedCutoff)
@@ -151,7 +155,7 @@ internal object SpatialPropagator {
                     if (col !in gRow.columns) continue
                     val conflictCol = propagateLinearRowNumerical(
                         graph, gRow, boxes, strictLower, strictUpper,
-                        integralityTol, ::enqueue, touched, minImprovement,
+                        integralityTol, ::enqueue, touched, rowMinImprovement,
                     )
                     if (conflictCol >= 0) {
                         return SpatialPropagationResult.Conflict(conflictCol, usedCutoff)
@@ -159,7 +163,7 @@ internal object SpatialPropagator {
                 }
             }
             if (cutoffRow != null && inCutoffRow != null && inCutoffRow[col] &&
-                cutoffTriggers < maxCutoffTriggers && !stop()
+                cutoffSteps < cutoffStepLimit && !stop()
             ) {
                 var cutoffTightened = false
                 val conflictCol = propagateLinearRowNumerical(
@@ -176,10 +180,7 @@ internal object SpatialPropagator {
                     touched,
                     cutoffMinImprovement,
                 )
-                if (cutoffTightened) {
-                    usedCutoff = true
-                    cutoffTriggers++
-                }
+                if (cutoffTightened) usedCutoff = true
                 if (conflictCol >= 0) {
                     return SpatialPropagationResult.Conflict(conflictCol, usedCutoff = true)
                 }

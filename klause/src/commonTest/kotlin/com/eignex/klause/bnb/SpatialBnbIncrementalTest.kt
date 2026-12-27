@@ -646,4 +646,37 @@ class SpatialBnbIncrementalTest {
             assertNotNull(res.graph.buildBaseLpModelWithRows())
         }
     }
+
+    @Test
+    fun `numerical spatial presolve preserves guard fixing on retained alias activator`() {
+        // b in {0, 1}, x real in [0, 1], x = b, guarded: b => x - b >= 1.
+        // Alias elimination forces b = 0 and must not overwrite that fixing with b's pre-guard bounds.
+        val cols = listOf(
+            SpatialColumnSpec("b", BnbColumnKind.BOOLEAN, 0.0, 1.0, boolVarId = 0),
+            SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 1.0),
+        )
+        val rows = listOf(
+            SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), lower = 0.0, upper = 0.0),
+        )
+        val guarded = listOf(
+            SpatialGuardedRow(
+                activatorColumn = 0,
+                activeWhenTrue = true,
+                row = SpatialLinearRow(intArrayOf(1, 0), doubleArrayOf(1.0, -1.0), lower = 1.0),
+            ),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = rows,
+            ops = emptyList(),
+            objective = null,
+            guardedRows = guarded,
+        )
+        val reduced = assertIs<SpatialNumericalPresolveResult.Reduced>(
+            SpatialNumericalPresolve.presolve(graph),
+        ).graph
+        assertEquals(0.0, reduced.columns[0].lower)
+        assertEquals(0.0, reduced.columns[0].upper)
+        assertTrue(reduced.guardedRows.isEmpty())
+    }
 }

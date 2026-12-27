@@ -114,9 +114,15 @@ internal data class BnbTuning(
     val spatialBoundedObbtMaxColumns: Int = 24,
     val spatialBoundedObbtMaxTotalPivots: Int = 1000,
     val spatialBoundedObbtMaxStallColumns: Int = 4,
-    // Maximum times the virtual incumbent-cutoff row may tighten domains within one numerical FBBT pass;
-    // exceeding skips further cutoff-row propagation at that node and lets LP tangents close the remaining gap.
-    val spatialCutoffFbbtMaxTriggers: Int = 16,
+    // Maximum propagation steps after the virtual incumbent-cutoff row tightens a bound in numerical FBBT
+    // (floored at 2 * numColumns up to spatialMaxPropagationSteps); exceeding stops further cutoff-driven
+    // narrowing at that node and lets LP tangent cuts close the remaining gap on smooth tangent optima.
+    val spatialCutoffFbbtMaxSteps: Int = 64,
+    // Maximum linear equality row arity and target-column incident row count eligible for Pass-2 free real
+    // variable substitution in numerical spatial presolve; rows or columns exceeding these fill-in limits
+    // stay in the graph un-substituted.
+    val spatialPresolveMaxSubstitutionRowArity: Int = 4,
+    val spatialPresolveMaxSubstitutionRowUses: Int = 4,
     // A guard within the integrality tolerance of its value relaxes its row by the coefficient times that
     // tolerance; exceeding maxGuardCoefficient emits a dedicated slack column instead of big-M terms.
     val maxGuardCoefficient: Long = 10_000L,
@@ -199,7 +205,13 @@ internal data class BnbTuning(
         require(spatialBoundedObbtMaxColumns >= 0) { "spatialBoundedObbtMaxColumns must be >= 0" }
         require(spatialBoundedObbtMaxTotalPivots >= 0) { "spatialBoundedObbtMaxTotalPivots must be >= 0" }
         require(spatialBoundedObbtMaxStallColumns >= 0) { "spatialBoundedObbtMaxStallColumns must be >= 0" }
-        require(spatialCutoffFbbtMaxTriggers >= 0) { "spatialCutoffFbbtMaxTriggers must be >= 0" }
+        require(spatialCutoffFbbtMaxSteps >= 0) { "spatialCutoffFbbtMaxSteps must be >= 0" }
+        require(spatialPresolveMaxSubstitutionRowArity >= 2) {
+            "spatialPresolveMaxSubstitutionRowArity must be >= 2"
+        }
+        require(spatialPresolveMaxSubstitutionRowUses >= 1) {
+            "spatialPresolveMaxSubstitutionRowUses must be >= 1"
+        }
         require(maxGuardCoefficient > 0L) { "maxGuardCoefficient must be > 0" }
         require(spatialNodeBqpRltMaxDepth >= 0) { "spatialNodeBqpRltMaxDepth must be >= 0" }
         require(spatialNodeBqpRltMaxCuts >= 0) { "spatialNodeBqpRltMaxCuts must be >= 0" }
