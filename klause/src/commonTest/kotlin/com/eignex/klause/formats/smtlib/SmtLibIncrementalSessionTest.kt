@@ -84,14 +84,14 @@ class SmtLibIncrementalSessionTest {
     fun `incremental session should fall back in unsupported scope and resume incremental mode after pop`() {
         val (fallbackCalls, replies) = repliesWithSatFallback(
             """
-            (declare-const x Int)
-            (assert (>= x 2))
+            (declare-const x Real)
+            (assert (>= x 0.0))
             (push 1)
-            (assert (= (* x x) 4))
+            (assert (= (exp x) 1.0))
             (check-sat)
             (pop 1)
             (push 1)
-            (assert (<= x 1))
+            (assert (< x 0.0))
             (check-sat)
             (pop 1)
             (check-sat)
@@ -656,6 +656,110 @@ class SmtLibIncrementalSessionTest {
         )
 
         assertEquals(listOf("unsat"), replies)
+    }
+
+    @Test
+    fun `incremental session should solve QF_UFDTNIA with datatypes products div mod and 256-bit constants`() {
+        val mod256 = "115792089237316195423570985008687907853269984665640564039457584007913129639936"
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-option :produce-unsat-cores true)
+            (set-logic QF_UFDTNIA)
+            (declare-datatype Pair ((mkPair (fst Int) (snd Int))))
+            (declare-fun hash (Int) Int)
+            (declare-const p Pair)
+            (declare-const x Int)
+            (declare-const y Int)
+            (declare-const MAX256 Int)
+            (assert (= MAX256 $mod256))
+            (assert (= (fst p) x))
+            (assert (= (snd p) y))
+            (assert (>= x 2))
+            (assert (>= y 2))
+            (assert (= (* x y) 12))
+            (assert (= (mod (+ x MAX256) MAX256) x))
+            (assert (= (hash (fst p)) 77))
+            (check-sat)
+            (get-value ((* x y) (hash x) ((_ divisible 2) (* x y))))
+            (push 1)
+            (assert (! (distinct (hash x) 77) :named bad_hash))
+            (check-sat)
+            (get-unsat-core)
+            (pop 1)
+            (push 1)
+            (assert (= x 5))
+            (check-sat)
+            (pop 1)
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals("sat", replies[0])
+        assertEquals("(((* x y) 12) ((hash x) 77) (((_ divisible 2) (* x y)) true))", replies[1])
+        assertEquals("unsat", replies[2])
+        assertEquals("(bad_hash)", replies[3])
+        assertEquals("unsat", replies[4])
+        assertEquals("sat", replies[5])
+    }
+
+    @Test
+    fun `incremental session should handle Euclidean div mod abs to_int is_int power and div by zero`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_UFNIRA)
+            (declare-const a Int)
+            (declare-const b Int)
+            (declare-const q Int)
+            (declare-const r Int)
+            (declare-const z Real)
+            (assert (= a (- 7)))
+            (assert (= b 3))
+            (assert (= q (div a b)))
+            (assert (= r (mod a b)))
+            (assert (= (abs a) 7))
+            (assert (= (div a 0) 42))
+            (assert (= (mod a 0) 9))
+            (assert (= (to_int z) 3))
+            (assert (not (is_int z)))
+            (assert (= (^ b 3) 27))
+            (check-sat)
+            (get-value (q r (div (- 7) 0) (mod (- 7) 0) ((_ divisible 3) (+ a 1)) ((_ divisible 3) a)))
+            (push 1)
+            (assert (distinct (div (- 7) 0) 42))
+            (check-sat)
+            (pop 1)
+            """.trimIndent(),
+        )
+
+        assertEquals("sat", replies[0])
+        assertEquals(
+            "((q (- 3)) (r 2) ((div (- 7) 0) 42) ((mod (- 7) 0) 9) " +
+                "(((_ divisible 3) (+ a 1)) true) (((_ divisible 3) a) false))",
+            replies[1],
+        )
+        assertEquals("unsat", replies[2])
+    }
+
+    @Test
+    fun `incremental session should solve QF_AUFNIA with variable divisor and let constants`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_AUFNIA)
+            (declare-const arr (Array Int Int))
+            (declare-const a Int)
+            (declare-const b Int)
+            (assert (= a 17))
+            (assert (= b 5))
+            (assert (= (select arr (let ((k (+ 2 3))) (* k 2))) (div a b)))
+            (check-sat)
+            (get-value ((select arr 10) (mod a b)))
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("sat", "(((select arr 10) 3) ((mod a b) 2))"), replies)
     }
 
     private fun nativeReplies(script: String): List<String> {
