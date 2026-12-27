@@ -359,6 +359,25 @@ class FloatEvidenceTest {
         assertEquals(listOf(10), certificate.integralObjectiveRows()?.toList())
     }
 
+    @Test
+    fun `nearly integral equality coefficients should not enable objective rounding`() {
+        val lo = 1.0 / 65_536.0
+        val big = 16_777_216.0
+        val nearBig = big + 1.0 / 268_435_456.0
+        val model = LpBuilder().apply {
+            val y = addRealVar(lo, 1.0, cost = 1.0)
+            val x = addVar(0L, 4_096L)
+            val z = addVar(0L, 4_096L)
+            addRealRow(intArrayOf(y, x, z), doubleArrayOf(1.0, -nearBig, big), Relation.EQ, 0.0)
+        }.build(Sense.MINIMIZE)
+
+        val certificate = assertNotNull(FloatDeductionCertificate.of(model, doubleArrayOf(0.0)))
+
+        assertFalse(certificate.isIntegralObjective())
+        assertNull(certificate.integralObjectiveRows())
+        assertTrue(certificate.roundedLowerBound <= lo, "roundedLowerBound ${certificate.roundedLowerBound}")
+    }
+
     // z - x >= 1 and z <= 0 for a binary x and an open z of at least 0.
     private fun refutedOpenColumnModel() = LpBuilder().apply {
         val x = addVar(0L, 1L)

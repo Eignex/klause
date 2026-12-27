@@ -209,6 +209,7 @@ internal object PresolveMatrixCodec {
         }
     }
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
     internal fun ingestFactor(
         matrix: PresolveMatrix,
         factor: Factor,
@@ -246,34 +247,53 @@ internal object PresolveMatrixCodec {
                 )
             }
 
-            is Linear -> if (factor.isImplied) {
-                val lit = factor.activatorLit
-                val boolVar = Lit.variable(lit)
-                val pinned = columns.boolValueOrNull(boolVar)
-                when {
-                    foldSingleVar && pinned != null && pinned == Lit.isPositive(lit) -> {
-                        matrix.addRow(
-                            row = rowFromLinearUnconditional(factor),
-                            implied = isImplied,
-                            origin = null,
-                            foldSingleVar = true,
-                            markAsModified = true,
-                            control = scan,
-                            sourceFactorId = sourceFactorId,
+            is Linear -> {
+                val exactRow = !columns.semantics.relaxesRows(factor.realVars.size)
+                if (factor.isImplied) {
+                    val lit = factor.activatorLit
+                    val boolVar = Lit.variable(lit)
+                    val pinned = columns.boolValueOrNull(boolVar)
+                    when {
+                        foldSingleVar && pinned != null && pinned == Lit.isPositive(lit) -> {
+                            val row = rowFromLinearUnconditionalOrNull(factor, exact = exactRow)
+                            if (row != null) {
+                                matrix.addRow(
+                                    row = row,
+                                    implied = isImplied,
+                                    origin = null,
+                                    foldSingleVar = true,
+                                    markAsModified = true,
+                                    control = scan,
+                                    sourceFactorId = sourceFactorId,
+                                )
+                            } else {
+                                matrix.addFactor(
+                                    factor, implied = isImplied, markAsModified = markAsModified,
+                                    control = scan, sourceFactorId = sourceFactorId,
+                                )
+                            }
+                        }
+                        foldSingleVar && pinned != null && pinned != Lit.isPositive(lit) -> {
+                            scan.charge(1L)
+                            matrix.markModified()
+                            -1
+                        }
+                        else -> matrix.addFactor(
+                            factor, implied = isImplied, markAsModified = markAsModified,
+                            control = scan, sourceFactorId = sourceFactorId,
                         )
                     }
-                    foldSingleVar && pinned != null && pinned != Lit.isPositive(lit) -> {
-                        scan.charge(1L)
-                        matrix.markModified()
-                        -1
+                } else {
+                    val row = rowFromLinearOrNull(factor, exact = exactRow)
+                    if (row != null) {
+                        addSourceRow(row)
+                    } else {
+                        matrix.addFactor(
+                            factor, implied = isImplied, markAsModified = markAsModified,
+                            control = scan, sourceFactorId = sourceFactorId,
+                        )
                     }
-                    else -> matrix.addFactor(
-                        factor, implied = isImplied, markAsModified = markAsModified,
-                        control = scan, sourceFactorId = sourceFactorId,
-                    )
                 }
-            } else {
-                addSourceRow(rowFromLinear(factor))
             }
 
             is PseudoBoolean -> addSourceRow(rowFromPseudoBoolean(factor))
@@ -289,7 +309,18 @@ internal object PresolveMatrixCodec {
             else -> {
                 val singleRow = (factor.linearForm as? LinearForm.Conjunction)?.rows?.singleOrNull()
                 if (singleRow != null) {
-                    addSourceRow(rowFromLinearRowOrNull(singleRow, scan) ?: return INGEST_STOPPED)
+                    val exactRow = !columns.semantics.relaxesRows(factor.realVars.size)
+                    val row = rowFromLinearRowOrNull(singleRow, scan, exact = exactRow)
+                    if (row != null) {
+                        addSourceRow(row)
+                    } else if ((scan as? PresolveScan)?.isCancelled() == true || scan()) {
+                        INGEST_STOPPED
+                    } else {
+                        matrix.addFactor(
+                            factor, implied = isImplied, markAsModified = markAsModified,
+                            control = scan, sourceFactorId = sourceFactorId,
+                        )
+                    }
                 } else {
                     matrix.addFactor(
                         factor, implied = isImplied, markAsModified = markAsModified,
@@ -300,15 +331,20 @@ internal object PresolveMatrixCodec {
         }
     }
 
-    internal fun rowFromLinear(factor: Linear): MatrixRow {
+    internal fun rowFromLinear(factor: Linear, exact: Boolean = true): MatrixRow {
         val activator = if (factor.isEquivalent) factor.activatorBoolVar else LinearRow.ALWAYS
-        return rowFromLinearWithActivator(factor, activator)
+        return checkNotNull(rowFromLinearWithActivatorOrNull(factor, activator, exact))
     }
 
-    internal fun rowFromLinearUnconditional(factor: Linear): MatrixRow =
-        rowFromLinearWithActivator(factor, LinearRow.ALWAYS)
+    internal fun rowFromLinearOrNull(factor: Linear, exact: Boolean): MatrixRow? {
+        val activator = if (factor.isEquivalent) factor.activatorBoolVar else LinearRow.ALWAYS
+        return rowFromLinearWithActivatorOrNull(factor, activator, exact)
+    }
 
-    private fun rowFromLinearWithActivator(factor: Linear, activator: Int): MatrixRow {
+    internal fun rowFromLinearUnconditionalOrNull(factor: Linear, exact: Boolean): MatrixRow? =
+        rowFromLinearWithActivatorOrNull(factor, LinearRow.ALWAYS, exact)
+
+    private fun rowFromLinearWithActivatorOrNull(factor: Linear, activator: Int, exact: Boolean): MatrixRow? {
         val n = factor.size
         val refs = IntArray(n) { factor.ref(it) }
         return when (val s = factor.storage) {
@@ -348,25 +384,75 @@ internal object PresolveMatrixCodec {
                 }
             }
 
-            is LinearStorage.Float64 -> {
-                val discCount = s.discreteCoefficients.size
-                val coeffs = DoubleArray(n) { k ->
-                    if (k < discCount) s.discreteCoefficients.at(k) else s.realCoefficients.at(k - discCount)
+            is LinearStorage.Float64 -> float64RowOrNull(refs, s, activator, exact)
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    private fun float64RowOrNull(
+        refs: IntArray,
+        s: LinearStorage.Float64,
+        activator: Int,
+        exact: Boolean,
+    ): MatrixRow? {
+        val n = refs.size
+        val discCount = s.discreteCoefficients.size
+        val hasRepeatedSources = s.discreteCoefficients.sourceSize != discCount ||
+            s.realCoefficients.sourceSize != s.realCoefficients.size
+        if (exact && hasRepeatedSources) {
+            val exactCoeffs = Array(n) { k ->
+                val c = if (k < discCount) {
+                    s.discreteCoefficients.exactAt(k)
+                } else {
+                    s.realCoefficients.exactAt(k - discCount)
                 }
-                when (val a = s.accepted) {
-                    is LinearRowSet.Excluded -> MatrixRow.ofDouble(
-                        refs, coeffs, lower = a.point, upper = Double.POSITIVE_INFINITY,
-                        excluded = true, activator = activator,
+                c ?: return null
+            }
+            return when (val a = s.accepted) {
+                is LinearRowSet.Excluded -> {
+                    val point = BigFraction.ofDouble(a.point) ?: return null
+                    MatrixRow.ofExactFractions(
+                        refs, exactCoeffs, lower = point, upper = null, excluded = true, activator = activator,
                     )
-                    is LinearRowSet.Interval -> MatrixRow.ofDouble(
-                        refs, coeffs,
-                        lower = a.lower ?: Double.NEGATIVE_INFINITY,
-                        upper = a.upper ?: Double.POSITIVE_INFINITY,
-                        lowerStrict = a.lowerStrict, upperStrict = a.upperStrict,
-                        activator = activator,
+                }
+                is LinearRowSet.Interval -> {
+                    val lower = a.lower?.let { BigFraction.ofDouble(it) ?: return null }
+                    val upper = a.upper?.let { BigFraction.ofDouble(it) ?: return null }
+                    MatrixRow.ofExactFractions(
+                        refs, exactCoeffs, lower = lower, upper = upper,
+                        lowerStrict = a.lowerStrict, upperStrict = a.upperStrict, activator = activator,
                     )
                 }
             }
+        }
+        val coeffs = DoubleArray(n) { k ->
+            if (k < discCount) s.discreteCoefficients.at(k) else s.realCoefficients.at(k - discCount)
+        }
+        val lower: Double
+        val upper: Double
+        val lowerStrict: Boolean
+        val upperStrict: Boolean
+        val excluded: Boolean
+        when (val a = s.accepted) {
+            is LinearRowSet.Excluded -> {
+                lower = a.point
+                upper = Double.POSITIVE_INFINITY
+                lowerStrict = false
+                upperStrict = false
+                excluded = true
+            }
+            is LinearRowSet.Interval -> {
+                lower = a.lower ?: Double.NEGATIVE_INFINITY
+                upper = a.upper ?: Double.POSITIVE_INFINITY
+                lowerStrict = a.lowerStrict
+                upperStrict = a.upperStrict
+                excluded = false
+            }
+        }
+        return if (exact) {
+            MatrixRow.ofDoubleExact(refs, coeffs, lower, upper, lowerStrict, upperStrict, excluded, activator)
+        } else {
+            MatrixRow.ofDoubleIfExact(refs, coeffs, lower, upper, lowerStrict, upperStrict, excluded, activator)
         }
     }
 
@@ -397,12 +483,12 @@ internal object PresolveMatrixCodec {
             activator = activator,
         )
 
-    internal fun rowFromLinearRow(row: LinearRow): MatrixRow {
+    internal fun rowFromLinearRow(row: LinearRow, exact: Boolean = true): MatrixRow {
         val refs = IntArray(row.size) { row.ref(it) }
-        return rowFromConstants(refs, row.constants, row.relation, row.strict, row.activator)
+        return checkNotNull(rowFromConstantsOrNull(refs, row.constants, row.relation, row.strict, row.activator, exact))
     }
 
-    private fun rowFromLinearRowOrNull(row: LinearRow, control: ExecutionControl): MatrixRow? {
+    private fun rowFromLinearRowOrNull(row: LinearRow, control: ExecutionControl, exact: Boolean): MatrixRow? {
         val n = row.size
         val refs = IntArray(n)
         val scan = control as? PresolveScan
@@ -411,16 +497,18 @@ internal object PresolveMatrixCodec {
             control.charge(1L)
             refs[k] = row.ref(k)
         }
-        return rowFromConstants(refs, row.constants, row.relation, row.strict, row.activator)
+        return rowFromConstantsOrNull(refs, row.constants, row.relation, row.strict, row.activator, exact)
     }
 
-    private fun rowFromConstants(
+    @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
+    private fun rowFromConstantsOrNull(
         refs: IntArray,
         constants: LinearConstants,
         op: LinearOp,
         strict: Boolean,
         activator: Int,
-    ): MatrixRow = when (constants) {
+        exact: Boolean,
+    ): MatrixRow? = when (constants) {
         is IntegerConstants -> {
             val coeffs = LongArray(refs.size) { constants.coeff(it) }
             MatrixRow.ofRelation(refs, coeffs, op, constants.bound, strict, activator)
@@ -433,10 +521,38 @@ internal object PresolveMatrixCodec {
 
         is RealConstants -> {
             val intSize = constants.intCoefficients.size
-            val coeffs = DoubleArray(refs.size) { k ->
-                if (k < intSize) constants.intCoefficients.at(k) else constants.realCoefficients.at(k - intSize)
+            val hasRepeatedSources = constants.intCoefficients.sourceSize != intSize ||
+                constants.realCoefficients.sourceSize != constants.realCoefficients.size
+            if (exact && hasRepeatedSources) {
+                val exactCoeffs = Array(refs.size) { k ->
+                    val c = if (k < intSize) {
+                        constants.intCoefficients.exactAt(k)
+                    } else {
+                        constants.realCoefficients.exactAt(k - intSize)
+                    }
+                    c ?: return null
+                }
+                val bound = BigFraction.ofDouble(constants.bound) ?: return null
+                MatrixRow.ofExactFractions(
+                    refs = refs,
+                    coeffs = exactCoeffs,
+                    lower = if (op == LinearOp.LE) null else bound,
+                    upper = if (op == LinearOp.LE || op == LinearOp.EQ) bound else null,
+                    lowerStrict = strict && op == LinearOp.GE,
+                    upperStrict = strict && op == LinearOp.LE,
+                    excluded = op == LinearOp.NE,
+                    activator = activator,
+                )
+            } else {
+                val coeffs = DoubleArray(refs.size) { k ->
+                    if (k < intSize) constants.intCoefficients.at(k) else constants.realCoefficients.at(k - intSize)
+                }
+                if (exact) {
+                    MatrixRow.ofRelationExact(refs, coeffs, op, constants.bound, strict, activator)
+                } else {
+                    MatrixRow.ofRelationIfExact(refs, coeffs, op, constants.bound, strict, activator)
+                }
             }
-            MatrixRow.ofRelation(refs, coeffs, op, constants.bound, strict, activator)
         }
     }
 

@@ -707,4 +707,55 @@ class PresolveMatrixCodecTest {
         assertEquals(LinearOp.NE, excludedFactor.op)
         assertEquals(2, excludedFactor.activatorBoolVar)
     }
+
+    @Test
+    fun `exact ingestion should preserve authored contributions on repeated floating columns`() {
+        val tiny = 1.0 / (1L shl 54).toDouble()
+        val row = Linear(
+            intVars = intArrayOf(0, 0),
+            intCoeffs = doubleArrayOf(1.0, tiny),
+            realVars = emptyIntArray(),
+            realCoeffs = doubleArrayOf(),
+            op = LinearOp.GE,
+            bound = 1.0,
+            strict = true,
+        )
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0L, 1L)),
+            factors = arrayOf(row),
+        )
+
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
+
+        assertFalse(matrix.infeasible)
+        assertEquals(1L, matrix.columns.intLower(0))
+        assertEquals(1L, matrix.columns.intUpper(0))
+    }
+
+    @Test
+    fun `exact ingestion should preserve a strict bound when complementing a large floating Boolean literal`() {
+        val row = Linear.real(
+            intVars = emptyIntArray(),
+            intCoeffs = doubleArrayOf(),
+            realVars = emptyIntArray(),
+            realCoeffs = doubleArrayOf(),
+            op = LinearOp.LE,
+            bound = 1.0,
+            strict = true,
+            boolLits = intArrayOf(Lit.make(0, false)),
+            boolCoeffs = doubleArrayOf((1L shl 54).toDouble()),
+        )
+        val problem = Problem.of(
+            numBoolVars = 1,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
+            factors = arrayOf(row),
+        )
+
+        val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
+
+        assertFalse(matrix.infeasible)
+        assertEquals(true, matrix.columns.boolValueOrNull(0))
+    }
 }

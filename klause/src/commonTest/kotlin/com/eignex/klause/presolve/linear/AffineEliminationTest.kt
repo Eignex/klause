@@ -25,6 +25,7 @@ import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solution.Sample
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class AffineEliminationTest {
@@ -410,5 +411,20 @@ class AffineEliminationTest {
         )
 
         checkFeasibleSetPreserved("holed pivot post-fold hole", problem)
+    }
+
+    @Test
+    fun `integer alias should not merge floating terms whose binary64 sum rounds`() {
+        val tiny = 1.0 / (1L shl 54).toDouble()
+        val problem = intProblem(
+            arrayOf(IntDomain(-1, 1), IntDomain(-1, 1)),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Linear(intArrayOf(0, 1), doubleArrayOf(1.0, tiny), intArrayOf(), doubleArrayOf(), LinearOp.GE, 1.0, true),
+        )
+
+        val res = Presolver.runSource(problem, affineOnce)
+
+        assertFalse(res.infeasible)
+        assertTrue(res.passesFired.isEmpty())
     }
 }
