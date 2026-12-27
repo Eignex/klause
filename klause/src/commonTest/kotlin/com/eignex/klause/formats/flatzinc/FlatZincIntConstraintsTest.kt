@@ -408,7 +408,10 @@ class FlatZincIntConstraintsTest {
         val empty = parseFlatZinc("var -1..1: x; constraint bool_lin_eq([], [], x); solve satisfy;")
         val emptySample = BacktrackSolver(empty.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).single()
         assertEquals(0L, emptySample.ints[empty.intVarsByName.getValue("x")])
+    }
 
+    @Test
+    fun `bool_lin_le should reject a variable right hand side`() {
         assertFailsWith<FlatZincParseException> {
             parseFlatZinc("var 0..1: x; constraint bool_lin_le([1], [true], x); solve satisfy;")
         }
