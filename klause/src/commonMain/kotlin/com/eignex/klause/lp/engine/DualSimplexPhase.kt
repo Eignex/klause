@@ -103,6 +103,7 @@ internal class DualSimplexPhase(
         // Whether an iterate's basic values are in `beta`, so a solve that stops short can still hand
         // back its bound. The buffer is reused, and holds the last iterate the loop completed.
         var haveBeta = false
+        var pivotsSincePerturb = 0L
         iterations@ while (control.iterationsRemain(progress)) {
             monitor.checkpoint(progress)
             val iteration = progress.dualIterations++
@@ -218,10 +219,12 @@ internal class DualSimplexPhase(
             }
 
             val dualStallThreshold = maxOf(tuning.dualStallThreshold, 2 * model.m)
+            val dualEpochLimit = tuning.dualStallEpochFactor.toLong() * dualStallThreshold.toLong()
             if (!feasibilityOnly && !zeroObjective && enforced == null &&
-                progress.dualStallPressure >= dualStallThreshold
+                (progress.dualStallPressure >= dualStallThreshold || pivotsSincePerturb >= dualEpochLimit)
             ) {
                 progress.dualStallPressure = 0
+                pivotsSincePerturb = 0L
                 if (costPerturbation.install(model, numerical, operations, work)) {
                     reducedPricing.clear()
                     monitor.checkpoint(progress)
@@ -377,7 +380,8 @@ internal class DualSimplexPhase(
             val dualStep = maxOf(0.0, ratioBuf[q])
             progressTrace?.step(if (!artificialBounds.active) SimplexPhase.DUAL else SimplexPhase.BOXED_DUAL,
                 dualStep, tolerance)
-            if (dualStep <= tolerance) {
+            pivotsSincePerturb++
+            if (dualStep <= tolerance || choice.ministep) {
                 progress.dualStallPressure++
             } else {
                 progress.dualStallPressure = maxOf(0, progress.dualStallPressure - tuning.dualStallRelief)

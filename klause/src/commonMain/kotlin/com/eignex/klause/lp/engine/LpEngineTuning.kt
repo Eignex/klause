@@ -46,10 +46,13 @@ internal data class LpEngineTuning(
     val blandStallBase: Int = 50,
     val primalRefreshInterval: Int = 8,
     val primalDevexMinRows: Int = 8,
-    // Dual phase: stall threshold triggers cost perturbation (relieved on non-degenerate steps); theorySampleLimit
-    // caps zero-objective entering candidates probed for minimum bound support.
+    // Dual phase: stall threshold triggers cost perturbation (relieved on non-degenerate steps); dualStallEpochFactor
+    // bounds total dual pivots per perturbation epoch (`dualStallEpochFactor * dualStallThreshold`) so oscillating
+    // Harris micro-steps still escalate to perturbation and primal handoff; theorySampleLimit caps zero-objective
+    // entering candidates probed for minimum bound support.
     val dualStallThreshold: Int = 48,
     val dualStallRelief: Int = 4,
+    val dualStallEpochFactor: Int = 4,
     val theorySampleLimit: Int = 8,
     // Dual pricing. A Devex weight below devexWeightThreshold of the computed pivotal-row norm is corrected up to
     // devexMaxCorrectionRetries times per iteration (exceeding accepts the current row with its exact weight so
@@ -166,6 +169,7 @@ internal data class LpEngineTuning(
         require(primalDevexMinRows >= 1) { "primalDevexMinRows must be positive" }
         require(dualStallThreshold >= 1) { "dualStallThreshold must be positive" }
         require(dualStallRelief >= 0) { "dualStallRelief must be non-negative" }
+        require(dualStallEpochFactor >= 1) { "dualStallEpochFactor must be positive" }
         require(theorySampleLimit >= 1) { "theorySampleLimit must be positive" }
         require(devexWeightThreshold.isFinite() && devexWeightThreshold > 0.0 && devexWeightThreshold <= 1.0) {
             "devexWeightThreshold must be in (0, 1]"

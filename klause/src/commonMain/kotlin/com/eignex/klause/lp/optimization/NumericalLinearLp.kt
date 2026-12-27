@@ -713,7 +713,7 @@ internal class NumericalLinearLp(
                     ).also { query.allowance = it }
                 }
                 val effectiveWarm = if (quantum == null) warm?.adaptedTo(owner.state.model) else null
-                val solved = if (quantum == null) {
+                var solved = if (quantum == null) {
                     if (effectiveWarm != null) {
                         owner.solveRefinementFloat(effectiveWarm, active, allowance ?: LpFloatAllowance(0L, 0))
                     } else {
@@ -725,9 +725,19 @@ internal class NumericalLinearLp(
                     token = active,
                 )
                 floatWork = owner.lastMetrics.workOps
+                var pivots = owner.lastMetrics.pivots
+                if (quantum == null && effectiveWarm != null && shouldRetryCold(owner, active)) {
+                    val rem = funding?.availableWork?.minus(prepared + floatWork)?.coerceAtLeast(0L)
+                        ?: policy.floating?.work
+                    if (rem == null || rem > 0L) {
+                        val retryAllowance = if (funding == null) policy.floating else policy.funded(checkNotNull(rem))
+                        solved = owner.solveFloat(warm = null, token = active, allowance = retryAllowance)
+                        floatWork += owner.lastMetrics.workOps
+                        pivots += owner.lastMetrics.pivots
+                    }
+                }
                 if (owner.floatPaused) return@resumeSparse NumericalLinearLpResult.Paused
                 val termination = owner.lastFloatTermination
-                val pivots = owner.lastMetrics.pivots
                 when (termination) {
                     LpFloatTermination.INFEASIBLE_CANDIDATE -> NumericalLinearLpResult.Infeasible
                     LpFloatTermination.OPTIMAL_CANDIDATE -> solved?.second
@@ -748,6 +758,18 @@ internal class NumericalLinearLp(
             }
         } ?: NumericalLinearLpResult.Stopped(null)
     }
+
+    private fun shouldRetryCold(owner: LpScopedSolver, active: ExecutionControl): Boolean =
+        !active() && !owner.floatPaused && when (owner.lastFloatTermination) {
+            LpFloatTermination.OPTIMAL_CANDIDATE,
+            LpFloatTermination.INFEASIBLE_CANDIDATE,
+            LpFloatTermination.UNBOUNDED_CANDIDATE,
+            LpFloatTermination.CANCELLED,
+            LpFloatTermination.WORK,
+            LpFloatTermination.PIVOTS,
+            -> false
+            else -> true
+        }
 
     private fun prepareBounds(owner: LpScopedSolver, bounds: List<LpBoundAssertion>, token: ExecutionControl): Boolean {
         if (!owner.pop(0, token)) return false
