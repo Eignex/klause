@@ -92,4 +92,48 @@ class AbstractIntDomainTest {
         assertTrue(a != c)
         assertTrue(a != ContiguousDomain(0, 5_000_000_000L))
     }
+
+    @Test
+    fun `equals and hashCode should compare huge-gap runs and wide ranges without enumerating values`() {
+        val runsA = RunsDomain(
+            0L,
+            1_000_000_000_000_001L,
+            longArrayOf(0L, 3_000_000_000L, 1_000_000_000_000_000L, 1_000_000_000_000_001L),
+        )
+        val runsB = RunsDomain(
+            0L,
+            1_000_000_000_000_001L,
+            longArrayOf(0L, 3_000_000_000L, 1_000_000_000_000_000L, 1_000_000_000_000_001L),
+        )
+        val runsC = RunsDomain(
+            0L,
+            1_000_000_000_000_001L,
+            longArrayOf(0L, 3_000_000_001L, 1_000_000_000_000_000L, 1_000_000_000_000_001L),
+        )
+        val wideA = ContiguousDomain(0L, 1_000_000_000L)
+        val wideB = ContiguousDomain(0L, 1_000_000_000L)
+
+        assertEquals(runsA, runsB)
+        assertEquals(runsA.hashCode(), runsB.hashCode())
+        assertTrue(runsA != runsC)
+        assertEquals(wideA, wideB)
+        assertEquals(wideA.hashCode(), wideB.hashCode())
+    }
+
+    @Test
+    fun `hashCode and equals should agree across multi-word bitset runs and survivors representations`() {
+        val values = longArrayOf(0L, 1L, 62L, 63L, 64L, 65L, 127L, 128L, 130L)
+        val bitset = intDomainFromSurvivors(values, DomainStorageSettings(bitsetThreshold = 256))
+        val runs = intDomainFromSurvivors(values, DomainStorageSettings(bitsetThreshold = 0))
+        val survivors = SurvivorsDomain(0L, 130L, values)
+
+        assertIs<BitsetDomain>(bitset)
+        assertIs<RunsDomain>(runs)
+        assertEquals(bitset, runs)
+        assertEquals(runs, bitset)
+        assertEquals(bitset, survivors)
+        assertEquals(runs, survivors)
+        assertEquals(bitset.hashCode(), runs.hashCode())
+        assertEquals(bitset.hashCode(), survivors.hashCode())
+    }
 }

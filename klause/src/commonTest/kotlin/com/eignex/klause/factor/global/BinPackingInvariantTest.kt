@@ -9,6 +9,7 @@ import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.solution.Move.IntSet
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertTrue
 
 class BinPackingInvariantTest {
@@ -73,5 +74,28 @@ class BinPackingInvariantTest {
 
         assertTrue(sink.list.isNotEmpty())
         for (move in sink.list) assertTrue(state.netDelta(move) < 0L, "expected improving move, got $move")
+    }
+
+    @Test
+    fun `moving items through distinct bins should release emptied load slots`() {
+        val factor = BinPacking(intArrayOf(0, 1), longArrayOf(1L, 3L), capacity = 3L)
+        val problem = intProblem(factor, IntDomain(0L, 1_000_000_000L), IntDomain(0L, 1_000_000_000L))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignAndRecompute(0L, 10_000L)
+
+        for (bin in 1L..200L) {
+            state.apply(IntSet(0, bin))
+        }
+        state.apply(IntSet(1, 20_000L))
+        state.apply(IntSet(0, 20_000L))
+
+        val payload = state.refPayload[0] as BinPackingState
+        assertEquals(1, payload.slots.size)
+        assertEquals(1, payload.loads.size)
+        assertEquals(1, payload.slotBins.size)
+        assertEquals(4L, payload.loadOf(20_000L))
+        assertEquals(0L, payload.loadOf(0L))
+        assertEquals(0L, payload.loadOf(10_000L))
+        assertEquals(1L, payload.overage)
     }
 }

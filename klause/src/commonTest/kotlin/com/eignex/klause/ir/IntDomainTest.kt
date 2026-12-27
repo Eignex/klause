@@ -279,4 +279,37 @@ class IntDomainTest {
             assertEquals(true, d.contains(v), "randomValue produced $v")
         }
     }
+
+    @Test
+    fun `wide contiguous domains should answer out-of-range neighbour queries`() {
+        val wide = IntDomain(0L, 3_000_000_000L)
+
+        assertEquals(0L, wide.higher(-2L))
+        assertEquals(3_000_000_000L, wide.lower(3_000_000_002L))
+        assertEquals(0L, IntDomain(0L, Long.MAX_VALUE).higher(Long.MIN_VALUE))
+        assertEquals(0L, IntDomain(Long.MIN_VALUE, 0L).lower(Long.MAX_VALUE))
+    }
+
+    @Test
+    fun `wide randomValue should sample across the declared range without piling at an endpoint`() {
+        val cases = listOf(
+            Triple(IntDomain(0L, Long.MAX_VALUE), 0L, Long.MAX_VALUE / 2L),
+            Triple(IntDomain(Long.MIN_VALUE, 0L), 0L, Long.MIN_VALUE / 2L),
+            Triple(IntDomain(-10L, Long.MAX_VALUE), -10L, Long.MAX_VALUE / 2L),
+        )
+        for ((domain, endpoint, midpoint) in cases) {
+            val rng = Random(0)
+            var endpointHits = 0
+            var belowMid = 0
+            var aboveMid = 0
+            repeat(256) {
+                val sample = domain.randomValue(rng)
+                assertTrue(sample in domain)
+                if (sample == endpoint) endpointHits++
+                if (sample < midpoint) belowMid++ else aboveMid++
+            }
+            assertTrue(endpointHits < 16, "endpoint $endpoint hit $endpointHits times for $domain")
+            assertTrue(belowMid > 0 && aboveMid > 0, "expected samples on both sides of $midpoint for $domain")
+        }
+    }
 }
