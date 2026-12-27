@@ -117,6 +117,11 @@ internal class MatrixAffineState(
 
     fun promotedAt(k: Int): Int = promoted[k]
 
+    fun forEachEqId(action: (Int) -> Boolean) {
+        for (id in baseEqIds) if (!action(id)) return
+        for (k in 0 until promoted.size) if (!action(promoted[k])) return
+    }
+
     fun degreeOf(x: Int): Int = matrix.occurrences.intDegree(x)
 
     fun isContained(x: Int): Boolean = matrix.occurrences.intDegree(x) == 1

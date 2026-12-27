@@ -2,6 +2,7 @@ package com.eignex.klause.presolve
 
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.Term
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.lift
@@ -285,5 +286,32 @@ class SourceRebuildTest {
         )
 
         assertFailsWith<IllegalArgumentException> { rebuild.rebuildInto(BooleanArray(0), longArrayOf(0, 3)) }
+    }
+
+    @Test
+    fun `sample lift should recover discrete coordinates on a discrete only leaf after real elimination`() {
+        val rebuild = SourceRebuilds(
+            listOf(
+                RebuildStep.AffineValue(0, 2L, intArrayOf(1), longArrayOf(3L), 1L),
+                RebuildStep.RealAffineValue(
+                    variable = 0,
+                    constTerm = 1.0,
+                    termRefs = intArrayOf(Term.ofIntVar(0), Term.ofRealVar(1)),
+                    termCoeffs = doubleArrayOf(2.0, -1.0),
+                    divisor = 1.0,
+                ),
+            ),
+        )
+        val lift = assertNotNull(rebuild.asSampleLift())
+        val discreteLeaf = Sample(booleanArrayOf(), longArrayOf(0L, 4L))
+        val fullWitness = Sample(booleanArrayOf(), longArrayOf(0L, 4L), doubleArrayOf(0.0, 5.0))
+
+        val liftedLeaf = lift(discreteLeaf)
+        val liftedFull = lift(fullWitness)
+
+        assertContentEquals(longArrayOf(14L, 4L), liftedLeaf.ints)
+        assertEquals(0, liftedLeaf.numRealVars)
+        assertContentEquals(longArrayOf(14L, 4L), liftedFull.ints)
+        assertContentEquals(doubleArrayOf(24.0, 5.0), liftedFull.reals)
     }
 }

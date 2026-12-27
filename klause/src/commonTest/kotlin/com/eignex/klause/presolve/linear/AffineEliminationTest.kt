@@ -23,6 +23,9 @@ import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagatorProjection
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -426,5 +429,44 @@ class AffineEliminationTest {
 
         assertFalse(res.infeasible)
         assertTrue(res.passesFired.isEmpty())
+    }
+
+    @Test
+    fun `residue elimination should finish many disjoint doubletons within a linear work budget`() {
+        val count = 2_000
+        val domains = Array(2 * count) { if (it % 2 == 0) IntDomain(0, 3) else IntDomain(0, 2) }
+        val factors = Array<Factor>(count) { i ->
+            Linear(intArrayOf(2, 3), intArrayOf(2 * i, 2 * i + 1), LinearOp.EQ, 6)
+        }
+        val problem = Problem(0, 2 * count, domains, factors)
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work >= 2_000_000L }, WorkMeter { work += it })
+
+        val res = Presolver.run(problem.bake(), affineOnce, cancellation = control)
+
+        assertFalse(res.infeasible)
+        assertTrue(res.problem.factors.isEmpty())
+        val lifted = res.reconstruct(Sample(booleanArrayOf(), LongArray(2 * count) { 0L }))
+        for (i in 0 until count) {
+            assertEquals(6L, 2L * lifted.intValue(2 * i) + 3L * lifted.intValue(2 * i + 1))
+        }
+    }
+
+    @Test
+    fun `residue elimination should recheck earlier doubletons freed by a later elimination`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 2), IntDomain(0, 2)),
+            Linear(intArrayOf(2, 3), intArrayOf(1, 2), LinearOp.EQ, 6),
+            Linear(intArrayOf(2, 3), intArrayOf(0, 1), LinearOp.EQ, 6),
+            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.LE, 4),
+        )
+
+        val res = Presolver.run(problem.bake(), affineOnce)
+
+        assertFalse(res.infeasible)
+        assertTrue(res.problem.factors.none { it is Linear && it.op == LinearOp.EQ })
+        val lifted = res.reconstruct(Sample(booleanArrayOf(), longArrayOf(0L, 0L, 0L, 0L)))
+        assertEquals(6L, 2L * lifted.intValue(0) + 3L * lifted.intValue(1))
+        assertEquals(6L, 2L * lifted.intValue(1) + 3L * lifted.intValue(2))
     }
 }
