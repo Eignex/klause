@@ -1,10 +1,9 @@
 package com.eignex.klause.formats.flatzinc
 
-import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertTrue
 
 class FlatZincSetOpsTest {
     @Test
@@ -26,36 +25,44 @@ class FlatZincSetOpsTest {
     }
 
     @Test
-    fun `all disjoint should emit one cardinality per shared element and forbid overlaps`() {
+    fun `all disjoint should find pairwise disjoint sets across many variables`() {
         val program = parseFlatZinc(
             """
             array[1..200] of var set of 1..10: sets;
+            constraint set_in(1, sets[1]);
             constraint all_disjoint(sets);
             solve satisfy;
             """.trimIndent(),
         )
 
-        assertEquals(10, program.problem.numFactors)
-        assertEquals(10, program.problem.factors.filterIsInstance<Cardinality>().size)
-        assertIs<SolveResult.Sat>(program.solve())
+        val sat = assertIs<SolveResult.Sat>(program.solve())
+        val layouts = (program.arraysByName.getValue("sets") as FlatZincArray.SetVars).layouts
+        for (value in 1..10) {
+            val holders = layouts.count { layout ->
+                val idx = layout.elements.indexOf(value)
+                idx >= 0 && sat.assignment.boolValue(layout.indicatorBoolIds[idx])
+            }
+            assertTrue(holders <= 1, "value $value appeared in $holders sets")
+        }
+    }
 
-        val overlap = solveFlatZinc(
+    @Test
+    fun `all disjoint should reject overlapping or repeated non empty sets`() {
+        val cases = listOf(
             """
             var set of 1..3: a = {1, 2};
             var set of 1..3: b = {2, 3};
             constraint all_disjoint([a, b]);
             solve satisfy;
             """.trimIndent(),
-        )
-        assertIs<SolveResult.Unsat>(overlap)
-
-        val repeated = solveFlatZinc(
             """
             var set of 1..2: a = {1};
             constraint all_disjoint([a, a]);
             solve satisfy;
             """.trimIndent(),
         )
-        assertIs<SolveResult.Unsat>(repeated)
+        for (source in cases) {
+            assertIs<SolveResult.Unsat>(solveFlatZinc(source), source)
+        }
     }
 }

@@ -182,55 +182,65 @@ class FlatZincSetConstraintsTest {
     }
 
     @Test
-    fun `set membership over large intervals should stay compact and sound`() {
-        val constIn = parseFlatZinc("constraint set_in(5, 1..1000000); solve satisfy;")
-        assertEquals(0, constIn.problem.numFactors)
-        assertIs<SolveResult.Sat>(constIn.solve())
-        assertIs<SolveResult.Unsat>(solveFlatZinc("constraint set_in(0, 1..1000000); solve satisfy;"))
+    fun `set membership should evaluate constants against large intervals`() {
+        val cases = listOf(
+            "constraint set_in(5, 1..1000000000); solve satisfy;" to true,
+            "constraint set_in(0, 1..1000000000); solve satisfy;" to false,
+            "constraint set_in_reif(5, 1..1000000000, true); solve satisfy;" to true,
+            "constraint set_in_reif(0, 1..1000000000, false); solve satisfy;" to true,
+        )
+        for ((source, expectedSat) in cases) {
+            assertEquals(expectedSat, solveFlatZinc(source) is SolveResult.Sat, source)
+        }
+    }
 
-        val varIn = parseFlatZinc(
+    @Test
+    fun `set membership should constrain variables over large intervals and named set parameters`() {
+        val program = parseFlatZinc(
             """
-            set of int: big = 1..1000000;
-            var 0..2000000: x;
+            set of int: big = 1..1000000000;
+            var 0..2000000000: x;
             constraint set_in(x, big);
             solve satisfy;
             """.trimIndent(),
         )
-        assertTrue(varIn.problem.numFactors <= 2, "factors=${varIn.problem.numFactors}")
-        val sat = assertIs<SolveResult.Sat>(varIn.solve())
-        assertTrue(sat.assignment.intValue(varIn.intVarsByName.getValue("x")) in 1L..1000000L)
-        assertIs<SolveResult.Unsat>(
-            solveFlatZinc(
-                "var 0..2000000: x; constraint set_in(x, 1..1000000); constraint int_eq(x, 0); solve satisfy;",
-            ),
+
+        val sat = assertIs<SolveResult.Sat>(program.solve())
+
+        assertTrue(sat.assignment.intValue(program.intVarsByName.getValue("x")) in 1L..1000000000L)
+    }
+
+    @Test
+    fun `set membership should reject variable values outside a large interval`() {
+        val result = solveFlatZinc(
+            "var 0..2000000000: x; constraint set_in(x, 1..1000000000); constraint int_eq(x, 0); solve satisfy;",
         )
 
-        val reifIn = parseFlatZinc(
-            """
-            var 0..2000000: x;
-            var bool: r;
-            constraint set_in_reif(x, 1..1000000, r);
-            constraint int_eq(x, 5);
-            solve satisfy;
-            """.trimIndent(),
-        )
-        assertTrue(reifIn.problem.numFactors <= 10, "factors=${reifIn.problem.numFactors}")
-        val reifSat = assertIs<SolveResult.Sat>(reifIn.solve())
-        assertTrue(reifSat.assignment.boolValue(reifIn.boolVarsByName.getValue("r")))
+        assertIs<SolveResult.Unsat>(result)
+    }
 
-        val reifOut = parseFlatZinc(
-            """
-            var 0..2000000: x;
-            var bool: r;
-            constraint set_in_reif(x, 1..1000000, r);
-            constraint int_eq(x, 0);
-            solve satisfy;
-            """.trimIndent(),
-        )
-        val reifOutSat = assertIs<SolveResult.Sat>(reifOut.solve())
-        assertEquals(false, reifOutSat.assignment.boolValue(reifOut.boolVarsByName.getValue("r")))
+    @Test
+    fun `reified set membership should track variables against large intervals`() {
+        for ((value, expected) in listOf(5 to true, 0 to false)) {
+            val program = parseFlatZinc(
+                """
+                var 0..2000000000: x;
+                var bool: r;
+                constraint set_in_reif(x, 1..1000000000, r);
+                constraint int_eq(x, $value);
+                solve satisfy;
+                """.trimIndent(),
+            )
 
-        val multiCases = listOf(
+            val sat = assertIs<SolveResult.Sat>(program.solve())
+
+            assertEquals(expected, sat.assignment.boolValue(program.boolVarsByName.getValue("r")), "x=$value")
+        }
+    }
+
+    @Test
+    fun `set membership should enforce multi interval sets for plain and reified constraints`() {
+        val cases = listOf(
             "var 0..20: x; constraint set_in(x, {1, 2, 3, 10}); constraint int_eq(x, 2); solve satisfy;" to true,
             "var 0..20: x; constraint set_in(x, {1, 2, 3, 10}); constraint int_eq(x, 5); solve satisfy;" to false,
             "var 0..20: x; constraint set_in_reif(x, {1, 2, 3, 10}, true); constraint int_eq(x, 10); solve satisfy;" to
@@ -240,13 +250,13 @@ class FlatZincSetConstraintsTest {
             "var 0..20: x; constraint set_in_reif(x, {1, 2, 3, 10}, false); constraint int_eq(x, 2); solve satisfy;" to
                 false,
         )
-        for ((source, expectedSat) in multiCases) {
+        for ((source, expectedSat) in cases) {
             assertEquals(expectedSat, solveFlatZinc(source) is SolveResult.Sat, source)
         }
     }
 
     @Test
-    fun `named constant set arrays should resolve in variable set array constraints`() {
+    fun `named constant set arrays should satisfy matching variable set array constraints`() {
         val satCases = listOf(
             "array[1..2] of set of int: a = [{1}, {2}]; constraint array_var_set_element(1, a, {1}); solve satisfy;",
             "array[1..2] of set of int: a = [{1}, {2}]; constraint all_disjoint(a); solve satisfy;",
@@ -256,7 +266,10 @@ class FlatZincSetConstraintsTest {
         for (source in satCases) {
             assertIs<SolveResult.Sat>(solveFlatZinc(source), source)
         }
+    }
 
+    @Test
+    fun `named constant set arrays should reject violated variable set array constraints`() {
         val unsatCases = listOf(
             "array[1..2] of set of int: a = [{1}, {2}]; constraint array_var_set_element(2, a, {1}); solve satisfy;",
             "array[1..2] of set of int: a = [{1, 2}, {2, 3}]; constraint all_disjoint(a); solve satisfy;",

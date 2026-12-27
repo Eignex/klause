@@ -630,6 +630,10 @@ class FlatZincCompilerTest {
 
             assertTrue(expected in output, "$source: $output")
         }
+    }
+
+    @Test
+    fun `uninitialized var set of int should be rejected`() {
         assertFailsWith<FlatZincParseException> {
             parseFlatZinc("var set of int: x; solve satisfy;")
         }
