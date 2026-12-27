@@ -438,4 +438,44 @@ class SpatialQuadraticReformulationTest {
         assertTrue(abs(opt.objective - 4.0) <= 1e-4)
         assertTrue(adapter.tangentCutsAdded > 0L)
     }
+
+    @Test
+    fun `coalesced cross product rounding to zero preserves unbounded variable error edge`() {
+        // (x - z)^2 + x*y + 2^-55*x*y - x*y with x, z in [1, 2] and free y is unbounded below.
+        // The three x*y weights accumulate as 1 + 2^-55 - 1 = 0 in binary64 with nonzero rounding error;
+        // reformulation must keep y connected to the component and decline replacing the block.
+        val tiny = 1.0 / (1L shl 55).toDouble()
+        val cols = listOf(
+            SpatialColumnSpec("x", BnbColumnKind.REAL, 1.0, 2.0),
+            SpatialColumnSpec("z", BnbColumnKind.REAL, 1.0, 2.0),
+            SpatialColumnSpec("y", BnbColumnKind.REAL),
+            SpatialColumnSpec("xx", BnbColumnKind.REAL),
+            SpatialColumnSpec("xz", BnbColumnKind.REAL),
+            SpatialColumnSpec("zz", BnbColumnKind.REAL),
+            SpatialColumnSpec("xy1", BnbColumnKind.REAL),
+            SpatialColumnSpec("xy2", BnbColumnKind.REAL),
+            SpatialColumnSpec("xy3", BnbColumnKind.REAL),
+        )
+        val ops = listOf(
+            SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 3, readsSlack = false),
+            SpatialOpNode(1, NonlinearOperator.Product, intArrayOf(0, 1), 4, readsSlack = false),
+            SpatialOpNode(2, NonlinearOperator.Square, intArrayOf(1), 5, readsSlack = false),
+            SpatialOpNode(3, NonlinearOperator.Product, intArrayOf(0, 2), 6, readsSlack = false),
+            SpatialOpNode(4, NonlinearOperator.Product, intArrayOf(0, 2), 7, readsSlack = false),
+            SpatialOpNode(5, NonlinearOperator.Product, intArrayOf(0, 2), 8, readsSlack = false),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = emptyList(),
+            ops = ops,
+            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 0.0, 1.0, -2.0, 1.0, 1.0, tiny, -1.0)),
+        )
+
+        val direct = trySolveDirectNumericalConvexQp(graph, 1e-6, ExecutionControl.Never)
+        if (direct != null) {
+            assertNull(direct.certifiedDualBound)
+        }
+        val reformulated = reformulateNumericalQuadratics(graph, ExecutionControl.Never)
+        assertEquals(graph, reformulated)
+    }
 }

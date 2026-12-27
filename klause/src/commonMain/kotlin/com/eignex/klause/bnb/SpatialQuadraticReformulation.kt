@@ -801,13 +801,21 @@ internal fun reformulateNumericalQuadratics(
                     for (v in components[cIdx]) colToComp[v] = cIdx
                 }
                 val compOpLists = Array(components.size) { IntArrayList() }
+                val compHasBoundaryOp = BooleanArray(components.size)
                 for (k in 0 until quadOpsInObj.size) {
                     val op = graph.ops[quadOpsInObj[k]]
-                    val cIdx = colToComp[op.arguments[0]]
-                    if (cIdx >= 0) compOpLists[cIdx].add(quadOpsInObj[k])
+                    val cA = colToComp[op.arguments[0]]
+                    val cB = if (op.operator == NonlinearOperator.Square) cA else colToComp[op.arguments[1]]
+                    if (cA >= 0 && cA == cB) {
+                        compOpLists[cA].add(quadOpsInObj[k])
+                    } else {
+                        if (cA >= 0) compHasBoundaryOp[cA] = true
+                        if (cB >= 0) compHasBoundaryOp[cB] = true
+                    }
                 }
                 for (cIdx in components.indices) {
                     if (stop()) break
+                    if (compHasBoundaryOp[cIdx]) continue
                     val nodes = components[cIdx]
                     if (nodes.size < 2 || nodes.size > QP_MAX_DENSE_COMPONENT_DIM) continue
                     // Preserve binary-only blocks so BQP triangle/odd-cycle and RLT cuts keep their product graph.
@@ -1113,11 +1121,23 @@ internal fun reformulateNumericalQuadratics(
             for (v in components[cIdx]) localToComp[v] = cIdx
         }
         val compOpLists = Array(components.size) { IntArrayList() }
+        val compHasBoundaryOp = BooleanArray(components.size)
         for (k in 0 until quadOpsInRow.size) {
             val op = graph.ops[quadOpsInRow[k]]
             val localA = localMap.getOrDefault(op.arguments[0], -1)
-            val cIdx = if (localA >= 0) localToComp[localA] else -1
-            if (cIdx >= 0) compOpLists[cIdx].add(quadOpsInRow[k])
+            val localB = if (op.operator == NonlinearOperator.Square) {
+                localA
+            } else {
+                localMap.getOrDefault(op.arguments[1], -1)
+            }
+            val cA = if (localA >= 0) localToComp[localA] else -1
+            val cB = if (localB >= 0) localToComp[localB] else -1
+            if (cA >= 0 && cA == cB) {
+                compOpLists[cA].add(quadOpsInRow[k])
+            } else {
+                if (cA >= 0) compHasBoundaryOp[cA] = true
+                if (cB >= 0) compHasBoundaryOp[cB] = true
+            }
         }
         val removedRowCols = IntHashSet()
         val extraRowCols = IntArrayList()
@@ -1126,6 +1146,7 @@ internal fun reformulateNumericalQuadratics(
         var rowChanged = false
         for (cIdx in components.indices) {
             if (stop()) break
+            if (compHasBoundaryOp[cIdx]) continue
             val localNodes = components[cIdx]
             if (localNodes.size < 2 || localNodes.size > QP_MAX_DENSE_COMPONENT_DIM) continue
             val nodes = IntArray(localNodes.size) { localToGlobal[localNodes[it]] }

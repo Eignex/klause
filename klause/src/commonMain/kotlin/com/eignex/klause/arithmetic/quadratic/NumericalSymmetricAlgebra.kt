@@ -24,6 +24,8 @@ internal class SparseSymmetricMatrix(
     val colIndices: IntArray,
     val values: DoubleArray,
     val coalesceRowErrors: DoubleArray? = null,
+    val errorEdgeRows: IntArray = IntArray(0),
+    val errorEdgeCols: IntArray = IntArray(0),
 ) {
     init {
         require(dimension >= 0)
@@ -101,6 +103,17 @@ internal class SparseSymmetricMatrix(
                 adj[c].add(r)
             }
         }
+        for (k in errorEdgeRows.indices) {
+            if (stop.stoppedAfter()) return null
+            val r = errorEdgeRows[k]
+            val c = errorEdgeCols[k]
+            active[r] = true
+            active[c] = true
+            if (r != c) {
+                adj[r].add(c)
+                adj[c].add(r)
+            }
+        }
         val visited = BooleanArray(dimension)
         val queue = IntArrayDeque()
         val components = ArrayList<IntArray>()
@@ -161,6 +174,8 @@ internal class SparseSymmetricMatrix(
         ): SparseSymmetricMatrix {
             val perRow = Array(dimension) { MutableIntDoubleMap() }
             var rowErrs: DoubleArray? = null
+            var errEdgeR: IntArrayList? = null
+            var errEdgeC: IntArrayList? = null
             for (k in vals.indices) {
                 val v = vals[k]
                 if (v == 0.0) continue
@@ -180,6 +195,10 @@ internal class SparseSymmetricMatrix(
                         if (a != b) {
                             errs[b] = if (errs[b] == 0.0) bound else (errs[b] + bound).nextUp()
                         }
+                        val er = errEdgeR ?: IntArrayList().also { errEdgeR = it }
+                        val ec = errEdgeC ?: IntArrayList().also { errEdgeC = it }
+                        er.add(a)
+                        ec.add(b)
                     }
                     if (next == 0.0) map.remove(b) else map.put(b, next)
                 } else {
@@ -206,7 +225,15 @@ internal class SparseSymmetricMatrix(
                     idx++
                 }
             }
-            return SparseSymmetricMatrix(dimension, outR, outC, outV, rowErrs)
+            return SparseSymmetricMatrix(
+                dimension,
+                outR,
+                outC,
+                outV,
+                rowErrs,
+                errEdgeR?.toIntArray() ?: IntArray(0),
+                errEdgeC?.toIntArray() ?: IntArray(0),
+            )
         }
     }
 }
