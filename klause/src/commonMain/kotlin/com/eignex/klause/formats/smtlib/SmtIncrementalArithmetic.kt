@@ -434,6 +434,7 @@ internal class SmtIncrementalArithmetic(
 
     private companion object {
         val BIG_TWO: BigInt = bigIntOf(2L)
+
         // Larger constant exponents are delegated to snapshot polynomial lowering so exact
         // integer constant folding cannot blow up memory during incremental lowering.
         val MAX_POWER_EXPONENT: BigInt = bigIntOf(64L)
