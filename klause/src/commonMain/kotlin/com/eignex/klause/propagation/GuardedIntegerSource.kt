@@ -24,6 +24,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.model.PbOp
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -89,6 +90,31 @@ internal class IntegerSourceRow private constructor(
     val variables: IntArray
         get() = linear?.vars ?: interval?.vars ?: bounds?.variables ?: checkNotNull(retained).variables
 
+    // Cached per-conflict normalized rows and live excesses, avoiding HashMaps in IntegerConflictLearner.
+    private var upperCached = false
+    private var upperRow: IntegerConflictRow? = null
+    private var lowerCached = false
+    private var lowerRow: IntegerConflictRow? = null
+    internal var upperExcess: BigInt? = null
+    internal var lowerExcess: BigInt? = null
+
+    fun cachedRow(useLo: Boolean, budget: ArithmeticLearningBudget? = null): IntegerConflictRow? {
+        if (useLo) {
+            if (upperCached) return upperRow
+            budget?.spend(bytes = 80)
+            val computed = row(useLo = true, budget = budget)
+            upperRow = computed
+            upperCached = true
+            return computed
+        }
+        if (lowerCached) return lowerRow
+        budget?.spend(bytes = 80)
+        val computed = row(useLo = false, budget = budget)
+        lowerRow = computed
+        lowerCached = true
+        return computed
+    }
+
     fun row(useLo: Boolean, budget: ArithmeticLearningBudget? = null): IntegerConflictRow? = when {
         retained != null -> retained.takeIf { useLo }
         bounds != null -> (if (useLo) bounds.upper else bounds.lower)?.let {
@@ -114,7 +140,7 @@ internal class GuardedIntegerSource(
     private val state: PropagationState,
     private val budget: ArithmeticLearningBudget = ArithmeticLearningBudget(state),
 ) {
-    private val validated = mutableMapOf<Int, IntegerSourceRow>()
+    private var validated: MutableIntObjectMap<IntegerSourceRow>? = null
 
     private fun decline(cause: String, factorId: Int): Nothing? {
         state.arithmeticLearningTrace?.record("integer.source-decline.$cause", factorId.toLong())
@@ -128,12 +154,13 @@ internal class GuardedIntegerSource(
         ) {
             return decline("element-support-reason", factorId)
         }
-        validated[factorId]?.let {
+        validated?.get(factorId)?.let {
             return if (state.integerGuardTrueAt(it.guard, trail)) it else decline("guard-history", factorId)
         }
         val source = discover(factorId, trail, forBoundReason) ?: return null
         budget.spend(bytes = 80)
-        validated[factorId] = source
+        val cache = validated ?: MutableIntObjectMap<IntegerSourceRow>(8).also { validated = it }
+        cache.put(factorId, source)
         return source
     }
 

@@ -189,13 +189,13 @@ class PropagationState private constructor(
 
     internal fun propEnq(fid: Int) = enqueue(factorQueue, fid)
 
-    private fun enqueue(queue: PropagationQueue, fid: Int) {
+    private fun enqueue(queue: PropagationQueue, fid: Int, atCurrentLevel: Boolean = false) {
         if (nativeBaseClauseAt(fid) || basePbManagedAt(fid)) return
         if (retiredLearnedFactor(fid)) {
             work++
             return
         }
-        queue.enqueue(fid)
+        queue.enqueue(fid, atCurrentLevel)
     }
 
     internal val booleanReasons = prepared?.booleanReasons ?: BooleanReasons.create(
@@ -392,6 +392,7 @@ class PropagationState private constructor(
     internal var finiteMaintenanceActive = false
     internal var pendingFiniteMutation: FiniteDomainCompletion? = null
     internal var propagationNanos: Long = 0L
+    private var nonRootFixpointCount: Int = 0
 
     // Sticky, since the deadline is monotone. The engine returns `BudgetCapped` rather than reading the partial
     // fixpoint as a solved leaf, which would be an unsound SAT.
@@ -815,6 +816,9 @@ class PropagationState private constructor(
     // Seed reason stashed on a native conflict, so 1UIP needs no factor lookup.
     internal var nativeConflictReason: IntArray? = null
 
+    // Clause handle stashed on a native-SAT clause conflict so analysis reads its backing slice without copying.
+    internal var nativeConflictClause: Int = -1
+
     // Whether the pending native conflict came from the objective cutoff.
     internal var nativeCutoffConflict = false
 
@@ -1046,7 +1050,8 @@ class PropagationState private constructor(
         skipExpensiveBake: Boolean = false,
     ): IntArray? {
         checkBindingCurrent()
-        val start = monotonicNanos()
+        val sampleTime = allFactors || ((++nonRootFixpointCount and PROPAGATION_TIMING_SAMPLE_MASK) == 0)
+        val start = if (sampleTime) monotonicNanos() else 0L
         finiteWork.cancellation = cancellation
         try {
             return drainFixpoint(allFactors, initialFactor, cancellation, skipExpensiveBake)
@@ -1054,7 +1059,10 @@ class PropagationState private constructor(
             rootWakeScan?.close()
             rootWakeScan = null
             deferUnfiredAttachments()
-            propagationNanos += monotonicNanos() - start
+            if (sampleTime) {
+                val elapsed = monotonicNanos() - start
+                propagationNanos += if (allFactors) elapsed else (elapsed shl PROPAGATION_TIMING_SAMPLE_SHIFT)
+            }
         }
     }
 
@@ -1368,7 +1376,7 @@ class PropagationState private constructor(
             if (skipExpensiveBake && f.expensiveBake) continue
             val before = work
             work++
-            currentLevel = effectiveLevelFor(f, fid)
+            currentLevel = if (queue.lastRemovedAtCurrentLevel) levelToDecisionVar.size else effectiveLevelFor(f, fid)
             if (f is ClausePropagator && !f.allLiteralsBool(problem.numBoolVars)) deferredLevelClause = f.literals
             noteLearnedAssertion(fid)
             currentFactor = fid
@@ -1433,19 +1441,22 @@ class PropagationState private constructor(
 
     // A pure-bool clause fires only on a literal falsified at the current level, so it takes that level without a
     // scan on the BCP hot path. Atom-literal clauses defer their literal scan to `settleClauseLevel`.
-    private fun effectiveLevelFor(f: Propagator, fid: Int): Int = when {
-        f is ClausePropagator || f === IndexedPresolveClausePropagator || f is ObjectiveCutoffPropagator ->
-            levelToDecisionVar.size
+    private fun effectiveLevelFor(f: Propagator, fid: Int): Int {
+        val cap = levelToDecisionVar.size
+        if (cap == 0) return 0
+        return when {
+            f is ClausePropagator || f === IndexedPresolveClausePropagator || f is ObjectiveCutoffPropagator -> cap
 
-        // A learned non-clause constraint lives in the learned store; read its footprint off the propagator.
-        fid >= baseFactorCount && f is LearnedPropagator -> maxLevelForVars(f.boolVars, f.intVars)
+            // A learned non-clause constraint lives in the learned store; read its footprint off the propagator.
+            fid >= baseFactorCount && f is LearnedPropagator -> maxLevelForVars(f.boolVars, f.intVars)
 
-        fid < baseFactorCount && f is CrossFactorPropagator ->
-            maxLevelForVars(problem.factors[fid].boolVars, f.premiseIntVars)
+            fid < baseFactorCount && f is CrossFactorPropagator ->
+                maxLevelForVars(problem.factors[fid].boolVars, f.premiseIntVars)
 
-        else -> {
-            val factor = problem.factors[fid]
-            maxLevelForVars(factor.boolVars, factor.intVars)
+            else -> {
+                val factor = problem.factors[fid]
+                maxLevelForVars(factor.boolVars, factor.intVars)
+            }
         }
     }
 
@@ -1456,12 +1467,14 @@ class PropagationState private constructor(
         staged: Boolean,
         visit: () -> Unit,
     ): Boolean {
+        val cap = levelToDecisionVar.size
+        val atCurrentLevel = cap > 0 && booleanReasons.levelAt(v) >= cap
         if (rootBoolWakeOccurrences == null) {
             val occurrences = nonBoolWatcherOcc[v]
             if (!staged) work += occurrences.size
             for (fid in occurrences) {
                 if (staged) work++
-                enqueueBoolOccurrence(queue, fid, v)
+                enqueueBoolOccurrence(queue, fid, v, atCurrentLevel)
                 visit()
             }
         } else if (!enqueueRootOccurrences(queue, v)) return false
@@ -1473,7 +1486,7 @@ class PropagationState private constructor(
                 for (i in 0 until posting.size) {
                     work++
                     val row = posting.advisor(i) ?: continue
-                    if (row.advise(this, posting.term(i))) enqueue(queue, posting.factor(i))
+                    if (row.advise(this, posting.term(i))) enqueue(queue, posting.factor(i), atCurrentLevel)
                     visit()
                 }
             }
@@ -1482,7 +1495,7 @@ class PropagationState private constructor(
         index.forEach(falseLit, { if (!staged) work += it }) { factor, blocker ->
             if (staged) work++
             // A true blocker proves the clause satisfied without dereferencing it.
-            if (blocker == NO_BLOCKER || !litTrue(blocker)) enqueue(queue, factor)
+            if (blocker == NO_BLOCKER || !litTrue(blocker)) enqueue(queue, factor, atCurrentLevel)
             visit()
         }
         return true
@@ -1502,12 +1515,12 @@ class PropagationState private constructor(
         return true
     }
 
-    private fun enqueueBoolOccurrence(queue: PropagationQueue, fid: Int, variable: Int) {
+    private fun enqueueBoolOccurrence(queue: PropagationQueue, fid: Int, variable: Int, atCurrentLevel: Boolean) {
         if (nativeBaseClauses != null) {
             val cardinality = baseFactors[fid] as? ReifiedCardinalityPropagator
             if (cardinality?.wakesOnBoolPin(this, variable) == false) return
         }
-        enqueue(queue, fid)
+        enqueue(queue, fid, atCurrentLevel)
     }
 
     // `IntEvent.FIXED_BIT` is added for a singleton result, so a mutator passes only the kind it caused.
@@ -1521,11 +1534,13 @@ class PropagationState private constructor(
 
     // The kind mask is cleared after dispatch so it does not leak into a later change to the same variable.
     private inline fun enqueueForIntChange(queue: PropagationQueue, v: Int, staged: Boolean, visit: () -> Unit) {
+        val cap = levelToDecisionVar.size
+        val atCurrentLevel = cap > 0 && intLevel[v] >= cap
         val occurrences = nonIntEventWatcherOcc[v]
         if (!staged) work += occurrences.size
         for (fid in occurrences) {
             if (staged) work++
-            enqueue(queue, fid)
+            enqueue(queue, fid, atCurrentLevel)
             visit()
         }
         val events = intEvents
@@ -1538,10 +1553,10 @@ class PropagationState private constructor(
             if (staged) adviseLearnedRows(v, kind)
             events.forEachWatcher(IntEvent.pack(v, kind), !staged, { work += it }, { fid, row, term ->
                 work++
-                if (row.advise(this, term)) enqueue(queue, fid)
+                if (row.advise(this, term)) enqueue(queue, fid, atCurrentLevel)
             }) { fid ->
                 work++
-                enqueue(queue, fid)
+                enqueue(queue, fid, atCurrentLevel)
                 accumulateDirtyVar(fid, v)
                 visit()
             }

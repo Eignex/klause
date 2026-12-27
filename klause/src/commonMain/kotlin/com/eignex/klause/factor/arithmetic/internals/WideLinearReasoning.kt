@@ -130,7 +130,9 @@ internal fun wideEnforceInterval(
             if (other != sumHi - termHi[i]) continue // actionable only when every other term is pinned
             val rhs = excluded - other
             val forbidden = integralQuotientOrNull(rhs, c) ?: continue
-            if (!state.excludeIntValue(vars[i], forbidden, ant(i))) return false
+            val v = vars[i]
+            if (forbidden !in state.intDomains[v]) continue
+            if (!state.excludeIntValue(v, forbidden, ant(i))) return false
         }
         return true
     }
@@ -139,22 +141,20 @@ internal fun wideEnforceInterval(
         if (c == BIG_ZERO) continue
         val v = vars[i]
         if (upper != null) {
-            val a = sideAnt(i, useLo = true)
             val slack = upper - (sumLo - termLo[i])
             val ok = if (c > BIG_ZERO) {
-                tightenMaxIfFits(state, v, floorDiv(slack, c), a)
+                tightenMaxIfFits(state, v, floorDiv(slack, c)) { sideAnt(i, useLo = true) }
             } else {
-                tightenMinIfFits(state, v, ceilDiv(slack, c), a)
+                tightenMinIfFits(state, v, ceilDiv(slack, c)) { sideAnt(i, useLo = true) }
             }
             if (!ok) return false
         }
         if (lower != null) {
-            val a = sideAnt(i, useLo = false)
             val needed = lower - (sumHi - termHi[i])
             val ok = if (c > BIG_ZERO) {
-                tightenMinIfFits(state, v, ceilDiv(needed, c), a)
+                tightenMinIfFits(state, v, ceilDiv(needed, c)) { sideAnt(i, useLo = false) }
             } else {
-                tightenMaxIfFits(state, v, floorDiv(needed, c), a)
+                tightenMaxIfFits(state, v, floorDiv(needed, c)) { sideAnt(i, useLo = false) }
             }
             if (!ok) return false
         }
@@ -164,14 +164,28 @@ internal fun wideEnforceInterval(
 
 // A derived max ≥ Long.MAX cannot bind a Long domain, so skipping it is exact; below that it fits a Long
 // (a non-refuted row never derives a max below the variable's current min, so it stays ≥ Long.MIN).
-private fun tightenMaxIfFits(state: PropagationState, v: Int, newMax: BigInt, ant: IntArray?): Boolean {
+private inline fun tightenMaxIfFits(
+    state: PropagationState,
+    v: Int,
+    newMax: BigInt,
+    ant: () -> IntArray?,
+): Boolean {
     if (newMax >= LONG_MAX) return true
-    return state.tightenIntMax(v, newMax.toLongExact(), ant)
+    val bound = newMax.toLongExact()
+    if (bound >= state.intDomains[v].max) return true
+    return state.tightenIntMax(v, bound, ant())
 }
 
-private fun tightenMinIfFits(state: PropagationState, v: Int, newMin: BigInt, ant: IntArray?): Boolean {
+private inline fun tightenMinIfFits(
+    state: PropagationState,
+    v: Int,
+    newMin: BigInt,
+    ant: () -> IntArray?,
+): Boolean {
     if (newMin <= LONG_MIN) return true
-    return state.tightenIntMin(v, newMin.toLongExact(), ant)
+    val bound = newMin.toLongExact()
+    if (bound <= state.intDomains[v].min) return true
+    return state.tightenIntMin(v, bound, ant())
 }
 
 internal fun integralQuotientOrNull(value: BigInt, divisor: BigInt): Long? {

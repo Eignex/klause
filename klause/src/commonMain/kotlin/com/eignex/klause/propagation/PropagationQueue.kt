@@ -23,6 +23,11 @@ internal class PropagationQueue private constructor(
     private var generation: Int = 0
     var schedule: PropagationSchedule? = null
 
+    // Set by [remove]: true when the dequeued factor was woken by a variable at the current decision level, so its
+    // effective level is guaranteed to equal the current decision count without scanning all of its variables.
+    var lastRemovedAtCurrentLevel: Boolean = false
+        private set
+
     fun begin(factorCount: Int) {
         val queued = rootQueued
         if (queued == null) {
@@ -34,6 +39,7 @@ internal class PropagationQueue private constructor(
             rootInitialEnd = 0
         }
         entries.clear()
+        lastRemovedAtCurrentLevel = false
         schedule?.begin()
     }
 
@@ -51,12 +57,12 @@ internal class PropagationQueue private constructor(
                 stamps = stamps.copyOf(n)
             }
         }
-        if (generation == Int.MAX_VALUE) {
+        if (generation >= Int.MAX_VALUE - 2) {
             stamps.fill(0)
             appendedStamps.fill(0)
             generation = 0
         }
-        generation++
+        generation += 2
     }
 
     private fun stampAt(fid: Int): Int =
@@ -68,14 +74,25 @@ internal class PropagationQueue private constructor(
     }
 
     fun contains(fid: Int): Boolean {
-        val queued = rootQueued ?: return stampAt(fid) == generation
+        val queued = rootQueued ?: return stampAt(fid) >= generation
         return (fid >= rootInitialNext && fid < rootInitialEnd) || queued[fid]
     }
 
-    fun enqueue(fid: Int) {
-        if (contains(fid)) return
+    fun enqueue(fid: Int, atCurrentLevel: Boolean = false) {
         val queued = rootQueued
-        if (queued == null) setStamp(fid, generation) else queued.set(fid)
+        if (queued == null) {
+            val target = if (atCurrentLevel) generation + 1 else generation
+            val current = stampAt(fid)
+            if (current >= generation) {
+                if (target > current) setStamp(fid, target)
+                return
+            }
+            setStamp(fid, target)
+            entries.addLast(fid)
+            return
+        }
+        if (contains(fid)) return
+        queued.set(fid)
         entries.addLast(fid)
     }
 
@@ -85,7 +102,10 @@ internal class PropagationQueue private constructor(
     }
 
     inline fun remove(charge: (Long) -> Unit, crossinline family: (Int) -> FactorFamily): Int {
-        if (rootInitialPending) return rootInitialNext++
+        if (rootInitialPending) {
+            lastRemovedAtCurrentLevel = false
+            return rootInitialNext++
+        }
         val policy = schedule
         val fid = if (policy == null) entries.removeFirst() else {
             val selected = policy.remove(entries) { family(it) }
@@ -93,7 +113,13 @@ internal class PropagationQueue private constructor(
             selected
         }
         val queued = rootQueued
-        if (queued == null) setStamp(fid, generation - 1) else queued.clear(fid)
+        if (queued == null) {
+            lastRemovedAtCurrentLevel = stampAt(fid) == generation + 1
+            setStamp(fid, generation - 1)
+        } else {
+            lastRemovedAtCurrentLevel = false
+            queued.clear(fid)
+        }
         return fid
     }
 

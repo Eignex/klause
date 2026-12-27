@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.selector
 
+import com.eignex.klause.backtrack.TieredVariableSelector
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
@@ -48,6 +49,48 @@ internal interface SelectorConfigKeyed {
     fun configKey(): Any
 }
 
+internal interface SelectorNeeds {
+    val needsConflictFactors: Boolean get() = false
+    val needsPropagationImplied: Boolean get() = false
+}
+
+internal fun VariableSelector.needsConflictFactors(): Boolean = when (this) {
+    is SelectorNeeds -> needsConflictFactors
+    is LastConflict -> needsConflictFactors()
+    is TieredVariableSelector -> fallback.needsConflictFactors()
+    is DomWdeg -> true
+    is Chb,
+    is ActivityBasedSearch,
+    is RegressionVariableSelector,
+    SmallestDomain,
+    LargestDomain,
+    SmallestLowerBound,
+    LargestUpperBound,
+    DomainMaxRegret,
+    InputOrder,
+    RandomVariable,
+    -> false
+    else -> true
+}
+
+internal fun VariableSelector.needsPropagationImplied(): Boolean = when (this) {
+    is SelectorNeeds -> needsPropagationImplied
+    is LastConflict -> needsPropagationImplied()
+    is TieredVariableSelector -> fallback.needsPropagationImplied()
+    is Chb, is ActivityBasedSearch -> true
+    is DomWdeg,
+    is RegressionVariableSelector,
+    SmallestDomain,
+    LargestDomain,
+    SmallestLowerBound,
+    LargestUpperBound,
+    DomainMaxRegret,
+    InputOrder,
+    RandomVariable,
+    -> false
+    else -> true
+}
+
 internal fun VariableSelector.configKey(): Any = when (this) {
     is Chb -> configKey()
     is LastConflict -> configKey()
@@ -62,43 +105,72 @@ internal fun ValueSelector.configKey(): Any = when (this) {
 }
 
 // `argmax key(v) / dom(v)` over a heap keyed on the undivided score, with ints stored at `numBool + v`.
-// Pops are restored so the heap stays complete across calls.
+// Assigned variables are dropped and restored by `onUnassign` on backtrack; only open variables popped during
+// the scan are restored at the end of the pick.
 internal fun pickByActivityWithDomDivider(
     heap: IndexedMaxHeap,
     session: PropagationSession,
     numBool: Int,
+    numInt: Int,
     skip: IntArrayList,
 ): VarRef? {
-    skip.clear()
-    var best: VarRef? = null
-    var bestScore = Double.NEGATIVE_INFINITY
-    while (heap.size > 0) {
-        val topId = heap.peekMax()
-        val activity = heap.keyOf(topId)
-        // dom ≥ 2 when free, so activity / 2 bounds every remaining score.
-        if (activity / 2.0 <= bestScore) break
-        heap.extractMax()
-        skip.add(topId)
-        if (topId < numBool) {
-            if (session.needsBoolDecision(topId)) {
-                val score = activity / 2.0
-                if (score > bestScore) {
-                    bestScore = score
-                    best = VarRef.Bool(topId)
+    while (true) {
+        skip.clear()
+        var best: VarRef? = null
+        var bestScore = Double.NEGATIVE_INFINITY
+        while (heap.size > 0) {
+            val topId = heap.peekMax()
+            val activity = heap.keyOf(topId)
+            // dom ≥ 2 when free, so activity / 2 bounds every remaining score.
+            if (activity / 2.0 <= bestScore) break
+            heap.extractMax()
+            if (topId < numBool) {
+                if (session.needsBoolDecision(topId)) {
+                    skip.add(topId)
+                    val score = activity / 2.0
+                    if (score > bestScore) {
+                        bestScore = score
+                        best = VarRef.Bool(topId)
+                        // Remaining heap entries have key ≤ activity and dom ≥ 2, so none can beat this score.
+                        break
+                    }
                 }
-            }
-        } else {
-            val intId = topId - numBool
-            val dom = session.intDomain(intId).valueCount
-            if (session.needsIntDecision(intId)) {
-                val score = activity / dom.toDouble()
-                if (score > bestScore) {
-                    bestScore = score
-                    best = VarRef.IntVar(intId)
+            } else {
+                val intId = topId - numBool
+                if (session.needsIntDecision(intId)) {
+                    skip.add(topId)
+                    val dom = session.intDomain(intId).valueCount
+                    val score = activity / dom.toDouble()
+                    if (score > bestScore) {
+                        bestScore = score
+                        best = VarRef.IntVar(intId)
+                    }
                 }
             }
         }
+        for (i in 0 until skip.size) heap.restore(skip[i])
+        if (best != null || heap.size > 0) return best
+        // Rescan before giving up so callers without an unassign listener still observe every open variable.
+        var refilled = false
+        for (v in 0 until numBool) {
+            if (session.needsBoolDecision(v) && !heap.contains(v)) {
+                heap.restore(v)
+                refilled = true
+            }
+        }
+        for (v in 0 until numInt) {
+            val id = numBool + v
+            if (session.needsIntDecision(v) && !heap.contains(id)) {
+                heap.restore(id)
+                refilled = true
+            }
+        }
+        if (!refilled) return null
     }
-    for (i in 0 until skip.size) heap.restore(skip[i])
-    return best
+}
+
+internal fun restoreAllHeapIds(heap: IndexedMaxHeap, count: Int) {
+    for (id in 0 until count) {
+        if (!heap.contains(id)) heap.restore(id)
+    }
 }

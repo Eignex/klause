@@ -696,4 +696,29 @@ class OpenTheorySolverTest {
         assertEquals(null, lifted.ints)
         assertEquals("42", lifted.intValue(0))
     }
+
+    @Test
+    fun `pure integer open models with Booleans should solve under automatic branching`() {
+        val parsed = admitSmt(
+            """
+                (set-logic QF_LIA)
+                (declare-const b0 Bool)
+                (declare-const b1 Bool)
+                (declare-const x Int)
+                (declare-const y Int)
+                (assert (or b0 b1))
+                (assert (=> b0 (and (= (* 2 x) 1))))
+                (assert (=> b1 (and (= (+ x y) 5) (>= x 2) (<= x 3))))
+                (check-sat)
+            """.trimIndent(),
+        )
+        val engine = OpenTheoryPipeline.engineFor(OpenTheoryRequest(parsed.model).withPresolve(PresolveConfig.NONE))
+
+        val result = assertIs<OpenTheoryResult.Sat>(engine.solve())
+
+        val x = result.assignment.intValue(0).toLong()
+        val y = result.assignment.intValue(1).toLong()
+        assertEquals(5L, x + y)
+        assertTrue(x in 2L..3L)
+    }
 }

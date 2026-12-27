@@ -24,12 +24,15 @@ internal class DomWdeg :
     // Keyed on `wdeg(v)`; the dom(v) divider applies at pick time.
     private var heap: IndexedMaxHeap? = null
     private var problemRef: Problem? = null
+    private var lastSession: PropagationSession? = null
     private var numBoolCached: Int = 0
     private var numIntCached: Int = 0
     private val pickSkipBuffer = IntArrayList(16)
 
     // Conflict bumps that arrive before the first pick has captured the problem.
     private val pendingBumps = IntArrayList(8)
+
+    override val tracksUnassign: Boolean get() = true
 
     private fun ensureInitialized(session: PropagationSession) {
         val problem = session.problem
@@ -42,6 +45,7 @@ internal class DomWdeg :
         for (v in 0 until numInt) h.insert(numBool + v, projection.intOccurrences[v].size.toDouble())
         heap = h
         problemRef = problem
+        lastSession = session
         numBoolCached = numBool
         numIntCached = numInt
         if (pendingBumps.size > 0) {
@@ -56,12 +60,27 @@ internal class DomWdeg :
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? {
         ensureInitialized(session)
+        val h = requireNotNull(heap)
+        if (session !== lastSession) {
+            lastSession = session
+            restoreAllHeapIds(h, numBoolCached + numIntCached)
+        }
         return pickByActivityWithDomDivider(
-            heap = requireNotNull(heap),
+            heap = h,
             session = session,
             numBool = numBoolCached,
+            numInt = numIntCached,
             skip = pickSkipBuffer,
         )
+    }
+
+    override fun onUnassign(varRef: VarRef) {
+        val h = heap ?: return
+        val id = when (varRef) {
+            is VarRef.Bool -> if (varRef.varId in 0 until numBoolCached) varRef.varId else -1
+            is VarRef.IntVar -> if (varRef.varId in 0 until numIntCached) numBoolCached + varRef.varId else -1
+        }
+        if (id >= 0 && !h.contains(id)) h.restore(id)
     }
 
     override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) {

@@ -9,8 +9,10 @@ import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class DecimalLiteralTest {
     @Test
@@ -56,5 +58,46 @@ class DecimalLiteralTest {
         assertEquals(-1, compareNonNegativeDecimalIntegers(SourceNumber.ONE, huge))
         assertEquals(1, compareNonNegativeDecimalIntegers(huge, SourceNumber.ONE))
         assertEquals(0, compareNonNegativeDecimalIntegers(huge, huge))
+    }
+
+    @Test
+    fun `signed decimal double parser should match string conversion bit for bit`() {
+        val valid = listOf(
+            "0", "-0", "+0", "0.000", "-0.000", "1", "-1", "+42",
+            "0.1", "-0.1", "0.25", "1.500", "0.005", "100.00", ".5", "5.",
+            "999999999999999", "-999999999999999", "9007199254740993",
+            "123456789012345e-22", "123456789012345e22", "1e-23", "1e23",
+            "1e-308", "1e-324", "1.7976931348623157e308", "100000000000000000000",
+            "100000000000000000001", "-0e1000",
+        )
+        for (token in valid) {
+            val expected = token.toDouble()
+            val actual = parseSignedDecimalDouble(token, 0, token.length)
+            assertEquals(expected.toRawBits(), actual.toRawBits(), token)
+        }
+        assertEquals(1.5e-3.toRawBits(), parseSignedDecimalDouble("1.5D-3", 0, 6, allowDExponent = true).toRawBits())
+        assertEquals((-2.5e4).toRawBits(), parseSignedDecimalDouble("-2.5d+4", 0, 7, allowDExponent = true).toRawBits())
+        assertTrue(parseSignedDecimalDouble("1.5D-3", 0, 6, allowDExponent = false).isNaN())
+        assertTrue(parseSignedDecimalDouble("1e400", 0, 5, allowInfinite = false).isNaN())
+        assertEquals(Double.POSITIVE_INFINITY, parseSignedDecimalDouble("1e400", 0, 5, allowInfinite = true))
+        val invalid = listOf(
+            "", ".", "+", "-", "+-1", "-+1", "NaN", "Infinity", "0x1p0", "1.0f", "1.0d",
+            "1e", "1e+", "1e-", "1e99999999999999999999",
+        )
+        for (token in invalid) {
+            assertTrue(parseSignedDecimalDouble(token, 0, token.length, allowDExponent = true).isNaN(), token)
+        }
+    }
+
+    @Test
+    fun `unsigned decimal scanner should backtrack when exponent marker lacks digits`() {
+        assertEquals(1, scanUnsignedDecimalEnd("2e", 0))
+        assertEquals(1, scanUnsignedDecimalEnd("2e+x", 0))
+        assertEquals(4, scanUnsignedDecimalEnd("2e+3x", 0))
+        assertEquals(2, scanUnsignedDecimalEnd(".5y", 0))
+        assertEquals(-1, scanUnsignedDecimalEnd(".y", 0))
+        assertTrue(isUnsignedDecimalLiteral("1e9223372036854775807"))
+        assertTrue(isUnsignedDecimalLiteral("1e-9223372036854775808"))
+        assertFalse(isUnsignedDecimalLiteral("1e9223372036854775808"))
     }
 }

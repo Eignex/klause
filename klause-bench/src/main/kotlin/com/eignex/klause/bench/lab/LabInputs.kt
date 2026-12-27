@@ -172,8 +172,13 @@ internal object LabInputs {
     ): List<BenchInput> = buildList {
         fun sourceInput(source: ProblemSource, role: String): Path {
             val raw = unwrapDeferredTransform(source)
-            val file = CorpusFetcher.resolve(raw)
+            var file = CorpusFetcher.resolve(raw)
             val expected = if (ref.format == Format.MINIZINC) null else indexedContent(raw, file)
+            if (expected != null && CorpusFetcher.materializeInputs && raw is ProblemSource.External &&
+                !matchesExpected(file, expected) && CorpusFetcher.refresh(raw.collection)
+            ) {
+                file = CorpusFetcher.resolve(raw)
+            }
             return file.toPath().also { add(input(it, role, expected, accounting)) }
         }
         val model = sourceInput(ref.source, "model")
@@ -205,6 +210,11 @@ internal object LabInputs {
             }
         }
     }.distinct()
+
+    private fun matchesExpected(file: File, expected: CorpusIndex.Entry): Boolean {
+        val digest = CorpusFiles.open(file).use { it.sha256Digest() }
+        return digest.hex == expected.sha256 && digest.bytes == expected.bytes
+    }
 
     private fun indexedContent(source: ProblemSource, file: File): CorpusIndex.Entry? {
         val collection = (source as? ProblemSource.External)?.collection ?: return null

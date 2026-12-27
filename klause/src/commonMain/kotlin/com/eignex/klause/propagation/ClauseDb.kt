@@ -231,12 +231,20 @@ internal fun PropagationState.addLearnedClause(
     permanent: Boolean = false,
     origin: Int = OWN_ORIGIN,
     ownedLiterals: Boolean = false,
+): Int = addLearnedLiterals(clause.literals, lbd, permanent, origin, ownedLiterals)
+
+internal fun PropagationState.addLearnedLiterals(
+    literals: IntArray,
+    lbd: Int,
+    permanent: Boolean = false,
+    origin: Int = OWN_ORIGIN,
+    ownedLiterals: Boolean = false,
 ): Int {
-    // The native-SAT lane keeps learned clauses in its own arena-backed store with its own watches
+    // The native-SAT lane keeps learned clauses in its own slab-backed store with its own watches
     // and policy columns, not the general learned database.
-    nativeEngine?.let { return it.addLearned(clause.literals, lbd, permanent, origin, ownedLiterals) }
-    val literals = if (ownedLiterals) clause.literals else clause.literals.copyOf()
-    return addLearnedClause(ClausePropagator(literals.litVars(), emptyIntArray(), literals), lbd, permanent, origin)
+    nativeEngine?.let { return it.addLearned(literals, lbd, permanent, origin, ownedLiterals) }
+    val copy = if (ownedLiterals) literals else literals.copyOf()
+    return addLearnedClause(ClausePropagator(copy.litVars(), emptyIntArray(), copy), lbd, permanent, origin)
 }
 
 internal fun PropagationState.learnedClauseLbd(learnedIndex: Int): Int =

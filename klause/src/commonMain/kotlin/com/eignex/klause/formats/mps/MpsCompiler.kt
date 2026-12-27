@@ -16,7 +16,6 @@ import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.lowerLinearSource
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 
 /** Raised when an MPS source model cannot be represented by klause's lowering. */
 class MpsLoweringException(msg: String) : IllegalArgumentException("MPS: $msg")
@@ -166,7 +165,4 @@ private fun MpsModel.projectionDifference(source: LinearSourceProblem, stop: Exe
     return if (source.objective?.constant?.projectsExactly() == false) "objective constant" else null
 }
 
-private fun SemanticRational.projectsExactly(): Boolean {
-    val value = BigFraction.of(numerator, denominator)
-    return BigFraction.ofDouble(value.toDouble()) == value
-}
+private fun SemanticRational.projectsExactly(): Boolean = projectsExactlyToDouble()

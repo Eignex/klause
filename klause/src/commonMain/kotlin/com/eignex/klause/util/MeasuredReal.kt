@@ -159,11 +159,31 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
 
         fun addProductMagnitude(left: MeasuredReal, right: MeasuredReal): Sum = product(left, right, true)
 
+        fun addProduct(left: Double, right: MeasuredReal): Sum = productExact(left, right, false)
+
+        fun addProductMagnitude(left: Double, right: MeasuredReal): Sum = productExact(left, right, true)
+
         fun total(): MeasuredReal =
             if (hi.isFinite() && error.isFinite()) MeasuredReal(hi, lo, error) else UNDECIDED
 
         // The total, read as zero when its terms cancel down to their rounding.
         fun settled(): MeasuredReal = total().settled(scale)
+
+        private fun productExact(left: Double, right: MeasuredReal, magnitude: Boolean): Sum {
+            var inherited = if (right.error != 0.0) widened(abs(left) * right.error + Double.MIN_VALUE) else 0.0
+            if (left == 0.0 || right.hi == 0.0) return add(0.0, 0.0, inherited)
+            val sign = if (magnitude && (left < 0.0) != (right.hi < 0.0)) -1.0 else 1.0
+            val leading = left * right.hi
+            var tail = productTail(left, right.hi, leading)
+            if (tail.isNaN()) {
+                tail = 0.0
+                inherited += abs(leading) * UNIT_ROUNDOFF + Double.MIN_VALUE
+            }
+            if (right.lo == 0.0) return add(sign * leading, sign * tail, inherited)
+            val first = left * right.lo
+            inherited += widened(abs(first) * UNIT_ROUNDOFF + 3 * Double.MIN_VALUE)
+            return add(sign * leading, sign * tail, inherited).add(sign * first, 0.0, 0.0)
+        }
 
         private fun product(left: MeasuredReal, right: MeasuredReal, magnitude: Boolean): Sum {
             var inherited = 0.0

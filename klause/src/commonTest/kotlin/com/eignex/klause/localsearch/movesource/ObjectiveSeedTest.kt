@@ -9,14 +9,20 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.DefinitionalSweep
+import com.eignex.klause.localsearch.LocalSearchModel
+import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.OBJECTIVE_SEED_MAX_PROPOSALS
 import com.eignex.klause.localsearch.foldSweep
 import com.eignex.klause.localsearch.maintainedState
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
+import com.eignex.klause.solver.objective.LinearObjective
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
+import kotlin.test.assertTrue
 
 class ObjectiveSeedTest {
     @Test
@@ -64,5 +70,31 @@ class ObjectiveSeedTest {
         ObjectiveSeed().generate(state, proposals)
 
         assertEquals(emptyList<Move>(), proposals.list)
+    }
+
+    @Test
+    fun `wide linear objective should cap proposals per pick and rotate across improving variables`() {
+        val count = OBJECTIVE_SEED_MAX_PROPOSALS * 2 + 10
+        val problem = Problem(count, 0, emptyArray(), emptyArray())
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        val weights = LongArray(count) { 1L }
+        for (i in 0 until count) {
+            state.assignment.setBool(i, i % 2 == 0)
+        }
+        state.shaping.objective = LinearObjective(boolWeights = weights)
+        val seed = ObjectiveSeed()
+        val seen = HashSet<Int>()
+        repeat(3) {
+            val sink = MoveSink()
+            seed.generate(state, sink)
+            assertTrue(sink.list.size <= OBJECTIVE_SEED_MAX_PROPOSALS)
+            for (move in sink.list) {
+                val flip = move as Move.BoolFlip
+                assertTrue(flip.varId % 2 == 0, "expected only improving bool flips, got ${flip.varId}")
+                seen.add(flip.varId)
+            }
+        }
+        val expectedImproving = (0 until count).count { it % 2 == 0 }
+        assertEquals(expectedImproving, seen.size)
     }
 }

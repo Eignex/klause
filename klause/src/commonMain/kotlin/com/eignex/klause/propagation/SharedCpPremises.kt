@@ -105,7 +105,7 @@ internal fun PropagationSession.sharedBooleanPremise(
     val state = explanationState
     val raw = state.booleanReasons.antecedentsAt(variable)
     if (state.bindingLearnedFloor >= 0 && state.isObjectiveCutoffLazyReason(raw)) return null
-    val antecedents = state.reasonOf(raw) ?: return null
+    val antecedents = state.boolAntecedentsOf(variable) ?: return null
     return state.sharedPremise(
         IntArray(antecedents.size) { antecedents[it] xor 1 },
         context,

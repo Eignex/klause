@@ -156,20 +156,33 @@ internal fun lowerLinearSource(
         if (BigFraction.ofDouble(result) != value) exact = false
         return result
     }
+    fun projected(value: SemanticRational): Double {
+        val fast = value.exactDoubleOrNaN
+        if (!fast.isNaN()) return fast
+        return projected(value.fraction())
+    }
     fun row(terms: List<LinearSourceTerm>, relation: LinearOp, bound: BigFraction): Linear {
         val refs = IntArray(terms.size) { columns[terms[it].column] }
         if (!floating || terms.isEmpty()) {
             return Linear.exact(refs, terms.map { it.coefficient.fraction() }, relation, bound)
         }
         return Linear(
-            intArrayOf(),
-            doubleArrayOf(),
+            emptyIntArray(),
+            emptyDoubleArray(),
             IntArray(refs.size) { Term.realVar(refs[it]) },
-            DoubleArray(terms.size) { projected(terms[it].coefficient.fraction()) },
+            DoubleArray(terms.size) { projected(terms[it].coefficient) },
             relation,
             projected(bound),
         )
     }
+    fun doubleRow(cols: IntArray, coeffs: DoubleArray, relation: LinearOp, bound: SemanticRational): Linear = Linear(
+        emptyIntArray(),
+        emptyDoubleArray(),
+        IntArray(cols.size) { Term.realVar(columns[cols[it]]) },
+        coeffs.copyOf(),
+        relation,
+        projected(bound),
+    )
     for ((index, variable) in source.variableValues.withIndex()) {
         if (stop.stoppedAfter()) return null
         val reference = columns[index]
@@ -183,8 +196,8 @@ internal fun lowerLinearSource(
         }
         if (floating) {
             val id = Term.realVar(reference)
-            variable.lower?.let { realLower[id] = projected(it.fraction()) }
-            variable.upper?.let { realUpper[id] = projected(it.fraction()) }
+            variable.lower?.let { realLower[id] = projected(it) }
+            variable.upper?.let { realUpper[id] = projected(it) }
             if (realLower[id] > realUpper[id]) {
                 factors += row(
                     listOf(LinearSourceTerm(index, SemanticRational.ONE)),
@@ -194,12 +207,34 @@ internal fun lowerLinearSource(
                 realUpper[id] = realLower[id]
             }
         } else if ((numerical || directRealBounds) && Term.isReal(reference)) {
-            val loFrac = variable.lower?.fraction()
-            val hiFrac = variable.upper?.fraction()
-            val loProj = loFrac?.toDouble()
-            val hiProj = hiFrac?.toDouble()
-            val loExact = loFrac == null || (loProj != null && BigFraction.ofDouble(loProj) == loFrac)
-            val hiExact = hiFrac == null || (hiProj != null && BigFraction.ofDouble(hiProj) == hiFrac)
+            val lo = variable.lower
+            val hi = variable.upper
+            val loProj: Double?
+            val loExact: Boolean
+            if (lo == null) {
+                loProj = null
+                loExact = true
+            } else if (lo.isExactDouble) {
+                loProj = lo.exactDoubleOrNaN
+                loExact = true
+            } else {
+                val frac = lo.fraction()
+                loProj = frac.toDouble()
+                loExact = BigFraction.ofDouble(loProj) == frac
+            }
+            val hiProj: Double?
+            val hiExact: Boolean
+            if (hi == null) {
+                hiProj = null
+                hiExact = true
+            } else if (hi.isExactDouble) {
+                hiProj = hi.exactDoubleOrNaN
+                hiExact = true
+            } else {
+                val frac = hi.fraction()
+                hiProj = frac.toDouble()
+                hiExact = BigFraction.ofDouble(hiProj) == frac
+            }
             val uncrossed = loProj == null || hiProj == null || loProj <= hiProj
             if (loExact && hiExact && uncrossed) {
                 val id = Term.realVar(reference)
@@ -207,8 +242,8 @@ internal fun lowerLinearSource(
                 if (hiProj != null) realUpper[id] = hiProj
             } else {
                 val terms = listOf(LinearSourceTerm(index, SemanticRational.ONE))
-                loFrac?.let { factors += row(terms, LinearOp.GE, it) }
-                hiFrac?.let { factors += row(terms, LinearOp.LE, it) }
+                lo?.let { factors += row(terms, LinearOp.GE, it.fraction()) }
+                hi?.let { factors += row(terms, LinearOp.LE, it.fraction()) }
             }
         } else {
             val terms = listOf(LinearSourceTerm(index, SemanticRational.ONE))
@@ -270,40 +305,57 @@ internal fun lowerLinearSource(
     }
     val sourceRowMap = MutableIntIntMap()
     for ((rowId, original) in source.rowValues.withIndex()) {
-        if (stop.stoppedAfter(original.termValues.size.toLong() + 1L)) return null
+        if (stop.stoppedAfter(original.termCount.toLong() + 1L)) return null
         val factorStart = factors.size
-        fun add(bound: BigFraction, relation: LinearOp) {
+        val doubleCols = original.doubleColumns
+        val doubleCoeffs = original.doubleCoeffs
+        val useDoubleRow = floating && doubleCols != null && doubleCoeffs != null && doubleCols.isNotEmpty()
+        fun add(bound: SemanticRational, relation: LinearOp) {
             val guard = original.indicator
             if (guard == null) {
-                factors += row(original.termValues, relation, bound)
+                factors += if (useDoubleRow) {
+                    doubleRow(checkNotNull(doubleCols), checkNotNull(doubleCoeffs), relation, bound)
+                } else {
+                    row(original.termValues, relation, bound.fraction())
+                }
             } else {
                 val refs = IntArray(original.termValues.size) { columns[original.termValues[it].column] }
                 factors += Linear.exact(
-                    refs, original.termValues.map { it.coefficient.fraction() }, relation, bound,
+                    refs, original.termValues.map { it.coefficient.fraction() }, relation, bound.fraction(),
                     reification = Linear.Reification.IMPLIED, activatorLit = guardLiteral(guard),
                 )
             }
         }
         if (original.lower != null && original.lower == original.upper) {
-            add(original.lower.fraction(), LinearOp.EQ)
+            add(original.lower, LinearOp.EQ)
         } else if (original.lower != null && original.upper != null) {
-            val terms = original.termValues
             val guard = original.indicator
             factors += if (guard == null) {
-                if (floating && terms.isNotEmpty()) Linear.realInterval(
+                if (useDoubleRow) Linear.realInterval(
                     emptyIntArray(),
                     emptyDoubleArray(),
-                    IntArray(terms.size) { Term.realVar(columns[terms[it].column]) },
-                    DoubleArray(terms.size) { projected(terms[it].coefficient.fraction()) },
-                    projected(original.lower.fraction()),
-                    projected(original.upper.fraction()),
-                ) else Linear.exactInterval(
-                    IntArray(terms.size) { columns[terms[it].column] },
-                    terms.map { it.coefficient.fraction() },
-                    original.lower.fraction(),
-                    original.upper.fraction(),
-                )
+                    IntArray(checkNotNull(doubleCols).size) { Term.realVar(columns[doubleCols[it]]) },
+                    checkNotNull(doubleCoeffs).copyOf(),
+                    projected(original.lower),
+                    projected(original.upper),
+                ) else {
+                    val terms = original.termValues
+                    if (floating && terms.isNotEmpty()) Linear.realInterval(
+                        emptyIntArray(),
+                        emptyDoubleArray(),
+                        IntArray(terms.size) { Term.realVar(columns[terms[it].column]) },
+                        DoubleArray(terms.size) { projected(terms[it].coefficient) },
+                        projected(original.lower),
+                        projected(original.upper),
+                    ) else Linear.exactInterval(
+                        IntArray(terms.size) { columns[terms[it].column] },
+                        terms.map { it.coefficient.fraction() },
+                        original.lower.fraction(),
+                        original.upper.fraction(),
+                    )
+                }
             } else {
+                val terms = original.termValues
                 Linear.exactInterval(
                     IntArray(terms.size) { columns[terms[it].column] },
                     terms.map { it.coefficient.fraction() },
@@ -314,8 +366,8 @@ internal fun lowerLinearSource(
                 )
             }
         } else {
-            original.lower?.let { add(it.fraction(), LinearOp.GE) }
-            original.upper?.let { add(it.fraction(), LinearOp.LE) }
+            original.lower?.let { add(it, LinearOp.GE) }
+            original.upper?.let { add(it, LinearOp.LE) }
         }
         if (rowId < sourceRowCount) {
             for (f in factorStart until factors.size) sourceRowMap.put(f, rowId)
@@ -332,63 +384,84 @@ internal fun lowerLinearSource(
     val constraintFactorCount = factors.size
     var objectiveScale = BigFraction.ONE
     val objective = source.objective?.let { original ->
-        val integral = MutableList(integers) { BigFraction.ZERO }
-        val boolIntegral = MutableList(booleans) { BigFraction.ZERO }
-        var onlyDiscrete = true
-        for (term in original.termValues) {
-            if (stop.stoppedAfter()) return null
-            val reference = columns[term.column]
-            when {
-                Term.isReal(reference) -> onlyDiscrete = false
-                Term.isBool(reference) -> boolIntegral[Lit.variable(Term.lit(reference))] += term.coefficient.fraction()
-                else -> integral[Term.intVar(reference)] += term.coefficient.fraction()
-            }
-        }
-        var multiplier = BIG_ONE
-        if (onlyDiscrete) {
-            for (value in integral + boolIntegral + original.constant.fraction()) {
-                if (stop.stoppedAfter()) return null
-                multiplier = (multiplier / multiplier.gcd(value.den)) * value.den
-                if (!multiplier.fitsLong()) break
-            }
-        }
-        val scale = BigFraction.of(multiplier, BIG_ONE)
-        val scaledInts = if (onlyDiscrete && multiplier.fitsLong()) integral.map { it * scale } else null
-        val scaledBools = if (onlyDiscrete && multiplier.fitsLong()) boolIntegral.map { it * scale } else null
-        val constant = original.constant.fraction() * scale
-        if (scaledInts != null && scaledBools != null && constant.fitsObjectiveLong() &&
-            scaledInts.all { it.fitsObjectiveLong() } && scaledBools.all { it.fitsObjectiveLong() }
-        ) {
-            objectiveScale = scale
-            val boolWeights = LongArray(booleans) { checkNotNull(scaledBools[it].toLongExactOrNull()) }
-            LinearObjectiveSpec(
-                boolWeights = if (boolWeights.any { it != 0L }) boolWeights else emptyLongArray(),
-                intCoefficients = LongArray(integers) { checkNotNull(scaledInts[it].toLongExactOrNull()) },
-                constant = checkNotNull(constant.toLongExactOrNull()),
-            )
-        } else {
+        val objCols = original.doubleColumns
+        val objCoeffs = original.doubleCoeffs
+        if (floating && objCols != null && objCoeffs != null && objCols.isNotEmpty()) {
+            if (stop.stoppedAfter(objCols.size.toLong())) return null
             val auxiliary = reals++
-            val refs = IntArray(original.termValues.size + 1) { index ->
-                if (index == original.termValues.size) {
-                    Term.ofRealVar(auxiliary)
-                } else {
-                    columns[original.termValues[index].column]
+            val realVars = IntArray(objCols.size + 1) { index ->
+                if (index == objCols.size) auxiliary else Term.realVar(columns[objCols[index]])
+            }
+            val realCoeffs = DoubleArray(objCoeffs.size + 1) { index ->
+                if (index == objCoeffs.size) -1.0 else objCoeffs[index]
+            }
+            val rhs = if (original.constant.isExactDouble) {
+                -original.constant.exactDoubleOrNaN
+            } else {
+                projected(original.constant.fraction().negated())
+            }
+            factors += Linear(emptyIntArray(), emptyDoubleArray(), realVars, realCoeffs, LinearOp.EQ, rhs)
+            LinearObjectiveSpec(realCoefficients = DoubleArray(reals) { if (it == auxiliary) 1.0 else 0.0 })
+        } else {
+            val integral = MutableList(integers) { BigFraction.ZERO }
+            val boolIntegral = MutableList(booleans) { BigFraction.ZERO }
+            var onlyDiscrete = true
+            for (term in original.termValues) {
+                if (stop.stoppedAfter()) return null
+                val reference = columns[term.column]
+                when {
+                    Term.isReal(reference) -> onlyDiscrete = false
+                    Term.isBool(reference) ->
+                        boolIntegral[Lit.variable(Term.lit(reference))] += term.coefficient.fraction()
+                    else -> integral[Term.intVar(reference)] += term.coefficient.fraction()
                 }
             }
-            val coefficients = original.termValues.map { it.coefficient.fraction() } + BigFraction.MINUS_ONE
-            factors += if (floating) {
-                Linear(
-                    intArrayOf(),
-                    doubleArrayOf(),
-                    IntArray(refs.size) { Term.realVar(refs[it]) },
-                    DoubleArray(coefficients.size) { projected(coefficients[it]) },
-                    LinearOp.EQ,
-                    projected(original.constant.fraction().negated()),
+            var multiplier = BIG_ONE
+            if (onlyDiscrete) {
+                for (value in integral + boolIntegral + original.constant.fraction()) {
+                    if (stop.stoppedAfter()) return null
+                    multiplier = (multiplier / multiplier.gcd(value.den)) * value.den
+                    if (!multiplier.fitsLong()) break
+                }
+            }
+            val scale = BigFraction.of(multiplier, BIG_ONE)
+            val scaledInts = if (onlyDiscrete && multiplier.fitsLong()) integral.map { it * scale } else null
+            val scaledBools = if (onlyDiscrete && multiplier.fitsLong()) boolIntegral.map { it * scale } else null
+            val constant = original.constant.fraction() * scale
+            if (scaledInts != null && scaledBools != null && constant.fitsObjectiveLong() &&
+                scaledInts.all { it.fitsObjectiveLong() } && scaledBools.all { it.fitsObjectiveLong() }
+            ) {
+                objectiveScale = scale
+                val boolWeights = LongArray(booleans) { checkNotNull(scaledBools[it].toLongExactOrNull()) }
+                LinearObjectiveSpec(
+                    boolWeights = if (boolWeights.any { it != 0L }) boolWeights else emptyLongArray(),
+                    intCoefficients = LongArray(integers) { checkNotNull(scaledInts[it].toLongExactOrNull()) },
+                    constant = checkNotNull(constant.toLongExactOrNull()),
                 )
             } else {
-                Linear.exact(refs, coefficients, LinearOp.EQ, original.constant.fraction().negated())
+                val auxiliary = reals++
+                val refs = IntArray(original.termValues.size + 1) { index ->
+                    if (index == original.termValues.size) {
+                        Term.ofRealVar(auxiliary)
+                    } else {
+                        columns[original.termValues[index].column]
+                    }
+                }
+                val coefficients = original.termValues.map { it.coefficient.fraction() } + BigFraction.MINUS_ONE
+                factors += if (floating) {
+                    Linear(
+                        emptyIntArray(),
+                        emptyDoubleArray(),
+                        IntArray(refs.size) { Term.realVar(refs[it]) },
+                        DoubleArray(coefficients.size) { projected(coefficients[it]) },
+                        LinearOp.EQ,
+                        projected(original.constant.fraction().negated()),
+                    )
+                } else {
+                    Linear.exact(refs, coefficients, LinearOp.EQ, original.constant.fraction().negated())
+                }
+                LinearObjectiveSpec(realCoefficients = DoubleArray(reals) { if (it == auxiliary) 1.0 else 0.0 })
             }
-            LinearObjectiveSpec(realCoefficients = DoubleArray(reals) { if (it == auxiliary) 1.0 else 0.0 })
         }
     }
     if (stop()) return null
@@ -435,17 +508,31 @@ private fun BigFraction.fitsObjectiveLong(): Boolean {
 private fun LinearSourceProblem.canProjectToDouble(stop: ExecutionControl): Boolean {
     fun supported(value: SemanticRational?): Boolean {
         if (stop.stoppedAfter()) return false
-        if (value == null) return true
+        if (value == null || value.isExactDouble) return true
         val fraction = value.fraction()
         val projected = fraction.toDouble()
         return projected.isFinite() && (fraction.isZero || projected != 0.0)
     }
-    return variableValues.all { supported(it.lower) && supported(it.upper) } &&
-        rowValues.all { row ->
-            supported(row.lower) && supported(row.upper) &&
-                row.termValues.all { supported(it.coefficient) }
-        } &&
-        (objective?.let { objective ->
-            supported(objective.constant) && objective.termValues.all { supported(it.coefficient) }
-        } != false)
+    for (variable in variableValues) {
+        if (!supported(variable.lower) || !supported(variable.upper)) return false
+    }
+    for (row in rowValues) {
+        if (!supported(row.lower) || !supported(row.upper)) return false
+        val cols = row.doubleColumns
+        if (cols != null) {
+            if (cols.isNotEmpty() && stop.stoppedAfter(cols.size.toLong())) return false
+        } else {
+            for (term in row.termValues) {
+                if (!supported(term.coefficient)) return false
+            }
+        }
+    }
+    val obj = objective ?: return true
+    if (!supported(obj.constant)) return false
+    val objCols = obj.doubleColumns
+    if (objCols != null) {
+        if (objCols.isNotEmpty() && stop.stoppedAfter(objCols.size.toLong())) return false
+        return true
+    }
+    return obj.termValues.all { supported(it.coefficient) }
 }

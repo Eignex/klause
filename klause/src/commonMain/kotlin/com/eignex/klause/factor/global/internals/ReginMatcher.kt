@@ -2,6 +2,7 @@ package com.eignex.klause.factor.global.internals
 
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
@@ -210,17 +211,57 @@ internal class ReginCache {
     private var lastVars: IntArray? = null
     private var lastDoms: Array<IntDomain?> = emptyArray()
 
+    // Per-variable value-id rows cached by IntDomain ref so unchanged variables skip domain walks on re-fire.
+    private var cachedRowVars: IntArray? = null
+    private var cachedRowDoms: Array<IntDomain?> = emptyArray()
+    private var cachedRows: Array<IntArray> = emptyArray()
+
     fun fixpointHolds(state: PropagationState, vars: IntArray): Boolean {
         val lv = lastVars ?: return false
-        if (!lv.contentEquals(vars)) return false
+        if (lv !== vars && !lv.contentEquals(vars)) return false
         for (i in vars.indices) if (lastDoms[i] !== state.intDomains[vars[i]]) return false
         return true
     }
 
     fun recordFixpoint(state: PropagationState, vars: IntArray) {
         if (lastDoms.size < vars.size) lastDoms = arrayOfNulls(vars.size)
-        lastVars = vars.copyOf()
+        val lv = lastVars
+        if (lv == null || (lv !== vars && !lv.contentEquals(vars))) lastVars = vars.copyOf()
         for (i in vars.indices) lastDoms[i] = state.intDomains[vars[i]]
+    }
+
+    fun valuesPerVar(state: PropagationState, vars: IntArray): Array<IntArray> {
+        val n = vars.size
+        val retain = retainMatchingRows(n) { state.intDomains[vars[it]].values.size }
+        if (!retain) {
+            return Array(n) { i ->
+                val span = state.intDomains[vars[i]].values
+                val ids = IntArray(span.size)
+                var index = 0
+                span.forEachValue { ids[index++] = idFor(it) }
+                ids
+            }
+        }
+        val rv = cachedRowVars
+        if (rv == null || (rv !== vars && !rv.contentEquals(vars)) || cachedRows.size != n) {
+            cachedRowVars = vars.copyOf()
+            cachedRowDoms = arrayOfNulls(n)
+            cachedRows = Array(n) { emptyIntArray() }
+        }
+        for (i in 0 until n) {
+            val dom = state.intDomains[vars[i]]
+            if (cachedRowDoms[i] === dom) continue
+            val span = dom.values
+            val ids = if (cachedRows[i].size == span.size) {
+                cachedRows[i]
+            } else {
+                IntArray(span.size).also { cachedRows[i] = it }
+            }
+            var index = 0
+            span.forEachValue { ids[index++] = idFor(it) }
+            cachedRowDoms[i] = dom
+        }
+        return cachedRows
     }
 
     // A grow-only value universe gives values stable node ids across fires, which carrying reversible graph
@@ -245,7 +286,7 @@ internal class ReginCache {
     fun incrementalForKnownValues(state: PropagationState, vars: IntArray): ReginIncrementalState {
         val need = valueOfId.size
         val cur = inc
-        if (cur == null || !cur.vars.contentEquals(vars) || cur.valueCap < need) {
+        if (cur == null || (cur.vars !== vars && !cur.vars.contentEquals(vars)) || cur.valueCap < need) {
             val cap = maxOf(need, cur?.valueCap ?: 0)
             return ReginIncrementalState(state, vars, cap).also { inc = it }
         }

@@ -322,6 +322,7 @@ class SourceDrivenStrategy(
             for (i in 0 until n) out.add(i)
             return
         }
+        state.trackConfChange = true
         for (i in 0 until n) {
             if (state.confChangedAt(sink, i)) out.add(i)
         }

@@ -101,4 +101,57 @@ class BitsetDomainTest {
         assertEquals(1, d.values.size)
         assertFails { d.excludeValue(1) }
     }
+
+    @Test
+    fun `multi-word bitset bound tightening should preserve holes and collapse cleanly`() {
+        val base = ContiguousDomain(0, 200).excludeValue(10).excludeValue(100).excludeValue(150)
+        val narrow = base.withMinAtLeast(70).withMaxAtMost(120)
+        assertEquals(70, narrow.min)
+        assertEquals(120, narrow.max)
+        assertFalse(100 in narrow)
+        assertTrue(99 in narrow)
+        assertTrue(101 in narrow)
+        assertEquals(50, narrow.values.size)
+        assertEquals(99, narrow.lower(100))
+        assertEquals(101, narrow.higher(100))
+        assertEquals(99, narrow.lower(101))
+        assertEquals(101, narrow.higher(99))
+        // Tightening past all holes produces a contiguous domain.
+        val gapFree = narrow.withMinAtLeast(101)
+        assertEquals(101, gapFree.min)
+        assertEquals(120, gapFree.max)
+        assertEquals(0L, gapFree.holeCount)
+        assertEquals(20, gapFree.values.size)
+        // Original domain remains immutable.
+        assertTrue(10 !in base)
+        assertTrue(50 in base)
+        assertTrue(150 !in base)
+        assertEquals(198, base.values.size)
+    }
+
+    @Test
+    fun `excludeValues should handle single-word and multi-word bitset domains`() {
+        val small = ContiguousDomain(0, 30).excludeValue(5)
+        val smallOut = small.excludeValues(longArrayOf(-2, 0, 5, 10, 30, 40))!!
+        assertEquals(1, smallOut.min)
+        assertEquals(29, smallOut.max)
+        assertFalse(5 in smallOut)
+        assertFalse(10 in smallOut)
+        assertEquals(27, smallOut.values.size)
+        assertTrue(small.excludeValues(longArrayOf(5, 99)) === small)
+
+        val wide = ContiguousDomain(0, 200).excludeValue(64).excludeValue(128)
+        val wideOut = wide.excludeValues(longArrayOf(0, 63, 64, 65, 128, 200))!!
+        assertEquals(1, wideOut.min)
+        assertEquals(199, wideOut.max)
+        assertFalse(63 in wideOut)
+        assertFalse(64 in wideOut)
+        assertFalse(65 in wideOut)
+        assertFalse(128 in wideOut)
+        assertTrue(62 in wideOut)
+        assertTrue(66 in wideOut)
+        assertEquals(195, wideOut.values.size)
+        assertEquals(62, wideOut.lower(66))
+        assertEquals(66, wideOut.higher(62))
+    }
 }

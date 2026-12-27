@@ -144,11 +144,12 @@ internal class RationalTheoryDescent(
                 BigFraction.ONE
             }
             val completed = invocation.runSlice(global, sliceMillis, sliceNodes) { sample, exact ->
-                attestWitness(sample, stop)
+                val reported = (exact * sign).toDouble()
+                attestWitness(sample, reported, stop)
                 onIncumbent(
                     MinimizeResult.BestFound(
                         sample,
-                        (exact * sign).toDouble(),
+                        reported,
                         TerminationReason.BudgetExhausted,
                         stats,
                     )
@@ -289,13 +290,14 @@ internal class RationalTheoryDescent(
                     }
                     incumbent = sample
                     value = exact
-                    attestWitness(sample, stop)
+                    val reported = exact.toDouble()
+                    attestWitness(sample, reported, stop)
                     if (proofDeclined) linearResult = partial(TerminationReason.BudgetExhausted)
                     if (!proofDeclined || checkedIncumbent !== standing) {
                         publish(
                             MinimizeResult.BestFound(
                                 sample,
-                                exact.toDouble(),
+                                reported,
                                 TerminationReason.BudgetExhausted,
                                 stats,
                             ),
@@ -347,7 +349,7 @@ internal class RationalTheoryDescent(
         invocation.scope == context?.scope &&
         context?.scope?.condition?.implies(invocation.executionCondition) == true
 
-    private fun attestWitness(sample: Sample, cancellation: ExecutionControl) {
+    private fun attestWitness(sample: Sample, reportedValue: Double, cancellation: ExecutionControl) {
         val original = witnessContext ?: source.linearAuthorityContext(
             LinearObjective(),
             ObjectiveSense.MINIMIZE,
@@ -360,7 +362,7 @@ internal class RationalTheoryDescent(
                 CompletedEnginePublication.Witness(
                     binding,
                     sample,
-                    objective.evaluateExact(sample).toDouble(),
+                    reportedValue,
                 )
             )
         }

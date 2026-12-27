@@ -10,6 +10,10 @@ import com.eignex.klause.arithmetic.nonlinear.isTranscendental
 import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.lp.cut.BqpCut
+import com.eignex.klause.lp.cut.CutTuning
+import com.eignex.klause.lp.cut.RltCut
+import com.eignex.klause.lp.cut.perRoundCutWorkLimit
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpBounds
@@ -118,6 +122,7 @@ internal data class SpatialBnbConfig(
     val lazyTranscendentalEstimators: Boolean = false,
     val tuning: BnbTuning = BnbTuning.DEFAULT,
     val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    val cutTuning: CutTuning = CutTuning.DEFAULT,
 ) {
     fun minBoxWidth(lo: Double, hi: Double): Double {
         if (!numericalMode) return 0.0
@@ -177,6 +182,13 @@ internal class SpatialBnbAdapter(
             graph.guardedRows.any { it.row.readsSlack } ||
             ((config.operatorResidualAbsTol > 0.0 || config.operatorResidualRelTol > 0.0) &&
                 graph.ops.any { it.readsSlack })
+    private val hasOperatorResidualSlack: Boolean =
+        config.operatorResidualAbsTol > 0.0 || config.operatorResidualRelTol > 0.0
+    private val quadraticCuts by lazy(LazyThreadSafetyMode.NONE) {
+        SpatialQuadraticCuts.build(graph, hasOperatorResidualSlack)
+    }
+    private val rootBqpSeen = HashSet<String>()
+    private val rootRltSeen = HashSet<String>()
     private val maxFbbtLpBound: Double = run {
         var maxOrig = SPATIAL_FBBT_LP_BOUND_BASE
         for (col in graph.columns) {
@@ -195,6 +207,8 @@ internal class SpatialBnbAdapter(
     var spatialSplits: Long = 0L
         private set
     var tangentCutsAdded: Long = 0L
+        private set
+    var quadraticCutsAdded: Long = 0L
         private set
     var initialEstimatorCutsAdded: Long = 0L
         private set
@@ -617,6 +631,126 @@ internal class SpatialBnbAdapter(
     }
 
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    override fun separateRootCuts(
+        node: BnbNode,
+        initial: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+    ): BnbNodeLpResult {
+        if (initial.isFallback || initial.primal.size < graph.numColumns || stop()) return initial
+        if (config.discreteSource && isFixedDiscretePoint()) return initial
+        val cutTuning = config.cutTuning
+        val maxRounds = cutTuning.defaultRootCutRounds
+        val maxRootCuts = cutTuning.maxRootCuts
+        val maxPerRound = minOf(cutTuning.maxRootCutsPerRound, maxRootCuts)
+        if (maxRounds <= 0 || maxPerRound <= 0 || !quadraticCuts.hasStructure) return initial
+        if (!numericalMode && config.satisfactionOnly) {
+            val exactPrimal = (initial.exactEvidence as? com.eignex.klause.lp.engine.CertifiedLpResult)
+                ?.witness?.primal?.takeIf { it.size >= graph.numColumns }
+            if (exactPrimal != null && inspectDiscreteFractionality(initial.primal).allIntegral) {
+                tryWitness(initial.primal, exactPrimal, stop)?.let { accepted ->
+                    preCutWitness = buildFeasibleOutcome(node, accepted, initial, isExactPoint = true)
+                    return initial
+                }
+            }
+        }
+        val roundWorkLimit = perRoundCutWorkLimit(cutTuning.rootCutWorkLimit, maxRounds)
+        var currentRes = initial
+        var bestBound = initial.certifiedBound
+        var bestExactBound = initial.exactBound
+        var extraIterations = 0
+        var totalAdded = 0
+        var stalledRounds = 0
+        var refinedAny = false
+
+        for (round in 0 until maxRounds) {
+            val roundCap = minOf(maxPerRound, maxRootCuts - totalAdded)
+            if (stop() || roundCap <= 0) break
+            val cuts = separateQuadraticCutRows(
+                primal = currentRes.primal,
+                globalCut = true,
+                maxCuts = roundCap,
+                workLimit = roundWorkLimit,
+                stop = stop,
+                bqpSeen = rootBqpSeen,
+                rltSeen = rootRltSeen,
+            )
+            if (cuts.isEmpty()) break
+            totalAdded += cuts.size
+            quadraticCutsAdded += cuts.size
+            sink.lp.observeCuts(cuts.size)
+            when (driver.applyNodeEdits(emptyList(), cuts, stop)) {
+                false -> return BnbNodeLpResult.Infeasible(
+                    exactCertified = !numericalMode, iterations = extraIterations,
+                )
+                null -> return BnbNodeLpResult.Indeterminate(
+                    reason = if (stop()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted,
+                    iterations = extraIterations,
+                )
+                true -> Unit
+            }
+            val prevObjective = currentRes.objective
+            when (val refined = solveNodeLp(node, currentRes.basis, stop)) {
+                is BnbNodeLpResult.Infeasible -> return BnbNodeLpResult.Infeasible(
+                    exactCertified = refined.exactCertified,
+                    evidence = refined.evidence,
+                    iterations = extraIterations + refined.iterations,
+                )
+                is BnbNodeLpResult.Indeterminate -> {
+                    extraIterations += refined.iterations
+                    if (stop() || refined.paused) {
+                        return BnbNodeLpResult.Indeterminate(
+                            paused = refined.paused,
+                            reason = refined.reason,
+                            iterations = extraIterations,
+                        )
+                    }
+                    break
+                }
+                is BnbNodeLpResult.Optimal -> {
+                    extraIterations += refined.iterations
+                    if (refined.certifiedBound.isFinite() && refined.certifiedBound > bestBound) {
+                        bestBound = refined.certifiedBound
+                    }
+                    val refinedExact = refined.exactBound
+                    if (refinedExact != null && (bestExactBound == null || refinedExact > bestExactBound)) {
+                        bestExactBound = refinedExact
+                    }
+                    if (refined.isFallback || refined.primal.size < graph.numColumns) break
+                    currentRes = refined
+                    refinedAny = true
+                    if (!config.satisfactionOnly && prevObjective.isFinite() && refined.objective.isFinite()) {
+                        val gain = refined.objective - prevObjective
+                        if (gain <= cutTuning.cutTailingOffRelative * maxOf(1.0, abs(prevObjective))) {
+                            stalledRounds++
+                            if (stalledRounds >= 2) break
+                        } else {
+                            stalledRounds = 0
+                        }
+                    }
+                }
+                is BnbNodeLpResult.Unbounded -> {
+                    extraIterations += refined.iterations
+                    break
+                }
+            }
+        }
+        if (!refinedAny && bestBound == initial.certifiedBound && bestExactBound == initial.exactBound) {
+            return initial
+        }
+        return BnbNodeLpResult.Optimal(
+            objective = currentRes.objective,
+            certifiedBound = bestBound,
+            exactBound = bestExactBound,
+            primal = currentRes.primal,
+            duals = currentRes.duals,
+            basis = currentRes.basis,
+            iterations = extraIterations,
+            exactEvidence = currentRes.exactEvidence,
+            isFallback = currentRes.isFallback,
+        )
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     override fun separateNodeCuts(
         node: BnbNode,
         initial: BnbNodeLpResult.Optimal,
@@ -647,9 +781,29 @@ internal class SpatialBnbAdapter(
 
         for (round in 0 until config.maxTangentRoundsPerNode) {
             if (stop()) return cancelledNodeLp(extraIterations)
-            val cuts = separateViolatedTangents(currentPrimal, currentExactPrimal, stop)
+            val tangentCuts = separateViolatedTangents(currentPrimal, currentExactPrimal, stop)
+            val quadCuts = if (round == 0 && node.depth in 1..config.tuning.spatialNodeBqpRltMaxDepth &&
+                config.tuning.spatialNodeBqpRltMaxCuts > 0 && quadraticCuts.hasStructure && !stop()
+            ) {
+                separateQuadraticCutRows(
+                    primal = currentPrimal,
+                    globalCut = false,
+                    maxCuts = config.tuning.spatialNodeBqpRltMaxCuts,
+                    workLimit = config.cutTuning.rootCutRoundWorkLimit,
+                    stop = stop,
+                    bqpSeen = null,
+                    rltSeen = null,
+                )
+            } else {
+                emptyList()
+            }
+            val cuts = if (quadCuts.isEmpty()) tangentCuts else tangentCuts + quadCuts
             if (cuts.isEmpty()) break
-            tangentCutsAdded += cuts.size
+            tangentCutsAdded += tangentCuts.size
+            if (quadCuts.isNotEmpty()) {
+                quadraticCutsAdded += quadCuts.size
+                sink.lp.observeCuts(quadCuts.size)
+            }
             when (driver.applyNodeEdits(emptyList(), cuts, stop)) {
                 false -> return BnbNodeLpResult.Infeasible(
                     exactCertified = !numericalMode, iterations = extraIterations,
@@ -1732,6 +1886,86 @@ internal class SpatialBnbAdapter(
         )
     } catch (_: com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit) {
         emptyList()
+    }
+
+    private fun separateQuadraticCutRows(
+        primal: DoubleArray,
+        globalCut: Boolean,
+        maxCuts: Int,
+        workLimit: Long,
+        stop: ExecutionControl,
+        bqpSeen: MutableSet<String>?,
+        rltSeen: MutableSet<String>?,
+    ): List<BnbLocalRow> {
+        val rows = ArrayList<BnbLocalRow>(maxCuts)
+        quadraticCuts.separate(
+            primal = primal,
+            boxes = nodeBoxes,
+            exactBoxes = nodeExactBoxes,
+            numericalMode = numericalMode,
+            feasibilityTolerance = solveContext.feasibilityTolerance,
+            maxLpBits = maxLpBits,
+            maxCuts = maxCuts,
+            workLimit = workLimit,
+            stop = stop,
+            tuning = config.cutTuning,
+            bqpSeenKeys = bqpSeen,
+            rltSeenKeys = rltSeen,
+            onBqpCut = { cut -> bqpCutToLocalRow(cut)?.let(rows::add) },
+            onRltCut = { cut -> rltCutToLocalRow(cut, globalCut)?.let(rows::add) },
+        )
+        return rows
+    }
+
+    private fun bqpCutToLocalRow(cut: BqpCut): BnbLocalRow? {
+        if (cut.columns.isEmpty()) return null
+        val terms = List(cut.columns.size) { i -> cut.columns[i] to ExactLpNumber.of(cut.coefficients[i]) }
+        val slack = ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L), strict = false))
+        val lpRow = LpScopedRow(
+            nextLocalRowId++,
+            terms,
+            ExactLpNumber.of(cut.rhs),
+            ExactLpColumn(slack, integral = false),
+            ExactLpRow(global = true, strict = false),
+        )
+        return BnbLocalRow(lpRow, origin = null)
+    }
+
+    private fun rltCutToLocalRow(cut: RltCut, globalCut: Boolean): BnbLocalRow? {
+        if (cut.columns.isEmpty()) return null
+        val exactCoeffs = cut.exactCoefficients
+        val exactRhs = cut.exactRhs
+        val terms: List<Pair<Int, ExactLpNumber>>
+        val rhsNum: ExactLpNumber
+        if (exactCoeffs != null && exactRhs != null) {
+            if (!exactRhs.fitsSpatialLp()) return null
+            terms = ArrayList(cut.columns.size)
+            for (i in cut.columns.indices) {
+                val v = exactCoeffs[i]
+                if (!v.fitsSpatialLp()) return null
+                terms.add(cut.columns[i] to ExactLpNumber.of(v))
+            }
+            rhsNum = ExactLpNumber.of(exactRhs)
+        } else {
+            val rhsBf = BigFraction.ofDouble(cut.rhs) ?: return null
+            if (!rhsBf.fitsSpatialLp()) return null
+            terms = ArrayList(cut.columns.size)
+            for (i in cut.columns.indices) {
+                val bf = BigFraction.ofDouble(cut.coefficients[i]) ?: return null
+                if (!bf.fitsSpatialLp()) return null
+                terms.add(cut.columns[i] to ExactLpNumber.of(bf))
+            }
+            rhsNum = ExactLpNumber.of(rhsBf)
+        }
+        val slack = ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L), strict = false))
+        val lpRow = LpScopedRow(
+            nextLocalRowId++,
+            terms,
+            rhsNum,
+            ExactLpColumn(slack, integral = false),
+            ExactLpRow(global = globalCut, strict = false),
+        )
+        return BnbLocalRow(lpRow, origin = rltCutOriginSlack(cut, nodeBoxes))
     }
 
     private fun numericalCutToLocalRow(op: SpatialOpNode, cut: NumericalLinearCut): BnbLocalRow? {

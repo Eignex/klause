@@ -265,7 +265,7 @@ internal object PortfolioComposition {
             EngineMix.BACKTRACK -> btArms(scenario, count, facts)
             EngineMix.MIXED -> mixedArms(scenario, facts)
             EngineMix.ALNS -> AlnsWorkerConfig.diverse(count, scenario.nodeBudget).map {
-                SeatedArm(it, ArmRole.NeighbourhoodImprovement)
+                SeatedArm(it.withConnectedRepairLp(scenario.lpCeiling), ArmRole.NeighbourhoodImprovement)
             }
         }
         val gap = scenario.optimalityGap

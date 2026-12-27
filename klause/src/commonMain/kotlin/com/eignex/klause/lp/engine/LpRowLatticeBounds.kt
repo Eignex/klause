@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.RowGcds
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -78,6 +79,7 @@ internal fun rowLatticeBounds(
         rowGcd(left, right, meter)
     }
     val completed = ArrayList<LpRowBound>()
+    var ordinaryByColumn: MutableIntObjectMap<OrdinaryColumnBounds>? = null
     for ((index, term) in integers.withIndex()) {
         meter.step()
         val gcd = gcds.excluding(index) { left, right -> rowGcd(left, right, meter) }
@@ -86,7 +88,10 @@ internal fun rowLatticeBounds(
             !meter.less(meter.add(BigFraction.ofLong(rangeUpper), BigFraction.ofLong(rangeLower).negated()),
                 BigFraction.ofLong(gcd - 1L))
         ) continue
-        val interval = targetInterval(state, term.column, ordinary, meter) ?: continue
+        if (ordinaryByColumn == null && ordinary.isNotEmpty()) {
+            ordinaryByColumn = indexOrdinaryBounds(ordinary, meter)
+        }
+        val interval = targetInterval(state, term.column, ordinaryByColumn?.get(term.column), meter) ?: continue
         if (interval.first > interval.last) continue
         val coefficient = checkNotNull(term.integerCoefficient)
         val (first, last) = if (rangeLower > rangeUpper) {
@@ -125,10 +130,51 @@ internal fun rowLatticeBounds(
 
 private data class RowIntegerInterval(val first: Long, val last: Long)
 
+private class OrdinaryColumnBounds {
+    var lower: LpRowBound? = null
+    var upper: LpRowBound? = null
+    var extra: ArrayList<LpRowBound>? = null
+
+    fun add(bound: LpRowBound) {
+        if (bound.upper) {
+            if (upper == null) upper = bound else extraList().add(bound)
+        } else {
+            if (lower == null) lower = bound else extraList().add(bound)
+        }
+    }
+
+    private fun extraList(): ArrayList<LpRowBound> = extra ?: ArrayList<LpRowBound>().also { extra = it }
+
+    inline fun forEach(action: (LpRowBound) -> Unit) {
+        lower?.let(action)
+        upper?.let(action)
+        extra?.let { list ->
+            for (index in list.indices) action(list[index])
+        }
+    }
+}
+
+private fun indexOrdinaryBounds(
+    ordinary: List<LpRowBound>,
+    meter: MixedCertificateMeter,
+): MutableIntObjectMap<OrdinaryColumnBounds> {
+    meter.reserve(ordinary.size.toLong() * 32L + 64L)
+    val byColumn = MutableIntObjectMap<OrdinaryColumnBounds>(initialCapacity = ordinary.size)
+    for (bound in ordinary) {
+        meter.step()
+        val bucket = byColumn[bound.column] ?: OrdinaryColumnBounds().also {
+            meter.reserve(32L)
+            byColumn.put(bound.column, it)
+        }
+        bucket.add(bound)
+    }
+    return byColumn
+}
+
 private fun targetInterval(
     state: LpExactState,
     column: Int,
-    ordinary: List<LpRowBound>,
+    ordinary: OrdinaryColumnBounds?,
     meter: MixedCertificateMeter,
 ): RowIntegerInterval? {
     val source = state.model.column(column)
@@ -137,12 +183,11 @@ private fun targetInterval(
     meter.reserve(256L)
     var first = integerEndpoint(meter.add(lower.number.value, source.origin.value), lower.strict, false) ?: return null
     var last = integerEndpoint(meter.add(upper.number.value, source.origin.value), upper.strict, true) ?: return null
-    for (bound in ordinary) {
+    ordinary?.forEach { bound ->
         meter.step()
-        if (bound.column != column) continue
         meter.read(bound.value)
         meter.reserve(128L)
-        val value = bound.integerBound() ?: continue
+        val value = bound.integerBound() ?: return@forEach
         if (bound.upper) last = minOf(last, value) else first = maxOf(first, value)
     }
     meter.reserve(32L)

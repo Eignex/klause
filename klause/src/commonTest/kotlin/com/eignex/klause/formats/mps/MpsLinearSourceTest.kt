@@ -27,6 +27,8 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
+import kotlin.math.nextDown
+import kotlin.math.nextUp
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -298,5 +300,68 @@ class MpsLinearSourceTest {
         var work = 0L
         val tight = ExecutionControl(Cancellation { work >= 1_000L }, WorkMeter { work += it })
         assertNull(huge.captureLinearSource(huge.semantics, tight))
+    }
+
+    @Test
+    fun `numerical MPS parsing should preserve interleaved columns and exact duplicate summation`() {
+        val text = """
+            NAME          DUPES
+            ROWS
+             N  COST
+             E  R1
+             L  R2
+            COLUMNS
+                X  COST  1e308   R1  1e16
+                Y  R1    2.0     R2  -0.5
+                X  COST  1e308   R1  1.0
+                X  COST  -1e308  R1  -1e16  $ trailing comment
+                X  R2    3.0
+                Y  COST  -2.25D0
+            RHS
+                RHS R1 5.0 R2 10.0
+            ENDATA
+        """.trimIndent()
+
+        val model = Mps.parse(text)
+        val source = assertNotNull(model.toLinearSourceProblem())
+
+        assertEquals(listOf(0, 1), model.objective.indices.toList())
+        assertEquals(listOf(1e308, -2.25), model.objective.coeffs.toList())
+        assertEquals(listOf(0, 1), model.constraints[0].indices.toList())
+        assertEquals(listOf(1.0, 2.0), model.constraints[0].coeffs.toList())
+        assertEquals(listOf(1, 0), model.constraints[1].indices.toList())
+        assertEquals(listOf(-0.5, 3.0), model.constraints[1].coeffs.toList())
+        assertEquals(listOf(0, 1), source.rows[0].terms.map { it.column })
+        assertEquals(SemanticRational.ONE, source.rows[0].terms[0].coefficient)
+        val expectedObj = SemanticRational.fromFraction(assertNotNull(BigFraction.ofDouble(1e308)))
+        val actualObj = assertNotNull(source.objective).terms[0].coefficient
+        assertEquals(expectedObj, actualObj)
+        assertEquals(expectedObj.hashCode(), actualObj.hashCode())
+    }
+
+    @Test
+    fun `numerical MPS coefficient policy should match exact rational thresholds at binary64 boundaries`() {
+        val smallDrop = 1e-16
+        val smallKeep = smallDrop.nextUp()
+        val largeReject = 1e100
+        val largeKeep = largeReject.nextDown()
+
+        val kept = MpsModel(
+            "bounds", ObjectiveSense.MINIMIZE,
+            MpsObjective("COST", intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, 1.0), 0.0),
+            listOf(MpsVar("X", false, 0.0, null), MpsVar("Y", false, 0.0, null), MpsVar("Z", false, 0.0, null)),
+            listOf(MpsConstraint("R", intArrayOf(0, 1, 2), doubleArrayOf(smallDrop, smallKeep, largeKeep), null, 1.0)),
+        )
+        val captured = assertNotNull(kept.captureLinearSource(kept.semantics, ExecutionControl.Never))
+        assertEquals(1L, captured.droppedCoefficients)
+        assertEquals(listOf(1, 2), captured.source.rows.single().terms.map { it.column })
+
+        val rejected = MpsModel(
+            "reject", ObjectiveSense.MINIMIZE,
+            MpsObjective("COST", intArrayOf(0), doubleArrayOf(1.0), 0.0),
+            listOf(MpsVar("X", false, 0.0, null)),
+            listOf(MpsConstraint("R", intArrayOf(0), doubleArrayOf(largeReject), null, 1.0)),
+        )
+        assertFailsWith<MpsLoweringException> { rejected.toLinearSourceProblem() }
     }
 }

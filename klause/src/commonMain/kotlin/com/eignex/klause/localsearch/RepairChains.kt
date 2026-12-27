@@ -19,8 +19,8 @@ private val EMPTY_INTS = emptyIntArray()
 internal fun LocalSearchState.buildRepairChain(first: Move, maxDepth: Int, propose: MoveSink): List<Move>? {
     val startCost = cost
     val oldStep = tabu.step
-    val oldBoolConf = boolConfChange.copyOf()
-    val oldIntConf = intConfChange.copyOf()
+    val oldBoolConf = if (trackConfChange) boolConfChange.copyOf() else null
+    val oldIntConf = if (trackConfChange) intConfChange.copyOf() else null
     val parts = ArrayList<Move>(maxDepth + 1)
     val inverses = ArrayList<Move>(maxDepth + 1)
     val savedSlots = IntArrayList(maxDepth + 1)
@@ -52,8 +52,8 @@ private fun LocalSearchState.runRepairChain(
     baseDegree: RepairChainDegrees,
     startCost: Long,
     oldStep: Long,
-    oldBoolConf: BooleanArray,
-    oldIntConf: BooleanArray,
+    oldBoolConf: BooleanArray?,
+    oldIntConf: BooleanArray?,
 ): List<Move>? {
     fun applyPart(p: Move) {
         val slot = slotOf(p)
@@ -98,8 +98,8 @@ private fun LocalSearchState.runRepairChain(
             tabu.lastTouched[savedSlots[i]] = savedTouched[i]
             tabu.touchCount[savedSlots[i]] = savedCounts[i]
         }
-        oldBoolConf.copyInto(boolConfChange)
-        oldIntConf.copyInto(intConfChange)
+        oldBoolConf?.copyInto(boolConfChange)
+        oldIntConf?.copyInto(intConfChange)
     }
 }
 

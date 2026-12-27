@@ -37,13 +37,27 @@ internal class ArrayMinMaxPropagator(
                     loVar = i
                 }
             }
-            val termsUpper = bounds(state, xs, upper = true)
-            if (!state.tightenIntMax(result, hiBound, termsUpper)) return fail(state, termsUpper, result, upper = false)
-            val termLower = bounds(state, intArrayOf(loVar), upper = false)
-            if (!state.tightenIntMin(result, loBound, termLower)) return fail(state, termLower, result, upper = true)
+            if (hiBound < state.intDomains[result].max) {
+                val termsUpper = bounds(state, xs, upper = true)
+                if (!state.tightenIntMax(result, hiBound, termsUpper)) {
+                    return fail(state, termsUpper, result, upper = false)
+                }
+            }
+            if (loBound > state.intDomains[result].min) {
+                val termLower = singleBound(state, loVar, upper = false)
+                if (!state.tightenIntMin(result, loBound, termLower)) {
+                    return fail(state, termLower, result, upper = true)
+                }
+            }
             val rMax = state.intDomains[result].max
-            val resultUpper = bounds(state, intArrayOf(result), upper = true)
+            var resultUpperComputed = false
+            var resultUpper: IntArray? = null
             for (i in xs) {
+                if (rMax >= state.intDomains[i].max) continue
+                if (!resultUpperComputed) {
+                    resultUpper = singleBound(state, result, upper = true)
+                    resultUpperComputed = true
+                }
                 if (!state.tightenIntMax(i, rMax, resultUpper)) return fail(state, resultUpper, i, upper = false)
             }
         } else {
@@ -58,13 +72,27 @@ internal class ArrayMinMaxPropagator(
                     hiVar = i
                 }
             }
-            val termsLower = bounds(state, xs, upper = false)
-            if (!state.tightenIntMin(result, loBound, termsLower)) return fail(state, termsLower, result, upper = true)
-            val termUpper = bounds(state, intArrayOf(hiVar), upper = true)
-            if (!state.tightenIntMax(result, hiBound, termUpper)) return fail(state, termUpper, result, upper = false)
+            if (loBound > state.intDomains[result].min) {
+                val termsLower = bounds(state, xs, upper = false)
+                if (!state.tightenIntMin(result, loBound, termsLower)) {
+                    return fail(state, termsLower, result, upper = true)
+                }
+            }
+            if (hiBound < state.intDomains[result].max) {
+                val termUpper = singleBound(state, hiVar, upper = true)
+                if (!state.tightenIntMax(result, hiBound, termUpper)) {
+                    return fail(state, termUpper, result, upper = false)
+                }
+            }
             val rMin = state.intDomains[result].min
-            val resultLower = bounds(state, intArrayOf(result), upper = false)
+            var resultLowerComputed = false
+            var resultLower: IntArray? = null
             for (i in xs) {
+                if (rMin <= state.intDomains[i].min) continue
+                if (!resultLowerComputed) {
+                    resultLower = singleBound(state, result, upper = false)
+                    resultLowerComputed = true
+                }
                 if (!state.tightenIntMin(i, rMin, resultLower)) return fail(state, resultLower, i, upper = true)
             }
         }
@@ -72,13 +100,23 @@ internal class ArrayMinMaxPropagator(
     }
 
     private fun fail(state: PropagationState, premises: IntArray?, crossed: Int, upper: Boolean): Boolean {
-        val extra = bounds(state, intArrayOf(crossed), upper)
+        val extra = singleBound(state, crossed, upper)
         state.propagatorFailures[this] = when {
             premises == null -> extra
             extra == null -> premises
             else -> premises + extra
         }
         return false
+    }
+
+    private fun singleBound(state: PropagationState, v: Int, upper: Boolean): IntArray? {
+        val d = state.intDomains[v]
+        val root = state.rootDomains[v]
+        return when {
+            upper && d.max < root.max -> intArrayOf(Lit.make(state.atomVarLe(v, d.max), false))
+            !upper && d.min > root.min -> intArrayOf(Lit.make(state.atomVarGe(v, d.min), false))
+            else -> null
+        }
     }
 
     private fun bounds(state: PropagationState, vars: IntArray, upper: Boolean): IntArray? {

@@ -4,6 +4,9 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.localsearch.CostShaping
 import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -24,6 +27,7 @@ import com.eignex.klause.meta.alns.DiffnOrderScope
 import com.eignex.klause.meta.alns.ScoredAlns
 import com.eignex.klause.meta.alns.WeightedAlns
 import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
@@ -44,6 +48,7 @@ internal data class AlnsWorkerConfig(
     val nodeBudget: NodeBudget? = null,
     private val toleranceCheck: ((Sample) -> Boolean)? = null,
     private val connectedRepairLp: LpConfig? = null,
+    private val repairLpCeiling: LpConfig = LpConfig.AUTO,
     private val numericalLp: Boolean = false,
     private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
@@ -64,6 +69,7 @@ internal data class AlnsWorkerConfig(
 
     fun withConnectedRepairLp(ceiling: LpConfig): AlnsWorkerConfig = copy(
         connectedRepairLp = LpConfig.AUTO.cappedUnder(ceiling).takeIf { it.resolved(LpTechnique.BOUNDING) },
+        repairLpCeiling = ceiling,
     )
 
     override val label: String get() = "alns-${profile.label}"
@@ -121,6 +127,7 @@ internal data class AlnsWorkerConfig(
                 clauses = matchedPools?.clauses,
                 origin = site.index,
                 tally = matchedPools?.contributions,
+                lpConfig = mipRepairLp(problem, objective),
             ),
             minDestroyFraction = profile.minDestroyFraction,
             maxDestroyFraction = profile.maxDestroyFraction,
@@ -247,6 +254,24 @@ internal data class AlnsWorkerConfig(
         nodeBudget = nodeBudget,
     )
 
+    private fun mipRepairLp(problem: BakedProblem, objective: LinearObjective?): LpConfig? {
+        if (objective == null) return null
+        if (problem.numRealVars == 0 && !isLinearMip(problem)) return null
+        return LpConfig.AUTO.cappedUnder(repairLpCeiling).takeIf { it.resolved(LpTechnique.BOUNDING) }
+    }
+
+    private fun isLinearMip(problem: BakedProblem): Boolean {
+        var hasLinear = false
+        for (factor in problem.factors) {
+            when (factor) {
+                is Linear, is PseudoBoolean -> hasLinear = true
+                is Clause -> Unit
+                else -> return false
+            }
+        }
+        return hasLinear
+    }
+
     private fun repairParams(
         seed: Long,
         meter: SharingMeter,
@@ -254,6 +279,7 @@ internal data class AlnsWorkerConfig(
         clauses: SharedClausePool? = null,
         origin: Int = SharedClausePool.NO_ORIGIN,
         tally: ContributionTally? = null,
+        lpConfig: LpConfig? = null,
     ): BacktrackParams {
         // Fragment pins and incumbent bounds stay local to each repair; a matched portfolio pool supplies
         // inbound peer clauses while conditioned sharing withholds permanent assertions and Farkas nogoods.
@@ -265,6 +291,7 @@ internal data class AlnsWorkerConfig(
             clauseExchange = exchange,
             nodeBudget = nodeBudget,
             toleranceCheck = tolerance,
+            lpConfig = lpConfig,
         )
     }
 

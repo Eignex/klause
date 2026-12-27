@@ -12,6 +12,7 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.cut.AggregationMirSeparator
 import com.eignex.klause.lp.cut.AllDifferentSeparator
+import com.eignex.klause.lp.cut.BqpCutSeparator
 import com.eignex.klause.lp.cut.CliqueCutSeparator
 import com.eignex.klause.lp.cut.CutContext
 import com.eignex.klause.lp.cut.CutPool
@@ -22,6 +23,7 @@ import com.eignex.klause.lp.cut.GccSeparator
 import com.eignex.klause.lp.cut.ImpliedBoundSeparator
 import com.eignex.klause.lp.cut.KnapsackCoverSeparator
 import com.eignex.klause.lp.cut.ModelCutSeparator
+import com.eignex.klause.lp.cut.RltCutSeparator
 import com.eignex.klause.lp.cut.RootCutInfeasible
 import com.eignex.klause.lp.cut.RootCutPoint
 import com.eignex.klause.lp.cut.RootCutRound
@@ -2437,6 +2439,8 @@ internal class FiniteBnbAdapter(
         add(KnapsackCoverSeparator())
         add(AggregationMirSeparator())
         add(CliqueCutSeparator())
+        add(BqpCutSeparator())
+        add(RltCutSeparator())
         if (plan.flowCoverCuts || lpConfig.resolved(LpTechnique.CUTS)) add(FlowCoverSeparator())
         if (plan.impliedBoundCuts) add(ImpliedBoundSeparator(maxCandidates = lpTuning.cut.maxImpliedBoundCandidates))
         if (plan.cuts) {

@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.factor.arithmetic.ReifiedPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.CardinalityPropagator
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.ExactPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.PseudoBoolean
@@ -47,6 +48,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     private var atomLevelMemo = emptyIntArray()
     private var atomLevelStamp = emptyIntArray()
     private var atomLevelEpoch = 0
+    private val seedSlice = ReasonSlice()
+    private val pivotSlice = ReasonSlice()
 
     // Valid only after a Learned result.
     fun lastBumpBoolVars(): IntArrayList = lastResolvent.bumpBoolVars
@@ -203,6 +206,29 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         return@boundedAnalysis analyzeFromSeed(conflictClause, conflictLevelOf(conflictClause))
     }
 
+    // Seeds directly from a native-SAT clause handle without copying its literal array.
+    fun analyzeNativeClauseConflict(handle: Int): AnalysisResult = boundedAnalysis {
+        beginAnalysis()
+        state.analysisClauseSeeds++
+        val native = checkNotNull(state.nativeEngine)
+        if (!native.fillClauseSlice(handle, seedSlice)) return@boundedAnalysis AnalysisResult.NotApplicable
+        val level = conflictLevelOfSlice(seedSlice.data, seedSlice.start, seedSlice.end)
+        if (level <= state.bindingTop) {
+            state.arithmeticLearningTrace?.record("analysis.decline.root")
+            return@boundedAnalysis AnalysisResult.NotApplicable
+        }
+        universe = state.problem.numBoolVars + state.atoms.intVar.size
+        if (pbResolvent != null && state.hasPbRowSource) {
+            return@boundedAnalysis analyzeFromSeed(native.clauseLitsCopy(handle), level)
+        }
+        lastResolvent = clauseResolvent
+        val result = runClauseResolutionSlice(seedSlice.data, seedSlice.start, seedSlice.end, level)
+        (result as? AnalysisResult.Learned)?.let {
+            state.arithmeticLearningTrace?.clause("analysis.clause-result", it.literals, state)
+        }
+        return@boundedAnalysis result
+    }
+
     // Seeds directly from the native objective cutoff without materializing its clausal reason unless PB declines.
     fun analyzeNativeCutoffConflict(): AnalysisResult = boundedAnalysis {
         beginAnalysis()
@@ -270,9 +296,12 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         atomLevelEpoch++
     }
 
-    private fun conflictLevelOf(reason: IntArray): Int {
+    private fun conflictLevelOf(reason: IntArray): Int = conflictLevelOfSlice(reason, 0, reason.size)
+
+    private fun conflictLevelOfSlice(data: IntArray, start: Int, end: Int): Int {
         var max = 0
-        for (lit in reason) {
+        for (i in start until end) {
+            val lit = data[i]
             val l = levelOf(Lit.variable(lit))
             state.arithmeticLearningTrace?.record("analysis.seed-level", lit.toLong(), l.toLong())
             if (l > max) max = l
@@ -450,12 +479,19 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         val numBoolVars = state.problem.numBoolVars
         if (v < numBoolVars) {
             if (v < 0) return false
-            val raw = booleanReasons.antecedentsAt(v) ?: return false
-            if (state.declineCutoffReasons && state.isObjectiveCutoffLazyReason(raw)) {
-                state.cutoffReasonDeclined = true
-                return false
+            val raw = booleanReasons.antecedentsAt(v)
+            if (raw != null) {
+                if (state.declineCutoffReasons && state.isObjectiveCutoffLazyReason(raw)) {
+                    state.cutoffReasonDeclined = true
+                    return false
+                }
+                return true
             }
-            return true
+            val fid = booleanReasons.factorAt(v)
+            if (fid < 0) return false
+            val native = state.nativeEngine
+            if (native != null) return native.hasClauseAntecedent(fid)
+            return state.nativeBaseClauseAt(fid) && (state.problem.factors[fid] as Clause).literals.size > 1
         }
         return antecedentsOf(v) != null
     }
@@ -480,10 +516,35 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 return finishAtLeaf(clauseResolvent, pivot, currentLevel)
             }
             if (isPbRowPivot(pivot)) return null
-            val antecedents = antecedentsOf(pivot)
-            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-            if (antecedents == null) return finishAtLeaf(clauseResolvent, pivot, currentLevel)
-            clauseResolvent.resolve(antecedents, currentLevel)
+            if (!reasonSliceOf(pivot, pivotSlice)) {
+                if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
+                return finishAtLeaf(clauseResolvent, pivot, currentLevel)
+            }
+            clauseResolvent.resolveSlice(pivotSlice.data, pivotSlice.start, pivotSlice.end, currentLevel)
+        }
+        clauseResolvent.drainFrontier()
+        return clauseResolvent.finalizeResult(currentLevel)
+    }
+
+    private fun runClauseResolutionSlice(data: IntArray, start: Int, end: Int, currentLevel: Int): AnalysisResult {
+        state.cutoffReasonDeclined = false
+        clauseResolvent.reset(universe)
+        clauseResolvent.resolveSlice(data, start, end, currentLevel)
+        rescanFromTop = true
+        while (true) {
+            val pivot = nextPivot(clauseResolvent, currentLevel, buildReasons = false)
+            if (pivot == PIVOT_DECLINED) return AnalysisResult.NotApplicable
+            if (pivot == NO_PIVOT) break
+            clauseResolvent.resolveOut(pivot)
+            if (clauseResolvent.liveAtCurrentLevel == 0) {
+                clauseResolvent.addAsserting(pivot)
+                return clauseResolvent.finalizeResult(currentLevel)
+            }
+            if (!reasonSliceOf(pivot, pivotSlice)) {
+                if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
+                return finishAtLeaf(clauseResolvent, pivot, currentLevel)
+            }
+            clauseResolvent.resolveSlice(pivotSlice.data, pivotSlice.start, pivotSlice.end, currentLevel)
         }
         clauseResolvent.drainFrontier()
         return clauseResolvent.finalizeResult(currentLevel)
@@ -531,6 +592,9 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     }
 
     private fun runResolution(resolvent: ConflictResolvent, seedReason: IntArray, currentLevel: Int): AnalysisResult {
+        if (resolvent === clauseResolvent) {
+            return runClauseResolutionSlice(seedReason, 0, seedReason.size, currentLevel)
+        }
         state.cutoffReasonDeclined = false
         resolvent.reset(universe)
         resolvent.resolve(seedReason, currentLevel)
@@ -645,11 +709,47 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     override fun antecedentsOf(v: Int): IntArray? {
         val numBoolVars = state.problem.numBoolVars
         return if (v < numBoolVars) {
-            if (v < 0) null else state.reasonOf(booleanReasons.antecedentsAt(v))
+            if (v < 0) null else state.boolAntecedentsOf(v)
         } else {
             val atomId = v - numBoolVars
             if (atomId < state.atoms.intVar.size) state.atomAntecedentsDerived(atomId) else null
         }
+    }
+
+    override fun reasonSliceOf(v: Int, out: ReasonSlice): Boolean {
+        val numBoolVars = state.problem.numBoolVars
+        if (v < numBoolVars) {
+            if (v < 0) return false
+            val raw = booleanReasons.antecedentsAt(v)
+            if (raw != null) {
+                val built = state.reasonOf(raw) ?: return false
+                out.data = built
+                out.start = 0
+                out.end = built.size
+                return true
+            }
+            val fid = booleanReasons.factorAt(v)
+            if (fid < 0) return false
+            val native = state.nativeEngine
+            if (native != null) {
+                if (!native.hasClauseAntecedent(fid)) return false
+                return native.fillClauseSlice(fid, out)
+            }
+            if (state.nativeBaseClauseAt(fid)) {
+                val lits = (state.problem.factors[fid] as Clause).literals
+                if (lits.size <= 1) return false
+                out.data = lits
+                out.start = 0
+                out.end = lits.size
+                return true
+            }
+            return false
+        }
+        val ant = antecedentsOf(v) ?: return false
+        out.data = ant
+        out.start = 0
+        out.end = ant.size
+        return true
     }
 
     override fun levelOf(v: Int): Int {

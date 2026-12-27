@@ -126,6 +126,7 @@ internal class Alns(
     internal var incumbentToleranceCheck: ((Sample) -> Boolean)? = backtrackParams?.toleranceCheck
 
     private var activeSearch = false
+    private val adjacencyCache = AdjacencyCache()
 
     private inner class IncumbentSeeds(
         private val objective: Objective,
@@ -399,8 +400,10 @@ internal class Alns(
                     minDestroyFraction
                 }
                 val destroyed = destroyOperators[destroyIdx].destroy(
-                    DestroyRequest(rng, inner.problem, bestSample, objective, destroyFraction, params.assumptions,
-                        params.cancellation),
+                    DestroyRequest(
+                        rng, inner.problem, bestSample, objective, destroyFraction, params.assumptions,
+                        params.cancellation, adjacencyCache,
+                    ),
                 )
                 val freed = if (params.cancellation()) null else {
                     RepairScope.effective(destroyed, params.assumptions, literalSweep, params.cancellation)
