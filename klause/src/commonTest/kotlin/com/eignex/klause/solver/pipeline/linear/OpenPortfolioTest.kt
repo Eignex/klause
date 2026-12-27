@@ -5,6 +5,8 @@ import com.eignex.klause.boundsUpTo
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -225,5 +227,35 @@ class OpenPortfolioTest {
         assertEquals(BigFraction.ofLong(3), result.value)
         val exactReals = assertNotNull(result.assignment.toSample(model).exactReals)
         assertEquals(BigFraction.ofLong(3), exactReals[0] + exactReals[1])
+    }
+
+    @Test
+    fun `continuous objective with xor and reified rows should prove unbounded in portfolio mode`() {
+        val model = realProblem(
+            Linear.reified(Lit.make(0, true), intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0),
+                LinearOp.GE, 0.0),
+            Linear.reified(Lit.make(1, true), intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(-1.0, 1.0),
+                LinearOp.LE, 0.0),
+            Xor(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, false)), targetParity = 0),
+            Clause(intArrayOf(Lit.make(2, true))),
+            numBoolVars = 3,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(0.0, 1.0))
+        val request = OpenTheoryRequest(model, objective, maximize = true)
+
+        val result = assertIs<OpenTheoryOptimum.Unbounded>(
+            optimum(
+                OpenTheoryPipeline.executePortfolio(
+                    request,
+                    TheoryParams(nodeBudget = NodeBudget(2_000), maxLeaves = 64, openWorkLimit = 100_000),
+                ),
+            ),
+        )
+
+        val sample = result.witness.toSample(model)
+        assertTrue(sample.boolValue(2))
+        assertEquals(sample.boolValue(0), sample.boolValue(1))
     }
 }

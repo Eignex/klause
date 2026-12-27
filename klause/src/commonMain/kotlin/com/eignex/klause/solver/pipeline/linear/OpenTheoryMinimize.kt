@@ -434,7 +434,8 @@ internal class OpenTheoryMinimizer(
             terms,
             coefficients,
             point,
-            (params.timeout.withAccounting(params.cancellation) or params.cancellation).shorten(0.5),
+            (params.timeout.withAccounting(params.cancellation) or params.cancellation)
+                .shorten(OPEN_BRANCH_REFINEMENT_TIME_SHARE),
             state.smt::observeSourceLp,
             lpTuning,
         )

@@ -8,6 +8,7 @@ import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
@@ -347,6 +348,13 @@ private fun checksOriginalDiscreteFactors(
             is Cardinality -> {
                 val count = factor.literals.count { Lit.evaluate(it, lifted.boolValue(Lit.variable(it))) }
                 if (count !in factor.min..factor.max) return false
+            }
+            is Xor -> {
+                var parity = 0
+                for (literal in factor.literals) {
+                    if (Lit.evaluate(literal, lifted.boolValue(Lit.variable(literal)))) parity = parity xor 1
+                }
+                if (parity != factor.targetParity) return false
             }
             else -> {
                 if (factor.variables.reals.isNotEmpty()) continue

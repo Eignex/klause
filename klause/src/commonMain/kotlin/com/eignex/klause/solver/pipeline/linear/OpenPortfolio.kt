@@ -30,6 +30,8 @@ import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationPolicy
+import com.eignex.klause.portfolio.PortfolioTerminalCheck
+import com.eignex.klause.portfolio.PortfolioTerminalPublication
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
@@ -46,6 +48,7 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.absSourceWitnessContext
+import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceKind
@@ -76,6 +79,7 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.concurrent.Mutex
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
@@ -112,6 +116,8 @@ internal class OpenPortfolio(
     private val lpTuning: LpTuning = LpTuning.DEFAULT,
 ) {
     private val descentVerdict = AtomicReference<OpenTheoryOptimum.Unbounded?>(null)
+    private val rationalLimit = AtomicReference<BigFraction?>(null)
+    val provedLimit: BigFraction? get() = rationalLimit.load()
     private val lifetime = theoryParams.cancellation.includingStop( theoryParams.timeout)
     private val preparedPlan = preparedSource ?: request?.preparedPlan
         ?: model.prepareExecutionPlan(cancellation = lifetime)
@@ -276,7 +282,12 @@ internal class OpenPortfolio(
                                 incumbents.exchange.current()?.let { it.assignment to it.objective.execution }
                             }
                             if (linear == null) {
-                                descent
+                                UnboundedRationalSearch(descent) { (sample, exact) ->
+                                    descentVerdict.compareAndSet(
+                                        null,
+                                        OpenTheoryOptimum.Unbounded(assignmentOf(sample), exact, SolveStats.EMPTY),
+                                    )
+                                }
                             } else {
                                 OpenLinearPortfolioSearch(LinearPortfolioSearch(descent, binding).also(retained::store))
                             }
@@ -317,41 +328,75 @@ internal class OpenPortfolio(
             val value = SourceValue.Rational(point.objective.source)
             publication?.accepted(point.assignment, value, point.version)
         }
-        val result = portfolio.use { it.minimize(cancellation, null, incumbents, linear, accepted) }
+        val rationalTerminal = if (linear == null && rational) {
+            PortfolioTerminalCheck { _, search ->
+                val limit = (search as? UnboundedRationalSearch)?.descent?.provedLimit
+                    ?: return@PortfolioTerminalCheck null
+                val standing = incumbents.exchange.current()?.objective?.execution
+                if (standing == null || standing <= limit) return@PortfolioTerminalCheck null
+                PortfolioTerminalPublication(Verification.Accepted(Candidate(Unit, Unit))) {
+                    rationalLimit.store(limit)
+                }
+            }
+        } else null
+        val result = portfolio.use { it.minimize(cancellation, null, incumbents, linear ?: rationalTerminal, accepted) }
         return linear?.fold(result) ?: optimumOf(result, incumbents)
     }
 
     private fun optimumOf(
         result: MinimizeResult,
         incumbents: PortfolioIncumbents<OpenIncumbentValue>,
-    ): OpenTheoryOptimum = when (result) {
-        is MinimizeResult.Optimal -> {
-            val incumbent = checkNotNull(incumbents.exchange.current())
-            OpenTheoryOptimum.Optimal(
-                assignmentOf(incumbent.assignment),
-                incumbent.objective.execution,
-                result.stats,
-            )
+    ): OpenTheoryOptimum {
+        if (result !is MinimizeResult.BestFound) rationalLimit.store(null)
+        return when (result) {
+            is MinimizeResult.Optimal -> {
+                val incumbent = checkNotNull(incumbents.exchange.current())
+                OpenTheoryOptimum.Optimal(
+                    assignmentOf(incumbent.assignment),
+                    incumbent.objective.execution,
+                    result.stats,
+                )
+            }
+
+            is MinimizeResult.BestFound -> {
+                val incumbent = checkNotNull(incumbents.exchange.current())
+                val limit = rationalLimit.load()
+                if (limit != null && incumbent.objective.execution <= limit) rationalLimit.store(null)
+                OpenTheoryOptimum.Bounded(
+                    assignmentOf(incumbent.assignment),
+                    incumbent.objective.execution,
+                    result.reason,
+                    result.stats,
+                )
+            }
+
+            // Only the descent finds a ray.
+            is MinimizeResult.Unbounded -> checkNotNull(descentVerdict.load()) {
+                "an unbounded verdict no descent reached"
+            }.copy(stats = result.stats)
+
+            is MinimizeResult.Infeasible -> OpenTheoryOptimum.Infeasible(result.stats)
+
+            is MinimizeResult.Unknown -> OpenTheoryOptimum.Bounded(null, null, result.reason, result.stats)
         }
+    }
 
-        is MinimizeResult.BestFound -> {
-            val incumbent = checkNotNull(incumbents.exchange.current())
-            OpenTheoryOptimum.Bounded(
-                assignmentOf(incumbent.assignment),
-                incumbent.objective.execution,
-                result.reason,
-                result.stats,
-            )
+    private class UnboundedRationalSearch(
+        val descent: RationalTheoryDescent,
+        private val onUnbounded: (Pair<Sample, BigFraction>) -> Unit,
+    ) : ResumableSearch by descent {
+        override fun runSlice(
+            global: ExecutionControl,
+            sliceMillis: Long,
+            sliceNodes: Long,
+            onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ): MinimizeResult? {
+            val completed = descent.runSlice(global, sliceMillis, sliceNodes, onIncumbent) ?: return null
+            if (completed is MinimizeResult.Unbounded) {
+                descent.unboundedWitness?.let(onUnbounded)
+            }
+            return completed
         }
-
-        // Only the descent finds a ray.
-        is MinimizeResult.Unbounded -> checkNotNull(descentVerdict.load()) {
-            "an unbounded verdict no descent reached"
-        }.copy(stats = result.stats)
-
-        is MinimizeResult.Infeasible -> OpenTheoryOptimum.Infeasible(result.stats)
-
-        is MinimizeResult.Unknown -> OpenTheoryOptimum.Bounded(null, null, result.reason, result.stats)
     }
 
     private fun assignmentOf(sample: Sample): OpenTheoryAssignment = OpenTheoryAssignment.Sampled(sample)

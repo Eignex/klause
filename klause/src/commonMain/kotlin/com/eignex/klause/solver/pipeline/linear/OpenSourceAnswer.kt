@@ -32,7 +32,16 @@ internal fun OpenTheoryExecution.sourceAnswer(invocation: PreparedSourceInvocati
         is OpenTheoryOptimum.Infeasible -> SourceAnswer.Infeasible
         is OpenTheoryOptimum.Unbounded ->
             SourceAnswer.Unbounded(optimum.witness, invocation.sourceValue(optimum.value))
-        is OpenTheoryOptimum.Bounded -> optimum.linearResult?.unattained(invocation) ?: unfinished(invocation, optimum)
+        is OpenTheoryOptimum.Bounded -> optimum.linearResult?.unattained(invocation)
+            ?: evidence.limitBound?.let { bound ->
+                optimum.incumbent?.let { point ->
+                    val value = optimum.value?.let(invocation::sourceValue) ?: acceptedIncumbent?.value
+                    value?.let {
+                        SourceAnswer.Limit(point, it, SourceBound(invocation.sourceValue(bound), strict = true))
+                    }
+                }
+            }
+            ?: unfinished(invocation, optimum)
     }
 }
 
