@@ -1,7 +1,14 @@
 package com.eignex.klause.lp.primal
 
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.engine.ExactLpBounds
+import com.eignex.klause.lp.engine.ExactLpColumn
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpRowTerms
+import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.FloatLpResult
+import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.rootDomainOf
@@ -596,6 +603,202 @@ internal fun <T> runLpRins(
         resolveLp = resolveLp,
         completeLeaf = completeLeaf,
     )
+}
+
+// Relaxation Enforced Neighborhood Search (Berthold, Math. Program. Comput. 6, 2014):
+// fixes unfixed discrete LP columns already integral in the node LP relaxation when at least
+// `tuning.rensMinIntegralFraction` qualify, re-solves the restricted sub-LP, prunes if the restricted
+// bound cannot beat `cutoff`, and dives on the remaining fractional columns.
+// Caller owns pushing/popping `session` and the scoped LP around this call.
+@Suppress("LongParameterList", "ReturnCount")
+internal fun <T> runLpRens(
+    problem: Problem,
+    session: PropagationSession,
+    relaxation: LpRelaxation,
+    primal: DoubleArray,
+    guide: Sample?,
+    cutoff: Double,
+    objectiveConstant: Double,
+    objectiveClosureTolerance: Double,
+    integralityTolerance: Double,
+    tuning: LpPrimalTuning,
+    stop: ExecutionControl,
+    resolveLp: (iterationLimit: Int, stop: ExecutionControl) -> LpDiveStep,
+    completeLeaf: (stop: ExecutionControl) -> T?,
+): T? {
+    if (stop() || session.fixpointCancelled || session.probeCancelled) return null
+    val integralCols = collectRensIntegralColumns(
+        session, relaxation, primal, integralityTolerance, tuning.rensMinIntegralFraction,
+    ) ?: return null
+    if (!pinRensIntegralColumns(session, relaxation, integralCols, primal, stop)) return null
+    if (allDiscreteFixed(problem, session)) {
+        return if (pinnedDiscreteLeaf(session) != null) completeLeaf(stop) else null
+    }
+    val subLp = (resolveLp(tuning.rensMaxSubLpIterations, stop) as? LpDiveStep.Optimal)?.result ?: return null
+    val subObj = subLp.objective + objectiveConstant
+    if (cutoff.isFinite() && subObj.isFinite() && subObj >= cutoff - objectiveClosureTolerance) {
+        return null
+    }
+    return runLpDiving(
+        problem = problem,
+        session = session,
+        relaxation = relaxation,
+        initialPrimal = subLp.primal,
+        guide = guide,
+        integralityTolerance = integralityTolerance,
+        maxSteps = tuning.divingMaxSteps,
+        stepIterations = tuning.divingStepIterations,
+        stop = stop,
+        resolveLp = resolveLp,
+        completeLeaf = completeLeaf,
+    )
+}
+
+// Local Branching (Fischetti and Lodi, Math. Program. 98, 2003): appends a scoped Hamming-distance constraint
+// `Σ_{g_j=0} x_j + Σ_{g_j=1} (1 - x_j) <= radius` around `guide` over unfixed binary discrete columns,
+// re-solves the restricted LP, prunes on `cutoff`, and dives inside the neighborhood.
+// Caller owns pushing/popping `session` and the scoped LP around this call.
+@Suppress("LongParameterList", "ReturnCount")
+internal fun <T> runLocalBranching(
+    problem: Problem,
+    session: PropagationSession,
+    relaxation: LpRelaxation,
+    guide: Sample,
+    cutoff: Double,
+    objectiveConstant: Double,
+    objectiveClosureTolerance: Double,
+    integralityTolerance: Double,
+    tuning: LpPrimalTuning,
+    rowId: Long,
+    stop: ExecutionControl,
+    resolveWithRow: (row: LpScopedRow, iterationLimit: Int, stop: ExecutionControl) -> LpDiveStep,
+    resolveLp: (iterationLimit: Int, stop: ExecutionControl) -> LpDiveStep,
+    completeLeaf: (stop: ExecutionControl) -> T?,
+): T? {
+    if (stop() || session.fixpointCancelled || session.probeCancelled || tuning.localBranchingMaxDiveSteps <= 0) {
+        return null
+    }
+    val row = buildLocalBranchingRow(session, relaxation, guide, tuning, rowId) ?: return null
+    val subLp = (resolveWithRow(row, tuning.localBranchingMaxSubLpIterations, stop) as? LpDiveStep.Optimal)?.result
+        ?: return null
+    val subObj = subLp.objective + objectiveConstant
+    if (cutoff.isFinite() && subObj.isFinite() && subObj >= cutoff - objectiveClosureTolerance) {
+        return null
+    }
+    return runLpDiving(
+        problem = problem,
+        session = session,
+        relaxation = relaxation,
+        initialPrimal = subLp.primal,
+        guide = guide,
+        integralityTolerance = integralityTolerance,
+        maxSteps = tuning.localBranchingMaxDiveSteps,
+        stepIterations = tuning.divingStepIterations,
+        stop = stop,
+        resolveLp = resolveLp,
+        completeLeaf = completeLeaf,
+    )
+}
+
+private fun buildLocalBranchingRow(
+    session: PropagationSession,
+    relaxation: LpRelaxation,
+    guide: Sample,
+    tuning: LpPrimalTuning,
+    rowId: Long,
+): LpScopedRow? {
+    val cols = IntArrayList()
+    val coeffs = IntArrayList()
+    var onesCount = 0L
+    for (col in relaxation.colVarId.indices) {
+        val v = relaxation.colVarId[col]
+        if (v < 0 || relaxation.colRealId[col] >= 0) continue
+        val guideIsOne: Boolean
+        if (relaxation.colIsBool[col]) {
+            if (session.boolValue(v) != null || v !in guide.bools.indices) continue
+            guideIsOne = guide.bools[v]
+        } else {
+            val dom = session.intDomain(v)
+            if (dom.isFixed || dom.min != 0L || dom.max != 1L || v !in guide.ints.indices) continue
+            val g = guide.ints[v]
+            if (g != 0L && g != 1L) continue
+            guideIsOne = g == 1L
+        }
+        cols.add(col)
+        if (guideIsOne) {
+            coeffs.add(-1)
+            onesCount++
+        } else {
+            coeffs.add(1)
+        }
+    }
+    if (cols.size < tuning.localBranchingMinBinaryCount) return null
+    val colArr = cols.toIntArray()
+    val terms = ExactLpRowTerms.fromColumns(colArr) { idx -> ExactLpNumber.of(coeffs[idx].toLong()) }
+    val rhs = ExactLpNumber.of(tuning.localBranchingRadius.toLong() - onesCount)
+    val slack = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false)
+    return LpScopedRow(rowId, terms, rhs, slack, ExactLpRow(global = false))
+}
+
+private fun collectRensIntegralColumns(
+    session: PropagationSession,
+    relaxation: LpRelaxation,
+    primal: DoubleArray,
+    integralityTolerance: Double,
+    minIntegralFraction: Double,
+): IntArrayList? {
+    val limit = minOf(primal.size, relaxation.colVarId.size)
+    var unfixedCount = 0
+    var fractionalCount = 0
+    val integralCols = IntArrayList()
+    for (col in 0 until limit) {
+        val v = relaxation.colVarId[col]
+        if (v < 0 || relaxation.colRealId[col] >= 0) continue
+        val unfixed = if (relaxation.colIsBool[col]) session.boolValue(v) == null else !session.intDomain(v).isFixed
+        if (!unfixed) continue
+        val x = primal[col]
+        if (!x.isFinite()) continue
+        unfixedCount++
+        if (abs(x - round(x)) <= integralityTolerance) {
+            integralCols.add(col)
+        } else {
+            fractionalCount++
+        }
+    }
+    if (fractionalCount == 0 || integralCols.size == 0 || unfixedCount == 0) return null
+    if (integralCols.size.toDouble() / unfixedCount.toDouble() < minIntegralFraction) return null
+    return integralCols
+}
+
+private fun pinRensIntegralColumns(
+    session: PropagationSession,
+    relaxation: LpRelaxation,
+    integralCols: IntArrayList,
+    primal: DoubleArray,
+    stop: ExecutionControl,
+): Boolean {
+    for (i in 0 until integralCols.size) {
+        if (stop() || session.fixpointCancelled || session.probeCancelled) return false
+        val col = integralCols[i]
+        val v = relaxation.colVarId[col]
+        val target = round(primal[col]).toLong()
+        val ok = if (relaxation.colIsBool[col]) {
+            val want = target != 0L
+            when (val cur = session.boolValue(v)) {
+                null -> session.probeBool(v, want)?.let { it !is PropagationResult.Unsat } ?: false
+                else -> cur == want
+            }
+        } else {
+            val dom = session.intDomain(v)
+            when {
+                !dom.contains(target) -> false
+                dom.isFixed -> dom.min == target
+                else -> session.probeInt(v, target)?.let { it !is PropagationResult.Unsat } ?: false
+            }
+        }
+        if (!ok) return false
+    }
+    return true
 }
 
 @Suppress("LongParameterList", "ReturnCount")

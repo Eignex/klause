@@ -74,7 +74,9 @@ import com.eignex.klause.lp.primal.pinTowardLp
 import com.eignex.klause.lp.primal.pumpColTarget
 import com.eignex.klause.lp.primal.rinsAgreementTolerance
 import com.eignex.klause.lp.primal.runFeasibilityPump
+import com.eignex.klause.lp.primal.runLocalBranching
 import com.eignex.klause.lp.primal.runLpDiving
+import com.eignex.klause.lp.primal.runLpRens
 import com.eignex.klause.lp.primal.runLpRins
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LeafRealSolver
@@ -179,7 +181,10 @@ internal class FiniteBnbAdapter(
     private val roundingCadence: Long = tuning.roundingHeuristicCadence
     private var roundingAttempts = 0L
     private var divingAttempts = 0L
+    private var rensAttempts = 0L
     private var rinsAttempts = 0L
+    private var localBranchingAttempts = 0L
+    private var pumpAttempts = 0L
     private var rootPumpAttempted = false
     private var rootCutsApplied = false
     private var rootCutDeferredOnce = false
@@ -1983,7 +1988,16 @@ internal class FiniteBnbAdapter(
         }
 
         val needsDive = best == null || (standingCutoff.isFinite() && checkNotNull(best).objective >= standingCutoff)
-        val runDive = needsDive && !stop() &&
+        val runRens = needsDive && !stop() &&
+            (node.depth == 0 || rensAttempts++ % primalTuning.rensCadence == 0L)
+        if (runRens) {
+            adopt(tryLpRens(result, guide, minOf(best?.objective ?: Double.POSITIVE_INFINITY, standingCutoff), stop))
+            if (best != null && isSatisfactionComplete()) return best
+        }
+
+        val stillNeedsDive = best == null ||
+            (standingCutoff.isFinite() && checkNotNull(best).objective >= standingCutoff)
+        val runDive = stillNeedsDive && !stop() &&
             (node.depth == 0 || divingAttempts++ % primalTuning.divingCadence == 0L)
         if (runDive) {
             adopt(tryLpDiving(result, guide, stop))
@@ -1995,13 +2009,25 @@ internal class FiniteBnbAdapter(
             val rinsCutoff = minOf(best?.objective ?: Double.POSITIVE_INFINITY, standingCutoff)
             val runRins = rinsGuide != null && !stop() &&
                 (node.depth == 0 || rinsAttempts++ % primalTuning.rinsCadence == 0L)
+            val beforeRins = best
             if (runRins) {
                 adopt(tryLpRins(result, checkNotNull(rinsGuide), rinsCutoff, stop))
             }
+            val lbGuide = best?.witness as? Sample ?: guide
+            val lbCutoff = minOf(best?.objective ?: Double.POSITIVE_INFINITY, standingCutoff)
+            val runLb = lbGuide != null && best === beforeRins && !stop() &&
+                (localBranchingAttempts++ % primalTuning.localBranchingCadence == 0L)
+            if (runLb) {
+                adopt(tryLocalBranching(result, checkNotNull(lbGuide), lbCutoff, stop))
+            }
         }
 
-        if (node.depth == 0 && !rootPumpAttempted && best == null && guide == null && !stop()) {
-            rootPumpAttempted = true
+        val runPump = best == null && guide == null && !stop() && (
+            (node.depth == 0 && !rootPumpAttempted) ||
+                (node.depth > 0 && ++pumpAttempts % primalTuning.pumpPeriodicCadence == 0L)
+            )
+        if (runPump) {
+            if (node.depth == 0) rootPumpAttempted = true
             adopt(tryRootFeasibilityPump(result.primal, stop))
         }
         return best
@@ -2129,6 +2155,99 @@ internal class FiniteBnbAdapter(
                         integralityTolerance = integralityTolerance,
                         tuning = primalTuning,
                         stop = stop,
+                        resolveLp = { iterLimit, stepStop ->
+                            lpScope.assertBoundsAndSolve(
+                                collectTightenedCpBounds(),
+                                probeSideWorkLimit,
+                                iterLimit,
+                                stepStop,
+                            )
+                        },
+                        completeLeaf = { leafStop ->
+                            (completeAndScoreSample(leafStop) as? LeafOutcome.Feasible)?.check
+                        },
+                    )
+                }
+            }
+        } finally {
+            session.popToLevel(savedLevel)
+        }
+    }
+
+    private fun tryLpRens(
+        result: BnbNodeLpResult.Optimal,
+        guide: Sample?,
+        cutoff: Double,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck.Feasible? {
+        if (stop()) return null
+        val savedLevel = session.decisionLevel
+        return try {
+            session.withProbeInvocation(stop) {
+                driver.withPrimalScope(result.basis, stop) { lpScope ->
+                    runLpRens(
+                        problem = problem,
+                        session = session,
+                        relaxation = relaxation,
+                        primal = result.primal,
+                        guide = guide,
+                        cutoff = cutoff,
+                        objectiveConstant = objectiveConstant,
+                        objectiveClosureTolerance = objectiveClosureTolerance,
+                        integralityTolerance = integralityTolerance,
+                        tuning = primalTuning,
+                        stop = stop,
+                        resolveLp = { iterLimit, stepStop ->
+                            lpScope.assertBoundsAndSolve(
+                                collectTightenedCpBounds(),
+                                probeSideWorkLimit,
+                                iterLimit,
+                                stepStop,
+                            )
+                        },
+                        completeLeaf = { leafStop ->
+                            (completeAndScoreSample(leafStop) as? LeafOutcome.Feasible)?.check
+                        },
+                    )
+                }
+            }
+        } finally {
+            session.popToLevel(savedLevel)
+        }
+    }
+
+    private fun tryLocalBranching(
+        result: BnbNodeLpResult.Optimal,
+        guide: Sample,
+        cutoff: Double,
+        stop: ExecutionControl,
+    ): BnbIncumbentCheck.Feasible? {
+        if (stop()) return null
+        val savedLevel = session.decisionLevel
+        return try {
+            session.withProbeInvocation(stop) {
+                driver.withPrimalScope(result.basis, stop) { lpScope ->
+                    runLocalBranching(
+                        problem = problem,
+                        session = session,
+                        relaxation = relaxation,
+                        guide = guide,
+                        cutoff = cutoff,
+                        objectiveConstant = objectiveConstant,
+                        objectiveClosureTolerance = objectiveClosureTolerance,
+                        integralityTolerance = integralityTolerance,
+                        tuning = primalTuning,
+                        rowId = takeCutRowId(),
+                        stop = stop,
+                        resolveWithRow = { row, iterLimit, stepStop ->
+                            lpScope.appendRowAndSolve(
+                                row,
+                                collectTightenedCpBounds(),
+                                probeSideWorkLimit,
+                                iterLimit,
+                                stepStop,
+                            )
+                        },
                         resolveLp = { iterLimit, stepStop ->
                             lpScope.assertBoundsAndSolve(
                                 collectTightenedCpBounds(),

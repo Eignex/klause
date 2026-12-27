@@ -7,6 +7,10 @@ import com.eignex.klause.bnb.BnbBranchSource
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbIncumbentCheck
 import com.eignex.klause.bnb.BnbNodeLpResult
+import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.bnb.reducedCostFixingSafety
+import com.eignex.klause.bnb.reducedCostFixingTolerance
+import com.eignex.klause.bnb.reducedCostGapRoundingMargin
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.ir.IntDomain
@@ -18,6 +22,7 @@ import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundAssertion
+import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.exactRow
@@ -37,6 +42,7 @@ import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
 import kotlin.math.floor
+import kotlin.math.nextUp
 import kotlin.math.round
 
 internal sealed interface NumericalLinearStep {
@@ -84,8 +90,18 @@ internal class NumericalLinearSearch(
     private val accept: (Sample, ExecutionControl) -> Boolean,
     private val checkRay: (Sample, List<BigFraction>, ExecutionControl) -> Boolean,
     private val publish: (Sample, BigFraction) -> Unit,
+    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
 ) : AutoCloseable {
     private val lp = NumericalLinearLp(source.columns, source.costs, budget)
+    private val heuristics = NumericalLinearHeuristics(
+        source = source,
+        lp = lp,
+        feasibilityTolerance = budget.context.feasibilityTolerance,
+        tuning = budget.lpTuning.primal,
+    )
+    private val rcFixingTolerance = reducedCostFixingTolerance(budget.context.feasibilityTolerance)
+    private val rcFixingSafety = reducedCostFixingSafety(budget.context.feasibilityTolerance)
+    private var heuristicAttempts = 0L
     private val objective = source.context.scope.objective != null
     private var region: Region? = null
     private var lowestRetiredBound: BigFraction? = null
@@ -166,18 +182,114 @@ internal class NumericalLinearSearch(
         return box.empty
     }
 
+    internal class ReducedCostFixingOutcome(
+        val infeasible: Boolean = false,
+        val condition: SourceCondition? = null,
+        val boundChanges: List<BnbBoundChange> = emptyList(),
+    )
+
     fun solveNodeForBnb(
         condition: SourceCondition,
         warm: Basis?,
         stop: ExecutionControl,
     ): BnbNodeLpResult {
         if (source.hasInvalidChoice(condition)) return BnbNodeLpResult.Infeasible(exactCertified = false)
-        val box = box(condition, stop) ?: return bnbDeclined()
-        if (box.empty) return BnbNodeLpResult.Infeasible(exactCertified = false)
+        val rawBox = box(condition, stop) ?: return bnbDeclined()
+        if (rawBox.empty) return BnbNodeLpResult.Infeasible(exactCertified = false)
         val rows = rows(condition, stop) ?: return bnbDeclined()
+        val fbbt = propagateLinearFbbt(
+            rows = rows,
+            numRealVars = source.problem.numRealVars,
+            numIntVars = source.problem.numIntVars,
+            columns = source.columns,
+            intLower = rawBox.lower,
+            intUpper = rawBox.upper,
+            feasibilityTolerance = budget.context.feasibilityTolerance,
+            maxPasses = bnbTuning.linearFbbtMaxPasses,
+            maxWork = bnbTuning.linearFbbtMaxWork,
+            stop = stop,
+        )
+        val box = when (fbbt) {
+            NumericalFbbtResult.Infeasible -> return BnbNodeLpResult.Infeasible(exactCertified = false)
+            is NumericalFbbtResult.Tightened -> if (fbbt.tightenedCount == 0) {
+                rawBox
+            } else {
+                boxFromBounds(fbbt.intLower, fbbt.intUpper, stop) ?: return bnbDeclined()
+            }
+        }
+        if (box.empty) return BnbNodeLpResult.Infeasible(exactCertified = false)
         val offset = booleanObjectiveOffset(condition)
         val solved = lp.solve(rows, box.sides, stop, warm = warm)
         return toBnbLpResult(solved, box, rows, offset)
+    }
+
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    fun applyReducedCostFixingForBnb(
+        condition: SourceCondition,
+        result: BnbNodeLpResult.Optimal,
+        cutoff: Double,
+        stop: ExecutionControl,
+    ): ReducedCostFixingOutcome {
+        if (!objective || !cutoff.isFinite() || stop()) return ReducedCostFixingOutcome()
+        val ctx = result.exactEvidence as? NodeLpContext ?: return ReducedCostFixingOutcome()
+        val nReal = source.problem.numRealVars
+        val nInt = source.problem.numIntVars
+        if (nInt == 0 || result.duals.isEmpty()) return ReducedCostFixingOutcome()
+        val (workingModel, cert) = lp.floatReducedCostCertificate(ctx.rows, result.duals, stop)
+            ?: return ReducedCostFixingOutcome()
+        val offsetDouble = ctx.offset.toDouble()
+        val roundingMargin = reducedCostGapRoundingMargin(cutoff, offsetDouble, cert.lowerBound)
+        val gap = cutoff - offsetDouble - cert.lowerBound + roundingMargin
+        if (!gap.isFinite()) return ReducedCostFixingOutcome()
+        if (gap < -rcFixingTolerance) return ReducedCostFixingOutcome(infeasible = true)
+        val safeGap = maxOf(0.0, gap)
+
+        var updated = condition
+        val changes = ArrayList<BnbBoundChange>()
+        val lpAssertions = ArrayList<LpBoundAssertion>()
+        for (id in 0 until nInt) {
+            if (stop()) break
+            val col = nReal + id
+            if (col >= workingModel.n || workingModel.fixed(col)) continue
+            val rc = cert.reducedCost(col)
+            if (!rc.isFinite() || abs(rc) <= rcFixingTolerance) continue
+            val moveLimit = safeGap / abs(rc)
+            if (!moveLimit.isFinite() || moveLimit >= Long.MAX_VALUE.toDouble() / 2.0) continue
+            val intMove = floor(moveLimit.nextUp() + rcFixingSafety).toLong()
+            if (intMove < 0L) continue
+            val bounds = workingModel.exactBounds(col)
+            val shift = workingModel.exactShift(col)
+            val curLo = ctx.box.lower[id]?.numeratorLongOrNull()
+            val curHi = ctx.box.upper[id]?.numeratorLongOrNull()
+            if (rc > 0.0) {
+                val lowerSide = bounds.lower ?: continue
+                val endpoint = ExactLpNumber.of(shift + lowerSide.number.value).exactLong() ?: continue
+                val newMax = if (endpoint > Long.MAX_VALUE - intMove) Long.MAX_VALUE else endpoint + intMove
+                if (curLo != null && newMax < curLo) return ReducedCostFixingOutcome(infeasible = true)
+                if (curHi == null || newMax < curHi) {
+                    val exact = ExactLpNumber.of(newMax)
+                    updated = updated.bound(source.coordinate(id), exact.value, upper = true)
+                    changes.add(BnbBoundChange(col, upper = true, exact))
+                    lpAssertions.add(LpBoundAssertion(col, true, ExactLpSide(exact), 0L, 1))
+                }
+            } else {
+                val upperSide = bounds.upper ?: continue
+                val endpoint = ExactLpNumber.of(shift + upperSide.number.value).exactLong() ?: continue
+                val newMin = if (endpoint < Long.MIN_VALUE + intMove) Long.MIN_VALUE else endpoint - intMove
+                if (curHi != null && newMin > curHi) return ReducedCostFixingOutcome(infeasible = true)
+                if (curLo == null || newMin > curLo) {
+                    val exact = ExactLpNumber.of(newMin)
+                    updated = updated.bound(source.coordinate(id), exact.value, upper = false)
+                    changes.add(BnbBoundChange(col, upper = false, exact))
+                    lpAssertions.add(LpBoundAssertion(col, false, ExactLpSide(exact), 0L, 1))
+                }
+            }
+        }
+        if (changes.isEmpty()) return ReducedCostFixingOutcome()
+        if (lp.assertNodeBounds(ctx.rows, lpAssertions, stop) is LpBoundBatchResult.Conflict) {
+            return ReducedCostFixingOutcome(infeasible = true)
+        }
+        return ReducedCostFixingOutcome(infeasible = false, condition = updated, boundChanges = changes)
     }
 
     fun separateRootCutsForBnb(
@@ -221,6 +333,7 @@ internal class NumericalLinearSearch(
     }
 
     fun checkPrimalForBnb(
+        depth: Int,
         condition: SourceCondition,
         result: BnbNodeLpResult.Optimal,
         stop: ExecutionControl,
@@ -237,8 +350,26 @@ internal class NumericalLinearSearch(
         }
         // Check if any integer column sits in a domain hole (primal is integer-valued, but excluded by holes).
         holeBranch(condition, point, ctx.box)?.let { return BnbIncumbentCheck.NeedsBranching(it) }
-        // If fractional integer columns exist, let BnbEngine's ReliabilityBrancher pick the best branch.
+        // If fractional integer columns exist, try float-only primal heuristics on cadence, then branch.
         if (hasFractionalInteger(point, ctx.box)) {
+            val runHeuristics = !stop() && (
+                depth <= bnbTuning.roundingHeuristicFullDepth ||
+                    heuristicAttempts++ % bnbTuning.roundingHeuristicCadence == 0L
+                )
+            if (runHeuristics) {
+                val found = heuristics.runNodeHeuristics(depth, condition, ctx, point, best, stop, ::offer)
+                if (found != null) {
+                    val valDouble = if (objective) found.value.toDouble() else 0.0
+                    val valExact = if (objective) found.value else BigFraction.ZERO
+                    return BnbIncumbentCheck.Feasible(
+                        objective = valDouble,
+                        exactObjective = valExact,
+                        witness = found.sample,
+                        canCloseLeaf = false,
+                        followUp = BnbIncumbentCheck.NeedsBranching(null),
+                    )
+                }
+            }
             return BnbIncumbentCheck.NeedsBranching(null)
         }
         // Integral point did not satisfy strict rows or boundary tolerance: consult interior.
@@ -746,13 +877,24 @@ internal class NumericalLinearSearch(
 
     private fun box(condition: SourceCondition, stop: ExecutionControl): BranchBox? {
         val model = source.problem
+        val lower = Array(model.numIntVars) { id -> source.integerLower(id, condition) }
+        val upper = Array(model.numIntVars) { id -> source.integerUpper(id, condition) }
+        return boxFromBounds(lower, upper, stop)
+    }
+
+    private fun boxFromBounds(
+        rawLower: Array<BigFraction?>,
+        rawUpper: Array<BigFraction?>,
+        stop: ExecutionControl,
+    ): BranchBox? {
+        val model = source.problem
         val lower = arrayOfNulls<BigFraction>(model.numIntVars)
         val upper = arrayOfNulls<BigFraction>(model.numIntVars)
         val sides = ArrayList<LpBoundAssertion>()
         for (id in lower.indices) {
             if (stop()) return null
-            var lo = source.integerLower(id, condition)
-            var hi = source.integerUpper(id, condition)
+            var lo = rawLower[id]
+            var hi = rawUpper[id]
             if (lo != null && hi != null && lo > hi) return BranchBox(lower, upper, sides, empty = true)
             val domain = model.intDomainOrNull(id)
             if (domain != null && domain.holeCount > 0) {

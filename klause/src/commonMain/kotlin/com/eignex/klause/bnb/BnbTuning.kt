@@ -59,6 +59,11 @@ internal data class BnbTuning(
     val roundingHeuristicCadence: Long = 8L,
     // Retired rows at which the node LP is compacted on the next backtrack pop.
     val nodeLpCompactRetiredRows: Int = 32,
+    // Numerical linear FBBT bound propagation before each node LP solve: runs at most linearFbbtMaxPasses sweeps
+    // (capped at linearFbbtMaxWork row-term visits) using outward-rounded binary64 activity bounds; exceeding either
+    // cap stops propagation and solves the node LP with whatever tightenings were already derived.
+    val linearFbbtMaxPasses: Int = 4,
+    val linearFbbtMaxWork: Long = 8_192L,
     // Per-query yielding simplex allowance for numerical spatial-B&B node LPs and OBBT probes:
     // caps pivots at `spatialNodeLpPivotFactor * (m + numVars) + spatialNodeLpPivotBase` and
     // numerical/singular restarts at `spatialNodeLpMaxRestarts` (0 leaves a side unbounded).
@@ -138,6 +143,8 @@ internal data class BnbTuning(
         require(roundingHeuristicFullDepth >= 0) { "roundingHeuristicFullDepth must be >= 0" }
         require(roundingHeuristicCadence > 0L) { "roundingHeuristicCadence must be > 0" }
         require(nodeLpCompactRetiredRows > 0) { "nodeLpCompactRetiredRows must be > 0" }
+        require(linearFbbtMaxPasses >= 0) { "linearFbbtMaxPasses must be >= 0" }
+        require(linearFbbtMaxWork >= 0L) { "linearFbbtMaxWork must be >= 0" }
         require(spatialNodeLpPivotFactor >= 0) { "spatialNodeLpPivotFactor must be >= 0" }
         require(spatialNodeLpPivotBase >= 0) { "spatialNodeLpPivotBase must be >= 0" }
         require(spatialNodeLpMaxRestarts >= 0) { "spatialNodeLpMaxRestarts must be >= 0" }

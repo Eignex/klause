@@ -100,8 +100,8 @@ internal fun executeNumericalOpenLinear(
     // Auxiliary columns, extension rows, and presolve reconstructions require the source owner's coordinate checks.
     if (!prepared.changed && layout.groups.size > 1 && model === request.model &&
         linear?.quadratic == null &&
+        linear?.hasNumericalAuxiliaries != true &&
         linear?.view?.source?.extensions.isNullOrEmpty() &&
-        (linear == null || model.numIntVars == 0) &&
         invocation.request.engine != FiniteEngine.LOCAL_SEARCH && invocation.request.engine != FiniteEngine.ALNS
     ) {
         val blocks = selection.projectBlocks(layout.groups, stop)
@@ -110,7 +110,7 @@ internal fun executeNumericalOpenLinear(
             val values = request.objective?.let {
                 OpenSourceObjective(requireNotNull(request.minimizedObjective), it, request.maximize)
             }
-            return publication.execute {
+            val composed = publication.execute {
                 composeOpenBlocks(request, layout, retained, blocks, values, publication) { index, controls ->
                     numericalLinearSearch(
                         invocation, request, controls, null, blocks[index], null, bnbTuning, lpTuning,
@@ -118,6 +118,21 @@ internal fun executeNumericalOpenLinear(
                 }.withSourceSemantics(invocation.source.semantics)
             }.mapComponentStats {
                 it.copy(presolve = presolveStats)
+            }
+            return if (linear != null && composed is OpenTheoryExecution.Optimize &&
+                composed.evidence.recessionDirection != null
+            ) {
+                val rawDir = checkNotNull(composed.evidence.recessionDirection)
+                val mapped = linear.view.columns.map { reference ->
+                    when {
+                        Term.isBool(reference) -> BigFraction.ZERO
+                        Term.isReal(reference) -> rawDir[Term.realVar(reference)]
+                        else -> rawDir[model.numRealVars + Term.intVar(reference)]
+                    }
+                }
+                composed.copy(evidence = composed.evidence.copy(recessionDirection = mapped))
+            } else {
+                composed
             }
         }
     }
@@ -187,9 +202,13 @@ private fun numericalLinearSearch(
             hasPresolveChange -> checksOriginalDiscreteFactors(originalProblem, lifted, checking) &&
                 (verifyCapturedRealTolerance(originalProblem, lifted, policy, checking, integerRows = false) is
                     Verification.Accepted)
-            else -> source.checksDiscreteRows(sample, checking) &&
-                (verifyCapturedRealTolerance(problem, sample, policy, checking, integerRows = false) is
-                    Verification.Accepted)
+            else -> {
+                val allRowsTolerated = invocation.linearSource != null && semantics.effective.floats == null
+                (if (allRowsTolerated) true else source.checksDiscreteRows(sample, checking)) &&
+                    (verifyCapturedRealTolerance(
+                        problem, sample, policy, checking, integerRows = allRowsTolerated,
+                    ) is Verification.Accepted)
+            }
         }
     }
     fun liftDirection(direction: List<BigFraction>): List<BigFraction>? {
@@ -246,7 +265,7 @@ private fun numericalLinearSearch(
         LinearAuthorityInvocation(source.context, params, funding = funding,
             gapTolerance = tolerance, useSourceGap = false, solveContext = { numericalContext },
             numerical = { budget, publish ->
-                NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish)
+                NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish, bnbTuning)
             }, bnbTuning = bnbTuning, lpTuning = lpTuning).use { search ->
             val result = search.run { sample, workingValue ->
                 if (request.objective != null) {

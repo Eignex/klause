@@ -275,6 +275,80 @@ class ArmNeedsTest {
     }
 
     @Test
+    fun `mixed integer linear models admit a second lp arm even with continuous objective`() {
+        val model = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = Array(2) { IntDomain(0, 1) },
+            factors = listOf(
+                Linear.exact(
+                    intArrayOf(Term.ofIntVar(0), Term.ofIntVar(1), Term.ofRealVar(0)),
+                    listOf(BigFraction.ONE, BigFraction.ONE, BigFraction.ONE),
+                    LinearOp.GE,
+                    BigFraction.ofLong(2L),
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        ).bake()
+        val objective = LinearObjective(
+            intCoefficients = longArrayOf(2L, 3L),
+            realCoefficients = doubleArrayOf(1.5),
+        )
+
+        val facts = ProblemFacts.of(model, problemProfileOf(model, true), LpConfig.AUTO, objective)
+        val arms = PortfolioComposition.compose(PortfolioScenario.sequential(Kind.COP), facts)
+
+        assertTrue(facts.mixedIntegerLinear)
+        assertTrue(facts.continuousObjective)
+        assertTrue(arms.any { it.label == "lp-aggressive" })
+    }
+
+    @Test
+    fun `mixed integer linear models exclude pure continuous and conditional rows`() {
+        val pureContinuous = Problem(
+            numBoolVars = 0,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = listOf(
+                Linear.exact(
+                    intArrayOf(Term.ofRealVar(0)),
+                    listOf(BigFraction.ONE),
+                    LinearOp.GE,
+                    BigFraction.ONE,
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        ).bake()
+        val conditional = Problem(
+            numBoolVars = 1,
+            numIntVars = 1,
+            intDomains = arrayOf(IntDomain(0, 1)),
+            factors = listOf(
+                Linear.exact(
+                    intArrayOf(Term.ofIntVar(0), Term.ofRealVar(0)),
+                    listOf(BigFraction.ONE, BigFraction.ONE),
+                    LinearOp.LE,
+                    BigFraction.ONE,
+                    reification = Linear.Reification.EQUIVALENT,
+                    activatorLit = Lit.make(0, true),
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(1.0),
+        ).bake()
+
+        val pureFacts = ProblemFacts.of(pureContinuous, problemProfileOf(pureContinuous, true), LpConfig.AUTO)
+        val condFacts = ProblemFacts.of(conditional, problemProfileOf(conditional, true), LpConfig.AUTO)
+        assertFalse(pureFacts.mixedIntegerLinear)
+        assertFalse(condFacts.mixedIntegerLinear)
+    }
+
+    @Test
     fun `binary equality objectives should recognize ordinary and exact rows`() {
         val rows = listOf(
             Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 1),
