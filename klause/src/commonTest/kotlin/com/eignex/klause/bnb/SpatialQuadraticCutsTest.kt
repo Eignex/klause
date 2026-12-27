@@ -1,0 +1,120 @@
+package com.eignex.klause.bnb
+
+import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.NodeBudget
+import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.formats.lp.Lp
+import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.presolve.PresolveBudget
+import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.solver.execution.SourceAnswer
+import com.eignex.klause.solver.execution.SourceExecutionCallbacks
+import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.pipeline.finite.finiteRequest
+import com.eignex.klause.solver.plan.ExecutionOperation
+import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.SourceAttachment
+import com.eignex.klause.solver.source.SourceSetup
+import com.eignex.klause.solver.source.prepareSource
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+import kotlin.math.abs
+import kotlin.math.round
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertTrue
+
+class SpatialQuadraticCutsTest {
+
+    @Test
+    fun `root BQP cuts tighten McCormick relaxation bound on binary triangle QUBO with mirror links`() {
+        val columns = listOf(
+            SpatialColumnSpec("c0", BnbColumnKind.INTEGER, 0.0, 1.0, BigFraction.ZERO, BigFraction.ONE),
+            SpatialColumnSpec("c1", BnbColumnKind.INTEGER, 0.0, 1.0, BigFraction.ZERO, BigFraction.ONE),
+            SpatialColumnSpec("c2", BnbColumnKind.INTEGER, 0.0, 1.0, BigFraction.ZERO, BigFraction.ONE),
+            SpatialColumnSpec("r0", BnbColumnKind.REAL, 0.0, 1.0, BigFraction.ZERO, BigFraction.ONE),
+            SpatialColumnSpec("r1", BnbColumnKind.REAL, 0.0, 1.0, BigFraction.ZERO, BigFraction.ONE),
+            SpatialColumnSpec("r2", BnbColumnKind.REAL, 0.0, 1.0, BigFraction.ZERO, BigFraction.ONE),
+            SpatialColumnSpec("w01", BnbColumnKind.REAL, 0.0, 1.0, BigFraction.ZERO, BigFraction.ONE),
+            SpatialColumnSpec("w02", BnbColumnKind.REAL, 0.0, 1.0, BigFraction.ZERO, BigFraction.ONE),
+            SpatialColumnSpec("w12", BnbColumnKind.REAL, 0.0, 1.0, BigFraction.ZERO, BigFraction.ONE),
+        )
+        val eqCoeffs = listOf(BigFraction.ONE, BigFraction.MINUS_ONE)
+        val links = listOf(
+            SpatialLinearRow(intArrayOf(0, 3), doubleArrayOf(1.0, -1.0), eqCoeffs, 0.0, 0.0),
+            SpatialLinearRow(intArrayOf(1, 4), doubleArrayOf(1.0, -1.0), eqCoeffs, 0.0, 0.0),
+            SpatialLinearRow(intArrayOf(2, 5), doubleArrayOf(1.0, -1.0), eqCoeffs, 0.0, 0.0),
+        )
+        val ops = listOf(
+            SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(3, 4), 6, readsSlack = false),
+            SpatialOpNode(1, NonlinearOperator.Product, intArrayOf(3, 5), 7, readsSlack = false),
+            SpatialOpNode(2, NonlinearOperator.Product, intArrayOf(4, 5), 8, readsSlack = false),
+        )
+        val objective = SpatialObjective(doubleArrayOf(-1.0, -1.0, -1.0, 0.0, 0.0, 0.0, 1.0, 1.0, 1.0))
+        val graph = SpatialExpressionGraph(columns, links, ops, objective)
+        val checker = SpatialWitnessChecker { pt, _, _ ->
+            for (c in 0..2) {
+                if (abs(pt[c] - round(pt[c])) > 1e-6) return@SpatialWitnessChecker SpatialWitnessOutcome.Rejected
+            }
+            val x = DoubleArray(3) { round(pt[it]) }
+            val obj = -x[0] - x[1] - x[2] + x[0] * x[1] + x[0] * x[2] + x[1] * x[2]
+            SpatialWitnessOutcome.Accepted(obj, BigFraction.ofDouble(obj), x)
+        }
+
+        val adapter = requireNotNull(SpatialBnbAdapter.open(graph, SpatialBnbConfig(numericalMode = true), checker))
+        adapter.use {
+            val engine = BnbEngine(it, BnbConfig(rootCutRounds = true))
+            val terminal = engine.run(ExecutionControl.Never)
+            val opt = assertIs<BnbTerminal.Optimal>(terminal)
+            assertEquals(-1.0, opt.objective, 1e-5)
+            assertEquals(1L, engine.stats.nodesProcessed)
+        }
+    }
+
+    @Test
+    fun `constrained binary quadratic LP proves exact optimum with BQP and RLT cuts`() {
+        val lpText = """
+            Minimize
+              obj: -3 x1 - 3 x2 - 3 x3 + [ 2 x1 ^ 2 + 4 x1 * x2 + 4 x1 * x3 + 4 x2 * x3 ] / 2
+            Subject To
+              c1: x1 + x2 + x3 <= 2
+            Binaries
+              x1 x2 x3
+            End
+        """.trimIndent()
+        val parsed = Lp.parse(lpText)
+        val inv = prepareSource(
+            SourceAttachment(parsed, ProblemSettings()), ExecutionOperation.OPTIMIZE, FiniteEngine.FIXED,
+        )
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(
+                inv,
+                finiteRequest = { shape ->
+                    finiteRequest(
+                        shape,
+                        presolveConfig = PresolveConfig.parse("off"),
+                        explicitPresolveConfig = true,
+                        presolveBudget = PresolveBudget(8_000_000L),
+                        randomSeed = 1L,
+                        nodeBudget = NodeBudget(1_000L),
+                    )
+                },
+                polynomial = PolynomialTheoryParams(
+                    strategy = PolynomialStrategyParams(
+                        backtrack = BacktrackParams(randomSeed = 0L, nodeBudget = NodeBudget(1_000L)),
+                    ),
+                ),
+            ),
+            SourceExecutionCallbacks(),
+        )
+
+        val opt = assertIs<SourceAnswer.Optimal>(result.answer)
+        val value = assertIs<SourceValue.Rational>(opt.value).value.toDouble()
+        assertTrue(abs(value - (-4.0)) < 1e-5, "Expected -4.0, got $value")
+    }
+}

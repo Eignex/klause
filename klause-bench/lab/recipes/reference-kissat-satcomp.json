@@ -1,6 +1,6 @@
 {
   "name": "reference-kissat-satcomp",
-  "description": "One-off reference run: kissat on every satcomp-compact-v1 problem without a current kissat verdict, at 60 s, the budget klause runs them at, so the scoreboard compares like with like; the earlier 300 s rows are retired first (lab references retire satcomp-compact-v1 kissat 300). A few instances took the competition's Kissat over 60 s and stay unknown here.",
+  "description": "One-off reference run: kissat on every satcomp-compact-v1 and satcomp-medium-v1 problem without a current kissat verdict, at 60 s, the budget klause runs them at, so the scoreboard compares like with like.",
   "base": {
     "backend": "reference",
     "solver": "kissat",
@@ -15,12 +15,13 @@
     "sourceValidation": false,
     "request": {
       "parameters": {
-        "selections": "[{\"suite\":\"satcomp-compact-v1\",\"per-family\":\"1000000\"}]",
+        "selections": "[{\"suite\":\"satcomp-compact-v1\",\"per-family\":\"1000000\"},{\"suite\":\"satcomp-medium-v1\",\"per-family\":\"1000000\"}]",
         "timeout-ms": "60000"
       }
     },
     "referenceFilters": {
-      "satcomp-compact-v1": "missing"
+      "satcomp-compact-v1": "missing",
+      "satcomp-medium-v1": "missing"
     }
   }
 }

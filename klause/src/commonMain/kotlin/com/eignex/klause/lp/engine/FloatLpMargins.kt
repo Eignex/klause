@@ -117,6 +117,15 @@ internal const val ERROR_FREE_PRODUCT_FLOOR: Double = 1e-250
 // objectives); effective floor also respects 10x simplex feasibility tolerance.
 internal const val DEFAULT_TABLEAU_MIN_VIOLATION: Double = 1e-4
 
+// Numerical mixed-integer GMI tableau cut conditioning bounds: match cut-pool coefficient range
+// (<=1e8 dynamism stays well inside binary64 precision above the 1e-7 feasibility tolerance), skip
+// near-integral RHS fractional parts below 1e-4, and require basic-row accuracy within 1e-4 of 1.
+internal const val TABLEAU_CUT_MIN_COEFF: Double = 1e-9
+internal const val TABLEAU_CUT_MAX_COEFF: Double = 1e9
+internal const val TABLEAU_CUT_MAX_DYNAMISM: Double = 1e8
+internal const val TABLEAU_CUT_MIN_FRACTIONAL_PART: Double = 1e-4
+internal const val TABLEAU_BASIC_RESIDUAL_LIMIT: Double = 1e-4
+
 // Relative residual tolerance triggering adaptive basis refactorization in RefactorPolicyConfig.
 internal const val DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE: Double = 1e-8
 

@@ -19,7 +19,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.LongHashSet
 
 /**
  * Acceptance by a layered multi-valued decision diagram with `seq.size + 1` state layers. Layer `i` of
@@ -40,7 +39,7 @@ class Mdd(
     val numStatesPerLayer: IntArray,
     /** Prefix-sum index into [transitions] per layer. */
     val layerStarts: IntArray,
-    /** Flat records `(src, symbol, dst[, weight])` of stride [recordStride]; all but the symbol fit [Int]. */
+    /** Flat records `(src, symbol, dst[, weight])` of stride [recordStride]; `src` and `dst` fit [Int]. */
     val transitions: LongArray,
     /** Start state. */
     val initial: Int,
@@ -70,28 +69,6 @@ class Mdd(
                 }
             }
         }
-    }
-
-    // True when every `(layer, src, symbol)` has at most one outgoing transition, so every accepted word has a unique
-    // path weight. Thread-safe because an immutable Mdd can be shared across portfolio workers.
-    internal val isDeterministic: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) { computeDeterministic() }
-
-    private fun computeDeterministic(): Boolean {
-        if (symbolHi != null) return false
-        for (layer in seq.indices) {
-            val seenByState = arrayOfNulls<LongHashSet>(numStatesPerLayer[layer])
-            var p = layerStarts[layer]
-            val end = layerStarts[layer + 1]
-            while (p < end) {
-                val src = transitions[p].toInt()
-                if (src in seenByState.indices) {
-                    val set = seenByState[src] ?: LongHashSet().also { seenByState[src] = it }
-                    if (!set.add(transitions[p + 1])) return false
-                }
-                p += recordStride
-            }
-        }
-        return true
     }
 
     internal fun recordSymbolHi(p: Int): Long = symbolHi?.get(p / recordStride) ?: transitions[p + 1]
@@ -138,10 +115,11 @@ class Mdd(
         sink.intVars(seq)
     }
 
-    // Records carry the symbol explicitly, so any map yields a valid diagram for point-labeled diagrams and the
-    // verifier's key comparison decides whether it is a symmetry. Interval labels decline value swaps.
+    // Records carry the symbol explicitly, so any map yields a valid diagram for point-labeled plain diagrams
+    // and the verifier's key comparison decides whether it is a symmetry. Interval labels and cost diagrams
+    // decline value swaps because their value ranges or cost column do not share the symbol universe.
     override fun remapValues(valueMap: (Long) -> Long): Factor? {
-        if (symbolHi != null) return null
+        if (symbolHi != null || cost >= 0) return null
         val newTransitions = transitions.copyOf()
         var p = 0
         while (p < newTransitions.size) {

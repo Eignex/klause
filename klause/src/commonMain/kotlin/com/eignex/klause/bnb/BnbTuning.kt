@@ -23,6 +23,18 @@ internal data class BnbTuning(
     // cut separation early and starts branching.
     val aggressiveRootCutRounds: Int = 10,
     val rootCutSliceFraction: Double = 0.4,
+    // Tree-node local cut separation: runs a single bounded cut round at depths 1..nodeCutMaxDepth (every node
+    // up to nodeCutFullDepth, then every nodeCutCadence-th eligible node), adding at most nodeCutMaxCuts scoped
+    // rows per node. Zero nodeCutMaxDepth or nodeCutMaxCuts disables tree-node cuts and proceeds directly to
+    // primal checking and branching.
+    val nodeCutMaxDepth: Int = 8,
+    val nodeCutFullDepth: Int = 2,
+    val nodeCutCadence: Long = 4L,
+    val nodeCutMaxCuts: Int = 6,
+    // LP work units counted as one slice node in finite B&B (`FiniteBnbSearch`): matches `PROPAGATION_WORK_PER_NODE`
+    // (4,000) because one hypersparse simplex work op has comparable wall-time cost to one CP propagation step,
+    // keeping B&B slices proportional to pure-CP portfolio peers without starving LP arms.
+    val bnbLpWorkPerNode: Long = 4_000L,
     // Automatic in-root restarts: after inRootRestartMinNodes processed nodes (growing geometrically by
     // inRootRestartGrowth, capped at inRootRestartMaxCount automatic restarts) once early search produces new
     // clauses, bounds, cuts, or an incumbent, search re-runs root propagation, bounded level-0 probing
@@ -86,6 +98,11 @@ internal data class BnbTuning(
     // A guard within the integrality tolerance of its value relaxes its row by the coefficient times that
     // tolerance; exceeding maxGuardCoefficient emits a dedicated slack column instead of big-M terms.
     val maxGuardCoefficient: Long = 10_000L,
+    // Non-root spatial BQP and RLT cut separation: runs only up to `spatialNodeBqpRltMaxDepth` and emits at most
+    // `spatialNodeBqpRltMaxCuts` cuts per node (keeping highest-efficacy non-parallel cuts) so deep node LPs stay
+    // compact while root cuts remain active across the entire tree.
+    val spatialNodeBqpRltMaxDepth: Int = 4,
+    val spatialNodeBqpRltMaxCuts: Int = 8,
     // Exact linear compact frontier refutations: exceeding frontierRefutationMaxEntries evicts the oldest entry
     // in FIFO order; frontierRefutationWorkDivisor funds cumulative refutation work and per-verification budgets
     // as a 1/divisor share of granted source LP work (and remaining allocation), pausing further caching,
@@ -105,6 +122,11 @@ internal data class BnbTuning(
         require(rootCutSliceFraction.isFinite() && rootCutSliceFraction > 0.0 && rootCutSliceFraction <= 1.0) {
             "rootCutSliceFraction must be in (0, 1]"
         }
+        require(nodeCutMaxDepth >= 0) { "nodeCutMaxDepth must be >= 0" }
+        require(nodeCutFullDepth >= 0) { "nodeCutFullDepth must be >= 0" }
+        require(nodeCutCadence > 0L) { "nodeCutCadence must be > 0" }
+        require(nodeCutMaxCuts >= 0) { "nodeCutMaxCuts must be >= 0" }
+        require(bnbLpWorkPerNode > 0L) { "bnbLpWorkPerNode must be > 0" }
         require(inRootRestartMinNodes > 0L) { "inRootRestartMinNodes must be > 0" }
         require(inRootRestartMaxCount >= 0) { "inRootRestartMaxCount must be >= 0" }
         require(inRootRestartGrowth >= 1) { "inRootRestartGrowth must be >= 1" }
@@ -132,6 +154,8 @@ internal data class BnbTuning(
             "polishRequiredDecrease must be in (0, 1]"
         }
         require(maxGuardCoefficient > 0L) { "maxGuardCoefficient must be > 0" }
+        require(spatialNodeBqpRltMaxDepth >= 0) { "spatialNodeBqpRltMaxDepth must be >= 0" }
+        require(spatialNodeBqpRltMaxCuts >= 0) { "spatialNodeBqpRltMaxCuts must be >= 0" }
         require(frontierRefutationMaxEntries > 0) { "frontierRefutationMaxEntries must be > 0" }
         require(frontierRefutationWorkDivisor >= 1L) { "frontierRefutationWorkDivisor must be >= 1" }
         require(compactRefutationMaxDepth > 0) { "compactRefutationMaxDepth must be > 0" }

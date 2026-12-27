@@ -16,6 +16,7 @@ class CumulativeLsState(
 }
 
 internal class CumulativeRepairCursors {
+    var start: Int = 0
     var duration: Int = 0
     var choice: Int = 0
     var choicePartner: Int = 0

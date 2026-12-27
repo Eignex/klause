@@ -264,6 +264,7 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         state.nativeConflictPbRow = rowId
         state.nativeCutoffConflict = false
         state.nativeConflictReason = null
+        state.nativeConflictClause = -1
         state.conflictLevels = falseLevels(row.literals) { boolTruth[Lit.variable(it)].toInt() == 1 + (it and 1) }
         return false
     }

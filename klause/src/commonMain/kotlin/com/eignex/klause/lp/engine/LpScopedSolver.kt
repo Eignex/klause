@@ -303,6 +303,11 @@ internal class LpScopedSolver(
 
     val basisLifecycleWork: BasisOperationWork? get() = (solver as? PersistentLpSolver)?.basisLifecycleWork
 
+    internal fun liveTableauRowSource(basis: Basis): TableauRowSource? {
+        if (closed || workingActive || pendingFloat != null) return null
+        return (solver as? TableauCutSolver)?.liveTableauRowSource(basis)
+    }
+
     @Suppress("TooGenericExceptionCaught")
     fun solve(
         warm: Basis? = null,
@@ -316,6 +321,7 @@ internal class LpScopedSolver(
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         completeUnbounded: Boolean = true,
         boundTarget: BigFraction? = null,
+        strictMarginColumn: Int = -1,
     ): CertifiedLpResult? {
         requireAvailable()
         if (closed || token()) {
@@ -336,8 +342,13 @@ internal class LpScopedSolver(
         if (tryRetained) {
             val current = state
             tryRetainedFeasibility(token, continuationLimits, fullContinuation, proofObserver, claim)?.let {
-                observation?.finish(it)
-                return if (token() || state !== current) null else settledWithoutFloat(it)
+                val marginOk = strictMarginColumn < 0 ||
+                    it.verdict == LpVerdict.INFEASIBLE ||
+                    it.exactPrimal?.getOrNull(strictMarginColumn)?.signum() == 1
+                if (marginOk) {
+                    observation?.finish(it)
+                    return if (token() || state !== current) null else settledWithoutFloat(it)
+                }
             }
             if (token()) {
                 observation?.finish("CANCELLED")
@@ -356,6 +367,14 @@ internal class LpScopedSolver(
             observation?.finish("UNBOUNDED")
             return null
         }
+        // When maximizing an auxiliary strict-feasibility margin yields zero in float, certify the dual bound
+        // directly from this float solve instead of certifying a zero-margin primal and re-solving.
+        val floatRes = attempt.second
+        val escalatedMarginBound = strictMarginColumn >= 0 && claim == LpClaim.FEASIBLE_COMPLETION &&
+            floatRes != null && floatRes.optimal &&
+            strictMarginColumn < floatRes.primal.size &&
+            floatRes.primal[strictMarginColumn] <= lpIntegralityTolerance(context.feasibilityTolerance)
+        val effectiveClaim = if (escalatedMarginBound) LpClaim.BOUND else claim
         val working = requireNotNull(state.ownerWorkingModel())
         val certWork = solveCertificationWork(workLimit, lastMetrics.workOps, token)
         val certified = certifyLpResult(
@@ -370,11 +389,11 @@ internal class LpScopedSolver(
             fullContinuation = fullContinuation,
             observer = proofObserver,
             sparsePointRecovery = sparsePointRecovery,
-            claim = claim,
+            claim = effectiveClaim,
             refinement = refinementRequest(refinementLimits ?: context.refinementLimits(certWork)),
             reconstructionLimits = context.reconstructionLimits(working, certWork),
             basisLimits = context.basisLimits.fundedFor(certWork),
-            boundTarget = boundTarget,
+            boundTarget = if (escalatedMarginBound) boundTarget ?: BigFraction.ZERO else boundTarget,
             tuning = context.tuning,
         )
         observation?.finish(certified, certified.certificationReused)

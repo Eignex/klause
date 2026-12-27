@@ -480,7 +480,7 @@ class IndependentFiniteComponentsTest {
         0,
         43,
         Array(43) { IntDomain(0, 1) },
-        (circulantCoverEdges(21, 3) + listOf(
+        (circulantCoverEdges(21, 4) + listOf(
             Linear(IntArray(22) { 1 }, IntArray(22) { 21 + it }, LinearOp.GE, 1),
         )).toTypedArray(),
     )

@@ -85,6 +85,7 @@ internal class NumericalLinearLp(
         val rows: List<ExactRationalInequality>,
         val admission: SourceLpSparseAdmission,
         val solver: LpScopedSolver,
+        val baseRowCount: Int,
     )
 
     private class Query(val bounds: List<LpBoundAssertion>) {
@@ -133,6 +134,76 @@ internal class NumericalLinearLp(
             workLimit = workLimit,
             resolve = { round, point -> resolveRootCuts(retained, round.rows, point.basis, cancellation) },
         )
+    }
+
+    /**
+     * Single bounded global cut round at a non-root tree node in float-only mode. Because `NumericalLinearLp`
+     * installs each node's bounds over a flat depth-1 scope (`pop(0); push()`), only globally valid cuts are
+     * appended (`scoped = false`), permanently strengthening all remaining tree nodes without creating retired rows
+     * or invalidating warm bases on probes and children.
+     */
+    fun separateNodeCuts(
+        rows: List<ExactRationalInequality>,
+        initial: NumericalLinearLpResult.Optimal,
+        maxCuts: Int,
+        cancellation: ExecutionControl,
+    ): NumericalLinearLpResult {
+        if (maxCuts <= 0 || cancellation()) return initial
+        val retained = region?.takeIf { it.rows === rows } ?: return initial
+        return budget.resumeSparse(retained.admission, cancellation) { _, active ->
+            currentStop = active
+            val owner = retained.solver
+            if (owner.state.depth <= 0 || owner.floatPaused || active()) return@resumeSparse initial
+            if (owner.state.rows.activeCount > retained.baseRowCount + budget.lpTuning.cut.nodeCutMaxActiveCuts) {
+                return@resumeSparse initial
+            }
+            val baseLimit = budget.lpTuning.cut.nodeCutWorkLimit
+            if (baseLimit <= 0L) return@resumeSparse initial
+            val workLimit = budget.funding?.availableWork?.let { minOf(it, baseLimit) } ?: baseLimit
+            if (workLimit <= 0L) return@resumeSparse initial
+            // Separate against `baseModel` (root bounds + global rows only) without tableau rows from the
+            // node-bounded basis so every emitted cut is globally valid and can be appended permanently.
+            val cuts = ModelCutSeparator.separate(
+                exactModel = owner.state.baseModel,
+                lpModel = null,
+                basis = null,
+                primal = initial.point,
+                numericalMode = true,
+                globalBoundsOnly = true,
+                maxCuts = maxCuts,
+                workLimit = workLimit,
+                stop = active,
+                onWork = { units -> budget.observe(floatWork = units) },
+                feasibilityTolerance = budget.context.feasibilityTolerance,
+                tuning = budget.lpTuning.cut,
+            ).filter { it.global }
+            if (cuts.isEmpty() || active()) return@resumeSparse initial
+            val globalRows = cuts.map { it.toScopedRow(nextCutRowId++) }
+            if (!owner.append(emptyList(), globalRows, scoped = false, token = active) || active()) {
+                return@resumeSparse initial
+            }
+            val available = budget.funding?.availableWork ?: policy.floating?.work
+            if (available != null && available <= 0L) return@resumeSparse initial
+            val allowance = if (budget.funding != null) policy.funded(checkNotNull(available)) else policy.floating
+            val warm = initial.basis?.adaptedTo(owner.state.model)
+            val solved = if (warm != null) {
+                owner.solveRefinementFloat(warm, active, allowance ?: LpFloatAllowance(0L, 0))
+            } else {
+                owner.solveFloat(warm = null, token = active, allowance = allowance)
+            }
+            budget.observe(floatWork = owner.lastMetrics.workOps)
+            when (owner.lastFloatTermination) {
+                LpFloatTermination.INFEASIBLE_CANDIDATE -> NumericalLinearLpResult.Infeasible
+                LpFloatTermination.OPTIMAL_CANDIDATE -> solved?.second
+                    ?.takeIf { it.optimal && it.objective.isFinite() }
+                    ?.let {
+                        NumericalLinearLpResult.Optimal(
+                            it.objective, it.primal, it.duals, it.basis, owner.lastMetrics.pivots,
+                        )
+                    } ?: initial
+                else -> initial
+            }
+        } ?: initial
     }
 
     private fun rootCutPoint(result: NumericalLinearLpResult.Optimal): RootCutPoint<NumericalLinearLpResult> =
@@ -277,9 +348,18 @@ internal class NumericalLinearLp(
         preparations++
         val defaultAllowance = budget.funding?.totalRemainingWork?.takeIf { it > 0L }?.let(policy::funded)
             ?: policy.floating
-        return Region(rows, receipt, LpScopedSolver(LpExactState(receipt.prepared.model), stop,
-            context = budget.context, iterationLimit = defaultAllowance?.iterations ?: 0,
-            workLimit = defaultAllowance?.work ?: 0L))
+        return Region(
+            rows,
+            receipt,
+            LpScopedSolver(
+                LpExactState(receipt.prepared.model),
+                stop,
+                context = budget.context,
+                iterationLimit = defaultAllowance?.iterations ?: 0,
+                workLimit = defaultAllowance?.work ?: 0L,
+            ),
+            receipt.prepared.model.m,
+        )
     }
 
     private fun prepareRegion(
@@ -450,9 +530,12 @@ internal class NumericalLinearLp(
         } ?: NumericalLinearLpResult.Stopped(null)
     }
 
-    private fun prepareBounds(owner: LpScopedSolver, bounds: List<LpBoundAssertion>, token: ExecutionControl): Boolean =
-        owner.pop(0, token) && owner.push(token) &&
+    private fun prepareBounds(owner: LpScopedSolver, bounds: List<LpBoundAssertion>, token: ExecutionControl): Boolean {
+        if (!owner.pop(0, token)) return false
+        if (owner.state.rows.retiredCount > 0 && !owner.compact(token)) return false
+        return owner.push(token) &&
             owner.assertBounds(bounds, token) is LpBoundBatchResult.Applied && owner.prepare(token)
+    }
 
     private fun retire(region: Region) {
         region.admission.close()

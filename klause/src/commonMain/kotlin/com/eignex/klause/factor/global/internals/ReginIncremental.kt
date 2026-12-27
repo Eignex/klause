@@ -3,7 +3,6 @@ package com.eignex.klause.factor.global.internals
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
@@ -26,7 +25,7 @@ internal fun reginIncremental(
     mirror: ReginDeletionMirror?,
 ): IntArray? {
     // Assign every live id before sizing the reversible matching, in variable and value order.
-    val valuesPerVar = buildValuesPerVar(state, vars, cache)
+    val valuesPerVar = cache.valuesPerVar(state, vars)
     val inc = cache.incrementalForKnownValues(state, vars)
     if (inc.valid.value == 0) return reginRebuild(state, cache, inc, valuesPerVar, premises, mirror)
     return reginDelta(state, cache, inc, valuesPerVar, premises, mirror)
@@ -341,22 +340,6 @@ private fun nextVisitStamp(scratch: ReginDirtyScratch?, visited: IntArray, cap: 
     return next
 }
 
-private fun buildValuesPerVar(state: PropagationState, vars: IntArray, cache: ReginCache): Array<IntArray> {
-    val n = vars.size
-    val retain = retainMatchingRows(n) { state.intDomains[vars[it]].values.size }
-    val rows = if (retain && state.reginValueRows.size == n) state.reginValueRows else Array(n) { emptyIntArray() }
-    for (i in vars.indices) {
-        val span = state.intDomains[vars[i]].values
-        // Every matching consumer iterates the entire row, including after an undo.
-        if (rows[i].size != span.size) rows[i] = IntArray(span.size)
-        val ids = rows[i]
-        var index = 0
-        span.forEachValue { ids[index++] = cache.idFor(it) }
-    }
-    if (retain) state.reginValueRows = rows
-    return rows
-}
-
 // Orients the graph (matched value→var, unmatched var→value) and prunes unmatched edges with no support.
 // Null dirtyLabels relabels every SCC; otherwise only the dirty components are re-decomposed, since a
 // deletion can only split its own component. Canonical min-node labels make both paths agree.
@@ -372,9 +355,14 @@ private fun reginSccReachPrune(
     mirror: ReginDeletionMirror?,
 ): IntArray? {
     val total = inc.total
-    val hasFreeValue = hasUnmatchedValue(inc)
-    // With no free values and no dirty SCCs, every surviving unmatched edge already stays inside its SCC.
-    if (!hasFreeValue && dirtyLabels != null && dirtyLabels.isEmpty()) return null
+    val hasFreeValue = inc.valueCap > inc.n
+    // With no free values and dirtyLabels != null, every surviving edge stayed intra-SCC prior to this fire,
+    // so only components in dirtyLabels can split or lose support; build the dirty subgraph directly from rows
+    // and orient the full graph lazily only if an unsupported edge is actually pruned.
+    if (!hasFreeValue && dirtyLabels != null) {
+        if (dirtyLabels.isEmpty()) return null
+        return reginDirtySccAndPrune(state, vars, cache, inc, valuesPerVar, dirtyLabels, premises, mirror)
+    }
     val adj: Array<IntArrayList>
     val reached: ReginReachability?
     if (hasFreeValue) {
@@ -393,11 +381,118 @@ private fun reginSccReachPrune(
     return pruneUnsupportedEdges(state, vars, cache, inc, valuesPerVar, adj, reached, premises, mirror)
 }
 
-private fun hasUnmatchedValue(inc: ReginIncrementalState): Boolean {
-    for (j in 0 until inc.valueCap) {
-        if (inc.matchVal[j] == -1) return true
+@Suppress("LongParameterList")
+private fun reginDirtySccAndPrune(
+    state: PropagationState,
+    vars: IntArray,
+    cache: ReginCache,
+    inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
+    dirtyLabels: IntHashSet,
+    premises: IntArray,
+    mirror: ReginDeletionMirror?,
+): IntArray? {
+    val total = inc.total
+    val scratch = state.dirtyScratch(total)
+    val dirtyNodes = recomputeDirtySccFromRows(state, inc, valuesPerVar, dirtyLabels, scratch)
+    if (dirtyNodes.size == 0) return null
+    return pruneDirtyUnsupportedEdges(state, vars, cache, inc, valuesPerVar, dirtyNodes, premises, mirror)
+}
+
+private fun recomputeDirtySccFromRows(
+    state: PropagationState,
+    inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
+    dirtyLabels: IntHashSet,
+    scratch: ReginDirtyScratch?,
+): IntArrayList {
+    val n = inc.n
+    val total = inc.total
+    val compact = scratch?.compact ?: IntArray(total)
+    val dirtyNodes = scratch?.nodes ?: IntArrayList()
+    dirtyNodes.clear()
+    for (node in 0 until total) {
+        if (dirtyLabels.contains(inc.sccId[node])) {
+            compact[node] = dirtyNodes.size
+            dirtyNodes.add(node)
+        }
     }
-    return false
+    val d = dirtyNodes.size
+    if (d == 0) return dirtyNodes
+    val sub = scratch?.sub ?: Array(d) { IntArrayList() }
+    for (c in 0 until d) {
+        sub[c].clear()
+        val u = dirtyNodes[c]
+        val uScc = inc.sccId[u]
+        if (u < n) {
+            val matched = inc.matchVar[u]
+            for (vid in valuesPerVar[u]) {
+                if (vid == matched) continue
+                val vNode = n + vid
+                if (inc.sccId[vNode] == uScc) sub[c].add(compact[vNode])
+            }
+        } else {
+            val holder = inc.matchVal[u - n]
+            if (holder >= 0 && inc.sccId[holder] == uScc) sub[c].add(compact[holder])
+        }
+    }
+    val rawSub = state.reginTarjanScc(sub, d)
+    val canonSub = scratch?.canonical ?: IntArray(d)
+    canonSub.fill(Int.MAX_VALUE, 0, d)
+    for (c in 0 until d) {
+        val r = rawSub[c]
+        if (dirtyNodes[c] < canonSub[r]) canonSub[r] = dirtyNodes[c]
+    }
+    for (c in 0 until d) inc.sccId[dirtyNodes[c]] = canonSub[rawSub[c]]
+    return dirtyNodes
+}
+
+@Suppress("LongParameterList")
+private fun pruneDirtyUnsupportedEdges(
+    state: PropagationState,
+    vars: IntArray,
+    cache: ReginCache,
+    inc: ReginIncrementalState,
+    valuesPerVar: Array<IntArray>,
+    dirtyNodes: IntArrayList,
+    premises: IntArray,
+    mirror: ReginDeletionMirror?,
+): IntArray? {
+    val n = inc.n
+    val total = inc.total
+    var adj: Array<IntArrayList>? = null
+    var hallReach: ReginReachability? = null
+    var sccHallVars: MutableIntObjectMap<IntArray>? = null
+    var hallReasons: MutableIntObjectMap<IntArray>? = null
+    for (c in 0 until dirtyNodes.size) {
+        val i = dirtyNodes[c]
+        if (i >= n) continue
+        val matched = inc.matchVar[i]
+        val iScc = inc.sccId[i]
+        for (vid in valuesPerVar[i]) {
+            if (matched == vid) continue
+            val vNode = n + vid
+            val vScc = inc.sccId[vNode]
+            if (iScc == vScc) continue
+            val forward = adj ?: cache.graph.forwardBuffers(total).also {
+                orientForwardMatchedGraph(inc, valuesPerVar, it)
+                adj = it
+            }
+            val reach = hallReach ?: ReginReachability(n, total).also { hallReach = it }
+            val hallMap = sccHallVars ?: MutableIntObjectMap<IntArray>().also { sccHallVars = it }
+            val hall = hallMap.getOrPut(vScc) { reach.hall(vNode, forward, vars) }
+            val reasonMap = hallReasons ?: MutableIntObjectMap<IntArray>().also { hallReasons = it }
+            val cached = reasonMap.getOrPut(vScc) { hallReason(state, hall, premises) ?: ROOT_HALL_REASON }
+            val ant = if (cached === ROOT_HALL_REASON) null else cached
+            val value = cache.valueOfId[vid]
+            if (!state.excludeIntValue(vars[i], value, ant) || mirror?.remove(i, value, ant) == false) {
+                val withI = hall.copyOf(hall.size + 1)
+                withI[hall.size] = vars[i]
+                return withI
+            }
+        }
+    }
+    return null
 }
 
 // The passes are separate methods so each compiles apart: one body holding every loop is recompiled whole for each

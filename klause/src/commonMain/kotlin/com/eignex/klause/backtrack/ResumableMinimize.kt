@@ -532,8 +532,7 @@ internal class ResumableMinimize(
             preferCompactDiffnEnds = true,
             tuning = solver.tuning,
         ).also {
-            cp.propagationObserver = it::onPropagation
-            cp.cascadeConflictObserver = it::onCascadeConflict
+            it.attachTo(cp)
         }
         yield(Unit)
         searchSession = SearchComponentSet(

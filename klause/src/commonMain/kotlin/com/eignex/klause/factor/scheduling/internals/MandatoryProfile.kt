@@ -15,9 +15,9 @@ internal class MandatoryProfile {
     private val times = LongArrayList()
     private val deltas = LongArrayList()
     private var sort = SchedulingSortScratch(0)
-    private var segFromA = emptyLongArray()
-    private var segToA = emptyLongArray()
-    private var segLevelA = emptyLongArray()
+    internal var segFromA = emptyLongArray()
+    internal var segToA = emptyLongArray()
+    internal var segLevelA = emptyLongArray()
 
     // Demand of the parts that run over Long.MAX_VALUE itself, which no segment reaches. Negative once it leaves the
     // long range.
@@ -30,12 +30,17 @@ internal class MandatoryProfile {
     var overloadTime = 0L
         private set
 
+    // Resulting bound from the latest `earliestFeasibleStart` / `latestFeasibleStart` query.
+    var shavedBound = 0L
+        internal set
+
     fun clear() {
         times.clear()
         deltas.clear()
         segCount = 0
         lastTimeLoad = 0L
         overloadTime = 0L
+        shavedBound = 0L
     }
 
     // Every start is at most Long.MAX_VALUE, so tasks that overlap at all overlap by then and later ends stop there.
@@ -131,7 +136,96 @@ internal class MandatoryProfile {
         return false
     }
 
+    // Finds the earliest feasible start in `[start, maxStart]` by jumping past each overloaded segment in
+    // O(log(segCount) + segments crossed). Returns false if no start in `[start, maxStart]` fits.
+    @Suppress("LongParameterList")
+    inline fun earliestFeasibleStart(
+        start: Long,
+        maxStart: Long,
+        d: Long,
+        r: Long,
+        cap: Long,
+        ownsMandatory: Boolean,
+        lstI: Long,
+        ectI: Long,
+        onStep: () -> Unit,
+    ): Boolean {
+        val maxRoom = cap - r
+        var s = start
+        var k = firstSegmentEndingAfter(s)
+        while (s <= maxStart) {
+            val end = saturatedAdd(s, d)
+            var j = k
+            var jumped = false
+            while (j < segCount && segFromA[j] < end) {
+                onStep()
+                var effective = segLevelA[j]
+                if (ownsMandatory && segFromA[j] >= lstI && segToA[j] <= ectI) effective -= r
+                if (effective > maxRoom) {
+                    s = segToA[j]
+                    k = j + 1
+                    jumped = true
+                    break
+                }
+                j++
+            }
+            if (!jumped) {
+                shavedBound = s
+                return true
+            }
+        }
+        shavedBound = saturatedAdd(maxStart, 1L)
+        return false
+    }
+
+    // Finds the latest feasible start in `[minStart, maxStart]` by jumping backward past each overloaded
+    // segment in O(log(segCount) + segments crossed). Returns false if no start in `[minStart, maxStart]` fits.
+    @Suppress("LongParameterList")
+    inline fun latestFeasibleStart(
+        maxStart: Long,
+        minStart: Long,
+        d: Long,
+        r: Long,
+        cap: Long,
+        ownsMandatory: Boolean,
+        lstI: Long,
+        ectI: Long,
+        onStep: () -> Unit,
+    ): Boolean {
+        val maxRoom = cap - r
+        var s = maxStart
+        var k = lastSegmentStartingBefore(saturatedAdd(s, d))
+        while (s >= minStart) {
+            var j = k
+            var jumped = false
+            while (j >= 0 && segToA[j] > s) {
+                onStep()
+                var effective = segLevelA[j]
+                if (ownsMandatory && segFromA[j] >= lstI && segToA[j] <= ectI) effective -= r
+                if (effective > maxRoom) {
+                    if (segFromA[j] < Long.MIN_VALUE + d) {
+                        shavedBound = if (minStart > Long.MIN_VALUE) minStart - 1L else Long.MIN_VALUE
+                        return false
+                    }
+                    s = segFromA[j] - d
+                    k = j - 1
+                    jumped = true
+                    break
+                }
+                j--
+            }
+            if (!jumped) {
+                shavedBound = s
+                return true
+            }
+        }
+        shavedBound = if (minStart > Long.MIN_VALUE) minStart - 1L else Long.MIN_VALUE
+        return false
+    }
+
     // Segments are sorted by time. This runs once per task per propagation, and a linear scan dominates
     // dense-Cumulative profiles.
-    private fun firstSegmentEndingAfter(time: Long): Int = partitionPoint(0, segCount) { segToA[it] <= time }
+    internal fun firstSegmentEndingAfter(time: Long): Int = partitionPoint(0, segCount) { segToA[it] <= time }
+
+    internal fun lastSegmentStartingBefore(time: Long): Int = partitionPoint(0, segCount) { segFromA[it] < time } - 1
 }

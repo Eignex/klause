@@ -49,9 +49,9 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
     is Cardinality -> CardinalityInvariant(boolVars, literals, min, max)
 
     is Circuit -> if (subcircuit) {
-        SubcircuitInvariant(succ, n, CircuitScoring(succ, subcircuit)::computeCost)
+        SubcircuitInvariant(succ, n, CircuitScoring(succ, subcircuit))
     } else {
-        CircuitInvariant(succ, n, CircuitScoring(succ, subcircuit)::computeCost)
+        CircuitInvariant(succ, n, CircuitScoring(succ, subcircuit))
     }
 
     is RootedTree -> RootedTreeInvariant(this)
@@ -88,7 +88,6 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is Mdd -> MddInvariant(
         seq, numStatesPerLayer, layerStarts, transitions, initial, accepting, recordStride, cost, symbolHi,
-        deterministicCost = cost < 0 || isDeterministic,
     )
 
     is NValue -> NValueInvariant(

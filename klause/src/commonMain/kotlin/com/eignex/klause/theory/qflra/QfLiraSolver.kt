@@ -379,9 +379,6 @@ class ExactLiraSearchComponent internal constructor(
 
     internal val defaultPointHintsRetired: Boolean get() = pointHints.defaultRetired
 
-    internal val defaultMixedPointOwner: Boolean
-        get() = completeTraversalObserved && mixedPointCompletion && pointHints.defaultDisjunctionHints
-
     internal fun useMixedPointCompletion() {
         check(context == null)
         mixedPointCompletion = true
@@ -398,7 +395,7 @@ class ExactLiraSearchComponent internal constructor(
 
     internal fun useDefaultDisjunctionHints() {
         check(context == null)
-        pointHints.defaultDisjunctionHints = model.numIntVars > 0 && model.numRealVars > 0
+        pointHints.defaultDisjunctionHints = model.numIntVars > 0 || model.numRealVars > 0
     }
 
     internal fun observeCompleteTraversal() {
@@ -1453,7 +1450,7 @@ class ExactLiraSearchComponent internal constructor(
             context = context,
             partialConflictOnly = lpPartialConflictOnly,
             sparsePointRecovery = true,
-            requirePositiveMargin = system.usesStrictMargin,
+            requirePositiveMargin = system.usesStrictMargin && system.core.activeStrictCount > 0,
             stop = lpStop,
             onQueryComplete = { primaryLpObserver?.observeDualLeavingPricing(lp.lastMetrics) },
             onZeroMarginCandidate = { res ->
@@ -1695,7 +1692,7 @@ class ExactLiraSearchComponent internal constructor(
         if (floatRes == null || !floatRes.optimal) return null
         val coordinates = model.numRealVars + model.numIntVars
         if (floatRes.primal.size < coordinates) return null
-        if (system.usesStrictMargin) {
+        if (system.usesStrictMargin && system.core.activeStrictCount > 0) {
             val marginCol = system.marginColumnIndex
             if (marginCol !in floatRes.primal.indices || floatRes.primal[marginCol] <= FLOAT_HINT_MIN_STRICT_MARGIN) {
                 return null
@@ -1907,6 +1904,7 @@ class ExactLiraSearchComponent internal constructor(
                         context = context,
                         stop = lpStop,
                         onStage = { stage -> observeCompleteStage(stage) },
+                        fallbackPremises = { activeSourcePremise(context) },
                     )) {
                         is MixedRecoveryOutcome.FoundPoint -> candidate = recovered.point
                         is MixedRecoveryOutcome.Conflict -> {
@@ -2233,7 +2231,10 @@ class ExactLiraSearchComponent internal constructor(
         assignment = null
         outcome = null
         candidate = null
-        if (systemDelegate.isInitialized()) system.core.clearFloatCandidate()
+        if (systemDelegate.isInitialized()) {
+            system.core.retractStrictLevels(decisionLevel)
+            system.core.clearFloatCandidate()
+        }
         pointHints.clearActive()
         dirty = true
     }

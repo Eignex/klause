@@ -1,6 +1,5 @@
 package com.eignex.klause.localsearch
 
-import com.eignex.klause.factor.scheduling.Cumulative
 import com.eignex.klause.localsearch.scoring.MoveScoring
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.IncrementalObjective
@@ -128,26 +127,56 @@ internal fun LocalSearchState.repairNetDeltaAt(sink: MoveSink, index: Int, weigh
     if (cost == 0L || !probe.hasCumulativeFactors) {
         return if (weighted) weightedNetDeltaAt(sink, index) else netDeltaAt(sink, index).toDouble()
     }
-    if (canScoreWithoutCumulativeProbeAt(sink, index)) {
-        return if (weighted && weights.allocated) {
-            weightedNetDeltaAt(sink, index)
-        } else {
-            netDeltaAt(sink, index).toDouble()
-        }
+    if (!feedsDefinitionsAt(sink, index)) {
+        return refinedPrimitiveNetDeltaAt(sink, index, weighted && weights.allocated)
     }
     val result = evaluateMove(sink.moveAt(index), refineCumulative = true, weightedResidual = weighted)
     val primary = if (weighted) result.weightedNetDelta else result.netDelta.toDouble()
     return primary + result.cumulativeDelta
 }
 
-private fun LocalSearchState.canScoreWithoutCumulativeProbeAt(sink: MoveSink, index: Int): Boolean {
-    if (feedsDefinitionsAt(sink, index)) return false
-    val occurrences = when {
-        sink.isIntSetAt(index) -> projection.intOccurrences[sink.varIdAt(index)]
-        sink.isRealSetAt(index) -> projection.realOccurrences[sink.varIdAt(index)]
-        else -> projection.boolOccurrences[sink.varIdAt(index)]
+private fun LocalSearchState.refinedPrimitiveNetDeltaAt(sink: MoveSink, index: Int, useWeights: Boolean): Double {
+    val w = if (useWeights) weights.factorWeights else null
+    var sum = 0.0
+    when {
+        sink.isIntSetAt(index) -> {
+            val v = sink.varIdAt(index)
+            val nv = sink.intValueAt(index)
+            for (fid in projection.intOccurrences[v]) {
+                checkScoringWork()
+                val f = factors[fid]
+                val d = if (f is RefinedViolationInvariant) {
+                    f.refinedDeltaIfIntSet(this, fid, v, nv)
+                } else {
+                    f.deltaIfIntSet(this, fid, v, nv).toDouble()
+                }
+                if (d != 0.0) sum += if (w != null) w[fid] * d else d
+            }
+        }
+        sink.isRealSetAt(index) -> {
+            val v = sink.varIdAt(index)
+            val nv = sink.realValueAt(index)
+            for (fid in projection.realOccurrences[v]) {
+                checkScoringWork()
+                val d = factors[fid].deltaIfRealSet(this, fid, v, nv).toDouble()
+                if (d != 0.0) sum += if (w != null) w[fid] * d else d
+            }
+        }
+        else -> {
+            val v = sink.varIdAt(index)
+            for (fid in projection.boolOccurrences[v]) {
+                checkScoringWork()
+                val f = factors[fid]
+                val d = if (f is RefinedViolationInvariant) {
+                    f.refinedDeltaIfBoolFlipped(this, fid, v)
+                } else {
+                    f.deltaIfBoolFlipped(this, fid, v).toDouble()
+                }
+                if (d != 0.0) sum += if (w != null) w[fid] * d else d
+            }
+        }
     }
-    return occurrences.none { problem.factors[it] is Cumulative }
+    return sum
 }
 
 internal fun LocalSearchState.confChangedAt(sink: MoveSink, index: Int): Boolean {

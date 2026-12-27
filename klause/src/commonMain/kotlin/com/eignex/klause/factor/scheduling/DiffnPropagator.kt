@@ -2,6 +2,7 @@ package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAntecedents
 import com.eignex.klause.factor.scheduling.internals.schedulingSort
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.CrossFactorPropagator
 import com.eignex.klause.propagation.DiffnEnd
@@ -17,6 +18,8 @@ import com.eignex.klause.propagation.collectLevelsForVars
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.klause.propagation.seedConflictFactor
+import com.eignex.klause.util.partitionPoint
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
@@ -42,6 +45,7 @@ internal class DiffnPropagator(
     private val x = Axis(xs, widths, widthVars, affineEnds?.x)
     private val y = Axis(ys, heights, heightVars, affineEnds?.y)
     private val coupledOrigins = if (varSize) findCoupledOrigins() else IntArray(0)
+    private val uniqueOrigins = !varSize && hasUniqueOrigins()
     private val hasDegenerateFixedSize = !varSize &&
         (widths.any { it < 0L || (!nonStrict && it == 0L) } || heights.any { it < 0L || (!nonStrict && it == 0L) })
 
@@ -75,6 +79,13 @@ internal class DiffnPropagator(
 
     fun hasPositiveArea(state: PropagationState, box: Int): Boolean =
         x.minimum(state, box) > 0 && y.minimum(state, box) > 0
+
+    private fun hasUniqueOrigins(): Boolean {
+        val seen = IntHashSet(2 * n)
+        for (origin in x.origins) if (!seen.add(origin)) return false
+        for (origin in y.origins) if (!seen.add(origin)) return false
+        return true
+    }
 
     private fun findCoupledOrigins(): IntArray {
         val axes = arrayOf(x, y)
@@ -293,7 +304,18 @@ internal class DiffnPropagator(
         private val ends = LongArrayList()
         private val orthogonalStarts = LongArrayList()
         private val orthogonalEnds = LongArrayList()
-        private val starts = LongArrayList()
+        private val yCoords = LongArrayList()
+        private val eventX = LongArrayList()
+        private val eventCode = IntArrayList()
+        private var yLeft = emptyIntArray()
+        private var yRight = emptyIntArray()
+        private var segAdd = emptyIntArray()
+        private var segMin = emptyIntArray()
+        private var sweepHasFeasible = false
+        private var sweepFirst = 0L
+        private var sweepLast = 0L
+        private var compulsoryIds: IntArrayList? = null
+        private var inCompulsory: BooleanArray? = null
 
         private fun now() = Region(state, state.undo.size, state.currentLevel, xAxis, expanded)
 
@@ -319,7 +341,33 @@ internal class DiffnPropagator(
             return false
         }
 
+        private fun hasCompulsoryPart(j: Int): Boolean {
+            val w = primary.minimum(state, j)
+            val h = orthogonal.minimum(state, j)
+            if (w <= 0L || h <= 0L) return false
+            val pc = state.intDomains[pos[j]]
+            if (pc.max > endCell(primary, j, pc.min, w)) return false
+            val oc = state.intDomains[opos[j]]
+            return oc.max <= endCell(orthogonal, j, oc.min, h)
+        }
+
         fun run(): Boolean {
+            if (!expanded) {
+                val ids = IntArrayList()
+                val marks = if (uniqueOrigins) BooleanArray(n) else null
+                for (j in 0 until n) {
+                    state.finiteWork.check()
+                    if (hasCompulsoryPart(j)) {
+                        ids.add(j)
+                        if (marks != null) marks[j] = true
+                    }
+                }
+                if (ids.isEmpty()) return true
+                if (uniqueOrigins) {
+                    compulsoryIds = ids
+                    inCompulsory = marks
+                }
+            }
             for (i in 0 until n) {
                 state.finiteWork.check()
                 val width = primary.minimum(state, i)
@@ -337,20 +385,33 @@ internal class DiffnPropagator(
             val pMin = p.min
             val pMax = p.max
             collect(i, width, height)
-            if (entries.isEmpty()) return true
-            val order = state.schedulingSort(entries.size).sort(entries.size) { a, b ->
+            val m = entries.size
+            if (m == 0) return true
+            if (pMin == pMax) {
+                val order = state.schedulingSort(m).sort(m) { a, b ->
+                    orthogonalStarts[a].compareTo(orthogonalStarts[b])
+                }
+                return feasibleColumn(pMin, o.min, o.max, order) || failStuck(i)
+            }
+            var touchesMin = false
+            var touchesMax = false
+            for (r in 0 until m) {
+                if (entries[r] <= pMin) touchesMin = true
+                if (ends[r] >= pMax) touchesMax = true
+                if (touchesMin && touchesMax) break
+            }
+            if (!touchesMin && !touchesMax) return true
+            val order = state.schedulingSort(m).sort(m) { a, b ->
                 orthogonalStarts[a].compareTo(orthogonalStarts[b])
             }
-            if (pMin == pMax) return feasibleColumn(pMin, o.min, o.max, order) || failStuck(i)
+            val minBlocked = touchesMin && !feasibleColumn(pMin, o.min, o.max, order)
+            val maxBlocked = touchesMax && !feasibleColumn(pMax, o.min, o.max, order)
+            if (!minBlocked && !maxBlocked) return true
 
-            starts.sort()
-            var first = 0
-            while (first < starts.size && !feasibleColumn(starts[first], o.min, o.max, order)) first++
-            if (first == starts.size) return failStuck(i)
-            var last = starts.size - 1
-            while (last > first && !feasibleColumn(starts[last], o.min, o.max, order)) last--
-            val newMin = starts[first]
-            val newMax = if (last + 1 < starts.size) starts[last + 1] - 1L else pMax
+            sweepFeasibleRange(pMin, pMax, o.min, o.max, m)
+            if (!sweepHasFeasible) return failStuck(i)
+            val newMin = sweepFirst
+            val newMax = sweepLast
 
             if (expanded && (newMin > pMin || newMax < pMax)) {
                 sharedOrderConflict(state, factorId, xAxis, i, newMin > pMin, newMax < pMax)?.let {
@@ -366,7 +427,132 @@ internal class DiffnPropagator(
             if (newMax < pMax && !state.tightenIntMax(pos[i], newMax, movedReason(i, false, newMax))) {
                 return failMove(i, false, newMax)
             }
+            val marks = inCompulsory
+            if (marks != null && !marks[i] && (newMin > pMin || newMax < pMax) && hasCompulsoryPart(i)) {
+                marks[i] = true
+                compulsoryIds?.add(i)
+            }
             return true
+        }
+
+        // O(m log m) sweep-line with a min-cover segment tree over compressed orthogonal intervals,
+        // finding the earliest and latest column in `[pMin, pMax]` that leaves an uncovered orthogonal coordinate.
+        private fun sweepFeasibleRange(pMin: Long, pMax: Long, oMin: Long, oMax: Long, m: Int) {
+            val yCount = compressOrthogonalCoords(oMin, oMax, m)
+            val evCount = buildSweepEvents(pMin, pMax, oMin, oMax, m, yCount)
+            val evOrder = state.schedulingSort(evCount).sort(evCount) { a, b ->
+                eventX[a].compareTo(eventX[b])
+            }
+            val treeSize = maxOf(4, 4 * yCount)
+            if (segAdd.size < treeSize) {
+                segAdd = IntArray(treeSize)
+                segMin = IntArray(treeSize)
+            } else {
+                segAdd.fill(0, 0, treeSize)
+                segMin.fill(0, 0, treeSize)
+            }
+            var prevX = pMin
+            var hasFeasible = false
+            var firstFeasible = pMin
+            var lastFeasible = pMax
+            var idx = 0
+            while (idx < evCount) {
+                state.finiteWork.check()
+                val ex = eventX[evOrder[idx]]
+                if (ex > prevX && segMin[1] == 0) {
+                    if (!hasFeasible) {
+                        hasFeasible = true
+                        firstFeasible = prevX
+                    }
+                    lastFeasible = ex - 1L
+                }
+                while (idx < evCount && eventX[evOrder[idx]] == ex) {
+                    val code = eventCode[evOrder[idx++]]
+                    val r = if (code >= 0) code else code.inv()
+                    val delta = if (code >= 0) 1 else -1
+                    segUpdate(1, 0, yCount - 1, yLeft[r], yRight[r], delta)
+                }
+                prevX = ex
+            }
+            if (segMin[1] == 0) {
+                if (!hasFeasible) {
+                    hasFeasible = true
+                    firstFeasible = prevX
+                }
+                lastFeasible = pMax
+            }
+            sweepHasFeasible = hasFeasible
+            sweepFirst = firstFeasible
+            sweepLast = lastFeasible
+        }
+
+        private fun compressOrthogonalCoords(oMin: Long, oMax: Long, m: Int): Int {
+            yCoords.clear()
+            yCoords.add(oMin)
+            for (r in 0 until m) {
+                val yLo = maxOf(orthogonalStarts[r], oMin)
+                val yHi = minOf(orthogonalEnds[r], oMax)
+                yCoords.add(yLo)
+                if (yHi < oMax) yCoords.add(yHi + 1L)
+            }
+            yCoords.sort()
+            var yCount = 0
+            for (k in 0 until yCoords.size) {
+                val v = yCoords[k]
+                if (yCount == 0 || yCoords[yCount - 1] != v) yCoords[yCount++] = v
+            }
+            return yCount
+        }
+
+        @Suppress("LongParameterList")
+        private fun buildSweepEvents(
+            pMin: Long,
+            pMax: Long,
+            oMin: Long,
+            oMax: Long,
+            m: Int,
+            yCount: Int,
+        ): Int {
+            if (yLeft.size < m) {
+                yLeft = IntArray(m)
+                yRight = IntArray(m)
+            }
+            eventX.clear()
+            eventCode.clear()
+            for (r in 0 until m) {
+                val yLo = maxOf(orthogonalStarts[r], oMin)
+                val yHi = minOf(orthogonalEnds[r], oMax)
+                yLeft[r] = partitionPoint(0, yCount) { yCoords[it] < yLo }
+                yRight[r] = if (yHi >= oMax) {
+                    yCount - 1
+                } else {
+                    partitionPoint(0, yCount) { yCoords[it] < yHi + 1L } - 1
+                }
+                val xLo = maxOf(entries[r], pMin)
+                val xHi = minOf(ends[r], pMax)
+                eventX.add(xLo)
+                eventCode.add(r)
+                if (xHi < pMax) {
+                    eventX.add(xHi + 1L)
+                    eventCode.add(r.inv())
+                }
+            }
+            return eventX.size
+        }
+
+        private fun segUpdate(node: Int, nl: Int, nr: Int, ql: Int, qr: Int, delta: Int) {
+            if (ql <= nl && nr <= qr) {
+                segAdd[node] += delta
+            } else {
+                val mid = (nl + nr) ushr 1
+                if (ql <= mid) segUpdate(node shl 1, nl, mid, ql, qr, delta)
+                if (qr > mid) segUpdate((node shl 1) or 1, mid + 1, nr, ql, qr, delta)
+            }
+            segMin[node] = if (nl == nr) {
+                segAdd[node]
+            } else {
+                segAdd[node] + minOf(segMin[node shl 1], segMin[(node shl 1) or 1])
+            }
         }
 
         private fun collect(i: Int, width: Long, height: Long) {
@@ -374,40 +560,65 @@ internal class DiffnPropagator(
             ends.clear()
             orthogonalStarts.clear()
             orthogonalEnds.clear()
-            starts.clear()
             val p = state.intDomains[pos[i]]
             val o = state.intDomains[opos[i]]
             val movingPrimary = if (expanded) liveAffineEnd(primary, i) else null
             val movingOrthogonal = if (expanded) liveAffineEnd(orthogonal, i) else null
             val movingPEnd = movingPrimary?.let { linkedEndCell(it) } ?: Long.MIN_VALUE
             val movingOEnd = movingOrthogonal?.let { linkedEndCell(it) } ?: Long.MIN_VALUE
-            starts.add(p.min)
-            for (j in 0 until n) {
-                state.finiteWork.check()
-                if (j == i) continue
-                val w = primary.minimum(state, j)
-                val h = orthogonal.minimum(state, j)
-                if (w <= 0L || h <= 0L) continue
-                val pc = state.intDomains[pos[j]]
-                val pEnd = endCell(primary, j, pc.min, w)
-                if (pEnd < p.min || (!expanded && pc.max > pEnd)) continue
-                val pEntry = if (movingPrimary != null && movingPEnd >= pc.max) Long.MIN_VALUE
-                else firstBlockedOrigin(pc.max, width)
-                if (pEntry > minOf(p.max, pEnd)) continue
-                val oc = state.intDomains[opos[j]]
-                val oEnd = endCell(orthogonal, j, oc.min, h)
-                if (oEnd < o.min || (!expanded && oc.max > oEnd)) continue
-                val oEntry = if (movingOrthogonal != null && movingOEnd >= oc.max) Long.MIN_VALUE
-                else firstBlockedOrigin(oc.max, height)
-                if (oEntry > minOf(o.max, oEnd)) continue
-
-                entries.add(pEntry)
-                ends.add(pEnd)
-                orthogonalStarts.add(oEntry)
-                orthogonalEnds.add(oEnd)
-                if (pEntry > p.min) starts.add(pEntry)
-                if (pEnd < p.max) starts.add(pEnd + 1L)
+            val ids = compulsoryIds
+            if (ids != null) {
+                for (k in 0 until ids.size) {
+                    addObstacle(
+                        i, ids[k], width, height, p, o,
+                        movingPrimary, movingOrthogonal, movingPEnd, movingOEnd,
+                    )
+                }
+            } else {
+                for (j in 0 until n) {
+                    addObstacle(
+                        i, j, width, height, p, o,
+                        movingPrimary, movingOrthogonal, movingPEnd, movingOEnd,
+                    )
+                }
             }
+        }
+
+        @Suppress("LongParameterList")
+        private fun addObstacle(
+            i: Int,
+            j: Int,
+            width: Long,
+            height: Long,
+            p: IntDomain,
+            o: IntDomain,
+            movingPrimary: DiffnEnd?,
+            movingOrthogonal: DiffnEnd?,
+            movingPEnd: Long,
+            movingOEnd: Long,
+        ) {
+            state.finiteWork.check()
+            if (j == i) return
+            val w = primary.minimum(state, j)
+            val h = orthogonal.minimum(state, j)
+            if (w <= 0L || h <= 0L) return
+            val pc = state.intDomains[pos[j]]
+            val pEnd = endCell(primary, j, pc.min, w)
+            if (pEnd < p.min || (!expanded && pc.max > pEnd)) return
+            val pEntry = if (movingPrimary != null && movingPEnd >= pc.max) Long.MIN_VALUE
+            else firstBlockedOrigin(pc.max, width)
+            if (pEntry > minOf(p.max, pEnd)) return
+            val oc = state.intDomains[opos[j]]
+            val oEnd = endCell(orthogonal, j, oc.min, h)
+            if (oEnd < o.min || (!expanded && oc.max > oEnd)) return
+            val oEntry = if (movingOrthogonal != null && movingOEnd >= oc.max) Long.MIN_VALUE
+            else firstBlockedOrigin(oc.max, height)
+            if (oEntry > minOf(o.max, oEnd)) return
+
+            entries.add(pEntry)
+            ends.add(pEnd)
+            orthogonalStarts.add(oEntry)
+            orthogonalEnds.add(oEnd)
         }
 
         private fun endCell(axis: Axis, i: Int, origin: Long, size: Long): Long {

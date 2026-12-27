@@ -13,7 +13,11 @@ import kotlin.random.Random
 // restarts, since the conflict structure is a property of the constraint network.
 internal class ConflictOrdering(private val base: VariableSelector) :
     VariableSelector,
-    SelectorConfigKeyed {
+    SelectorConfigKeyed,
+    SelectorNeeds {
+
+    override val needsConflictFactors: Boolean get() = base.needsConflictFactors()
+    override val needsPropagationImplied: Boolean get() = base.needsPropagationImplied()
 
     override fun fresh() = ConflictOrdering(base.fresh())
 

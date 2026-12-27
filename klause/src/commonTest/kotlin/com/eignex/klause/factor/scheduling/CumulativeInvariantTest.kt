@@ -1003,6 +1003,46 @@ class CumulativeInvariantTest {
         return stateOf(problem, linearized, assumptions)
     }
 
+    @Test
+    fun `capacity aware seeding should pack concurrent tasks within tight horizons`() {
+        val factor = Cumulative(
+            intArrayOf(0, 1, 2, 3),
+            longArrayOf(4, 4, 4, 4),
+            longArrayOf(2, 2, 2, 2),
+            capacity = 4,
+        )
+        // Serial seeding needs horizon 16; capacity 4 fits two tasks in parallel in horizon 8 (starts in [0, 4]).
+        val problem = intProblem(factor, *Array(4) { IntDomain(0, 4) })
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
+
+        assertTrue(state.factors[0].seedFeasible(state, 0))
+        state.recompute()
+        assertEquals(0L, state.cost)
+    }
+
+    @Test
+    fun `direct refined cumulative delta should match probe evaluation above soft cap`() {
+        val factor = Cumulative(
+            intArrayOf(0, 1, 2, 3),
+            longArrayOf(50, 50, 50, 50),
+            longArrayOf(3, 3, 3, 3),
+            capacity = 2,
+        )
+        val problem = intProblem(factor, *Array(4) { IntDomain(0, 100) })
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(3))
+        state.violationSoftCap = 16
+        state.assignAndRecompute(0, 0, 0, 0)
+        state.weights.factorWeights[0] = 2.5
+
+        for (target in listOf(5L, 25L, 60L)) {
+            val move = IntSet(0, target)
+            val probeEval = state.evaluateMove(move, refineCumulative = true, weightedResidual = true)
+            val expected = probeEval.weightedNetDelta + probeEval.cumulativeDelta
+            val direct = state.repairNetDelta(move, weighted = true)
+            assertEquals(expected, direct, 1e-9)
+        }
+    }
+
     private fun stateOf(problem: Problem, network: InvariantNetwork, assumptions: Assumptions): LocalSearchState =
         LocalSearchState(LocalSearchModel.open(problem), Random(3), assumptions).also { it.invariants = network }
 }

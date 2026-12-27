@@ -114,10 +114,12 @@ internal data class LpEngineTuning(
     // Exact folds one Farkas ray may take before its check; exceeding returns null and falls back to an uncited
     // refutation ray or parent route.
     val maxExactFarkasFolds: Int = 8,
-    // Minimum tableau-cut violation score (default in `FloatLpMargins.kt`) and largest candidate divisors evaluated
-    // per tableau row for optional GMI/MIR cut generation; smaller divisors are skipped.
+    // Minimum tableau-cut violation score (default in `FloatLpMargins.kt`), largest candidate divisors evaluated
+    // per tableau row, and exact-rational bit-width ceiling for mixed-integer GMI cut generation; candidates
+    // exceeding these caps are skipped while keeping the base relaxation sound.
     val tableauMinViolation: Double = DEFAULT_TABLEAU_MIN_VIOLATION,
     val maxTableauCutDivisors: Int = 32,
+    val maxTableauExactBits: Int = 128,
     // Retained component deductions: exceeding cache bytes skips caching and recomputes on miss; excess unadmitted
     // blocks are packed into block-diagonal groups.
     val maxComponentDeductionCacheBytes: Long = 8L * 1024L * 1024L,
@@ -219,6 +221,7 @@ internal data class LpEngineTuning(
         require(maxExactFarkasFolds >= 0) { "maxExactFarkasFolds must be non-negative" }
         require(tableauMinViolation.isFinite() && tableauMinViolation > 0.0) { "tableauMinViolation must be positive" }
         require(maxTableauCutDivisors >= 0) { "maxTableauCutDivisors must be non-negative" }
+        require(maxTableauExactBits >= 1) { "maxTableauExactBits must be positive" }
         require(maxComponentDeductionCacheBytes >= 0L) { "maxComponentDeductionCacheBytes must be non-negative" }
         require(maxUnadmittedComponentOwners >= 1) { "maxUnadmittedComponentOwners must be positive" }
     }
