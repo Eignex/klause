@@ -35,4 +35,21 @@ class ChbTest {
 
         assertEquals(VarRef.Bool(2), chb.pick(session, rng))
     }
+
+    @Test
+    fun `retracted variables should return to the heap via onUnassign`() {
+        val session = PropagationSession(Problem(3, 0, emptyArray(), emptyArray()))
+        val chb = Chb()
+        session.unassignListener = { v -> chb.onUnassign(VarRef.Bool(v)) }
+        chb.pick(session, rng)
+        chb.onConflict(null, BranchingConflict(intArrayOf(2)))
+        assertEquals(VarRef.Bool(2), chb.pick(session, rng))
+
+        val mark = session.push()
+        session.pinBool(2, true)
+        assertEquals(VarRef.Bool(0), chb.pick(session, rng))
+
+        session.pop(mark)
+        assertEquals(VarRef.Bool(2), chb.pick(session, rng))
+    }
 }

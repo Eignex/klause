@@ -50,6 +50,9 @@ internal class ArithmeticLearningBudget(
     // Whether [work] more units stay within this allowance and the containing work limit.
     fun affords(work: Long): Boolean =
         work <= state.workLimit - state.work && work <= limits.work - (state.work - initialWork)
+
+    // Whether [bytes] more allocation stays within this allowance.
+    fun affordsBytes(bytes: Long): Boolean = bytes <= limits.allocationBytes - allocation
 }
 
 internal fun PropagationState.checkIntegerScalarWork(left: BigInt, right: BigInt = left) {
@@ -66,7 +69,7 @@ internal fun PropagationState.checkIntegerComparisonWork(
     if (budget == null) spendIntegerWork(units) else budget.spend(work = units)
 }
 
-private fun PropagationState.spendIntegerWork(units: Long) {
+internal fun PropagationState.spendIntegerWork(units: Long) {
     if (units > workLimit - work) throw FinitePropagationInterrupted()
     if (units > 64) finiteWork.checkNow() else finiteWork.check()
     work += units

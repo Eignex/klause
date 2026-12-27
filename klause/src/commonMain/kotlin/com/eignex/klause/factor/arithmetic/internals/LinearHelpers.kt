@@ -630,6 +630,7 @@ private fun excludeNotEqualValues(
         if (subOverflows(bound, otherLo)) continue
         val rhs = bound - otherLo
         val forbidden = integralQuotientOrNull(rhs, c) ?: continue
+        if (forbidden !in d) continue
         val ant = if (rootFact) {
             null
         } else {

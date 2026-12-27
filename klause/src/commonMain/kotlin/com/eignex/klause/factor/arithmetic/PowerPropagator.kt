@@ -9,9 +9,21 @@ internal class PowerPropagator(private val base: Int, private val exponent: Int,
     private val variables = intArrayOf(base, result).distinct().toIntArray()
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
-        val premises = state.composeIntVarAtomAntecedents(variables)
-        if (exponent == 0) return state.tightenIntMin(result, 1L, premises) &&
-            state.tightenIntMax(result, 1L, premises)
+        var premisesComputed = false
+        var cachedPremises: IntArray? = null
+        fun premises(): IntArray? {
+            if (!premisesComputed) {
+                cachedPremises = state.composeIntVarAtomAntecedents(variables)
+                premisesComputed = true
+            }
+            return cachedPremises
+        }
+        if (exponent == 0) {
+            val rd = state.intDomains[result]
+            if (1L <= rd.min && 1L >= rd.max) return true
+            val p = premises()
+            return state.tightenIntMin(result, 1L, p) && state.tightenIntMax(result, 1L, p)
+        }
         val input = state.intDomains[base]
         val output = state.intDomains[result]
         val segments = if (exponent and 1 != 0) listOf(input.min to input.max) else
@@ -20,14 +32,23 @@ internal class PowerPropagator(private val base: Int, private val exponent: Int,
             powerPreimage(lo, hi, exponent, output.min, output.max) { state.work++ }
         }
         if (supported.isEmpty()) return false
-        if (!state.tightenIntMin(base, supported.minOf { it.first }, premises) ||
-            !state.tightenIntMax(base, supported.maxOf { it.second }, premises)) return false
+        val baseMin = supported.minOf { it.first }
+        val baseMax = supported.maxOf { it.second }
+        if (baseMin > input.min || baseMax < input.max) {
+            val p = premises()
+            if (baseMin > input.min && !state.tightenIntMin(base, baseMin, p)) return false
+            if (baseMax < state.intDomains[base].max && !state.tightenIntMax(base, baseMax, p)) return false
+        }
         val narrowed = state.intDomains[base]
         val first = saturatedIntegerPower(narrowed.min, exponent)
         val last = saturatedIntegerPower(narrowed.max, exponent)
         val lower = if (exponent and 1 == 0 && narrowed.min <= 0 && narrowed.max >= 0) 0L else minOf(first, last)
-        if (!state.tightenIntMin(result, lower, premises) ||
-            !state.tightenIntMax(result, maxOf(first, last), premises)) return false
+        val upper = maxOf(first, last)
+        if (lower > output.min || upper < output.max) {
+            val p = premises()
+            if (lower > output.min && !state.tightenIntMin(result, lower, p)) return false
+            if (upper < state.intDomains[result].max && !state.tightenIntMax(result, upper, p)) return false
+        }
         val span = state.intDomains[base].spanOrNull(POWER_FILTER_LIMIT)
         val values = span?.let { LongArray(it.size) { i -> it.valueAt(i) } }
         if (values != null) for (i in 0 until values.size) {
@@ -35,8 +56,9 @@ internal class PowerPropagator(private val base: Int, private val exponent: Int,
             val value = values[i]
             val image = integerPowerOrNull(value, exponent)
             if (image == null || image !in state.intDomains[result] || (base == result && image != value)) {
+                val p = premises()
                 val reason = if (image != null && image !in state.intDomains[result])
-                    (premises ?: intArrayOf()) + absentLiteral(state, result, image) else premises
+                    (p ?: intArrayOf()) + absentLiteral(state, result, image) else p
                 if (!state.excludeIntValue(base, value, reason)) return false
             }
         }
