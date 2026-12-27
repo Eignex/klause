@@ -13,7 +13,9 @@ import java.nio.file.StandardOpenOption.WRITE
 import java.util.concurrent.ConcurrentHashMap
 
 internal class CorpusStore(private val root: File, private val workspace: File = root) {
-    fun ensure(id: String, fetch: (File) -> Unit): File = locked(id) { cached(id, fetch) }
+    fun ensure(id: String, fetch: (File) -> Unit): File = locked(id) { cached(id, replace = false, fetch) }
+
+    fun refresh(id: String, fetch: (File) -> Unit): File = locked(id) { cached(id, replace = true, fetch) }
 
     fun member(
         id: String,
@@ -91,9 +93,9 @@ internal class CorpusStore(private val root: File, private val workspace: File =
         }
     }
 
-    private fun cached(id: String, fetch: (File) -> Unit): File {
+    private fun cached(id: String, replace: Boolean, fetch: (File) -> Unit): File {
         val collection = File(root, id)
-        if (!present(collection)) {
+        if (replace || !present(collection)) {
             val staging = File(root, ".fetch/$id").toPath()
             remove(staging)
             Files.createDirectories(staging)
@@ -101,24 +103,25 @@ internal class CorpusStore(private val root: File, private val workspace: File =
                 val content = staging.resolve("collection").toFile()
                 fetch(content)
                 check(present(content)) { "corpus collection '$id' is empty" }
-                Files.move(content.toPath(), collection.toPath(), ATOMIC_MOVE)
+                replaceDirectory(content.toPath(), collection.toPath(), staging)
             } finally {
                 remove(staging)
             }
         }
-        return if (root.canonicalFile == workspace.canonicalFile) collection else materialize(id, collection)
+        return if (root.canonicalFile == workspace.canonicalFile) collection else materialize(id, collection, replace)
     }
 
-    private fun materialize(id: String, collection: File): File {
+    private fun materialize(id: String, collection: File, replace: Boolean): File {
         val target = File(workspace, id)
-        if (present(target)) return target
+        if (!replace && present(target)) return target
         Files.createDirectories(workspace.toPath())
         val staging = Files.createTempDirectory(workspace.toPath(), ".copy-$id-")
         try {
+            val content = staging.resolve("collection")
             val source = collection.toPath()
             Files.walk(source).use { paths ->
                 paths.forEach { file ->
-                    val destination = staging.resolve(source.relativize(file))
+                    val destination = content.resolve(source.relativize(file))
                     when {
                         Files.isDirectory(file, NOFOLLOW_LINKS) -> Files.createDirectories(destination)
                         Files.isSymbolicLink(file) -> Files.copy(file, destination, NOFOLLOW_LINKS)
@@ -126,11 +129,30 @@ internal class CorpusStore(private val root: File, private val workspace: File =
                     }
                 }
             }
-            Files.move(staging, target.toPath(), ATOMIC_MOVE)
+            replaceDirectory(content, target.toPath(), staging)
         } finally {
             remove(staging)
         }
         return target
+    }
+
+    // Swaps `source` into `target` atomically under the collection lock, restoring `target` if the move fails.
+    private fun replaceDirectory(source: Path, target: Path, staging: Path) {
+        val previous = staging.resolve("previous")
+        val hadPrevious = Files.exists(target, NOFOLLOW_LINKS)
+        if (hadPrevious) Files.move(target, previous, ATOMIC_MOVE)
+        try {
+            Files.move(source, target, ATOMIC_MOVE)
+        } catch (failure: Throwable) {
+            if (hadPrevious && !Files.exists(target, NOFOLLOW_LINKS)) {
+                try {
+                    Files.move(previous, target, ATOMIC_MOVE)
+                } catch (_: IOException) {
+                    // Best-effort rollback; preserve the original failure.
+                }
+            }
+            throw failure
+        }
     }
 
     private fun linkOrCopy(source: Path, destination: Path) {

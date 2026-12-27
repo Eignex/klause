@@ -132,4 +132,44 @@ class CorpusStoreTest {
         assertEquals("requested", File(collection, "model.opb").readText())
         assertEquals(listOf("requested"), workspace.list()!!.toList())
     }
+
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `refresh replaces an existing cached collection`(shared: Boolean, @TempDir root: File) {
+        val cache = File(root, "cache")
+        val workspace = if (shared) File(root, "workspace") else cache
+        val store = CorpusStore(cache, workspace)
+        store.ensure("fixture") { staging ->
+            staging.mkdirs()
+            File(staging, "model.lp").writeText("stale content")
+        }
+
+        val refreshed = store.refresh("fixture") { staging ->
+            staging.mkdirs()
+            File(staging, "model.lp").writeText("fresh content")
+        }
+
+        assertEquals(File(workspace, "fixture"), refreshed)
+        assertEquals("fresh content", File(refreshed, "model.lp").readText())
+        assertEquals("fresh content", File(cache, "fixture/model.lp").readText())
+    }
+
+    @Test
+    fun `a failed refresh keeps the existing cached collection intact`(@TempDir root: File) {
+        val store = CorpusStore(root)
+        store.ensure("fixture") { staging ->
+            staging.mkdirs()
+            File(staging, "model.lp").writeText("existing content")
+        }
+
+        assertFailsWith<IOException> {
+            store.refresh("fixture") { staging ->
+                staging.mkdirs()
+                File(staging, "model.lp").writeText("partial")
+                throw IOException("upstream failure")
+            }
+        }
+
+        assertEquals("existing content", File(root, "fixture/model.lp").readText())
+    }
 }

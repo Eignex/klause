@@ -938,6 +938,57 @@ class IndexedPlanningTest {
         }
 
     @Test
+    fun `materialize inputs refreshes a stale cached collection when committed checksum differs`() =
+        withCache { cache ->
+            val workspace = File(cache, "workspace")
+            val upstream = File(cache, "upstream").apply { mkdirs() }
+            File(upstream, "bqp0.txt").writeText("fresh source\n")
+            val converted = ExternalCollection(
+                "refresh-fixture",
+                upstream.toURI().toString(),
+                "test",
+                "stale cache refresh fixture",
+                FetchMethod.Files(listOf("bqp0.txt"), "lp") { name, text -> listOf("$name-1" to text) },
+            )
+            val expectedDir = File(cache, "expected").apply { mkdirs() }
+            File(expectedDir, "bqp0-1.lp").writeText("fresh source\n")
+            CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources(converted.id, expectedDir), workspace)
+            val stale = File(cache, "${converted.id}/bqp0-1.lp").apply {
+                parentFile.mkdirs()
+                writeText("stale source\n")
+            }
+            CorpusFiles.compress(stale)
+            val ref = ProblemRef(
+                "bqp0-1",
+                Format.LP,
+                ProblemSource.External(converted, "bqp0-1.lp"),
+                Category.OPTIMIZATION,
+                Expected.Unknown,
+            )
+
+            withSystemProperties(
+                "klause.workspace.root" to workspace.path,
+                "klause.bench.corpusCache" to cache.path,
+                "klause.bench.corpus.shared" to "false",
+                "klause.bench.declaredInputs" to "false",
+                "klause.bench.materializeInputs" to "false",
+            ) {
+                assertFailsWith<IllegalArgumentException> { LabInputs.resolve(ref, inputOnly = true) }
+            }
+
+            val inputs = withSystemProperties(
+                "klause.workspace.root" to workspace.path,
+                "klause.bench.corpusCache" to cache.path,
+                "klause.bench.corpus.shared" to "false",
+                "klause.bench.declaredInputs" to "true",
+                "klause.bench.materializeInputs" to "true",
+            ) { LabInputs.resolve(ref, inputOnly = true) }
+
+            assertEquals(sha256("fresh source\n"), inputs.single().sha256)
+            assertEquals("fresh source\n", stale.readText())
+        }
+
+    @Test
     fun `declared tree checksum matches sibling-prefix directories independently of hyphen sort order`() =
         withCache { cache ->
             val corpus = File(cache, "corpus")

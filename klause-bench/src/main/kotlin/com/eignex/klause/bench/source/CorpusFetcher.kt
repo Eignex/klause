@@ -12,6 +12,7 @@ import java.io.InputStream
 import java.lang.Boolean.getBoolean
 import java.net.URI
 import java.nio.file.Files
+import java.util.concurrent.ConcurrentHashMap
 import java.util.zip.CRC32
 import java.util.zip.CheckedInputStream
 import java.util.zip.GZIPInputStream
@@ -201,8 +202,27 @@ internal object CorpusFetcher {
 
     // The cache cap never evicts collections resolved in this JVM.
     private val usedThisRun: MutableSet<String> = HashSet()
+    private val refreshedThisRun: MutableSet<Pair<String, String>> = ConcurrentHashMap.newKeySet()
 
     fun cache(): CorpusCache = CorpusCache(storageRoot, CorpusCache.configuredCapBytes(), usedThisRun, log = ::log)
+
+    // Re-fetches a whole collection directly from its upstream source, bypassing any stale local cache or mirror pack,
+    // at most once per storage root in this JVM.
+    fun refresh(collection: ExternalCollection): Boolean {
+        if (collection.fetch is FetchMethod.SelectiveZip || collection.fetch is FetchMethod.HttpFiles) return false
+        val key = storageRoot.canonicalPath to collection.id
+        if (!refreshedThisRun.add(key)) return false
+        val cache = cache()
+        cache.markUsed(collection.id)
+        CorpusStore(storageRoot, cacheRoot).refresh(collection.id) { dir ->
+            cache.enforce()
+            log("refreshing '${collection.id}' (${collection.license}) — ${collection.reason}")
+            fetchCollection(collection, dir)
+        }
+        cache.recordSize(collection.id)
+        cache.enforce()
+        return true
+    }
 
     // A fetch evicts least recently used collections to fit the cache cap, before and after it lands.
     fun ensure(collection: ExternalCollection): File {
@@ -223,33 +243,7 @@ internal object CorpusFetcher {
             }
             cache.enforce()
             log("fetching '${collection.id}' (${collection.license}) — ${collection.reason}")
-            when (val method = collection.fetch) {
-                is FetchMethod.GitClone -> gitClone(collection, method, dir)
-
-                FetchMethod.Tarball -> tarball(collection, dir)
-
-                FetchMethod.Tar -> tar(collection, dir)
-
-                FetchMethod.TarballZst -> tarballZst(collection, dir)
-
-                FetchMethod.Zip -> zip(collection, dir)
-
-                is FetchMethod.SelectiveZip -> zip(collection, dir)
-
-                is FetchMethod.ZipArchives -> zipArchives(collection, method, dir)
-
-                is FetchMethod.HttpFiles -> httpFiles(collection, method, dir)
-
-                is FetchMethod.ZipMember -> {
-                    CorpusZipSelection(downloads).fetch(URI(collection.url), method, dir)
-                    compress(dir)
-                }
-
-                is FetchMethod.Files -> files(collection, method, dir)
-
-                is FetchMethod.GbdFiles -> gbdFiles(collection, method, dir)
-            }
-            collection.extensionless?.let { (marker, ext) -> nameBare(dir, marker, ext) }
+            fetchCollection(collection, dir)
             if (remote != null && mirrorWrite()) {
                 runCatching { packed = remote.publish(collection.id, dir) }.onFailure {
                     System.err.println("corpus mirror publication deferred: ${it.javaClass.simpleName}")
@@ -272,6 +266,36 @@ internal object CorpusFetcher {
             cache.enforce()
         }
         return directory
+    }
+
+    private fun fetchCollection(collection: ExternalCollection, dir: File) {
+        when (val method = collection.fetch) {
+            is FetchMethod.GitClone -> gitClone(collection, method, dir)
+
+            FetchMethod.Tarball -> tarball(collection, dir)
+
+            FetchMethod.Tar -> tar(collection, dir)
+
+            FetchMethod.TarballZst -> tarballZst(collection, dir)
+
+            FetchMethod.Zip -> zip(collection, dir)
+
+            is FetchMethod.SelectiveZip -> zip(collection, dir)
+
+            is FetchMethod.ZipArchives -> zipArchives(collection, method, dir)
+
+            is FetchMethod.HttpFiles -> httpFiles(collection, method, dir)
+
+            is FetchMethod.ZipMember -> {
+                CorpusZipSelection(downloads).fetch(URI(collection.url), method, dir)
+                compress(dir)
+            }
+
+            is FetchMethod.Files -> files(collection, method, dir)
+
+            is FetchMethod.GbdFiles -> gbdFiles(collection, method, dir)
+        }
+        collection.extensionless?.let { (marker, ext) -> nameBare(dir, marker, ext) }
     }
 
     private fun member(collection: ExternalCollection, relative: String): File {
