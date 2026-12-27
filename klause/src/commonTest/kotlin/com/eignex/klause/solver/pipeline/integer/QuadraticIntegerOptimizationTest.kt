@@ -108,6 +108,29 @@ class QuadraticIntegerOptimizationTest {
     }
 
     @Test
+    fun `a sliced integer recession proof should retain the same checked point as uninterrupted search`() {
+        val source = integerProblem(PolynomialRealFormula.Constant(true))
+        val objective = squares(integerVariable(), weight = -1)
+        val whole = assertIs<QuadraticOptimizationResult.Unbounded>(backtrack(source, objective).result)
+        val params = NonlinearIntegerTheoryParams()
+        val adapter = QuadraticIntegerOptimization(
+            source, objective, params, FiniteEngine.BACKTRACK, ObjectiveSense.MINIMIZE,
+            QuadraticNativeScope(params.polynomial), source.pipelineRequest().preparedPlan,
+        )
+        val handle = assertIs<QuadraticPortfolioSearch>(
+            adapter.worker(ExecutionStrategy.COMPLETE).newResumableSearch { Double.POSITIVE_INFINITY },
+        )
+
+        val result = handle.use {
+            var slices = 0
+            while (!it.isDone && slices++ < 1024) it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 64) { }
+            assertIs<QuadraticOptimizationResult.Unbounded>(it.completion)
+        }
+
+        assertEquals(whole.incumbent.sample.exactIntValue(0), result.incumbent.sample.exactIntValue(0))
+    }
+
+    @Test
     fun `recession projection should preserve coupled integer and real equality`() {
         val source = integerBesideReal(
             PolynomialRealFormula.Atom(
