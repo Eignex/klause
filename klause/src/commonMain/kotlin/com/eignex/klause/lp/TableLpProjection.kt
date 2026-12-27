@@ -49,7 +49,7 @@ internal fun Table.emitLpRelaxation(builder: RelaxationBuilder) {
     if (k == 0) return
     builder.row(selCols.toIntArray(), LongArray(k) { 1L }, LinearOp.EQ, 1L, Contribution.HULL)
     for (col in 0 until arity) {
-        builder.hullSumRow(k, xs[col], 1L, LinearOp.EQ, { selCols[it] }, { -tuples[rows[it] * arity + col] })
+        builder.hullSumRow(k, xs[col], -1L, LinearOp.EQ, { selCols[it] }, { tuples[rows[it] * arity + col] })
     }
 }
 

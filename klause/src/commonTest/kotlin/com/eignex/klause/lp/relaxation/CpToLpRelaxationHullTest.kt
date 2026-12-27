@@ -184,6 +184,25 @@ class CpToLpRelaxationHullTest {
         assertEquals(0.0, sol.primal(r.intColOf[1]), eps)
     }
 
+    @Test
+    fun `table hull should retain tuples containing Long MIN_VALUE`() {
+        val p = Problem(
+            numBoolVars = 0,
+            numIntVars = 2,
+            intDomains = arrayOf(IntDomain(Long.MIN_VALUE, 1L), IntDomain(0L, 1L)),
+            factors = arrayOf<Factor>(
+                Table(xs = intArrayOf(0, 1), tuples = longArrayOf(Long.MIN_VALUE, 0L, 1L, 1L)),
+            ),
+        )
+        val r = CpToLpRelaxation(p, LinearObjective(intCoefficients = longArrayOf(0L, 1L)), tableHull = true)
+            .build(PropagationSession(p))
+        val sol = solveLp(r.model)
+
+        assertEquals(FloatLpStatus.OPTIMAL, sol.status)
+        assertEquals(0.0, sol.objectiveValue, eps)
+        assertEquals(0.0, sol.primal(r.intColOf[1]), eps)
+    }
+
     private fun solveElement(p: Problem, obj: LinearObjective): Pair<LpSolution, LpRelaxation> {
         val r = CpToLpRelaxation(p, obj, elementHull = true).build(PropagationSession(p))
         return solveLp(r.model) to r
@@ -307,6 +326,30 @@ class CpToLpRelaxationHullTest {
 
         assertEquals(3, relaxation.model.n)
         assertEquals(3, relaxation.model.m)
+    }
+
+    @Test
+    fun `regular flow hull should scale storage with reachable states rather than total DFA states`() {
+        val numStates = 200_000
+        val len = 1_500
+        val transitions = LongArray(numStates).apply { this[0] = 1L }
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = len,
+            intDomains = Array(len) { IntDomain(1L, 1L) },
+            factors = arrayOf<Factor>(
+                Regular(IntArray(len) { it }, numStates, 1, transitions, q0 = 1, accepting = intArrayOf(1)),
+            ),
+        )
+
+        val relaxation = CpToLpRelaxation(
+            problem,
+            LinearObjective(intCoefficients = LongArray(len) { 1L }),
+            regularHull = true,
+        ).build(PropagationSession(problem))
+
+        assertEquals(len * 2, relaxation.model.n)
+        assertEquals(len * 2 + 1, relaxation.model.m)
     }
 
     @Test

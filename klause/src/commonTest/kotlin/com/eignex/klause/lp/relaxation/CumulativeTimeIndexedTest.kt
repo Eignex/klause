@@ -43,4 +43,20 @@ class CumulativeTimeIndexedTest {
         assertEquals(0.0, sumStartBound(p, intArrayOf(0, 1, 2), timeIndexed = false), eps)
         assertEquals(7.0, sumStartBound(p, intArrayOf(0, 1, 2), timeIndexed = true), eps)
     }
+
+    @Test
+    fun `time indexed relaxation should decline start boxes whose span or end overflows Long`() {
+        val p = intProblem(
+            arrayOf(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE - 1L)),
+            Cumulative(intArrayOf(0), longArrayOf(3L), longArrayOf(1L), 1L),
+        )
+        val obj = LinearObjective(intCoefficients = longArrayOf(0L))
+        val session = PropagationSession(p)
+
+        val bare = CpToLpRelaxation(p, obj, cumulativeTimeIndexed = false).build(session)
+        val timed = CpToLpRelaxation(p, obj, cumulativeTimeIndexed = true).build(session)
+
+        assertEquals(bare.model.n, timed.model.n)
+        assertEquals(bare.model.m, timed.model.m)
+    }
 }
