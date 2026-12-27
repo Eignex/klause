@@ -1,8 +1,14 @@
 package com.eignex.klause.theory.euf
 
 import com.eignex.klause.solver.search.ComponentCheck
+import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.toCheck
+import com.eignex.klause.theory.LateEntry
+import com.eignex.klause.theory.retractLate
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -53,8 +59,8 @@ internal data class SelectorAppRecord(
 /**
  * Live CDCL(T) algebraic datatype theory [SearchComponent] layered over [CongruenceClosureComponent].
  *
- * Implements the Barrett-Shikanian-Tinelli (2007) decision procedure via permanent dynamic lemmas on
- * [SearchContext.addLemma]: constructor clash, constructor injectivity, on-demand iterative acyclicity
+ * Implements the Barrett-Shikanian-Tinelli (2007) decision procedure via incremental propagation and
+ * on-demand leaf reasoning: constructor clash, constructor injectivity, on-demand iterative acyclicity
  * (occurs check) with minimal proof-forest conflict clauses, selector projection with total
  * uninterpreted wrong-constructor selectors, tester exhaustiveness/mutual-exclusion/congruence, and
  * constructor collapse with exact finite-datatype cardinalities.
@@ -80,24 +86,78 @@ class DatatypeTheoryComponent(
     internal fun attachArrays(arrayTheory: ArrayTheoryComponent) {
         arrays = arrayTheory
         recursiveCache.clear()
+        acyclicityDirty = true
     }
+
     private val sorts = MutableIntObjectMap<DatatypeSortSpec>()
     private val recursiveCache = MutableIntIntMap()
 
     private val constructorApps = ArrayList<ConstructorAppRecord>()
+    private val nonNullaryCtorApps = IntArrayList()
     private val constructorAppByTerm = MutableIntObjectMap<ConstructorAppRecord>()
     private val selectorApps = ArrayList<SelectorAppRecord>()
     private val selectorIntern = MutableLongIntMap()
 
     private val trackedTerms = ArrayList<TrackedTerm>()
     private val trackedTermIndex = MutableIntIntMap()
+    private val splitTrackedTerms = IntArrayList()
 
     // Per-term array of allocated tester literals (length = constructor count, -1 if unallocated).
     private val termTesters = MutableIntObjectMap<IntArray>()
+    private val allocatedTesterCount = MutableIntIntMap()
     private val termsWithTesters = IntArrayList()
+    private val testerWatchesByBoolVar = MutableIntObjectMap<ArrayList<TesterWatch>>()
     private val exhaustivenessEmitted = IntHashSet()
 
+    // Incremental per-E-class and per-trail indices restored in strict LIFO order on cc retraction.
+    private val repCtor = MutableIntIntMap()
+    private val selectorsByRep = MutableIntObjectMap<IntArrayList>()
+    private val testersByRep = MutableIntObjectMap<IntArrayList>()
+    private val repTrueTesterTerm = MutableIntIntMap()
+    private val trueTesterOfTerm = MutableIntIntMap()
+    private val activeTrueTesterTerms = IntArrayList()
+
+    private val undoStack = ArrayList<Undo>()
+    private val lateCtors = ArrayList<LateEntryIndex>()
+    private val lateSelectors = ArrayList<LateEntryIndex>()
+    private val lateTesterTerms = ArrayList<LateEntryIndex>()
+
+    // Trailed cursors avoid rescanning already-resolved terms on deeper branches.
+    private var collapseCursor = 0
+    private var splitCursor = 0
+
+    // Incremental worklists filtered by decision level on retraction.
+    private val pendingCtorMerges = IntPairLevelQueue()
+    private val pendingTesterConflicts = IntPairLevelQueue()
+    private val pendingMutexTerms = IntLevelQueue()
+    private val pendingCtorTesterTerms = IntLevelQueue()
+    private val pendingCongruenceTerms = IntLevelQueue()
+    private val pendingSelectorIndices = IntLevelQueue()
+    private val pendingExhaustTerms = IntLevelQueue()
+
+    private var pendingConflict: SearchExplanation? = null
+    private var context: SearchContext? = null
+    private var acyclicityDirty = false
+    private var lastAcyclicitySelectCount = 0
+
+    // Reusable DFS scratchpads for acyclicity checks.
+    private val acycColor = MutableIntIntMap()
+    private val acycStackNode = IntArrayList()
+    private val acycStackEdgeIdx = IntArrayList()
+    private val acycStackEdgeFrom = IntArrayList()
+    private val acycStackEdgeTo = IntArrayList()
+
     private var nextDistinctGroup = INITIAL_DISTINCT_GROUP
+
+    init {
+        cc.addMergeListener { absorbedRep, survivingRep ->
+            val level = context?.decisionLevel ?: 0
+            onClassMerge(absorbedRep, survivingRep, level)
+        }
+        cc.addRetractListener { decisionLevel ->
+            onCcRetract(decisionLevel)
+        }
+    }
 
     /**
      * Register a mutually declared group of well-founded algebraic datatype sorts.
@@ -158,12 +218,16 @@ class DatatypeTheoryComponent(
                 selectorSymbols = selectorSymbols,
             )
             sorts.put(sortId, spec)
+            val level = context?.decisionLevel ?: 0
             for (c in ctors.indices) {
                 val node = nullaryNodes[c]
                 if (node >= 0) {
+                    val ctorIdx = constructorApps.size
                     val record = ConstructorAppRecord(node, sortId, c, IntArray(0))
                     constructorApps.add(record)
                     constructorAppByTerm.put(node, record)
+                    indexConstructorAtLevel(ctorIdx, level)
+                    if (level > 0) lateCtors.add(LateEntryIndex(ctorIdx, minSeenLevel = level))
                 }
             }
         }
@@ -238,11 +302,16 @@ class DatatypeTheoryComponent(
         val existingIdx = trackedTermIndex.getOrDefault(term, -1)
         val shouldSplit = userTerm || !isRecursiveSort(spec.sortId)
         if (existingIdx >= 0) {
-            if (shouldSplit) trackedTerms[existingIdx].needsSplit = true
+            val existing = trackedTerms[existingIdx]
+            if (shouldSplit && !existing.needsSplit) {
+                existing.needsSplit = true
+                splitTrackedTerms.add(term)
+            }
             return
         }
         trackedTermIndex.put(term, trackedTerms.size)
         trackedTerms.add(TrackedTerm(term = term, sortId = sortId, needsSplit = shouldSplit))
+        if (shouldSplit) splitTrackedTerms.add(term)
     }
 
     private fun specWithConstructor(sortId: Int, ctorIndex: Int): DatatypeSortSpec {
@@ -264,9 +333,14 @@ class DatatypeTheoryComponent(
         val before = cc.termCount
         val term = cc.addApplication(spec.ctorSymbols[ctorIndex], args, sort = sortId)
         if (constructorAppByTerm[term] == null) {
+            val ctorIdx = constructorApps.size
             val record = ConstructorAppRecord(term, sortId, ctorIndex, args.copyOf())
             constructorApps.add(record)
+            nonNullaryCtorApps.add(ctorIdx)
             constructorAppByTerm.put(term, record)
+            val level = context?.decisionLevel ?: 0
+            indexConstructorAtLevel(ctorIdx, level)
+            if (level > 0) lateCtors.add(LateEntryIndex(ctorIdx, minSeenLevel = level))
         }
         if (term >= before) onNewTerm?.invoke(term, sortId)
         if (userTerm) {
@@ -297,12 +371,16 @@ class DatatypeTheoryComponent(
         val before = cc.termCount
         val term = cc.addApplication(selSymbol, intArrayOf(arg), sort = fieldSort)
         selectorIntern.put(key, term)
+        val selIdx = selectorApps.size
         val record = SelectorAppRecord(term, sortId, ctorIndex, fieldIndex, arg)
         selectorApps.add(record)
         val directCtor = constructorAppByTerm[arg]
         if (directCtor != null && directCtor.sortId == sortId && directCtor.ctorIndex == ctorIndex) {
             cc.addUnconditionalEquality(term, directCtor.args[fieldIndex])
         }
+        val level = context?.decisionLevel ?: 0
+        indexSelectorAtLevel(selIdx, level)
+        if (level > 0) lateSelectors.add(LateEntryIndex(selIdx, minSeenLevel = level))
         if (term >= before) onNewTerm?.invoke(term, fieldSort)
         if (userTerm && sorts[fieldSort] != null) registerTerm(term, fieldSort, userTerm = true)
         return term
@@ -324,204 +402,815 @@ class DatatypeTheoryComponent(
         val existing = table[ctorIndex]
         if (existing >= 0) return existing
         val lit = allocateLiteral()
-        table[ctorIndex] = lit
+        bindTesterLiteral(term, ctorIndex, lit, table)
         return lit
     }
 
     /** Capture constructor and selector assignments for model reconstruction at a satisfying leaf. */
     fun snapshotModel(): DatatypeModelSnapshot {
-        val repCtor = MutableIntObjectMap<ConstructorAppRecord>()
-        for (app in constructorApps) {
-            val rep = cc.representative(app.term)
-            if (repCtor[rep] == null) repCtor.put(rep, app)
+        val snapshot = MutableIntObjectMap<ConstructorAppRecord>()
+        repCtor.forEach { rep, ctorIdx ->
+            snapshot.put(rep, constructorApps[ctorIdx])
         }
-        return DatatypeModelSnapshot(repCtor, selectorApps.toList())
+        return DatatypeModelSnapshot(snapshot, selectorApps.toList())
+    }
+
+    override fun initialize(context: SearchContext): ComponentResult {
+        this.context = context
+        if (context.cancelled()) return ComponentResult.Indeterminate
+        val level = context.decisionLevel
+        for (idx in 0 until termsWithTesters.size) {
+            val term = termsWithTesters[idx]
+            val lits = termTesters[term] ?: continue
+            for (c in lits.indices) {
+                val lit = lits[c]
+                if (lit < 0) continue
+                val assigned = context.boolValue(lit ushr 1) ?: continue
+                val assignedLit = if (assigned) (lit ushr 1) shl 1 else ((lit ushr 1) shl 1) or 1
+                val conflict = onTesterLiteralAssigned(assignedLit, level)
+                if (conflict != null) return ComponentResult.Conflict(conflict)
+            }
+        }
+        return propagate(context)
+    }
+
+    override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
+        this.context = context
+        if (context.cancelled()) return ComponentResult.Indeterminate
+        if (decision !is SearchDecision.Bool) return ComponentResult.Consistent
+        val conflict = onTesterLiteralAssigned(decision.literal, context.decisionLevel)
+        if (conflict != null) return ComponentResult.Conflict(conflict)
+        return ComponentResult.Consistent
+    }
+
+    override fun retract(decisionLevel: Int) {
+        pendingConflict = null
+        dropPendingAbove(decisionLevel)
+    }
+
+    override fun propagate(context: SearchContext): ComponentResult {
+        this.context = context
+        if (context.cancelled()) return ComponentResult.Indeterminate
+        takePendingConflict()?.let { return it }
+        while (hasPendingWork()) {
+            if (context.cancelled()) return ComponentResult.Indeterminate
+            drainPendingCtorMerges(context).let { if (it !is ComponentResult.Consistent) return it }
+            drainPendingTesterConflicts(context).let { if (it !is ComponentResult.Consistent) return it }
+            drainPendingMutexTerms(context).let { if (it !is ComponentResult.Consistent) return it }
+            drainPendingCtorTesterChecks(context).let { if (it !is ComponentResult.Consistent) return it }
+            drainPendingTesterCongruence(context).let { if (it !is ComponentResult.Consistent) return it }
+            drainPendingSelectorChecks(context).let { if (it !is ComponentResult.Consistent) return it }
+            drainPendingExhaustiveness(context).let { if (it !is ComponentResult.Consistent) return it }
+        }
+        return ComponentResult.Consistent
     }
 
     override fun check(context: SearchContext): ComponentCheck {
+        this.context = context
         if (context.cancelled()) return ComponentCheck.Indeterminate
         val ccCheck = cc.check(context)
         if (ccCheck !is ComponentCheck.Feasible) return ccCheck
 
-        // Index constructor applications by current congruence representative.
-        val repCtor = MutableIntObjectMap<ConstructorAppRecord>()
-        val repList = IntArrayList()
-        for (app in constructorApps) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
-            val rep = cc.representative(app.term)
-            val anchor = repCtor[rep]
-            if (anchor == null) {
-                repCtor.put(rep, app)
-                repList.add(rep)
-            } else {
-                // Rule 1: Constructor clash.
-                if (anchor.ctorIndex != app.ctorIndex) {
-                    val proof = cc.explainEquality(anchor.term, app.term) ?: return ComponentCheck.Indeterminate
-                    return injectLemma(context, proof)
-                }
-                // Rule 2: Constructor injectivity.
-                for (f in anchor.args.indices) {
-                    val a = anchor.args[f]
-                    val b = app.args[f]
-                    if (cc.areEqual(a, b)) continue
-                    val eqArg = equalityLiteralProvider(context, a, b) ?: return ComponentCheck.Indeterminate
-                    val proof = cc.explainEquality(anchor.term, app.term) ?: return ComponentCheck.Indeterminate
-                    return injectLemma(context, proof + eqArg)
-                }
+        var madeProgress = false
+        if (hasPendingWork() || pendingConflict != null) {
+            when (val prop = propagate(context)) {
+                ComponentResult.Consistent -> madeProgress = true
+                is ComponentResult.Conflict -> return ComponentCheck.Infeasible(prop.explanation)
+                ComponentResult.Indeterminate -> return ComponentCheck.Indeterminate
+            }
+            if (madeProgress) return ComponentCheck.Feasible
+        }
+
+        // Rule 3: On-demand acyclicity (occurs check) when non-nullary constructor graph may have changed.
+        if (nonNullaryCtorApps.size > 0) {
+            val selectCount = arrays?.selectCount ?: 0
+            if (acyclicityDirty || selectCount != lastAcyclicitySelectCount) {
+                checkAcyclicity(context)?.let { return it }
+                acyclicityDirty = false
+                lastAcyclicitySelectCount = selectCount
             }
         }
 
-        // Rule 3: On-demand acyclicity (occurs check) over constructor-backed equivalence classes.
-        checkAcyclicity(context, repCtor, repList)?.let { return it }
+        // Rule 7: Collapse active true-tester classes lacking a constructor before splitting new classes.
+        collapseActiveTrueTesters(context)?.let { return it }
 
-        // Rule 4: Selector projection when argument belongs to a matching constructor class.
-        for (sel in selectorApps) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
-            val ctorApp = repCtor[cc.representative(sel.arg)] ?: continue
-            if (ctorApp.sortId != sel.sortId || ctorApp.ctorIndex != sel.ctorIndex) continue
-            val fieldVal = ctorApp.args[sel.fieldIndex]
-            if (cc.areEqual(sel.term, fieldVal)) continue
-            val eqVal = equalityLiteralProvider(context, sel.term, fieldVal) ?: return ComponentCheck.Indeterminate
-            val proof = cc.explainEquality(sel.arg, ctorApp.term) ?: return ComponentCheck.Indeterminate
-            return injectLemma(context, proof + eqVal)
-        }
-
-        // Rule 5: Tester consistency with constructors, mutual exclusion, and tester congruence.
-        val repTrueTester = MutableIntObjectMap<TrueTester>()
-        for (idx in 0 until termsWithTesters.size) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
-            val term = termsWithTesters[idx]
-            val lits = termTesters[term] ?: continue
-            val sortId = cc.sortOf(term)
-            val spec = sorts[sortId] ?: continue
-
-            // Check pairwise mutual exclusion and all-false exhaustiveness for assigned testers.
-            var firstTrueCtor = -1
-            var allFalse = true
-            for (c in lits.indices) {
-                val lit = lits[c]
-                if (lit < 0) {
-                    allFalse = false
-                    continue
-                }
-                if (literalTrue(context, lit)) {
-                    allFalse = false
-                    if (firstTrueCtor >= 0) {
-                        return injectLemma(context, intArrayOf(lits[firstTrueCtor] xor 1, lit xor 1))
-                    }
-                    firstTrueCtor = c
-                } else if (!literalFalse(context, lit)) {
-                    allFalse = false
-                }
-            }
-            if (allFalse) {
-                return injectLemma(context, IntArray(lits.size) { lits[it] })
-            }
-
-            val rep = cc.representative(term)
-            val ctorApp = repCtor[rep]
-            if (ctorApp != null) {
-                val c = ctorApp.ctorIndex
-                val proof = cc.explainEquality(term, ctorApp.term) ?: return ComponentCheck.Indeterminate
-                val matchLit = lits[c]
-                if (matchLit >= 0 && !literalTrue(context, matchLit)) {
-                    return injectLemma(context, proof + matchLit)
-                }
-                for (j in lits.indices) {
-                    if (j == c) continue
-                    val otherLit = lits[j]
-                    if (otherLit >= 0 && !literalFalse(context, otherLit)) {
-                        return injectLemma(context, proof + (otherLit xor 1))
-                    }
-                }
-                continue
-            }
-
-            // Ensure all testers exist and exhaustiveness is emitted for terms already carrying a tester.
-            ensureExhaustiveness(context, term, spec)?.let { return it }
-
-            val anchorTester = repTrueTester[rep]
-            if (firstTrueCtor >= 0) {
-                val trueLit = lits[firstTrueCtor]
-                if (anchorTester == null) {
-                    repTrueTester.put(rep, TrueTester(term, firstTrueCtor, trueLit))
-                } else if (anchorTester.ctorIndex != firstTrueCtor) {
-                    val proof = cc.explainEquality(anchorTester.term, term) ?: return ComponentCheck.Indeterminate
-                    return injectLemma(context, proof + intArrayOf(anchorTester.lit xor 1, trueLit xor 1))
-                }
-            } else if (anchorTester != null) {
-                val targetLit = lits[anchorTester.ctorIndex]
-                if (targetLit >= 0 && !literalTrue(context, targetLit)) {
-                    val proof = cc.explainEquality(anchorTester.term, term) ?: return ComponentCheck.Indeterminate
-                    return injectLemma(context, proof + intArrayOf(anchorTester.lit xor 1, targetLit))
-                }
-            }
-        }
-
-        // Second pass for tester congruence when an earlier term in the same class lacked a true tester.
-        for (idx in 0 until termsWithTesters.size) {
-            val term = termsWithTesters[idx]
-            val rep = cc.representative(term)
-            val anchorTester = repTrueTester[rep] ?: continue
-            if (anchorTester.term == term) continue
-            val lits = termTesters[term] ?: continue
-            val targetLit = lits[anchorTester.ctorIndex]
-            if (targetLit >= 0 && !literalTrue(context, targetLit)) {
-                val proof = cc.explainEquality(anchorTester.term, term) ?: return ComponentCheck.Indeterminate
-                return injectLemma(context, proof + intArrayOf(anchorTester.lit xor 1, targetLit))
-            }
-        }
-
-        // Rule 6: Allocate tester exhaustiveness for any split-eligible class without a constructor.
-        for (i in 0 until trackedTerms.size) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
-            val tracked = trackedTerms[i]
-            if (!tracked.needsSplit) continue
-            val rep = cc.representative(tracked.term)
-            if (repCtor[rep] != null) continue
-            if (repTrueTester[rep] != null) continue
-            val spec = sorts[tracked.sortId] ?: continue
-            ensureExhaustiveness(context, tracked.term, spec)?.let { return it }
-        }
-
-        // Rule 7: Collapse/instantiate any class whose tester is true but lacks a constructor witness.
-        for (idx in 0 until termsWithTesters.size) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
-            val term = termsWithTesters[idx]
-            val rep = cc.representative(term)
-            if (repCtor[rep] != null) continue
-            val lits = termTesters[term] ?: continue
-            val sortId = cc.sortOf(term)
-            val spec = sorts[sortId] ?: continue
-            var chosenCtor = -1
-            for (c in lits.indices) {
-                val lit = lits[c]
-                if (lit >= 0 && literalTrue(context, lit)) {
-                    chosenCtor = c
-                    break
-                }
-            }
-            if (chosenCtor < 0) continue
-            val ctor = spec.constructors[chosenCtor]
-            val witness = if (ctor.fieldSorts.isEmpty()) {
-                spec.nullaryNodes[chosenCtor]
-            } else {
-                val fields = IntArray(ctor.fieldSorts.size) { f ->
-                    addSelector(sortId, chosenCtor, f, term, userTerm = false)
-                }
-                addConstructor(sortId, chosenCtor, fields, userTerm = false)
-            }
-            if (cc.areEqual(term, witness)) continue
-            val eqLit = equalityLiteralProvider(context, term, witness) ?: return ComponentCheck.Indeterminate
-            return injectLemma(context, intArrayOf(lits[chosenCtor] xor 1, eqLit))
-        }
+        // Rule 6: Ensure constructor exhaustiveness for split-eligible classes lacking a constructor or true tester.
+        splitNextTrackedClass(context)?.let { return it }
 
         return ComponentCheck.Feasible
+    }
+
+    private fun collapseActiveTrueTesters(context: SearchContext): ComponentCheck? {
+        if (collapseCursor >= activeTrueTesterTerms.size) return null
+        val level = context.decisionLevel
+        val startCursor = collapseCursor
+        val collapsedReps = IntHashSet()
+        var impliedAny = false
+        var cursor = startCursor
+        while (cursor < activeTrueTesterTerms.size) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) {
+                commitCollapseCursor(startCursor, cursor, level)
+                return ComponentCheck.Indeterminate
+            }
+            val term = activeTrueTesterTerms[cursor]
+            val rep = cc.representative(term)
+            if (repCtor.getOrDefault(rep, -1) >= 0 || !collapsedReps.add(rep)) {
+                cursor++
+                continue
+            }
+            val chosenCtor = trueTesterOfTerm.getOrDefault(term, -1)
+            if (chosenCtor < 0) {
+                cursor++
+                continue
+            }
+            val sortId = cc.sortOf(term)
+            val spec = sorts[sortId]
+            val lits = termTesters[term]
+            if (spec == null || lits == null || lits[chosenCtor] < 0) {
+                cursor++
+                continue
+            }
+            val witness = constructorWitness(term, sortId, spec, chosenCtor)
+            if (!cc.areEqual(term, witness)) {
+                val eqLit = equalityLiteralProvider(context, term, witness) ?: run {
+                    commitCollapseCursor(startCursor, cursor, level)
+                    return ComponentCheck.Indeterminate
+                }
+                val assigned = context.boolValue(eqLit ushr 1)
+                val positive = (eqLit and 1) == 0
+                if (assigned == positive) {
+                    context.requestPropagation()
+                    impliedAny = true
+                } else {
+                    val res = context.implyProven(
+                        eqLit,
+                        intArrayOf(lits[chosenCtor] xor 1),
+                        falsified = assigned != null,
+                    )
+                    if (res !is ComponentResult.Consistent) {
+                        commitCollapseCursor(startCursor, cursor, level)
+                        return res.toCheck()
+                    }
+                    impliedAny = true
+                }
+            }
+            cursor++
+        }
+        commitCollapseCursor(startCursor, cursor, level)
+        return if (impliedAny) ComponentCheck.Feasible else null
+    }
+
+    private fun commitCollapseCursor(startCursor: Int, newCursor: Int, level: Int) {
+        if (newCursor > startCursor) {
+            collapseCursor = newCursor
+            if (level > 0) undoStack.add(Undo.CollapseCursor(level, startCursor))
+        }
+    }
+
+    private fun splitNextTrackedClass(context: SearchContext): ComponentCheck? {
+        if (splitCursor >= splitTrackedTerms.size) return null
+        val level = context.decisionLevel
+        val startCursor = splitCursor
+        var cursor = startCursor
+        var collapsedSingleCtor = false
+        val collapsedSingleReps = IntHashSet()
+        while (cursor < splitTrackedTerms.size) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) {
+                commitSplitCursor(startCursor, cursor, level)
+                return ComponentCheck.Indeterminate
+            }
+            val term = splitTrackedTerms[cursor]
+            val rep = cc.representative(term)
+            if (repCtor.getOrDefault(rep, -1) >= 0 || repTrueTesterTerm.getOrDefault(rep, -1) >= 0) {
+                cursor++
+                continue
+            }
+            val sortId = cc.sortOf(term)
+            val spec = sorts[sortId]
+            if (spec == null) {
+                cursor++
+                continue
+            }
+            if (spec.constructors.size == 1) {
+                if (!collapsedSingleReps.add(rep)) {
+                    cursor++
+                    continue
+                }
+                val table = termTesters[term]
+                if (table != null && table[0] >= 0) {
+                    val res = implyTesterLiteral(context, table[0], EMPTY_INT_ARRAY)
+                    if (res !is ComponentResult.Consistent) {
+                        commitSplitCursor(startCursor, cursor, level)
+                        return res.toCheck()
+                    }
+                    collapsedSingleCtor = true
+                }
+                val witness = constructorWitness(term, sortId, spec, 0)
+                if (!cc.areEqual(term, witness)) {
+                    val eqLit = equalityLiteralProvider(context, term, witness) ?: run {
+                        commitSplitCursor(startCursor, cursor, level)
+                        return ComponentCheck.Indeterminate
+                    }
+                    val assigned = context.boolValue(eqLit ushr 1)
+                    val positive = (eqLit and 1) == 0
+                    if (assigned == positive) {
+                        context.requestPropagation()
+                        collapsedSingleCtor = true
+                    } else {
+                        val res = context.implyProven(eqLit, EMPTY_INT_ARRAY, falsified = assigned != null)
+                        if (res !is ComponentResult.Consistent) {
+                            commitSplitCursor(startCursor, cursor, level)
+                            return res.toCheck()
+                        }
+                        collapsedSingleCtor = true
+                    }
+                }
+                cursor++
+                continue
+            }
+            val target = selectExhaustivenessTarget(term, rep)
+            if (target in exhaustivenessEmitted) {
+                cursor++
+                continue
+            }
+            val emitCheck = ensureExhaustiveness(context, target, spec)
+            if (emitCheck != null) {
+                commitSplitCursor(startCursor, cursor, level)
+                return emitCheck
+            }
+            cursor++
+            commitSplitCursor(startCursor, cursor, level)
+            // Return after emitting one branching exhaustiveness clause so search resolves this class first.
+            return ComponentCheck.Feasible
+        }
+        commitSplitCursor(startCursor, cursor, level)
+        return if (collapsedSingleCtor) ComponentCheck.Feasible else null
+    }
+
+    private fun commitSplitCursor(startCursor: Int, newCursor: Int, level: Int) {
+        if (newCursor > startCursor) {
+            splitCursor = newCursor
+            if (level > 0) undoStack.add(Undo.SplitCursor(level, startCursor))
+        }
+    }
+
+    // Prefer a term in `rep` that already carries exhaustiveness or tester literals to avoid duplicate Booleans.
+    private fun selectExhaustivenessTarget(fallback: Int, rep: Int): Int {
+        if (fallback in exhaustivenessEmitted) return fallback
+        val classTesters = testersByRep[rep] ?: return fallback
+        var best = fallback
+        var bestCount = allocatedTesterCount.getOrDefault(fallback, 0)
+        for (i in 0 until classTesters.size) {
+            val candidate = classTesters[i]
+            if (candidate in exhaustivenessEmitted) return candidate
+            val count = allocatedTesterCount.getOrDefault(candidate, 0)
+            if (count > bestCount) {
+                best = candidate
+                bestCount = count
+            }
+        }
+        return best
+    }
+
+    private fun constructorWitness(term: Int, sortId: Int, spec: DatatypeSortSpec, ctorIndex: Int): Int {
+        val ctor = spec.constructors[ctorIndex]
+        return if (ctor.fieldSorts.isEmpty()) {
+            spec.nullaryNodes[ctorIndex]
+        } else {
+            val fields = IntArray(ctor.fieldSorts.size) { f ->
+                addSelector(sortId, ctorIndex, f, term, userTerm = false)
+            }
+            addConstructor(sortId, ctorIndex, fields, userTerm = false)
+        }
+    }
+
+    private fun drainPendingCtorMerges(context: SearchContext): ComponentResult {
+        while (pendingCtorMerges.isNotEmpty()) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return ComponentResult.Indeterminate
+            val idxA = pendingCtorMerges.firstAtHead()
+            val idxB = pendingCtorMerges.secondAtHead()
+            val appA = constructorApps[idxA]
+            val appB = constructorApps[idxB]
+            if (!cc.areEqual(appA.term, appB.term)) {
+                pendingCtorMerges.advance()
+                continue
+            }
+            // Rule 1: Constructor clash.
+            if (appA.ctorIndex != appB.ctorIndex) {
+                val proof = cc.explainEquality(appA.term, appB.term) ?: return ComponentResult.Indeterminate
+                return ComponentResult.Conflict(SearchExplanation(proof))
+            }
+            // Rule 2: Constructor injectivity across all fields in one pass.
+            var cachedProof: IntArray? = null
+            for (f in appA.args.indices) {
+                val a = appA.args[f]
+                val b = appB.args[f]
+                if (cc.areEqual(a, b)) continue
+                val eqArg = equalityLiteralProvider(context, a, b) ?: return ComponentResult.Indeterminate
+                val assigned = context.boolValue(eqArg ushr 1)
+                val positive = (eqArg and 1) == 0
+                if (assigned == positive) {
+                    context.requestPropagation()
+                    continue
+                }
+                val proof = cachedProof
+                    ?: cc.explainEquality(appA.term, appB.term)?.also { cachedProof = it }
+                    ?: return ComponentResult.Indeterminate
+                val res = context.implyProven(eqArg, proof, falsified = assigned != null)
+                if (res !is ComponentResult.Consistent) return res
+            }
+            pendingCtorMerges.advance()
+        }
+        pendingCtorMerges.clear()
+        return ComponentResult.Consistent
+    }
+
+    private fun drainPendingTesterConflicts(context: SearchContext): ComponentResult {
+        while (pendingTesterConflicts.isNotEmpty()) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return ComponentResult.Indeterminate
+            val termA = pendingTesterConflicts.firstAtHead()
+            val termB = pendingTesterConflicts.secondAtHead()
+            if (!cc.areEqual(termA, termB)) {
+                pendingTesterConflicts.advance()
+                continue
+            }
+            val ctorA = trueTesterOfTerm.getOrDefault(termA, -1)
+            val ctorB = trueTesterOfTerm.getOrDefault(termB, -1)
+            if (ctorA >= 0 && ctorB >= 0 && ctorA != ctorB) {
+                val litA = termTesters[termA]?.get(ctorA) ?: -1
+                val litB = termTesters[termB]?.get(ctorB) ?: -1
+                if (litA >= 0 && litB >= 0) {
+                    val proof = cc.explainEquality(termA, termB) ?: return ComponentResult.Indeterminate
+                    return ComponentResult.Conflict(SearchExplanation(proof + intArrayOf(litA xor 1, litB xor 1)))
+                }
+            }
+            pendingTesterConflicts.advance()
+        }
+        pendingTesterConflicts.clear()
+        return ComponentResult.Consistent
+    }
+
+    private fun drainPendingMutexTerms(context: SearchContext): ComponentResult {
+        while (pendingMutexTerms.isNotEmpty()) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return ComponentResult.Indeterminate
+            val term = pendingMutexTerms.atHead()
+            val chosenCtor = trueTesterOfTerm.getOrDefault(term, -1)
+            val lits = termTesters[term]
+            if (chosenCtor < 0 || lits == null || lits[chosenCtor] < 0) {
+                pendingMutexTerms.advance()
+                continue
+            }
+            val trueLit = lits[chosenCtor]
+            val negTrueLit = intArrayOf(trueLit xor 1)
+            // Rule 5a: Propagate mutual exclusion to all other allocated testers on this term.
+            for (j in lits.indices) {
+                if (j == chosenCtor) continue
+                val otherLit = lits[j]
+                if (otherLit < 0) continue
+                val res = implyTesterLiteral(context, otherLit xor 1, negTrueLit)
+                if (res !is ComponentResult.Consistent) return res
+            }
+            // Eagerly collapse nullary constructors since their witness node already exists.
+            val spec = sorts[cc.sortOf(term)]
+            if (spec != null && spec.constructors[chosenCtor].fieldSorts.isEmpty()) {
+                val witness = spec.nullaryNodes[chosenCtor]
+                if (!cc.areEqual(term, witness)) {
+                    val eqLit = equalityLiteralProvider(context, term, witness)
+                        ?: return ComponentResult.Indeterminate
+                    val assigned = context.boolValue(eqLit ushr 1)
+                    val positive = (eqLit and 1) == 0
+                    if (assigned == positive) {
+                        context.requestPropagation()
+                    } else {
+                        val res = context.implyProven(eqLit, negTrueLit, falsified = assigned != null)
+                        if (res !is ComponentResult.Consistent) return res
+                    }
+                }
+            }
+            pendingMutexTerms.advance()
+        }
+        pendingMutexTerms.clear()
+        return ComponentResult.Consistent
+    }
+
+    private fun drainPendingCtorTesterChecks(context: SearchContext): ComponentResult {
+        while (pendingCtorTesterTerms.isNotEmpty()) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return ComponentResult.Indeterminate
+            val term = pendingCtorTesterTerms.atHead()
+            val rep = cc.representative(term)
+            val ctorIdx = repCtor.getOrDefault(rep, -1)
+            val lits = termTesters[term]
+            if (ctorIdx < 0 || lits == null) {
+                pendingCtorTesterTerms.advance()
+                continue
+            }
+            val ctorApp = constructorApps[ctorIdx]
+            val c = ctorApp.ctorIndex
+            var cachedProof: IntArray? = null
+            val matchLit = lits[c]
+            if (matchLit >= 0 && !literalTrue(context, matchLit)) {
+                val proof = cc.explainEquality(term, ctorApp.term) ?: return ComponentResult.Indeterminate
+                cachedProof = proof
+                val res = implyTesterLiteral(context, matchLit, proof)
+                if (res !is ComponentResult.Consistent) return res
+            }
+            for (j in lits.indices) {
+                if (j == c) continue
+                val otherLit = lits[j]
+                if (otherLit < 0 || literalFalse(context, otherLit)) continue
+                val proof = cachedProof
+                    ?: cc.explainEquality(term, ctorApp.term)?.also { cachedProof = it }
+                    ?: return ComponentResult.Indeterminate
+                val res = implyTesterLiteral(context, otherLit xor 1, proof)
+                if (res !is ComponentResult.Consistent) return res
+            }
+            pendingCtorTesterTerms.advance()
+        }
+        pendingCtorTesterTerms.clear()
+        return ComponentResult.Consistent
+    }
+
+    private fun drainPendingTesterCongruence(context: SearchContext): ComponentResult {
+        while (pendingCongruenceTerms.isNotEmpty()) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return ComponentResult.Indeterminate
+            val term = pendingCongruenceTerms.atHead()
+            val rep = cc.representative(term)
+            val anchor = repTrueTesterTerm.getOrDefault(rep, -1)
+            if (anchor < 0 || anchor == term) {
+                pendingCongruenceTerms.advance()
+                continue
+            }
+            val anchorCtor = trueTesterOfTerm.getOrDefault(anchor, -1)
+            val anchorLit = if (anchorCtor >= 0) termTesters[anchor]?.get(anchorCtor) ?: -1 else -1
+            val lits = termTesters[term]
+            if (anchorLit < 0 || lits == null) {
+                pendingCongruenceTerms.advance()
+                continue
+            }
+            var cachedPremise: IntArray? = null
+            val targetLit = lits[anchorCtor]
+            if (targetLit >= 0) {
+                if (!literalTrue(context, targetLit)) {
+                    val proof = cc.explainEquality(anchor, term) ?: return ComponentResult.Indeterminate
+                    val premise = proof + (anchorLit xor 1)
+                    cachedPremise = premise
+                    val res = implyTesterLiteral(context, targetLit, premise)
+                    if (res !is ComponentResult.Consistent) return res
+                }
+            } else {
+                for (j in lits.indices) {
+                    if (j == anchorCtor) continue
+                    val otherLit = lits[j]
+                    if (otherLit < 0 || literalFalse(context, otherLit)) continue
+                    val premise = cachedPremise ?: run {
+                        val proof = cc.explainEquality(anchor, term) ?: return ComponentResult.Indeterminate
+                        (proof + (anchorLit xor 1)).also { cachedPremise = it }
+                    }
+                    val res = implyTesterLiteral(context, otherLit xor 1, premise)
+                    if (res !is ComponentResult.Consistent) return res
+                }
+            }
+            pendingCongruenceTerms.advance()
+        }
+        pendingCongruenceTerms.clear()
+        return ComponentResult.Consistent
+    }
+
+    private fun drainPendingSelectorChecks(context: SearchContext): ComponentResult {
+        while (pendingSelectorIndices.isNotEmpty()) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return ComponentResult.Indeterminate
+            val selIdx = pendingSelectorIndices.atHead()
+            val sel = selectorApps[selIdx]
+            val ctorIdx = repCtor.getOrDefault(cc.representative(sel.arg), -1)
+            if (ctorIdx < 0) {
+                pendingSelectorIndices.advance()
+                continue
+            }
+            val ctorApp = constructorApps[ctorIdx]
+            if (ctorApp.sortId != sel.sortId || ctorApp.ctorIndex != sel.ctorIndex) {
+                pendingSelectorIndices.advance()
+                continue
+            }
+            val fieldVal = ctorApp.args[sel.fieldIndex]
+            if (cc.areEqual(sel.term, fieldVal)) {
+                pendingSelectorIndices.advance()
+                continue
+            }
+            val eqVal = equalityLiteralProvider(context, sel.term, fieldVal)
+                ?: return ComponentResult.Indeterminate
+            val assigned = context.boolValue(eqVal ushr 1)
+            val positive = (eqVal and 1) == 0
+            if (assigned == positive) {
+                context.requestPropagation()
+                pendingSelectorIndices.advance()
+                continue
+            }
+            val proof = cc.explainEquality(sel.arg, ctorApp.term) ?: return ComponentResult.Indeterminate
+            val res = context.implyProven(eqVal, proof, falsified = assigned != null)
+            if (res !is ComponentResult.Consistent) return res
+            pendingSelectorIndices.advance()
+        }
+        pendingSelectorIndices.clear()
+        return ComponentResult.Consistent
+    }
+
+    private fun drainPendingExhaustiveness(context: SearchContext): ComponentResult {
+        while (pendingExhaustTerms.isNotEmpty()) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return ComponentResult.Indeterminate
+            val term = pendingExhaustTerms.atHead()
+            if (term in exhaustivenessEmitted) {
+                pendingExhaustTerms.advance()
+                continue
+            }
+            val spec = sorts[cc.sortOf(term)]
+            val lits = termTesters[term]
+            if (spec == null || lits == null || allocatedTesterCount.getOrDefault(term, 0) != spec.constructors.size) {
+                pendingExhaustTerms.advance()
+                continue
+            }
+            var falseCount = 0
+            var hasTrue = false
+            for (c in lits.indices) {
+                val lit = lits[c]
+                if (literalTrue(context, lit)) {
+                    hasTrue = true
+                    break
+                } else if (literalFalse(context, lit)) {
+                    falseCount++
+                }
+            }
+            if (!hasTrue && falseCount >= lits.size - 1) {
+                val check = ensureExhaustiveness(context, term, spec)
+                if (check != null) {
+                    if (check is ComponentCheck.Infeasible) {
+                        return ComponentResult.Conflict(check.explanation)
+                    }
+                    return ComponentResult.Indeterminate
+                }
+            }
+            pendingExhaustTerms.advance()
+        }
+        pendingExhaustTerms.clear()
+        return ComponentResult.Consistent
+    }
+
+    private fun implyTesterLiteral(context: SearchContext, literal: Int, proof: IntArray): ComponentResult {
+        val assigned = context.boolValue(literal ushr 1)
+        val positive = (literal and 1) == 0
+        if (assigned == positive) return ComponentResult.Consistent
+        val res = context.implyProven(literal, proof, falsified = assigned != null)
+        if (res !is ComponentResult.Consistent) return res
+        // SearchSession skips self-delivery of implied literals, so update local tester state immediately.
+        val conflict = onTesterLiteralAssigned(literal, context.decisionLevel)
+        if (conflict != null) return ComponentResult.Conflict(conflict)
+        return ComponentResult.Consistent
+    }
+
+    private fun onTesterLiteralAssigned(literal: Int, level: Int): SearchExplanation? {
+        val bucket = testerWatchesByBoolVar[literal ushr 1] ?: return null
+        for (i in 0 until bucket.size) {
+            val watch = bucket[i]
+            val term = watch.term
+            val ctorIndex = watch.ctorIndex
+            if (literal == watch.lit) {
+                val existing = trueTesterOfTerm.getOrDefault(term, -1)
+                if (existing == ctorIndex) continue
+                if (existing >= 0) {
+                    val table = termTesters[term]!!
+                    return SearchExplanation(intArrayOf(table[existing] xor 1, literal xor 1))
+                }
+                trueTesterOfTerm.put(term, ctorIndex)
+                activeTrueTesterTerms.add(term)
+                if (level > 0) undoStack.add(Undo.TermTrueTester(level, term))
+                enqueueMutexTerm(term, level)
+                val rep = cc.representative(term)
+                if (repCtor.getOrDefault(rep, -1) >= 0) {
+                    enqueueCtorTesterCheck(term, level)
+                }
+                val anchor = repTrueTesterTerm.getOrDefault(rep, -1)
+                if (anchor < 0) {
+                    repTrueTesterTerm.put(rep, term)
+                    if (level > 0) undoStack.add(Undo.RepTrueTesterIndex(level, rep))
+                    val classTesters = testersByRep[rep]
+                    if (classTesters != null && classTesters.size > 1) {
+                        for (k in 0 until classTesters.size) {
+                            val other = classTesters[k]
+                            if (other != term) enqueueTesterCongruence(other, level)
+                        }
+                    }
+                } else if (anchor != term) {
+                    enqueueTesterClassConflict(anchor, term, level)
+                }
+            } else if (literal == (watch.lit xor 1)) {
+                if (term in exhaustivenessEmitted) continue
+                val spec = sorts[cc.sortOf(term)] ?: continue
+                if (allocatedTesterCount.getOrDefault(term, 0) == spec.constructors.size) {
+                    enqueueExhaustivenessCheck(term, level)
+                }
+            }
+        }
+        return null
+    }
+
+    private fun indexConstructorAtLevel(ctorIdx: Int, level: Int) {
+        val app = constructorApps[ctorIdx]
+        if (app.args.isNotEmpty()) acyclicityDirty = true
+        val rep = cc.representative(app.term)
+        val existingIdx = repCtor.getOrDefault(rep, -1)
+        if (existingIdx < 0) {
+            repCtor.put(rep, ctorIdx)
+            if (level > 0) undoStack.add(Undo.CtorIndex(level, rep))
+            selectorsByRep[rep]?.let { sels ->
+                for (i in 0 until sels.size) enqueueSelectorCheck(sels[i], level)
+            }
+            testersByRep[rep]?.let { testers ->
+                for (i in 0 until testers.size) enqueueCtorTesterCheck(testers[i], level)
+            }
+        } else if (existingIdx != ctorIdx) {
+            enqueueCtorMerge(existingIdx, ctorIdx, level)
+        }
+        if (hasPendingWork()) context?.requestPropagation()
+    }
+
+    private fun indexSelectorAtLevel(selIdx: Int, level: Int) {
+        val sel = selectorApps[selIdx]
+        val rep = cc.representative(sel.arg)
+        val list = selectorsByRep[rep] ?: IntArrayList(2).also { selectorsByRep.put(rep, it) }
+        list.add(selIdx)
+        if (level > 0) undoStack.add(Undo.SelectorIndex(level, rep))
+        if (repCtor.getOrDefault(rep, -1) >= 0) {
+            enqueueSelectorCheck(selIdx, level)
+            context?.requestPropagation()
+        }
+    }
+
+    private fun indexTesterTermAtLevel(term: Int, level: Int) {
+        val rep = cc.representative(term)
+        val list = testersByRep[rep] ?: IntArrayList(2).also { testersByRep.put(rep, it) }
+        list.add(term)
+        if (level > 0) undoStack.add(Undo.TesterTermIndex(level, rep))
+        if (repCtor.getOrDefault(rep, -1) >= 0) {
+            enqueueCtorTesterCheck(term, level)
+        }
+        val anchor = repTrueTesterTerm.getOrDefault(rep, -1)
+        if (anchor >= 0 && anchor != term) {
+            enqueueTesterCongruence(term, level)
+        }
+        if (hasPendingWork()) context?.requestPropagation()
+    }
+
+    private fun onClassMerge(absorbedRep: Int, survivingRep: Int, level: Int) {
+        val sortA = cc.sortOf(absorbedRep)
+        val sortB = cc.sortOf(survivingRep)
+        val arr = arrays
+        if (sorts[sortB] != null || sorts[sortA] != null ||
+            (arr != null && (arr.isArraySort(sortB) || arr.isArraySort(sortA)))
+        ) {
+            acyclicityDirty = true
+        }
+
+        val ctorA = repCtor.getOrDefault(absorbedRep, -1)
+        val ctorB = repCtor.getOrDefault(survivingRep, -1)
+        val trueA = repTrueTesterTerm.getOrDefault(absorbedRep, -1)
+        val trueB = repTrueTesterTerm.getOrDefault(survivingRep, -1)
+
+        if (ctorA >= 0) {
+            repCtor.remove(absorbedRep)
+            if (ctorB >= 0) {
+                enqueueCtorMerge(ctorB, ctorA, level)
+            } else {
+                repCtor.put(survivingRep, ctorA)
+            }
+            if (level > 0) {
+                undoStack.add(Undo.CtorMove(level, absorbedRep, survivingRep, ctorA, ctorB))
+            }
+        }
+
+        val selsA = selectorsByRep[absorbedRep]
+        val selsB = selectorsByRep[survivingRep]
+        val oldSelsSizeB = selsB?.size ?: 0
+        if (selsA != null && selsA.size > 0) {
+            val targetB = selsB ?: IntArrayList(selsA.size).also { selectorsByRep.put(survivingRep, it) }
+            for (i in 0 until selsA.size) {
+                val selIdx = selsA[i]
+                targetB.add(selIdx)
+                if (ctorB >= 0 && ctorA < 0) enqueueSelectorCheck(selIdx, level)
+            }
+            if (level > 0) {
+                undoStack.add(Undo.SelectorMerge(level, survivingRep, oldSelsSizeB))
+            }
+        }
+        if (ctorA >= 0 && ctorB < 0 && oldSelsSizeB > 0 && selsB != null) {
+            for (i in 0 until oldSelsSizeB) {
+                enqueueSelectorCheck(selsB[i], level)
+            }
+        }
+
+        val testersA = testersByRep[absorbedRep]
+        val testersB = testersByRep[survivingRep]
+        val oldTestersSizeB = testersB?.size ?: 0
+        if (testersA != null && testersA.size > 0) {
+            val targetB = testersB ?: IntArrayList(testersA.size).also { testersByRep.put(survivingRep, it) }
+            for (i in 0 until testersA.size) {
+                val term = testersA[i]
+                targetB.add(term)
+                if (ctorB >= 0 && ctorA < 0) enqueueCtorTesterCheck(term, level)
+                if (trueB >= 0 && trueA < 0) enqueueTesterCongruence(term, level)
+            }
+            if (level > 0) {
+                undoStack.add(Undo.TesterTermMerge(level, survivingRep, oldTestersSizeB))
+            }
+        }
+        if (ctorA >= 0 && ctorB < 0 && oldTestersSizeB > 0 && testersB != null) {
+            for (i in 0 until oldTestersSizeB) {
+                enqueueCtorTesterCheck(testersB[i], level)
+            }
+        }
+        if (trueA >= 0) {
+            repTrueTesterTerm.remove(absorbedRep)
+            if (trueB >= 0) {
+                enqueueTesterClassConflict(trueB, trueA, level)
+            } else {
+                repTrueTesterTerm.put(survivingRep, trueA)
+                if (oldTestersSizeB > 0 && testersB != null) {
+                    for (i in 0 until oldTestersSizeB) {
+                        enqueueTesterCongruence(testersB[i], level)
+                    }
+                }
+            }
+            if (level > 0) {
+                undoStack.add(Undo.RepTrueTesterMove(level, absorbedRep, survivingRep, trueA, trueB))
+            }
+        }
+
+        if (hasPendingWork()) context?.requestPropagation()
+    }
+
+    private fun onCcRetract(decisionLevel: Int) {
+        pendingConflict = null
+        dropPendingAbove(decisionLevel)
+        while (undoStack.isNotEmpty() && undoStack.last().level > decisionLevel) {
+            when (val undo = undoStack.removeAt(undoStack.lastIndex)) {
+                is Undo.CtorIndex -> repCtor.remove(undo.rep)
+
+                is Undo.CtorMove -> {
+                    if (undo.previousB < 0) {
+                        repCtor.remove(undo.survivingRep)
+                    } else {
+                        repCtor.put(undo.survivingRep, undo.previousB)
+                    }
+                    repCtor.put(undo.absorbedRep, undo.movedCtor)
+                }
+
+                is Undo.SelectorIndex -> {
+                    val list = selectorsByRep[undo.rep]
+                    if (list != null && list.size > 0) list.truncateTo(list.size - 1)
+                }
+
+                is Undo.SelectorMerge -> selectorsByRep[undo.survivingRep]?.truncateTo(undo.oldSizeB)
+
+                is Undo.TesterTermIndex -> {
+                    val list = testersByRep[undo.rep]
+                    if (list != null && list.size > 0) list.truncateTo(list.size - 1)
+                }
+
+                is Undo.TesterTermMerge -> testersByRep[undo.survivingRep]?.truncateTo(undo.oldSizeB)
+
+                is Undo.TermTrueTester -> {
+                    trueTesterOfTerm.remove(undo.term)
+                    if (activeTrueTesterTerms.size > 0) {
+                        activeTrueTesterTerms.truncateTo(activeTrueTesterTerms.size - 1)
+                    }
+                }
+
+                is Undo.RepTrueTesterIndex -> repTrueTesterTerm.remove(undo.rep)
+
+                is Undo.RepTrueTesterMove -> {
+                    if (undo.previousB < 0) {
+                        repTrueTesterTerm.remove(undo.survivingRep)
+                    } else {
+                        repTrueTesterTerm.put(undo.survivingRep, undo.previousB)
+                    }
+                    repTrueTesterTerm.put(undo.absorbedRep, undo.movedTerm)
+                }
+
+                is Undo.CollapseCursor -> collapseCursor = undo.previousCursor
+
+                is Undo.SplitCursor -> splitCursor = undo.previousCursor
+            }
+        }
+        lateCtors.retractLate(decisionLevel) { indexConstructorAtLevel(it.index, decisionLevel) }
+        lateSelectors.retractLate(decisionLevel) { indexSelectorAtLevel(it.index, decisionLevel) }
+        lateTesterTerms.retractLate(decisionLevel) { indexTesterTermAtLevel(it.index, decisionLevel) }
     }
 
     private fun unwrapArrayElementSort(sortId: Int): Int {
@@ -557,26 +1246,22 @@ class DatatypeTheoryComponent(
         return selectsByArrayRep
     }
 
-    private fun checkAcyclicity(
-        context: SearchContext,
-        repCtor: MutableIntObjectMap<ConstructorAppRecord>,
-        repList: IntArrayList,
-    ): ComponentCheck? {
-        if (repList.isEmpty()) return null
+    private fun checkAcyclicity(context: SearchContext): ComponentCheck? {
         val selectsByArrayRep = buildRelevantArraySelects(context)
             ?: return ComponentCheck.Indeterminate
         // 0 = unvisited, 1 = on active DFS stack, 2 = finished.
-        val color = MutableIntIntMap()
-        val stackNode = IntArrayList()
-        val stackEdgeIdx = IntArrayList()
-        val stackEdgeFrom = IntArrayList()
-        val stackEdgeTo = IntArrayList()
+        val color = acycColor.also { it.clear() }
+        val stackNode = acycStackNode.also { it.clear() }
+        val stackEdgeIdx = acycStackEdgeIdx.also { it.clear() }
+        val stackEdgeFrom = acycStackEdgeFrom.also { it.clear() }
+        val stackEdgeTo = acycStackEdgeTo.also { it.clear() }
 
-        for (i in 0 until repList.size) {
-            val start = repList[i]
+        for (i in 0 until nonNullaryCtorApps.size) {
+            val start = cc.representative(constructorApps[nonNullaryCtorApps[i]].term)
             if (color.getOrDefault(start, 0) != 0) continue
-            val startApp = repCtor[start] ?: continue
-            if (startApp.args.isEmpty()) {
+            val startCtorIdx = repCtor.getOrDefault(start, -1)
+            if (startCtorIdx < 0) continue
+            if (constructorApps[startCtorIdx].args.isEmpty()) {
                 color.put(start, 2)
                 continue
             }
@@ -592,7 +1277,8 @@ class DatatypeTheoryComponent(
                 val depth = stackNode.size - 1
                 val curRep = stackNode[depth]
                 val edgeIdx = stackEdgeIdx[depth]
-                val app = repCtor[curRep]
+                val ctorIdx = repCtor.getOrDefault(curRep, -1)
+                val app = if (ctorIdx >= 0) constructorApps[ctorIdx] else null
                 val fromTerm: Int
                 val toTerm: Int
                 if (app != null) {
@@ -626,7 +1312,7 @@ class DatatypeTheoryComponent(
                 val nextRep = cc.representative(toTerm)
                 val arrayTheory = arrays
                 val hasOutgoing = when {
-                    sorts[targetSort] != null -> repCtor[nextRep] != null
+                    sorts[targetSort] != null -> repCtor.getOrDefault(nextRep, -1) >= 0
                     arrayTheory != null && arrayTheory.isArraySort(targetSort) -> selectsByArrayRep[nextRep] != null
                     else -> false
                 }
@@ -655,15 +1341,13 @@ class DatatypeTheoryComponent(
                                 return ComponentCheck.Indeterminate
                             }
                         }
-                        return injectLemma(context, clause.toIntArray())
+                        return ComponentCheck.Infeasible(SearchExplanation(clause.toIntArray()))
                     }
                 }
             }
         }
         return null
     }
-
-    private class ArraySelectEdge(val array: Int, val term: Int)
 
     private fun ensureExhaustiveness(
         context: SearchContext,
@@ -676,21 +1360,15 @@ class DatatypeTheoryComponent(
         for (c in 0 until m) {
             if (table[c] < 0) {
                 val variable = context.allocateBoolean() ?: return ComponentCheck.Indeterminate
-                table[c] = variable shl 1
+                bindTesterLiteral(term, c, variable shl 1, table)
             }
         }
         val exhaustClause = IntArray(m) { table[it] }
         val exhaustResult = injectLemma(context, exhaustClause)
-        if (exhaustResult !is ComponentCheck.Feasible) return exhaustResult
-        if (m in 2..MAX_EAGER_MUTEX_CONSTRUCTORS) {
-            for (i in 0 until m) {
-                for (j in i + 1 until m) {
-                    val mutexResult = injectLemma(context, intArrayOf(table[i] xor 1, table[j] xor 1))
-                    if (mutexResult !is ComponentCheck.Feasible) return mutexResult
-                }
-            }
-        }
+        if (exhaustResult is ComponentCheck.Indeterminate) return exhaustResult
+        // Record exhaustiveness even when the clause conflicts immediately because addLemma retained it.
         exhaustivenessEmitted.add(term)
+        if (exhaustResult !is ComponentCheck.Feasible) return exhaustResult
         return null
     }
 
@@ -699,7 +1377,147 @@ class DatatypeTheoryComponent(
         val table = IntArray(count) { -1 }
         termTesters.put(term, table)
         termsWithTesters.add(term)
+        val level = context?.decisionLevel ?: 0
+        indexTesterTermAtLevel(term, level)
+        if (level > 0) lateTesterTerms.add(LateEntryIndex(term, minSeenLevel = level))
         return table
+    }
+
+    private fun bindTesterLiteral(term: Int, ctorIndex: Int, lit: Int, table: IntArray) {
+        table[ctorIndex] = lit
+        allocatedTesterCount.put(term, allocatedTesterCount.getOrDefault(term, 0) + 1)
+        val boolVar = lit ushr 1
+        val bucket = testerWatchesByBoolVar[boolVar]
+            ?: ArrayList<TesterWatch>(1).also { testerWatchesByBoolVar.put(boolVar, it) }
+        bucket.add(TesterWatch(term, ctorIndex, lit))
+        val level = context?.decisionLevel ?: 0
+        val rep = cc.representative(term)
+        if (repCtor.getOrDefault(rep, -1) >= 0) enqueueCtorTesterCheck(term, level)
+        val anchor = repTrueTesterTerm.getOrDefault(rep, -1)
+        if (anchor >= 0 && anchor != term) enqueueTesterCongruence(term, level)
+        if (trueTesterOfTerm.getOrDefault(term, -1) >= 0) enqueueMutexTerm(term, level)
+        val ctx = context
+        if (ctx != null) {
+            val assigned = ctx.boolValue(boolVar)
+            if (assigned != null) {
+                val assignedLit = if (assigned) boolVar shl 1 else (boolVar shl 1) or 1
+                val conflict = onTesterLiteralAssigned(assignedLit, level)
+                if (conflict != null) pendingConflict = conflict
+            }
+            if (hasPendingWork() || pendingConflict != null) ctx.requestPropagation()
+        }
+    }
+
+    private fun takePendingConflict(): ComponentResult? {
+        val conflict = pendingConflict ?: return null
+        pendingConflict = null
+        return ComponentResult.Conflict(conflict)
+    }
+
+    private fun hasPendingWork(): Boolean =
+        pendingCtorMerges.isNotEmpty() ||
+            pendingTesterConflicts.isNotEmpty() ||
+            pendingMutexTerms.isNotEmpty() ||
+            pendingCtorTesterTerms.isNotEmpty() ||
+            pendingCongruenceTerms.isNotEmpty() ||
+            pendingSelectorIndices.isNotEmpty() ||
+            pendingExhaustTerms.isNotEmpty()
+
+    private fun enqueueCtorMerge(ctorA: Int, ctorB: Int, level: Int) =
+        pendingCtorMerges.add(ctorA, ctorB, level)
+
+    private fun enqueueTesterClassConflict(termA: Int, termB: Int, level: Int) =
+        pendingTesterConflicts.add(termA, termB, level)
+
+    private fun enqueueMutexTerm(term: Int, level: Int) = pendingMutexTerms.add(term, level)
+
+    private fun enqueueCtorTesterCheck(term: Int, level: Int) = pendingCtorTesterTerms.add(term, level)
+
+    private fun enqueueTesterCongruence(term: Int, level: Int) = pendingCongruenceTerms.add(term, level)
+
+    private fun enqueueSelectorCheck(selIdx: Int, level: Int) = pendingSelectorIndices.add(selIdx, level)
+
+    private fun enqueueExhaustivenessCheck(term: Int, level: Int) = pendingExhaustTerms.add(term, level)
+
+    private fun dropPendingAbove(decisionLevel: Int) {
+        pendingCtorMerges.retractAbove(decisionLevel)
+        pendingTesterConflicts.retractAbove(decisionLevel)
+        pendingMutexTerms.retractAbove(decisionLevel)
+        pendingCtorTesterTerms.retractAbove(decisionLevel)
+        pendingCongruenceTerms.retractAbove(decisionLevel)
+        pendingSelectorIndices.retractAbove(decisionLevel)
+        pendingExhaustTerms.retractAbove(decisionLevel)
+    }
+
+    private class IntLevelQueue {
+        private val items = IntArrayList()
+        private val levels = IntArrayList()
+        private var head = 0
+
+        fun isNotEmpty(): Boolean = head < items.size
+        fun atHead(): Int = items[head]
+        fun advance() {
+            head++
+        }
+
+        fun add(item: Int, level: Int) {
+            items.add(item)
+            levels.add(level)
+        }
+
+        fun clear() {
+            items.clear()
+            levels.clear()
+            head = 0
+        }
+
+        fun retractAbove(decisionLevel: Int) {
+            var end = items.size
+            while (end > head && levels[end - 1] > decisionLevel) end--
+            if (end < items.size) {
+                items.truncateTo(end)
+                levels.truncateTo(end)
+            }
+            if (items.size == head) clear()
+        }
+    }
+
+    private class IntPairLevelQueue {
+        private val first = IntArrayList()
+        private val second = IntArrayList()
+        private val levels = IntArrayList()
+        private var head = 0
+
+        fun isNotEmpty(): Boolean = head < first.size
+        fun firstAtHead(): Int = first[head]
+        fun secondAtHead(): Int = second[head]
+        fun advance() {
+            head++
+        }
+
+        fun add(a: Int, b: Int, level: Int) {
+            first.add(a)
+            second.add(b)
+            levels.add(level)
+        }
+
+        fun clear() {
+            first.clear()
+            second.clear()
+            levels.clear()
+            head = 0
+        }
+
+        fun retractAbove(decisionLevel: Int) {
+            var end = first.size
+            while (end > head && levels[end - 1] > decisionLevel) end--
+            if (end < first.size) {
+                first.truncateTo(end)
+                second.truncateTo(end)
+                levels.truncateTo(end)
+            }
+            if (first.size == head) clear()
+        }
     }
 
     private fun literalTrue(context: SearchContext, literal: Int): Boolean {
@@ -711,6 +1529,8 @@ class DatatypeTheoryComponent(
         val assigned = context.boolValue(literal ushr 1) ?: return false
         return if ((literal and 1) == 0) !assigned else assigned
     }
+
+    private class ArraySelectEdge(val array: Int, val term: Int)
 
     private class DatatypeSortSpec(
         val sortId: Int,
@@ -726,14 +1546,49 @@ class DatatypeTheoryComponent(
         var needsSplit: Boolean,
     )
 
-    private class TrueTester(
+    private class TesterWatch(
         val term: Int,
         val ctorIndex: Int,
         val lit: Int,
     )
 
+    private class LateEntryIndex(
+        val index: Int,
+        override var minSeenLevel: Int,
+    ) : LateEntry
+
+    private sealed interface Undo {
+        val level: Int
+
+        class CtorIndex(override val level: Int, val rep: Int) : Undo
+        class CtorMove(
+            override val level: Int,
+            val absorbedRep: Int,
+            val survivingRep: Int,
+            val movedCtor: Int,
+            val previousB: Int,
+        ) : Undo
+
+        class SelectorIndex(override val level: Int, val rep: Int) : Undo
+        class SelectorMerge(override val level: Int, val survivingRep: Int, val oldSizeB: Int) : Undo
+        class TesterTermIndex(override val level: Int, val rep: Int) : Undo
+        class TesterTermMerge(override val level: Int, val survivingRep: Int, val oldSizeB: Int) : Undo
+        class TermTrueTester(override val level: Int, val term: Int) : Undo
+        class RepTrueTesterIndex(override val level: Int, val rep: Int) : Undo
+        class RepTrueTesterMove(
+            override val level: Int,
+            val absorbedRep: Int,
+            val survivingRep: Int,
+            val movedTerm: Int,
+            val previousB: Int,
+        ) : Undo
+
+        class CollapseCursor(override val level: Int, val previousCursor: Int) : Undo
+        class SplitCursor(override val level: Int, val previousCursor: Int) : Undo
+    }
+
     private companion object {
         const val INITIAL_DISTINCT_GROUP = 10_000
-        const val MAX_EAGER_MUTEX_CONSTRUCTORS = 16
+        val EMPTY_INT_ARRAY = IntArray(0)
     }
 }
