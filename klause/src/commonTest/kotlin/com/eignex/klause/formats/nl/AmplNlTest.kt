@@ -938,4 +938,146 @@ class AmplNlTest {
 
         assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(source))
     }
+
+    @Test
+    fun `numerical solving and direct checking should ignore common expression domains in untaken branches`() {
+        val source = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 1 0",
+        ) + """
+            V1 0 1
+            o3
+            n1
+            v0
+            C0
+            o35
+            o24
+            v0
+            n0
+            n7
+            v1
+            r
+            4 7
+            b
+            4 0
+        """.trimIndent()
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(0.0)))
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
+    }
+
+    @Test
+    fun `numerical solving and direct checking should reject common expression domains in taken branches`() {
+        val source = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 1 0",
+        ) + """
+            V1 0 1
+            o3
+            n1
+            v0
+            C0
+            o35
+            o24
+            v0
+            n0
+            v1
+            n7
+            r
+            4 7
+            b
+            4 0
+        """.trimIndent()
+
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(source, doubleArrayOf(0.0)))
+        assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(source))
+    }
+
+    @Test
+    fun `numerical solving and direct checking should guard chained conditional common expressions`() {
+        val source = nlHeaderRows(
+            "2 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "2 0 0", commonExpressions = "0 0 0 2 0",
+        ) + """
+            V2 0 1
+            o3
+            n1
+            v0
+            V3 0 1
+            o35
+            o29
+            v1
+            n0
+            v2
+            n-1
+            C0
+            o35
+            o29
+            v3
+            n0
+            v2
+            n0
+            r
+            4 0
+            b
+            4 0
+            4 -1
+        """.trimIndent()
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(0.0, -1.0)))
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
+    }
+
+    @Test
+    fun `numerical solving should mask inactive total unary functions inside conditional commons`() {
+        val source = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 1 0",
+        ) + """
+            V1 0 1
+            o35
+            o22
+            v0
+            n0
+            o44
+            v0
+            n0
+            C0
+            o35
+            o29
+            v0
+            n0
+            v1
+            n0
+            r
+            4 0
+            b
+            4 1000
+        """.trimIndent()
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(1000.0)))
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
+    }
+
+    @Test
+    fun `numerical solving should preserve negative zero through sum lists before atan2`() {
+        val source = singleRowModel("o48 o54 3 n-0.0 n-0.0 n-0.0 n-1", "1 0", "4 0")
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(0.0)))
+        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
+    }
+
+    @Test
+    fun `numerical solving and direct checking should treat empty sum lists as positive zero before atan2`() {
+        val source = singleRowModel("o48 o54 0 n-1", "1 0", "4 0")
+
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(source, doubleArrayOf(0.0)))
+        assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(source))
+    }
+
+    @Test
+    fun `numerical solving and direct checking should preserve negative zero through asinh and atanh before atan2`() {
+        for (opcode in listOf(50, 47)) {
+            val source = singleRowModel("o48 o$opcode n-0.0 n-1", "1 0", "4 0")
+
+            assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(0.0)), "o$opcode")
+            assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source), "o$opcode")
+        }
+    }
 }

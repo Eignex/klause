@@ -298,6 +298,108 @@ class AmplNlWitnessCheckerTest {
         }
     }
 
+    @Test
+    fun `direct checking should preserve negative zero through nested atan2`() {
+        val valid = singleRowModel("o48 o48 n-0.0 n1 n-1", "1 0", "4 0")
+        val invalid = singleRowModel("o48 o48 n-0.0 n1 n-1", "2 0", "4 0")
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(valid, doubleArrayOf(0.0)))
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(invalid, doubleArrayOf(0.0)))
+    }
+
+    @Test
+    fun `direct checking should decide large exact all-different rows`() {
+        fun allDiffModel(values: List<Int>): String = nlHeaderRows("1 0 0 0 0 1") + buildString {
+            appendLine("L0")
+            appendLine("o74")
+            appendLine(values.size)
+            for (v in values) appendLine("n$v")
+            appendLine("b")
+            appendLine("4 0")
+        }
+        val duplicate = allDiffModel(listOf(1, 1) + (2 until 10_000))
+        val distinct = allDiffModel((0 until 10_000).toList())
+
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(duplicate, doubleArrayOf(0.0)))
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(distinct, doubleArrayOf(0.0)))
+    }
+
+    @Test
+    fun `direct checking should decide mixed exact and inexact all-different rows`() {
+        fun logicalAllDiff(operands: List<String>): String = nlHeaderRows("1 0 0 0 0 1") + buildString {
+            appendLine("L0")
+            appendLine("o74")
+            appendLine(operands.size)
+            for (operand in operands) appendLine(operand)
+            appendLine("b")
+            appendLine("4 0")
+        }
+        val distinct = logicalAllDiff(listOf("o44\nn0", "o44\nn1", "n5"))
+        val samePoint = logicalAllDiff(listOf("o44\nn0", "n1"))
+        val overlapping = logicalAllDiff(listOf("o44\nn1", "o44\nn1"))
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(distinct, doubleArrayOf(0.0)))
+        assertIs<AmplNlWitnessCheck.Rejected>(AmplNl.checkWitness(samePoint, doubleArrayOf(0.0)))
+        assertIs<AmplNlWitnessCheck.Unsupported>(AmplNl.checkWitness(overlapping, doubleArrayOf(0.0)))
+    }
+
+    @Test
+    fun `direct checking should evaluate deep conditional common expression chains without overflowing the stack`() {
+        val depth = 5_000
+        val source = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 $depth 0",
+        ) + buildString {
+            appendLine("V1 0 1")
+            appendLine("v0")
+            for (i in 2..depth) {
+                appendLine("V$i 0 1")
+                appendLine("o35")
+                appendLine("v0")
+                appendLine("v${i - 1}")
+                appendLine("n0")
+            }
+            appendLine("C0")
+            appendLine("v$depth")
+            appendLine("r")
+            appendLine("4 1")
+            appendLine("b")
+            appendLine("4 1")
+        }
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(1.0)))
+    }
+
+    @Test
+    fun `direct checking should evaluate wide sums of conditional common expressions in linear work`() {
+        val count = 2_000
+        val source = nlHeaderRows(
+            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0",
+            commonExpressions = "0 0 0 ${count + 1} 0",
+        ) + buildString {
+            for (i in 1..count) {
+                appendLine("V$i 0 1")
+                appendLine("v0")
+            }
+            appendLine("V${count + 1} 0 1")
+            appendLine("o54")
+            appendLine(count)
+            for (i in 1..count) {
+                appendLine("o35")
+                appendLine("v0")
+                appendLine("v$i")
+                appendLine("n0")
+            }
+            appendLine("C0")
+            appendLine("v${count + 1}")
+            appendLine("r")
+            appendLine("4 $count")
+            appendLine("b")
+            appendLine("4 1")
+        }
+
+        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(1.0)))
+    }
+
     private fun assertJudgedAlike(
         body: String,
         row: String,
