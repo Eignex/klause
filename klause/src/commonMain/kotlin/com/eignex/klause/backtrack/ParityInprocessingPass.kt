@@ -95,7 +95,6 @@ internal class ParityInprocessingPass(
                     buffer = buffer,
                     numBoolVars = session.problem.numBoolVars,
                     maxWidth = maxWidth,
-                    sampleClauses = tuning.parityGateSampleClauses,
                     scratchLimit = scratchLimit,
                 )
                 if (!folder.foldAndRecord(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) return
@@ -105,8 +104,9 @@ internal class ParityInprocessingPass(
         if (!table.extractInto(rowsBuilder, budget)) return
         if (wideTable != null && !wideTable.extractInto(rowsBuilder, budget)) return
         for (i in 0 until zeroGates.size) {
+            if (!budget.visit(1)) return
             val gateCol = zeroGates[i]
-            if (rowsBuilder.hasColumn(gateCol)) rowsBuilder.addRow1(gateCol, 0)
+            if (rowsBuilder.hasGateRow(gateCol)) rowsBuilder.addRow1(gateCol, 0)
         }
         val extracted = rowsBuilder.build()
         if (extracted.count == 0 && derivedPins.size == 0) {

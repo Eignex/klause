@@ -321,12 +321,17 @@ internal class ExtractedRowsBuilder(private val numBoolVars: Int) {
     private val gateLit1 = IntArrayList()
     private val gateLit2 = IntArrayList()
     private var gateBinaryZero = BooleanArray(16)
+    private var gateSeenInRow = BooleanArray(16)
 
     fun registerGate(lit1: Int, lit2: Int): Int {
         val index = gateLit1.size
         gateLit1.add(lit1)
         gateLit2.add(lit2)
-        if (index >= gateBinaryZero.size) gateBinaryZero = gateBinaryZero.copyOf(gateBinaryZero.size * 2)
+        if (index >= gateBinaryZero.size) {
+            val next = gateBinaryZero.size * 2
+            gateBinaryZero = gateBinaryZero.copyOf(next)
+            gateSeenInRow = gateSeenInRow.copyOf(next)
+        }
         return numBoolVars + index
     }
 
@@ -335,8 +340,14 @@ internal class ExtractedRowsBuilder(private val numBoolVars: Int) {
         if (index in gateBinaryZero.indices) gateBinaryZero[index] = true
     }
 
+    fun hasGateRow(gateCol: Int): Boolean {
+        val index = gateCol - numBoolVars
+        return index in gateSeenInRow.indices && gateSeenInRow[index]
+    }
+
     fun addRow1(c0: Int, targetParity: Int) {
         vars.add(c0)
+        markGateSeen(c0)
         offsets.add(vars.size)
         rhs.add(targetParity)
     }
@@ -344,6 +355,8 @@ internal class ExtractedRowsBuilder(private val numBoolVars: Int) {
     fun addRow2(c0: Int, c1: Int, targetParity: Int) {
         vars.add(c0)
         vars.add(c1)
+        markGateSeen(c0)
+        markGateSeen(c1)
         offsets.add(vars.size)
         rhs.add(targetParity)
     }
@@ -352,12 +365,19 @@ internal class ExtractedRowsBuilder(private val numBoolVars: Int) {
         vars.add(c0)
         vars.add(c1)
         vars.add(c2)
+        markGateSeen(c0)
+        markGateSeen(c1)
+        markGateSeen(c2)
         offsets.add(vars.size)
         rhs.add(targetParity)
     }
 
     fun addRowSlice(source: IntArray, start: Int, width: Int, targetParity: Int) {
-        for (i in 0 until width) vars.add(source[start + i])
+        for (i in 0 until width) {
+            val col = source[start + i]
+            vars.add(col)
+            markGateSeen(col)
+        }
         offsets.add(vars.size)
         rhs.add(targetParity)
     }
@@ -372,10 +392,10 @@ internal class ExtractedRowsBuilder(private val numBoolVars: Int) {
         gateAlreadyBinaryZero = gateBinaryZero.copyOf(gateLit1.size),
     )
 
-    fun hasColumn(col: Int): Boolean {
-        for (i in 0 until vars.size) {
-            if (vars[i] == col) return true
+    private fun markGateSeen(col: Int) {
+        if (col >= numBoolVars) {
+            val index = col - numBoolVars
+            if (index in gateSeenInRow.indices) gateSeenInRow[index] = true
         }
-        return false
     }
 }

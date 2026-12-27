@@ -119,9 +119,11 @@ internal class ParityGateFolder(
     private val buffer: ParityClauseBuffer,
     private val numBoolVars: Int,
     private val maxWidth: Int,
-    private val sampleClauses: Int,
     private val scratchLimit: Long,
 ) {
+    // Derived from maxWidth: one complete maxWidth-literal XOR cube has 2^(maxWidth-1) clauses and 2^maxWidth states.
+    private val sampleClauses: Int = 1 shl (maxWidth - 1)
+    private val remainderScanCap: Int = 1 shl maxWidth
     private val initialClauseCount = buffer.clauseCount
     private val activeVars = buffer.activeVarCount
 
@@ -267,7 +269,7 @@ internal class ParityGateFolder(
         collectPairClauses(hi, litOccStart, litOcc, stamp, touched)
         if (touched.size < 2) return null
 
-        remTable.reset(touched.size)
+        if (!remTable.reset(touched.size, budget)) return null
         val remBuf = IntArray(maxWidth)
         for (i in 0 until touched.size) {
             if (!budget.visit(1)) return null
@@ -333,7 +335,7 @@ internal class ParityGateFolder(
         var mask = rawMask and posBits
         if (mask == 0 || mask == posBits) return rawMask
         val supLen = remTable.lengths[id]
-        if (supLen < 2 || remTable.entryCount > sampleClauses * 2) return rawMask
+        if (supLen < 2 || remTable.entryCount > remainderScanCap) return rawMask
         val supStart = remTable.offsets[id]
         var subsetNew = false
         for (sub in 0 until remTable.entryCount) {
@@ -461,7 +463,7 @@ internal class ParityGateFolder(
             return false
         }
 
-        remTable.reset(state.touched.size)
+        if (!remTable.reset(state.touched.size, ctx.budget)) return false
         state.touchedEntries.clear()
         var hasNew = false
         for (i in 0 until state.touched.size) {
@@ -540,7 +542,7 @@ internal class ParityGateFolder(
         ctx: FoldingContext,
     ): Boolean {
         val n = remTable.entryCount
-        if (n < 2 || n > sampleClauses * 2) return false
+        if (n < 2 || n > remainderScanCap) return false
         var anyFolded = false
         val maxRemLen = maxWidth - 1
         val posGateLit = Lit.make(localGateCol, true)
@@ -805,9 +807,11 @@ internal class ParityGateFolder(
     }
 
     // Reusable open-addressed table mapping sorted literal remainders R to dense entry ids with 4-bit masks.
+    // Tracks occupied slot indices per entry so reset clears only previously occupied entries in O(entryCount).
     private class RemainderMaskTable {
         private var tableCapacity: Int = 16
         private var slotToId: IntArray = IntArray(16) { -1 }
+        private var entrySlots: IntArray = IntArray(16)
         var entryCount: Int = 0
             private set
         var offsets: IntArray = IntArray(16)
@@ -825,16 +829,20 @@ internal class ParityGateFolder(
             private set
         private var poolSize: Int = 0
 
-        fun reset(expectedEntries: Int) {
+        fun reset(expectedEntries: Int, budget: InprocessingBudget): Boolean {
+            if (entryCount > 0) {
+                if (!budget.visit(entryCount)) return false
+                for (id in 0 until entryCount) slotToId[entrySlots[id]] = -1
+            }
             val target = maxOf(16, parityHighestPowerOfTwo(maxOf(16, expectedEntries * 2)) * 2)
             if (target > tableCapacity) {
+                if (!budget.visit(target)) return false
                 tableCapacity = target
                 slotToId = IntArray(target) { -1 }
-            } else {
-                slotToId.fill(-1, 0, tableCapacity)
             }
             entryCount = 0
             poolSize = 0
+            return true
         }
 
         fun record(rem: IntArray, len: Int, bits: Int, both: Int, hasNew: Boolean): Int {
@@ -859,6 +867,7 @@ internal class ParityGateFolder(
                     masks[newId] = bits.toByte()
                     bothBits[newId] = both.toByte()
                     this.hasNew[newId] = hasNew
+                    entrySlots[newId] = slot
                     slotToId[slot] = newId
                     return newId
                 }
@@ -881,6 +890,7 @@ internal class ParityGateFolder(
 
         private fun growEntries() {
             val next = offsets.size * 2
+            entrySlots = entrySlots.copyOf(next)
             offsets = offsets.copyOf(next)
             lengths = lengths.copyOf(next)
             hashes = hashes.copyOf(next)
@@ -896,6 +906,7 @@ internal class ParityGateFolder(
             for (id in 0 until entryCount) {
                 var slot = hashes[id] and mask
                 while (newSlots[slot] >= 0) slot = (slot + 1) and mask
+                entrySlots[id] = slot
                 newSlots[slot] = id
             }
             tableCapacity = newCap
