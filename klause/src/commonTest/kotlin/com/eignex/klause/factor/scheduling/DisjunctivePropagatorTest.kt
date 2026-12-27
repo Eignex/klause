@@ -343,7 +343,7 @@ class DisjunctivePropagatorTest {
                 durations = longArrayOf(3, 3),
                 durationVars = intArrayOf(2, 3),
             ),
-            IntDomain(top, top), IntDomain(top, top), IntDomain(2, 3), IntDomain(2, 3),
+            IntDomain(top - 5, top), IntDomain(top - 5, top), IntDomain(2, 3), IntDomain(2, 3),
         )
         val state = PropagationState(problem, Assumptions.None)
         state.currentFactor = 0

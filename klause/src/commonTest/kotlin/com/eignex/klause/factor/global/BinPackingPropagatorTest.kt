@@ -5,30 +5,41 @@ import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.propagation.IntEvent
+import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class BinPackingPropagatorTest {
 
     @Test
-    fun `bin packing should subscribe only to fixed events`() {
+    fun `fixing an item after root fixpoint should wake bin packing to exclude overloaded bins`() {
         val problem = intProblem(
-            BinPacking(intArrayOf(0, 1, 2), longArrayOf(3L, 4L, 5L), capacity = 6L),
+            BinPacking(intArrayOf(0, 1, 2), longArrayOf(4L, 3L, 4L), capacity = 6L),
             IntDomain(0, 2),
             IntDomain(0, 2),
             IntDomain(0, 2),
         )
-        val watches = assertNotNull(problem.propagators[0].initialIntEventWatches)
+        val session = PropagationSession(problem)
+        assertIs<PropagationResult.Implied>(session.seed(Assumptions.None))
 
-        assertEquals(3, watches.size)
-        for (packed in watches) assertEquals(IntEvent.FIXED, IntEvent.kindOf(packed))
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 1))
+        assertTrue(0L in session.intDomain(1))
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(0, 0))
+        assertFalse(0L in session.intDomain(1))
+        assertFalse(0L in session.intDomain(2))
+
+        assertIs<PropagationResult.Implied>(session.pinIntAtMost(1, 1))
+        assertEquals(IntDomain(2, 2), session.intDomain(2))
     }
 
     @Test
