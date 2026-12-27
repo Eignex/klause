@@ -141,17 +141,18 @@ internal class CorpusStore(private val root: File, private val workspace: File =
         val previous = staging.resolve("previous")
         val hadPrevious = Files.exists(target, NOFOLLOW_LINKS)
         if (hadPrevious) Files.move(target, previous, ATOMIC_MOVE)
+        var moved = false
         try {
             Files.move(source, target, ATOMIC_MOVE)
-        } catch (failure: Throwable) {
-            if (hadPrevious && !Files.exists(target, NOFOLLOW_LINKS)) {
+            moved = true
+        } finally {
+            if (!moved && hadPrevious && !Files.exists(target, NOFOLLOW_LINKS)) {
                 try {
                     Files.move(previous, target, ATOMIC_MOVE)
                 } catch (_: IOException) {
                     // Best-effort rollback; preserve the original failure.
                 }
             }
-            throw failure
         }
     }
 
