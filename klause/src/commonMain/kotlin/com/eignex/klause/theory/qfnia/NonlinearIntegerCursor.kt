@@ -10,8 +10,11 @@ import com.eignex.klause.ir.PolynomialDistinct
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialSelection
+import com.eignex.klause.theory.qfnra.MAX_SHARED_SUBRESULTANT_ENTRIES
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialTheoryService
+import com.eignex.klause.theory.qfnra.PreparedPolynomialRoot
+import com.eignex.klause.theory.qfnra.ProjectionSubresultantCache
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.qfnra.QfNraReason
 import com.eignex.klause.theory.qfnra.QfNraResult
@@ -30,12 +33,28 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.unaryMinus
 import kotlin.random.Random
 
+// Per-worker reusable normalization, subresultant cache, and source integer hints shared across moves.
+internal class NonlinearIntegerSharedState(
+    val subresultantCache: ProjectionSubresultantCache = ProjectionSubresultantCache(MAX_SHARED_SUBRESULTANT_ENTRIES),
+) : AutoCloseable {
+    var preparedRoot: PreparedPolynomialRoot? = null
+    var sourceHints: List<BigInt>? = null
+
+    override fun close() {
+        subresultantCache.clear()
+        preparedRoot = null
+        sourceHints = null
+    }
+}
+
+@Suppress("LongParameterList")
 internal class NonlinearIntegerCursor(
     private val problem: NonlinearIntegerProblem,
     private val params: NonlinearIntegerParams,
     private var condition: PolynomialCondition,
     private val coordinates: List<Int> = problem.integerCoordinates,
     private val relaxWithoutCandidates: Boolean = false,
+    private val sharedState: NonlinearIntegerSharedState? = null,
 ) : AutoCloseable {
     private enum class Stage { INTEGER_BOUNDS, ENVELOPE_BOUNDS, SEEDS, RELAXATION, SEARCH }
     private class PendingRepair(
@@ -69,7 +88,12 @@ internal class NonlinearIntegerCursor(
         work.execution = it.execution
     }
     private val invocation = PolynomialTheoryService(problem.formula, problem.boolCount, problem.numericCount)
-        .invocation(params.arithmetic.copy(cancellation = work, maximumWork = null))
+        .invocation(
+            params.arithmetic.copy(cancellation = work, maximumWork = null),
+            sharedSubresultantCache = sharedState?.subresultantCache,
+            preparedRoot = sharedState?.preparedRoot,
+            onPreparedRoot = sharedState?.let { state -> { root -> state.preparedRoot = root } },
+        )
     private val random = Random(params.seed)
     private var current = List(coordinates.size) { BIG_ZERO }
     private var candidates = 0L
@@ -230,7 +254,10 @@ internal class NonlinearIntegerCursor(
                 val upper = condition.upper[id]?.floorInteger()
                 if (size == null || lower == null || upper == null) null else size * (upper - lower + BIG_ONE)
             }
-            hints = (sourceIntegerHints(problem.formula, arithmetic) +
+            val baseHints = sharedState?.sourceHints ?: sourceIntegerHints(problem.formula, arithmetic).also {
+                sharedState?.sourceHints = it
+            }
+            hints = (baseHints +
                 condition.lower.values.map { it.ceilInteger() } +
                 condition.upper.values.map { it.floorInteger() }).distinct()
             val fixedIntegers = coordinates.all {
