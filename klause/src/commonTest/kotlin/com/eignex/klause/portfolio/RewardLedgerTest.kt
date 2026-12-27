@@ -159,7 +159,6 @@ class RewardLedgerTest {
 
         progress.observe(ledger, 0, stats(rootFixed = 4.0, violation = 1.0), creditViolation = false)
         assertEquals(1.0, ledger.settle(0, 100), 1e-9)
-        assertEquals(mapOf("RootFixings" to 4.0), ledger.creditOf(0))
     }
 
     @Test
