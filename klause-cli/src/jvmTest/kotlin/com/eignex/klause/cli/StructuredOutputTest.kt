@@ -10,11 +10,9 @@ import com.eignex.klause.cli.output.parseKeyValueWitness
 import com.eignex.klause.cli.output.parseOpbWitness
 import com.eignex.klause.cli.output.parseWcnfWitness
 import com.eignex.klause.cli.output.parseXcspWitness
-import java.lang.ref.WeakReference
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class StructuredOutputTest {
@@ -166,18 +164,11 @@ class StructuredOutputTest {
             expectStatistics = false,
             emit = { emitted = it },
         )
-        var rendered: String? = String(CharArray(64) { '1' })
-        val ref = WeakReference(rendered)
-        output.onSolution(rendered!!, null)
-        rendered = null
 
-        repeat(50) {
-            if (ref.get() == null) return@repeat
-            System.gc()
-        }
+        repeat(10) { index -> output.onSolution("v ${index + 1} 0", null) }
         output.onComplete(Verdict.SATISFIABLE)
 
-        assertNull(ref.get())
+        assertEquals(0, output.retainedSolutionCount)
         assertEquals("status: satisfiable", emitted)
     }
 
