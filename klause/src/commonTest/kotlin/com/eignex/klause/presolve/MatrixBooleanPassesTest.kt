@@ -204,8 +204,8 @@ class MatrixBooleanPassesTest {
             // Equivalence b2 <-> b3 -> merges b3 into b2
             Clause(intArrayOf(neg(2), pos(3))),
             Clause(intArrayOf(neg(3), pos(2))),
-            // Pure-SAT chain over b2, b4, b5 for BVE & BCE
-            Clause(intArrayOf(pos(2), pos(4))),
+            // Pure-SAT chain over b2, b4, b5 for BVE & BCE (ternary clause stays outside the binary SCC)
+            Clause(intArrayOf(pos(2), pos(4), pos(5))),
             Clause(intArrayOf(neg(4), pos(5))),
             Clause(intArrayOf(neg(2), neg(5))),
             numBoolVars = 6,

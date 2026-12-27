@@ -52,7 +52,6 @@ object BacktrackCatalog {
                 targetPhasing = true,
                 adaptiveRestart = false,
                 emaRestart = true,
-                rootSimplification = true,
                 inprocessingWork = CLAUSAL_INPROCESSING_WORK,
                 inprocessingWarmupWork = CLAUSAL_INPROCESSING_WARMUP_WORK,
                 inprocessingCooldown = CLAUSAL_INPROCESSING_COOLDOWN,
