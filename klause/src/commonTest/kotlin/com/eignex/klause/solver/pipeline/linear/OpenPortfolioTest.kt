@@ -246,7 +246,12 @@ class OpenPortfolioTest {
         val request = OpenTheoryRequest(model, objective, maximize = true)
 
         val result = assertIs<OpenTheoryOptimum.Unbounded>(
-            optimum(OpenTheoryPipeline.executePortfolio(request, params())),
+            optimum(
+                OpenTheoryPipeline.executePortfolio(
+                    request,
+                    TheoryParams(nodeBudget = NodeBudget(2_000), maxLeaves = 64, openWorkLimit = 100_000),
+                ),
+            ),
         )
 
         val sample = result.witness.toSample(model)

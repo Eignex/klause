@@ -305,7 +305,11 @@ class RationalTheoryDescentTest {
         val request = OpenTheoryRequest(source, objective, maximize = true)
 
         val execution = assertIs<OpenTheoryExecution.Optimize>(
-            OpenTheoryPipeline.execute(request, TheoryParams(), FiniteEngine.FIXED),
+            OpenTheoryPipeline.execute(
+                request,
+                TheoryParams(maxLeaves = 64, openWorkLimit = 100_000),
+                FiniteEngine.FIXED,
+            ),
         )
 
         val unbounded = assertIs<OpenTheoryOptimum.Unbounded>(execution.result)
@@ -328,7 +332,11 @@ class RationalTheoryDescentTest {
         val request = OpenTheoryRequest(source, objective)
 
         val execution = assertIs<OpenTheoryExecution.Optimize>(
-            OpenTheoryPipeline.execute(request, TheoryParams(), FiniteEngine.FIXED),
+            OpenTheoryPipeline.execute(
+                request,
+                TheoryParams(maxLeaves = 64, openWorkLimit = 100_000),
+                FiniteEngine.FIXED,
+            ),
         )
 
         val optimal = assertIs<OpenTheoryOptimum.Optimal>(execution.result)
@@ -352,7 +360,11 @@ class RationalTheoryDescentTest {
         val request = OpenTheoryRequest(source, objective)
 
         val execution = assertIs<OpenTheoryExecution.Optimize>(
-            OpenTheoryPipeline.execute(request, TheoryParams(), FiniteEngine.FIXED),
+            OpenTheoryPipeline.execute(
+                request,
+                TheoryParams(maxLeaves = 64, openWorkLimit = 100_000),
+                FiniteEngine.FIXED,
+            ),
         )
 
         val bounded = assertIs<OpenTheoryOptimum.Bounded>(execution.result)
