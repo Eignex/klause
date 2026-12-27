@@ -179,7 +179,6 @@ private fun PropagationState.rootIntDeductions(
     val intSetOffsets = IntArrayList(initialCapacity = 4).also { it.add(0) }
     val intSetValues = LongArrayList(initialCapacity = 8)
     for (variable in 0 until problem.numIntVars) {
-        if (cancellation()) break
         val domain = intDomains[variable]
         if (domain.min == domain.max) {
             if (assumptions.intValueOrNull(variable) == domain.min) continue
