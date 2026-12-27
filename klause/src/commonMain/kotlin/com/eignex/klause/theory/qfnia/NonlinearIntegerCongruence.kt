@@ -71,6 +71,7 @@ internal fun prepareIntegerCongruenceRefutation(
     integerCoordinates: Set<Int>,
     condition: PolynomialCondition,
     arithmetic: PolynomialArithmetic,
+    coupledBacktracking: Boolean = true,
 ): Iterator<Boolean?> = sequence {
     if (atoms.isEmpty() || integerCoordinates.isEmpty()) {
         yield(false)
@@ -215,17 +216,32 @@ internal fun prepareIntegerCongruenceRefutation(
         yield(null)
     }
     // Phase 2: cooperative coupled component backtracking over surviving multi-constraint systems.
-    for (system in coupledCandidates) {
-        val refuted = refuteCoupledComponents(system, arithmetic)
-        if (refuted) {
-            arithmetic.step()
-            yield(true)
-            return@sequence
+    if (coupledBacktracking) {
+        for (system in coupledCandidates) {
+            val refuted = refuteCoupledComponents(system, arithmetic)
+            if (refuted) {
+                arithmetic.step()
+                yield(true)
+                return@sequence
+            }
+            yield(null)
         }
-        yield(null)
     }
     yield(false)
 }.iterator()
+
+// Polynomial-time GCD, squeezed-inequality, and single-modulus residue propagation check for one Boolean region.
+internal fun refuteFastIntegerCongruence(
+    atoms: List<PolynomialAtom>,
+    integerCoordinates: Set<Int>,
+    condition: PolynomialCondition,
+    arithmetic: PolynomialArithmetic,
+): Boolean {
+    val iter = prepareIntegerCongruenceRefutation(
+        atoms, integerCoordinates, condition, arithmetic, coupledBacktracking = false,
+    )
+    while (true) iter.next()?.let { return it }
+}
 
 // Replaces globally impossible pure-integer equality/disequality atoms in `formula` under `condition`
 // with constant false/true atoms, one atom at a time (polynomial-time GCD + residue propagation).

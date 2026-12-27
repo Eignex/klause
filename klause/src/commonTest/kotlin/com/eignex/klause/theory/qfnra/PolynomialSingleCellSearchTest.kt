@@ -258,4 +258,48 @@ class PolynomialSingleCellSearchTest {
 
         assertNotNull(algebraic.exactInteger(sat.realValue(0)))
     }
+
+    @Test
+    fun `integer gap exclusion should refute bounded integer empty real strip`() {
+        val source = unprobedSource(
+            "(assert (and (>= x0 1) (<= x0 4) (>= x1 1) (<= x1 4) (= (* x0 x0) (* 2 (* x1 x1)))))",
+        )
+        val result = QfNraQuery(
+            source.formula,
+            source.boolCount,
+            source.realCount,
+            QfNraParams(witnessWork = 0L),
+            PolynomialCondition(),
+            integerCoordinates = setOf(0, 1),
+        ).use { query ->
+            var done: QfNraResult? = null
+            while (done == null) done = query.next()
+            done
+        }
+
+        assertIs<QfNraResult.Unsatisfiable>(result)
+    }
+
+    @Test
+    fun `integer gap exclusion should jump across non integral range to find integer witness`() {
+        val source = unprobedSource(
+            "(assert (and (>= x0 0) (<= x0 100) (= (* 100 x1) (- x0 50))))",
+        )
+        val result = QfNraQuery(
+            source.formula,
+            source.boolCount,
+            source.realCount,
+            QfNraParams(witnessWork = 0L),
+            PolynomialCondition(),
+            integerCoordinates = setOf(0, 1),
+        ).use { query ->
+            var done: QfNraResult? = null
+            while (done == null) done = query.next()
+            done
+        }
+
+        val sat = assertIs<QfNraResult.Satisfiable>(result).assignment
+        assertEquals(BigFraction.ofLong(50), sat.realValue(0).rational)
+        assertEquals(BigFraction.ZERO, sat.realValue(1).rational)
+    }
 }

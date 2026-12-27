@@ -118,8 +118,10 @@ internal class QfNraQuery(
     params: QfNraParams,
     condition: PolynomialCondition,
     sharedSubresultantCache: ProjectionSubresultantCache? = null,
-    preparedRoot: PreparedPolynomialRoot? = null,
+    private val preparedRoot: PreparedPolynomialRoot? = null,
     private val collectConflictCore: Boolean = false,
+    private val integerCoordinates: Set<Int> = emptySet(),
+    private val regionIntegerRefuter: ((List<PolynomialAtom>, PolynomialArithmetic) -> Boolean)? = null,
 ) : AutoCloseable {
     private val work = QfNraWork(params)
     private val bnbTuning: BnbTuning = params.bnbTuning
@@ -483,7 +485,11 @@ internal class QfNraQuery(
             return@sequence
         }
         try {
-            val baseNormalized = PolynomialFormula.normalize(formula, arithmetic)
+            val baseNormalized = if (preparedRoot != null && preparedRoot.rootCondition.isEmpty) {
+                preparedRoot.normalized
+            } else {
+                PolynomialFormula.normalize(formula, arithmetic)
+            }
             val assumptions = baseNormalized.conditionedAssumptions(condition, arithmetic)
             yield(null)
             if (!withinBudget()) {
@@ -738,6 +744,10 @@ internal class QfNraQuery(
             yield(RegionComponentOutcome.Refuted(regionAtomIds))
             return@sequence
         }
+        if (regionIntegerRefuter != null && regionIntegerRefuter.invoke(regionalAtoms, arithmetic)) {
+            yield(RegionComponentOutcome.Refuted(regionAtomIds))
+            return@sequence
+        }
         val reducing = PolynomialAffineReduction.prepare(reducedFormula, region, realCount, arithmetic) {
             val sections = checkNotNull(work.equationalSections)
             work.equationalSections = sections + minOf(1L, Long.MAX_VALUE - sections)
@@ -771,6 +781,7 @@ internal class QfNraQuery(
                 work = work,
                 fixed = fixed,
                 subresultantCache = subresultantCache,
+                integerCoordinates = integerCoordinates,
             ),
         )
         val candidate = searchResult.point
