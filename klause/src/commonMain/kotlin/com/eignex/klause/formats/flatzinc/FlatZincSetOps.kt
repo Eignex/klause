@@ -1,6 +1,7 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.LinearOp
@@ -9,18 +10,34 @@ import com.eignex.klause.lowering.channelBoolTo01
 import com.eignex.klause.model.PbOp
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntIntMap
 
 internal fun FlatZincCompiler.emitArraySetElement(c: FznConstraint, varArray: Boolean) =
     emitSetSelection(c, varArray)
 
 internal fun FlatZincCompiler.emitAllDisjoint(c: FznConstraint) {
     expectArity(c, 1)
-    val sets = resolveSetVarArray(c.args[0])
-    for (i in sets.indices) {
-        for (j in i + 1 until sets.size) {
-            val a = sets[i]
-            val b = sets[j]
-            a.forEachMember { e, inA -> b.literal(e)?.let { addClause(Lit.negate(inA), Lit.negate(it)) } }
+    emitAllDisjoint(resolveSetVarArray(c.args[0]))
+}
+
+private fun FlatZincCompiler.emitAllDisjoint(sets: List<SetVarLayout>) {
+    if (sets.size < 2) return
+    val bucketByElement = MutableIntIntMap()
+    val literalsByElement = ArrayList<IntArrayList>()
+    for (set in sets) {
+        set.forEachMember { element, lit ->
+            val bucket = bucketByElement.getOrDefault(element, -1)
+            if (bucket >= 0) {
+                literalsByElement[bucket].add(lit)
+            } else {
+                bucketByElement.put(element, literalsByElement.size)
+                literalsByElement.add(IntArrayList().also { it.add(lit) })
+            }
+        }
+    }
+    for (literals in literalsByElement) {
+        if (literals.size >= 2) {
+            factors.add(Cardinality.atMostOne(literals.toIntArray()))
         }
     }
 }
@@ -60,7 +77,7 @@ internal fun FlatZincCompiler.excludeOutside(set: SetVarLayout, container: SetVa
 internal fun FlatZincCompiler.emitSetPartitionInto(c: FznConstraint) {
     expectArity(c, 2)
     val sets = resolveSetVarArray(c.args[0])
-    emitAllDisjoint(FznConstraint("all_disjoint", listOf(c.args[0]), emptyList()))
+    emitAllDisjoint(sets)
     val uExpr = c.args[1]
     val universe: IntArray = if (uExpr is FznExpr.Ident && setVarsByName.containsKey(uExpr.name)) {
         val u = setVarsByName.getValue(uExpr.name)

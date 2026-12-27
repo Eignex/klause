@@ -1,9 +1,9 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.ir.Lit
-import com.eignex.klause.lowering.trueLit
 import com.eignex.util.arrays.binarySearchInt
+import com.eignex.util.collections.IntHashSet
+import com.eignex.util.collections.toSortedIntArray
 
 internal fun FlatZincCompiler.emitSetSelection(constraint: FznConstraint, variableArray: Boolean) {
     expectArity(constraint, 3)
@@ -24,22 +24,37 @@ internal fun FlatZincCompiler.emitSetSelection(constraint: FznConstraint, variab
         postFalseFactor()
         return
     }
-    val universe = (result.elements.toList() + (variableRows?.flatMap { it.elements.toList() }
-        ?: checkNotNull(constantRows).flatMap { it.toList() })).distinct().sorted()
+    val universe = collectSelectionUniverse(result, variableRows, constantRows)
     if (universe.isEmpty()) {
         val zero = constInt(0)
         factors.add(Element(index, zero, LongArray(count), arrIsVars = false))
         return
     }
-    val absent = Lit.negate(trueLit())
+    val absentColumn = constInt(0)
     for (value in universe) {
-        val resultColumn = channelBoolsToInts(intArrayOf(result.literal(value) ?: absent))[0]
+        val resultColumn = result.literal(value)?.let(::booleanElementView) ?: absentColumn
         val entries = if (variableRows != null) {
-            val literals = IntArray(count) { row -> variableRows[row].literal(value) ?: absent }
-            channelBoolsToInts(literals).map(Int::toLong).toLongArray()
+            LongArray(count) { row ->
+                (variableRows[row].literal(value)?.let(::booleanElementView) ?: absentColumn).toLong()
+            }
         } else {
-            LongArray(count) { row -> if (checkNotNull(constantRows)[row].binarySearchInt(value) >= 0) 1 else 0 }
+            LongArray(count) { row -> if (checkNotNull(constantRows)[row].binarySearchInt(value) >= 0) 1L else 0L }
         }
         factors.add(Element(index, resultColumn, entries, arrIsVars = variableArray))
     }
+}
+
+private fun collectSelectionUniverse(
+    result: SetVarLayout,
+    variableRows: List<SetVarLayout>?,
+    constantRows: List<IntArray>?,
+): IntArray {
+    val universe = IntHashSet()
+    for (element in result.elements) universe.add(element)
+    if (variableRows != null) {
+        for (row in variableRows) for (element in row.elements) universe.add(element)
+    } else {
+        for (row in checkNotNull(constantRows)) for (element in row) universe.add(element)
+    }
+    return universe.toSortedIntArray()
 }

@@ -1,7 +1,9 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.result.SolveResult
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class FlatZincSetOpsTest {
@@ -21,5 +23,39 @@ class FlatZincSetOpsTest {
 
             assertIs<SolveResult.Unsat>(result, "result $output")
         }
+    }
+
+    @Test
+    fun `all disjoint should emit one cardinality per shared element and forbid overlaps`() {
+        val program = parseFlatZinc(
+            """
+            array[1..200] of var set of 1..10: sets;
+            constraint all_disjoint(sets);
+            solve satisfy;
+            """.trimIndent(),
+        )
+
+        assertEquals(10, program.problem.numFactors)
+        assertEquals(10, program.problem.factors.filterIsInstance<Cardinality>().size)
+        assertIs<SolveResult.Sat>(program.solve())
+
+        val overlap = solveFlatZinc(
+            """
+            var set of 1..3: a = {1, 2};
+            var set of 1..3: b = {2, 3};
+            constraint all_disjoint([a, b]);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        assertIs<SolveResult.Unsat>(overlap)
+
+        val repeated = solveFlatZinc(
+            """
+            var set of 1..2: a = {1};
+            constraint all_disjoint([a, a]);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        assertIs<SolveResult.Unsat>(repeated)
     }
 }

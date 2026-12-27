@@ -577,4 +577,61 @@ class FlatZincCompilerTest {
         val emptyArray = parseFlatZinc("array[1..0] of var 1..0: xs = []; solve satisfy;")
         assertIs<SolveResult.Sat>(emptyArray.solve())
     }
+
+    @Test
+    fun `constant float objectives should compile and render their value`() {
+        val sources = listOf(
+            "solve minimize 1.5;",
+            "solve maximize 1.5;",
+            "float: c = 1.5; solve minimize c;",
+            "float: c = 1.5; solve maximize c;",
+        )
+        for (source in sources) {
+            for (exact in listOf(false, true)) {
+                val program = parseFlatZinc(source, exactFloats = exact)
+                val solve = program.solve
+                val kind = when (solve) {
+                    is SolveDirective.Minimize -> solve.kind
+                    is SolveDirective.Maximize -> solve.kind
+                    SolveDirective.Satisfy -> error("expected optimization directive")
+                }
+                assertEquals(SolveDirective.ObjKind.Float, kind, source)
+
+                val assignment = assertIs<SolveResult.Sat>(program.solve(), source).assignment
+                val output = writeFlatZincSolution(program, assignment, outputObjective = true)
+
+                assertEquals(1.5, assignment.reals.single(), source)
+                assertTrue("_objective = 1.5;\n" in output, "$source: $output")
+                if (!exact) {
+                    assertTrue(output.startsWith("% objective=1.5\n"), "$source: $output")
+                } else {
+                    assertTrue(
+                        output.startsWith("% objective=1.5\n") || output.startsWith("% objective=3/2\n"),
+                        "$source: $output",
+                    )
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `var set of int initialized with a finite set should compile to that set`() {
+        val cases = listOf(
+            "var set of int: x :: output_var = {1, 2}; solve satisfy;" to "x = {1, 2};",
+            "var set of int: x :: output_var = 2..4; solve satisfy;" to "x = {2, 3, 4};",
+            "var set of int: x :: output_var = {}; solve satisfy;" to "x = {};",
+            "set of int: p = {1, 3}; var set of int: x :: output_var = p; solve satisfy;" to "x = {1, 3};",
+        )
+        for ((source, expected) in cases) {
+            val program = parseFlatZinc(source)
+
+            val sat = assertIs<SolveResult.Sat>(program.solve(), source)
+            val output = writeFlatZincSolution(program, sat.assignment)
+
+            assertTrue(expected in output, "$source: $output")
+        }
+        assertFailsWith<FlatZincParseException> {
+            parseFlatZinc("var set of int: x; solve satisfy;")
+        }
+    }
 }

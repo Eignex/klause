@@ -180,4 +180,89 @@ class FlatZincSetConstraintsTest {
             }
         }
     }
+
+    @Test
+    fun `set membership over large intervals should stay compact and sound`() {
+        val constIn = parseFlatZinc("constraint set_in(5, 1..1000000); solve satisfy;")
+        assertEquals(0, constIn.problem.numFactors)
+        assertIs<SolveResult.Sat>(constIn.solve())
+        assertIs<SolveResult.Unsat>(solveFlatZinc("constraint set_in(0, 1..1000000); solve satisfy;"))
+
+        val varIn = parseFlatZinc(
+            """
+            set of int: big = 1..1000000;
+            var 0..2000000: x;
+            constraint set_in(x, big);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        assertTrue(varIn.problem.numFactors <= 2, "factors=${varIn.problem.numFactors}")
+        val sat = assertIs<SolveResult.Sat>(varIn.solve())
+        assertTrue(sat.assignment.intValue(varIn.intVarsByName.getValue("x")) in 1L..1000000L)
+        assertIs<SolveResult.Unsat>(
+            solveFlatZinc(
+                "var 0..2000000: x; constraint set_in(x, 1..1000000); constraint int_eq(x, 0); solve satisfy;",
+            ),
+        )
+
+        val reifIn = parseFlatZinc(
+            """
+            var 0..2000000: x;
+            var bool: r;
+            constraint set_in_reif(x, 1..1000000, r);
+            constraint int_eq(x, 5);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        assertTrue(reifIn.problem.numFactors <= 10, "factors=${reifIn.problem.numFactors}")
+        val reifSat = assertIs<SolveResult.Sat>(reifIn.solve())
+        assertTrue(reifSat.assignment.boolValue(reifIn.boolVarsByName.getValue("r")))
+
+        val reifOut = parseFlatZinc(
+            """
+            var 0..2000000: x;
+            var bool: r;
+            constraint set_in_reif(x, 1..1000000, r);
+            constraint int_eq(x, 0);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        val reifOutSat = assertIs<SolveResult.Sat>(reifOut.solve())
+        assertEquals(false, reifOutSat.assignment.boolValue(reifOut.boolVarsByName.getValue("r")))
+
+        val multiCases = listOf(
+            "var 0..20: x; constraint set_in(x, {1, 2, 3, 10}); constraint int_eq(x, 2); solve satisfy;" to true,
+            "var 0..20: x; constraint set_in(x, {1, 2, 3, 10}); constraint int_eq(x, 5); solve satisfy;" to false,
+            "var 0..20: x; constraint set_in_reif(x, {1, 2, 3, 10}, true); constraint int_eq(x, 10); solve satisfy;" to
+                true,
+            "var 0..20: x; constraint set_in_reif(x, {1, 2, 3, 10}, false); constraint int_eq(x, 5); solve satisfy;" to
+                true,
+            "var 0..20: x; constraint set_in_reif(x, {1, 2, 3, 10}, false); constraint int_eq(x, 2); solve satisfy;" to
+                false,
+        )
+        for ((source, expectedSat) in multiCases) {
+            assertEquals(expectedSat, solveFlatZinc(source) is SolveResult.Sat, source)
+        }
+    }
+
+    @Test
+    fun `named constant set arrays should resolve in variable set array constraints`() {
+        val satCases = listOf(
+            "array[1..2] of set of int: a = [{1}, {2}]; constraint array_var_set_element(1, a, {1}); solve satisfy;",
+            "array[1..2] of set of int: a = [{1}, {2}]; constraint all_disjoint(a); solve satisfy;",
+            "array[1..2] of set of int: a = [{1}, {2}]; constraint set_partition_into(a, {1, 2}); solve satisfy;",
+            "array[1..2] of set of int: a = [{1}, {2}]; var set of 1..2: s; constraint set_eq(s, a[1]); solve satisfy;",
+        )
+        for (source in satCases) {
+            assertIs<SolveResult.Sat>(solveFlatZinc(source), source)
+        }
+
+        val unsatCases = listOf(
+            "array[1..2] of set of int: a = [{1}, {2}]; constraint array_var_set_element(2, a, {1}); solve satisfy;",
+            "array[1..2] of set of int: a = [{1, 2}, {2, 3}]; constraint all_disjoint(a); solve satisfy;",
+        )
+        for (source in unsatCases) {
+            assertIs<SolveResult.Unsat>(solveFlatZinc(source), source)
+        }
+    }
 }
