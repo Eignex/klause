@@ -250,6 +250,17 @@ internal fun PropagationState.addLearnedLiterals(
 internal fun PropagationState.learnedClauseLbd(learnedIndex: Int): Int =
     nativeEngine?.lbdOf(learnedIndex) ?: learned.store[learnedIndex, GeneralLearnedRows.LBD]
 
+internal fun PropagationState.updateLearnedLbdIfBetter(fid: Int, newLbd: Int) {
+    nativeEngine?.let {
+        it.updateLbdIfBetter(fid, newLbd)
+        return
+    }
+    val idx = fid - problem.numFactors
+    if (idx !in 0 until learned.size || learned.retiredOf(idx) || idx == objectiveCutoffIndex) return
+    val oldLbd = learned.store[idx, GeneralLearnedRows.LBD]
+    if (newLbd < oldLbd) learned.store[idx, GeneralLearnedRows.LBD] = newLbd
+}
+
 internal fun PropagationState.learnedClausePermanent(learnedIndex: Int): Boolean =
     nativeEngine?.permanentOf(learnedIndex) ?: (learned.store[learnedIndex, GeneralLearnedRows.PERMANENT] == 1)
 

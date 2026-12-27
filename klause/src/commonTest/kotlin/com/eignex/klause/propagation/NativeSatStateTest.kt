@@ -632,4 +632,17 @@ class NativeSatStateTest {
         val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
         assertEquals(listOf(Lit.make(0, false)), learned.literals.toList())
     }
+
+    @Test
+    fun `conflict reuse should let a tightened learned clause survive glue-only reduction`() {
+        val session = session(3, or(0, false, 2, true), or(1, false, 2, false))
+        session.addLearnedClause(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))), lbd = 6)
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
+        assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+        session.popToLevel(0)
+
+        session.forgetLearnedClauses { _, lbd -> lbd <= 2 }
+        assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
+    }
 }

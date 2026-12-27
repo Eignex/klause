@@ -588,13 +588,36 @@ object Presolver {
         return owner.takeIf { matrix.foldAllSingleVarRows(pollOnly) }
     }
 
+    private val defaultClausalPasses = listOf(
+        PresolvePass.PROBE,
+        PresolvePass.IMPLICATION_GRAPH,
+        PresolvePass.ELIMINATE_BOOL_VARS,
+        PresolvePass.ELIMINATE_BLOCKED_CLAUSES,
+    )
+
     private fun problemPasses(
         problem: Problem,
         config: PresolveConfig,
         context: PresolveContext,
         capability: PresolvePass.Capability,
     ): List<PresolvePass> {
-        val passes = config.problemPasses(context, capability)
+        val base = config.problemPasses(context, capability)
+        val passes = if (config.emphasis == PresolveEmphasis.DEFAULT && problem.isClausal()) {
+            val promoted = defaultClausalPasses.filter { pass ->
+                pass !in config.overrides &&
+                    capability.supports(pass.capability) &&
+                    (!context.solutionSetSensitive || pass.guarantees.bijection) &&
+                    (!context.solutionCoverage || pass.guaranteesUnder(context).coversSource)
+            }
+            if (promoted.isEmpty()) {
+                base
+            } else {
+                val combined = PresolvePass.entries.filter { it in base || it in promoted }
+                if (PresolvePass.PROBE in combined) combined - PresolvePass.PROBE_OPEN_RANGES else combined
+            }
+        } else {
+            base
+        }
         // Cardinality conversion displaces native clause propagation and learning. Keep clausal
         // optimization in that lane unless the caller selects the stronger preparation policy.
         val preserveClauses = context.objectiveBoolVars.isNotEmpty() && problem.isClausal() &&

@@ -398,6 +398,24 @@ class NativeCapIndexTest {
         assertEquals(listOf(0, 2, 3), rows.survivors())
     }
 
+    @Test
+    fun `lowering the root clause LBD to glue should still retire higher LBD rows`() {
+        val rows = Rows()
+        rows.add(11, ClauseTier.LOCAL)
+        rows.add(10, ClauseTier.LOCAL)
+        rows.add(8, ClauseTier.LOCAL)
+        rows.add(7, ClauseTier.LOCAL)
+        rows.finish(3)
+        assertEquals(listOf(1, 2, 3), rows.survivors())
+
+        rows.keys[1] = 2
+        rows.tiers[1] = ClauseTier.CORE
+        rows.index.requestRepair()
+        rows.finish(2)
+
+        assertEquals(listOf(1, 3), rows.survivors())
+    }
+
     private class Rows {
         val candidates = IntArrayList()
         val index = NativeCapIndex(candidates)

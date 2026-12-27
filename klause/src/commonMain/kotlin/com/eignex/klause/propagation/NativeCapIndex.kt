@@ -12,7 +12,8 @@ internal interface NativeIndexedCapPolicy : LearnedCapPolicy {
     fun clearClassification(index: Int)
 }
 
-// Live Native LBD keys are immutable until remapping. Unread admissions follow the heap and its processed gap.
+// Unread admissions follow the heap and its processed gap; LBD decreases trigger an incremental heap repair
+// before selection.
 internal class NativeCapIndex(private val candidates: IntArrayList) {
     var retirementBaseline = 0
         private set
@@ -45,6 +46,8 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
     private var aborting = false
     private var rescanRequested = false
     private var rescanNext = false
+    private var repairRequested = false
+    private var repairNext = false
     private var captureSuppressed = false
     private var configured = false
     private var tiered = false
@@ -123,6 +126,12 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
         captureSuppressed = true
     }
 
+    fun requestRepair() {
+        repairRequested = true
+        repairNext = true
+        requestRescan()
+    }
+
     fun retiredHandleInvalidationWork(index: Int): Long = if (isPendingClassification(index)) 5L else 1L
 
     fun invalidateRetiredHandle(index: Int) {
@@ -165,6 +174,8 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
         configured = false
         rescanRequested = false
         rescanNext = false
+        repairRequested = false
+        repairNext = false
         captureSuppressed = false
         observedRevision = revision
         stage = Stage.Idle
@@ -212,6 +223,7 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
                 Stage.Clean -> clean(budget, policy)
                 Stage.Repair -> {
                     if (repairRead < 0) {
+                        repairRequested = false
                         if (revision != observedRevision) startClean(afterClean, budget)
                         else transition(afterClean, budget)
                     } else {
@@ -312,6 +324,14 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
                             budget.visit(0L)
                             scan = 0
                             stage = Stage.Scan
+                            changed()
+                        }
+                        repairRequested -> {
+                            budget.visit(4L)
+                            budget.visit(0L)
+                            afterClean = Stage.Select
+                            repairRead = heapSize / 2 - 1
+                            stage = Stage.Repair
                             changed()
                         }
                         cleanOnly || policy.activeCount <= cap || heapSize == 0 -> transition(Stage.Restore, budget)
@@ -435,6 +455,7 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
             if (stage != Stage.Retire && stage != Stage.Remove) pending = -1
             insertPending = false
             aborting = true
+            if (repairRequested) repairNext = true
             if (stage != Stage.Finalize && stage != Stage.TrimPool &&
                 stage != Stage.Retire && stage != Stage.Remove) stage = Stage.Restore
             changed()
@@ -453,6 +474,10 @@ internal class NativeCapIndex(private val candidates: IntArrayList) {
         if (rescanNext) {
             rescanRequested = true
             rescanNext = false
+        }
+        if (repairNext) {
+            repairRequested = true
+            repairNext = false
         }
         captureSuppressed = false
         if (revision != observedRevision) startClean(if (cleanupOnly) Stage.PruneDirty else Stage.Aging, budget)

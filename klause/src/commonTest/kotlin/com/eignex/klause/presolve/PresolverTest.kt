@@ -619,4 +619,37 @@ class PresolverTest {
             assertEquals(0L, reduced.intBounds.upper(3), "$lane")
         }
     }
+
+    @Test
+    fun `default presolve should run SAT reductions on clausal models while honoring overrides and counting`() {
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
+        )
+        fun satisfyingAssignments(p: Problem): Set<List<Boolean>> = (0 until 8).mapNotNull { mask ->
+            val values = BooleanArray(3) { mask and (1 shl it) != 0 }
+            val ok = p.factors.filterIsInstance<Clause>().all { c ->
+                c.literals.any { Lit.evaluate(it, values[Lit.variable(it)]) }
+            }
+            if (ok) values.toList() else null
+        }.toSet()
+
+        val expectedSolutions = setOf(listOf(true, true, false), listOf(false, false, true))
+        val defaultRes = Presolver.runSource(problem, PresolveConfig.DEFAULT)
+        assertTrue(defaultRes.problem.factors.isEmpty())
+
+        val countingRes = Presolver.runSource(
+            problem,
+            PresolveConfig.DEFAULT,
+            PresolveContext(solutionSetSensitive = true),
+        )
+        assertEquals(expectedSolutions, satisfyingAssignments(countingRes.problem))
+
+        val noSatElimRes = Presolver.runSource(problem, PresolveConfig.parse("default,-bve,-bce,-impl-graph"))
+        assertEquals(expectedSolutions, satisfyingAssignments(noSatElimRes.problem))
+        assertTrue(noSatElimRes.problem.factors.isNotEmpty())
+    }
 }
