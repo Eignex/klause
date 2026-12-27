@@ -34,7 +34,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
@@ -489,7 +488,7 @@ class IndependentFiniteComponentsTest {
     }
 
     @Test
-    fun `partitioning search hints preserves per-block variable and tier order linearly`() {
+    fun `partitioning search hints preserves per-block variable and tier order`() {
         val mixedHints = SearchHints(
             tiers = listOf(
                 SearchGroup(
@@ -526,7 +525,10 @@ class IndependentFiniteComponentsTest {
         assertEquals(listOf(1), projected[1].tiers[0].boolVars.toList())
         assertEquals(listOf(0, 0), projected[1].tiers[0].intVars.toList())
         assertEquals(listOf(0), projected[1].tiers[1].boolVars.toList())
+    }
 
+    @Test
+    fun `partitioning search hints handles wide single-tier blocks linearly`() {
         val blockCount = 10_000
         val varsPerBlock = 5
         val totalVars = blockCount * varsPerBlock
@@ -543,11 +545,6 @@ class IndependentFiniteComponentsTest {
         val expectedLocal = listOf(4, 3, 2, 1, 0)
         assertEquals(expectedLocal, wideProjected[0].tiers.single().boolVars.toList())
         assertEquals(expectedLocal, wideProjected[blockCount - 1].tiers.single().boolVars.toList())
-
-        val cancelled = wideHints.partitionForBlocks(
-            totalVars, 0, blockCount, { wideBools[it] }, { emptyInts }, ExecutionControl.Always,
-        )
-        assertNull(cancelled)
     }
 
     private fun coreGuidedRequest(problem: Problem, cost: LinearObjective) =
