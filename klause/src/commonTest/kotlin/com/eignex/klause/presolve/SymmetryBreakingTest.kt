@@ -100,6 +100,7 @@ class SymmetryBreakingTest {
         val presolved = Presolver.run(halfRead, symConfig)
         val added = presolved.problem.factors.drop(halfRead.factors.size)
 
+        assertTrue(added.any { it is SymmetryHandling })
         assertTrue(added.any { it is Linear })
         assertTrue(added.any { it is Clause })
         assertTrue(added.all { factor ->
@@ -276,7 +277,7 @@ class SymmetryBreakingTest {
         val reduced = Presolver.run(problem, objSymConfig, context).problem
         val added = reduced.factors.drop(problem.factors.size)
 
-        assertTrue(added.any { it is Linear })
+        assertTrue(added.any { it is SymmetryHandling })
         assertTrue(added.all { 1 !in it.intVars })
     }
 
@@ -909,8 +910,7 @@ class SymmetryBreakingTest {
         assertFalse(result.interrupted)
         assertTrue(result.changed)
         val reduced = checkNotNull(PresolveMatrixCodec.materialize(matrix))
-        assertEquals(components * 3, reduced.factors.size)
-        assertTrue(reduced.factors.none { it is SymmetryHandling })
+        assertEquals(components * 3, reduced.factors.count { it is Clause })
     }
 
     @Test
