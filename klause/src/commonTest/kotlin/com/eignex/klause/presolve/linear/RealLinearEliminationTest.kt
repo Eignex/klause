@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.PresolveConfig
@@ -551,5 +552,164 @@ class RealLinearEliminationTest {
 
         assertFalse(prepared.infeasible)
         assertEquals(2, prepared.problem.factors.size)
+    }
+
+    @Test
+    fun `mixed real int and bool equality rewrites all objective terms and reconstructs accurately`() {
+        val problem = Problem(
+            numBoolVars = 1,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(5L), null, null),
+            factors = arrayOf(
+                Linear.real(
+                    intVars = intArrayOf(0),
+                    intCoeffs = doubleArrayOf(2.0),
+                    realVars = intArrayOf(0, 1),
+                    realCoeffs = doubleArrayOf(1.0, 4.0),
+                    op = LinearOp.EQ,
+                    bound = 10.0,
+                    boolLits = intArrayOf(Lit.make(0, true)),
+                    boolCoeffs = doubleArrayOf(3.0),
+                ),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, 5.0),
+            semantics = mpsSemantics.resolve(),
+        )
+        val objective = LinearObjective(
+            boolWeights = longArrayOf(7L),
+            intCoefficients = longArrayOf(5L),
+            realCoefficients = doubleArrayOf(2.0, 1.0),
+        )
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            linearObjective = objective,
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertTrue(prepared.changed)
+        assertEquals(0, prepared.problem.factors.size)
+        val reducedObj = assertNotNull(prepared.objective)
+        assertEquals(1L, reducedObj.boolWeightValues[0])
+        assertEquals(1L, reducedObj.intCoefficientValues[0])
+        assertEquals(0.0, reducedObj.realCoefficientValues[0])
+        assertEquals(-7.0, reducedObj.realCoefficientValues[1])
+        assertEquals(20.0, prepared.mapping.objectiveAdjustment.offset.toDouble(), 1e-12)
+
+        val reducedSample = Sample(
+            bools = booleanArrayOf(true),
+            ints = longArrayOf(2L),
+            reals = doubleArrayOf(0.0, 0.5),
+            exactReals = listOf(BigFraction.ZERO, BigFraction.ofDouble(0.5)!!),
+        )
+        val lifted = prepared.mapping.reconstructFrom(prepared.problem, reducedSample)
+        assertEquals(1.0, lifted.reals[0], 1e-12)
+        val expectedObj = objective.evaluate(lifted)
+        val reducedEval = reducedObj.evaluate(reducedSample) + prepared.mapping.objectiveAdjustment.offset.toDouble()
+        assertEquals(expectedObj, reducedEval, 1e-12)
+    }
+
+    @Test
+    fun `implied free real column in mixed equality rewrites real and integer objective and substitutes target`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(2L), null, null),
+            factors = arrayOf(
+                Linear.real(
+                    intVars = intArrayOf(0),
+                    intCoeffs = doubleArrayOf(2.0),
+                    realVars = intArrayOf(0, 1),
+                    realCoeffs = doubleArrayOf(1.0, 1.0),
+                    op = LinearOp.EQ,
+                    bound = 10.0,
+                ),
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.LE, 9.0),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(20.0, 3.0),
+            semantics = mpsSemantics.resolve(),
+        )
+        val objective = LinearObjective(
+            intCoefficients = longArrayOf(5L),
+            realCoefficients = doubleArrayOf(2.0, 3.0),
+        )
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            linearObjective = objective,
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertTrue(prepared.changed)
+        assertTrue(prepared.problem.factors.all { 0 !in it.variables.reals })
+        val reducedObj = assertNotNull(prepared.objective)
+        assertEquals(0.0, reducedObj.realCoefficientValues[0])
+        assertEquals(1.0, reducedObj.realCoefficientValues[1])
+        assertEquals(1L, reducedObj.intCoefficientValues[0])
+        assertEquals(20.0, prepared.mapping.objectiveAdjustment.offset.toDouble(), 1e-12)
+
+        val reducedSample = Sample(
+            bools = BooleanArray(0),
+            ints = longArrayOf(1L),
+            reals = doubleArrayOf(0.0, 2.5),
+            exactReals = listOf(BigFraction.ZERO, BigFraction.ofDouble(2.5)!!),
+        )
+        val lifted = prepared.mapping.reconstructFrom(prepared.problem, reducedSample)
+        assertEquals(5.5, lifted.reals[0], 1e-12)
+        assertEquals(10.0, lifted.reals[0] + lifted.reals[1] + 2.0 * lifted.ints[0], 1e-12)
+        assertEquals(
+            objective.evaluate(lifted),
+            reducedObj.evaluate(reducedSample) + prepared.mapping.objectiveAdjustment.offset.toDouble(),
+            1e-12,
+        )
+    }
+
+    @Test
+    fun `objective-bearing slack real column is not eliminated when clamping could shift objective`() {
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, 1.0), LinearOp.EQ, 6.0),
+            realRow(intArrayOf(1, 2), doubleArrayOf(1.0, -1.0), LinearOp.LE, 4.0),
+            realLower = doubleArrayOf(0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(4.0, 5.0, 5.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1e9, 0.0, 0.0))
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            linearObjective = objective,
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertFalse(prepared.changed)
+        assertTrue(prepared.problem.factors.any { 0 in it.variables.reals })
+    }
+
+    @Test
+    fun `bounded non-implied-free real column appearing in multiple rows is not multi-aggregated`() {
+        val tol = checkNotNull(mpsSemantics.feasibilityTolerance).absolute.toDouble()
+        val problem = realProblem(
+            realRow(intArrayOf(0, 1, 2), doubleArrayOf(1.0, 1.0, 1.0), LinearOp.EQ, 6.0),
+            realRow(intArrayOf(0, 3), doubleArrayOf(1.0, 1.0), LinearOp.LE, 3.0),
+            realRow(intArrayOf(1, 2), doubleArrayOf(1.0, 1.0), LinearOp.GE, 6.0 + 2.5 * tol),
+            realLower = doubleArrayOf(0.0, 0.0, 0.0, 0.0),
+            realUpper = doubleArrayOf(4.0, 5.0, 5.0, 5.0),
+        ).withSourceSemantics(mpsSemantics.resolve())
+
+        val prepared = PresolvePipeline.prepareSource(
+            problem = problem,
+            config = PresolveConfig.parse("off,+affine").withEffort(maxRounds = 1),
+            allowRealColumnReductions = true,
+        )
+
+        assertFalse(prepared.infeasible)
+        assertFalse(prepared.changed)
     }
 }

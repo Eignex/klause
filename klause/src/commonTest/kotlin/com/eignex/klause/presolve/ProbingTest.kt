@@ -3,11 +3,17 @@ package com.eignex.klause.presolve
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.AllDifferent
+import com.eignex.klause.formats.mps.mpsSemantics
 import com.eignex.klause.intProblem
+import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.Term
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -421,5 +427,305 @@ class ProbingTest {
         )
 
         assertStopsWithinStride(problem, 21801L, 22441L, 23081L)
+    }
+
+    @Test
+    fun `binary integer probing lifts knapsack conflicts and indirect variable bounds`() {
+        val problem = intProblem(
+            arrayOf(
+                IntDomain(0, 1),
+                IntDomain(0, 1),
+                IntDomain(0, 1),
+                IntDomain(0, 10),
+                IntDomain(0, 10),
+            ),
+            Linear(intArrayOf(3, 3, 2), intArrayOf(0, 1, 2), LinearOp.LE, 5),
+            Linear(intArrayOf(1, -6), intArrayOf(4, 0), LinearOp.GE, 0),
+            Linear(intArrayOf(1, 1), intArrayOf(3, 4), LinearOp.LE, 10),
+        )
+
+        val (matrix, result) = probeSource(problem)
+        val out = checkNotNull(PresolveMatrixCodec.materialize(matrix))
+
+        assertTrue(result.changed)
+        assertFalse(result.infeasible)
+        val impliedRows = (0 until matrix.slotCount).mapNotNull { slot ->
+            if (matrix.isImplied(slot)) matrix.rowOrNull(slot) else null
+        }
+        assertTrue(impliedRows.any { it.size == 2 && it.containsInt(0) && it.containsInt(1) })
+        assertTrue(impliedRows.any { it.size == 2 && it.containsInt(0) && it.containsInt(3) })
+        assertEquals(feasibleAssignments(problem), feasibleAssignments(out))
+    }
+
+    @Test
+    fun `binary integer probing refutes failed binary variable through finite presolve`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 1)),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 1),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+        )
+
+        val out = probed(problem)
+
+        assertEquals(IntDomain(0, 0), out.finiteIntDomain(0))
+        assertEquals(feasibleAssignments(problem), feasibleAssignments(out))
+    }
+
+    @Test
+    fun `boolean probing lifts indirect binary conflict and variable bound on both probe lanes`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 10), IntDomain(0, 10)),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.GE, 6),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 7),
+            numBoolVars = 2,
+        )
+
+        val (sourceMatrix, sourceRes) = probeSource(problem)
+        assertTrue(sourceRes.changed)
+        val sourceClauses = (0 until sourceMatrix.slotCount).mapNotNull { slot ->
+            if (sourceMatrix.isImplied(slot)) sourceMatrix.factorOrNull(slot) as? Clause else null
+        }
+        val sourceVBounds = (0 until sourceMatrix.slotCount).mapNotNull { slot ->
+            if (sourceMatrix.isImplied(slot)) sourceMatrix.rowOrNull(slot) else null
+        }
+        assertTrue(sourceClauses.any { it.literals.size == 2 })
+        assertTrue(sourceVBounds.any { it.size == 2 && it.containsBoolTerm(0) && it.containsInt(0) })
+        assertEquals(
+            feasibleAssignments(problem),
+            feasibleAssignments(checkNotNull(PresolveMatrixCodec.materialize(sourceMatrix))),
+        )
+
+        val finiteOut = probed(problem)
+        assertTrue(
+            finiteOut.factors.any { it is Clause && it.literals.size == 2 },
+        )
+        assertTrue(
+            finiteOut.factors.any { f ->
+                f is Linear && f.isUnconditional && 0 in f.boolVars && 0 in f.intVars
+            },
+        )
+        assertEquals(feasibleAssignments(problem), feasibleAssignments(finiteOut))
+    }
+
+    @Test
+    fun `real variable bound lifting stays sound at tolerance boundary and skips relative tolerance`() {
+        val baseProblem = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(1L, 10L), null, null),
+            factors = arrayOf(
+                Linear(intArrayOf(1, -6), intArrayOf(1, 0), LinearOp.GE, 0),
+                Linear.real(
+                    intVars = intArrayOf(1),
+                    intCoeffs = doubleArrayOf(1.0),
+                    realVars = intArrayOf(0),
+                    realCoeffs = doubleArrayOf(1.0),
+                    op = LinearOp.LE,
+                    bound = 10.0,
+                ),
+            ),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+            semantics = mpsSemantics.resolve(),
+        )
+
+        val (matrix, result) = probeSource(baseProblem)
+        assertTrue(result.changed)
+        val lifted = (0 until matrix.slotCount).mapNotNull { slot ->
+            if (matrix.isImplied(slot)) matrix.rowOrNull(slot) as? MatrixRow.DoubleRow else null
+        }.single()
+        assertTrue(lifted.hasUpper)
+        val tol = checkNotNull(mpsSemantics.feasibilityTolerance).absolute.toDouble()
+        val xCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofIntVar(0))]
+        val yCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofRealVar(0))]
+        // Cuts fractional point (x0 = 0.5, y = 10.0) while admitting tolerance-boundary points on both branches.
+        assertTrue(yCoeff * 10.0 + xCoeff * 0.5 > lifted.upper + 1.0)
+        assertTrue(yCoeff * (10.0 + tol) + xCoeff * 0.0 <= lifted.upper)
+        assertTrue(yCoeff * (4.0 + tol) + xCoeff * 1.0 <= lifted.upper)
+
+        val relSemantics = mpsSemantics.copy(
+            feasibilityTolerance = SourceTolerance(
+                absolute = SemanticRational.fromDouble(1e-6),
+                relative = SemanticRational.fromDouble(1e-4),
+            ),
+        ).resolve()
+        val (relMatrix, relResult) = probeSource(baseProblem.withSourceSemantics(relSemantics))
+        assertFalse(relResult.changed)
+        assertTrue((0 until relMatrix.slotCount).none { relMatrix.isImplied(it) })
+    }
+
+    @Test
+    fun `real variable bound lifting accounts for contributor bound slack across wide rows`() {
+        val extras = 40
+        val numReals = 2 + extras
+        val realVars = IntArray(numReals) { it }
+        val realCoeffs = DoubleArray(numReals) { 1.0 }
+        val problem = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(1L), null, null),
+            factors = arrayOf(
+                Linear.real(
+                    intVars = intArrayOf(0),
+                    intCoeffs = doubleArrayOf(-6.0),
+                    realVars = intArrayOf(0),
+                    realCoeffs = doubleArrayOf(1.0),
+                    op = LinearOp.GE,
+                    bound = 0.0,
+                ),
+                Linear.real(
+                    intVars = IntArray(0),
+                    intCoeffs = DoubleArray(0),
+                    realVars = realVars,
+                    realCoeffs = realCoeffs,
+                    op = LinearOp.LE,
+                    bound = 10.0,
+                ),
+            ),
+            numRealVars = numReals,
+            realLower = DoubleArray(numReals) { 0.0 },
+            realUpper = DoubleArray(numReals) { if (it < 2) 10.0 else 1.0 },
+            semantics = mpsSemantics.resolve(),
+        )
+
+        val (matrix, result) = probeSource(problem)
+        assertTrue(result.changed)
+        val lifted = (0 until matrix.slotCount).mapNotNull { slot ->
+            if (matrix.isImplied(slot)) matrix.rowOrNull(slot) as? MatrixRow.DoubleRow else null
+        }.single()
+        val tol = checkNotNull(mpsSemantics.feasibilityTolerance).absolute.toDouble()
+        val pCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofIntVar(0))]
+        val zCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofRealVar(1))]
+        // Source-feasible point with p = 1, y = 6, 40 contributors at -0.9*tol, and z = 4 + 36*tol must pass.
+        assertTrue(zCoeff * (4.0 + 36.0 * tol) + pCoeff * 1.0 <= lifted.upper)
+        assertTrue(zCoeff * 10.0 + pCoeff * 0.5 > lifted.upper + 1.0)
+    }
+
+    @Test
+    fun `real variable bound lifting admits large finite coefficients without an arbitrary cutoff`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(1L), null, null),
+            factors = arrayOf(
+                Linear.real(
+                    intVars = intArrayOf(0),
+                    intCoeffs = doubleArrayOf(-4_194_304.0),
+                    realVars = intArrayOf(0),
+                    realCoeffs = doubleArrayOf(1.0),
+                    op = LinearOp.GE,
+                    bound = 0.0,
+                ),
+                Linear.real(
+                    intVars = IntArray(0),
+                    intCoeffs = DoubleArray(0),
+                    realVars = intArrayOf(0, 1),
+                    realCoeffs = doubleArrayOf(1.0, 1.0),
+                    op = LinearOp.LE,
+                    bound = 8_388_608.0,
+                ),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(8_388_608.0, 8_388_608.0),
+            semantics = mpsSemantics.resolve(),
+        )
+
+        val (matrix, result) = probeSource(problem)
+        assertTrue(result.changed)
+        val lifted = (0 until matrix.slotCount).mapNotNull { slot ->
+            if (matrix.isImplied(slot)) matrix.rowOrNull(slot) as? MatrixRow.DoubleRow else null
+        }.single()
+        val pCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofIntVar(0))]
+        val yCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofRealVar(1))]
+        assertTrue(pCoeff > 1_000_000.0)
+        assertTrue(yCoeff * 8_388_608.0 + pCoeff * 0.5 > lifted.upper + 1.0)
+    }
+
+    @Test
+    fun `probing lift slice interrupts and resumes without losing implications on interval lane`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 1), IntDomain(0, 10), IntDomain(0, 10)),
+            Linear(intArrayOf(1, -6), intArrayOf(1, 0), LinearOp.GE, 0),
+            Linear(intArrayOf(1, 3), intArrayOf(1, 0), LinearOp.LE, 10),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.EQ, 10),
+        )
+        val (unslicedMatrix, unslicedRes) = probeSource(problem)
+        assertTrue(unslicedRes.changed)
+        assertFalse(unslicedRes.interrupted)
+        val expectedImplied = (0 until unslicedMatrix.slotCount).count { unslicedMatrix.isImplied(it) }
+        assertEquals(2, expectedImplied)
+
+        val slicedTuning = PresolveTuning(probeLiftSliceFloor = 1, probeLiftSliceRatio = 0.0)
+        val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false, tuning = slicedTuning))
+        val cursor = matrix.newCursor()
+        val resume = ProbeResumeState()
+
+        val first = Probing.probeIntervalOnMatrix(matrix, cursor, resume = resume)
+        assertTrue(first.changed)
+        assertTrue(first.interrupted)
+        assertEquals(1, (0 until matrix.slotCount).count { matrix.isImplied(it) })
+
+        var steps = 1
+        var last = first
+        while (last.interrupted && steps < 8) {
+            last = Probing.probeIntervalOnMatrix(matrix, cursor, resume = resume)
+            steps++
+        }
+        assertFalse(last.interrupted)
+        assertEquals(expectedImplied, (0 until matrix.slotCount).count { matrix.isImplied(it) })
+
+        val settled = Probing.probeIntervalOnMatrix(matrix, cursor, resume = resume)
+        assertFalse(settled.changed)
+        assertFalse(settled.interrupted)
+        assertEquals(
+            feasibleAssignments(problem),
+            feasibleAssignments(checkNotNull(PresolveMatrixCodec.materialize(matrix))),
+        )
+    }
+
+    @Test
+    fun `probing lift slice interrupts and resumes without losing implications on finite lane`() {
+        val problem = intProblem(
+            arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 2), IntDomain(0, 2)),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(1), LinearOp.GE, 6),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 7),
+            AllDifferent(intArrayOf(2, 3)),
+            numBoolVars = 2,
+        )
+        val baked = problem.bake()
+        val unsliced = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
+        val unslicedRes = Probing.probeFiniteOnMatrix(unsliced, unsliced.newCursor(), baked)
+        assertTrue(unslicedRes.changed)
+        assertFalse(unslicedRes.interrupted)
+        val expectedImplied = (0 until unsliced.slotCount).count { unsliced.isImplied(it) }
+        assertTrue(expectedImplied >= 2)
+
+        val slicedTuning = PresolveTuning(probeLiftSliceFloor = 1, probeLiftSliceRatio = 0.0)
+        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false, tuning = slicedTuning))
+        val cursor = matrix.newCursor()
+        val resume = ProbeResumeState()
+
+        val first = Probing.probeFiniteOnMatrix(matrix, cursor, baked, resume = resume)
+        assertTrue(first.changed)
+        assertTrue(first.interrupted)
+        assertEquals(1, (0 until matrix.slotCount).count { matrix.isImplied(it) })
+
+        var steps = 1
+        var last = first
+        while (last.interrupted && steps < 16) {
+            last = Probing.probeFiniteOnMatrix(matrix, cursor, baked, resume = resume)
+            steps++
+        }
+        assertFalse(last.interrupted)
+        assertEquals(expectedImplied, (0 until matrix.slotCount).count { matrix.isImplied(it) })
+
+        val settled = Probing.probeFiniteOnMatrix(matrix, cursor, baked, resume = resume)
+        assertFalse(settled.changed)
+        assertFalse(settled.interrupted)
+        assertEquals(
+            feasibleAssignments(problem),
+            feasibleAssignments(checkNotNull(PresolveMatrixCodec.materialize(matrix))),
+        )
     }
 }
