@@ -10,8 +10,10 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
@@ -547,11 +549,21 @@ class SmtTermSessionTest {
     }
 
     @Test
-    fun `linear addition over many distinct variables should preserve exact coefficients`() {
-        SmtTermSession().use { smt ->
-            val vars = List(2_000) { i -> smt.declareConst("x$i", SmtTermSort.Int) }
+    fun `linear addition over many distinct variables should scale linearly and respect cancellation`() {
+        var limit = 0L
+        var work = 0L
+        val control = ExecutionControl(
+            Cancellation { limit > 0L && work >= limit },
+            WorkMeter { if (limit > 0L) work += it },
+        )
+        SmtTermSession(control).use { smt ->
+            val vars = List(1_000) { i -> smt.declareConst("x$i", SmtTermSort.Int) }
+
+            limit = 5_000L
+            work = 0L
             val forward = smt.add(vars)
             val reverse = smt.add(vars.asReversed())
+            limit = 0L
 
             smt.push()
             smt.assertFormula(smt.not(smt.eq(forward, reverse)))
@@ -561,6 +573,10 @@ class SmtTermSessionTest {
             val cancelled = smt.add(listOf(vars[0], smt.neg(vars[0]), smt.intConst(7)))
             smt.assertFormula(smt.not(smt.eq(cancelled, smt.intConst(7))))
             assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+
+            limit = 500L
+            work = 0L
+            assertFailsWith<CancellationException> { smt.add(vars) }
         }
     }
 }

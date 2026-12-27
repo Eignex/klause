@@ -522,6 +522,8 @@ class SmtTermSession(
             constant += affine.constant
             if (affine.isReal) isReal = true
             for ((k, v) in affine.terms) {
+                combinedControl.charge(1L)
+                if (combinedControl()) throw CancellationException("SMT session interrupted")
                 val existing = merged[k]
                 if (existing == null) {
                     merged[k] = v
