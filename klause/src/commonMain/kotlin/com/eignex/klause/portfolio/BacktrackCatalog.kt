@@ -38,15 +38,24 @@ object BacktrackCatalog {
             .copy(valueSelector = IndomainCompactDiffnEnds)
     }
 
-    private fun clausal(decay: Double, maxLearned: Int = 2000): BacktrackBuild =
+    private fun clausal(decay: Double, maxLearned: Int = CLAUSAL_MAX_LEARNED_CLAUSES): BacktrackBuild =
         { seed, onEvent ->
-            BacktrackPresets.satOptimized(randomSeed = seed, inprocess = false, onEvent = onEvent).copy(
+            BacktrackPresets.satOptimized(
+                randomSeed = seed,
+                maxLearnedClauses = maxLearned,
+                inprocess = true,
+                inprocessingCadence = CLAUSAL_INPROCESSING_CADENCE,
+                onEvent = onEvent,
+            ).copy(
                 variableSelector = Vsids(decay = decay),
                 valueSelector = IndomainMax,
-                targetPhasing = false,
+                targetPhasing = true,
                 adaptiveRestart = false,
                 emaRestart = true,
-                maxLearnedClauses = maxLearned,
+                rootSimplification = true,
+                inprocessingWork = CLAUSAL_INPROCESSING_WORK,
+                inprocessingWarmupWork = CLAUSAL_INPROCESSING_WARMUP_WORK,
+                inprocessingCooldown = CLAUSAL_INPROCESSING_COOLDOWN,
                 pbLearning = false,
             )
         }
@@ -113,7 +122,7 @@ object BacktrackCatalog {
 
     private fun template(arm: BacktrackArm): BacktrackBuild = when (arm) {
         BacktrackArm.SatOptimized -> satOptimized()
-        BacktrackArm.ClausalBalanced -> clausal(0.975, maxLearned = 4000)
+        BacktrackArm.ClausalBalanced -> clausal(0.975)
         BacktrackArm.ClausalStable -> clausal(0.99)
         BacktrackArm.ConflictDriven -> conflictDriven()
         BacktrackArm.SupportAware -> supportAware()

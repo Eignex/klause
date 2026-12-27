@@ -117,9 +117,15 @@ internal object ImplicationGraph {
         }
         if (!work.check()) return MatrixPassResult.INTERRUPTED
 
-        val candidates = equivalentVariableMerges(matrix.numBoolVars, implications, objectiveBoolVars, work)
+        val discovery = equivalentVariableMerges(matrix.numBoolVars, implications, objectiveBoolVars, work)
             ?: return MatrixPassResult.INTERRUPTED
-        val merges = compatibleMatrixMerges(matrix, candidates, work)
+        if (discovery.infeasible) {
+            matrix.markInfeasible()
+            resume.clear()
+            matrix.syncCursor(cursor)
+            return MatrixPassResult.REFUTED
+        }
+        val merges = compatibleMatrixMerges(matrix, discovery.merges, work)
             ?: return MatrixPassResult.INTERRUPTED
 
         var changed = false
@@ -178,15 +184,15 @@ internal object ImplicationGraph {
         return adj
     }
 
-    private fun mergeTargets(numBoolVars: Int, merges: List<BoolMerge>, work: GraphWork): IntArray? {
+    private fun mergeTargetLits(numBoolVars: Int, merges: List<BoolMerge>, work: GraphWork): IntArray? {
         val targets = IntArray(numBoolVars)
         for (v in 0 until numBoolVars) {
             if (!work.visit()) return null
-            targets[v] = v
+            targets[v] = Lit.make(v, true)
         }
         for (merge in merges) {
             if (!work.visit()) return null
-            targets[merge.from] = merge.into
+            targets[merge.from] = Lit.make(merge.into, !merge.flipped)
         }
         return targets
     }
@@ -197,36 +203,53 @@ internal object ImplicationGraph {
         work: GraphWork,
     ): List<BoolMerge>? {
         if (candidates.isEmpty()) return candidates
-        val boolMap = mergeTargets(matrix.numBoolVars, candidates, work) ?: return null
+        val targetLit = mergeTargetLits(matrix.numBoolVars, candidates, work) ?: return null
         for (slot in 0 until matrix.slotCount) {
             if (!work.visit()) return null
             if (!matrix.isLive(slot)) continue
             val row = matrix.rowOrNull(slot)
             if (row != null) {
-                val act = row.activator
-                if (act != LinearRow.ALWAYS && row.hasBools) {
-                    for (k in 0 until row.size) {
+                rejectIncompatibleRowMerges(row, targetLit, work)
+            } else {
+                val f = matrix.factorOrNull(slot) ?: continue
+                if (f !is Clause) {
+                    if (f is ReifiedPseudoBoolean) restoreAuxiliarySeparation(f, targetLit, work)
+                    for (bv in f.boolVars) {
                         if (!work.visit()) return null
-                        val ref = row.refs[k]
-                        if (!Term.isBool(ref)) continue
-                        val bodyVar = Lit.variable(Term.lit(ref))
-                        if (boolMap[act] == boolMap[bodyVar]) {
-                            boolMap[act] = act
-                            boolMap[bodyVar] = bodyVar
+                        if (bv < targetLit.size && !Lit.isPositive(targetLit[bv])) {
+                            targetLit[bv] = Lit.make(bv, true)
                         }
                     }
                 }
-            } else {
-                val f = matrix.factorOrNull(slot)
-                if (f is ReifiedPseudoBoolean) restoreAuxiliarySeparation(f, boolMap, work)
             }
         }
         val compatible = ArrayList<BoolMerge>()
         for (candidate in candidates) {
             if (!work.visit()) return null
-            if (boolMap[candidate.from] == candidate.into) compatible.add(candidate)
+            if (targetLit[candidate.from] == Lit.make(candidate.into, !candidate.flipped)) compatible.add(candidate)
         }
         return compatible
+    }
+
+    private fun rejectIncompatibleRowMerges(row: MatrixRow, targetLit: IntArray, work: GraphWork) {
+        val act = row.activator
+        if (act != LinearRow.ALWAYS && !Lit.isPositive(targetLit[act])) {
+            targetLit[act] = Lit.make(act, true)
+        }
+        if (!row.hasBools) return
+        for (k in 0 until row.size) {
+            if (!work.visit()) return
+            val ref = row.refs[k]
+            if (!Term.isBool(ref)) continue
+            val bodyVar = Lit.variable(Term.lit(ref))
+            if (!Lit.isPositive(targetLit[bodyVar])) {
+                targetLit[bodyVar] = Lit.make(bodyVar, true)
+            }
+            if (act != LinearRow.ALWAYS && Lit.variable(targetLit[act]) == Lit.variable(targetLit[bodyVar])) {
+                targetLit[act] = Lit.make(act, true)
+                targetLit[bodyVar] = Lit.make(bodyVar, true)
+            }
+        }
     }
 
     private fun applyMatrixMerges(
@@ -235,7 +258,12 @@ internal object ImplicationGraph {
         work: GraphWork,
         control: ExecutionControl,
     ): Boolean? {
-        val boolMap = mergeTargets(matrix.numBoolVars, merges, work) ?: return null
+        val targetLit = mergeTargetLits(matrix.numBoolVars, merges, work) ?: return null
+        val boolMap = IntArray(matrix.numBoolVars)
+        for (v in boolMap.indices) {
+            if (!work.visit()) return null
+            boolMap[v] = Lit.variable(targetLit[v])
+        }
         val intMap = IntArray(matrix.numIntVars)
         for (v in intMap.indices) {
             if (!work.visit()) return null
@@ -253,6 +281,8 @@ internal object ImplicationGraph {
             }
         }
         val ordered = affected.toIntArray().also { it.sort() }
+        val clauseLitsBuf = IntArrayList()
+        val clauseSeen = IntHashSet()
         return matrix.runTransaction(control) {
             var anyMutated = false
             for (slot in ordered) {
@@ -260,24 +290,33 @@ internal object ImplicationGraph {
                 if (!matrix.isLive(slot)) continue
                 if (matrix.isNonLinear(slot)) {
                     val f = matrix.factorOrNull(slot) ?: continue
-                    val remapped = f.remap(mapping)
-                    if (remapped is Clause) {
-                        if (isTautology(remapped, work)) {
-                            if (!work.check()) return@runTransaction null
+                    if (f is Clause) {
+                        val rewritten = remapClauseLits(f.literals, targetLit, clauseLitsBuf, clauseSeen, work)
+                        if (!work.check()) return@runTransaction null
+                        if (rewritten == null) {
                             matrix.tombstone(slot, control)
                             anyMutated = true
                             continue
                         }
-                        if (remapped.literals.size == 1) {
-                            val lit = remapped.literals[0]
+                        if (rewritten.isEmpty()) {
+                            matrix.markInfeasible()
+                            anyMutated = true
+                            continue
+                        }
+                        if (rewritten.size == 1) {
+                            val lit = rewritten[0]
                             val bv = Lit.variable(lit)
                             if (bv < matrix.numBoolVars) {
                                 matrix.pinBool(bv, Lit.isPositive(lit), control)
                             }
                         }
+                        matrix.replaceFactor(slot, Clause(rewritten), control)
+                        anyMutated = true
+                    } else {
+                        val remapped = f.remap(mapping)
+                        matrix.replaceFactor(slot, remapped, control)
+                        anyMutated = true
                     }
-                    matrix.replaceFactor(slot, remapped, control)
-                    anyMutated = true
                 } else {
                     val row = matrix.rowOrNull(slot) ?: continue
                     val origin = matrix.originOrNull(slot)
@@ -301,6 +340,32 @@ internal object ImplicationGraph {
             }
             anyMutated
         }
+    }
+
+    // Remaps clause literals under `targetLit` (supporting polarity flips), deduplicating and returning null on
+    // tautologies.
+    private fun remapClauseLits(
+        literals: IntArray,
+        targetLit: IntArray,
+        out: IntArrayList,
+        seen: IntHashSet,
+        work: GraphWork,
+    ): IntArray? {
+        out.clear()
+        seen.clear()
+        for (lit in literals) {
+            if (!work.visit()) return null
+            val v = Lit.variable(lit)
+            val mapped = if (v < targetLit.size) {
+                val target = targetLit[v]
+                if (Lit.isPositive(lit)) target else Lit.negate(target)
+            } else {
+                lit
+            }
+            if (Lit.negate(mapped) in seen) return null
+            if (seen.add(mapped)) out.add(mapped)
+        }
+        return out.toIntArray()
     }
 
     private fun dropTransitivelyRedundantMatrixBinaries(
@@ -330,6 +395,9 @@ internal object ImplicationGraph {
         }
 
         var dropped = false
+        val stack = IntArrayList()
+        val seenEpoch = IntArray(2 * nb)
+        var epoch = 0
         for (k in 0 until binarySlots.size) {
             if (!work.visit()) break
             val slot = binarySlots[k]
@@ -337,7 +405,11 @@ internal object ImplicationGraph {
             val (e1, e2) = implicationEdges(c)
             live.addTo(e1.key, -1)
             live.addTo(e2.key, -1)
-            val isReachable = reachable(adj, live, e1.first, e1.second, work)
+            if (++epoch == 0) {
+                seenEpoch.fill(0)
+                epoch = 1
+            }
+            val isReachable = reachable(adj, live, e1.first, e1.second, stack, seenEpoch, epoch, work)
             if (isReachable == true) {
                 matrix.tombstone(slot, control)
                 dropped = true
@@ -354,65 +426,52 @@ internal object ImplicationGraph {
     private fun isCleanBinary(f: Factor, numBoolVars: Int): Boolean =
         f is Clause && f.literals.size == 2 && f.allLiteralsBool(numBoolVars)
 
-    // Merges `w` into representative `r` (the smallest id in its SCC) when `r+` and `w+` share a
-    // component. Only same polarity: `Factor.remap` renames ids and cannot flip polarity, since a
-    // reification aux var has no literal. A component holding both polarities of one variable is an
-    // inconsistency left to `Probing`. Objective variables never merge: a merged variable is left
-    // unconstrained, and the objective must keep reading a constrained one.
+    private class EquivalenceDiscovery(val merges: List<BoolMerge>, val infeasible: Boolean)
+
+    // Merges each non-objective Boolean `w` into the smallest-id representative `r` in its SCC pair,
+    // supporting both same-polarity (`w ⇔ r`) and opposite-polarity (`w ⇔ ¬r`) equivalences. Flipped
+    // merges are later restricted to clause-only variables in `compatibleMatrixMerges`. A component
+    // holding both polarities of any variable proves infeasibility immediately. Objective variables never
+    // merge: a merged variable is left unconstrained, and the objective must keep reading a constrained one.
     private fun equivalentVariableMerges(
         numBoolVars: Int,
         adj: Adjacency,
         objectiveBoolVars: Set<Int>,
         work: GraphWork,
-    ): List<BoolMerge>? {
+    ): EquivalenceDiscovery? {
         val componentOf = stronglyConnectedComponents(adj, work) ?: return null
-        // Representative variable per literal-SCC: the smallest variable id whose positive literal sits
-        // in that component. A component is mergeable only through positive literals (same polarity).
-        val repVarOfComponent = MutableIntIntMap()
-        for (vv in 0 until numBoolVars) {
-            if (!work.visit()) return null
-            if (vv in objectiveBoolVars) continue
-            val pos = componentOf[Lit.make(vv, true)]
-            val neg = componentOf[Lit.make(vv, false)]
-            if (pos == neg) continue // u ⇔ ¬u: failed-literal territory
-            if (!repVarOfComponent.containsKey(pos) || vv < repVarOfComponent.getOrDefault(pos, 0)) {
-                repVarOfComponent.put(pos, vv)
-            }
-        }
+        val repLitOfComponent = MutableIntIntMap()
         val merges = ArrayList<BoolMerge>()
         for (vv in 0 until numBoolVars) {
             if (!work.visit()) return null
-            if (vv in objectiveBoolVars) continue
             val pos = componentOf[Lit.make(vv, true)]
             val neg = componentOf[Lit.make(vv, false)]
-            if (pos == neg) continue
-            if (!repVarOfComponent.containsKey(pos)) continue
-            val rep = repVarOfComponent.getOrDefault(pos, 0)
-            if (rep != vv) merges.add(BoolMerge(from = vv, into = rep))
+            if (pos == neg) return EquivalenceDiscovery(emptyList(), infeasible = true)
+            if (vv in objectiveBoolVars) continue
+            if (repLitOfComponent.containsKey(pos)) {
+                val targetLit = repLitOfComponent.getOrDefault(pos, 0)
+                val rep = Lit.variable(targetLit)
+                if (rep != vv) {
+                    merges.add(BoolMerge(from = vv, into = rep, flipped = !Lit.isPositive(targetLit)))
+                }
+            } else {
+                repLitOfComponent.put(pos, Lit.make(vv, true))
+                repLitOfComponent.put(neg, Lit.make(vv, false))
+            }
         }
-        return merges
+        return EquivalenceDiscovery(merges, infeasible = false)
     }
 
-    private fun restoreAuxiliarySeparation(factor: ReifiedPseudoBoolean, boolMap: IntArray, work: GraphWork) {
+    private fun restoreAuxiliarySeparation(factor: ReifiedPseudoBoolean, targetLit: IntArray, work: GraphWork) {
         val auxiliary = factor.auxBoolVar
         for (literal in factor.literals) {
             if (!work.visit()) return
             val bodyVariable = Lit.variable(literal)
-            if (boolMap[auxiliary] == boolMap[bodyVariable]) {
-                boolMap[auxiliary] = auxiliary
-                boolMap[bodyVariable] = bodyVariable
+            if (Lit.variable(targetLit[auxiliary]) == Lit.variable(targetLit[bodyVariable])) {
+                targetLit[auxiliary] = Lit.make(auxiliary, true)
+                targetLit[bodyVariable] = Lit.make(bodyVariable, true)
             }
         }
-    }
-
-    private fun isTautology(clause: Clause, work: GraphWork): Boolean {
-        val seen = IntHashSet(clause.literals.size)
-        for (lit in clause.literals) {
-            if (!work.visit()) return false
-            if (Lit.negate(lit) in seen) return true
-            seen.add(lit)
-        }
-        return false
     }
 
     private fun implicationEdges(clause: Clause): Pair<Edge, Edge> {
@@ -426,21 +485,25 @@ internal object ImplicationGraph {
         live: MutableLongIntMap,
         source: Int,
         target: Int,
+        stack: IntArrayList,
+        seenEpoch: IntArray,
+        epoch: Int,
         work: GraphWork,
     ): Boolean? {
-        val stack = IntArrayList()
-        val seen = IntHashSet()
+        stack.clear()
         stack.add(source)
-        seen.add(source)
+        seenEpoch[source] = epoch
         while (!stack.isEmpty()) {
             if (!work.visit()) return null
             val node = stack.last()
             stack.removeAtSwap(stack.size - 1)
-            adj.neighbours(node).forEach { next ->
+            val neighbours = adj.neighbours(node)
+            for (i in 0 until neighbours.size) {
                 if (!work.visit()) return null
-                if (next !in seen && live.getOrDefault(Edge(node, next).key, 0) > 0) {
+                val next = neighbours[i]
+                if (seenEpoch[next] != epoch && live.getOrDefault(Edge(node, next).key, 0) > 0) {
                     if (next == target) return true
-                    seen.add(next)
+                    seenEpoch[next] = epoch
                     stack.add(next)
                 }
             }
@@ -556,8 +619,8 @@ internal object ImplicationGraph {
     }
 }
 
-internal class BoolMerge(val from: Int, val into: Int)
+internal class BoolMerge(val from: Int, val into: Int, val flipped: Boolean = false)
 
 // A representative is never itself merged away, so the merges rebuild in the order they were found.
 internal fun List<BoolMerge>.asRebuilds(): SourceRebuilds =
-    SourceRebuilds(map { RebuildStep.CopyLiteral(it.from, Lit.make(it.into, true)) })
+    SourceRebuilds(map { RebuildStep.CopyLiteral(it.from, Lit.make(it.into, !it.flipped)) })

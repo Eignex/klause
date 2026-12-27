@@ -41,13 +41,47 @@ class ImplicationGraphTest {
     }
 
     @Test
-    fun `anti-equivalent variables should not be merged`() {
+    fun `anti-equivalent clause variables should merge with flipped reconstruction`() {
         val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+        )
+        val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+impl-graph").withEffort(maxRounds = 1))
+
+        assertTrue(presolved.problem.factors.none { 1 in it.boolVars })
+        val liftedTrue = booleanArrayOf(true, true, true).also { presolved.rebuild.rebuildInto(it) }
+        assertEquals(listOf(true, false, true), liftedTrue.toList())
+        val liftedFalse = booleanArrayOf(false, false, false).also { presolved.rebuild.rebuildInto(it) }
+        assertEquals(listOf(false, true, false), liftedFalse.toList())
+    }
+
+    @Test
+    fun `anti-equivalent variables in linear rows should stay unmerged`() {
+        val problem = openColumnProblem(
             2,
             Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false))),
             Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
         )
-        assertTrue(reduced(problem).factors.any { 1 in it.boolVars })
+        val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+impl-graph").withEffort(maxRounds = 1))
+
+        assertTrue(presolved.problem.factors.any { 1 in it.boolVars })
+    }
+
+    @Test
+    fun `contradictory equivalence between opposite polarities should refute infeasibility`() {
+        val problem = boolProblem(
+            2,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(0, false))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(0, true))),
+        )
+        val presolved = Presolver.runSource(problem, PresolveConfig.parse("off,+impl-graph").withEffort(maxRounds = 1))
+
+        assertTrue(presolved.infeasible)
     }
 
     @Test

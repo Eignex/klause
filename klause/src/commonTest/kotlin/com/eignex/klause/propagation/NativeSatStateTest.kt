@@ -632,4 +632,16 @@ class NativeSatStateTest {
         val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
         assertEquals(listOf(Lit.make(0, false)), learned.literals.toList())
     }
+
+    @Test
+    fun `conflict reuse should lower a learned clause LBD when its literals span fewer levels`() {
+        val session = session(4, or(1, false, 2, true), or(1, false, 3, true), or(2, false, 3, false))
+        session.addLearnedClause(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))), lbd = 6)
+
+        assertEquals(6, session.learnedClauseLbd(0))
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+        assertEquals(1, session.learnedClauseLbd(0))
+    }
 }

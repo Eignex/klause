@@ -619,4 +619,31 @@ class PresolverTest {
             assertEquals(0L, reduced.intBounds.upper(3), "$lane")
         }
     }
+
+    @Test
+    fun `default presolve should run SAT reductions on clausal models while honoring overrides and counting`() {
+        val problem = boolProblem(
+            3,
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(0, true))),
+            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, true))),
+            Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
+        )
+        val defaultRes = Presolver.runSource(problem, PresolveConfig.DEFAULT)
+        assertTrue(defaultRes.problem.factors.isEmpty())
+
+        val countingRes = Presolver.runSource(
+            problem,
+            PresolveConfig.DEFAULT,
+            PresolveContext(solutionSetSensitive = true),
+        )
+        assertTrue(PresolvePass.ELIMINATE_BOOL_VARS !in countingRes.passesFired)
+        assertTrue(PresolvePass.ELIMINATE_BLOCKED_CLAUSES !in countingRes.passesFired)
+        assertTrue(PresolvePass.IMPLICATION_GRAPH !in countingRes.passesFired)
+
+        val noBveRes = Presolver.runSource(problem, PresolveConfig.parse("default,-bve,-bce,-impl-graph"))
+        assertTrue(PresolvePass.ELIMINATE_BOOL_VARS !in noBveRes.passesFired)
+        assertTrue(PresolvePass.ELIMINATE_BLOCKED_CLAUSES !in noBveRes.passesFired)
+        assertTrue(PresolvePass.IMPLICATION_GRAPH !in noBveRes.passesFired)
+    }
 }

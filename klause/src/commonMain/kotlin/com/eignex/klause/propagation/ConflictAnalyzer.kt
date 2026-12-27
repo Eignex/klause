@@ -48,6 +48,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     private var atomLevelMemo = emptyIntArray()
     private var atomLevelStamp = emptyIntArray()
     private var atomLevelEpoch = 0
+    private var lbdLevelStamp = emptyIntArray()
+    private var lbdEpoch = 0
     private val seedSlice = ReasonSlice()
     private val pivotSlice = ReasonSlice()
 
@@ -192,6 +194,10 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         state.arithmeticLearningTrace?.seedEndpoints(state.factorIntVars(conflictFactorId), state)
         val seedReason = factor.conflictReason(state, conflictFactorId)
             ?: return@boundedAnalysis AnalysisResult.NotApplicable
+        if (conflictFactorId >= state.problem.numFactors) {
+            state.noteLearnedUse(conflictFactorId)
+            recomputeLearnedLbd(conflictFactorId, seedReason, 0, seedReason.size)
+        }
         if (state.hasIntegerArithmeticSource(conflictFactorId)) state.analysisArithmeticSeeds++
         else state.analysisFactorSeeds++
         return@boundedAnalysis analyzeFromSeed(seedReason, conflictLevelOf(seedReason),
@@ -216,6 +222,10 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         if (level <= state.bindingTop) {
             state.arithmeticLearningTrace?.record("analysis.decline.root")
             return@boundedAnalysis AnalysisResult.NotApplicable
+        }
+        if (handle >= native.baseCount) {
+            state.noteLearnedUse(handle)
+            recomputeLearnedLbd(handle, seedSlice.data, seedSlice.start, seedSlice.end)
         }
         universe = state.problem.numBoolVars + state.atoms.intVar.size
         if (pbResolvent != null && state.hasPbRowSource) {
@@ -520,6 +530,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
                 return finishAtLeaf(clauseResolvent, pivot, currentLevel)
             }
+            noteResolvedClauseUse(pivot, pivotSlice)
             clauseResolvent.resolveSlice(pivotSlice.data, pivotSlice.start, pivotSlice.end, currentLevel)
         }
         clauseResolvent.drainFrontier()
@@ -544,6 +555,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
                 return finishAtLeaf(clauseResolvent, pivot, currentLevel)
             }
+            noteResolvedClauseUse(pivot, pivotSlice)
             clauseResolvent.resolveSlice(pivotSlice.data, pivotSlice.start, pivotSlice.end, currentLevel)
         }
         clauseResolvent.drainFrontier()
@@ -758,6 +770,58 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             booleanReasons.levelAt(v)
         } else {
             cachedAtomLevel(v - numBoolVars)
+        }
+    }
+
+    private fun noteResolvedClauseUse(pivot: Int, slice: ReasonSlice) {
+        if (pivot !in 0 until state.problem.numBoolVars) return
+        val fid = booleanReasons.factorAt(pivot)
+        if (fid < state.problem.numFactors) return
+        state.noteLearnedUse(fid)
+        val extraLevel = if (booleanReasons.antecedentsAt(pivot) != null) booleanReasons.levelAt(pivot) else 0
+        recomputeLearnedLbd(fid, slice.data, slice.start, slice.end, extraLevel)
+    }
+
+    private fun recomputeLearnedLbd(fid: Int, data: IntArray, start: Int, end: Int, extraLevel: Int = 0) {
+        val base = state.problem.numFactors
+        val learnedIndex = fid - base
+        val count = state.nativeEngine?.count ?: state.learned.size
+        if (learnedIndex !in 0 until count) return
+        val oldLbd = state.learnedClauseLbd(learnedIndex)
+        if (oldLbd <= LEARNED_LBD_RECOMPUTE_FLOOR) return
+        val newLbd = computeSliceLbd(data, start, end, extraLevel)
+        if (newLbd < oldLbd) state.updateLearnedLbdIfBetter(fid, newLbd)
+    }
+
+    private fun computeSliceLbd(data: IntArray, start: Int, end: Int, extraLevel: Int): Int {
+        var stamp = ++lbdEpoch
+        if (stamp == 0) {
+            lbdLevelStamp.fill(0)
+            stamp = 1
+            lbdEpoch = 1
+        }
+        var count = 0
+        if (extraLevel > 0) {
+            ensureLbdStamp(extraLevel)
+            lbdLevelStamp[extraLevel] = stamp
+            count = 1
+        }
+        for (i in start until end) {
+            val level = levelOf(Lit.variable(data[i]))
+            if (level > 0) {
+                ensureLbdStamp(level)
+                if (lbdLevelStamp[level] != stamp) {
+                    lbdLevelStamp[level] = stamp
+                    count++
+                }
+            }
+        }
+        return count
+    }
+
+    private fun ensureLbdStamp(level: Int) {
+        if (level >= lbdLevelStamp.size) {
+            lbdLevelStamp = lbdLevelStamp.copyOf(maxOf(level + 1, lbdLevelStamp.size * 2))
         }
     }
 

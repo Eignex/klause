@@ -49,8 +49,10 @@ share, each pass receives a slice of work and remembers where it stopped, so an
 interrupted pass resumes in the next round rather than losing deductions permanently. Costlier techniques run less often, and passes
 that find little enter a cooldown until something relevant changes. A presolve level
 chooses how ambitious to be, from off and conservative through the default (cheap and
-moderate techniques) to aggressive, which adds exhaustive probing and Boolean variable
-elimination. When presolve makes no change beyond root propagation, the initial root state
+moderate techniques, plus bounded Boolean equivalence merging, variable elimination,
+blocked-clause elimination and probing on pure clausal models) to aggressive, which
+extends exhaustive probing and Boolean reductions to mixed models as well. When presolve
+makes no change beyond root propagation, the initial root state
 is reused directly instead of being built twice.
 
 ## What the reductions do
@@ -82,10 +84,12 @@ are chosen to keep the number of new entries low (Markowitz, 1957).
 easy to satisfy when it is small. Then its lower bound is a safe choice. This is known as
 dual fixing. Other solutions may exist, but some best one looks like this.
 
-**Simplify the logic.** A clause contained in another makes the longer one redundant. At
-the aggressive level, Booleans that imply each other in both directions are merged, and a
-Boolean that occurs only in clauses and carries no cost can be eliminated by combining
-those clauses, if the result is no larger than what it replaces.
+**Simplify the logic.** A clause contained in another makes the longer one redundant. On
+pure clausal models at the default level, and on mixed models at the aggressive level,
+Booleans that imply each other in both directions — with the same or opposite polarity —
+are merged, blocked clauses are dropped, and a Boolean that occurs only in clauses and
+carries no cost can be eliminated by combining those clauses, if the result is no larger
+than what it replaces.
 
 **Break symmetry.** If two pumps were identical, every plan would have a mirror image with
 the pumps swapped, and search would explore both. Presolve looks for such swaps, verifies
@@ -95,10 +99,10 @@ symmetry breaking, because two orderings can contradict each other.
 
 **Probe.** Assume that a Boolean is true and propagate. A contradiction proves it false.
 Whatever follows from both values holds regardless. Probing finds facts that no single
-constraint shows, but it costs one propagation per guess, so general Boolean probing
-belongs to the aggressive level. By default a limited number of integer bounds is probed
-when there is no objective, and Booleans are probed when the model has reals or open
-integers.
+constraint shows, but it costs one propagation per guess. Pure clausal models run bounded
+probing at the default level; on mixed models general Boolean probing belongs to the
+aggressive level. By default a limited number of integer bounds is probed when there is no
+objective, and Booleans are probed when the model has reals or open integers.
 
 **Recover structure.** Some models arrive with their structure already flattened. A
 complete set of pairwise disequalities is recognized as an "all different", and an integer
