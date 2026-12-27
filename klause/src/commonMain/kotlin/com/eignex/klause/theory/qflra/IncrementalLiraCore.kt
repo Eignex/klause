@@ -37,6 +37,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpStructuralColumn
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
+import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.strongerThan
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.ComponentCheck
@@ -184,6 +185,7 @@ internal class IncrementalLiraCore(
     var mixedPointCompletionEnabled: Boolean = false
         private set
     private var gmiTrialGate: LpSeparatorGate? = null
+    private val strictMarginBoundBackoff = StrictMarginBoundBackoff()
     private var retainedGmiBasis: SmtGmiBasis? = null
     private var gmiAttempted: Boolean = false
     private var floatCandidate: DoubleArray? = null
@@ -976,18 +978,24 @@ internal class IncrementalLiraCore(
     ): RelaxationSolveOutcome {
         val enforceMargin = usesStrictMargin && requirePositiveMargin && activeStrictCount > 0
         val marginCol = if (enforceMargin) marginColumnIndex else -1
+        val allowBoundReconstruction = enforceMargin && strictMarginBoundBackoff.shouldReconstruct()
         var result = if (partialConflictOnly) {
-            lp.solvePartialConflict(strictMarginColumn = marginCol)
+            lp.solvePartialConflict(
+                strictMarginColumn = marginCol,
+                allowBoundReconstruction = allowBoundReconstruction,
+            )
         } else {
             lp.solve(
                 sparsePointRecovery = sparsePointRecovery,
                 claim = LpClaim.FEASIBLE_COMPLETION,
                 boundTarget = BigFraction.ZERO.takeIf { enforceMargin },
                 strictMarginColumn = marginCol,
+                allowBoundReconstruction = allowBoundReconstruction,
             )
         }
         onQueryComplete?.invoke()
         if (result == null || stop()) return RelaxationSolveOutcome.Indeterminate(result)
+        val attemptedFullMarginBound = observeInitialMarginBound(result, enforceMargin, allowBoundReconstruction)
         // If single-solve bound escalation did not prove margin <= 0 (e.g. a tiny positive margin within float
         // tolerance), run one exact feasibility completion without bound escalation to recover the interior point.
         if (!partialConflictOnly && enforceMargin && result.verdict != LpVerdict.INFEASIBLE &&
@@ -1012,7 +1020,7 @@ internal class IncrementalLiraCore(
         ) {
             if (onZeroMarginCandidate?.invoke(result) == true) {
                 marginAccepted = true
-            } else {
+            } else if (!attemptedFullMarginBound && (allowBoundReconstruction || result.exactPrimal != null)) {
                 val escalated = lp.solve(
                     sparsePointRecovery = sparsePointRecovery,
                     claim = LpClaim.BOUND,
@@ -1020,6 +1028,9 @@ internal class IncrementalLiraCore(
                 )
                 onQueryComplete?.invoke()
                 if (escalated != null) {
+                    if (escalated.reconstruction != null) {
+                        strictMarginBoundBackoff.recordReconstructionResult(escalated)
+                    }
                     result = escalated
                     marginAccepted = hasPositiveMargin(result.exactPrimal)
                 }
@@ -1037,6 +1048,31 @@ internal class IncrementalLiraCore(
         val primal = result.exactPrimal?.take(structuralCount)
             ?: return RelaxationSolveOutcome.Indeterminate(result)
         return RelaxationSolveOutcome.Feasible(primal, result, marginAccepted)
+    }
+
+    private fun observeInitialMarginBound(
+        result: CertifiedLpResult,
+        enforceMargin: Boolean,
+        allowBoundReconstruction: Boolean,
+    ): Boolean {
+        if (!enforceMargin || result.verdict == LpVerdict.INFEASIBLE) return false
+        val certifiedConflict = result.lowerBound?.let { it >= BigFraction.ZERO } == true
+        if (!isZeroFloatMargin(result)) return certifiedConflict
+        if (!allowBoundReconstruction) {
+            if (!certifiedConflict) strictMarginBoundBackoff.recordSkipped()
+            return false
+        }
+        if (result.reconstruction != null) {
+            strictMarginBoundBackoff.recordReconstructionResult(result)
+            return true
+        }
+        return certifiedConflict || result.exactPrimal == null
+    }
+
+    private fun isZeroFloatMargin(result: CertifiedLpResult): Boolean {
+        val floatRes = result.float ?: return false
+        if (!floatRes.optimal || marginColumnIndex !in floatRes.primal.indices) return false
+        return floatRes.primal[marginColumnIndex] <= lpIntegralityTolerance(solveContext().feasibilityTolerance)
     }
 
     // A bound query over the same rows ends on the same float ray, which the feasibility query could not certify.
@@ -1944,6 +1980,43 @@ internal class IncrementalLiraCore(
     }
 
     private class PendingPointProof(val point: List<BigFraction>, val state: LpExactState)
+
+    // Tracks repeated MISSING_BOUND_SIDE rejections on zero-margin bound reconstruction and backs off
+    // exact reconstruction exponentially with periodic re-probing while keeping direct bound checks active.
+    private class StrictMarginBoundBackoff {
+        private var consecutiveRejections: Int = 0
+        private var skipDelay: Int = 0
+        private var skipped: Int = 0
+
+        fun shouldReconstruct(): Boolean = skipDelay == 0 || skipped >= skipDelay
+
+        fun recordSkipped() {
+            if (skipDelay > 0 && skipped < Int.MAX_VALUE) skipped++
+        }
+
+        fun recordReconstructionResult(result: CertifiedLpResult) {
+            if (result.lowerBound?.let { it >= BigFraction.ZERO } == true) {
+                consecutiveRejections = 0
+                skipDelay = 0
+                skipped = 0
+            } else if (result.bound == null && result.reconstruction?.dualRejection != null) {
+                if (skipDelay > 0) {
+                    skipDelay = if (skipDelay >= STRICT_MARGIN_BOUND_BACKOFF_MAX / 2) {
+                        STRICT_MARGIN_BOUND_BACKOFF_MAX
+                    } else {
+                        skipDelay * 2
+                    }
+                    skipped = 0
+                } else {
+                    consecutiveRejections++
+                    if (consecutiveRejections >= STRICT_MARGIN_BOUND_BACKOFF_THRESHOLD) {
+                        skipDelay = STRICT_MARGIN_BOUND_BACKOFF_INITIAL
+                        skipped = 0
+                    }
+                }
+            }
+        }
+    }
 
     private class UnconditionalRow(val relation: NormalizedLinearRelation, var assertedDepth: Int)
 

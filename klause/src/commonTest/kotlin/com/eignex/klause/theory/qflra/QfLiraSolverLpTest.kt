@@ -821,7 +821,7 @@ class QfLiraSolverLpTest {
     )
 }
 
-private class TrackingLpFactory(
+internal class TrackingLpFactory(
     private val resolve: (PersistentLpSolver, LpFloatAllowance?) -> FloatLpResult? = { solver, allowance ->
         solver.resolveBounds(allowance)
     },

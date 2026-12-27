@@ -383,6 +383,7 @@ internal fun certifyLpResult(
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
     certificationGrant: (() -> LpCertificationGrant)? = null,
     boundTarget: BigFraction? = null,
+    allowBoundReconstruction: Boolean = true,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): CertifiedLpResult {
     require(certificationGrant == null ||
@@ -400,7 +401,7 @@ internal fun certifyLpResult(
             model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
             continuationLimits.fundedFor(certWork, cache = continuationCache), fullContinuation, refinement,
             sparsePointRecovery, claim, pairing, effectiveLimits, basisLimits.fundedFor(certWork), certificationGrant,
-            boundTarget, tuning,
+            boundTarget, allowBoundReconstruction, tuning,
         )
         completed = true
         if (observer !is LpClaimObservation) observation?.finish(certified, certified.certificationReused)
@@ -427,6 +428,7 @@ private fun certifyLpResultWithin(
     basisLimits: ExactBasisLimits = ExactBasisLimits(),
     certificationGrant: (() -> LpCertificationGrant)?,
     boundTarget: BigFraction?,
+    allowBoundReconstruction: Boolean = true,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): CertifiedLpResult {
     val meteredProofs = certificationGrant != null
@@ -493,7 +495,7 @@ private fun certifyLpResultWithin(
             val targeted = certifyLpBoundAtTarget(
                 model, result, direct, boundTarget, reconstructionGrant(), cancellation, observer, policy, tuning,
             )
-            val checked = if (targeted == null && !stopped()) {
+            val checked = if (targeted == null && allowBoundReconstruction && !stopped()) {
                 certifyLpBoundOnly(
                     model, result.duals, reconstructionGrant(), cancellation,
                     observer, policy, result.basis, tuning,

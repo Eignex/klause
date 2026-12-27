@@ -38,3 +38,14 @@ internal const val MAX_IMPLICATION_BITS: Int = 4096
 // Boolean hints read from a partial point; exceeding skips phase hints and keeps baseline branching polarity.
 internal const val MAX_POINT_HINT_ENTRIES: Int = 65_536
 internal const val MAX_POINT_HINT_BITS: Int = 4096
+
+// Strict-margin exact bound reconstruction backoff on repeated MISSING_BOUND_SIDE rejections.
+// Threshold (4) tolerates brief transient rejections during an initial plunge before backing off sustained >99%
+// reconstruction failure runs observed on open-column QF_LRA models (5,708 rejections in 5,713 reconstructions).
+// Exponential skip window (4..256) keeps amortized failed-reconstruction overhead under 1% during long streaks while
+// keeping fast direct and support-dual bound checks active on every zero-margin check so early partial conflicts stay
+// intact, and re-probing at least every 256 checks so newly bounded subtrees recover reconstruction; any certified
+// non-negative reconstructed margin bound resets backoff immediately.
+internal const val STRICT_MARGIN_BOUND_BACKOFF_THRESHOLD: Int = 4
+internal const val STRICT_MARGIN_BOUND_BACKOFF_INITIAL: Int = 4
+internal const val STRICT_MARGIN_BOUND_BACKOFF_MAX: Int = 256
