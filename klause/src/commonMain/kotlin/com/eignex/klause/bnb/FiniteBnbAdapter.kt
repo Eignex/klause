@@ -2612,24 +2612,6 @@ internal class FiniteBnbAdapter(
         return null
     }
 
-    override fun createIntegerChildren(
-        node: BnbNode,
-        column: Int,
-        value: Double,
-        floorValue: Long,
-        result: BnbNodeLpResult.Optimal,
-        downEstimate: Double,
-        upEstimate: Double,
-        preferUpper: Boolean,
-    ): List<BnbBranchChild> = integerBranchChildren(
-        column = column,
-        floorValue = floorValue,
-        fraction = value - floor(value),
-        preferUpper = preferUpper,
-        downEstimate = downEstimate,
-        upEstimate = upEstimate,
-    )
-
     override fun externalIncumbentCutoff(): Double {
         if (objective == null) return Double.POSITIVE_INFINITY
         val ext = boundSupplier()

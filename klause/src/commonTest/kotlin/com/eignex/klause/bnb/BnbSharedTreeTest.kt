@@ -28,13 +28,8 @@ class BnbSharedTreeTest {
         override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
         override fun createIntegerChildren(
             node: BnbNode,
-            column: Int,
-            value: Double,
-            floorValue: Long,
-            result: BnbNodeLpResult.Optimal,
-            downEstimate: Double,
-            upEstimate: Double,
-            preferUpper: Boolean,
+            split: BranchSelection.Split,
+            objective: Double,
         ): List<BnbBranchChild> = children(node)
 
         open fun children(node: BnbNode): List<BnbBranchChild> = emptyList()

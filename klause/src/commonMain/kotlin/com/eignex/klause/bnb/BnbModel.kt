@@ -644,17 +644,11 @@ internal interface BnbLpAdapter : BnbNodeAdapter, BnbBranchColumns {
         stop: ExecutionControl,
     ): BnbBranch? = null
 
-    // Build child descriptors for an integer/Boolean column split around `value`.
     fun createIntegerChildren(
         node: BnbNode,
-        column: Int,
-        value: Double,
-        floorValue: Long,
-        result: BnbNodeLpResult.Optimal,
-        downEstimate: Double,
-        upEstimate: Double,
-        preferUpper: Boolean,
-    ): List<BnbBranchChild>
+        split: BranchSelection.Split,
+        objective: Double,
+    ): List<BnbBranchChild> = split.children(objective)
 
     // Fallback branch when no fractional LP integer/Boolean columns exist yet the node cannot be
     // closed by bound (for example, unfixed non-LP CP variables, spatial real boxes, or fallback LPs).
