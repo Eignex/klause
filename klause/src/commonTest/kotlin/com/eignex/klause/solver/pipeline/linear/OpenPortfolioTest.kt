@@ -7,6 +7,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
@@ -177,5 +178,47 @@ class OpenPortfolioTest {
         val result = optimum(OpenTheoryPipeline.searchWithoutTheory(model, params, objective))
 
         assertEquals(BigFraction.ofLong(12), assertIs<OpenTheoryOptimum.Bounded>(result).value)
+    }
+
+    @Test
+    fun `open satisfaction without finite CP columns should omit local search arms`() {
+        val model = realProblem(
+            Linear.reified(
+                Lit.make(0, true),
+                intArrayOf(),
+                doubleArrayOf(),
+                intArrayOf(0, 1),
+                doubleArrayOf(1.0, -1.0),
+                LinearOp.LE,
+                2.0,
+            ),
+            numBoolVars = 1,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        )
+        val request = OpenTheoryRequest(model, componentPlan = model.componentPlan())
+
+        val result = assertIs<OpenTheoryResult.Sat>(satisfied(OpenTheoryPipeline.executePortfolio(request, params())))
+
+        assertTrue(result.stats.portfolio.arms.none { it.label.startsWith("ls/") })
+        assertTrue(result.stats.portfolio.arms.any { it.label.startsWith("theory/") })
+    }
+
+    @Test
+    fun `continuous only optimization should omit local search arms`() {
+        val model = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 3.0),
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(10.0, 10.0),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0, 1.0))
+        val request = OpenTheoryRequest(model, objective)
+
+        val result = assertIs<OpenTheoryOptimum.Optimal>(
+            optimum(OpenTheoryPipeline.executePortfolio(request, params())),
+        )
+
+        assertEquals(BigFraction.ofLong(3), result.value)
+        assertTrue(result.stats.portfolio.arms.none { it.label.startsWith("ls/") })
     }
 }

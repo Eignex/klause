@@ -42,10 +42,9 @@ data class TheoryParams(
     /**
      * Boolean branching for each feasibility traversal.
      *
-     * [OpenBranching.Automatic] selects activity for a complete mixed worker with one default point owner.
-     * A complete pure-real worker in the default single-lane feasibility portfolio can switch from source order
-     * to activity at the first restart and restart on a Luby schedule thereafter. Other automatic openings use
-     * source order. The theory decides the arithmetic residual at a leaf.
+     * [OpenBranching.Automatic] selects conflict-activity branching with EMA restarts whenever the model has
+     * Boolean variables, and [OpenBranching.SourceOrder] otherwise. The theory decides the arithmetic residual
+     * at a leaf.
      */
     val openBranching: OpenBranching = OpenBranching.Automatic,
     /** Wall-clock timeout token, kept separate from external cancellation for result reporting. */

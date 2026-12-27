@@ -830,6 +830,96 @@ class QfLraSystemTest {
         }
     }
 
+    @Test
+    fun `strict margin system should install guarded rows lazily on assertion`() {
+        val factors = Array<Factor>(3) { index ->
+            Linear.reified(
+                Lit.make(index, true),
+                intArrayOf(),
+                doubleArrayOf(),
+                intArrayOf(0, 1),
+                doubleArrayOf(1.0, (index + 1).toDouble()),
+                LinearOp.LE,
+                index.toDouble(),
+                strict = true,
+            )
+        }
+        val source = source().withFactors(factors)
+        val forms = factors.map { listOf(it.linearRows.single().exactForm(2)) }
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            val system = LiveQfLraSystem(source, lp, forms, strictMargin = true)
+            assertTrue(system.install())
+
+            assertEquals(0, assertNotNull(lp.state).model.m)
+
+            val session = initializedSession(lp)
+            session.push(SearchDecision.Bool(Lit.make(0, true)))
+            assertTrue(system.assertComparison(forms[0][0].comparison(true) { false }, null, premise(0)))
+            assertEquals(2, assertNotNull(lp.state).model.m)
+        }
+    }
+
+    @Test
+    fun `strict inequality contradiction should certify in a single LP query`() {
+        val factors = arrayOf<Factor>(
+            Linear.reified(
+                Lit.make(0, true),
+                intArrayOf(),
+                doubleArrayOf(),
+                intArrayOf(0),
+                doubleArrayOf(1.0),
+                LinearOp.LE,
+                1.0,
+                strict = false,
+            ),
+            Linear.reified(
+                Lit.make(1, true),
+                intArrayOf(),
+                doubleArrayOf(),
+                intArrayOf(1),
+                doubleArrayOf(1.0),
+                LinearOp.LE,
+                1.0,
+                strict = false,
+            ),
+            Linear.reified(
+                Lit.make(2, true),
+                intArrayOf(),
+                doubleArrayOf(),
+                intArrayOf(0, 1),
+                doubleArrayOf(1.0, 1.0),
+                LinearOp.GE,
+                2.0,
+                strict = true,
+            ),
+        )
+        val source = source().withFactors(factors)
+        val forms = factors.map { listOf(it.linearRows.single().exactForm(2)) }
+        LpPropagator(object : LpSearchPolicy {}).use { lp ->
+            val system = LiveQfLraSystem(source, lp, forms, strictMargin = true)
+            assertTrue(system.install())
+            val session = initializedSession(lp)
+            for (guard in 0..2) {
+                session.push(SearchDecision.Bool(Lit.make(guard, true)))
+                assertTrue(system.assertComparison(forms[guard][0].comparison(true) { false }, null, premise(guard)))
+            }
+
+            var queries = 0
+            val outcome = system.core.solveRelaxation(
+                context = session,
+                requirePositiveMargin = true,
+                onQueryComplete = { queries++ },
+            )
+
+            val conflict = assertIs<RelaxationSolveOutcome.Conflict>(outcome)
+            assertEquals(1, queries)
+            assertEquals(
+                setOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false)),
+                assertNotNull(conflict.explanation).literals.toSet(),
+            )
+        }
+    }
+
     private fun source(): Problem = realProblem(
         numBoolVars = 4,
         intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),

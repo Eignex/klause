@@ -151,7 +151,13 @@ internal class OpenTheoryEngine(
     }
 
     private fun solvePrepared(params: TheoryParams, state: OpenTheorySolveState): OpenTheoryResult =
-        when (val begun = begin(params, state, SearchNodePolicy.ExpandAll)) {
+        when (val begun = begin(
+            params,
+            state,
+            SearchNodePolicy.ExpandAll,
+            automaticRealLinearScheduling = params.openBranching == OpenBranching.Automatic &&
+                params.sharedRestart == null,
+        )) {
             is OpenTheoryStart.Decided -> begun.result
 
             is OpenTheoryStart.Running -> begun.run.use {
@@ -284,12 +290,7 @@ internal class OpenTheoryEngine(
                 )
             }
             val selectedBranching = when (params.openBranching) {
-                OpenBranching.Automatic -> if (
-                    (automaticRealLinear ||
-                        (plan.theoryPipeline == ProblemPipeline.EXACT_LIRA &&
-                            (planned.theory as? ExactLiraSearchComponent)?.defaultMixedPointOwner == true)) &&
-                    model.numBoolVars > 0
-                ) {
+                OpenBranching.Automatic -> if (model.numBoolVars > 0) {
                     OpenBranching.Activity
                 } else {
                     OpenBranching.SourceOrder
