@@ -2,7 +2,6 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.values
 
 // The root-propagation fold once the bake has run, the declaration before it: presolve relaxes a source
 // model whose bake is deferred. Node-invariant; a per-node bound comes from the propagation session, and
@@ -75,8 +74,19 @@ internal suspend fun SequenceScope<Unit>.prepareValueCells(boxes: RootBoxes, var
     if (!prepareStatesBothBounds(boxes.problem, vars)) return null
     var cells = 0L
     for ((position, v) in vars.withIndex()) {
-        cells += boxes.domain(v).values.size.toLong()
+        val span = boxes.domain(v).spanOrNull(limit.toLong() - cells) ?: return null
+        cells += span.size.toLong()
         if ((position + 1) % 256 == 0) yield(Unit)
+    }
+    return cells.takeIf { it in 1L..limit }
+}
+
+internal fun RelaxationBuilder.valueCellsOrNull(vars: IntArray, limit: Int): Long? {
+    if (!statesBothBounds(vars)) return null
+    var cells = 0L
+    for (v in vars) {
+        val span = rootDomain(v).spanOrNull(limit.toLong() - cells) ?: return null
+        cells += span.size.toLong()
     }
     return cells.takeIf { it in 1L..limit }
 }
