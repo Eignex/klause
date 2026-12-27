@@ -4,6 +4,7 @@ import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class NumericalConvexQpSolverTest {
@@ -125,5 +126,59 @@ class NumericalConvexQpSolverTest {
             vals = doubleArrayOf(2.0, 4.0, 2.0),
         )
         assertIs<NumericalQpPsdCheck.Indefinite>(NumericalConvexQpSolver.checkConvexity(hessian))
+    }
+
+    @Test
+    fun `dual certification declines unbounded variable with nonzero reduced cost`() {
+        // min x0^2 - 1e-13 * x1 over free x0, x1 is unbounded below; must not return a finite dual bound.
+        val hessian = SparseSymmetricMatrix.fromUpperEntries(
+            dimension = 2,
+            rows = intArrayOf(0),
+            cols = intArrayOf(0),
+            vals = doubleArrayOf(2.0),
+        )
+        val problem = NumericalQpProblem(
+            numVars = 2,
+            hessian = hessian,
+            linearCosts = doubleArrayOf(0.0, -1e-13),
+            constant = 0.0,
+            varLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            varUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+            rows = emptyList(),
+        )
+        val psd = assertIs<NumericalQpPsdCheck.Convex>(NumericalConvexQpSolver.checkConvexity(hessian)).decomposition
+        val bound = NumericalConvexQpSolver.certifyDualBound(
+            problem = problem,
+            psd = psd,
+            xHat = doubleArrayOf(0.0, 0.0),
+            rowDuals = DoubleArray(0),
+            feasibilityTolerance = 1e-6,
+        )
+        assertNull(bound)
+    }
+
+    @Test
+    fun `IPM initialization handles near overflow finite box without crashing`() {
+        val hessian = SparseSymmetricMatrix.fromUpperEntries(
+            dimension = 1,
+            rows = intArrayOf(0),
+            cols = intArrayOf(0),
+            vals = doubleArrayOf(2.0),
+        )
+        val problem = NumericalQpProblem(
+            numVars = 1,
+            hessian = hessian,
+            linearCosts = doubleArrayOf(0.0),
+            constant = 0.0,
+            varLower = doubleArrayOf(-1e308),
+            varUpper = doubleArrayOf(1e308),
+            rows = emptyList(),
+        )
+        val psd = assertIs<NumericalQpPsdCheck.Convex>(NumericalConvexQpSolver.checkConvexity(hessian)).decomposition
+        // Must either solve cleanly or decline with null without throwing IllegalArgumentException.
+        val sol = NumericalConvexQpSolver.solve(problem, psd)
+        if (sol != null) {
+            assertTrue(sol.primal[0].isFinite())
+        }
     }
 }

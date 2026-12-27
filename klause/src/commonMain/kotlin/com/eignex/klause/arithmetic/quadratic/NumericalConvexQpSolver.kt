@@ -321,8 +321,8 @@ internal object NumericalConvexQpSolver {
                 solVec, DoubleArray(mTotal) { solVec[nTotal + it] },
                 DoubleArray(nTotal), DoubleArray(nTotal),
             )
-            val converged = pRes <= max(QP_IPM_DEFAULT_TOL, feasibilityTolerance * 0.1) &&
-                dRes <= max(QP_IPM_DEFAULT_TOL, feasibilityTolerance * 0.1)
+            val eqTol = max(QP_IPM_DEFAULT_TOL, feasibilityTolerance * QP_IPM_EQUALITY_STOP_RATIO)
+            val converged = pRes <= eqTol && dRes <= eqTol
             return NumericalQpSolution(fullX, fullY, obj, dualBound, iterations = 1, converged = converged)
         }
 
@@ -348,12 +348,20 @@ internal object NumericalConvexQpSolver {
         }
         for (j in 0 until nTotal) {
             if (hasLo[j] && hasHi[j]) {
-                val mid = 0.5 * (lo[j] + hi[j])
-                val half = 0.5 * (hi[j] - lo[j])
-                x[j] = x[j].coerceIn(lo[j] + 0.1 * half, hi[j] - 0.1 * half)
-                if (!x[j].isFinite()) x[j] = mid
-                sL[j] = max(QP_IPM_INIT_SHIFT_FLOOR * 0.01, x[j] - lo[j])
-                sU[j] = max(QP_IPM_INIT_SHIFT_FLOOR * 0.01, hi[j] - x[j])
+                val half = 0.5 * hi[j] - 0.5 * lo[j]
+                val mid = 0.5 * lo[j] + 0.5 * hi[j]
+                if (!half.isFinite() || !mid.isFinite() || half < 0.0) return null
+                val inset = QP_IPM_INIT_BOX_FRACTION * half
+                val loInner = lo[j] + inset
+                val hiInner = hi[j] - inset
+                x[j] = if (x[j].isFinite() && loInner.isFinite() && hiInner.isFinite() && loInner <= hiInner) {
+                    x[j].coerceIn(loInner, hiInner)
+                } else {
+                    mid
+                }
+                val boxSlackFloor = QP_IPM_INIT_SHIFT_FLOOR * QP_IPM_INIT_BOX_SLACK_SCALE
+                sL[j] = max(boxSlackFloor, x[j] - lo[j])
+                sU[j] = max(boxSlackFloor, hi[j] - x[j])
                 zL[j] = QP_IPM_INIT_SHIFT_FLOOR
                 zU[j] = QP_IPM_INIT_SHIFT_FLOOR
             } else if (hasLo[j]) {
@@ -393,7 +401,8 @@ internal object NumericalConvexQpSolver {
             if (hasLo[j]) bNorm = max(bNorm, abs(lo[j]))
             if (hasHi[j]) bNorm = max(bNorm, abs(hi[j]))
         }
-        val stopTol = min(QP_IPM_DEFAULT_TOL, feasibilityTolerance * 1e-2).coerceAtLeast(1e-11)
+        val stopTol = min(QP_IPM_DEFAULT_TOL, feasibilityTolerance * QP_IPM_STOP_TOL_RATIO)
+            .coerceAtLeast(QP_IPM_STOP_TOL_FLOOR)
 
         var converged = false
         var iters = 0
@@ -683,17 +692,11 @@ internal object NumericalConvexQpSolver {
             val hi = problem.varUpper[j]
             if (abs(d) > roundErr) {
                 val side = if (d > 0.0) lo else hi
-                if (side.isFinite()) {
-                    val prod = d * side
-                    value += prod
-                    magnitude += abs(prod)
-                    margin += roundErr * abs(side)
-                } else {
-                    // Open side: accept only when reduced cost is within tiny numerical dual noise (matching
-                    // FloatDeductionCertificate in numerical mode); otherwise decline certification.
-                    val openTol = QP_DUAL_OPEN_TOL_FACTOR * feasibilityTolerance * max(1.0, colMag)
-                    if (abs(d) > openTol) return null
-                }
+                if (!side.isFinite()) return null
+                val prod = d * side
+                value += prod
+                magnitude += abs(prod)
+                margin += roundErr * abs(side)
             } else if (lo.isFinite() || hi.isFinite()) {
                 val maxSide = max(
                     if (lo.isFinite()) abs(lo) else 0.0,

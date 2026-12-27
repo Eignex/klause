@@ -215,7 +215,7 @@ internal fun pivotedLdltPsd(
 
     // Try certifying A = L~ D~ L~^T + (delta*I + E~) where delta >= ||E~||_inf => delta*I + E~ is PSD by Gershgorin.
     val delta = (QP_PSD_GERSHGORIN_SHIFT_FACTOR * raw.residualInfNorm).nextUp()
-    if (delta > 0.0 && delta.isFinite() && delta < 0.25 * infNorm) {
+    if (delta > 0.0 && delta.isFinite() && delta < QP_PSD_MAX_SHIFT_RATIO * infNorm) {
         val shifted = Array(k) { i ->
             DoubleArray(k) { j -> if (i == j) matrix[i][i] - delta else matrix[i][j] }
         }
@@ -467,11 +467,11 @@ internal fun symmetricEigen(
             converged = true
             break
         }
-        val thresh = if (sweep < 3) 0.2 * maxOff else 0.0
+        val thresh = if (sweep < 3) QP_EIGEN_INITIAL_SWEEP_THRESHOLD * maxOff else 0.0
         for (p in 0 until n - 1) {
             for (q in p + 1 until n) {
                 val apq = a[p][q]
-                if (abs(apq) <= thresh || abs(apq) <= tol * 0.1) continue
+                if (abs(apq) <= thresh || abs(apq) <= tol * QP_EIGEN_SKIP_FACTOR) continue
                 val app = a[p][p]
                 val aqq = a[q][q]
                 val tau = (aqq - app) / (2.0 * apq)
@@ -702,13 +702,13 @@ internal class SparseSqdLdlt private constructor(
         if (refineSteps > 0) {
             var prevRes = residualPermuted(workDx, workB, workR)
             var step = 0
-            while (step < refineSteps && prevRes > 1e-14) {
+            while (step < refineSteps && prevRes > QP_LDL_REFINEMENT_STOP_RESIDUAL) {
                 for (k in 0 until n) workStep[k] = workR[k]
                 solvePermuted(workStep)
                 if (workStep.any { !it.isFinite() }) break
                 for (k in 0 until n) workDx[k] += workStep[k]
                 val nextRes = residualPermuted(workDx, workB, workR)
-                if (!nextRes.isFinite() || nextRes >= 0.8 * prevRes) {
+                if (!nextRes.isFinite() || nextRes >= QP_LDL_REFINEMENT_REQUIRED_DECREASE * prevRes) {
                     if (!nextRes.isFinite() || nextRes >= prevRes) {
                         for (k in 0 until n) workDx[k] -= workStep[k]
                     }

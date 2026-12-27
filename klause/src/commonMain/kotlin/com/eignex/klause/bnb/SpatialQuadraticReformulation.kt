@@ -380,13 +380,14 @@ internal fun reformulateNumericalQuadratics(
         for (col in g.row.columns) guardedCols.add(col)
     }
 
-    fun isExclusiveQuadResult(col: Int, allowedRowIdx: Int): Boolean {
+    fun isExclusiveQuadResult(col: Int, allowedRowIdx: Int, checkObjectiveUnused: Boolean = false): Boolean {
         val opIdx = producerOp[col]
         if (opIdx < 0 || producerCount[col] != 1) return false
         val op = graph.ops[opIdx]
         if (op.readsSlack) return false
         if (op.operator != NonlinearOperator.Product && op.operator != NonlinearOperator.Square) return false
         if (graph.isNonlinearArgument[col] || col in guardedCols) return false
+        if (checkObjectiveUnused && (graph.objective?.coefficients?.getOrNull(col) ?: 0.0) != 0.0) return false
         val spec = graph.columns[col]
         if (spec.upper.isFinite()) return false
         if (spec.lower.isFinite() && (op.operator != NonlinearOperator.Square || spec.lower > 0.0)) return false
@@ -643,18 +644,45 @@ internal fun reformulateNumericalQuadratics(
                     } else if (psd == PsdBlockResult.Indefinite &&
                         nodes.size <= maxEigenDim &&
                         compOps.size > 2 * nodes.size &&
-                        nodes.all { !isDiscreteCol(it) &&
-                            columns[it].lower.isFinite() && columns[it].upper.isFinite() }
+                        nodes.all {
+                            !isDiscreteCol(it) &&
+                                columns[it].lower.isFinite() && columns[it].upper.isFinite()
+                        }
                     ) {
                         val eig = symmetricEigen(dense, stop) ?: continue
-                        val delta = residualBoxDelta(nodes, eig.rowResidualSums) ?: continue
+                        var delta = residualBoxDelta(nodes, eig.rowResidualSums) ?: continue
                         var maxXSq = 1.0
                         for (v in nodes) {
                             val m = max(abs(columns[v].lower), abs(columns[v].upper))
                             maxXSq = max(maxXSq, m * m)
                         }
-                        if (delta > QP_EIGEN_MAX_RELATIVE_RESIDUAL * max(1.0, eig.matrixInfNorm * maxXSq)) continue
                         val zeroCut = QP_EIGEN_ZERO_TOL * eig.matrixInfNorm
+                        // Any discarded negative eigenmode raises the relaxation unless its box worst case is
+                        // absorbed into `delta`; check total `delta` before retiring the original products.
+                        var droppedValid = true
+                        for (p in eig.eigenvalues.indices) {
+                            val lam = eig.eigenvalues[p]
+                            if (abs(lam) <= zeroCut && lam < 0.0) {
+                                val vec = eig.eigenvectors[p]
+                                var linMax = 0.0
+                                for (i in nodes.indices) {
+                                    val xMax = max(abs(columns[nodes[i]].lower), abs(columns[nodes[i]].upper))
+                                    val term = (abs(vec[i]) * xMax).nextUp()
+                                    linMax = (linMax + term).nextUp()
+                                }
+                                val modeBound = (0.5 * abs(lam) * (linMax * linMax).nextUp()).nextUp()
+                                if (!modeBound.isFinite()) {
+                                    droppedValid = false
+                                    break
+                                }
+                                delta = (delta + modeBound).nextUp()
+                            }
+                        }
+                        if (!droppedValid || !delta.isFinite() ||
+                            delta > QP_EIGEN_MAX_RELATIVE_RESIDUAL * max(1.0, eig.matrixInfNorm * maxXSq)
+                        ) {
+                            continue
+                        }
                         val savedCols = columns.size
                         val savedRows = linearRows.size
                         val savedOps = addedOps.size
@@ -784,7 +812,7 @@ internal fun reformulateNumericalQuadratics(
         for (k in row.columns.indices) {
             val col = row.columns[k]
             val coeff = row.coefficients[k] * rowSign
-            if (coeff != 0.0 && coeff.isFinite() && isExclusiveQuadResult(col, rowIdx)) {
+            if (coeff != 0.0 && coeff.isFinite() && isExclusiveQuadResult(col, rowIdx, checkObjectiveUnused = true)) {
                 val opIdx = producerOp[col]
                 if (!removedOps[opIdx]) {
                     quadOpsInRow.add(opIdx)

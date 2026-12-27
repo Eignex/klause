@@ -92,6 +92,41 @@ class SpatialQuadraticReformulationTest {
     }
 
     @Test
+    fun `constraint reformulation preserves products also referenced directly in objective`() {
+        // min -w00 - w11 s.t. w00 + 2*w01 + w11 <= 1, x0, x1 in [-1, 1].
+        // w00 and w11 appear directly in the objective, so constraint reformulation must not retire them.
+        val cols = listOf(
+            SpatialColumnSpec("x0", BnbColumnKind.REAL, -1.0, 1.0),
+            SpatialColumnSpec("x1", BnbColumnKind.REAL, -1.0, 1.0),
+            SpatialColumnSpec("w00", BnbColumnKind.REAL),
+            SpatialColumnSpec("w01", BnbColumnKind.REAL),
+            SpatialColumnSpec("w11", BnbColumnKind.REAL),
+        )
+        val rows = listOf(
+            SpatialLinearRow(
+                intArrayOf(2, 3, 4),
+                doubleArrayOf(1.0, 2.0, 1.0),
+                lower = Double.NEGATIVE_INFINITY,
+                upper = 1.0,
+            ),
+        )
+        val ops = listOf(
+            SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 2, readsSlack = false),
+            SpatialOpNode(1, NonlinearOperator.Product, intArrayOf(0, 1), 3, readsSlack = false),
+            SpatialOpNode(2, NonlinearOperator.Square, intArrayOf(1), 4, readsSlack = false),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = rows,
+            ops = ops,
+            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, -1.0, 0.0, -1.0)),
+        )
+
+        val reformulated = reformulateNumericalQuadratics(graph, ExecutionControl.Never)
+        assertEquals(graph, reformulated)
+    }
+
+    @Test
     fun `monotonicity filtering classifies objective products and respects protected columns`() {
         val cols = listOf(
             SpatialColumnSpec("x0", BnbColumnKind.REAL, 0.0, 2.0),
