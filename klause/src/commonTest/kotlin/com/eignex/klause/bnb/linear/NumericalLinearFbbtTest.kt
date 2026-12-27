@@ -12,6 +12,7 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -19,6 +20,8 @@ import kotlin.test.assertNotNull
 
 class NumericalLinearFbbtTest {
     private fun side(v: Long) = ExactLpSide(ExactLpNumber.of(v))
+
+    private fun frac(num: Long, den: Long) = BigFraction.of(bigIntOf(num), bigIntOf(den))
 
     private fun row(rhs: BigFraction, vararg terms: Pair<Int, BigFraction>) = ExactRationalInequality(
         columns = IntArray(terms.size) { terms[it].first },
@@ -87,7 +90,7 @@ class NumericalLinearFbbtTest {
     fun `propagateLinearFbbt preserves tolerance feasible points near row boundary`() {
         // x in [0, 1] integer, x <= 1 - 1e-8. With tol = 1e-6, x = 1 is tolerance-feasible and must not be pruned.
         val columns = listOf(ExactLpColumn(ExactLpBounds(side(0L), side(1L)), integral = true))
-        val almostOne = BigFraction.ofLong(99_999_999L) / BigFraction.ofLong(100_000_000L)
+        val almostOne = frac(99_999_999L, 100_000_000L)
         val rows = listOf(row(almostOne, 0 to BigFraction.ONE))
 
         val result = propagateLinearFbbt(
@@ -112,7 +115,7 @@ class NumericalLinearFbbtTest {
         // 2^30 * y + x <= -0.5, y >= 0 real, x in [0, 1] integer, tol = 1e-6:
         // Equilibrated row exponent is -30 so x = y = 0 is tolerance-feasible and must not be refuted.
         val scale = BigFraction.ofLong(1L shl 30)
-        val half = BigFraction.ofLong(-1L) / BigFraction.ofLong(2L)
+        val half = frac(-1L, 2L)
         val problem = Problem(
             numBoolVars = 0,
             numIntVars = 1,
@@ -153,5 +156,34 @@ class NumericalLinearFbbtTest {
         val tightened = assertIs<NumericalFbbtResult.Tightened>(result)
         assertEquals(BigFraction.ZERO, tightened.intLower[0])
         assertEquals(BigFraction.ONE, tightened.intUpper[0])
+    }
+
+    @Test
+    fun `propagateLinearFbbt expands real declaration bounds by source feasibility slack`() {
+        // y >= 0 real, x = 0 integer, y + x <= -1.5e-6 with absTolerance = 1e-6:
+        // y = -0.75e-6 satisfies both declaration slack (y >= -1e-6) and row slack (y <= -0.5e-6).
+        val columns = listOf(
+            ExactLpColumn(ExactLpBounds(side(0L), null), integral = false),
+            ExactLpColumn(ExactLpBounds(side(0L), side(0L)), integral = true),
+        )
+        val rhs = frac(-3L, 2_000_000L)
+        val rows = listOf(row(rhs, 0 to BigFraction.ONE, 1 to BigFraction.ONE))
+
+        val result = propagateLinearFbbt(
+            rows = rows,
+            numRealVars = 1,
+            numIntVars = 1,
+            columns = columns,
+            intLower = arrayOf(BigFraction.ZERO),
+            intUpper = arrayOf(BigFraction.ZERO),
+            absTolerance = 1e-6,
+            maxPasses = 4,
+            maxWork = 1024L,
+            stop = ExecutionControl.Never,
+        )
+
+        val tightened = assertIs<NumericalFbbtResult.Tightened>(result)
+        assertEquals(BigFraction.ZERO, tightened.intLower[0])
+        assertEquals(BigFraction.ZERO, tightened.intUpper[0])
     }
 }

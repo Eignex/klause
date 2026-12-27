@@ -13,9 +13,11 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertLinear
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.SourceArithmetic
 import com.eignex.klause.solver.source.SourceAttachment
@@ -23,6 +25,7 @@ import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.math.abs
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -33,7 +36,9 @@ import kotlin.test.assertTrue
 class NumericalLinearHeuristicsTest {
     private val numericalSemantics = SourceSemantics(
         SourceFormat.IR,
-        feasibilityTolerance = SourceTolerance(absolute = SemanticRational.of(1L, 1_000_000L)),
+        feasibilityTolerance = SourceTolerance(
+            absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(1_000_000L)),
+        ),
     ).resolve()
 
     @Test
@@ -101,10 +106,10 @@ class NumericalLinearHeuristicsTest {
             is OpenTheoryOptimum.Bounded -> assertNotNull(opt.incumbent) to assertNotNull(opt.value)
             else -> error("expected a feasible incumbent, got $opt")
         }
-        val sample = incumbent.toSample(model)
-        assertTrue(sample.realValue(0) + sample.realValue(1) >= 3.0 - 1e-5)
-        assertTrue(sample.realValue(0) <= 4.0 * sample.intValue(0) + 1e-5)
-        assertTrue(sample.realValue(1) <= 4.0 * sample.intValue(1) + 1e-5)
+        val sample = assertIs<OpenTheoryAssignment.Sampled>(incumbent).sample
+        assertTrue(sample.approximateRealValue(0) + sample.approximateRealValue(1) >= 3.0 - 1e-5)
+        assertTrue(sample.approximateRealValue(0) <= 4.0 * sample.intValue(0) + 1e-5)
+        assertTrue(sample.approximateRealValue(1) <= 4.0 * sample.intValue(1) + 1e-5)
         assertEquals(7.0, value.toDouble(), 1e-4)
     }
 
@@ -173,10 +178,10 @@ class NumericalLinearHeuristicsTest {
 
         val optimal = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
         assertEquals(11.0, optimal.value.toDouble(), 1e-4)
-        val sample = optimal.assignment.toSample(model)
+        val sample = assertIs<OpenTheoryAssignment.Sampled>(optimal.assignment).sample
         assertEquals(1L, sample.intValue(0))
         assertEquals(1L, sample.intValue(1))
-        assertTrue(abs(sample.realValue(0) - 1.0) <= 1e-4)
-        assertTrue(abs(sample.realValue(1) - 1.0) <= 1e-4)
+        assertTrue(abs(sample.approximateRealValue(0) - 1.0) <= 1e-4)
+        assertTrue(abs(sample.approximateRealValue(1) - 1.0) <= 1e-4)
     }
 }

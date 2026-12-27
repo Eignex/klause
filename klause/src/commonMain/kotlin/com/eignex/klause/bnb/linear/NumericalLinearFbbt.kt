@@ -55,7 +55,15 @@ internal fun propagateLinearFbbt(
             intLower[col - numRealVars]
         }
         val d = exact?.toDouble() ?: Double.NEGATIVE_INFINITY
-        if (d.isFinite()) d.nextDown() else Double.NEGATIVE_INFINITY
+        if (!d.isFinite()) {
+            Double.NEGATIVE_INFINITY
+        } else if (col < numRealVars) {
+            val declSlack = maxOf(absTolerance, (relTolerance * abs(d)).nextUp()).nextUp()
+            val widened = (d.nextDown() - declSlack).nextDown()
+            if (widened.isFinite()) widened else Double.NEGATIVE_INFINITY
+        } else {
+            d.nextDown()
+        }
     }
     val hi = DoubleArray(totalCols) { col ->
         val exact = if (col < numRealVars) {
@@ -64,7 +72,15 @@ internal fun propagateLinearFbbt(
             intUpper[col - numRealVars]
         }
         val d = exact?.toDouble() ?: Double.POSITIVE_INFINITY
-        if (d.isFinite()) d.nextUp() else Double.POSITIVE_INFINITY
+        if (!d.isFinite()) {
+            Double.POSITIVE_INFINITY
+        } else if (col < numRealVars) {
+            val declSlack = maxOf(absTolerance, (relTolerance * abs(d)).nextUp()).nextUp()
+            val widened = (d.nextUp() + declSlack).nextUp()
+            if (widened.isFinite()) widened else Double.POSITIVE_INFINITY
+        } else {
+            d.nextUp()
+        }
     }
     val intLoOrig = DoubleArray(numIntVars) { id ->
         intLower[id]?.toDouble() ?: Double.NEGATIVE_INFINITY
@@ -194,7 +210,8 @@ internal fun propagateLinearFbbt(
                     } else if (newHi < hi[c] - maxOf(absTolerance, abs(hi[c]) * absTolerance)) {
                         hi[c] = newHi
                         passChanged = true
-                        if (lo[c].isFinite() && lo[c] > hi[c] + absTolerance) {
+                        val crossTol = maxOf(absTolerance, relTolerance * maxOf(abs(lo[c]), abs(hi[c])))
+                        if (lo[c].isFinite() && lo[c] > hi[c] + crossTol) {
                             return NumericalFbbtResult.Infeasible
                         }
                     }
@@ -218,7 +235,8 @@ internal fun propagateLinearFbbt(
                     } else if (newLo > lo[c] + maxOf(absTolerance, abs(lo[c]) * absTolerance)) {
                         lo[c] = newLo
                         passChanged = true
-                        if (hi[c].isFinite() && lo[c] > hi[c] + absTolerance) {
+                        val crossTol = maxOf(absTolerance, relTolerance * maxOf(abs(lo[c]), abs(hi[c])))
+                        if (hi[c].isFinite() && lo[c] > hi[c] + crossTol) {
                             return NumericalFbbtResult.Infeasible
                         }
                     }
