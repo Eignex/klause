@@ -17,7 +17,6 @@ import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
-import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
@@ -73,7 +72,7 @@ class IncrementalLiraComponent : SearchComponent,
             },
             effort = {
                 LpEffortProfile(
-                    continuation = ExactContinuationLimits(maxRows = Int.MAX_VALUE),
+                    continuation = solveContext.continuationLimits,
                 )
             },
             solveContext = solveContext,
