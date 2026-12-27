@@ -242,16 +242,7 @@ internal class SpatialBnbAdapter(
         private set
     var tangentCutsAdded: Long = 0L
         private set
-    var globalTangentsAdded: Long = 0L
-        private set
-    var estimatorAppends: Long = 0L
-        private set
-    var boundedObbtTightenings: Long = 0L
-        private set
-    var mipRootCutsAdded: Long = 0L
-        private set
-    var rcfTightenings: Long = 0L
-        private set
+    private var globalTangentsAdded: Long = 0L
     var quadraticCutsAdded: Long = 0L
         private set
     var initialEstimatorCutsAdded: Long = 0L
@@ -463,7 +454,6 @@ internal class SpatialBnbAdapter(
 
         if (estimatorRows.isNotEmpty()) {
             driver.applyNodeEdits(emptyList(), estimatorRows, stop).lpRejection(stop)?.let { return it }
-            estimatorAppends++
         }
         commitSyncedState(driver.solver.state.depth, refreshedCols, newlyActiveGuardedIndices)
         if (cp != null && extraBounds.isNotEmpty()) {
@@ -819,7 +809,6 @@ internal class SpatialBnbAdapter(
                 totalAdded += cuts.size
                 tangentCutsAdded += lazyCuts.size
                 quadraticCutsAdded += quadCuts.size
-                mipRootCutsAdded += mipCuts.size
                 sink.lp.observeCuts(cuts.size)
                 when (driver.applyNodeEdits(emptyList(), cuts, stop)) {
                     false -> return BnbNodeLpResult.Infeasible(
@@ -1046,7 +1035,6 @@ internal class SpatialBnbAdapter(
                 RealBox(maxOf(old.lower, v), old.upper)
             }
         }
-        rcfTightenings += changes.size
         sink.lp.observeFix()
         if (fromExternal) dependedOnExternalCutoff = true
         return BnbPropagationOutcome.Consistent(changes, dualBoundCap = cutoff)
@@ -2736,7 +2724,6 @@ internal class SpatialBnbAdapter(
                 RealBox(maxOf(old.lower, v), old.upper)
             }
         }
-        boundedObbtTightenings += changes.size
 
         // Propagate OBBT tightenings through FBBT and refresh estimators for tightened nonlinear operands.
         val fbbt = SpatialPropagator.propagateNumerical(
@@ -2783,7 +2770,6 @@ internal class SpatialBnbAdapter(
                 )
                 true -> Unit
             }
-            estimatorAppends++
         }
         commitSyncedState(driver.solver.state.depth, refreshedCols, IntArrayList())
         for (c in 0 until graph.numColumns) rootBoxes[c] = nodeBoxes[c]

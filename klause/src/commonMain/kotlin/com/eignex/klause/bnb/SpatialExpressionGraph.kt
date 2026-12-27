@@ -293,8 +293,7 @@ internal class SpatialExpressionGraph(
             var v = def.constant
             for (k in def.columns.indices) v += def.coefficients[k] * repaired[def.columns[k]]
             if (v.isFinite()) {
-                val colSpec = columns[def.targetColumn]
-                repaired[def.targetColumn] = v.coerceIn(colSpec.lower, colSpec.upper)
+                repaired[def.targetColumn] = v
             }
         }
         for ((colA, colB, colW) in eliminatedProducts) {

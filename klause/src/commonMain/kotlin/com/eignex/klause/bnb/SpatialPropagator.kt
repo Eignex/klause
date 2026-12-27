@@ -137,7 +137,7 @@ internal object SpatialPropagator {
                     integralityTol, ::enqueue, touched, minImprovement,
                 )
                 if (conflictCol >= 0) {
-                    return SpatialPropagationResult.Conflict(conflictCol)
+                    return SpatialPropagationResult.Conflict(conflictCol, usedCutoff)
                 }
             }
             if (liveGuarded.isNotEmpty()) {

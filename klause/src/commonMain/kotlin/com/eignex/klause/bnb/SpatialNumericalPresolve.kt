@@ -1,6 +1,8 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
+import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
+import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.util.DEKKER_MAX_NORMAL
 import com.eignex.klause.util.DEKKER_MIN_NORMAL
@@ -368,11 +370,7 @@ internal fun presolveNumericalSpatialGraph(
 
         for ((i, sub) in nextRows) {
             if (sub.columns.isEmpty()) {
-                if ((sub.lower.isFinite() && (0.0 < sub.lower || (sub.strictLower && 0.0 == sub.lower))) ||
-                    (sub.upper.isFinite() && (0.0 > sub.upper || (sub.strictUpper && 0.0 == sub.upper)))
-                ) {
-                    return SpatialNumericalPresolveResult.Infeasible
-                }
+                if (isEmptyRowInfeasible(sub)) return SpatialNumericalPresolveResult.Infeasible
                 rows[i] = null
             } else {
                 rows[i] = sub
@@ -481,11 +479,7 @@ internal fun presolveNumericalSpatialGraph(
         if (!trySubstituteObjective(target, repCols, repCoeffs, repConst)) continue
         for ((i, sub) in nextRows) {
             if (sub.columns.isEmpty()) {
-                if ((sub.lower.isFinite() && (0.0 < sub.lower || (sub.strictLower && 0.0 == sub.lower))) ||
-                    (sub.upper.isFinite() && (0.0 > sub.upper || (sub.strictUpper && 0.0 == sub.upper)))
-                ) {
-                    return SpatialNumericalPresolveResult.Infeasible
-                }
+                if (isEmptyRowInfeasible(sub)) return SpatialNumericalPresolveResult.Infeasible
                 rows[i] = null
             } else {
                 rows[i] = sub
@@ -580,6 +574,22 @@ internal fun presolveNumericalSpatialGraph(
         }
     }
     return SpatialNumericalPresolveResult.Reduced(reduced)
+}
+
+private fun isEmptyRowInfeasible(row: SpatialLinearRow): Boolean {
+    val effLo = if (row.lower.isFinite() && row.readsSlack && !row.strictLower) {
+        outwardAddLower(row.lower, -row.rowAbsTol)
+    } else {
+        row.lower
+    }
+    val effHi = if (row.upper.isFinite() && row.readsSlack && !row.strictUpper) {
+        outwardAddUpper(row.upper, row.rowAbsTol)
+    } else {
+        row.upper
+    }
+    val loConflict = effLo.isFinite() && (0.0 < effLo || (row.strictLower && 0.0 == effLo))
+    val hiConflict = effHi.isFinite() && (0.0 > effHi || (row.strictUpper && 0.0 == effHi))
+    return loConflict || hiConflict
 }
 
 private fun exactAddOrNull(a: Double, b: Double): Double? {

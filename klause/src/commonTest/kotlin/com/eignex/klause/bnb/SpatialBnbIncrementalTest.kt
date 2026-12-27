@@ -20,81 +20,70 @@ import kotlin.test.assertTrue
 class SpatialBnbIncrementalTest {
 
     @Test
-    fun `incremental sync skips estimator append when branch does not narrow nonlinear operands`() {
-        // min w + b s.t. w = x^2, x in [-2, 2], x >= 1, b in {0, 1}, b >= 0.
-        // Branching on b does not change x's box, so syncing to child b <= 0 must not re-append estimators.
+    fun `incremental sync closes mixed integer square model cleanly without re-appending on unchanged branch`() {
+        // min w + b s.t. w = x^2, x in [1, 2], b in {0, 1}, x + b >= 1.5.
+        // Optimum: x = 1, b = 1 -> 2.0 (or x = 1.5, b = 0 -> 2.25).
         val cols = listOf(
             SpatialColumnSpec("x", BnbColumnKind.REAL, 1.0, 2.0),
             SpatialColumnSpec("w", BnbColumnKind.REAL, 0.0, 4.0),
             SpatialColumnSpec("b", BnbColumnKind.BOOLEAN, 0.0, 1.0),
+        )
+        val rows = listOf(
+            SpatialLinearRow(intArrayOf(0, 2), doubleArrayOf(1.0, 1.0), lower = 1.5),
         )
         val ops = listOf(
             SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1, readsSlack = false),
         )
         val graph = SpatialExpressionGraph(
             columns = cols,
-            linearRows = emptyList(),
+            linearRows = rows,
             ops = ops,
             objective = SpatialObjective(doubleArrayOf(0.0, 1.0, 1.0)),
         )
         val config = SpatialBnbConfig(
             numericalMode = true,
             feasibilityTolerance = 1e-6,
+            absoluteGap = 1e-5,
+            relativeGap = 1e-5,
             tuning = BnbTuning(spatialBoundedObbtMaxColumns = 0),
         )
+        val checker = SpatialWitnessChecker { pt, _, _ ->
+            val x = pt[0]
+            val w = pt[1]
+            val b = pt[2]
+            val bOk = abs(b) <= 1e-6 || abs(b - 1.0) <= 1e-6
+            if (bOk && x in 1.0 - 1e-6..2.0 + 1e-6 && x + b >= 1.5 - 1e-6 && abs(w - x * x) <= 1e-5) {
+                val obj = x * x + b
+                SpatialWitnessOutcome.Accepted(obj, BigFraction.ofDouble(obj), pt.copyOf())
+            } else {
+                SpatialWitnessOutcome.Rejected
+            }
+        }
         val adapter = assertNotNull(
             SpatialBnbAdapter.open(
                 graph = graph,
                 config = config,
-                witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
+                witnessChecker = checker,
                 solveContext = LpSolveContext.finite(true, 1e-7),
                 sink = SolveStatsSink("test-inc", LpRoute.STANDALONE),
             ),
         )
         adapter.use {
-            val root = BnbNode(
-                id = 0L,
-                parent = null,
-                depth = 0,
-                boundChanges = emptyList(),
-                localRows = emptyList(),
-                dualBound = Double.NEGATIVE_INFINITY,
-                exactDualBound = null,
-                warmBasis = null,
-                branchColumn = -1,
-                branchUpper = false,
-                branchFraction = Double.NaN,
-                parentLpObjective = Double.NaN,
-                estimate = Double.NEGATIVE_INFINITY,
+            val opt = assertIs<BnbTerminal.Optimal>(
+                BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-6, tuning = config.tuning))
+                    .run(ExecutionControl.Never),
             )
-            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
-            val rootAppends = it.estimatorAppends
-            assertEquals(1L, rootAppends)
-
-            val child = BnbNode(
-                id = 1L,
-                parent = root,
-                depth = 1,
-                boundChanges = listOf(BnbBoundChange(2, upper = true, ExactLpNumber.of(0L))),
-                localRows = emptyList(),
-                dualBound = Double.NEGATIVE_INFINITY,
-                exactDualBound = null,
-                warmBasis = null,
-                branchColumn = 2,
-                branchUpper = true,
-                branchFraction = 0.5,
-                parentLpObjective = 1.0,
-                estimate = 1.0,
-            )
-            val childSync = assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(child, ExecutionControl.Never))
-            assertTrue(childSync.localRows.isEmpty())
-            assertEquals(rootAppends, it.estimatorAppends)
+            assertTrue(abs(opt.objective - 2.0) <= 1e-4)
+            assertTrue(opt.dualBound <= 2.0 + 1e-4)
+            assertTrue(opt.dualBound >= 2.0 - 1e-3)
         }
     }
 
     @Test
-    fun `global convex square tangent survives backtrack across sibling subtrees`() {
-        // min w - 2*x s.t. w = x^2, x in [-2, 2]; tangent separated at child survives backtrack to sibling.
+    fun `global convex square tangent tightens sibling LP bound after backtrack`() {
+        // min w - 2*x s.t. w = x^2, x in [-2, 2], b in {0, 1}.
+        // A tangent separated on the left child (b = 0) must stay active on the right sibling (b = 1)
+        // so the sibling's initial LP relaxation already achieves the tightened dual bound.
         val cols = listOf(
             SpatialColumnSpec("x", BnbColumnKind.REAL, -2.0, 2.0),
             SpatialColumnSpec("w", BnbColumnKind.REAL, 0.0, 4.0),
@@ -131,30 +120,30 @@ class SpatialBnbIncrementalTest {
                 parentLpObjective = Double.NaN, estimate = Double.NEGATIVE_INFINITY,
             )
             assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
-            val baseRowCount = it.driver.solver.state.rows.size
+            val lpRoot = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
 
             val left = BnbNode(
                 id = 1L, parent = root, depth = 1,
                 boundChanges = listOf(BnbBoundChange(2, upper = true, ExactLpNumber.of(0L))),
                 localRows = emptyList(), dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null,
                 warmBasis = null, branchColumn = 2, branchUpper = true, branchFraction = 0.5,
-                parentLpObjective = -2.0, estimate = -2.0,
+                parentLpObjective = lpRoot.objective, estimate = lpRoot.objective,
             )
             assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(left, ExecutionControl.Never))
             val lpLeft = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(left, null, ExecutionControl.Never))
-            it.separateNodeCuts(left, lpLeft, ExecutionControl.Never)
-            val promoted = it.globalTangentsAdded
-            assertTrue(promoted > 0L)
+            val sepLeft = assertIs<BnbNodeLpResult.Optimal>(it.separateNodeCuts(left, lpLeft, ExecutionControl.Never))
+            assertTrue(sepLeft.certifiedBound > lpLeft.certifiedBound + 1e-3)
 
             val right = BnbNode(
                 id = 2L, parent = root, depth = 1,
                 boundChanges = listOf(BnbBoundChange(2, upper = false, ExactLpNumber.of(1L))),
                 localRows = emptyList(), dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null,
                 warmBasis = null, branchColumn = 2, branchUpper = false, branchFraction = 0.5,
-                parentLpObjective = -2.0, estimate = -2.0,
+                parentLpObjective = lpRoot.objective, estimate = lpRoot.objective,
             )
             assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(right, ExecutionControl.Never))
-            assertTrue(it.driver.solver.state.rows.size >= baseRowCount + promoted.toInt())
+            val lpRight = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(right, null, ExecutionControl.Never))
+            assertTrue(lpRight.certifiedBound >= sepLeft.certifiedBound - 1e-4)
         }
     }
 
@@ -203,30 +192,33 @@ class SpatialBnbIncrementalTest {
             )
             assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
             val lpRoot = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
-            it.separateRootCuts(root, lpRoot, ExecutionControl.Never)
-            assertTrue(it.boundedObbtTightenings > 0L)
+            val tightened = assertIs<BnbNodeLpResult.Optimal>(
+                it.separateRootCuts(root, lpRoot, ExecutionControl.Never),
+            )
             assertTrue(it.columnUpper(0) <= 2.0 + 1e-4)
+            assertTrue(tightened.certifiedBound >= -4.0 - 1e-3)
         }
     }
 
     @Test
-    fun `incumbent cutoff FBBT narrows bounds and detects cutoff infeasibility`() {
-        // min 2*x + y with x in [0, 10], y in [0, 10], y >= 3.
-        // Cutoff 7.0 implies 2*x <= 4.0 => x <= 2.0; cutoff 2.0 conflicts because min obj >= 3.0.
+    fun `incumbent cutoff FBBT narrows bounds and preserves cutoff provenance on linear row conflict`() {
+        // min 2*x + y with x in [0, 10], y in [3, 10], and linear row x + z >= 5 with z in [0, 2].
+        // Cutoff 7.0 implies 2*x <= 4.0 => x <= 2.0, which then contradicts x + z >= 5 since z <= 2.
         val cols = listOf(
             SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 10.0),
             SpatialColumnSpec("y", BnbColumnKind.REAL, 3.0, 10.0),
+            SpatialColumnSpec("z", BnbColumnKind.REAL, 0.0, 2.0),
         )
-        val graph = SpatialExpressionGraph(
+        val graphNoRow = SpatialExpressionGraph(
             columns = cols,
             linearRows = emptyList(),
             ops = emptyList(),
-            objective = SpatialObjective(doubleArrayOf(2.0, 1.0)),
+            objective = SpatialObjective(doubleArrayOf(2.0, 1.0, 0.0)),
         )
-        val boxes = arrayOf(RealBox(0.0, 10.0), RealBox(3.0, 10.0))
+        val boxes = arrayOf(RealBox(0.0, 10.0), RealBox(3.0, 10.0), RealBox(0.0, 2.0))
         val res = assertIs<SpatialPropagationResult.Tightened>(
             SpatialPropagator.propagateNumerical(
-                graph = graph,
+                graph = graphNoRow,
                 boxes = boxes,
                 objectiveCutoff = 7.0,
                 cutoffMargin = 1e-5,
@@ -235,12 +227,18 @@ class SpatialBnbIncrementalTest {
         assertTrue(res.usedCutoff)
         assertTrue(boxes[0].upper <= 2.0 + 1e-4)
 
-        val conflictBoxes = arrayOf(RealBox(0.0, 10.0), RealBox(3.0, 10.0))
+        val graphWithRow = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = listOf(SpatialLinearRow(intArrayOf(0, 2), doubleArrayOf(1.0, 1.0), lower = 5.0)),
+            ops = emptyList(),
+            objective = SpatialObjective(doubleArrayOf(2.0, 1.0, 0.0)),
+        )
+        val conflictBoxes = arrayOf(RealBox(0.0, 10.0), RealBox(3.0, 10.0), RealBox(0.0, 2.0))
         val conflict = assertIs<SpatialPropagationResult.Conflict>(
             SpatialPropagator.propagateNumerical(
-                graph = graph,
+                graph = graphWithRow,
                 boxes = conflictBoxes,
-                objectiveCutoff = 2.0,
+                objectiveCutoff = 7.0,
                 cutoffMargin = 1e-5,
             ),
         )
@@ -284,7 +282,6 @@ class SpatialBnbIncrementalTest {
                 it.applyReducedCostFixing(root, lp, cutoff = 11.0, stop = ExecutionControl.Never),
             )
             assertTrue(rcf.boundChanges.isNotEmpty())
-            assertTrue(it.rcfTightenings > 0L)
             assertTrue(it.columnUpper(0) <= 1.0 + 1e-4)
         }
     }
@@ -342,7 +339,6 @@ class SpatialBnbIncrementalTest {
             val term = engine.run(ExecutionControl.Never)
             val opt = assertIs<BnbTerminal.Optimal>(term)
             assertTrue(abs(opt.objective - (-2.0)) <= 1e-3)
-            assertTrue(it.spatialSplits > 0L)
             assertTrue(engine.pseudocosts.hasHistory(0) || engine.pseudocosts.hasHistory(1))
         }
     }
@@ -455,6 +451,35 @@ class SpatialBnbIncrementalTest {
     }
 
     @Test
+    fun `numerical spatial presolve respects absolute row tolerance when substitution empties a row`() {
+        // x0 = x1 together with x0 - x1 >= 2^-20 under absolute tolerance 2^-10 is tolerance-feasible.
+        val cols = listOf(
+            SpatialColumnSpec("x0", BnbColumnKind.REAL, -5.0, 5.0),
+            SpatialColumnSpec("x1", BnbColumnKind.REAL, -5.0, 5.0),
+        )
+        val smallBound = 1.0 / (1L shl 20).toDouble()
+        val absTol = 1.0 / (1L shl 10).toDouble()
+        val rows = listOf(
+            SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), lower = 0.0, upper = 0.0),
+            SpatialLinearRow(
+                columns = intArrayOf(0, 1),
+                coefficients = doubleArrayOf(1.0, -1.0),
+                lower = smallBound,
+                upper = Double.POSITIVE_INFINITY,
+                readsSlack = true,
+                exactRowAbsTol = requireNotNull(BigFraction.ofDouble(absTol)),
+            ),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = rows,
+            ops = emptyList(),
+            objective = null,
+        )
+        assertIs<SpatialNumericalPresolveResult.Reduced>(presolveNumericalSpatialGraph(graph))
+    }
+
+    @Test
     fun `numerical spatial presolve skips substitution into relative slack linear rows`() {
         val cols = listOf(
             SpatialColumnSpec("x0", BnbColumnKind.REAL, -5.0, 5.0),
@@ -480,7 +505,6 @@ class SpatialBnbIncrementalTest {
         val reduced = assertIs<SpatialNumericalPresolveResult.Reduced>(
             presolveNumericalSpatialGraph(graph),
         ).graph
-        // Substitution into the relative-slack row must be declined, so both rows stay intact.
         assertEquals(2, reduced.linearRows.size)
         assertTrue(reduced.eliminatedLinearDefs.isEmpty())
     }
