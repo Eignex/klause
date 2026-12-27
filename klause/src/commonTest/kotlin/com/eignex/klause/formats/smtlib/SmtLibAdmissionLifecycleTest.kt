@@ -54,6 +54,53 @@ class SmtLibAdmissionLifecycleTest {
     }
 
     @Test
+    fun `ground array reduction should honor logical poll limit during array distinctness and dominator walks`() {
+        val count = 24
+        val script = buildString {
+            appendLine("(set-logic QF_AX)")
+            for (i in 0 until count) appendLine("(declare-const a$i (Array Int Int))")
+            append("(assert (distinct")
+            for (i in 0 until count) append(" a$i")
+            appendLine("))")
+            appendLine("(check-sat)")
+        }
+        val document = SmtLib.parse(script)
+        var polls = 0
+        val stop = ExecutionControl(Cancellation { ++polls >= 80 })
+
+        val outcome = document.prepare(ProblemSettings(), stop)
+
+        val declined = assertIs<DeferredSourceOutcome.Declined>(outcome)
+        assertEquals(TerminationReason.Cancelled, declined.reason)
+        assertTrue(polls < 200)
+    }
+
+    @Test
+    fun `ground function reduction should honor logical poll limit during fact recording and congruence`() {
+        val count = 40
+        val script = buildString {
+            appendLine("(set-logic QF_UF)")
+            appendLine("(declare-sort U 0)")
+            appendLine("(declare-fun f (U) U)")
+            for (i in 0 until count) appendLine("(declare-const x$i U)")
+            append("(assert (distinct")
+            for (i in 0 until count) append(" x$i")
+            appendLine("))")
+            for (i in 0 until count) appendLine("(assert (= (f x$i) x${(i + 1) % count}))")
+            appendLine("(check-sat)")
+        }
+        val document = SmtLib.parse(script)
+        var polls = 0
+        val stop = ExecutionControl(Cancellation { ++polls >= 100 })
+
+        val outcome = document.prepare(ProblemSettings(), stop)
+
+        val declined = assertIs<DeferredSourceOutcome.Declined>(outcome)
+        assertEquals(TerminationReason.Cancelled, declined.reason)
+        assertTrue(polls < 250)
+    }
+
+    @Test
     fun `a source cancellation should preserve its cause and close the stream without draining`() {
         val cancellation = CancellationException("source stopped")
         var reads = 0

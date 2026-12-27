@@ -76,6 +76,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
     private val hasArrays = if (encodeUninterpreted) false else hasSmtArraySort(input, cancellation)
     private val datatypeNames = input.datatypes?.registry?.names.orEmpty()
     private val hasScopes = input.commands.any {
+        step()
         (it as? SExpr.SList)?.polynomialHead() in setOf("push", "pop")
     }
     private val bindings = HashMap<String, Binding>()
@@ -152,6 +153,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             }
         }
         val query = output.indexOfFirst {
+            step()
             it is SExpr.SList &&
                 it.polynomialHead() in setOf("check-sat", "check-sat-assuming", "get-model", "exit")
         }
@@ -161,7 +163,10 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         for ((name, function) in functions) {
             step()
             val declaration = function.declaration
-            val entries = function.applications.map { it.arguments.toList() to it.result }
+            val entries = function.applications.map {
+                step()
+                it.arguments.toList() to it.result
+            }
             val original = sourceBindings[name]
             val recipe = GroundFunctionReconstruction((original?.declaration ?: declaration).parameters.toList(),
                 entries, defaults.getValue(function))
@@ -170,7 +175,11 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         }
         return input.copy(commands = output.toList(), bindings = sourceBindings.values.toList(),
             privateBindings = privateBindings.toMap(), checks = input.checks + functions.values.map { function ->
-                GroundFunctionCheck(function.applications.map { it.arguments.toList() to it.result })
+                step()
+                GroundFunctionCheck(function.applications.map {
+                    step()
+                    it.arguments.toList() to it.result
+                })
             })
     }
 
@@ -182,7 +191,10 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
     private fun declare(command: SExpr.SList) {
         val name = command.polynomialName(1)
         val parameters = if (command.polynomialHead() == "declare-fun") {
-            (command.items[2] as SExpr.SList).items.map(sortScope::sourceSort)
+            (command.items[2] as SExpr.SList).items.map {
+                step()
+                sortScope.sourceSort(it)
+            }
         } else emptyList()
         val declaration = SmtSourceDeclaration((command.items[1] as SExpr.Atom).text, parameters,
             sortScope.sourceSort(command.items.last()))
@@ -226,8 +238,14 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
 
     private fun define(command: SExpr.SList) {
         val parameters = command.items[2] as SExpr.SList
-        val names = parameters.items.map { (it as SExpr.SList).polynomialName(0) }
-        val sorts = parameters.items.map { sortScope.sourceSort((it as SExpr.SList).items[1]) }
+        val names = parameters.items.map {
+            step()
+            (it as SExpr.SList).polynomialName(0)
+        }
+        val sorts = parameters.items.map {
+            step()
+            sortScope.sourceSort((it as SExpr.SList).items[1])
+        }
         val usage = if (hasLet || names.isNotEmpty()) {
             analyzeSmtBindingUsage(command.items[4], names, ::step)
         } else SmtBindingUsage.EMPTY
@@ -243,11 +261,13 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         var currentLocals = HashMap<String, ArrayDeque<Term>>()
         fun pushLocals(names: List<String>, terms: List<Term>) {
             for (index in names.indices) {
+                step()
                 currentLocals.getOrPut(names[index]) { ArrayDeque() }.addLast(terms[index])
             }
         }
         fun popLocals(names: List<String>) {
             for (index in names.lastIndex downTo 0) {
+                step()
                 val name = names[index]
                 val stack = currentLocals[name] ?: continue
                 stack.removeLast()
@@ -463,6 +483,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
     private fun ufFind(key: String): String {
         var cur = key
         while (true) {
+            step()
             val parent = ufParent[cur] ?: return cur
             if (parent == cur) return cur
             val grand = ufParent[parent]
@@ -496,6 +517,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         var i = 0
         var j = 0
         while (i < left.size && j < right.size) {
+            step()
             val a = left[i]
             val b = right[j]
             when {
@@ -514,8 +536,14 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                 }
             }
         }
-        while (i < left.size) merged.add(left[i++])
-        while (j < right.size) merged.add(right[j++])
+        while (i < left.size) {
+            step()
+            merged.add(left[i++])
+        }
+        while (j < right.size) {
+            step()
+            merged.add(right[j++])
+        }
         return merged
     }
 
@@ -535,22 +563,25 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         val pending = ArrayDeque<SExpr>()
         pending.addLast(root)
         while (pending.isNotEmpty()) {
+            step()
             val list = pending.removeLast() as? SExpr.SList ?: continue
             val head = (list.items.firstOrNull() as? SExpr.Atom)?.text ?: continue
             when {
                 head == "and" -> {
-                    step()
-                    for (index in list.items.lastIndex downTo 1) pending.addLast(list.items[index])
+                    for (index in list.items.lastIndex downTo 1) {
+                        step()
+                        pending.addLast(list.items[index])
+                    }
                 }
                 head == "=" && list.items.size >= 3 -> {
                     var literal: String? = null
                     var firstSym: String? = null
                     for (index in 1 until list.items.size) {
+                        step()
                         val item = list.items[index]
                         if (literal == null) literal = smtLiteralKey(item)
                         val name = (item as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral) ?: continue
                         val key = polynomialSymbol(name)
-                        step()
                         if (firstSym == null) firstSym = key else unionSymbols(firstSym, key)
                     }
                     if (literal != null && firstSym != null) assignLiteral(firstSym, literal)
@@ -559,6 +590,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                     var literals: MutableList<String>? = null
                     val symbols = ArrayList<String>()
                     for (index in 1 until list.items.size) {
+                        step()
                         val item = list.items[index]
                         val lit = smtLiteralKey(item)
                         if (lit != null) {
@@ -594,6 +626,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                 }
                 head in STRICT_ORDER_OPS && list.items.size >= 3 -> {
                     for (index in 1 until list.items.lastIndex) {
+                        step()
                         recordInequality(list.items[index], list.items[index + 1])
                     }
                 }
@@ -637,6 +670,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         var i = 0
         var j = 0
         while (i < leftGroups.size && j < rightGroups.size) {
+            step()
             val a = leftGroups[i]
             val b = rightGroups[j]
             if (a == b) return true
@@ -669,7 +703,10 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         val function = application.function
         val argumentNames = application.arguments
         val result = SExpr.Atom(application.result)
-        val canonicalKey = List(argumentNames.size) { index -> canonicalArgKey(argumentNames[index]) }
+        val canonicalKey = List(argumentNames.size) { index ->
+            step()
+            canonicalArgKey(argumentNames[index])
+        }
         val existing = function.canonicalApplications[canonicalKey]
         if (existing != null) {
             if (!provablyEqual(existing.result, application.result)) {
@@ -685,6 +722,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         var bestCount = function.activeApplications.size
         var bestLit: String? = null
         for (pos in argumentNames.indices) {
+            step()
             val lit = literalOf(polynomialSymbol(argumentNames[pos])) ?: continue
             val bucketSize = function.literalBuckets[pos][lit]?.size ?: 0
             val count = bucketSize + function.symbolicByPos[pos].size
@@ -725,6 +763,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         }
         function.activeApplications += application
         for (pos in argumentNames.indices) {
+            step()
             val lit = literalOf(polynomialSymbol(argumentNames[pos]))
             if (lit != null) {
                 function.literalBuckets[pos].getOrPut(lit) { ArrayList() }.add(application)
@@ -745,6 +784,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             while (applicationIndex < applicationOrder.size &&
                 applicationOrder[applicationIndex].afterDeclaration == index
             ) {
+                step()
                 val application = applicationOrder[applicationIndex]
                 if (application.function !in tables) emitPairwiseCongruence(application)
                 applicationIndex++
@@ -777,6 +817,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         val domains = SmtGroundFunctionDomains(output, identities, cancellation)
         val tables = LinkedHashMap<Function, SmtGroundFunctionTable>()
         for (function in functions.values) {
+            step()
             val parameters = domains.parameters(function.declaration.parameters) ?: continue
             val entries = function.applications.associate { application ->
                 step()
@@ -787,6 +828,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         }
         // A table's range follows from the source facts about its representative entries.
         val ranges = tables.keys.filterTo(HashSet()) { function ->
+            step()
             domains.hasDomain(function.declaration.result) &&
                 tables.getValue(function).representativeResultsCovered(domains)
         }
@@ -833,7 +875,10 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
     private fun intern(head: SExpr, args: List<Term>, explicitSort: SmtSort? = null): Term =
         nodes.getOrPut(NodeKey(head, args.map { it.id })) {
             val qualified = (head as? SExpr.SList)?.takeIf { it.polynomialHead() == "as" }
-            for (argument in args) argument.sort?.checkpointStructure(cancellation)
+            for (argument in args) {
+                step()
+                argument.sort?.checkpointStructure(cancellation)
+            }
             val sort = explicitSort ?: if (args.all { it.sort != null }) smtBuiltinResultSort(head,
                 args.map { it.sort!! }, qualified?.let { sortScope.sourceSort(it.items[2]) }) else null
             Term(nextTerm++, SExpr.SList(listOf(head) + args.map { it.expression }),

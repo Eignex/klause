@@ -86,6 +86,7 @@ class SmtTermSession(
     private lateinit var cc: CongruenceClosureComponent
     private lateinit var lira: IncrementalLiraComponent
     private lateinit var sharer: EqualitySharingComponent
+    private lateinit var bvDomain: BitVectorDomainComponent
     private lateinit var arrays: ArrayTheoryComponent
     private lateinit var datatypes: DatatypeTheoryComponent
     private lateinit var boolDomain: BoolDomainComponent
@@ -109,8 +110,10 @@ class SmtTermSession(
     private val termBoolLit = IntArrayList()
     private val termCcNode = IntArrayList()
     private val termAffine = ArrayList<AffineForm?>()
+    private val termBits = ArrayList<IntArray?>()
     private val intConstCcCache = HashMap<BigInt, Int>()
     private val realConstCcCache = HashMap<BigFraction, Int>()
+    private val bvConstCcCache = HashMap<String, Int>()
     private val ccNodeToIntVar = MutableIntIntMap()
     private val ccNodeToRealVar = MutableIntIntMap()
     private val ccNodeToTermId = MutableIntIntMap()
@@ -127,8 +130,9 @@ class SmtTermSession(
     // Scope stack: index 0 is root (activationLit = -1); depth d >= 1 has a dedicated activation literal.
     private val scopes = ArrayList<ScopeFrame>()
 
-    // Dynamic Bool CC nodes whose Boolean literal allocation was interrupted by cancellation.
+    // Dynamic Bool and BitVector CC nodes whose Boolean literal allocation was interrupted by cancellation.
     private val pendingBoolCcNodes = IntArrayList()
+    private val pendingBvCcNodes = IntArrayList()
 
     // Permanent clauses deferred because SearchSession.addLemma returned Indeterminate.
     private val pendingPermanentClauses = ArrayList<IntArray>()
@@ -156,6 +160,7 @@ class SmtTermSession(
         cc = CongruenceClosureComponent()
         lira = IncrementalLiraComponent()
         sharer = EqualitySharingComponent(cc, lira)
+        bvDomain = BitVectorDomainComponent(cc, ::syncAllocatedBools)
         boolDomain = BoolDomainComponent(cc)
 
         sortIds.clear()
@@ -172,12 +177,12 @@ class SmtTermSession(
 
         arrays = ArrayTheoryComponent(
             cc = cc,
-            equalityLiteralProvider = { ctx, a, b -> sharer.equalityLiteral(ctx, a, b) },
+            equalityLiteralProvider = { ctx, a, b -> equalityLiteralForCc(ctx, a, b) },
             onNewTerm = { ccNode, sortId -> onDynamicTheoryTerm(ccNode, sortId) },
         )
         datatypes = DatatypeTheoryComponent(
             cc = cc,
-            equalityLiteralProvider = { ctx, a, b -> sharer.equalityLiteral(ctx, a, b) },
+            equalityLiteralProvider = { ctx, a, b -> equalityLiteralForCc(ctx, a, b) },
             onNewTerm = { ccNode, sortId -> onDynamicTheoryTerm(ccNode, sortId) },
             isFiniteNonDatatypeSort = ::isFiniteSortId,
         ).also { it.attachArrays(arrays) }
@@ -185,7 +190,7 @@ class SmtTermSession(
         atoms = SearchAtomRegistry(0)
         branching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)
         search = SearchSession(
-            components = listOf(cc, lira, sharer, arrays, datatypes, boolDomain),
+            components = listOf(cc, lira, sharer, bvDomain, arrays, datatypes, boolDomain),
             cancellation = combinedControl,
             atoms = atoms,
         )
@@ -200,6 +205,7 @@ class SmtTermSession(
 
         allocatedBoolCount = 0
         pendingBoolCcNodes.clear()
+        pendingBvCcNodes.clear()
         pendingPermanentClauses.clear()
         rootUnsat = false
         lastCheckDecisions = 0L
@@ -207,14 +213,17 @@ class SmtTermSession(
         lastCheckRestarts = 0L
         lastCheckLearned = 0L
         trueLit = allocateBoolLit()
+        bvDomain.configure(trueLit)
         addPermanentClause(intArrayOf(trueLit))
 
         termSorts.clear()
         termBoolLit.clear()
         termCcNode.clear()
         termAffine.clear()
+        termBits.clear()
         intConstCcCache.clear()
         realConstCcCache.clear()
+        bvConstCcCache.clear()
         ccNodeToIntVar.clear()
         ccNodeToRealVar.clear()
         ccNodeToTermId.clear()
@@ -289,6 +298,11 @@ class SmtTermSession(
                 linearTerm(sort, AffineForm.singleReal(v))
             }
 
+            is SmtTermSort.BitVector -> {
+                val bits = IntArray(sort.width) { allocateBoolLit() }
+                registerTerm(sort, boolLit = -1, ccNode = -1, affine = null, bits = bits)
+            }
+
             is SmtTermSort.Uninterpreted, is SmtTermSort.Array -> {
                 val node = cc.addConstant(sortId)
                 registerTerm(sort, boolLit = -1, ccNode = node, affine = null)
@@ -342,6 +356,114 @@ class SmtTermSession(
 
     /** Return a constant `Real` term for [value]. */
     fun realConst(value: Long): SmtTerm = realConst(BigFraction.of(value, 1L))
+
+    /** Return a constant `BitVector` term from an MSB-first binary string [bits] of `'0'`/`'1'`. */
+    fun bvConst(bits: String): SmtTerm {
+        checkOpen()
+        require(bits.isNotEmpty() && bits.all { it == '0' || it == '1' }) {
+            "bitvector constant must be a non-empty binary string"
+        }
+        val falseLit = trueLit xor 1
+        val lits = IntArray(bits.length) { i ->
+            if (bits[bits.length - 1 - i] == '1') trueLit else falseLit
+        }
+        return registerTerm(SmtTermSort.BitVector(bits.length), boolLit = -1, ccNode = -1, affine = null, bits = lits)
+    }
+
+    /** Assemble a `BitVector` term from least-significant-bit-first `Bool` [bits]. */
+    fun bvFromBits(bits: List<SmtTerm>): SmtTerm {
+        checkOpen()
+        require(bits.isNotEmpty()) { "bitvector width must be positive" }
+        val lits = IntArray(bits.size) { i ->
+            require(bits[i].sort == SmtTermSort.Bool) { "bit $i expects Bool, got ${bits[i].sort}" }
+            termBoolLit[bits[i].id]
+        }
+        return registerTerm(SmtTermSort.BitVector(bits.size), boolLit = -1, ccNode = -1, affine = null, bits = lits)
+    }
+
+    /** Extract the least-significant-bit-first `Bool` terms of a `BitVector`-sorted [term]. */
+    fun bvBits(term: SmtTerm): List<SmtTerm> {
+        checkOpen()
+        require(term.sort is SmtTermSort.BitVector) { "expected BitVector term, got ${term.sort}" }
+        val bits = requireNotNull(termBits[term.id])
+        return List(bits.size) { boolTerm(bits[it]) }
+    }
+
+    internal val trueLiteral: Int get() = trueLit
+    internal val falseLiteral: Int get() = trueLit xor 1
+
+    internal fun boolLiteralOf(term: SmtTerm): Int {
+        checkOpen()
+        require(term.sort == SmtTermSort.Bool) { "expected Bool term, got ${term.sort}" }
+        return termBoolLit[term.id]
+    }
+
+    internal fun boolTermOf(literal: Int): SmtTerm {
+        checkOpen()
+        return when (literal) {
+            trueLit -> boolConstTrueTerm
+            trueLit xor 1 -> boolConstFalseTerm
+            else -> boolTerm(literal)
+        }
+    }
+
+    internal fun bvLiterals(term: SmtTerm): IntArray {
+        checkOpen()
+        require(term.sort is SmtTermSort.BitVector) { "expected BitVector term, got ${term.sort}" }
+        return requireNotNull(termBits[term.id])
+    }
+
+    internal fun bvFromLiterals(bits: IntArray): SmtTerm {
+        checkOpen()
+        require(bits.isNotEmpty()) { "bitvector width must be positive" }
+        return registerTerm(
+            SmtTermSort.BitVector(bits.size),
+            boolLit = -1,
+            ccNode = -1,
+            affine = null,
+            bits = bits.copyOf(),
+        )
+    }
+
+    internal fun gateAndLit(a: Int, b: Int): Int {
+        val g = allocateBoolLit()
+        addPermanentClause(intArrayOf(g xor 1, a))
+        addPermanentClause(intArrayOf(g xor 1, b))
+        addPermanentClause(intArrayOf(g, a xor 1, b xor 1))
+        return g
+    }
+
+    internal fun gateOrLit(a: Int, b: Int): Int {
+        val g = allocateBoolLit()
+        addPermanentClause(intArrayOf(g, a xor 1))
+        addPermanentClause(intArrayOf(g, b xor 1))
+        addPermanentClause(intArrayOf(g xor 1, a, b))
+        return g
+    }
+
+    internal fun gateXorLit(a: Int, b: Int): Int {
+        val g = allocateBoolLit()
+        addPermanentClause(intArrayOf(g xor 1, a, b))
+        addPermanentClause(intArrayOf(g xor 1, a xor 1, b xor 1))
+        addPermanentClause(intArrayOf(g, a xor 1, b))
+        addPermanentClause(intArrayOf(g, a, b xor 1))
+        return g
+    }
+
+    internal fun gateIteLit(c: Int, y: Int, n: Int): Int {
+        val g = allocateBoolLit()
+        addPermanentClause(intArrayOf(c xor 1, y xor 1, g))
+        addPermanentClause(intArrayOf(c xor 1, y, g xor 1))
+        addPermanentClause(intArrayOf(c, n xor 1, g))
+        addPermanentClause(intArrayOf(c, n, g xor 1))
+        return g
+    }
+
+    internal fun assertPermanent(formula: SmtTerm) {
+        checkOpen()
+        require(formula.sort == SmtTermSort.Bool) { "assertPermanent expects Bool, got ${formula.sort}" }
+        addPermanentClause(intArrayOf(termBoolLit[formula.id]))
+    }
 
     /** Apply uninterpreted function [symbol] to [args]. */
     fun apply(symbol: SmtFunctionSymbol, args: List<SmtTerm>): SmtTerm {
@@ -438,6 +560,28 @@ class SmtTermSession(
             addPermanentClause(intArrayOf(c, e, gate xor 1))
             return boolTerm(gate)
         }
+        if (thenBranch.sort is SmtTermSort.BitVector) {
+            if (c == trueLit) return thenBranch
+            if (c == (trueLit xor 1)) return elseBranch
+            val tBits = requireNotNull(termBits[thenBranch.id])
+            val eBits = requireNotNull(termBits[elseBranch.id])
+            val falseLit = trueLit xor 1
+            val outBits = IntArray(tBits.size) { i ->
+                val t = tBits[i]
+                val e = eBits[i]
+                when {
+                    t == e -> t
+                    t == trueLit && e == falseLit -> c
+                    t == falseLit && e == trueLit -> c xor 1
+                    t == trueLit -> gateOrLit(c, e)
+                    t == falseLit -> gateAndLit(c xor 1, e)
+                    e == trueLit -> gateOrLit(c xor 1, t)
+                    e == falseLit -> gateAndLit(c, t)
+                    else -> gateIteLit(c, t, e)
+                }
+            }
+            return registerTerm(thenBranch.sort, boolLit = -1, ccNode = -1, affine = null, bits = outBits)
+        }
         val result = declareConst(".ite.${termSorts.size}", thenBranch.sort)
         val eqThen = termBoolLit[eq(result, thenBranch).id]
         val eqElse = termBoolLit[eq(result, elseBranch).id]
@@ -468,6 +612,19 @@ class SmtTermSession(
                 }
             }
 
+            is SmtTermSort.BitVector -> {
+                val ccA = termCcNode[lhs.id]
+                val ccB = termCcNode[rhs.id]
+                if (ccA >= 0 && ccB >= 0) {
+                    bvDomain.equalityLiteral(search, ccA, ccB) ?: run {
+                        if (combinedControl()) throw CancellationException("SMT session interrupted")
+                        error("failed to allocate shared bitvector equality literal")
+                    }
+                } else {
+                    return bvBitsEqualTerm(requireNotNull(termBits[lhs.id]), requireNotNull(termBits[rhs.id]))
+                }
+            }
+
             is SmtTermSort.Uninterpreted, is SmtTermSort.Array, is SmtTermSort.Datatype -> {
                 val ccA = ensureCcNode(lhs)
                 val ccB = ensureCcNode(rhs)
@@ -485,6 +642,9 @@ class SmtTermSession(
         val sort = args[0].sort
         for (arg in args) require(arg.sort == sort) { "distinct sorts differ: $sort vs ${arg.sort}" }
         if (sort == SmtTermSort.Bool && args.size > 2) return boolConst(false)
+        if (sort is SmtTermSort.BitVector && sort.width < Int.SIZE_BITS - 1 && args.size > (1 shl sort.width)) {
+            return boolConst(false)
+        }
         if (args.size == 2) return not(eq(args[0], args[1]))
         val seen = IntHashSet(args.size)
         for (arg in args) {
@@ -805,10 +965,20 @@ class SmtTermSession(
             if (!flushPendingPermanentClauses()) {
                 return SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
             }
+            when (bvDomain.flushPendingClauses(search)) {
+                ComponentResult.Consistent -> Unit
+                is ComponentResult.Conflict -> {
+                    rootUnsat = true
+                    return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
+                }
+                ComponentResult.Indeterminate -> {
+                    return SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
+                }
+            }
             if (rootUnsat) {
                 return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
             }
-            if (!flushPendingBoolCcNodes()) {
+            if (!flushPendingBoolCcNodes() || !flushPendingBvCcNodes()) {
                 return SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
             }
             val activeLits = IntArrayList()
@@ -874,7 +1044,7 @@ class SmtTermSession(
             )
             return when (result) {
                 is AssumptionSearchResult.Satisfied -> {
-                    if (pendingBoolCcNodes.size > 0) {
+                    if (pendingBoolCcNodes.size > 0 || pendingBvCcNodes.size > 0 || bvDomain.hasPendingClauses()) {
                         SmtTermCheckResult.Unknown(indeterminateReason(nodeBudget, workLimit))
                     } else {
                         val model = capturedModel ?: error("model observer did not capture satisfying leaf")
@@ -950,6 +1120,83 @@ class SmtTermSession(
         }
         pendingBoolCcNodes.clear()
         return true
+    }
+
+    private fun flushPendingBvCcNodes(): Boolean {
+        var i = 0
+        while (i < pendingBvCcNodes.size) {
+            val ccNode = pendingBvCcNodes[i]
+            if (bvDomain.bitsOf(ccNode) == null) {
+                val sortId = cc.sortOf(ccNode)
+                val bvSort = idToSort.getOrNull(sortId) as? SmtTermSort.BitVector
+                if (bvSort != null) {
+                    val bits = tryAllocateBvBits(bvSort.width)
+                    if (bits == null) {
+                        val remaining = pendingBvCcNodes.size - i
+                        for (j in 0 until remaining) {
+                            pendingBvCcNodes[j] = pendingBvCcNodes[i + j]
+                        }
+                        pendingBvCcNodes.truncateTo(remaining)
+                        return false
+                    }
+                    bvDomain.register(ccNode, sortId, bits)
+                }
+            }
+            i++
+        }
+        pendingBvCcNodes.clear()
+        return true
+    }
+
+    private fun tryAllocateBvBits(width: Int): IntArray? {
+        val bits = IntArray(width)
+        for (k in 0 until width) {
+            val variable = search.allocateBoolean() ?: return null
+            val lit = variable shl 1
+            syncAllocatedBools(lit)
+            bits[k] = lit
+        }
+        return bits
+    }
+
+    private fun equalityLiteralForCc(ctx: SearchContext, a: Int, b: Int): Int? {
+        if (a == b) return trueLit
+        val sortA = idToSort.getOrNull(cc.sortOf(a))
+        if (sortA is SmtTermSort.BitVector) {
+            return bvDomain.equalityLiteral(ctx, a, b)
+        }
+        return sharer.equalityLiteral(ctx, a, b)
+    }
+
+    private fun bvBitsEqualTerm(bitsA: IntArray, bitsB: IntArray): SmtTerm {
+        val falseLit = trueLit xor 1
+        val eqLits = IntArrayList(bitsA.size)
+        for (i in bitsA.indices) {
+            val a = bitsA[i]
+            val b = bitsB[i]
+            if (a == b) continue
+            if (a == (b xor 1)) return boolConst(false)
+            val bitEq = when {
+                a == trueLit -> b
+                a == falseLit -> b xor 1
+                b == trueLit -> a
+                b == falseLit -> a xor 1
+                else -> gateXorLit(a, b) xor 1
+            }
+            eqLits.add(bitEq)
+        }
+        if (eqLits.size == 0) return boolConst(true)
+        if (eqLits.size == 1) return boolTerm(eqLits[0])
+        val gate = allocateBoolLit()
+        val conj = IntArray(eqLits.size + 1)
+        for (i in 0 until eqLits.size) {
+            val d = eqLits[i]
+            addPermanentClause(intArrayOf(gate xor 1, d))
+            conj[i] = d xor 1
+        }
+        conj[eqLits.size] = gate
+        addPermanentClause(conj)
+        return boolTerm(gate)
     }
 
     override fun close() {
@@ -1094,12 +1341,14 @@ class SmtTermSession(
         boolLit: Int,
         ccNode: Int,
         affine: AffineForm?,
+        bits: IntArray? = null,
     ): SmtTerm {
         val id = termSorts.size
         termSorts.add(sort)
         termBoolLit.add(boolLit)
         termCcNode.add(ccNode)
         termAffine.add(affine)
+        termBits.add(bits)
         if (ccNode >= 0 && ccNodeToTermId.getOrDefault(ccNode, -1) < 0) {
             ccNodeToTermId.put(ccNode, id)
         }
@@ -1161,6 +1410,24 @@ class SmtTermSession(
                 }
             }
 
+            is SmtTermSort.BitVector -> {
+                val bits = requireNotNull(termBits[term.id])
+                val sortId = internSortId(term.sort)
+                val constKey = constantBitStringOrNull(bits)
+                if (constKey != null) {
+                    bvConstCcCache.getOrPut(constKey) {
+                        val created = cc.addConstant(sortId)
+                        cc.markDistinctConstant(created, BV_DISTINCT_GROUP)
+                        bvDomain.register(created, sortId, bits)
+                        created
+                    }
+                } else {
+                    val created = cc.addConstant(sortId)
+                    bvDomain.register(created, sortId, bits)
+                    created
+                }
+            }
+
             is SmtTermSort.Uninterpreted, is SmtTermSort.Array, is SmtTermSort.Datatype -> {
                 error("uninterpreted, array, or datatype term ${term.id} is missing its congruence node")
             }
@@ -1192,6 +1459,13 @@ class SmtTermSession(
             SmtTermSort.Real -> {
                 val existingVar = sharerRealVarOrAllocate(ccNode)
                 registerTerm(sort, boolLit = -1, ccNode = ccNode, affine = AffineForm.singleReal(existingVar))
+            }
+
+            is SmtTermSort.BitVector -> {
+                val sortId = internSortId(sort)
+                val bits = bvDomain.bitsOf(ccNode)
+                    ?: IntArray(sort.width) { allocateBoolLit() }.also { bvDomain.register(ccNode, sortId, it) }
+                registerTerm(sort, boolLit = -1, ccNode = ccNode, affine = null, bits = bits)
             }
 
             is SmtTermSort.Uninterpreted, is SmtTermSort.Array -> {
@@ -1242,25 +1516,53 @@ class SmtTermSession(
             }
 
             else -> {
-                if (datatypes.isDatatypeSort(sortId)) {
-                    datatypes.registerTerm(ccNode, sortId, userTerm = false)
+                val sort = idToSort.getOrNull(sortId)
+                when {
+                    sort is SmtTermSort.BitVector -> {
+                        if (bvDomain.bitsOf(ccNode) == null) {
+                            val bits = tryAllocateBvBits(sort.width)
+                            if (bits == null) {
+                                pendingBvCcNodes.add(ccNode)
+                                return
+                            }
+                            bvDomain.register(ccNode, sortId, bits)
+                        }
+                    }
+
+                    datatypes.isDatatypeSort(sortId) -> {
+                        datatypes.registerTerm(ccNode, sortId, userTerm = false)
+                    }
                 }
             }
         }
     }
 
     private fun isFiniteSortId(sortId: Int): Boolean = when (val sort = idToSort.getOrNull(sortId)) {
-        SmtTermSort.Bool -> true
+        SmtTermSort.Bool, is SmtTermSort.BitVector -> true
         is SmtTermSort.Array -> isFiniteTermSort(sort.index) && isFiniteTermSort(sort.element)
         is SmtTermSort.Datatype -> datatypes.isFiniteSort(sortId)
         else -> false
     }
 
     private fun isFiniteTermSort(sort: SmtTermSort): Boolean = when (sort) {
-        SmtTermSort.Bool -> true
+        SmtTermSort.Bool, is SmtTermSort.BitVector -> true
         is SmtTermSort.Array -> isFiniteTermSort(sort.index) && isFiniteTermSort(sort.element)
         is SmtTermSort.Datatype -> sortIds[sort]?.let { datatypes.isFiniteSort(it) } ?: false
         else -> false
+    }
+
+    private fun constantBitStringOrNull(bits: IntArray): String? {
+        val falseLit = trueLit xor 1
+        val chars = CharArray(bits.size)
+        for (i in bits.indices) {
+            val lit = bits[i]
+            chars[bits.size - 1 - i] = when (lit) {
+                trueLit -> '1'
+                falseLit -> '0'
+                else -> return null
+            }
+        }
+        return chars.concatToString()
     }
 
     private fun linkBoolCcNode(ccNode: Int, lit: Int) {
@@ -1361,7 +1663,7 @@ class SmtTermSession(
         val intVals = Array<BigInt?>(lira.intVarCount) { v -> lira.currentIntValue(v) ?: BIG_ZERO }
         val realVals = Array<BigFraction?>(lira.realVarCount) { v -> lira.currentRealValue(v) ?: BigFraction.ZERO }
         val ccSnap: CongruenceModel = cc.snapshotModel()
-        val datatypeRepValues = synthesizeDatatypeValues(ccSnap, dtSnap, intVals, realVals)
+        val datatypeRepValues = synthesizeDatatypeValues(ccSnap, dtSnap, boolVals, intVals, realVals)
         val affineSnapshot = termAffine.toList()
         val evalAffine: (Int) -> BigFraction? = { termId ->
             affineSnapshot.getOrNull(termId)?.evaluate(intVals, realVals)
@@ -1379,12 +1681,14 @@ class SmtTermSession(
             arrayStores = arrayStoreEntries.toList(),
             datatypeSelectors = allSelectors,
             datatypeRepValues = datatypeRepValues,
+            termBitLiterals = Array(termBits.size) { termBits[it] },
         )
     }
 
     private fun synthesizeDatatypeValues(
         ccSnap: CongruenceModel,
         dtSnap: DatatypeModelSnapshot,
+        boolVals: BooleanArray,
         intVals: Array<BigInt?>,
         realVals: Array<BigFraction?>,
     ): Map<Int, SmtTermValue.Datatype> {
@@ -1396,6 +1700,7 @@ class SmtTermSession(
         repToBoolVal.put(ccSnap.representative(ccFalse), 0)
         val repToIntVal = MutableIntObjectMap<BigInt>()
         val repToRealVal = MutableIntObjectMap<BigFraction>()
+        val repToBvVal = MutableIntObjectMap<String>()
         var maxInt = BIG_ZERO
         for (v in intVals) {
             if (v != null && v > maxInt) maxInt = v
@@ -1436,7 +1741,14 @@ class SmtTermSession(
                 }
 
                 else -> {
-                    if (sortId in datatypeDeclarations && dtRepSort.getOrDefault(rep, -1) < 0) {
+                    val nodeSort = idToSort.getOrNull(sortId)
+                    if (nodeSort is SmtTermSort.BitVector) {
+                        if (repToBvVal[rep] == null) {
+                            bvDomain.bitsOf(node)?.let { bits ->
+                                repToBvVal.put(rep, evalBitString(bits, boolVals))
+                            }
+                        }
+                    } else if (sortId in datatypeDeclarations && dtRepSort.getOrDefault(rep, -1) < 0) {
                         dtRepSort.put(rep, sortId)
                         dtReps.add(rep)
                     }
@@ -1452,6 +1764,7 @@ class SmtTermSession(
             SmtTermSort.Bool -> SmtTermValue.Bool(false)
             SmtTermSort.Int -> SmtTermValue.Int(BIG_ZERO)
             SmtTermSort.Real -> SmtTermValue.Real(BigFraction.ZERO)
+            is SmtTermSort.BitVector -> SmtTermValue.BitVector("0".repeat(sort.width))
             is SmtTermSort.Uninterpreted -> SmtTermValue.Uninterpreted(sort, -1)
             is SmtTermSort.Array -> SmtTermValue.Array(sort, -1)
             is SmtTermSort.Datatype -> sortIds[sort]?.let { baseValues[it] }
@@ -1618,6 +1931,8 @@ class SmtTermSession(
                     SmtTermSort.Bool -> SmtTermValue.Bool(repToBoolVal.getOrDefault(argRep, 0) == 1)
                     SmtTermSort.Int -> SmtTermValue.Int(repToIntVal[argRep] ?: BIG_ZERO)
                     SmtTermSort.Real -> SmtTermValue.Real(repToRealVal[argRep] ?: BigFraction.ZERO)
+                    is SmtTermSort.BitVector ->
+                        SmtTermValue.BitVector(repToBvVal[argRep] ?: "0".repeat(fieldSort.width))
                     is SmtTermSort.Uninterpreted -> SmtTermValue.Uninterpreted(fieldSort, argRep)
                     is SmtTermSort.Array -> SmtTermValue.Array(fieldSort, argRep)
                     is SmtTermSort.Datatype -> repValues[argRep]
@@ -1772,6 +2087,18 @@ class SmtTermSession(
         val namedAssertions: ArrayList<NamedAssertion> = ArrayList(),
     )
 
+    private fun evalBitString(bits: IntArray, boolVals: BooleanArray): String {
+        val chars = CharArray(bits.size)
+        for (i in bits.indices) {
+            val lit = bits[i]
+            val v = lit ushr 1
+            val assigned = if (v < boolVals.size) boolVals[v] else false
+            val truth = if ((lit and 1) == 0) assigned else !assigned
+            chars[bits.size - 1 - i] = if (truth) '1' else '0'
+        }
+        return chars.concatToString()
+    }
+
     // Ensures every Bool-sorted congruence node belongs to either ccTrue or ccFalse before a leaf is accepted.
     private class BoolDomainComponent(
         private val cc: CongruenceClosureComponent,
@@ -1828,5 +2155,6 @@ class SmtTermSession(
 
     private companion object {
         const val BOOL_DISTINCT_GROUP = 0
+        const val BV_DISTINCT_GROUP = 1
     }
 }

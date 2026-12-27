@@ -25,8 +25,14 @@ internal class SmtGroundFunctionDomains(commands: List<SExpr>, identities: Map<S
                 "=" -> if (conjunct.items.size == 3) memberships += listOf(conjunct)
             }
         }
-        for (domain in representatives.values) covered.addAll(domain)
-        for (membership in memberships) noteMembership(membership)
+        for (domain in representatives.values) {
+            step()
+            covered.addAll(domain)
+        }
+        for (membership in memberships) {
+            step()
+            noteMembership(membership)
+        }
     }
 
     fun parameters(sorts: List<SmtSort>): List<Set<String>>? {
@@ -131,6 +137,7 @@ internal class SmtGroundFunctionTable private constructor(private val parameters
             // Coverage makes the final representative the remaining case.
             var value: SExpr = branch(representatives.last())
             for (representative in representatives.dropLast(1).asReversed()) {
+                step()
                 val guard = form("=", SExpr.Atom(arguments[index]), SExpr.Atom(representative))
                 value = form("ite", guard, branch(representative), value)
             }
@@ -139,7 +146,10 @@ internal class SmtGroundFunctionTable private constructor(private val parameters
             selected[arguments] = result
             return result
         }
-        for (arguments in entries.keys) lookup(arguments)
+        for (arguments in entries.keys) {
+            step()
+            lookup(arguments)
+        }
     }
 
     private fun step() = cancellation.polynomialSourceCheckpoint(1)

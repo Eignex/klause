@@ -177,9 +177,11 @@ class SmtLibIncrementalSessionTest {
     }
 
     @Test
-    fun `incremental session should fall back for bitvector datatypes in pushed scope and resume after pop`() {
-        val (fallbackCalls, replies) = repliesWithSatFallback(
+    fun `incremental session should solve bitvector datatypes natively without fallback`() {
+        val replies = nativeReplies(
             """
+            (set-option :produce-models true)
+            (set-logic QF_UFBVDT)
             (declare-const x Int)
             (assert (>= x 5))
             (push 1)
@@ -187,6 +189,7 @@ class SmtLibIncrementalSessionTest {
             (declare-const p Packet)
             (assert (= (bits p) #b10))
             (check-sat)
+            (get-value (p (bits p)))
             (pop 1)
             (push 1)
             (assert (<= x 3))
@@ -196,8 +199,146 @@ class SmtLibIncrementalSessionTest {
             """.trimIndent(),
         )
 
-        assertEquals(1, fallbackCalls)
-        assertEquals(listOf("sat", "unsat", "sat"), replies)
+        assertEquals(listOf("sat", "((p (packet #b10)) ((bits p) #b10))", "unsat", "sat"), replies)
+    }
+
+    @Test
+    fun `incremental session should solve QF_AUFBV arrays functions and bitvector arithmetic without fallback`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_AUFBV)
+            (declare-const mem (Array (_ BitVec 8) (_ BitVec 8)))
+            (declare-fun h ((_ BitVec 8)) (_ BitVec 8))
+            (declare-const k (_ BitVec 8))
+            (declare-const v (_ BitVec 8))
+            (define-fun idx1 () (_ BitVec 8) (bvadd k #x01))
+            (define-fun idx2 () (_ BitVec 8) (bvsub (bvadd k #x02) #x01))
+            (assert (= v #x2a))
+            (assert (= (h idx1) #x7f))
+            (push 1)
+            (assert (distinct (h idx2) #x7f))
+            (check-sat)
+            (pop 1)
+            (push 1)
+            (assert (distinct (select (store mem idx1 v) idx2) #x2a))
+            (check-sat)
+            (pop 1)
+            (assert (= (select (store mem idx1 v) (bvadd k #x03)) #x11))
+            (check-sat)
+            (get-value ((select (store mem idx1 v) idx2) (h idx2)))
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            listOf(
+                "unsat",
+                "unsat",
+                "sat",
+                "(((select (store mem idx1 v) idx2) #b00101010) ((h idx2) #b01111111))",
+            ),
+            replies,
+        )
+    }
+
+    @Test
+    fun `incremental session should enforce finite bitvector datatype cardinality in QF_UFDTBV`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_UFDTBV)
+            (declare-datatype Flag ((flag (tag (_ BitVec 1)))))
+            (declare-const a Flag)
+            (declare-const b Flag)
+            (declare-const c Flag)
+            (assert (distinct a b))
+            (check-sat)
+            (get-value ((distinct a b)))
+            (push 1)
+            (assert (distinct a b c))
+            (check-sat)
+            (pop 1)
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("sat", "(((distinct a b) true))", "unsat", "sat"), replies)
+    }
+
+    @Test
+    fun `incremental session should enforce finite bitvector array extensionality without fallback`() {
+        val replies = nativeReplies(
+            """
+            (set-logic QF_ABV)
+            (declare-const a (Array (_ BitVec 2) (_ BitVec 4)))
+            (declare-const b (Array (_ BitVec 2) (_ BitVec 4)))
+            (assert (distinct a b))
+            (assert (= (select a #b00) (select b #b00)))
+            (assert (= (select a #b01) (select b #b01)))
+            (assert (= (select a #b10) (select b #b10)))
+            (push 1)
+            (assert (= (select a #b11) (select b #b11)))
+            (check-sat)
+            (pop 1)
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("unsat", "sat"), replies)
+    }
+
+    @Test
+    fun `incremental session should evaluate bitvector indexed ops shifts overflow and int conversions`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_BVLIA)
+            (declare-const x (_ BitVec 4))
+            (declare-const y (_ BitVec 4))
+            (declare-const n Int)
+            (assert (= x (_ bv13 4)))
+            (assert (= y (bvshl #x3 #x1)))
+            (assert (= n (+ (ubv_to_int x) (sbv_to_int x))))
+            (assert (= ((_ int_to_bv 4) (+ n 2)) (bvadd ((_ zero_extend 2) ((_ extract 3 2) x)) #x9)))
+            (assert (= ((_ rotate_left 1) #b1001) #b0011))
+            (assert (bvuaddo x y))
+            (check-sat)
+            (get-value (x y n))
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("sat", "((x #b1101) (y #b0110) (n 10))"), replies)
+    }
+
+    @Test
+    fun `incremental session should interrupt wide bitvector lowering on logical poll limit`() {
+        var armed = false
+        var polls = 0
+        val stop = ExecutionControl(Cancellation { armed && ++polls > 64 })
+        var fallbackCalls = 0
+        val replies = ArrayList<String>()
+        var interrupted = false
+        try {
+            SmtLibSession.forIncremental(
+                fallbackSolve = {
+                    fallbackCalls++
+                    SmtSessionResult("sat")
+                },
+                respond = replies::add,
+                cancellation = stop,
+            ).use { session ->
+                session.execute(
+                    SExprReader("(set-logic QF_BV) (declare-const x (_ BitVec 32)) (declare-const y (_ BitVec 32))"),
+                )
+                armed = true
+                session.execute(SExprReader("(assert (= (bvmul x y) (_ bv7 32))) (check-sat)"))
+            }
+        } catch (_: CancellationException) {
+            interrupted = true
+        }
+
+        assertEquals(0, fallbackCalls)
+        assertTrue(interrupted || replies.firstOrNull() == "unknown")
     }
 
     @Test
