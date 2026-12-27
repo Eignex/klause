@@ -138,7 +138,7 @@ internal data class SpatialBnbConfig(
 }
 
 /**
- * Spatial branch-and-bound [BnbNodeAdapter] over a unified [SpatialExpressionGraph].
+ * Spatial branch-and-bound [BnbLpAdapter] over a unified [SpatialExpressionGraph].
  *
  * - Runs FBBT ([SpatialPropagator]) and generates fresh linear estimators from
  *   [NonlinearFunctionTable] as scoped [BnbLocalRow]s on every node.
@@ -168,7 +168,7 @@ internal class SpatialBnbAdapter(
     private val externalExactCutoff: () -> BigFraction? = { null },
     private val onIncumbent: ((Double, BigFraction?, Any) -> Unit)? = null,
     private val onDualBound: ((Double, BigFraction?) -> Unit)? = null,
-) : BnbNodeAdapter, AutoCloseable {
+) : BnbLpAdapter, AutoCloseable {
 
     private val cpTrail = session?.let { cp ->
         BnbCpTrail(cp, rootCpLevel) { step -> applyBoundsToCp(cp, step.boundChanges) }

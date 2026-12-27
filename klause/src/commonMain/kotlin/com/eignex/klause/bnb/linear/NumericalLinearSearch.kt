@@ -110,6 +110,7 @@ internal class NumericalLinearSearch(
     private var lowestRetiredBound: BigFraction? = null
     private var retiredWithoutBound = false
     private var repairFrame: RepairFrame? = null
+    private var lastUnboundedMarginPoint: DoubleArray? = null
     var best: Pair<Sample, BigFraction>? = null
         private set
     var unbounded: NumericalLinearRecession? = null
@@ -181,7 +182,7 @@ internal class NumericalLinearSearch(
         val rows: List<ExactRationalInequality>,
         val offset: BigFraction,
         val solved: NumericalLinearLpResult,
-        val exactBound: BigFraction? = null,
+        var exactBound: BigFraction? = null,
     )
 
     fun isBoxEmpty(condition: SourceCondition, stop: ExecutionControl): Boolean? {
@@ -254,7 +255,49 @@ internal class NumericalLinearSearch(
         if (box.empty) return BnbNodeLpResult.Infeasible(exactCertified = false)
         val offset = booleanObjectiveOffset(condition)
         val solved = lp.solve(rows, box.sides, stop, warm = warm)
+        if (solved is NumericalLinearLpResult.Unbounded && rows.any { it.strict } &&
+            !satisfiesStrictRows(rows, solved.point, condition, box, stop)
+        ) {
+            return resolveStrictUnbounded(box, rows, offset, solved, stop)
+        }
         return toBnbLpResult(solved, box, rows, offset)
+    }
+
+    private fun satisfiesStrictRows(
+        rows: List<ExactRationalInequality>,
+        point: DoubleArray,
+        condition: SourceCondition,
+        box: BranchBox,
+        stop: ExecutionControl,
+    ): Boolean {
+        val proposal = sample(point, condition, box) ?: return false
+        return !stop() && checksStrictRows(rows, proposal, stop)
+    }
+
+    private fun resolveStrictUnbounded(
+        box: BranchBox,
+        rows: List<ExactRationalInequality>,
+        offset: BigFraction,
+        solved: NumericalLinearLpResult.Unbounded,
+        stop: ExecutionControl,
+    ): BnbNodeLpResult = when (val margin = lp.margin(rows, box.sides, stop)) {
+        NumericalLinearLpResult.Infeasible -> BnbNodeLpResult.Infeasible(exactCertified = false)
+        NumericalLinearLpResult.Paused -> BnbNodeLpResult.Indeterminate(paused = true)
+        is NumericalLinearLpResult.Stopped -> toBnbLpResult(margin, box, rows, offset)
+        is NumericalLinearLpResult.Unbounded -> toBnbLpResult(solved, box, rows, offset)
+        is NumericalLinearLpResult.Optimal -> {
+            if (margin.bound >= 0.0) {
+                BnbNodeLpResult.Infeasible(exactCertified = false)
+            } else {
+                val interiorPoint = margin.point.copyOf(source.columns.size)
+                lastUnboundedMarginPoint = interiorPoint
+                BnbNodeLpResult.Unbounded(
+                    interiorPoint,
+                    solved.direction,
+                    solved.iterations + margin.iterations,
+                )
+            }
+        }
     }
 
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
@@ -366,6 +409,7 @@ internal class NumericalLinearSearch(
         )
     }
 
+    @Suppress("ReturnCount")
     fun checkPrimalForBnb(
         depth: Int,
         condition: SourceCondition,
@@ -377,15 +421,15 @@ internal class NumericalLinearSearch(
                 ?: return BnbIncumbentCheck.Indeterminate(TerminationReason.RepresentationDeclined)
         val point = result.primal
         val witness = offer(point, condition, ctx.box, ctx.rows, stop)
+        val hole = holeBranch(condition, point, ctx.box)
+        val fractional = hasFractionalInteger(point, ctx.box)
         if (witness != null) {
-            val valDouble = if (objective) witness.value.toDouble() else 0.0
-            val valExact = if (objective) witness.value else BigFraction.ZERO
-            return BnbIncumbentCheck.Feasible(valDouble, valExact, witness.sample)
+            return feasibleLeafCheck(ctx, witness, fractional, hole)
         }
         // Check if any integer column sits in a domain hole (primal is integer-valued, but excluded by holes).
-        holeBranch(condition, point, ctx.box)?.let { return BnbIncumbentCheck.NeedsBranching(it) }
+        hole?.let { return BnbIncumbentCheck.NeedsBranching(it) }
         // If fractional integer columns exist, try float-only primal heuristics on cadence, then branch.
-        if (hasFractionalInteger(point, ctx.box)) {
+        if (fractional) {
             val runHeuristics = !stop() && (
                 depth <= bnbTuning.roundingHeuristicFullDepth ||
                     heuristicAttempts++ % bnbTuning.roundingHeuristicCadence == 0L
@@ -406,6 +450,7 @@ internal class NumericalLinearSearch(
             }
             return BnbIncumbentCheck.NeedsBranching(null)
         }
+        if (stop()) return BnbIncumbentCheck.Indeterminate(TerminationReason.Cancelled)
         // Integral point did not satisfy strict rows or boundary tolerance: consult interior.
         val bound = result.exactBound
         if (ctx.rows.any { it.strict }) {
@@ -416,6 +461,34 @@ internal class NumericalLinearSearch(
         // Integral node could not produce a valid witness -> retire with bound.
         recordBoundClosure(bound)
         return BnbIncumbentCheck.Infeasible
+    }
+
+    private fun feasibleLeafCheck(
+        ctx: NodeLpContext,
+        witness: NumericalLinearWitness,
+        fractional: Boolean,
+        hole: BnbBranch?,
+    ): BnbIncumbentCheck.Feasible {
+        val valDouble = if (objective) witness.value.toDouble() else 0.0
+        val valExact = if (objective) witness.value else BigFraction.ZERO
+        val attainedLeaf = !fractional && hole == null
+        // When the LP optimum is already integral and in-domain, exact linearValue matches the unrounded vertex;
+        // aligning exactBound avoids a binary64 summation rounding ULP blocking closure under zero gap tolerance.
+        val existingBound = ctx.exactBound
+        if (attainedLeaf && objective && (existingBound == null || existingBound < valExact)) {
+            ctx.exactBound = valExact
+        }
+        return BnbIncumbentCheck.Feasible(
+            objective = valDouble,
+            exactObjective = valExact,
+            witness = witness.sample,
+            canCloseLeaf = attainedLeaf,
+            followUp = when {
+                attainedLeaf -> null
+                hole != null -> BnbIncumbentCheck.NeedsBranching(hole)
+                else -> BnbIncumbentCheck.NeedsBranching(null)
+            },
+        )
     }
 
     private fun standingSatisfaction(): BnbIncumbentCheck? =
@@ -446,10 +519,27 @@ internal class NumericalLinearSearch(
     ): Any? {
         val box = box(condition, stop) ?: return null
         val rows = rows(condition, stop) ?: return null
-        val witness = offer(result.primal, condition, box, rows, stop) ?: return null
-        if (satisfactionComplete) return witness.sample
-        if (confirmRay(witness, result.direction, stop)) return unbounded
+        confirmUnboundedPoint(result.primal, result.direction, condition, box, rows, stop)?.let { return it }
+        if (result.primal !== lastUnboundedMarginPoint && rows.any { it.strict } && !stop()) {
+            val margin = lp.margin(rows, box.sides, stop)
+            if (margin is NumericalLinearLpResult.Optimal && margin.bound < 0.0) {
+                return confirmUnboundedPoint(margin.point, result.direction, condition, box, rows, stop)
+            }
+        }
         return null
+    }
+
+    private fun confirmUnboundedPoint(
+        point: DoubleArray,
+        direction: DoubleArray,
+        condition: SourceCondition,
+        box: BranchBox,
+        rows: List<ExactRationalInequality>,
+        stop: ExecutionControl,
+    ): Any? {
+        val witness = offer(point, condition, box, rows, stop) ?: return null
+        if (satisfactionComplete) return witness.sample
+        return if (confirmRay(witness, direction, stop)) unbounded else null
     }
 
     // A ray starts at an integral point, so a fractional vertex of an unbounded relaxation is split until one appears.
@@ -796,18 +886,20 @@ internal class NumericalLinearSearch(
         }
         return when (val result = lp.margin(rows, box.sides, stop)) {
             is NumericalLinearLpResult.Stopped -> stopped(result)
-            is NumericalLinearLpResult.Optimal -> {
-                if (result.bound < 0.0) {
-                    val point = offer(result.point, condition, box, rows, stop)
-                    if (satisfactionComplete) return NumericalLinearStep.Closed
-                    if (point != null && solved is NumericalLinearLpResult.Unbounded &&
-                        confirmRay(point, solved.direction, stop)
-                    ) return NumericalLinearStep.Closed
-                    split(result.point, box)?.let { return it }
+            NumericalLinearLpResult.Infeasible -> NumericalLinearStep.Closed
+            is NumericalLinearLpResult.Optimal -> if (result.bound >= 0.0) {
+                NumericalLinearStep.Closed
+            } else {
+                val point = offer(result.point, condition, box, rows, stop)
+                when {
+                    satisfactionComplete -> NumericalLinearStep.Closed
+                    point != null && solved is NumericalLinearLpResult.Unbounded &&
+                        confirmRay(point, solved.direction, stop) -> NumericalLinearStep.Closed
+                    best?.let { closes(bound, it.second) } == true -> retire(bound)
+                    else -> split(result.point, box)
                 }
-                null
             }
-            else -> null
+            NumericalLinearLpResult.Paused, is NumericalLinearLpResult.Unbounded -> null
         }
     }
 

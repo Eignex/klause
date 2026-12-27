@@ -20,12 +20,19 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.stats.OpenHintUsageStats
+import com.eignex.klause.stats.OpenTheoryClauseStats
+import com.eignex.klause.stats.SmtStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -225,5 +232,34 @@ class ResumableOpenTheoryTest {
         search.close()
 
         assertEquals(before, search.stats)
+    }
+
+    @Test
+    fun `paused stats should include open clause smt and hint snapshots across close`() {
+        val state = OpenTheorySolveState(TheoryParams())
+        val seededSession = SearchSession(emptyList())
+        seededSession.learn(SearchExplanation(intArrayOf(0, 2)))
+        state.capture(seededSession)
+        state.smt.observeConflict(3)
+        state.smt.hintUsage.callerConsulted()
+        val search = ResumableOpenTheory(
+            OpenTheoryEngine(preparedChain(), ExecutionControl.Never, reuseOpeningBoundAttempt = true),
+            TheoryParams(),
+            state,
+        )
+
+        assertNull(search.slice())
+        val paused = search.stats
+        assertEquals(state.smt.snapshot(), paused.smt)
+        assertEquals(search.clauseStats, paused.openTheoryClauses)
+        assertEquals(state.hints, paused.openHints)
+        assertNotEquals(OpenTheoryClauseStats(), paused.openTheoryClauses)
+        assertNotEquals(SmtStats(), paused.smt)
+        assertNotEquals(OpenHintUsageStats(), paused.openHints)
+
+        search.close()
+        search.close()
+
+        assertEquals(paused, search.stats)
     }
 }

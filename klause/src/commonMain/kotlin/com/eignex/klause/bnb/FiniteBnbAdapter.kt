@@ -50,6 +50,7 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpFloatTermination
+import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpScopedRow
@@ -86,6 +87,7 @@ import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.floatReals
+import com.eignex.klause.lp.relaxation.withCompactedModel
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.ConflictAnalyzer
@@ -148,7 +150,7 @@ internal class FiniteBnbAdapter(
     private val lastPublishedLo: LongArray = LongArray(problem.numIntVars) { problem.rootIntDomain(it).min },
     private val lastPublishedHi: LongArray = LongArray(problem.numIntVars) { problem.rootIntDomain(it).max },
     initialPeerDeductions: Boolean = false,
-) : BnbNodeAdapter, CutSharing, AutoCloseable {
+) : BnbLpAdapter, CutSharing, AutoCloseable {
 
     private val cpTrail = BnbCpTrail(session, rootCpLevel, ::applyCpStep)
     private val baseRelaxation: LpRelaxation = relaxation
@@ -240,7 +242,12 @@ internal class FiniteBnbAdapter(
     private val hasIncompleteRealProduct: Boolean =
         hasReals && problem.factors.any { it is Product && it.isReal && !it.hasCompleteLpCompletion() }
     private var createdLeafRealSolver: LeafRealSolver? = null
+    private var pendingCompactions: ArrayList<LpLayoutRemap>? = null
     val objectiveConstant: Double = relaxation.objectiveConstant.toDouble()
+
+    init {
+        driver.onCompacted = ::onLpCompacted
+    }
 
     override val numColumns: Int get() = relaxation.model.n
     override val integralObjective: Boolean = objective == null || (
@@ -522,7 +529,7 @@ internal class FiniteBnbAdapter(
                 if (numericalMode) {
                     if (workingModel != null && canLearnFromNode(node) && !stop()) {
                         driver.solver.floatFarkasCertificate(stop)?.let { cert ->
-                            val curRel = relaxation.withModel(workingModel)
+                            val curRel = rebindRelaxation(workingModel)
                             LpExplanation.infeasibilityClause(curRel, cert, session)?.let { raw ->
                                 recordLpConflictClause(raw, node)
                             }
@@ -534,7 +541,7 @@ internal class FiniteBnbAdapter(
                     val certified = certifyInfeasibleExact(workingModel, stop)
                     if (certified != null) {
                         if (workingModel != null && canLearnFromNode(node) && !stop()) {
-                            val curRel = relaxation.withModel(workingModel)
+                            val curRel = rebindRelaxation(workingModel)
                             val raw = certified.farkasRay?.let {
                                 LpExplanation.infeasibilityClause(curRel, it, session)
                             } ?: certified.infeasibleRows?.let {
@@ -1553,6 +1560,34 @@ internal class FiniteBnbAdapter(
         return nextCutRowId++
     }
 
+    private fun onLpCompacted(remap: LpLayoutRemap) {
+        val workingModel = driver.solver.state.ownerWorkingModel()
+        if (workingModel != null) {
+            val remaps = pendingCompactions
+            relaxation = if (remaps != null && remaps.isNotEmpty()) {
+                remaps.add(remap)
+                relaxation.withCompactedModel(workingModel, remaps, sources = relaxation.sourceMap).also {
+                    remaps.clear()
+                }
+            } else {
+                relaxation.withModel(workingModel, sources = relaxation.sourceMap, remap = remap)
+            }
+        } else {
+            (pendingCompactions ?: ArrayList<LpLayoutRemap>(1).also { pendingCompactions = it }).add(remap)
+        }
+    }
+
+    private fun rebindRelaxation(workingModel: LpModel): LpRelaxation {
+        val remaps = pendingCompactions
+        if (remaps != null && remaps.isNotEmpty()) {
+            val rebound = relaxation.withCompactedModel(workingModel, remaps)
+            remaps.clear()
+            relaxation = rebound
+            return rebound
+        }
+        return relaxation.withModel(workingModel)
+    }
+
     // Structural separators from lp/cut (KnapsackCover, Clique, AggregationMir, FlowCover, etc.)
     private fun separateStructuralCuts(
         round: RootCutRound,
@@ -1560,7 +1595,7 @@ internal class FiniteBnbAdapter(
         stop: ExecutionControl,
         allowGlobalExport: Boolean = !hasAssumptions,
     ) {
-        val curRel = relaxation.withModel(round.model)
+        val curRel = rebindRelaxation(round.model)
         relaxation = curRel
         if (structuralSeparators.isEmpty() || stop()) return
         val ctx = CutContext(
@@ -2669,6 +2704,7 @@ internal class FiniteBnbAdapter(
     }
 
     override fun close() {
+        driver.onCompacted = null
         if (clauseExchangeStarted) {
             params.clauseExchange?.onSearchClose(session)
         }

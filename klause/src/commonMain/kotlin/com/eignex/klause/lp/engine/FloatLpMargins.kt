@@ -132,8 +132,16 @@ internal const val TABLEAU_CUT_MAX_DYNAMISM: Double = 1e8
 internal const val TABLEAU_CUT_MIN_FRACTIONAL_PART: Double = 1e-4
 internal const val TABLEAU_BASIC_RESIDUAL_LIMIT: Double = 1e-4
 
-// Relative residual tolerance triggering adaptive basis refactorization in RefactorPolicyConfig.
+// Relative residual tolerance triggering adaptive basis refactorization in RefactorPolicyConfig, and the ceiling
+// reached by adaptive backoff when fresh factorizations of an ill-conditioned basis exceed the base threshold
+// (stays strictly below TABLEAU_BASIC_RESIDUAL_LIMIT = 1e-4 so gross corruption always triggers recovery).
 internal const val DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE: Double = 1e-8
+internal const val DEFAULT_REFACTOR_MAX_RELATIVE_RESIDUAL_TOLERANCE: Double = 5e-5
+
+// Adaptive residual-backoff headroom: when a fresh (updateCount == 0) factorization itself exceeds the current
+// residual threshold, tolerance backs off by 4x per level (and 4x above the observed fresh residual, up to the
+// ceiling) so genuine update drift beyond 4x the fresh floor still triggers recovery before singularity.
+internal const val REFACTOR_RESIDUAL_BACKOFF_FACTOR: Double = 4.0
 
 // Minimum pivot magnitude in projected float elimination when proposing open-direction dual pivots; smaller pivots
 // are skipped and fall back to rational vector reconstruction.

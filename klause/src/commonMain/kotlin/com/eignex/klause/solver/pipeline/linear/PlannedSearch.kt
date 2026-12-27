@@ -7,19 +7,22 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.CpSearchComponent
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.solver.execution.PlannedSearch
+import com.eignex.klause.solver.execution.PreparedSearchRegistration
+import com.eignex.klause.solver.execution.PreparedSearchRegistrations
+import com.eignex.klause.solver.execution.SearchComponentOpening
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.ComponentResponsibility
 import com.eignex.klause.solver.plan.ExecutionComponentDescriptor
 import com.eignex.klause.solver.plan.FactorOwner
+import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.preparedWithComponents
 import com.eignex.klause.solver.search.CardinalitySearchComponent
 import com.eignex.klause.solver.search.ClauseSearchComponent
 import com.eignex.klause.solver.search.SearchCandidateHints
 import com.eignex.klause.solver.search.SearchComponent
-import com.eignex.klause.solver.search.SearchInvocationResources
 import com.eignex.klause.solver.search.SearchLearnedDbParams
-import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.theory.qflra.ExactLiraSearchComponent
 import com.eignex.klause.theory.qflra.PreparedExactLiraComponentFactory
@@ -27,20 +30,25 @@ import com.eignex.klause.theory.qflra.prepareExactLiraSource
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.countingAdmitted
 
-internal class PlannedSearch(
-    val session: SearchSession,
-    val cp: CpSearchComponent?,
-    val theory: SearchComponent?,
-    private val resources: SearchInvocationResources,
-    private val openedCandidateHints: SearchCandidateHints = SearchCandidateHints.None,
-) : AutoCloseable {
-    val candidateHints: SearchCandidateHints
-        get() = if ((theory as? ExactLiraSearchComponent)?.defaultPointHintsRetired == true)
-            SearchCandidateHints.None else openedCandidateHints
+internal val PlannedSearch.cp: CpSearchComponent? get() = components.filterIsInstance<CpSearchComponent>().firstOrNull()
+internal val PlannedSearch.theory: SearchComponent? get() = completions.singleOrNull()
+internal val PlannedSearch.candidateHints: SearchCandidateHints
+    get() = if ((theory as? ExactLiraSearchComponent)?.defaultPointHintsRetired == true)
+        SearchCandidateHints.None else openedCandidateHints
 
-    override fun close() = resources.close()
-
-    fun closeAfter(failure: Throwable?) = resources.closeAfter(failure)
+internal fun SearchComponentOpening.candidateHints(defaultComponent: SearchComponent? = null): SearchCandidateHints {
+    var accounted = false
+    try {
+        val component = defaultComponent as? ExactLiraSearchComponent
+        val direct = component?.partialPointHints(cancellation, defaultOpening = true)?.second?.also {
+            component.useDefaultDisjunctionHints()
+        }
+        accounted = true
+        if (direct == null) smtStats?.hintUsage?.providerMissing()
+        return direct ?: SearchCandidateHints.None
+    } finally {
+        if (!accounted) smtStats?.hintUsage?.indexAborted()
+    }
 }
 
 internal fun ComponentPlan.search(
@@ -56,10 +64,14 @@ internal fun ComponentPlan.search(
 )
 
 internal class PreparedSearchComponents(
-    private val plan: ComponentPlan,
-    spec: Problem,
+    prepared: PreparedSourcePlan,
     cpDomains: Map<Int, IntDomain>,
 ) {
+    constructor(plan: ComponentPlan, spec: Problem, cpDomains: Map<Int, IntDomain>) :
+        this(spec.preparedWithComponents(plan), cpDomains)
+
+    private val spec = requireNotNull(prepared.model)
+    private val plan = requireNotNull(prepared.componentPlan)
     private val fragment = plan.composedTheoryFragment(spec)
     private val projection = if (plan.hasCpComponent) plan.cpProjection(spec, cpDomains) else null
     private val propagation = projection?.takeIf { it.problem.factorProjections?.nativePropagation != false }
@@ -79,7 +91,7 @@ internal class PreparedSearchComponents(
         .mapNotNull { spec.factors[it] as? Cardinality }
 
     private val selectedRegistrations = run {
-        val descriptors = spec.preparedWithComponents(plan).components
+        val descriptors = prepared.components
         val selected = ArrayList<PreparedSearchRegistration>(3)
         if (projection != null) {
             val descriptor = descriptors.first { it.responsibility == ComponentResponsibility.FINITE }
@@ -112,7 +124,7 @@ internal class PreparedSearchComponents(
         }
         selected.toList()
     }
-    private val opening = PreparedSearchRegistrations(spec, selectedRegistrations)
+    private val opening = PreparedSearchRegistrations(spec, selectedRegistrations, prepared)
 
     val registrations: List<PreparedSearchRegistration> get() = selectedRegistrations.toList()
 
@@ -132,5 +144,7 @@ internal class PreparedSearchComponents(
         learnedDb: SearchLearnedDbParams = SearchLearnedDbParams(),
         smtStats: SmtStatsSink? = null,
         theorySolveStop: ExecutionControl? = null,
-    ): PlannedSearch = opening.open(maxChecks, cancellation, learnedDb, smtStats, theorySolveStop)
+    ): PlannedSearch = opening.open(maxChecks, cancellation, learnedDb, smtStats, theorySolveStop) {
+        candidateHints(it)
+    }
 }
