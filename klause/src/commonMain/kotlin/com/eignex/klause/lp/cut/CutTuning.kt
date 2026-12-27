@@ -67,6 +67,12 @@ internal data class CutTuning(
     val maxRootCuts: Int = 128,
     val rootCutWorkLimit: Long = 2_000_000L,
 
+    // Tree-node cut rounds: share of `modelCutWorkLimit` spent per node cut call (quarter of a root round keeps
+    // per-node separation cheap) and active cut-row ceiling as a multiple of `maxRootCuts` (skipping tree-node
+    // separation once the basis is already heavily augmented so simplex solve cost stays bounded).
+    val nodeCutWorkDivisor: Long = 4L,
+    val nodeCutActiveRowCeilingMultiplier: Int = 2,
+
     // Measured cut separation float margins; defaults live in `CutMargins.kt`.
     val minCutEfficacy: Double = DEFAULT_MIN_CUT_EFFICACY,
     val cutTailingOffRelative: Double = DEFAULT_CUT_TAILING_OFF_RELATIVE,
@@ -80,6 +86,13 @@ internal data class CutTuning(
     val rootCutRoundWorkLimit: Long get() = perRoundCutWorkLimit(rootCutWorkLimit, defaultRootCutRounds)
 
     val modelCutWorkLimit: Long get() = rootCutRoundWorkLimit
+
+    // Per-call work limit for a tree-node local cut round (`modelCutWorkLimit / nodeCutWorkDivisor`).
+    val nodeCutWorkLimit: Long
+        get() = if (modelCutWorkLimit > 0L) (modelCutWorkLimit / nodeCutWorkDivisor).coerceAtLeast(1L) else 0L
+
+    // Active cut-row ceiling above base rows beyond which tree-node local cut separation is skipped.
+    val nodeCutMaxActiveCuts: Int get() = maxRootCuts * nodeCutActiveRowCeilingMultiplier
 
     // Fallback per-call work limit for clique and scheduling-completion separators when no LP root/node work budget is
     // supplied (`1_000_000` at defaults).
@@ -118,6 +131,8 @@ internal data class CutTuning(
         require(maxRootCutsPerRound >= 0) { "maxRootCutsPerRound must be >= 0" }
         require(maxRootCuts >= 0) { "maxRootCuts must be >= 0" }
         require(rootCutWorkLimit >= 0L) { "rootCutWorkLimit must be >= 0" }
+        require(nodeCutWorkDivisor > 0L) { "nodeCutWorkDivisor must be > 0" }
+        require(nodeCutActiveRowCeilingMultiplier >= 1) { "nodeCutActiveRowCeilingMultiplier must be >= 1" }
         require(minCutEfficacy.isFinite() && minCutEfficacy >= 0.0) { "minCutEfficacy must be >= 0" }
         require(cutTailingOffRelative.isFinite() && cutTailingOffRelative >= 0.0) {
             "cutTailingOffRelative must be >= 0"

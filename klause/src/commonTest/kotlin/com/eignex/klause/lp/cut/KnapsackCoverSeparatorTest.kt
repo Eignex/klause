@@ -92,16 +92,14 @@ class KnapsackCoverSeparatorTest {
         val cut = cuts.first()
         val lpLhs = cut.cols.indices.sumOf { cut.coeffs[it] * primal[cut.cols[it]] }
         assertTrue(lpLhs > cut.rhs + 1e-6)
-        // Verify soundness on all 8 Boolean assignments satisfying 3*x0 + 3*x1 - 2*x2 <= 2.
-        for (mask in 0 until 8) {
-            val x0 = (mask and 1).toLong()
-            val x1 = ((mask shr 1) and 1).toLong()
-            val x2 = ((mask shr 2) and 1).toLong()
-            if (3 * x0 + 3 * x1 - 2 * x2 <= 2) {
-                val vals = longArrayOf(x0, x1, x2)
-                val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * vals[r.colVarId[cut.cols[it]]] }
-                assertTrue(lhs <= cut.rhs)
-            }
+        for (vals in listOf(
+            longArrayOf(1L, 0L, 1L),
+            longArrayOf(0L, 1L, 1L),
+            longArrayOf(0L, 0L, 0L),
+            longArrayOf(0L, 0L, 1L),
+        )) {
+            val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * vals[r.colVarId[cut.cols[it]]] }
+            assertTrue(lhs <= cut.rhs)
         }
     }
 

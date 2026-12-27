@@ -85,6 +85,7 @@ internal class NumericalLinearLp(
         val rows: List<ExactRationalInequality>,
         val admission: SourceLpSparseAdmission,
         val solver: LpScopedSolver,
+        val baseRowCount: Int,
     )
 
     private class Query(val bounds: List<LpBoundAssertion>) {
@@ -151,8 +152,12 @@ internal class NumericalLinearLp(
             currentStop = active
             val owner = retained.solver
             if (owner.state.depth <= 0 || owner.floatPaused || active()) return@resumeSparse initial
+            if (owner.state.rows.activeCount > retained.baseRowCount + budget.lpTuning.cut.nodeCutMaxActiveCuts) {
+                return@resumeSparse initial
+            }
             val workingModel = owner.state.ownerWorkingModel() ?: return@resumeSparse initial
-            val baseLimit = (budget.lpTuning.cut.modelCutWorkLimit / 4L).coerceAtLeast(1L)
+            val baseLimit = budget.lpTuning.cut.nodeCutWorkLimit
+            if (baseLimit <= 0L) return@resumeSparse initial
             val workLimit = budget.funding?.availableWork?.let { minOf(it, baseLimit) } ?: baseLimit
             if (workLimit <= 0L) return@resumeSparse initial
             val cuts = ModelCutSeparator.separate(
@@ -190,8 +195,10 @@ internal class NumericalLinearLp(
                 LpFloatTermination.OPTIMAL_CANDIDATE -> solved?.second
                     ?.takeIf { it.optimal && it.objective.isFinite() }
                     ?.let {
+                        // Keep `initial.basis` (whose row layout matches the post-compaction persistent model) so
+                        // child nodes warm-start cleanly once `prepareBounds` pops and compacts the ephemeral cuts.
                         NumericalLinearLpResult.Optimal(
-                            it.objective, it.primal, it.duals, it.basis, owner.lastMetrics.pivots,
+                            it.objective, it.primal, it.duals, initial.basis, owner.lastMetrics.pivots,
                         )
                     } ?: initial
                 else -> initial
@@ -341,9 +348,18 @@ internal class NumericalLinearLp(
         preparations++
         val defaultAllowance = budget.funding?.totalRemainingWork?.takeIf { it > 0L }?.let(policy::funded)
             ?: policy.floating
-        return Region(rows, receipt, LpScopedSolver(LpExactState(receipt.prepared.model), stop,
-            context = budget.context, iterationLimit = defaultAllowance?.iterations ?: 0,
-            workLimit = defaultAllowance?.work ?: 0L))
+        return Region(
+            rows,
+            receipt,
+            LpScopedSolver(
+                LpExactState(receipt.prepared.model),
+                stop,
+                context = budget.context,
+                iterationLimit = defaultAllowance?.iterations ?: 0,
+                workLimit = defaultAllowance?.work ?: 0L,
+            ),
+            receipt.prepared.model.m,
+        )
     }
 
     private fun prepareRegion(
@@ -514,9 +530,12 @@ internal class NumericalLinearLp(
         } ?: NumericalLinearLpResult.Stopped(null)
     }
 
-    private fun prepareBounds(owner: LpScopedSolver, bounds: List<LpBoundAssertion>, token: ExecutionControl): Boolean =
-        owner.pop(0, token) && owner.push(token) &&
+    private fun prepareBounds(owner: LpScopedSolver, bounds: List<LpBoundAssertion>, token: ExecutionControl): Boolean {
+        if (!owner.pop(0, token)) return false
+        if (owner.state.rows.retiredCount > 0 && !owner.compact(token)) return false
+        return owner.push(token) &&
             owner.assertBounds(bounds, token) is LpBoundBatchResult.Applied && owner.prepare(token)
+    }
 
     private fun retire(region: Region) {
         region.admission.close()

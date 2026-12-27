@@ -19,6 +19,7 @@ import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
 import kotlin.math.abs
+import kotlin.math.ceil
 import kotlin.math.floor
 import kotlin.math.max
 import kotlin.math.min
@@ -99,6 +100,7 @@ internal class FlowCoverSeparator : CutSeparator {
     private data class LinearTerm(
         val col: Int,
         val coeff: Long,
+        val isBool: Boolean,
         val isReal: Boolean,
         val isBinary: Boolean,
         val varId: Int,
@@ -144,23 +146,23 @@ internal class FlowCoverSeparator : CutSeparator {
                     val pos = Lit.isPositive(lit)
                     // Normalize negated literal `c * (1 - x) = c - c * x` by keeping `(col, c, isBoolNegated)` cleanly.
                     if (pos) {
-                        terms.add(LinearTerm(col, c, isReal = false, isBinary = true, bv))
+                        terms.add(LinearTerm(col, c, isBool = true, isReal = false, isBinary = true, bv))
                     } else {
                         b = subExact(b, c)
-                        terms.add(LinearTerm(col, subExact(0L, c), isReal = false, isBinary = true, bv))
+                        terms.add(LinearTerm(col, subExact(0L, c), isBool = true, isReal = false, isBinary = true, bv))
                     }
                 }
                 k < nBool + nInt -> {
                     val iv = f.vars[k - nBool]
                     val col = intColOf.getOrElse(iv) { -1 }
                     if (col < 0) return null
-                    terms.add(LinearTerm(col, c, isReal = false, isBinary = problem.statesBinary(iv), iv))
+                    terms.add(LinearTerm(col, c, isBool = false, isReal = false, isBinary = problem.statesBinary(iv), iv))
                 }
                 else -> {
                     val rv = f.realVars[k - nBool - nInt]
                     val col = realColOf.getOrElse(rv) { -1 }
                     if (col < 0) return null
-                    terms.add(LinearTerm(col, c, isReal = true, isBinary = false, rv))
+                    terms.add(LinearTerm(col, c, isBool = false, isReal = true, isBinary = false, rv))
                 }
             }
         }
@@ -207,22 +209,27 @@ internal class FlowCoverSeparator : CutSeparator {
         if (rawU % flow.coeff != 0L) return
         val u = rawU / flow.coeff
         if (u <= 0L) return
-        val cap = if (flow.isReal) {
-            val lo = problem.realLower.getOrElse(flow.varId) { Double.NEGATIVE_INFINITY }
-            if (!lo.isFinite() || lo < 0.0) return
-            val hi = problem.realUpper.getOrElse(flow.varId) { Double.POSITIVE_INFINITY }
-            if (hi.isFinite()) {
-                val hiLong = exactLongOrNull(floor(hi))
-                if (hiLong != null) minOf(u, hiLong) else u
-            } else {
-                u
+        val cap = when {
+            flow.isBool -> minOf(u, 1L)
+            flow.isReal -> {
+                val lo = problem.realLower.getOrElse(flow.varId) { Double.NEGATIVE_INFINITY }
+                if (!lo.isFinite() || lo < 0.0) return
+                val hi = problem.realUpper.getOrElse(flow.varId) { Double.POSITIVE_INFINITY }
+                if (hi.isFinite()) {
+                    // Use ceil(hi) so a fractional upper bound on a continuous flow never understates capacity.
+                    val hiLong = exactLongOrNull(ceil(hi))
+                    if (hiLong != null) minOf(u, hiLong) else u
+                } else {
+                    u
+                }
             }
-        } else {
-            // A root-box ceiling on an integer flow the model leaves open above bounds the search, not the model.
-            if (!problem.statesUpperBound(flow.varId)) return
-            // A flow free to run negative lets untaken arcs absorb capacity slack.
-            if (!problem.statesLowerBoundAtLeast(flow.varId, 0L)) return
-            minOf(u, problem.rootDomainOf(flow.varId).max)
+            else -> {
+                // A root-box ceiling on an integer flow the model leaves open above bounds the search, not the model.
+                if (!problem.statesUpperBound(flow.varId)) return
+                // A flow free to run negative lets untaken arcs absorb capacity slack.
+                if (!problem.statesLowerBoundAtLeast(flow.varId, 0L)) return
+                minOf(u, problem.rootDomainOf(flow.varId).max)
+            }
         }
         if (cap <= 0L) return
         val existing = vubByFlowCol[flow.col]
@@ -247,11 +254,13 @@ internal class FlowCoverSeparator : CutSeparator {
         val outflows = ArrayList<Outflow>()
         for (term in terms) {
             // Every variable in the capacity row must be nonnegative so untaken arcs cannot absorb slack.
-            val nonNegative = if (term.isReal) {
-                val lo = problem.realLower.getOrElse(term.varId) { Double.NEGATIVE_INFINITY }
-                lo.isFinite() && lo >= 0.0
-            } else {
-                term.isBinary || problem.statesLowerBoundAtLeast(term.varId, 0L)
+            val nonNegative = when {
+                term.isBool -> true
+                term.isReal -> {
+                    val lo = problem.realLower.getOrElse(term.varId) { Double.NEGATIVE_INFINITY }
+                    lo.isFinite() && lo >= 0.0
+                }
+                else -> term.isBinary || problem.statesLowerBoundAtLeast(term.varId, 0L)
             }
             if (!nonNegative) return null
 

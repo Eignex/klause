@@ -253,7 +253,7 @@ private class FreshTableauRows private constructor(
                 } catch (_: ArithmeticException) {
                     false
                 }
-                charge(solver.basisOperationWork?.refactorization?.units ?: entries)
+                charge(solver.basisOperationWork.refactorization.units.takeIf { it > 0L } ?: entries)
                 if (factorized) rows = FreshTableauRows(solver, m, entries)
                 return rows
             } finally {

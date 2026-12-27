@@ -237,7 +237,16 @@ class IntegerTableauCutsTest {
     }
 
     @Test
-    fun `mixed integer gmi should separate continuous fractional models and reuse live basis`() {
+    fun `mixed integer gmi should separate continuous fractional models and reuse live basis in numerical mode`() {
+        assertMixedIntegerGmiSeparates(numerical = true)
+    }
+
+    @Test
+    fun `mixed integer gmi should separate continuous fractional models and reuse live basis in exact mode`() {
+        assertMixedIntegerGmiSeparates(numerical = false)
+    }
+
+    private fun assertMixedIntegerGmiSeparates(numerical: Boolean) {
         // min x + 2*y s.t. x + y >= 1.5, x in [0, 5] integer, y in [0, 5] continuous.
         // LP optimum is x = 1.5, y = 0 (obj 1.5); integer feasible points include (1, 0.5) and (2, 0).
         val model = LpBuilder().apply {
@@ -248,28 +257,26 @@ class IntegerTableauCutsTest {
         RevisedSimplex(model).use { simplex ->
             val sol = assertNotNull(simplex.solve())
             assertTrue(sol.optimal)
-            for (numerical in listOf(true, false)) {
-                val res = mixedIntegerTableauCuts(
-                    model = model,
-                    basis = sol.basis,
-                    primal = sol.primal,
-                    maxCuts = 4,
-                    numericalMode = numerical,
-                    globalBoundsOnly = true,
-                    live = simplex.liveTableauRowSource(sol.basis),
-                )
+            val res = mixedIntegerTableauCuts(
+                model = model,
+                basis = sol.basis,
+                primal = sol.primal,
+                maxCuts = 4,
+                numericalMode = numerical,
+                globalBoundsOnly = true,
+                live = simplex.liveTableauRowSource(sol.basis),
+            )
 
-                assertTrue(res.cuts.isNotEmpty())
-                assertTrue(res.metrics.liveRows > 0)
-                assertEquals(0, res.metrics.factorizations)
-                for (cut in res.cuts) {
-                    val lpLhs = cut.columns.indices.sumOf { cut.coefficients[it] * sol.primal[cut.columns[it]] }
-                    assertTrue(lpLhs > cut.rhs + 1e-6)
-                    for ((xi, yi) in listOf(1.0 to 0.5, 2.0 to 0.0, 0.0 to 1.5, 1.0 to 2.0)) {
-                        val pt = doubleArrayOf(xi, yi)
-                        val lhs = cut.columns.indices.sumOf { cut.coefficients[it] * pt[cut.columns[it]] }
-                        assertTrue(lhs <= cut.rhs + 1e-6)
-                    }
+            assertTrue(res.cuts.isNotEmpty())
+            assertTrue(res.metrics.liveRows > 0)
+            assertEquals(0, res.metrics.factorizations)
+            for (cut in res.cuts) {
+                val lpLhs = cut.columns.indices.sumOf { cut.coefficients[it] * sol.primal[cut.columns[it]] }
+                assertTrue(lpLhs > cut.rhs + 1e-6)
+                for ((xi, yi) in listOf(1.0 to 0.5, 2.0 to 0.0, 0.0 to 1.5, 1.0 to 2.0)) {
+                    val pt = doubleArrayOf(xi, yi)
+                    val lhs = cut.columns.indices.sumOf { cut.coefficients[it] * pt[cut.columns[it]] }
+                    assertTrue(lhs <= cut.rhs + 1e-6)
                 }
             }
         }

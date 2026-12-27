@@ -181,7 +181,126 @@ class FlowCoverSeparatorTest {
     }
 
     @Test
-    fun `model cut separator should separate continuous fractional fixed charge flow covers`() {
+    fun `separator should keep fractional real upper bounds sound and handle boolean vubs with zero int vars`() {
+        // y_0, y_1 in [0, 2.5], x_0, x_1 in {0, 1} Booleans (zero integer vars):
+        // y_0 - 3*x_0 <= 0, y_1 - 3*x_1 <= 0, x_0 - x_1 <= 0, y_0 + y_1 <= 4.
+        // Fractional upper bound 2.5 must not be floored to 2 (which would cut off feasible y_0 = 2.5, y_1 = 1.5).
+        val factors = arrayOf<Factor>(
+            Linear.real(
+                intVars = IntArray(0),
+                intCoeffs = DoubleArray(0),
+                realVars = intArrayOf(0),
+                realCoeffs = doubleArrayOf(1.0),
+                op = LinearOp.LE,
+                bound = 0.0,
+                boolLits = intArrayOf(Lit.make(0, true)),
+                boolCoeffs = doubleArrayOf(-3.0),
+            ),
+            Linear.real(
+                intVars = IntArray(0),
+                intCoeffs = DoubleArray(0),
+                realVars = intArrayOf(1),
+                realCoeffs = doubleArrayOf(1.0),
+                op = LinearOp.LE,
+                bound = 0.0,
+                boolLits = intArrayOf(Lit.make(1, true)),
+                boolCoeffs = doubleArrayOf(-3.0),
+            ),
+            Linear.real(
+                intVars = IntArray(0),
+                intCoeffs = DoubleArray(0),
+                realVars = IntArray(0),
+                realCoeffs = DoubleArray(0),
+                op = LinearOp.LE,
+                bound = 0.0,
+                boolLits = intArrayOf(Lit.make(0, true), Lit.make(1, true)),
+                boolCoeffs = doubleArrayOf(1.0, -1.0),
+            ),
+            Linear.real(
+                intVars = IntArray(0),
+                intCoeffs = DoubleArray(0),
+                realVars = intArrayOf(0, 1),
+                realCoeffs = doubleArrayOf(1.0, 1.0),
+                op = LinearOp.LE,
+                bound = 4.0,
+            ),
+        )
+        val problem = Problem(
+            numBoolVars = 2,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = factors,
+            numRealVars = 2,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(2.5, 2.5),
+        )
+        val session = PropagationSession(problem)
+        val objective = LinearObjective(
+            boolWeights = longArrayOf(1L, 1L),
+            realCoefficients = doubleArrayOf(-2.0, -2.0),
+        )
+        val relaxation = CpToLpRelaxation(problem, objective).build(session)
+        val sol = requireNotNull(RevisedSimplex(relaxation.model).solve())
+        val ctx = CutContext(problem, relaxation, sol.primal, session)
+
+        val cuts = FlowCoverSeparator().separate(ctx)
+
+        val feasible = DoubleArray(relaxation.model.n)
+        feasible[relaxation.boolColOf[0]] = 1.0
+        feasible[relaxation.boolColOf[1]] = 1.0
+        for (col in relaxation.colRealId.indices) {
+            when (relaxation.colRealId[col]) {
+                0 -> feasible[col] = 2.5
+                1 -> feasible[col] = 1.5
+            }
+        }
+        for (cut in cuts) {
+            val lhs = cut.cols.indices.sumOf { cut.coeffs[it] * feasible[cut.cols[it]] }
+            assertTrue(lhs <= cut.rhs + 1e-6)
+        }
+    }
+
+    @Test
+    fun `model cut separator should separate continuous fractional fixed charge flow covers in numerical mode`() {
+        assertFractionalFlowCover(numerical = true)
+    }
+
+    @Test
+    fun `model cut separator should separate continuous fractional fixed charge flow covers in exact mode`() {
+        assertFractionalFlowCover(numerical = false)
+    }
+
+    @Test
+    fun `model cut separator should not treat tiny positive rhs row as a tight vub`() {
+        // 1e-8 * y0 - 1e-8 * x0 <= 5e-10 allows y0 = 0.05 when x0 = 0, so it is not y0 <= x0.
+        val builder = LpBuilder()
+        val y0 = builder.addRealVar(0.0, 1.0, cost = -2.0)
+        val y1 = builder.addRealVar(0.0, 1.0, cost = -2.0)
+        val x0 = builder.addVar(0L, 1L, cost = 1L)
+        val x1 = builder.addVar(0L, 1L, cost = 1L)
+        builder.addRealRow(intArrayOf(y0, x0), doubleArrayOf(1e-8, -1e-8), Relation.LE, 5e-10)
+        builder.addRealRow(intArrayOf(y1, x1), doubleArrayOf(1.0, -1.0), Relation.LE, 0.0)
+        builder.addRealRow(intArrayOf(y0, y1), doubleArrayOf(1.0, 1.0), Relation.LE, 1.2)
+        val exactModel = requireNotNull(builder.build(Sense.MINIMIZE).authoritativeModel())
+        val primal = doubleArrayOf(1.0, 0.2, 1.0, 0.2)
+
+        val cuts = ModelCutSeparator.separate(
+            exactModel = exactModel,
+            lpModel = null,
+            basis = null,
+            primal = primal,
+            numericalMode = true,
+            globalBoundsOnly = true,
+        )
+
+        val feasible = doubleArrayOf(0.05, 1.0, 0.0, 1.0)
+        for (cut in cuts) {
+            val lhs = cut.columns.indices.sumOf { cut.coefficients[it] * feasible[cut.columns[it]] }
+            assertTrue(lhs <= cut.rhs + 1e-6)
+        }
+    }
+
+    private fun assertFractionalFlowCover(numerical: Boolean) {
         // y_0, y_1, y_2 >= 0 continuous, x_0, x_1, x_2 in {0,1}: y_j <= 2.5*x_j, y_0 + y_1 + y_2 <= 4.0.
         // Fractional point y = (2.5, 1.5, 0), x = (1, 0.6, 0) violates
         // y_0 + y_1 + 1.5*(1 - x_0) + 1.5*(1 - x_1) <= 4.0.
@@ -200,29 +319,26 @@ class FlowCoverSeparatorTest {
         val exactModel = requireNotNull(lpModel.authoritativeModel())
         val primal = doubleArrayOf(2.5, 1.5, 0.0, 1.0, 0.6, 0.0)
 
-        for (numerical in listOf(true, false)) {
-            val cuts = ModelCutSeparator.separate(
-                exactModel = exactModel,
-                lpModel = null,
-                basis = null,
-                primal = primal,
-                numericalMode = numerical,
-                globalBoundsOnly = true,
-            )
+        val cuts = ModelCutSeparator.separate(
+            exactModel = exactModel,
+            lpModel = null,
+            basis = null,
+            primal = primal,
+            numericalMode = numerical,
+            globalBoundsOnly = true,
+        )
 
-            assertTrue(cuts.isNotEmpty())
-            for (cut in cuts) {
-                val lpLhs = cut.columns.indices.sumOf { cut.coefficients[it] * primal[cut.columns[it]] }
-                assertTrue(lpLhs > cut.rhs + 1e-6)
-                // Check valid integer-feasible points: (y=(2.5,0,0), x=(1,0,0)) and (y=(2.5,1.5,0), x=(1,1,0)).
-                for (pt in listOf(
-                    doubleArrayOf(2.5, 0.0, 0.0, 1.0, 0.0, 0.0),
-                    doubleArrayOf(2.5, 1.5, 0.0, 1.0, 1.0, 0.0),
-                    doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
-                )) {
-                    val lhs = cut.columns.indices.sumOf { cut.coefficients[it] * pt[cut.columns[it]] }
-                    assertTrue(lhs <= cut.rhs + 1e-6)
-                }
+        assertTrue(cuts.isNotEmpty())
+        for (cut in cuts) {
+            val lpLhs = cut.columns.indices.sumOf { cut.coefficients[it] * primal[cut.columns[it]] }
+            assertTrue(lpLhs > cut.rhs + 1e-6)
+            for (pt in listOf(
+                doubleArrayOf(2.5, 0.0, 0.0, 1.0, 0.0, 0.0),
+                doubleArrayOf(2.5, 1.5, 0.0, 1.0, 1.0, 0.0),
+                doubleArrayOf(0.0, 0.0, 0.0, 0.0, 0.0, 0.0),
+            )) {
+                val lhs = cut.columns.indices.sumOf { cut.coefficients[it] * pt[cut.columns[it]] }
+                assertTrue(lhs <= cut.rhs + 1e-6)
             }
         }
     }

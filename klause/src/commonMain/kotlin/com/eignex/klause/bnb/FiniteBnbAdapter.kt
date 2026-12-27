@@ -732,10 +732,13 @@ internal class FiniteBnbAdapter(
         if (driver.solver.state.depth != node.depth) return initial
         val opportunity = nodeCutOpportunities++
         if (node.depth > tuning.nodeCutFullDepth && (opportunity % tuning.nodeCutCadence) != 0L) return initial
-        if (driver.solver.state.rows.activeCount > baseRelaxation.model.m + lpTuning.cut.maxRootCuts * 2) return initial
+        if (driver.solver.state.rows.activeCount > baseRelaxation.model.m + lpTuning.cut.nodeCutMaxActiveCuts) {
+            return initial
+        }
 
         val workingModel = driver.solver.state.ownerWorkingModel() ?: return initial
-        val workLimit = (lpTuning.cut.modelCutWorkLimit / 4L).coerceAtLeast(1L)
+        val workLimit = lpTuning.cut.nodeCutWorkLimit
+        if (workLimit <= 0L) return initial
         val cuts = ModelCutSeparator.separate(
             exactModel = driver.solver.state.model,
             lpModel = workingModel,

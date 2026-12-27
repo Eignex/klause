@@ -346,8 +346,9 @@ internal object ModelCutSeparator {
             // s_r >= slackLo  =>  A_r x <= b_r - slackLo
             if (slackLo.isFinite() && slackLoExact != null) {
                 val leRaw = rhsVal - slackLo
-                val leRhs = leRaw.nextUp()
-                val leRhsDown = leRaw.nextDown()
+                val leExactZeroOp = slackLo == 0.0 || rhsVal == 0.0
+                val leRhs = if (leExactZeroOp) leRaw else leRaw.nextUp()
+                val leRhsDown = if (leExactZeroOp) leRaw else leRaw.nextDown()
                 val leExact = if (!numericalMode) rhsExact - slackLoExact else null
                 val leIntRhs = if (intCoeffsPos != null) {
                     exactIntDiff(rhsVal, slackLo, rhsExact, slackLoExact, numericalMode, tuning.modelCutMaxIntRhs)
@@ -366,8 +367,9 @@ internal object ModelCutSeparator {
             if (slackHi.isFinite() && slackHiExact != null) {
                 val negVals = DoubleArray(valArr.size) { -valArr[it] }
                 val geRaw = slackHi - rhsVal
-                val geRhs = geRaw.nextUp()
-                val geRhsDown = geRaw.nextDown()
+                val geExactZeroOp = slackHi == 0.0 || rhsVal == 0.0
+                val geRhs = if (geExactZeroOp) geRaw else geRaw.nextUp()
+                val geRhsDown = if (geExactZeroOp) geRaw else geRaw.nextDown()
                 val geExactCoeffs = exactArr?.map { it.negated() }
                 val geExactRhs = if (!numericalMode) slackHiExact - rhsExact else null
                 val intCoeffsNeg = if (pureInt) {
@@ -963,10 +965,10 @@ internal object ModelCutSeparator {
             if (a <= MODEL_CUT_MIN_DIVISOR) return
             val complemented: Boolean
             val rawU: Double
-            if (c < -MODEL_CUT_MIN_DIVISOR && row.rhs <= MODEL_CUT_MIN_COEFF && row.rhsDown >= -MODEL_CUT_MIN_COEFF) {
+            if (c < -MODEL_CUT_MIN_DIVISOR && row.rhs <= 0.0) {
                 complemented = false
                 rawU = -c
-            } else if (c > MODEL_CUT_MIN_DIVISOR && abs(row.rhs - c) <= MODEL_CUT_MIN_COEFF * maxOf(1.0, abs(c))) {
+            } else if (c > MODEL_CUT_MIN_DIVISOR && row.rhs >= 0.0 && row.rhs <= c) {
                 complemented = true
                 rawU = c
             } else {
