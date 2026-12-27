@@ -10,9 +10,9 @@ import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SchemaEntry
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.schema.SchemaDef
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.costRegular
+import com.eignex.skema.SchemaDef
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -51,8 +51,8 @@ class CompilerGlobalsLoweringTest {
         val result = BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L))
 
         val sat = assertIs<SolveResult.Sat>(result)
-        assertEquals(1L, sat.assignment.intValue(compiled.intVarOf("x")))
-        assertEquals(4L, sat.assignment.intValue(compiled.intVarOf("c")))
+        assertEquals(1L, sat.assignment.intValue(compiled.intVarIdByName.getValue("x")))
+        assertEquals(4L, sat.assignment.intValue(compiled.intVarIdByName.getValue("c")))
     }
 
     @Test
