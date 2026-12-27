@@ -400,7 +400,7 @@ internal object PortfolioComposition {
         val lead = if (scenario.kind == Kind.COP) listOf(complete, local) else listOf(local, complete)
         val annotated = scenario.annotationArm != null && scenario.btPool == null
         val relaxation = complete.arms.any { it.role == ArmRole.LpBounding }
-        val needed = ArmRole.needed(scenario.kind, facts, annotated, relaxation)
+        val needed = ArmRole.needed(scenario.kind, facts, annotated, relaxation, scenario.cores)
         return PortfolioRoster.seat(needed, ranks, scenario.arms, lead)
     }
 
