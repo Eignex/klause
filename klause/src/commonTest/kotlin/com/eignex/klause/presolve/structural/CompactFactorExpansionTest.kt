@@ -57,7 +57,7 @@ class CompactFactorExpansionTest {
     }
 
     @Test
-    fun `conflict table expansion should cap emitted cells rather than row count`() {
+    fun `conflict table expansion should skip when emitted cells exceed the table cap`() {
         val tuning = PresolveTuning.DEFAULT.copy(compactExpansionTableCap = 8L)
         val threeBinary = ConflictTable(intArrayOf(0, 1, 2), longArrayOf(0, 0, 0))
         val threeProblem = intProblem(Array(3) { IntDomain(0, 1) }, threeBinary).bake()
@@ -65,20 +65,26 @@ class CompactFactorExpansionTest {
             PresolveMatrixCodec.loadFinite(threeProblem, foldSingleVar = false, tuning = tuning),
         )
 
-        assertEquals(
-            ExpansionOutcome.SKIPPED,
-            CompactFactorExpansion.expandOnMatrix(threeMatrix, 0, threeBinary, PresolveScan(ExecutionControl.Never)),
+        val outcome = CompactFactorExpansion.expandOnMatrix(
+            threeMatrix, 0, threeBinary, PresolveScan(ExecutionControl.Never),
         )
 
+        assertEquals(ExpansionOutcome.SKIPPED, outcome)
+    }
+
+    @Test
+    fun `conflict table expansion should expand when emitted cells fit the table cap`() {
+        val tuning = PresolveTuning.DEFAULT.copy(compactExpansionTableCap = 8L)
         val twoBinary = ConflictTable(intArrayOf(0, 1), longArrayOf(0, 0))
         val twoProblem = intProblem(Array(2) { IntDomain(0, 1) }, twoBinary).bake()
         val twoMatrix = assertNotNull(
             PresolveMatrixCodec.loadFinite(twoProblem, foldSingleVar = false, tuning = tuning),
         )
 
-        assertEquals(
-            ExpansionOutcome.EXPANDED,
-            CompactFactorExpansion.expandOnMatrix(twoMatrix, 0, twoBinary, PresolveScan(ExecutionControl.Never)),
+        val outcome = CompactFactorExpansion.expandOnMatrix(
+            twoMatrix, 0, twoBinary, PresolveScan(ExecutionControl.Never),
         )
+
+        assertEquals(ExpansionOutcome.EXPANDED, outcome)
     }
 }
