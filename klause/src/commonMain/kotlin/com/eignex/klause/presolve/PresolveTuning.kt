@@ -9,8 +9,14 @@ internal const val SIGNATURE_MAX_DOMAIN_ENTRIES: Long = 4096L
 // Cancellation poll cadences.
 internal const val ROW_SWEEP_POLL_STRIDE: Int = 64
 internal const val CLAUSE_SCAN_POLL_MASK: Int = 0xFF
+
 // Matches ROW_SWEEP_POLL_STRIDE (64 iterations) as a power-of-two mask for symmetry incidence and dirty-cell scans.
 internal const val SYMMETRY_SCAN_POLL_MASK: Int = 0x3F
+
+// Maximum dense permutation entries (swapCount * discreteVarCount) for mirroring pure scalar transpositions into
+// SymmetryHandling; exceeding this skips only the redundant propagator factor while keeping the complete scalar
+// Linear/Clause chains, avoiding multi-megabyte permutation arrays on wide multi-component models.
+internal const val SYMMETRY_REDUNDANT_HANDLING_ENTRY_LIMIT: Long = 65_536L
 
 // Default per-entry / per-visit work weight shared by passes without a distinct calibration,
 // relative to one simplex operation.

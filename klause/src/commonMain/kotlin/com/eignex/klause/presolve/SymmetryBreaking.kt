@@ -321,7 +321,8 @@ internal object SymmetryBreaking {
             problem, active, heldInts, cancellation, chainPrecedence = true,
         )
         val extra = ArrayList<Factor>()
-        if (discovered.generators.isNotEmpty()) {
+        val handlingGenerators = symmetryHandlingGenerators(problem, discovered)
+        if (handlingGenerators.isNotEmpty()) {
             val order = objective?.let { cost ->
                 val nInt = problem.numIntVars
                 (0 until nInt + problem.numBoolVars).sortedBy { v ->
@@ -330,11 +331,42 @@ internal object SymmetryBreaking {
                     coefficient == 0L
                 }.toIntArray()
             }
-            extra.add(SymmetryHandling(discovered.generators.map { it.ints to it.bools }, order))
+            extra.add(SymmetryHandling(handlingGenerators, order))
         }
         extra.addAll(scalarLex)
         extra.addAll(valuePins)
         return extra
+    }
+
+    // Mirrors direct scalar swaps into SymmetryHandling while the resulting dense permutation arrays stay compact;
+    // when wide models would allocate megabytes for swaps already broken completely by `scalarTotalOrders`, only the
+    // composite/coupled generators enter SymmetryHandling.
+    private fun symmetryHandlingGenerators(
+        problem: Problem,
+        discovered: DiscoveredSymmetries,
+    ): List<Pair<IntArray, IntArray>> {
+        val swapCount = discovered.intSwaps.size.toLong() + discovered.boolSwaps.size.toLong()
+        val discreteVars = problem.numIntVars.toLong() + problem.numBoolVars.toLong()
+        val includeRedundantSwaps = swapCount > 0L &&
+            saturatedMul(swapCount, discreteVars) <= SYMMETRY_REDUNDANT_HANDLING_ENTRY_LIMIT
+        if (!includeRedundantSwaps) return discovered.generators.map { it.ints to it.bools }
+        val out = ArrayList<Pair<IntArray, IntArray>>(discovered.generators.size + swapCount.toInt())
+        for (g in discovered.generators) out.add(g.ints to g.bools)
+        val nInt = problem.numIntVars
+        val nBool = problem.numBoolVars
+        for ((a, b) in discovered.intSwaps) {
+            val ints = IntArray(nInt) { it }
+            ints[a] = b
+            ints[b] = a
+            out.add(ints to IntArray(nBool) { it })
+        }
+        for ((a, b) in discovered.boolSwaps) {
+            val bools = IntArray(nBool) { it }
+            bools[a] = b
+            bools[b] = a
+            out.add(IntArray(nInt) { it } to bools)
+        }
+        return out
     }
 
     private fun captureSourceMatrixClips(
