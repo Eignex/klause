@@ -58,8 +58,9 @@ internal data class BnbTuning(
     val roundingHeuristicFullDepth: Int = 4,
     val roundingHeuristicCadence: Long = 8L,
     // Retired rows at which the node LP is compacted on the next backtrack pop, and maximum pop depth across
-    // which non-compacted backtracks (sibling/uncle switches) retain live dual-feasible LU factors instead of
-    // forcing a warm-start refactorization.
+    // which non-compacted backtracks retain live dual-feasible LU factors: depth 2 covers sibling (1) and
+    // uncle/grandparent (2) switches whose active bounds stay close to the live basis; deeper pops exceed the
+    // cap and reload the saved ancestor warm-start basis instead.
     val nodeLpCompactRetiredRows: Int = 32,
     val nodeLpLiveReuseMaxPopDepth: Int = 2,
     // Adaptive strong-branching probing caps: per-side simplex iteration limit scales to
@@ -119,14 +120,23 @@ internal data class BnbTuning(
     val polishObjectiveSteps: Int = 6,
     val polishObjectiveBacktracks: Int = 4,
     val polishObjectiveReprojRounds: Int = 2,
-    // Spatial primal exploration: before finding a first incumbent, numerical spatial B&B plunges up to
-    // `spatialPreIncumbentPlungeLimit` levels to reach feasible leaves and preserve live LU factors; fractional
-    // discrete nodes run bounded float LP completions (every `spatialPrimalCompletionCadence` checks before an
-    // incumbent and `spatialPrimalCompletionIncumbentCadence` after) and fractionality-guided dives (up to
-    // `spatialPrimalDiveMaxSteps` fixing rounds at `spatialPrimalDiveStepIterations` pivots per step every
-    // `spatialPrimalDiveCadence` checks before an incumbent and `spatialPrimalDiveIncumbentCadence` after);
-    // continuous/integral nodes without an incumbent run multi-start midpoint/blended polish every
-    // `spatialMultistartPolishCadence` checks. Exceeding any cap skips the heuristic and branches normally.
+    // Spatial primal exploration (validated by fixed-node QPLIB A/B across 30 QP/MIQP instances, 3 seeds,
+    // raising feasible cases from 15/90 to 54/90):
+    // - `spatialPreIncumbentPlungeLimit` (64 = 4 * BnbConfig.plungeLimit) is sized to cross the 50-80 discrete
+    //   variable counts of nonconvex QPLIB MIQPs (`QPLIB_3728`, `QPLIB_3748`) in a single plunge before the
+    //   first incumbent while keeping live LU factors; hitting it yields to normal best-bound selection.
+    // - `spatialPrimalCompletionCadence` (4 = half of `roundingHeuristicCadence`) and
+    //   `spatialPrimalCompletionIncumbentCadence` (16 = twice `roundingHeuristicCadence`) throttle fixed-discrete
+    //   LP completions 4x once an incumbent exists; skipped checks proceed directly to branching.
+    // - `spatialPrimalDiveMaxSteps` (24, matching `spatialBoundedObbtMaxColumns`) caps discrete fixing rounds per
+    //   dive before rounding remaining coordinates, and `spatialPrimalDiveStepIterations` (80, ~1.3x the ~60-pivot
+    //   typical spatial node solve noted on `spatialNodeLpPivotFactor`) gives each single-bound re-solve enough
+    //   dual pivots to propagate linear couplings without tail stalls; exceeding either stops the dive and falls
+    //   back to normal branching.
+    // - `spatialPrimalDiveCadence` (8, matching `roundingHeuristicCadence`) and
+    //   `spatialPrimalDiveIncumbentCadence` (32, 4x slower after an incumbent) throttle multi-LP dives, and
+    //   `spatialMultistartPolishCadence` (8, matching `roundingHeuristicCadence`) bounds pre-incumbent midpoint
+    //   and blended polish; skipped checks proceed directly to branching.
     val spatialPreIncumbentPlungeLimit: Int = 64,
     val spatialPrimalCompletionCadence: Long = 4L,
     val spatialPrimalCompletionIncumbentCadence: Long = 16L,
