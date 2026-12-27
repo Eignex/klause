@@ -25,6 +25,7 @@ import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -198,9 +199,8 @@ class ResumableOpenTheoryTest {
         assertTrue(slices > 1, "slices=$slices")
     }
 
-    @Test
-    fun `closing a paused search should keep its learned progress exactly once`() {
-        // b_i ⇔ x_i ≥ 5 over open x_i, every pair summing to at most 9, and two clauses each wanting one b true.
+    // b_i ⇔ x_i ≥ 5 over open x_i, every pair summing to at most 9, and two clauses each wanting one b true.
+    private fun conflictingPairs(): Problem {
         val n = 4
         val factors = ArrayList<Factor>()
         for (i in 0 until n) factors += Linear.reified(Lit.make(i, true), intArrayOf(1), intArrayOf(i), LinearOp.GE, 5)
@@ -210,7 +210,12 @@ class ResumableOpenTheoryTest {
         }
         factors += Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
         factors += Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true)))
-        val search = resumable(Problem(n, intBounds = openBounds(n), factors = factors.toTypedArray()))
+        return Problem(n, intBounds = openBounds(n), factors = factors.toTypedArray())
+    }
+
+    @Test
+    fun `closing a paused search should keep its learned progress exactly once`() {
+        val search = resumable(conflictingPairs())
         var pausedGlue = 0.0
 
         while (search.slice() == null) {
@@ -225,5 +230,25 @@ class ResumableOpenTheoryTest {
         search.close()
 
         assertEquals(before, search.stats)
+    }
+
+    @Test
+    fun `paused stats should include open clause and smt snapshots across close`() {
+        val search = resumable(conflictingPairs())
+
+        while (search.slice() == null) {
+            if (search.stats.openTheoryClauses.learned > 0L && search.stats.smt.conflicts > 0L) break
+        }
+        assertFalse(search.isDone)
+        val before = search.stats
+
+        search.close()
+        search.close()
+        val after = search.stats
+
+        assertTrue(before.openTheoryClauses.learned > 0L, "before=${before.openTheoryClauses}")
+        assertTrue(before.openTheoryClauses.assertingConflicts > 0L, "before=${before.openTheoryClauses}")
+        assertTrue(before.smt.conflicts > 0L, "before=${before.smt}")
+        assertEquals(before, after)
     }
 }

@@ -45,6 +45,9 @@ internal class OpenTheorySolveState(private val params: TheoryParams) {
         capturedRootFixed = maxOf(capturedRootFixed, session.rootFixedCount)
     }
 
+    fun clauseStats(live: com.eignex.klause.solver.search.SearchSession?): OpenTheoryClauseStats =
+        live?.let { clauses.mergedWith(it.learnedClauseStats()) } ?: clauses
+
     // Counted in the units a backtrack search reports, so the portfolio credits both routes' progress alike.
     fun progress(live: com.eignex.klause.solver.search.SearchSession?): SearchStats = SearchStats(
         rootFixed = MaxResult(maxOf(capturedRootFixed, live?.rootFixedCount ?: 0).toDouble()),

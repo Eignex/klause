@@ -128,6 +128,8 @@ internal class RationalTheoryDescent(
     override val stats: SolveStats get() = linear?.stats ?: nativeStats.copy(
         openTheory = state.work.snapshot(),
         smt = state.smt.snapshot(),
+        openTheoryClauses = round?.clauseStats ?: state.clauseStats(null),
+        openHints = state.hints,
         search = round?.progress ?: state.progress(null),
     )
     override val work: Long get() = linear?.work ?: state.work.spent

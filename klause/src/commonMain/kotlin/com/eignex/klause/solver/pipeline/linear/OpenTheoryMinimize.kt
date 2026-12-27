@@ -173,6 +173,9 @@ internal class OpenTheoryMinimizer(
         val stats: SolveStats
             get() = verdict?.stats ?: SolveStats(
                 openTheory = state.work.snapshot(),
+                smt = state.smt.snapshot(),
+                openTheoryClauses = round?.clauseStats ?: state.clauseStats(null),
+                openHints = state.hints,
                 search = round?.progress ?: state.progress(null),
             )
 
