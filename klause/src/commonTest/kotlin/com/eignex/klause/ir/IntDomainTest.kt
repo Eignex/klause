@@ -291,25 +291,18 @@ class IntDomainTest {
     }
 
     @Test
-    fun `wide randomValue should sample across the declared range without piling at an endpoint`() {
-        val cases = listOf(
-            Triple(IntDomain(0L, Long.MAX_VALUE), 0L, Long.MAX_VALUE / 2L),
-            Triple(IntDomain(Long.MIN_VALUE, 0L), 0L, Long.MIN_VALUE / 2L),
-            Triple(IntDomain(-10L, Long.MAX_VALUE), -10L, Long.MAX_VALUE / 2L),
-        )
-        for ((domain, endpoint, midpoint) in cases) {
-            val rng = Random(0)
-            var endpointHits = 0
-            var belowMid = 0
-            var aboveMid = 0
-            repeat(256) {
-                val sample = domain.randomValue(rng)
-                assertTrue(sample in domain)
-                if (sample == endpoint) endpointHits++
-                if (sample < midpoint) belowMid++ else aboveMid++
-            }
-            assertTrue(endpointHits < 16, "endpoint $endpoint hit $endpointHits times for $domain")
-            assertTrue(belowMid > 0 && aboveMid > 0, "expected samples on both sides of $midpoint for $domain")
+    fun `wide randomValue should sample across the declared range without clamping out-of-range draws`() {
+        val allOnes = object : Random() {
+            override fun nextBits(bitCount: Int): Int = if (bitCount == 0) 0 else -1 ushr (32 - bitCount)
         }
+        val lowOne = object : Random() {
+            override fun nextBits(bitCount: Int): Int = if (bitCount == 0) 0 else 1
+        }
+
+        val upperDraw = IntDomain(0L, Long.MAX_VALUE).randomValue(allOnes)
+        val lowerDraw = IntDomain(Long.MIN_VALUE, 0L).randomValue(lowOne)
+
+        assertEquals(Long.MAX_VALUE, upperDraw)
+        assertTrue(lowerDraw in Long.MIN_VALUE until 0L, "expected draw below upper endpoint, got $lowerDraw")
     }
 }

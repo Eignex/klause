@@ -88,7 +88,7 @@ private class BinRepairTracker(private val capacity: Long) {
     }
 }
 
-internal class BinPackingState(
+private class BinPackingState(
     val slots: MutableLongIntMap = MutableLongIntMap(),
     val slotBins: LongArrayList = LongArrayList(),
     val loads: LongArrayList = LongArrayList(),

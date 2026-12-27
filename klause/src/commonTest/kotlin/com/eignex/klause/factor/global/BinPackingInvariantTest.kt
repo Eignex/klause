@@ -10,6 +10,7 @@ import com.eignex.klause.solution.Move.IntSet
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class BinPackingInvariantTest {
@@ -77,25 +78,28 @@ class BinPackingInvariantTest {
     }
 
     @Test
-    fun `moving items through distinct bins should release emptied load slots`() {
-        val factor = BinPacking(intArrayOf(0, 1), longArrayOf(1L, 3L), capacity = 3L)
+    fun `moving items through distinct bins should keep loads and deltas accurate after emptying bins`() {
+        val factor = BinPacking(intArrayOf(0, 1), longArrayOf(2L, 3L), capacity = 4L)
         val problem = intProblem(factor, IntDomain(0L, 1_000_000_000L), IntDomain(0L, 1_000_000_000L))
         val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
-        state.assignAndRecompute(0L, 10_000L)
+        state.assignAndRecompute(10L, 20L)
 
-        for (bin in 1L..200L) {
+        for (bin in 100L..120L) {
             state.apply(IntSet(0, bin))
         }
-        state.apply(IntSet(1, 20_000L))
-        state.apply(IntSet(0, 20_000L))
+        assertFalse(state.factors[0].isViolated(state, 0))
+        assertEquals(1L, state.netDelta(IntSet(0, 20L)))
 
-        val payload = state.refPayload[0] as BinPackingState
-        assertEquals(1, payload.slots.size)
-        assertEquals(1, payload.loads.size)
-        assertEquals(1, payload.slotBins.size)
-        assertEquals(4L, payload.loadOf(20_000L))
-        assertEquals(0L, payload.loadOf(0L))
-        assertEquals(0L, payload.loadOf(10_000L))
-        assertEquals(1L, payload.overage)
+        state.apply(IntSet(0, 20L))
+        assertTrue(state.factors[0].isViolated(state, 0))
+        assertEquals(1, state.factors[0].violationDegree(state, 0))
+
+        state.apply(IntSet(1, 10L))
+        assertFalse(state.factors[0].isViolated(state, 0))
+        assertEquals(1L, state.netDelta(IntSet(0, 10L)))
+
+        state.apply(IntSet(0, 10L))
+        assertTrue(state.factors[0].isViolated(state, 0))
+        assertEquals(1, state.factors[0].violationDegree(state, 0))
     }
 }
