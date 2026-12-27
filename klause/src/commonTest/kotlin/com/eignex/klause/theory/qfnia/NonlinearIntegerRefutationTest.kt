@@ -69,7 +69,8 @@ class NonlinearIntegerRefutationTest {
         }
 
         val regionProblem = integerProblem(
-            "(declare-const x Int) (declare-const y Int) (assert (and (> (+ (* 2 x) (* 2 y)) 0) (<= (+ x y) 0)))",
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (> (+ (* 2 x) (* 2 y)) 0) (< (+ (* 2 x) (* 2 y)) 2)))",
         )
         val regionArith = PolynomialArithmetic()
         val regionFormula = PolynomialFormula.normalize(regionProblem.formula, regionArith)
