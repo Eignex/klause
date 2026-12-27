@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.SteppedIntInvariant
 import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
@@ -170,5 +171,116 @@ class MddInvariantTest {
 
         assertTrue(offBefore)
         assertEquals(-invariant.violationDegree(state, 0), delta)
+    }
+
+    @Test
+    fun `weighted mdd scoring should not depend on the order of matching transitions`() {
+        val orders = listOf(
+            longArrayOf(0, 7, 0, 0, 0, 7, 0, 2),
+            longArrayOf(0, 7, 0, 2, 0, 7, 0, 0),
+        )
+        for (transitions in orders) {
+            val factor = Mdd(
+                seq = intArrayOf(0),
+                numStatesPerLayer = intArrayOf(1, 1),
+                layerStarts = intArrayOf(0, 8),
+                transitions = transitions,
+                initial = 0,
+                accepting = intArrayOf(0),
+                recordStride = 4,
+                cost = 1,
+            )
+            val problem = Problem(0, 2, arrayOf(IntDomain(7, 7), IntDomain(0, 2)), arrayOf(factor))
+            val state = LocalSearchState(problem.bake(), Random(0))
+            state.assignAndRecompute(7, 2)
+            val invariant = state.factors[0]
+
+            assertFalse(invariant.isViolated(state, 0))
+            assertEquals(0, invariant.violationDegree(state, 0))
+            assertEquals(1, invariant.deltaIfIntSet(state, 0, 1, 1L))
+            assertEquals(0, invariant.deltaIfIntSet(state, 0, 1, 0L))
+            state.applySteps(Move.IntSet(0, 7L)).forEach { }
+            assertEquals(0, invariant.violationDegree(state, 0))
+        }
+    }
+
+    @Test
+    fun `weighted mdd local scoring should retain cost violations outside signed Long distance`() {
+        val factor = Mdd(
+            seq = intArrayOf(0),
+            numStatesPerLayer = intArrayOf(1, 1),
+            layerStarts = intArrayOf(0, 4),
+            transitions = longArrayOf(0, 7, 0, 1L),
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 4,
+            cost = 1,
+        )
+        val problem = Problem(
+            0,
+            2,
+            arrayOf(IntDomain(7, 7), IntDomain(Long.MIN_VALUE, 1L)),
+            arrayOf(factor),
+        )
+        val state = LocalSearchState(problem.bake(), Random(0))
+        state.assignAndRecompute(7, Long.MIN_VALUE)
+        val invariant = state.factors[0]
+
+        val degree = invariant.violationDegree(state, 0)
+        val deltaToValid = invariant.deltaIfIntSet(state, 0, 1, 1L)
+        val deltaOnNoOp = invariant.deltaIfIntSet(state, 0, 0, 7L)
+
+        assertTrue(invariant.isViolated(state, 0))
+        assertTrue(degree > 0)
+        assertEquals(-degree, deltaToValid)
+        assertEquals(0, deltaOnNoOp)
+    }
+
+    @Test
+    fun `weighted mdd stepped initialization and cost moves should yield cooperatively on exponential prefix sets`() {
+        val layers = 30
+        val starts = IntArray(layers + 1) { it * 8 }
+        val transitions = LongArray(layers * 8)
+        for (i in 0 until layers) {
+            val base = i * 8
+            transitions[base] = 0L
+            transitions[base + 1] = 0L
+            transitions[base + 2] = 0L
+            transitions[base + 3] = 0L
+            transitions[base + 4] = 0L
+            transitions[base + 5] = 0L
+            transitions[base + 6] = 0L
+            transitions[base + 7] = 1L shl i
+        }
+        val costVar = layers
+        val factor = Mdd(
+            seq = IntArray(layers) { it },
+            numStatesPerLayer = IntArray(layers + 1) { 1 },
+            layerStarts = starts,
+            transitions = transitions,
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 4,
+            cost = costVar,
+        )
+        val domains = Array(layers + 1) { i ->
+            if (i == costVar) IntDomain(0L, (1L shl layers) - 1L) else IntDomain(0L, 0L)
+        }
+        val problem = Problem(0, layers + 1, domains, arrayOf<Factor>(factor))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        for (i in 0 until layers) state.assignment.setInt(i, 0L)
+        state.assignment.setInt(costVar, 1L shl (layers - 1))
+        val invariant = state.factors[0] as SteppedIntInvariant
+
+        val initSteps = invariant.initializeSteps(state, 0).take(10).count()
+        assertEquals(10, initSteps)
+
+        state.assignment.setInt(costVar, 0L)
+        state.recompute()
+        assertEquals(0, invariant.violationDegree(state, 0))
+
+        state.assignment.setInt(costVar, 1L shl (layers - 1))
+        val moveSteps = invariant.applyIntSetSteps(state, 0, costVar, 0L).take(10).count()
+        assertEquals(10, moveSteps)
     }
 }

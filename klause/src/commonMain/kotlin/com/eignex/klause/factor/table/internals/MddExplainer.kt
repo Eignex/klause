@@ -12,6 +12,13 @@ import com.eignex.klause.propagation.reasonOf
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
+import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.plus
 
 // Reasons for Mdd deductions as cuts of the layered diagram over the domains at a past undo-log position. An edge
 // on `[lo, hi]` from layer `i` is live while `[lo, hi]` overlaps `seq(i)`'s domain, and a cut edge cites the
@@ -144,21 +151,37 @@ internal class MddExplainer(
 
     fun costBound(state: PropagationState, lower: Boolean, atTrail: Int): IntArray {
         val cut = Cut(state, atTrail)
-        cut.cutLighter(lower, cut.livePathWeight(lower))
+        val bound = cut.livePathWeight(lower) ?: return cut.literals()
+        cut.cutLighter(lower, bound)
         return cut.literals()
     }
 
-    // The diagram still accepts a word, so the conflict is its weight against the cost's bounds: every live path
-    // weighs more than the cost's upper bound allows, or less than its lower bound.
+    // The diagram still accepts a word, so the conflict is its weight against the cost domain: every live path
+    // lies above the cost's upper bound, below its lower bound, or misses the fixed cost between the extrema.
     private fun costConflict(state: PropagationState, cut: Cut): IntArray {
         val d = state.domainAt(cost, cut.atTrail)
         val root = state.rootDomains[cost]
-        if (cut.livePathWeight(lower = true) > d.max) {
-            if (d.max < root.max) cut.add(Lit.make(state.atomVarLe(cost, d.max), false))
-            cut.cutLighter(lower = true, bound = d.max + 1)
-        } else {
-            if (d.min > root.min) cut.add(Lit.make(state.atomVarGe(cost, d.min), false))
-            cut.cutLighter(lower = false, bound = d.min - 1)
+        val dMin = bigIntOf(d.min)
+        val dMax = bigIntOf(d.max)
+        val minLive = cut.livePathWeight(lower = true)
+        val maxLive = cut.livePathWeight(lower = false)
+        when {
+            minLive == null || maxLive == null -> {
+                for (q in accepting) if (q in 0 until numStatesPerLayer[n]) cut.unreachable(n, q)
+            }
+            minLive > dMax -> {
+                if (d.max < root.max) cut.add(Lit.make(state.atomVarLe(cost, d.max), false))
+                cut.cutLighter(lower = true, bound = dMax + BIG_ONE)
+            }
+            maxLive < dMin -> {
+                if (d.min > root.min) cut.add(Lit.make(state.atomVarGe(cost, d.min), false))
+                cut.cutLighter(lower = false, bound = dMin - BIG_ONE)
+            }
+            else -> {
+                if (d.min > root.min) cut.add(Lit.make(state.atomVarGe(cost, d.min), false))
+                if (d.max < root.max) cut.add(Lit.make(state.atomVarLe(cost, d.max), false))
+                cut.cutReachingInterval(dMin, dMax)
+            }
         }
         return cut.literals()
     }
@@ -270,62 +293,82 @@ internal class MddExplainer(
             }
         }
 
-        fun livePathWeight(lower: Boolean): Long {
+        fun livePathWeight(lower: Boolean): BigInt? {
             val best = extremeFromRoot(lower, live = true)
-            var w = if (lower) INF else -INF
+            var result: BigInt? = null
             for (q in accepting) {
                 state.checkFiniteWork()
                 if (q !in 0 until numStatesPerLayer[n]) continue
-                w = if (lower) minOf(w, best[n][q]) else maxOf(w, best[n][q])
+                val cand = best[n][q] ?: continue
+                if (result == null || (if (lower) cand < result else cand > result)) result = cand
             }
-            return w
+            return result
         }
 
         // Cites each cut edge on an uncut path lighter than `bound` (`lower`), or heavier than it otherwise.
-        fun cutLighter(lower: Boolean, bound: Long) {
+        fun cutLighter(lower: Boolean, bound: BigInt) {
             val from = extremeFromRoot(lower, live = false)
             val to = extremeToAccept(lower)
-            val none = if (lower) INF else -INF
             for (i in 0 until n) {
                 state.checkFiniteWork()
                 forEachRecord(i) { src, lo, hi, dst, w ->
                     if (contains(i, lo, hi)) return@forEachRecord
-                    val a = from[i][src]
-                    val b = to[i + 1][dst]
-                    if (a == none || b == none) return@forEachRecord
-                    val through = a + w + b
+                    val a = from[i][src] ?: return@forEachRecord
+                    val b = to[i + 1][dst] ?: return@forEachRecord
+                    val through = a + bigIntOf(w) + b
                     if (if (lower) through < bound else through > bound) citeRange(i, lo, hi)
                 }
             }
         }
 
+        // Cites each cut edge on an uncut accepting path whose weight interval overlaps [lo, hi].
+        fun cutReachingInterval(lo: BigInt, hi: BigInt) {
+            val minFrom = extremeFromRoot(lower = true, live = false)
+            val maxFrom = extremeFromRoot(lower = false, live = false)
+            val minTo = extremeToAccept(lower = true)
+            val maxTo = extremeToAccept(lower = false)
+            for (i in 0 until n) {
+                state.checkFiniteWork()
+                forEachRecord(i) { src, symLo, symHi, dst, w ->
+                    if (contains(i, symLo, symHi)) return@forEachRecord
+                    val aMin = minFrom[i][src] ?: return@forEachRecord
+                    val bMin = minTo[i + 1][dst] ?: return@forEachRecord
+                    val aMax = maxFrom[i][src] ?: return@forEachRecord
+                    val bMax = maxTo[i + 1][dst] ?: return@forEachRecord
+                    val bw = bigIntOf(w)
+                    if (aMin + bw + bMin <= hi && aMax + bw + bMax >= lo) citeRange(i, symLo, symHi)
+                }
+            }
+        }
+
         // Lightest (heaviest) weight from the root to each state, over live edges or the whole diagram.
-        private fun extremeFromRoot(lower: Boolean, live: Boolean): Array<LongArray> {
-            val none = if (lower) INF else -INF
-            val best = Array(n + 1) { LongArray(numStatesPerLayer[it]) { none } }
-            if (initial in 0 until numStatesPerLayer[0]) best[0][initial] = 0L
+        private fun extremeFromRoot(lower: Boolean, live: Boolean): Array<Array<BigInt?>> {
+            val best = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
+            if (initial in 0 until numStatesPerLayer[0]) best[0][initial] = BIG_ZERO
             for (i in 0 until n) {
                 state.checkFiniteWork()
                 forEachRecord(i) { src, lo, hi, dst, w ->
-                    if (best[i][src] == none || (live && !contains(i, lo, hi))) return@forEachRecord
-                    val c = best[i][src] + w
-                    if (if (lower) c < best[i + 1][dst] else c > best[i + 1][dst]) best[i + 1][dst] = c
+                    val base = best[i][src] ?: return@forEachRecord
+                    if (live && !contains(i, lo, hi)) return@forEachRecord
+                    val c = base + bigIntOf(w)
+                    val prev = best[i + 1][dst]
+                    if (prev == null || (if (lower) c < prev else c > prev)) best[i + 1][dst] = c
                 }
             }
             return best
         }
 
         // Lightest (heaviest) weight from each state to acceptance over the whole diagram.
-        private fun extremeToAccept(lower: Boolean): Array<LongArray> {
-            val none = if (lower) INF else -INF
-            val best = Array(n + 1) { LongArray(numStatesPerLayer[it]) { none } }
-            for (q in accepting) if (q in 0 until numStatesPerLayer[n]) best[n][q] = 0L
+        private fun extremeToAccept(lower: Boolean): Array<Array<BigInt?>> {
+            val best = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
+            for (q in accepting) if (q in 0 until numStatesPerLayer[n]) best[n][q] = BIG_ZERO
             for (i in n - 1 downTo 0) {
                 state.checkFiniteWork()
                 forEachRecord(i) { src, _, _, dst, w ->
-                    if (best[i + 1][dst] == none) return@forEachRecord
-                    val c = best[i + 1][dst] + w
-                    if (if (lower) c < best[i][src] else c > best[i][src]) best[i][src] = c
+                    val base = best[i + 1][dst] ?: return@forEachRecord
+                    val c = base + bigIntOf(w)
+                    val prev = best[i][src]
+                    if (prev == null || (if (lower) c < prev else c > prev)) best[i][src] = c
                 }
             }
             return best
@@ -393,9 +436,5 @@ internal class MddExplainer(
                 }
             }
         }
-    }
-
-    private companion object {
-        const val INF = Long.MAX_VALUE / 4
     }
 }

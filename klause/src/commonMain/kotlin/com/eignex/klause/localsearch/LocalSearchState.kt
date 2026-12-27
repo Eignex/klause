@@ -437,6 +437,24 @@ class LocalSearchState private constructor(
         }
     }
 
+    internal fun initializeFactorSteps(from: Int, end: Int): Sequence<Unit> = sequence {
+        for (id in from until end) {
+            val factor = factors[id]
+            if (factor is SteppedIntInvariant) {
+                yieldAll(factor.initializeSteps(this@LocalSearchState, id))
+            } else {
+                factor.initialize(this@LocalSearchState, id)
+            }
+            val deg = factor.violationDegree(this@LocalSearchState, id)
+            factorDegree[id] = deg
+            if (deg > 0) {
+                violated.add(id)
+                cost += deg
+            }
+            yield(Unit)
+        }
+    }
+
     /** Definitional cone index; when set, [apply] re-evaluates the affected cone after every move. */
     var invariants: InvariantNetwork? = null
         set(value) {
