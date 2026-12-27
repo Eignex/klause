@@ -47,7 +47,8 @@ internal object Xcsp3Mode : CliMode {
             )
         }
 
-        override fun output(context: RunContext): OutputProtocol = CompetitionOutput(streamFiniteWitness = false)
+        override fun output(context: RunContext): OutputProtocol =
+            CompetitionOutput(streamFiniteWitness = false, enumerate = context.options.enumerate)
 
         override fun parseWitness(rendered: String): ParsedWitness = parseXcspWitness(rendered)
     }

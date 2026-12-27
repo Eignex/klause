@@ -123,16 +123,20 @@ internal fun FlatZincCompiler.emitArrayBoolElement(c: FznConstraint, varArray: B
     expectArity(c, 3)
     val idx = resolveIntVar(c.args[0])
     val resultLit = resolveBoolLit(c.args[2])
-    val resultInt = booleanElementView(resultLit)
-    if (varArray) {
+    val arr = if (varArray) {
         val arrLits = evalBoolVarArray(c.args[1])
-        val arr = LongArray(arrLits.size) { booleanElementView(arrLits[it]).toLong() }
-        factors.add(Element(idx = idx, result = resultInt, arr = arr, arrIsVars = true, indexOffset = 1))
+        LongArray(arrLits.size) { booleanElementView(arrLits[it]).toLong() }
     } else {
         val arrConst = evalBoolConstArray(c.args[1])
-        val arr = LongArray(arrConst.size) { if (arrConst[it]) 1L else 0L }
-        factors.add(Element(idx = idx, result = resultInt, arr = arr, arrIsVars = false, indexOffset = 1))
+        LongArray(arrConst.size) { if (arrConst[it]) 1L else 0L }
     }
+    if (arr.isEmpty()) {
+        postFalseFactor()
+        return
+    }
+    factors.add(
+        Element(idx = idx, result = booleanElementView(resultLit), arr = arr, arrIsVars = varArray, indexOffset = 1),
+    )
 }
 
 internal fun FlatZincCompiler.channelBoolsToInts(lits: IntArray): IntArray = IntArray(lits.size) { i ->
@@ -168,6 +172,17 @@ internal fun FlatZincCompiler.emitTableBool(c: FznConstraint) {
     expectArity(c, 2)
     val xLits = evalBoolVarArray(c.args[0])
     val tuplesBool = evalBoolConstArray(c.args[1])
+    if (xLits.isEmpty()) {
+        if (tuplesBool.isNotEmpty()) failHere("table_bool: tuple table must be empty when variable array is empty")
+        unsupportedHere("table_bool: empty variable array cannot distinguish empty from nonempty row sets")
+    }
+    if (tuplesBool.isEmpty()) {
+        postFalseFactor()
+        return
+    }
+    if (tuplesBool.size % xLits.size != 0) {
+        failHere("table_bool: tuples length ${tuplesBool.size} is not a multiple of arity ${xLits.size}")
+    }
     val xs = channelBoolsToInts(xLits)
     val tuples = LongArray(tuplesBool.size) { if (tuplesBool[it]) 1L else 0L }
     factors.add(Table(xs, tuples))

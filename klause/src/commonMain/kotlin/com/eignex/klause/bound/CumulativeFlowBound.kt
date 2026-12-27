@@ -187,6 +187,11 @@ private class MaxFlow(degrees: IntArray, edgeCount: Int) {
     private val to = IntArrayList(edgeCount)
     private val cap = LongArrayList(edgeCount)
     private val head = Array(numNodes) { IntArrayList(degrees[it]) }
+    private val level = IntArray(numNodes)
+    private val iter = IntArray(numNodes)
+    private val nodes = IntArray(numNodes)
+    private val stackEdge = IntArray(numNodes)
+    private val stackFlow = LongArray(numNodes)
 
     fun addEdge(u: Int, v: Int, c: Long) {
         head[u].add(to.size)
@@ -199,15 +204,12 @@ private class MaxFlow(degrees: IntArray, edgeCount: Int) {
 
     fun solve(s: Int, t: Int, meter: BoundWorkMeter): Long {
         var total = 0L
-        val level = IntArray(numNodes)
-        val iter = IntArray(numNodes)
-        val queue = IntArray(numNodes)
         while (true) {
-            val reachable = bfs(s, t, level, queue, meter)
+            val reachable = bfs(s, t, meter)
             if (reachable <= 0) break
             for (i in iter.indices) iter[i] = 0
             while (!meter.stopped) {
-                val f = dfs(s, t, Long.MAX_VALUE, level, iter, meter)
+                val f = augment(s, t, meter)
                 if (f == 0L) break
                 total = addExact(total, f)
             }
@@ -217,49 +219,75 @@ private class MaxFlow(degrees: IntArray, edgeCount: Int) {
     }
 
     // Returns 1 if `t` is reachable, 0 if not, or -1 if stopped by work budget or cancellation.
-    private fun bfs(s: Int, t: Int, level: IntArray, queue: IntArray, meter: BoundWorkMeter): Int {
+    private fun bfs(s: Int, t: Int, meter: BoundWorkMeter): Int {
         for (i in level.indices) level[i] = -1
         level[s] = 0
-        queue[0] = s
+        nodes[0] = s
         var size = 1
         var qi = 0
         while (qi < size) {
-            val u = queue[qi++]
+            val u = nodes[qi++]
             val edges = head[u]
             if (!meter.charge(edges.size.toLong().coerceAtLeast(1L))) return -1
             for (j in 0 until edges.size) {
                 val e = edges[j]
                 if (cap[e] > 0L && level[to[e]] < 0) {
                     level[to[e]] = level[u] + 1
-                    queue[size++] = to[e]
+                    nodes[size++] = to[e]
                 }
             }
         }
         return if (level[t] >= 0) 1 else 0
     }
 
-    private fun dfs(u: Int, t: Int, pushed: Long, level: IntArray, iter: IntArray, meter: BoundWorkMeter): Long {
-        if (u == t) return pushed
-        val edges = head[u]
+    // Iterative blocking-flow augmentation so long level paths stay off the call stack.
+    private fun augment(s: Int, t: Int, meter: BoundWorkMeter): Long {
+        var top = 0
+        nodes[0] = s
+        stackFlow[0] = Long.MAX_VALUE
         var inspected = 0L
-        while (iter[u] < edges.size) {
-            val e = edges[iter[u]]
-            val v = to[e]
-            inspected++
-            if ((inspected and 0xFFL) == 0L && !meter.charge(inspected)) return 0L
-            if (cap[e] > 0L && level[v] == level[u] + 1) {
-                val d = dfs(v, t, minOf(pushed, cap[e]), level, iter, meter)
-                if (meter.stopped) return 0L
-                if (d > 0L) {
-                    if (!meter.charge(inspected)) return 0L
-                    cap[e] -= d
-                    cap[e xor 1] += d
-                    return d
-                }
+        while (top >= 0) {
+            val u = nodes[top]
+            if (u == t) {
+                return if (inspected > 0L && !meter.charge(inspected)) 0L else pushPath(top)
             }
-            iter[u]++
+            val edges = head[u]
+            var advanced = false
+            while (iter[u] < edges.size) {
+                val e = edges[iter[u]]
+                val v = to[e]
+                inspected++
+                if ((inspected and 0xFFL) == 0L) {
+                    if (!meter.charge(inspected)) return 0L
+                    inspected = 0L
+                }
+                if (cap[e] > 0L && level[v] == level[u] + 1) {
+                    top++
+                    nodes[top] = v
+                    stackEdge[top] = e
+                    stackFlow[top] = minOf(stackFlow[top - 1], cap[e])
+                    advanced = true
+                    break
+                }
+                iter[u]++
+            }
+            if (!advanced) {
+                level[u] = -1
+                top--
+                if (top >= 0) iter[nodes[top]]++
+            }
         }
         if (inspected > 0L) meter.charge(inspected)
         return 0L
+    }
+
+    private fun pushPath(top: Int): Long {
+        val pushed = stackFlow[top]
+        for (i in 1..top) {
+            val e = stackEdge[i]
+            cap[e] -= pushed
+            cap[e xor 1] += pushed
+        }
+        return pushed
     }
 }

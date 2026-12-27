@@ -58,4 +58,21 @@ class AbsInvariantTest {
         assertTrue(state.factors[0].isViolated(state, 0))
         assertTrue(state.cost > 0L)
     }
+
+    @Test
+    fun `int max soft cap should keep large residual positive during recompute`() {
+        val source = Problem(
+            0,
+            2,
+            arrayOf(IntDomain(0L, 2_147_483_648L), IntDomain(0L, 0L)),
+            arrayOf(Abs(0, 1)),
+        )
+        val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
+        state.violationSoftCap = Int.MAX_VALUE
+        state.assignAndRecompute(2_147_483_648L, 0L)
+
+        assertEquals(Int.MAX_VALUE, state.factors[0].violationDegree(state, 0))
+        assertEquals(Int.MAX_VALUE.toLong(), state.cost)
+        assertEquals(1, state.violated.size)
+    }
 }

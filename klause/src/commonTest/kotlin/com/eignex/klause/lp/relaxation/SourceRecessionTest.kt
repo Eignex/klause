@@ -20,6 +20,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import kotlin.math.pow
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -362,6 +363,61 @@ class SourceRecessionTest {
         assertEquals(
             false,
             problem.provesNumericalUnboundedWithinTolerance(objective, origin, doubleArrayOf(1.0), tenth),
+        )
+    }
+
+    @Test
+    fun `numerical ray check should reject an overflowing sum of row slope magnitudes`() {
+        val tol = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10_000_000)))
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf(
+                realRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), LinearOp.EQ, 0.0),
+                realRow(intArrayOf(0, 1), doubleArrayOf(1e308, -9e307), LinearOp.LE, 0.0),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+            semantics = SourceSemantics(
+                SourceFormat.IR,
+                floats = FloatSemantics.Continuous,
+                feasibilityTolerance = tol,
+            ).resolve(),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0, 0.0))
+        val origin = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.0, 0.0))
+
+        assertEquals(
+            false,
+            problem.provesNumericalUnboundedWithinTolerance(objective, origin, doubleArrayOf(1.0, 1.0), tol),
+        )
+    }
+
+    @Test
+    fun `numerical ray check should reject a positive single term slope under subnormal underflow`() {
+        val tol = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10_000_000)))
+        val problem = Problem(
+            numBoolVars = 0,
+            numIntVars = 0,
+            intDomains = emptyArray(),
+            factors = arrayOf(realRow(intArrayOf(0), doubleArrayOf(2.0.pow(-600)), LinearOp.LE, 0.0)),
+            numRealVars = 1,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
+            semantics = SourceSemantics(
+                SourceFormat.IR,
+                floats = FloatSemantics.Continuous,
+                feasibilityTolerance = tol,
+            ).resolve(),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
+        val origin = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.0))
+
+        assertEquals(
+            false,
+            problem.provesNumericalUnboundedWithinTolerance(objective, origin, doubleArrayOf(2.0.pow(-474)), tol),
         )
     }
 }

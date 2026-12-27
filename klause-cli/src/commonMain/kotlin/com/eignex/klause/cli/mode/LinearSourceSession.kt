@@ -149,6 +149,7 @@ internal abstract class LinearSourceSession(private val format: SourceFormat) : 
             analytic = output.analytic,
             numerical = output.numerical,
             format = format,
+            enumerate = context.options.enumerate,
         )
     }
 
@@ -227,7 +228,8 @@ internal class LinearSourceOutput(
     private val numerical: Boolean = false,
     private val format: SourceFormat = SourceFormat.MPS,
     private val analytic: Boolean = false,
-) : BufferedArithmeticOutput() {
+    enumerate: Boolean = false,
+) : BufferedArithmeticOutput(streamEnumeratedWitness = enumerate) {
     private fun witnessQualification(witness: LinearSourceWitness): String =
         if (numerical || !witness.exact) "$format source tolerance witness"
         else "exact $sourceScope $format source witness"

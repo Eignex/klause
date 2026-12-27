@@ -22,7 +22,7 @@ internal class GaussianXorPropagator(private val constraints: List<Xor>, val boo
     private val rowRhs: IntArray
 
     init {
-        colOfVar = MutableIntIntMap(boolVars.size * 2)
+        colOfVar = MutableIntIntMap(maxOf(boolVars.size * 2, 4))
         for (i in boolVars.indices) colOfVar.put(boolVars[i], i)
         words = (boolVars.size + 63) ushr 6
 

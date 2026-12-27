@@ -354,10 +354,12 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         alreadyShared: ((Long) -> Boolean?)?,
         cancelled: () -> Boolean,
         out: MutableList<SharedClause>,
+        minAdmissionKey: Long = 0L,
     ): Boolean {
         if (maxLen <= 0) return true
+        val start = firstRowAtLeast(minAdmissionKey)
         var tokens = initialTokens
-        for (i in rows.indices) {
+        for (i in start until rows.size) {
             if (cancelled()) return false
             val row = rows[i]
             if (row.retired || (skipPermanent && row.permanent) || row.origin != OWN_ORIGIN) continue
@@ -379,6 +381,18 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
             if (!ok) return false
         }
         return true
+    }
+
+    private fun firstRowAtLeast(minAdmissionKey: Long): Int {
+        if (minAdmissionKey <= 0L || rows.isEmpty()) return 0
+        if (rows[rows.size - 1].admissionKey < minAdmissionKey) return rows.size
+        var lo = 0
+        var hi = rows.size
+        while (lo < hi) {
+            val mid = (lo + hi) ushr 1
+            if (rows[mid].admissionKey < minAdmissionKey) lo = mid + 1 else hi = mid
+        }
+        return lo
     }
 
     fun onRetraction(newTrailSize: Int, newLevel: Int) = retractRows(newTrailSize, newLevel) { rowId, row ->

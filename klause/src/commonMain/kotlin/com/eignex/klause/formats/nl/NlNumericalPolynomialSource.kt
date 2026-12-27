@@ -32,8 +32,10 @@ internal class NlNumericalPolynomialSource(
     complementaryRows: Map<Int, NlComplementarity>,
     logicalRows: List<NlNumericalLogicalRow>,
     private val objective: NlNumericalExpression?,
+    unconditionalDefinitions: Set<Int> = definitions.keys,
 ) : SourceSemanticsOwner {
     private val definitions = definitions.toMap()
+    private val unconditionalDefinitions = unconditionalDefinitions.toSet()
     private val bodies = bodies.toMap()
     private val complementaryRows = complementaryRows.toMap()
     private val logicalRows = logicalRows.toList()
@@ -45,6 +47,7 @@ internal class NlNumericalPolynomialSource(
         val lifting = PolynomialQuadraticLifting(graph, stop)
         val declared = source.variableValues.size
         val captured = HashMap<Int, Int>()
+        val commonValid = HashMap<Int, Int>()
         val shared = sharedGuards(stop)
         val activations = HashMap<NlEvaluationGuard, Int>()
         val retainedPredicates = HashMap<NlEvaluationGuard, LinearSourceExtension.Logical>()
@@ -101,43 +104,85 @@ internal class NlNumericalPolynomialSource(
             return definition.activeWhen?.let { select(scopedPredicate(it), coordinate, inactive()) } ?: coordinate
         }
 
-        fun captureUnary(definition: NlNumericalDefinition.Unary, operation: NlUnaryOperation): Int {
+        fun captureUnary(
+            definition: NlNumericalDefinition.Unary,
+            operation: NlUnaryOperation,
+            validityCollector: MutableList<LinearSourceExtension.Logical>?,
+        ): Int {
             fun operand(inactive: () -> Int) = guardedOperand(definition, definition.argument, inactive)
+            fun masked(inDomain: (Int) -> LinearSourceExtension.Logical, inactive: () -> Int): Int {
+                val active = operand(inactive)
+                if (validityCollector == null) return active
+                val valid = inDomain(active)
+                validityCollector += valid
+                return select(valid, active, inactive())
+            }
             return when (operation) {
-                NlUnaryOperation.PrincipalRoot -> graph.principalRoot(operand { zero })
+                NlUnaryOperation.PrincipalRoot ->
+                    graph.principalRoot(masked({ columnComparison(it, PolynomialRelation.GE) }, { zero }))
                 NlUnaryOperation.Exponential -> graph.exponential(operand { zero })
-                NlUnaryOperation.Logarithm -> graph.logarithm(operand { unit })
-                is NlUnaryOperation.Circular -> graph.circular(operation.function, operand { zero })
+                NlUnaryOperation.Logarithm ->
+                    graph.logarithm(masked({ columnComparison(it, PolynomialRelation.GT) }, { unit }))
+                is NlUnaryOperation.Circular -> when (operation.function) {
+                    CircularFunction.ASIN, CircularFunction.ACOS -> graph.circular(
+                        operation.function,
+                        masked({ arg ->
+                            conjoinLogical(listOf(
+                                columnComparison(arg, PolynomialRelation.GE, BigFraction.MINUS_ONE),
+                                columnComparison(arg, PolynomialRelation.LE, BigFraction.ONE),
+                            ))
+                        }, { zero }),
+                    )
+                    CircularFunction.TAN -> graph.circular(
+                        CircularFunction.TAN,
+                        masked({ arg ->
+                            columnComparison(graph.circular(CircularFunction.COS, arg), PolynomialRelation.NE)
+                        }, { zero }),
+                    )
+                    CircularFunction.SIN, CircularFunction.COS, CircularFunction.ATAN ->
+                        graph.circular(operation.function, operand { zero })
+                }
                 is NlUnaryOperation.Elementary -> {
-                    val argument = lifting.coordinate(capture(definition.argument))
-                    val safeDefault = if (operation.function == SourceElementaryFunction.ACOSH) unit else zero
-                    val selected = definition.activeWhen?.let { guard ->
-                        select(scopedPredicate(guard), argument, safeDefault)
-                    } ?: argument
+                    val selected = if (operation.function == SourceElementaryFunction.ACOSH) {
+                        masked({ columnComparison(it, PolynomialRelation.GE, BigFraction.ONE) }, { unit })
+                    } else {
+                        operand { zero }
+                    }
                     graph.elementary(operation.function, selected)
                 }
             }
         }
 
-        fun captureDefinitions(definitions: List<NlNumericalDefinition>) {
+        fun captureDefinitions(
+            definitions: List<NlNumericalDefinition>,
+            validityCollector: MutableList<LinearSourceExtension.Logical>?,
+        ) {
             for (definition in definitions) {
                 stop.polynomialSourceCheckpoint(1L)
                 captured.getOrPut(definition.id) {
                     when (definition) {
                         is NlNumericalDefinition.Quotient -> {
                             val numerator = capture(definition.numerator)
-                            val denominator = lifting.coordinate(capture(definition.denominator))
                             // The reciprocal stays defined when the original branch is inactive.
-                            val selected = definition.activeWhen?.let { guard ->
-                                val condition = scopedPredicate(guard)
-                                extensions += condition.withNonzeroTest(denominator, implication = true)
-                                select(condition, denominator, unit)
-                            } ?: denominator
+                            val selected = if (validityCollector != null) {
+                                val active = guardedOperand(definition, definition.denominator) { unit }
+                                val inDomain = columnComparison(active, PolynomialRelation.NE)
+                                validityCollector += inDomain
+                                select(inDomain, active, unit)
+                            } else {
+                                val denominator = lifting.coordinate(capture(definition.denominator))
+                                definition.activeWhen?.let { guard ->
+                                    val condition = scopedPredicate(guard)
+                                    extensions += condition.withNonzeroTest(denominator, implication = true)
+                                    select(condition, denominator, unit)
+                                } ?: denominator
+                            }
                             val reciprocal = lifting.variable(graph.reciprocal(selected))
                             lifting.coordinate(lifting.multiply(numerator, reciprocal))
                         }
 
-                        is NlNumericalDefinition.Unary -> captureUnary(definition, definition.operation)
+                        is NlNumericalDefinition.Unary ->
+                            captureUnary(definition, definition.operation, validityCollector)
 
                         is NlNumericalDefinition.Atan2 -> {
                             // Its operands carry their own evaluation guards, and the angle has no domain restriction.
@@ -156,13 +201,18 @@ internal class NlNumericalPolynomialSource(
                             val valid = logical(definition.condition)
                             val guard = definition.activeWhen
                             val empty = definition.condition == PolynomialRealFormula.Constant(false)
-                            if (guard == null) {
+                            if (validityCollector != null) {
+                                validityCollector += when {
+                                    guard == null -> valid
+                                    empty -> negateLogical(scopedPredicate(guard))
+                                    else -> implyLogical(scopedPredicate(guard), valid)
+                                }
+                            } else if (guard == null) {
                                 extensions += valid
                             } else {
                                 val active = scopedPredicate(guard)
                                 extensions += if (empty) {
-                                    LinearSourceExtension.Logical(active.nodes + LinearSourcePredicate.Not(active.root),
-                                        active.nodes.size)
+                                    negateLogical(active)
                                 } else {
                                     val truth = select(valid, unit, zero)
                                     active.withNonzeroTest(truth, implication = true)
@@ -183,15 +233,42 @@ internal class NlNumericalPolynomialSource(
                 }
             }
         }
+        fun captureCommonUses(
+            uses: List<NlCommonUse>,
+            validityCollector: MutableList<LinearSourceExtension.Logical>?,
+        ) {
+            for (use in uses) {
+                stop.polynomialSourceCheckpoint(1L)
+                val validCol = commonValid[use.commonId] ?: continue
+                val guard = use.activeWhen
+                val obligation = if (guard == null) {
+                    columnComparison(validCol, PolynomialRelation.NE)
+                } else {
+                    scopedPredicate(guard).withNonzeroTest(validCol, implication = true)
+                }
+                if (validityCollector != null) validityCollector += obligation else extensions += obligation
+            }
+        }
         fun captureNumber(
             number: NlNumericalExpression,
             terms: List<LinearSourceTerm> = emptyList(),
+            validityCollector: MutableList<LinearSourceExtension.Logical>? = null,
         ): PolynomialQuadraticLifting.Affine {
-            captureDefinitions(number.definitions)
+            captureDefinitions(number.definitions, validityCollector)
+            captureCommonUses(number.commonUses, validityCollector)
             return capture(combineNlTerms(number.expression, terms))
         }
-        for ((id, definition) in definitions) captured[id] = lifting.coordinate(captureNumber(definition))
-        for (row in logicalRows) captureDefinitions(row.definitions)
+        for ((id, definition) in definitions) {
+            val obligations = if (id in unconditionalDefinitions) null else ArrayList<LinearSourceExtension.Logical>()
+            captured[id] = lifting.coordinate(captureNumber(definition, validityCollector = obligations))
+            if (!obligations.isNullOrEmpty()) {
+                commonValid[id] = select(conjoinLogical(obligations), unit, zero)
+            }
+        }
+        for (row in logicalRows) {
+            captureDefinitions(row.definitions, validityCollector = null)
+            captureCommonUses(row.commonUses, validityCollector = null)
+        }
         extensions += logicalRows.map { it.formula }.liftLogicalSource(::capture, ::isRealColumn, stop)
         val rows = source.rowValues.mapIndexed { index, row ->
             stop.polynomialSourceCheckpoint(1L + row.termValues.size)
@@ -226,17 +303,26 @@ internal class NlNumericalPolynomialSource(
     }
 
     private fun sharedGuards(stop: ExecutionControl): Set<NlEvaluationGuard> {
-        val scopes = sequenceOf(
-            definitions.values.asSequence().flatMap { it.definitions.asSequence() },
-            bodies.values.asSequence().flatMap { it.definitions.asSequence() },
-            logicalRows.asSequence().flatMap { it.definitions.asSequence() },
-            objective?.definitions.orEmpty().asSequence(),
+        val expressions = sequenceOf(
+            definitions.values.asSequence(),
+            bodies.values.asSequence(),
+            objective?.let { sequenceOf(it) }.orEmpty(),
+        ).flatten()
+        val guards = sequenceOf(
+            expressions.flatMap { expr ->
+                expr.definitions.asSequence().mapNotNull { (it as? NlNumericalDefinition.Partial)?.activeWhen } +
+                    expr.commonUses.asSequence().mapNotNull { it.activeWhen }
+            },
+            logicalRows.asSequence().flatMap { row ->
+                row.definitions.asSequence().mapNotNull { (it as? NlNumericalDefinition.Partial)?.activeWhen } +
+                    row.commonUses.asSequence().mapNotNull { it.activeWhen }
+            },
         ).flatten()
         val visited = HashSet<NlEvaluationGuard>()
         val shared = HashSet<NlEvaluationGuard>()
-        for (definition in scopes) {
+        for (initial in guards) {
             stop.polynomialSourceCheckpoint(1L)
-            var guard = (definition as? NlNumericalDefinition.Partial)?.activeWhen
+            var guard: NlEvaluationGuard? = initial
             while (guard != null && visited.add(guard)) {
                 stop.polynomialSourceCheckpoint(1L)
                 guard = guard.parent
@@ -249,14 +335,18 @@ internal class NlNumericalPolynomialSource(
 
 internal class NlEvaluationGuard(val condition: PolynomialRealFormula, val parent: NlEvaluationGuard?)
 
+internal data class NlCommonUse(val commonId: Int, val activeWhen: NlEvaluationGuard?)
+
 internal data class NlNumericalExpression(
     val expression: PolynomialExpression,
     val definitions: List<NlNumericalDefinition>,
+    val commonUses: List<NlCommonUse> = emptyList(),
 )
 
 internal data class NlNumericalLogicalRow(
     val formula: PolynomialRealFormula,
     val definitions: List<NlNumericalDefinition>,
+    val commonUses: List<NlCommonUse> = emptyList(),
 )
 
 internal sealed interface NlUnaryOperation {
@@ -333,6 +423,61 @@ internal sealed interface NlNumericalDefinition {
         override val operands: List<PolynomialExpression> get() = listOf(whenTrue, whenFalse)
         override val conditions get() = listOf(condition)
     }
+}
+
+private fun columnComparison(
+    column: Int,
+    relation: PolynomialRelation,
+    bound: BigFraction = BigFraction.ZERO,
+): LinearSourceExtension.Logical {
+    val operand = LinearSourcePredicate.Affine(
+        listOf(LinearSourceTerm(column, SemanticRational.ONE)),
+        bound.negated(),
+    )
+    return LinearSourceExtension.Logical(listOf(LinearSourcePredicate.Comparison(operand, relation)), 0)
+}
+
+private fun negateLogical(predicate: LinearSourceExtension.Logical): LinearSourceExtension.Logical =
+    LinearSourceExtension.Logical(predicate.nodes + LinearSourcePredicate.Not(predicate.root), predicate.nodes.size)
+
+private fun LinearSourceExtension.Logical.appendInto(target: MutableList<LinearSourcePredicate>): Int {
+    val offset = target.size
+    for (node in nodes) {
+        target += when (node) {
+            is LinearSourcePredicate.Fixed,
+            is LinearSourcePredicate.Comparison,
+            is LinearSourcePredicate.Distinct,
+            -> node
+            is LinearSourcePredicate.Not -> LinearSourcePredicate.Not(node.operand + offset)
+            is LinearSourcePredicate.Junction -> LinearSourcePredicate.Junction(
+                node.operands.map { it + offset }, node.conjunction,
+            )
+        }
+    }
+    return root + offset
+}
+
+private fun conjoinLogical(predicates: List<LinearSourceExtension.Logical>): LinearSourceExtension.Logical {
+    if (predicates.size == 1) return predicates.single()
+    val nodes = ArrayList<LinearSourcePredicate>()
+    val roots = predicates.map { it.appendInto(nodes) }
+    val root = nodes.size
+    nodes += LinearSourcePredicate.Junction(roots, conjunction = true)
+    return LinearSourceExtension.Logical(nodes, root)
+}
+
+private fun implyLogical(
+    premise: LinearSourceExtension.Logical,
+    conclusion: LinearSourceExtension.Logical,
+): LinearSourceExtension.Logical {
+    val nodes = ArrayList<LinearSourcePredicate>(premise.nodes.size + conclusion.nodes.size + 2)
+    val premiseRoot = premise.appendInto(nodes)
+    val negated = nodes.size
+    nodes += LinearSourcePredicate.Not(premiseRoot)
+    val conclusionRoot = conclusion.appendInto(nodes)
+    val root = nodes.size
+    nodes += LinearSourcePredicate.Junction(listOf(negated, conclusionRoot), conjunction = false)
+    return LinearSourceExtension.Logical(nodes, root)
 }
 
 private fun LinearSourceExtension.Logical.withNonzeroTest(

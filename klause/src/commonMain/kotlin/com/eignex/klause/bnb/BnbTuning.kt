@@ -103,6 +103,16 @@ internal data class BnbTuning(
     // compact while root cuts remain active across the entire tree.
     val spatialNodeBqpRltMaxDepth: Int = 4,
     val spatialNodeBqpRltMaxCuts: Int = 8,
+    // Lazy McCormick separation for numerical spatial B&B: when the expression graph has more than
+    // `spatialLazyMcCormickThreshold` bilinear Product ops, skip eager 4-plane McCormick emission in
+    // `buildNodeEstimatorRows` and separate at most `spatialLazyMcCormickMaxCutsPerRound` violated high-efficacy
+    // McCormick cuts per root/node cut round, keeping large QPLIB/MINLPLib root LPs compact.
+    val spatialLazyMcCormickThreshold: Int = 512,
+    val spatialLazyMcCormickMaxCutsPerRound: Int = 128,
+    // Maximum connected-component dimension for dense indefinite cyclic-Jacobi eigendecomposition reformulation
+    // in numerical spatial B&B; larger indefinite blocks keep their original Product ops (handled by lazy
+    // McCormick separation).
+    val spatialQuadraticReformulationMaxEigenDim: Int = 64,
     // Exact linear compact frontier refutations: exceeding frontierRefutationMaxEntries evicts the oldest entry
     // in FIFO order; frontierRefutationWorkDivisor funds cumulative refutation work and per-verification budgets
     // as a 1/divisor share of granted source LP work (and remaining allocation), pausing further caching,
@@ -156,6 +166,11 @@ internal data class BnbTuning(
         require(maxGuardCoefficient > 0L) { "maxGuardCoefficient must be > 0" }
         require(spatialNodeBqpRltMaxDepth >= 0) { "spatialNodeBqpRltMaxDepth must be >= 0" }
         require(spatialNodeBqpRltMaxCuts >= 0) { "spatialNodeBqpRltMaxCuts must be >= 0" }
+        require(spatialLazyMcCormickThreshold >= 0) { "spatialLazyMcCormickThreshold must be >= 0" }
+        require(spatialLazyMcCormickMaxCutsPerRound > 0) { "spatialLazyMcCormickMaxCutsPerRound must be > 0" }
+        require(spatialQuadraticReformulationMaxEigenDim >= 0) {
+            "spatialQuadraticReformulationMaxEigenDim must be >= 0"
+        }
         require(frontierRefutationMaxEntries > 0) { "frontierRefutationMaxEntries must be > 0" }
         require(frontierRefutationWorkDivisor >= 1L) { "frontierRefutationWorkDivisor must be >= 1" }
         require(compactRefutationMaxDepth > 0) { "compactRefutationMaxDepth must be > 0" }

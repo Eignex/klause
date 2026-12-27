@@ -454,4 +454,20 @@ class DefinitionalSweepTest {
         assertEquals(false, net.isDefinedInt(3))
         assertEquals(true, net.isDefinedInt(2))
     }
+
+    @Test
+    fun `infer should handle a deep array min max definition chain without overflowing the stack`() {
+        val depth = 15_000
+        val factors = Array<Factor>(depth) { i -> ArrayMinMax(i, intArrayOf(i + 1, depth), max = true) }
+        val hints = IntArray(depth) { it }
+        val domains = Array(depth + 1) { IntDomain(0, 10) }
+        val assignment = Assignment(0, depth + 1)
+        assignment.setInt(depth, 7L)
+
+        val sweep = assertNotNull(DefinitionalSweep.infer(factors, numIntVars = depth + 1, definedHints = hints))
+        sweep.sweep(assignment, domains)
+
+        assertEquals(depth, sweep.size)
+        assertEquals(7L, assignment.intValue(0))
+    }
 }

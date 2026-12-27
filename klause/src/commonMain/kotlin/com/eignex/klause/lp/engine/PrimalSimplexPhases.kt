@@ -136,7 +136,15 @@ internal class PrimalSimplexPhases(
 
             val spike = operations.spike(q)
             val dir = if (qAtLower) 1.0 else -1.0
-            val range = numerical.boundRangeD(q)
+            val canFlip = status[q] != VarStatus.FREE &&
+                if (qAtLower) model.hasFiniteUpper(q) else model.hasFiniteLower(q)
+            val range = if (!canFlip) {
+                Double.POSITIVE_INFINITY
+            } else if (!(numerical.upperD(q) - numerical.lowerD(q)).isFinite()) {
+                Double.POSITIVE_INFINITY
+            } else {
+                numerical.boundRangeD(q)
+            }
             var tMax = range
             var leaving = -1
             var leavingToUpper = false
@@ -164,9 +172,9 @@ internal class PrimalSimplexPhases(
                     val rate = -alphaI * dir // dβ_i/dt
                     if (abs(rate) < tolerance) return@forEachStored
                     val v = basicVar[i]
-                    val hi = if (model.hasFiniteUpper(v)) numerical.upperD(v) else Double.MAX_VALUE
-                    val lo = if (model.hasFiniteLower(v)) numerical.lowerD(v) else -Double.MAX_VALUE
-                    var t = Double.MAX_VALUE
+                    val hi = if (model.hasFiniteUpper(v)) numerical.upperD(v) else Double.POSITIVE_INFINITY
+                    val lo = if (model.hasFiniteLower(v)) numerical.lowerD(v) else Double.NEGATIVE_INFINITY
+                    var t = Double.POSITIVE_INFINITY
                     var toUpper = false
                     when {
                         // Below its lower bound: a rising β_i reaches feasibility at l_i and may leave.
@@ -181,11 +189,12 @@ internal class PrimalSimplexPhases(
                         // Feasible: blocks at whichever bound it heads toward.
                         rate < 0 && model.hasFiniteLower(v) -> t = (beta[i] - lo) / -rate
 
-                        rate > 0 && hi < Double.MAX_VALUE -> {
+                        rate > 0 && model.hasFiniteUpper(v) -> {
                             t = (hi - beta[i]) / rate
                             toUpper = true
                         }
                     }
+                    if (!t.isFinite()) return@forEachStored
                     val tieBreak = if (bland) v < leavingVar else i < leaving
                     if (t < tMax - tolerance || (leaving != -1 && t <= tMax + tolerance && tieBreak)) {
                         if (t < tMax) tMax = t
@@ -195,13 +204,13 @@ internal class PrimalSimplexPhases(
                     }
                 }
             }
-            if (tMax >= Double.MAX_VALUE) return PrimalPhaseResult.FAILED // no blocker
+            if (!canFlip && !tMax.isFinite()) return PrimalPhaseResult.FAILED // no blocker
             if (tMax <= tolerance) phaseOneDegenerate++ else phaseOneDegenerate = 0
             progressTrace?.step(SimplexPhase.PRIMAL_FEASIBILITY, tMax, tolerance, flip = leaving == -1)
             if (leaving == -1) {
-                if (phaseOneIncrementalValues) advancePhaseOneValues(spike, beta, dir * tMax)
+                if (phaseOneIncrementalValues && tMax.isFinite()) advancePhaseOneValues(spike, beta, dir * tMax)
                 status[q] = if (qAtLower) VarStatus.AT_UPPER else VarStatus.AT_LOWER
-                if (!phaseOneIncrementalValues || ++valueUpdates >= tuning.primalRefreshInterval) {
+                if (!phaseOneIncrementalValues || !tMax.isFinite() || ++valueUpdates >= tuning.primalRefreshInterval) {
                     operations.basicValues(beta)
                     valueUpdates = 0
                 }
@@ -250,8 +259,8 @@ internal class PrimalSimplexPhases(
             var violation = 0.0
             for (i in 0 until model.m) {
                 val column = basicVar[i]
-                val lower = if (model.hasFiniteLower(column)) numerical.lowerD(column) else -Double.MAX_VALUE
-                val upper = if (model.hasFiniteUpper(column)) numerical.upperD(column) else Double.MAX_VALUE
+                val lower = if (model.hasFiniteLower(column)) numerical.lowerD(column) else Double.NEGATIVE_INFINITY
+                val upper = if (model.hasFiniteUpper(column)) numerical.upperD(column) else Double.POSITIVE_INFINITY
                 gradient[i] = when {
                     beta[i] < lower - feasibilityTolerance -> {
                         violation += lower - beta[i]
@@ -429,7 +438,15 @@ internal class PrimalSimplexPhases(
 
             val spike = operations.spike(q)
             val dir = if (qAtLower) 1.0 else -1.0 // x_q moves by dir·t, t ≥ 0
-            val boundRange = numerical.boundRangeD(q)
+            val canFlip = status[q] != VarStatus.FREE &&
+                if (qAtLower) model.hasFiniteUpper(q) else model.hasFiniteLower(q)
+            val boundRange = if (!canFlip) {
+                Double.POSITIVE_INFINITY
+            } else if (!(numerical.upperD(q) - numerical.lowerD(q)).isFinite()) {
+                Double.POSITIVE_INFINITY
+            } else {
+                numerical.boundRangeD(q)
+            }
             var tMax = boundRange
             var leaving = -1
             var leavingToUpper = false
@@ -438,7 +455,7 @@ internal class PrimalSimplexPhases(
             if (bland || !useDevex) {
                 spike.forEachStored { i, alphaI ->
                     val rate = -alphaI * dir // dβ_i/dt
-                    var t = Double.MAX_VALUE
+                    var t = Double.POSITIVE_INFINITY
                     var toUpper = false
                     val v = basicVar[i]
                     if (rate < -tolerance && model.hasFiniteLower(v)) {
@@ -447,7 +464,7 @@ internal class PrimalSimplexPhases(
                         t = (numerical.upperD(v) - beta[i]) / rate // β_i rises to its upper bound
                         toUpper = true
                     }
-                    if (t == Double.MAX_VALUE) return@forEachStored
+                    if (!t.isFinite()) return@forEachStored
                     if (t < minTrueStep) minTrueStep = t
                     val accept =
                         t < tMax - tolerance ||
@@ -481,14 +498,14 @@ internal class PrimalSimplexPhases(
                         if (relaxed < harrisMax) harrisMax = relaxed
                     }
                 }
-                if (minTrueStep < Double.MAX_VALUE && (boundRange >= Double.MAX_VALUE || boundRange > harrisMax)) {
+                if (minTrueStep.isFinite() && (!boundRange.isFinite() || boundRange > harrisMax)) {
                     val limit = maxOf(harrisMax, minTrueStep)
                     var bestMag = -1.0
-                    var chosenT = Double.MAX_VALUE
+                    var chosenT = Double.POSITIVE_INFINITY
                     spike.forEachStored { i, alphaI ->
                         val rate = -alphaI * dir
                         val v = basicVar[i]
-                        var t = Double.MAX_VALUE
+                        var t = Double.POSITIVE_INFINITY
                         var toUpper = false
                         if (rate < -tolerance && model.hasFiniteLower(v)) {
                             t = (beta[i] - numerical.lowerD(v)) / -rate
@@ -515,7 +532,7 @@ internal class PrimalSimplexPhases(
                 progress.primalIterations--
                 continue
             }
-            if (minTrueStep >= Double.MAX_VALUE) {
+            if (!canFlip && !minTrueStep.isFinite()) {
                 if (valueUpdates > 0 || dualUpdates > 0) {
                     if (valueUpdates > 0) {
                         operations.basicValues(beta)

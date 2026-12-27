@@ -65,6 +65,16 @@ internal const val SHARED_CUT_POOL_CAP: Int = 4096
 // scheduling.
 internal const val BOOLEAN_PROOF_MAX_VARS: Int = 4096
 
+// Pure-clausal CDCL arm defaults: a larger learned-clause ceiling lets conflict-scheduled reductions scale the
+// store with sqrt(conflicts) instead of capping early; bounded inprocessing simplifies learned clauses once
+// warmup work is reached while capping each slice and spacing attempts by cooldown so small instances pay no
+// overhead and restarts never stall. Exceeding a slice cap defers remaining work to the next scheduled restart.
+internal const val CLAUSAL_MAX_LEARNED_CLAUSES: Int = 20_000
+internal const val CLAUSAL_INPROCESSING_CADENCE: Int = 8
+internal const val CLAUSAL_INPROCESSING_WORK: Long = 100_000L
+internal const val CLAUSAL_INPROCESSING_WARMUP_WORK: Long = 1_000_000L
+internal const val CLAUSAL_INPROCESSING_COOLDOWN: Long = 500_000L
+
 // WCNF Boolean-cost sweep: models above this Boolean count skip the sweep and use ordinary local search.
 internal const val WCNF_SWEEP_MAX_BOOLS: Int = 1_000_000
 

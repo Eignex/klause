@@ -24,6 +24,7 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.numbers.addExactOrNull
 
 internal fun FlatZincCompiler.emitAllDifferentExceptZero(c: FznConstraint) {
     expectArity(c, 1)
@@ -77,12 +78,15 @@ internal fun FlatZincCompiler.emitSort(c: FznConstraint) {
     expectArity(c, 2)
     val xs = evalIntVarArray(c.args[0])
     val ys = evalIntVarArray(c.args[1])
+    if (xs.size != ys.size) failHere("sort: input and output arrays must have the same length")
+    if (xs.isEmpty()) return
     factors.add(Sort(xs, ys))
 }
 
 internal fun FlatZincCompiler.emitSymmetricAllDifferent(c: FznConstraint) {
     expectArity(c, 1)
     val xs = evalIntVarArray(c.args[0])
+    if (xs.isEmpty()) return
     factors.add(SymmetricAllDifferent(xs, indexOffset = 1))
 }
 
@@ -93,12 +97,23 @@ internal fun FlatZincCompiler.emitRegular(c: FznConstraint) {
     val numSymbols = checkedIntConstant(evalIntConst(c.args[2]))
     val transitions = evalIntConstArrayLong(c.args[3])
     val q0 = checkedIntConstant(evalIntConst(c.args[4]))
-    val accepting: IntArray = when (val fSet = c.args[5]) {
-        is FznExpr.IntSetLit -> IntArray(fSet.values.size) { checkedIntConstant(fSet.values[it]) }
-        is FznExpr.IntRangeLit -> resolveSetLiteral(fSet)
-        else -> failHere("regular: expected set literal for F, got ${fSet::class.simpleName}")
+    val accepting = resolveSetLiteral(c.args[5])
+    validateRegularDfa(numStates, numSymbols, transitions.size, q0)
+    if (seq.isEmpty()) {
+        if (q0 !in accepting) postFalseFactor()
+        return
     }
     factors.add(Regular(seq, numStates, numSymbols, transitions, q0, accepting))
+}
+
+private fun FlatZincCompiler.validateRegularDfa(numStates: Int, numSymbols: Int, transitionCount: Int, q0: Int) {
+    if (numStates < 1) failHere("regular: Q must be at least 1, got $numStates")
+    if (numSymbols < 1) failHere("regular: S must be at least 1, got $numSymbols")
+    val expected = numStates.toLong() * numSymbols.toLong()
+    if (transitionCount.toLong() != expected) {
+        failHere("regular: transitions must have $expected entries, got $transitionCount")
+    }
+    if (q0 !in 1..numStates) failHere("regular: q0 ($q0) must be in 1..$numStates")
 }
 
 internal fun FlatZincCompiler.emitMdd(c: FznConstraint) {
@@ -169,6 +184,17 @@ internal fun FlatZincCompiler.emitTable(c: FznConstraint) {
     expectArity(c, 2)
     val xs = evalIntVarArray(c.args[0])
     val tuples = evalIntConstArrayLong(c.args[1])
+    if (xs.isEmpty()) {
+        if (tuples.isNotEmpty()) failHere("table: tuple table must be empty when variable array is empty")
+        unsupportedHere("table: empty variable array cannot distinguish empty from nonempty row sets")
+    }
+    if (tuples.isEmpty()) {
+        postFalseFactor()
+        return
+    }
+    if (tuples.size % xs.size != 0) {
+        failHere("table: tuples length ${tuples.size} is not a multiple of arity ${xs.size}")
+    }
     factors.add(Table(xs, tuples))
 }
 
@@ -219,6 +245,15 @@ internal fun FlatZincCompiler.emitNValue(c: FznConstraint, mode: NValue.Mode) {
     expectArity(c, 2)
     val n = resolveIntVar(c.args[0])
     val xs = evalIntVarArray(c.args[1])
+    if (xs.isEmpty()) {
+        val op = when (mode) {
+            NValue.Mode.Eq -> LinearOp.EQ
+            NValue.Mode.AtLeast -> LinearOp.LE
+            NValue.Mode.AtMost -> LinearOp.GE
+        }
+        factors.add(Linear(intArrayOf(1), intArrayOf(n), op, 0))
+        return
+    }
     factors.add(NValue(n, xs, mode))
 }
 
@@ -291,12 +326,194 @@ internal fun FlatZincCompiler.emitSlidingSum(c: FznConstraint) {
     val seq = checkedIntConstant(evalIntConst(c.args[2]))
     if (seq <= 0) unsupportedHere("sliding_sum requires a positive window length")
     val vs = evalIntVarArray(c.args[3])
-    for (w in 0..vs.size - seq) {
-        val window = IntArray(seq) { vs[w + it] }
-        factors.add(Linear(LongArray(seq) { 1 }, window.copyOf(), LinearOp.GE, low))
-        factors.add(Linear(LongArray(seq) { 1 }, window, LinearOp.LE, up))
+    if (vs.size < seq) return
+    if (low > up) {
+        postFalseFactor()
+        return
+    }
+    if (seq <= 2 || vs.size == seq || !emitSlidingSumBlocks(vs, seq, low, up)) {
+        emitSlidingSumWindows(vs, seq, low, up)
     }
 }
+
+private enum class BlockBoundStatus { OK, INFEASIBLE, OVERFLOW }
+
+private class SlidingSumSpec(
+    val vs: IntArray,
+    val seq: Int,
+    val low: Long,
+    val up: Long,
+    val nonNegCap: Long?,
+)
+
+private fun FlatZincCompiler.emitSlidingSumWindows(vs: IntArray, seq: Int, low: Long, up: Long) {
+    for (w in 0..vs.size - seq) {
+        val window = IntArray(seq) { vs[w + it] }
+        postSumInRange(window, low, up)
+    }
+}
+
+private fun FlatZincCompiler.postSumInRange(vars: IntArray, low: Long, up: Long) {
+    val coeffs = LongArray(vars.size) { 1L }
+    if (low == up) {
+        factors.add(Linear(coeffs, vars, LinearOp.EQ, low))
+    } else {
+        factors.add(Linear(coeffs, vars.copyOf(), LinearOp.GE, low))
+        factors.add(Linear(coeffs.copyOf(), vars, LinearOp.LE, up))
+    }
+}
+
+// Block-wise suffix/prefix decomposition (Van Herk): every window of length `seq` is either one
+// full block or a suffix of block `b - 1` plus a prefix of block `b`, keeping term storage linear.
+private fun FlatZincCompiler.emitSlidingSumBlocks(vs: IntArray, seq: Int, low: Long, up: Long): Boolean {
+    val allNonNegative = vs.all { intDomains[it].min >= 0L }
+    val spec = SlidingSumSpec(vs, seq, low, up, nonNegCap = if (allNonNegative) up else null)
+    val status = if (allNonNegative && up < 0L) {
+        BlockBoundStatus.INFEASIBLE
+    } else {
+        checkSlidingSumBlocks(spec)
+    }
+    return when (status) {
+        BlockBoundStatus.INFEASIBLE -> {
+            postFalseFactor()
+            true
+        }
+
+        BlockBoundStatus.OVERFLOW -> false
+
+        BlockBoundStatus.OK -> {
+            emitBoundedSlidingSumBlocks(spec)
+            true
+        }
+    }
+}
+
+private fun FlatZincCompiler.emitBoundedSlidingSumBlocks(spec: SlidingSumSpec) {
+    val prevSuffix = IntArray(spec.seq)
+    buildBlockSuffix(spec, start = 0, end = spec.seq - 1, stop = 0, prevSuffix)
+    postSumInRange(intArrayOf(prevSuffix[0]), spec.low, spec.up)
+    var start = spec.seq
+    while (start < spec.vs.size) {
+        val end = minOf(spec.vs.size, start + spec.seq) - 1
+        emitSlidingSumBlock(spec, start, end, prevSuffix)
+        if (start + spec.seq < spec.vs.size) {
+            buildBlockSuffix(spec, start, end, stop = start + 1, prevSuffix)
+        }
+        start += spec.seq
+    }
+}
+
+private fun FlatZincCompiler.emitSlidingSumBlock(
+    spec: SlidingSumSpec,
+    start: Int,
+    end: Int,
+    prevSuffix: IntArray,
+) {
+    var prefixVar = spec.vs[start]
+    var prefixLo = intDomains[prefixVar].min
+    var prefixHi = clampUpper(intDomains[prefixVar].max, spec.nonNegCap)
+    for (j in start..end) {
+        if (j > start) {
+            val elem = spec.vs[j]
+            val d = intDomains[elem]
+            prefixLo += d.min
+            prefixHi = clampAddUpper(prefixHi, d.max, spec.nonNegCap)
+            prefixVar = postSumAux(prefixVar, elem, prefixLo, prefixHi)
+        }
+        val offset = j - start
+        val window = if (offset == spec.seq - 1) {
+            intArrayOf(prefixVar)
+        } else {
+            intArrayOf(prevSuffix[offset + 1], prefixVar)
+        }
+        postSumInRange(window, spec.low, spec.up)
+    }
+}
+
+private fun FlatZincCompiler.checkSlidingSumBlocks(spec: SlidingSumSpec): BlockBoundStatus {
+    var status = BlockBoundStatus.OK
+    var start = 0
+    while (status == BlockBoundStatus.OK && start < spec.vs.size) {
+        val end = minOf(spec.vs.size, start + spec.seq) - 1
+        if (start > 0) {
+            status = checkSliceSumBounds(spec, start, end, step = 1)
+        }
+        if (status == BlockBoundStatus.OK && (start == 0 || start + spec.seq < spec.vs.size)) {
+            val stop = if (start == 0) 0 else start + 1
+            status = checkSliceSumBounds(spec, end, stop, step = -1)
+        }
+        start += spec.seq
+    }
+    return status
+}
+
+private fun FlatZincCompiler.checkSliceSumBounds(
+    spec: SlidingSumSpec,
+    first: Int,
+    last: Int,
+    step: Int,
+): BlockBoundStatus {
+    val cap = spec.nonNegCap
+    val firstDom = intDomains[spec.vs[first]]
+    var lo = firstDom.min
+    var hi = clampUpper(firstDom.max, cap)
+    var status = if (cap != null && lo > cap) BlockBoundStatus.INFEASIBLE else BlockBoundStatus.OK
+    var i = first + step
+    while (status == BlockBoundStatus.OK && if (step > 0) i <= last else i >= last) {
+        val d = intDomains[spec.vs[i]]
+        val nextLo = addExactOrNull(lo, d.min)
+        if (cap != null) {
+            if (nextLo == null || nextLo > cap) {
+                status = BlockBoundStatus.INFEASIBLE
+            } else {
+                lo = nextLo
+                hi = clampAddUpper(hi, d.max, cap)
+            }
+        } else {
+            val nextHi = addExactOrNull(hi, d.max)
+            if (nextLo == null || nextHi == null) {
+                status = BlockBoundStatus.OVERFLOW
+            } else {
+                lo = nextLo
+                hi = nextHi
+            }
+        }
+        i += step
+    }
+    return status
+}
+
+private fun FlatZincCompiler.buildBlockSuffix(
+    spec: SlidingSumSpec,
+    start: Int,
+    end: Int,
+    stop: Int,
+    out: IntArray,
+) {
+    var acc = spec.vs[end]
+    var lo = intDomains[acc].min
+    var hi = clampUpper(intDomains[acc].max, spec.nonNegCap)
+    out[end - start] = acc
+    for (i in end - 1 downTo stop) {
+        val elem = spec.vs[i]
+        val d = intDomains[elem]
+        lo += d.min
+        hi = clampAddUpper(hi, d.max, spec.nonNegCap)
+        acc = postSumAux(elem, acc, lo, hi)
+        out[i - start] = acc
+    }
+}
+
+private fun FlatZincCompiler.postSumAux(a: Int, b: Int, lo: Long, hi: Long): Int {
+    val sum = newInt(lo, hi)
+    factors.add(Linear(intArrayOf(1, 1, -1), intArrayOf(a, b, sum), LinearOp.EQ, 0))
+    return sum
+}
+
+private fun clampUpper(hi: Long, cap: Long?): Long = if (cap != null && hi > cap) cap else hi
+
+private fun clampAddUpper(hi: Long, addend: Long, cap: Long?): Long =
+    if (cap != null) minOf(addExactOrNull(hi, addend) ?: cap, cap) else hi + addend
 
 internal fun FlatZincCompiler.emitDisjunctive(c: FznConstraint, strict: Boolean) {
     expectArity(c, 2)
@@ -382,38 +599,14 @@ internal fun FlatZincCompiler.emitGcc(c: FznConstraint, variant: GccVariant) {
     if (variant.lowUp) {
         val lo = evalIntConstArray(c.args[2])
         val up = evalIntConstArray(c.args[3])
-        postGcc(
-            GlobalCardinality(
-                xs = xs,
-                cover = cover,
-                countLow = lo,
-                countHigh = up,
-                closed = variant.closed,
-            ),
-        )
+        postGccBounds(xs, cover, lo, up, variant.closed)
+        return
+    }
+    val countsAsConst = tryEvalIntConstArray(c.args[2])
+    if (countsAsConst != null) {
+        postGccBounds(xs, cover, countsAsConst, countsAsConst, variant.closed)
     } else {
-        val countsAsConst = tryEvalIntConstArray(c.args[2])
-        if (countsAsConst != null) {
-            postGcc(
-                GlobalCardinality(
-                    xs = xs,
-                    cover = cover,
-                    countLow = countsAsConst,
-                    countHigh = countsAsConst,
-                    closed = variant.closed,
-                ),
-            )
-            return
-        }
-        val countVars = evalIntVarArray(c.args[2])
-        postGcc(
-            GlobalCardinality(
-                xs = xs,
-                cover = cover,
-                countVars = countVars,
-                closed = variant.closed,
-            ),
-        )
+        postGccVars(xs, cover, evalIntVarArray(c.args[2]), variant.closed)
     }
 }
 
@@ -422,21 +615,38 @@ internal fun FlatZincCompiler.emitDistribute(c: FznConstraint) {
     val card = evalIntVarArray(c.args[0])
     val value = evalIntConstArrayLong(c.args[1])
     val base = evalIntVarArray(c.args[2])
-    postGcc(GlobalCardinality(xs = base, cover = value, countVars = card))
+    postGccVars(base, value, card, closed = false)
 }
 
-private fun FlatZincCompiler.postGcc(factor: GlobalCardinality) {
-    if (factor.xs.isNotEmpty()) {
-        factors.add(factor)
-        return
+private fun FlatZincCompiler.postGccVars(xs: IntArray, cover: LongArray, countVars: IntArray, closed: Boolean) {
+    if (countVars.size != cover.size) {
+        failHere("global_cardinality: counts length ${countVars.size} != cover length ${cover.size}")
     }
-    val counts = factor.countVars
-    if (counts != null) {
-        for (count in counts) factors.add(Linear(intArrayOf(1), intArrayOf(count), LinearOp.EQ, 0))
-    } else {
-        val low = requireNotNull(factor.countLow)
-        val high = requireNotNull(factor.countHigh)
-        if (low.indices.any { low[it] > 0 || high[it] < 0 }) postFalseFactor()
+    when {
+        xs.isEmpty() -> for (count in countVars) factors.add(Linear(intArrayOf(1), intArrayOf(count), LinearOp.EQ, 0))
+        cover.isEmpty() -> if (closed) postFalseFactor()
+        else -> factors.add(GlobalCardinality(xs = xs, cover = cover, countVars = countVars, closed = closed))
+    }
+}
+
+private fun FlatZincCompiler.postGccBounds(
+    xs: IntArray,
+    cover: LongArray,
+    countLow: IntArray,
+    countHigh: IntArray,
+    closed: Boolean,
+) {
+    if (countLow.size != cover.size || countHigh.size != cover.size) {
+        failHere(
+            "global_cardinality: bound lengths (${countLow.size}, ${countHigh.size}) != cover length ${cover.size}",
+        )
+    }
+    when {
+        xs.isEmpty() -> if (countLow.indices.any { countLow[it] > 0 || countHigh[it] < 0 }) postFalseFactor()
+        cover.isEmpty() -> if (closed) postFalseFactor()
+        else -> factors.add(
+            GlobalCardinality(xs = xs, cover = cover, countLow = countLow, countHigh = countHigh, closed = closed),
+        )
     }
 }
 

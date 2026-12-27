@@ -41,6 +41,22 @@ internal class ContiguousDomain(
 
     override fun contains(value: Long): Boolean = value in min..max
 
+    override fun lower(value: Long): Long = when {
+        value > max -> max
+        value <= min -> min
+        else -> value - 1
+    }
+
+    override fun higher(value: Long): Long = when {
+        value < min -> min
+        value >= max -> max
+        else -> value + 1
+    }
+
+    override fun forEachRun(action: RunConsumer) {
+        action.accept(min, max)
+    }
+
     override fun valueAt(i: Int): Long = min + i
 
     override fun excludeValue(value: Long): IntDomain {

@@ -220,6 +220,9 @@ internal class LeafRealSolver(
         check(activeSolve == null) { "real leaf solver is suspended" }
         require(sample.numIntVars == problem.numIntVars && sample.numBoolVars == problem.numBoolVars)
         if (cancellation()) return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+        if (problem.hasEmptyRealDomain()) {
+            return LeafRealResult(LpVerdict.INFEASIBLE, emptyDoubleArray(), refutesWithinTolerance = true)
+        }
         val encoded = resolveSourceEncoding(sample, cancellation, sourceEncoding)
             ?: return LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
         val relaxation = try {
@@ -262,6 +265,13 @@ internal class LeafRealSolver(
         require(sample.numIntVars == problem.numIntVars && sample.numBoolVars == problem.numBoolVars)
         return LpSolveCursor<LeafRealResult>(completed = { activeSolve = null }) {
             if (cancellation()) return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
+            if (problem.hasEmptyRealDomain()) {
+                return@LpSolveCursor LeafRealResult(
+                    LpVerdict.INFEASIBLE,
+                    emptyDoubleArray(),
+                    refutesWithinTolerance = true,
+                )
+            }
             val encoded = resolveSourceEncoding(sample, cancellation, sourceEncoding = null)
                 ?: return@LpSolveCursor LeafRealResult(LpVerdict.INDETERMINATE, emptyDoubleArray())
             val relaxation = try {
@@ -301,7 +311,7 @@ internal class LeafRealSolver(
     ): LpSolveCursor<Unit> {
         check(!closed && activeSolve == null && context.numericalDeductions)
         return LpSolveCursor<Unit>(completed = { activeSolve = null }) {
-            if (cancellation()) return@LpSolveCursor
+            if (cancellation() || problem.hasEmptyRealDomain()) return@LpSolveCursor
             var layoutWork = 0L
             val relaxation = try {
                 relaxation(sample, cancellation) { units -> layoutWork = saturatedAdd(layoutWork, units) }

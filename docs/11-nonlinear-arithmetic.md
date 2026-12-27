@@ -62,13 +62,15 @@ only linearly are never split, because the LP already handles them.
 
 In numerical mode, source presolve runs first to shrink the model before entering the box
 search. Range computations round outward, so that rounding widens a box and never cuts a
-solution from it. Envelopes and LPs are in floating point, tightened at each node by
-rounds of violated tangent cuts; when a relaxation is unbounded, indicator guards are
-branched first and optimization-based bound tightening narrows open nonlinear variables
-before splitting them. Because floating-point rounding can make a box look empty when it
-is not, the LP's infeasibility claim is checked against the envelopes in floating point
-before the box is closed. If the check fails, the box stays open, keeps its inherited
-dual bound, tests its midpoint and is split.
+solution from it. Envelopes and LPs are in floating point, filtered by operator monotonicity
+so one-sided terms emit only the bounding direction they need; large bilinear graphs separate
+violated envelopes lazily across cut rounds instead of adding all four planes for every
+product up front. At each node, rounds of violated tangent cuts tighten the relaxation; when
+a relaxation is unbounded, indicator guards are branched first and optimization-based bound
+tightening narrows open nonlinear variables before splitting them. Because floating-point
+rounding can make a box look empty when it is not, the LP's infeasibility claim is checked
+against the envelopes in floating point before the box is closed. If the check fails, the
+box stays open, keeps its inherited dual bound, tests its midpoint and is split.
 
 The LP's point lies on the envelopes and only close to the curves. A few Newton steps move
 it onto all the equations and curves together, and the result counts as a solution when the
@@ -105,8 +107,9 @@ It searches until the caller's [budget](12-budgets-and-sessions.md) ends and the
 `UNKNOWN`. Constraints often bound a variable indirectly or forbid integer solutions by
 divisibility alone, so each node tightens bounds through exact interval and LP reasoning
 (rounding integer bounds inward), reuses polynomial subresultants and root reductions
-across the tree, and runs work-funded modular and congruence refutation — using greatest
-common divisors, squeezed inequalities and prime-power residues interleaved with the real
+across the tree, excludes integer-empty real gaps directly inside single-cell algebraic
+search, and runs work-funded modular and congruence refutation — using greatest common
+divisors, squeezed inequalities and prime-power residues interleaved with the real
 solver.
 
 Satisfiable instances are often easier to guess than to derive. Alongside the systematic
@@ -205,8 +208,21 @@ search from the others.
 
 Quadratic objectives appear in least squares, portfolio selection and energy models. In
 numerical mode — both for nonlinear formats and for factor models with a quadratic
-objective — they go through the box search, which stops at the declared optimality gap.
-Exact mode has two routes.
+objective — purely continuous convex quadratic programs with linear constraints are tried
+first by a floating-point primal-dual interior-point solver (Mehrotra, 1992). Convexity is
+checked per connected Hessian block by complete-pivoting LDL^T factorization with outward
+residual accounting, and a candidate optimum closes the problem directly only when the source
+model accepts the point and a floating-point Lagrangian lower bound closes the declared
+optimality gap. If the model is non-convex, has discrete variables or fails to close directly,
+any accepted point is kept as an incumbent and the solve enters the box search.
+
+Before the box search starts, numerical quadratic blocks in the objective and in one-sided
+quadratic constraints are reformulated when possible: non-binary positive-semidefinite blocks
+factor into univariate convex squares (whose tangents bound the objective even on unbounded
+variables), and dense bounded continuous indefinite blocks decompose by symmetric
+eigendecomposition into a linear number of squares instead of quadratically many bilinear
+products. Binary product blocks stay untouched so Boolean quadric and linear-product cuts
+remain available. Exact mode has two routes.
 
 **A certificate.** If the constraints are linear and the objective is convex, a solution
 can be verified by exact linear algebra. Floating point suggests which constraints are
@@ -241,6 +257,7 @@ maximizing `z` with `x*x = z` ends with the best solution found.
 
 | Method | A solution is | "No solution" requires | "Optimal" requires |
 |---|---|---|---|
+| Convex QP, numerical | Checked against the source within tolerance | Handed to the box search | The gap closed by a floating-point Lagrangian bound |
 | Box search, numerical | Checked against the source within tolerance | Every box closed | The gap closed over all boxes |
 | Nonlinear integers | Exact | Every split refuted, which may never happen | The same, for quadratic objectives |
 | Polynomial reals | Exact | Every region covered; possible in principle for every problem | All better cells refuted |

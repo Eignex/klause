@@ -89,6 +89,19 @@ open class Problem internal constructor(
     // A fresh array, so a caller may narrow the result in place.
     internal fun finiteIntDomains(): Array<IntDomain> = Array(numIntVars) { finiteIntDomain(it) }
 
+    internal fun hasEmptyRealDomain(): Boolean {
+        for (r in 0 until numRealVars) {
+            val lo = realLower[r]
+            val hi = realUpper[r]
+            if (lo.isNaN() || hi.isNaN() || lo > hi ||
+                lo == Double.POSITIVE_INFINITY || hi == Double.NEGATIVE_INFINITY
+            ) {
+                return true
+            }
+        }
+        return false
+    }
+
     // The fixed scale an absolute feasibility tolerance reads this model's linear rows in, or null once `control` stops
     // it. Built on the first completed read, under that reader's budget, so a model no tolerant reader visits never
     // pays for it; the scale holds only final arrays, so a concurrent reader sees it whole or builds its own.

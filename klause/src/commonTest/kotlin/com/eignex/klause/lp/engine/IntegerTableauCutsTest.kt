@@ -233,7 +233,10 @@ class IntegerTableauCutsTest {
             TableauCutRequest(8, 8, charge = { charged += it }))
 
         assertTrue(charged > 0L)
-        assertEquals(cuts.metrics.extractionWork, charged)
+        assertTrue(cuts.metrics.extractionWork > 0L)
+        assertTrue(cuts.metrics.gomoryWork > 0L)
+        assertTrue(cuts.metrics.mirWork > 0L)
+        assertEquals(cuts.metrics.extractionWork + cuts.metrics.gomoryWork + cuts.metrics.mirWork, charged)
     }
 
     @Test
@@ -306,5 +309,67 @@ class IntegerTableauCutsTest {
                 assertTrue(cut.coefficients.single() * x <= cut.rhs + 1e-6)
             }
         }
+    }
+
+    @Test
+    fun `tableau rounding should skip both families when extraction charge exhausts the budget`() {
+        val n = 32
+        val model = LpBuilder().apply {
+            val cols = IntArray(n) { addVar(0L, 1L) }
+            addRow(cols, LongArray(n) { (it + 2).toLong() }, Relation.LE, 1L)
+        }.build(Sense.MINIMIZE)
+        val basis = Basis(intArrayOf(0), Array(model.numVars) { if (it == 0) VarStatus.BASIC else VarStatus.AT_LOWER })
+        val primal = DoubleArray(n).also { it[0] = 0.5 }
+        var spent = 0L
+
+        val cuts = integerTableauCuts(
+            model,
+            basis,
+            primal,
+            TableauCutRequest(
+                gomoryCuts = 1,
+                mirCuts = 1,
+                cancellation = ExecutionControl { spent >= 1L },
+                charge = { spent += it },
+            ),
+        )
+
+        assertTrue(cuts.gomory.isEmpty(), "expected no gomory cuts after budget expired")
+        assertTrue(cuts.mir.isEmpty(), "expected no mir cuts after budget expired")
+    }
+
+    @Test
+    fun `tableau rounding should stop scanning divisors once rounding work exhausts the budget`() {
+        val n = 32
+        val model = LpBuilder().apply {
+            val cols = IntArray(n) { addVar(0L, 1L) }
+            addRow(cols, LongArray(n) { (it + 2).toLong() }, Relation.LE, 1L)
+        }.build(Sense.MINIMIZE)
+        val basis = Basis(intArrayOf(0), Array(model.numVars) { if (it == 0) VarStatus.BASIC else VarStatus.AT_LOWER })
+        val primal = DoubleArray(n).also { it[0] = 0.5 }
+        var fullWork = 0L
+        val full = integerTableauCuts(
+            model,
+            basis,
+            primal,
+            TableauCutRequest(gomoryCuts = 1, mirCuts = 1, charge = { fullWork += it }),
+        )
+        val midBudget = full.metrics.extractionWork + 3L * model.n
+        var midSpent = 0L
+
+        integerTableauCuts(
+            model,
+            basis,
+            primal,
+            TableauCutRequest(
+                gomoryCuts = 1,
+                mirCuts = 1,
+                cancellation = ExecutionControl { midSpent >= midBudget },
+                charge = { midSpent += it },
+            ),
+        )
+
+        assertTrue(fullWork > midBudget * 2, "expected full rounding work $fullWork >> $midBudget")
+        assertTrue(midSpent < fullWork / 2, "expected mid-budget stop $midSpent < ${fullWork / 2}")
     }
 }

@@ -588,6 +588,16 @@ internal class NativeSatState(
         pbRows?.reduce(cap, tiered, glue, mid, retiredPerMille) ?: 0
     fun retiredOf(i: Int): Boolean = metadata[i, NativeLearnedMetadata.STAGES] and RETIRED != 0
     fun lbdOf(i: Int): Int = metadata[i, NativeLearnedMetadata.LBD]
+    fun updateLbdIfBetter(fid: Int, newLbd: Int) {
+        val i = fid - baseCount
+        if (i !in 0 until learnedCount || retiredOf(i)) return
+        val oldLbd = metadata[i, NativeLearnedMetadata.LBD]
+        if (newLbd >= oldLbd) return
+        noteCapLbdMutation(i)
+        metadata[i, NativeLearnedMetadata.LBD] = newLbd
+        val key = metadata.admission(i)
+        if (key < state.exportedLearnedAdmissions) state.lbdImprovedAdmissions.add(key)
+    }
     fun permanentOf(i: Int): Boolean = metadata[i, NativeLearnedMetadata.PERMANENT] == 1
     fun originOf(i: Int): Int = metadata[i, NativeLearnedMetadata.ORIGIN]
     fun admissionKeyOf(i: Int): Long = metadata.admission(i)
@@ -623,6 +633,13 @@ internal class NativeSatState(
         if (!index.hasIndexedRows || index.ownsClassification(row)) return
         chargeCapMutation(index, 4L)
         index.requestRescan()
+    }
+
+    private fun noteCapLbdMutation(row: Int) {
+        val index = defaultCapIndex ?: return
+        if (!index.hasIndexedRows || index.ownsClassification(row)) return
+        chargeCapMutation(index, 4L)
+        index.requestRepair()
     }
 
     internal fun maintainCapWindow(

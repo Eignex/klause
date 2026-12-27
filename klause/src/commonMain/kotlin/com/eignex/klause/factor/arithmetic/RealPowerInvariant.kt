@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
+import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import kotlin.math.abs
@@ -13,7 +14,7 @@ internal class RealPowerInvariant(
     override fun score(state: LocalSearchState, changed: Int, value: Double): Int {
         val input = if (changed == base) value else state.assignment.realValue(base)
         val output = if (changed == result) value else state.assignment.realValue(result)
-        if (!input.isFinite()) return state.violationSoftCap
+        if (!input.isFinite()) return compressViolation(Long.MAX_VALUE, state.violationSoftCap)
         return numericalEqualityDegree(input.pow(exponent), output, state.violationSoftCap, state.realSolveTolerance)
     }
 

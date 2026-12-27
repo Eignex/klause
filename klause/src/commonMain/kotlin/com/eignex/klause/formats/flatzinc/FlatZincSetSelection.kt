@@ -27,7 +27,7 @@ internal fun FlatZincCompiler.emitSetSelection(constraint: FznConstraint, variab
     val universe = (result.elements.toList() + (variableRows?.flatMap { it.elements.toList() }
         ?: checkNotNull(constantRows).flatMap { it.toList() })).distinct().sorted()
     if (universe.isEmpty()) {
-        val zero = newInt(0, 0)
+        val zero = constInt(0)
         factors.add(Element(index, zero, LongArray(count), arrIsVars = false))
         return
     }

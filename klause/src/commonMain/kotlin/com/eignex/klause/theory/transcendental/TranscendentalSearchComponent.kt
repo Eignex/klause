@@ -1,19 +1,24 @@
 package com.eignex.klause.theory.transcendental
 
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.RegisteredTheoryDecision
+import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchBranchProposal
 import com.eignex.klause.solver.search.SearchBrancher
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
+import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.SearchModelKey
 import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.solver.search.completedSearchSample
+import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -84,13 +89,17 @@ internal class TranscendentalSearchComponent(
 
     val witnessKey = SearchModelKey(TranscendentalWitness::class)
     private val integerCoordinates = source.integerCoordinates.toSet()
-    private val decisions = ArrayList<Pair<Int, TranscendentalSplit>>()
+    private val decisions = ArrayList<Pair<Int, Pair<SearchDecision, TranscendentalSplit>>>()
     private var outcome: TranscendentalCheckResult? = if (rootUnknown) TranscendentalCheckResult.Unknown else null
     private var signature: TranscendentalCondition? = if (rootUnknown) root else null
 
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
-        if (decision is SearchDecision.Theory && decision.decision is TranscendentalSplit) {
-            decisions.add(context.decisionLevel to decision.decision)
+        if (decision is SearchDecision.Theory) {
+            val registered = decision.decision as? RegisteredTheoryDecision
+            val payload = registered?.payload ?: decision.decision
+            if (payload is TranscendentalSplit) {
+                decisions.add(context.decisionLevel to (decision to payload))
+            }
         }
         outcome = null
         signature = null
@@ -107,20 +116,33 @@ internal class TranscendentalSearchComponent(
 
     override fun initialize(context: SearchContext): ComponentResult = propagate(context)
 
-    override fun propagate(context: SearchContext): ComponentResult = when (evaluate(context)) {
-        TranscendentalCheckResult.Refuted -> ComponentResult.Conflict()
-        else -> ComponentResult.Consistent
+    @Suppress("ReturnCount")
+    override fun propagate(context: SearchContext): ComponentResult {
+        if (context.cancelled()) return ComponentResult.Consistent
+        val current = condition(context)
+        if (hasLocalContradiction(context, current)) {
+            outcome = TranscendentalCheckResult.Refuted
+            signature = current
+            return ComponentResult.Conflict(explainConflict(context))
+        }
+        // Defer expensive transcendental B&B/CAD checks on partial discrete assignments until Booleans and
+        // finite integers are complete, unless evaluating the root or refining an active split box.
+        if (context.decisionLevel > 0 && decisions.isEmpty() && !isDiscreteComplete(context)) {
+            return ComponentResult.Consistent
+        }
+        return when (evaluate(context, current)) {
+            TranscendentalCheckResult.Refuted -> ComponentResult.Conflict(explainConflict(context))
+            else -> ComponentResult.Consistent
+        }
     }
 
-    override fun check(context: SearchContext): ComponentCheck = when (evaluate(context)) {
-        is TranscendentalCheckResult.Witness -> if ((0 until source.boolCount).all { context.boolValue(it) != null } &&
-            finiteIntegers.keys.all {
-                context.intLowerBound(it) != null && context.intLowerBound(it) == context.intUpperBound(it)
-            }) {
-            ComponentCheck.Feasible
-        } else ComponentCheck.Indeterminate
-        TranscendentalCheckResult.Refuted -> ComponentCheck.Infeasible()
-        else -> ComponentCheck.Indeterminate
+    override fun check(context: SearchContext): ComponentCheck {
+        if (!isDiscreteComplete(context)) return ComponentCheck.Indeterminate
+        return when (evaluate(context)) {
+            is TranscendentalCheckResult.Witness -> ComponentCheck.Feasible
+            TranscendentalCheckResult.Refuted -> ComponentCheck.Infeasible(explainConflict(context))
+            else -> ComponentCheck.Indeterminate
+        }
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
@@ -145,10 +167,10 @@ internal class TranscendentalSearchComponent(
             upper != null -> upper - BigFraction.ONE
             else -> BigFraction.ZERO
         }
-        return listOf(
-            SearchDecision.Theory(TranscendentalSplit(coordinate, middle, true)),
-            SearchDecision.Theory(TranscendentalSplit(coordinate, middle, false)),
-        )
+        val positive = TranscendentalSplit(coordinate, middle, true)
+        val negative = TranscendentalSplit(coordinate, middle, false)
+        return context.registerAtom(positive, negative)?.alternatives()
+            ?: listOf(SearchDecision.Theory(positive), SearchDecision.Theory(negative))
     }
 
     override fun contributeModel(model: SearchModel, context: SearchContext) {
@@ -157,20 +179,50 @@ internal class TranscendentalSearchComponent(
         capture?.let { model.contribute(completedSearchSample, it(witness)) }
     }
 
-    private fun evaluate(context: SearchContext): TranscendentalCheckResult {
-        if (context.cancelled()) return TranscendentalCheckResult.Unknown
-        val current = condition(context)
-        if (signature?.let {
-                it.rational == current.rational && it.lowerStrict == current.lowerStrict &&
-                    it.upperStrict == current.upperStrict
-            } == true) outcome?.let { return it }
-        if (root.rational.bools.any { (id, value) -> context.boolValue(id)?.let { it != value } == true } ||
+    private fun isDiscreteComplete(context: SearchContext): Boolean =
+        (0 until source.boolCount).all { context.boolValue(it) != null } &&
+            finiteIntegers.keys.all {
+                val lower = context.intLowerBound(it)
+                lower != null && lower == context.intUpperBound(it)
+            }
+
+    private fun hasLocalContradiction(context: SearchContext, current: TranscendentalCondition): Boolean =
+        root.rational.bools.any { (id, value) -> context.boolValue(id)?.let { it != value } == true } ||
             current.rational.lower.any { (id, lo) ->
                 current.rational.upper[id]?.let { hi ->
                     lo > hi || (lo == hi && (id in current.lowerStrict || id in current.upperStrict))
                 } == true
             }
-        ) {
+
+    private fun explainConflict(context: SearchContext): SearchExplanation? {
+        if (context.decisionLevel == 0) return SearchExplanation(intArrayOf())
+        val premises = ArrayList<SearchAtomPremise>()
+        for (id in 0 until source.boolCount) {
+            context.boolValue(id)?.let { truth ->
+                premises += SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(id, truth)))
+            }
+        }
+        for (id in finiteIntegers.keys) {
+            if (context.intLowerBound(id) != null) premises += context.intLowerBoundPremise(id)
+            if (context.intUpperBound(id) != null) premises += context.intUpperBoundPremise(id)
+        }
+        for ((_, entry) in decisions) {
+            premises += SearchAtomPremise.Asserted(entry.first)
+        }
+        return context.explainAtoms(SearchAtomPremise.All(premises))
+    }
+
+    private fun evaluate(
+        context: SearchContext,
+        precomputed: TranscendentalCondition? = null,
+    ): TranscendentalCheckResult {
+        if (context.cancelled()) return TranscendentalCheckResult.Unknown
+        val current = precomputed ?: condition(context)
+        if (signature?.let {
+                it.rational == current.rational && it.lowerStrict == current.lowerStrict &&
+                    it.upperStrict == current.upperStrict
+            } == true) outcome?.let { return it }
+        if (hasLocalContradiction(context, current)) {
             return TranscendentalCheckResult.Refuted.also {
                 outcome = it
                 signature = current
@@ -210,7 +262,8 @@ internal class TranscendentalSearchComponent(
                 }
             }
         }
-        for ((_, split) in decisions) {
+        for ((_, entry) in decisions) {
+            val split = entry.second
             if (split.atMost) {
                 val old = upper[split.coordinate]
                 if (old == null || split.boundary < old) {

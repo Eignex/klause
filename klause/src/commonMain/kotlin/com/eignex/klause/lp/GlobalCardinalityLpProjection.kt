@@ -2,7 +2,6 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.values
 import com.eignex.util.collections.IntArrayList
 
 // One-hot selectors per variable over its root box, channelled to `xs(i)`, and per cover value the exact
@@ -13,10 +12,7 @@ internal fun GlobalCardinality.emitLpRelaxation(builder: RelaxationBuilder) {
     if (!builder.hullEnabled()) return
     if (presents.isNotEmpty()) return
     val counts = countVars ?: return
-    if (!builder.statesBothBounds(xs)) return
-    var cells = 0L
-    for (x in xs) cells += builder.rootDomain(x).values.size.toLong()
-    if (cells == 0L || cells > builder.lpTuning.relaxation.hullCompactMaxColumns) return
+    if (builder.valueCellsOrNull(xs, builder.lpTuning.relaxation.hullCompactMaxColumns) == null) return
     val selByCover = Array(coverGroups.values.size) { IntArrayList() }
     for ((position, x) in xs.withIndex()) {
         if (!builder.emitOneHotValues(

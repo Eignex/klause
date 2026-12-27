@@ -307,7 +307,10 @@ internal class SourceRebuilds(
         numSourceReals = numSourceReals,
     )?.first
 
-    fun rebuildInto(bools: BooleanArray, ints: LongArray, reals: DoubleArray? = null) {
+    fun rebuildInto(bools: BooleanArray, ints: LongArray, reals: DoubleArray? = null) =
+        rebuildInto(bools, ints, reals, skipReals = false)
+
+    internal fun rebuildInto(bools: BooleanArray, ints: LongArray, reals: DoubleArray?, skipReals: Boolean) {
         for (step in steps) {
             if (step is RebuildStep.IntegerFromLiteral) {
                 ints[step.variable] = if (Lit.evaluate(step.literal, bools[Lit.variable(step.literal)])) 1L else 0L
@@ -326,6 +329,7 @@ internal class SourceRebuilds(
                 continue
             }
             if (step is RebuildStep.RealAffineValue) {
+                if (skipReals) continue
                 val target = requireNotNull(reals) { "real reconstruction requires real coordinates" }
                 target[step.variable] = realAffineValue(step, bools, target) { ints[it].toDouble() }
                 continue
@@ -334,7 +338,10 @@ internal class SourceRebuilds(
         }
     }
 
-    fun rebuildInto(bools: BooleanArray, ints: Array<BigInt>, reals: DoubleArray? = null) {
+    fun rebuildInto(bools: BooleanArray, ints: Array<BigInt>, reals: DoubleArray? = null) =
+        rebuildInto(bools, ints, reals, skipReals = false)
+
+    internal fun rebuildInto(bools: BooleanArray, ints: Array<BigInt>, reals: DoubleArray?, skipReals: Boolean) {
         for (step in steps) {
             if (step is RebuildStep.IntegerFromLiteral) {
                 ints[step.variable] = bigIntOf(
@@ -355,6 +362,7 @@ internal class SourceRebuilds(
                 continue
             }
             if (step is RebuildStep.RealAffineValue) {
+                if (skipReals) continue
                 val target = requireNotNull(reals) { "real reconstruction requires real coordinates" }
                 target[step.variable] = realAffineValue(step, bools, target) { ints[it].toDouble() }
                 continue
@@ -503,28 +511,26 @@ internal fun SourceRebuilds.asSampleLift(): ((Sample) -> Sample)? = if (isEmpty)
     null
 } else {
     lift@{ original ->
-        val sample = if (sourceRealVars == null || sourceRealVars == original.numRealVars) original else {
-            require(sourceRealVars <= original.numRealVars) {
+        // A discrete-only leaf sample carries no real array yet; recover only its Booleans and integers.
+        val hasRealCoordinates = original.numRealVars > 0 || original.exactReals != null ||
+            original.algebraicReals != null || original.symbolicReals != null
+        val targetReals = if (hasRealCoordinates) (sourceRealVars ?: original.numRealVars) else 0
+        if (hasRealCoordinates) {
+            require(targetReals <= original.numRealVars) {
                 "reconstruction cannot extend the reduced real namespace"
             }
-            original.copy(
-                reals = original.reals.copyOf(sourceRealVars),
-                exactReals = original.exactReals?.take(sourceRealVars),
-                algebraicReals = original.algebraicReals?.take(sourceRealVars),
-                symbolicReals = original.symbolicReals?.take(sourceRealVars),
-            )
         }
-        var bools = sample.bools
+        val truncateReals = hasRealCoordinates && targetReals != original.numRealVars
+        var bools = original.bools
         val sourceBools = sourceBoolVars ?: bools.size
         require(sourceBools <= bools.size) { "reconstruction cannot extend the reduced Boolean namespace" }
-        val sourceInts = sourceIntVars ?: sample.numIntVars
-        require(sourceInts <= sample.numIntVars) { "reconstruction cannot extend the reduced integer namespace" }
+        val sourceInts = sourceIntVars ?: original.numIntVars
+        require(sourceInts <= original.numIntVars) { "reconstruction cannot extend the reduced integer namespace" }
         val sourceBoolsEqual = sourceBools == bools.size
-        val hasRealSteps = touchesReals
-        val reals = if (hasRealSteps) sample.reals.copyOf() else null
+        val reals = if (touchesReals && hasRealCoordinates) original.reals.copyOf() else null
         fun updatedExactReals(rebuilt: DoubleArray?): List<BigFraction>? {
-            val baseExact = sample.exactReals ?: return null
-            if (rebuilt == null) return baseExact
+            val baseExact = original.exactReals ?: return null
+            if (rebuilt == null) return if (truncateReals) baseExact.take(targetReals) else baseExact
             val updated = baseExact.toMutableList()
             for (step in steps) {
                 if (step is RebuildStep.RealAffineValue && step.variable in updated.indices) {
@@ -533,33 +539,52 @@ internal fun SourceRebuilds.asSampleLift(): ((Sample) -> Sample)? = if (isEmpty)
                     updated[step.variable] = exact
                 }
             }
-            return updated
+            return if (truncateReals) updated.take(targetReals) else updated
         }
-        val exact = sample.exactInts
+        fun assemble(
+            outBools: BooleanArray,
+            outInts: LongArray,
+            outExactInts: List<BigInt>? = null,
+        ): Sample = when {
+            reals != null -> original.copy(
+                bools = outBools,
+                ints = outInts,
+                reals = if (truncateReals) reals.copyOf(targetReals) else reals,
+                exactInts = outExactInts ?: original.exactInts,
+                exactReals = updatedExactReals(reals),
+            )
+            truncateReals -> original.copy(
+                bools = outBools,
+                ints = outInts,
+                reals = original.reals.copyOf(targetReals),
+                exactInts = outExactInts ?: original.exactInts,
+                exactReals = original.exactReals?.take(targetReals),
+                algebraicReals = original.algebraicReals?.take(targetReals),
+                symbolicReals = original.symbolicReals?.take(targetReals),
+            )
+            outExactInts != null -> original.copy(
+                bools = outBools,
+                ints = outInts,
+                exactInts = outExactInts,
+            )
+            else -> original.copy(bools = outBools, ints = outInts)
+        }
+        val exact = original.exactInts
         if (exact == null) {
-            val ints = sample.ints
+            val ints = original.ints
             try {
-                rebuildInto(bools, ints, reals)
+                rebuildInto(bools, ints, reals, skipReals = !hasRealCoordinates)
                 val outBools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools)
                 val outInts = if (sourceInts == ints.size) ints else ints.copyOf(sourceInts)
-                return@lift if (reals != null) {
-                    sample.copy(
-                        bools = outBools,
-                        ints = outInts,
-                        reals = reals,
-                        exactReals = updatedExactReals(reals),
-                    )
-                } else {
-                    sample.copy(bools = outBools, ints = outInts)
-                }
+                return@lift assemble(outBools, outInts)
             } catch (_: WideIntegerReconstruction) {
                 // Earlier steps may have run before a value exceeded the finite representation.
-                bools = sample.bools
-                if (reals != null) sample.reals.copyInto(reals)
+                bools = original.bools
+                if (reals != null) original.reals.copyInto(reals)
             }
         }
-        val ints = exact?.toTypedArray() ?: Array(sample.numIntVars, sample::exactIntValue)
-        rebuildInto(bools, ints, reals)
+        val ints = exact?.toTypedArray() ?: Array(original.numIntVars, original::exactIntValue)
+        rebuildInto(bools, ints, reals, skipReals = !hasRealCoordinates)
         val finite = if ((0 until sourceInts).all { ints[it].fitsLong() }) {
             LongArray(sourceInts) { ints[it].toLongExact() }
         } else {
@@ -567,20 +592,6 @@ internal fun SourceRebuilds.asSampleLift(): ((Sample) -> Sample)? = if (isEmpty)
         }
         val outBools = if (sourceBoolsEqual) bools else bools.copyOf(sourceBools)
         val outExactInts = ints.asList().take(sourceInts)
-        if (reals != null) {
-            sample.copy(
-                bools = outBools,
-                ints = finite,
-                reals = reals,
-                exactInts = outExactInts,
-                exactReals = updatedExactReals(reals),
-            )
-        } else {
-            sample.copy(
-                bools = outBools,
-                ints = finite,
-                exactInts = outExactInts,
-            )
-        }
+        assemble(outBools, finite, outExactInts)
     }
 }

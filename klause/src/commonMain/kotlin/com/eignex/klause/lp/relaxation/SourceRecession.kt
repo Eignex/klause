@@ -29,6 +29,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.RealToleranceScope
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -693,7 +694,7 @@ private fun LinearRow.keepsNumerical(
     }
 }
 
-@Suppress("ReturnCount", "CyclomaticComplexMethod")
+@Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
 private inline fun keepsRealRowNumerical(
     point: Sample,
     ray: NumericalSourceRay,
@@ -708,6 +709,9 @@ private inline fun keepsRealRowNumerical(
     var actMag = abs(bound)
     var slope = 0.0
     var slopeMag = 0.0
+    var nonzeroSlopeTerms = 0
+    var lastNonzeroSlopeSign = 0
+    var slopeUnderflow = false
     var overReals = false
     var valid = true
     forEachContribution { r, coeff ->
@@ -717,7 +721,8 @@ private inline fun keepsRealRowNumerical(
             return@forEachContribution
         }
         val valTerm = coeff * point.numericalValue(r)
-        val rateTerm = coeff * ray.rateD(r)
+        val rate = ray.rateD(r)
+        val rateTerm = coeff * rate
         if (!valTerm.isFinite() || !rateTerm.isFinite()) {
             valid = false
             return@forEachContribution
@@ -726,25 +731,30 @@ private inline fun keepsRealRowNumerical(
         actMag += abs(valTerm)
         slope += rateTerm
         slopeMag += abs(rateTerm)
+        if (coeff != 0.0 && rate != 0.0) {
+            nonzeroSlopeTerms++
+            lastNonzeroSlopeSign = if ((coeff > 0.0) == (rate > 0.0)) 1 else -1
+            if (abs(rateTerm) < MIN_NORMAL) slopeUnderflow = true
+        }
         if (Term.isReal(r)) overReals = true
     }
-    if (!valid || !activity.isFinite() || !slope.isFinite()) return false
+    if (!valid || !activity.isFinite() || !actMag.isFinite() || !slope.isFinite() || !slopeMag.isFinite()) return false
     val free = !rowSided && !strictSide && overReals
-    val slopeErr = (termCount + 4) * UNIT_ROUNDOFF * slopeMag + termCount * Double.MIN_VALUE
+    val slopeErr = (termCount + 4) * UNIT_ROUNDOFF * slopeMag
     val actErr = (termCount + 4) * UNIT_ROUNDOFF * actMag + termCount * Double.MIN_VALUE
-    val sign = if (free) {
-        if (abs(slope) <= slopeErr) 0 else slope.sign.toInt()
-    } else if (slope == 0.0 && slopeMag == 0.0) {
-        0
-    } else if (abs(slope) > slopeErr) {
-        slope.sign.toInt()
-    } else {
-        return false
+    if (!slopeErr.isFinite() || !actErr.isFinite()) return false
+    val sign = when {
+        nonzeroSlopeTerms == 0 -> 0
+        nonzeroSlopeTerms == 1 -> lastNonzeroSlopeSign
+        slopeUnderflow -> return false
+        free -> if (abs(slope) <= slopeErr) 0 else slope.sign.toInt()
+        abs(slope) > slopeErr + termCount * Double.MIN_VALUE -> slope.sign.toInt()
+        else -> return false
     }
     return when (comparison) {
         LinearOp.LE -> (free || if (strictSide) activity + actErr < bound else activity + actErr <= bound) && sign <= 0
         LinearOp.GE -> (free || if (strictSide) activity - actErr > bound else activity - actErr >= bound) && sign >= 0
         LinearOp.EQ -> (free || (activity == bound && actErr == 0.0)) && sign == 0
-        LinearOp.NE -> abs(activity - bound) > actErr && slope == 0.0 && slopeMag == 0.0
+        LinearOp.NE -> abs(activity - bound) > actErr && nonzeroSlopeTerms == 0
     }
 }

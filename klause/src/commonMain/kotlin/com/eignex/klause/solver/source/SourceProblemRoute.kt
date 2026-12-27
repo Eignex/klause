@@ -235,26 +235,32 @@ internal fun Problem.pipelineRoute(
             !realCost &&
             routed.requiresPolynomialCompletion(projections) && finite.finiteRealCompletionSupported(finiteProjections)
         )
-    val arithmeticStop = if (routed.requiresPolynomialCompletion(projections, preferFinite = finiteCompletion)) {
+    val requiresPolynomial = routed.requiresPolynomialCompletion(projections, preferFinite = finiteCompletion)
+    val arithmeticStop = if (requiresPolynomial) {
         polynomialCancellation
     } else {
         preparationStop
     }
+    // Open-integer polynomial plans require the source's original factor identities, so drop inferred
+    // float-choice replacements when polynomial completion is still needed.
+    val preserveOriginalFactors = requiresPolynomial && !finiteIntegerRanges && withChoices != null
+    val arithmeticModel = if (preserveOriginalFactors) boundedModel else routed
+    val arithmeticProjections = if (preserveOriginalFactors) selection.forEngineView(boundedModel) else projections
     val arithmetic = if (reuseInitial && !stopped) {
         requireNotNull(initial)
     } else {
-        routed.prepareExecutionPlan(
+        arithmeticModel.prepareExecutionPlan(
             this,
             objective,
             maximize,
             preferFinite = finiteCompletion,
             providers,
-            projections,
+            arithmeticProjections,
             arithmeticStop,
         )
     }
     val arithmeticExecution = when (val execution = arithmetic.execution) {
-        is PreparedExecution.Declined -> return SourceProblemRoute.UnsupportedOpen(null, routed, arithmetic)
+        is PreparedExecution.Declined -> return SourceProblemRoute.UnsupportedOpen(null, arithmeticModel, arithmetic)
 
         is PreparedExecution.Polynomial -> return SourceProblemRoute.Polynomial(
             arithmetic.polynomialRequest(),
@@ -293,7 +299,7 @@ internal fun Problem.pipelineRoute(
     } else {
         arithmetic
     }
-    val engineProblem = if (prepared === arithmetic) routed else finite
+    val engineProblem = if (prepared === arithmetic) arithmeticModel else finite
     val selected = when (val execution = prepared.execution) {
         is PreparedExecution.Declined -> return SourceProblemRoute.UnsupportedOpen(null, engineProblem, prepared)
         is PreparedExecution.FiniteLinear -> execution

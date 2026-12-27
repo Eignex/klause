@@ -5,6 +5,7 @@ import com.eignex.skema.SchemaJson
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFails
+import kotlin.test.assertFailsWith
 
 class BuildersTest {
     @Test
@@ -77,5 +78,18 @@ class BuildersTest {
             ),
             encoded,
         )
+    }
+
+    @Test
+    fun `channel should reject an offset and index range that overflows Int`() {
+        class Overflow : VariableSchema() {
+            val x by intVar(Int.MIN_VALUE + 1, Int.MIN_VALUE + 1)
+            val a by boolVar()
+            val b by boolVar()
+            val forceB by constraint { b.toExpr() }
+            val link by constraint { channel(x - 1, listOf(a, b), Int.MAX_VALUE) }
+        }
+
+        assertFailsWith<IllegalArgumentException> { Overflow() }
     }
 }

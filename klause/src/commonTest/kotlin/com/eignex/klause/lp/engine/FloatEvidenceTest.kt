@@ -359,6 +359,25 @@ class FloatEvidenceTest {
         assertEquals(listOf(10), certificate.integralObjectiveRows()?.toList())
     }
 
+    @Test
+    fun `nearly integral equality coefficients should not enable objective rounding`() {
+        val lo = 1.0 / 65_536.0
+        val big = 16_777_216.0
+        val nearBig = big + 1.0 / 268_435_456.0
+        val model = LpBuilder().apply {
+            val y = addRealVar(lo, 1.0, cost = 1.0)
+            val x = addVar(0L, 4_096L)
+            val z = addVar(0L, 4_096L)
+            addRealRow(intArrayOf(y, x, z), doubleArrayOf(1.0, -nearBig, big), Relation.EQ, 0.0)
+        }.build(Sense.MINIMIZE)
+
+        val certificate = assertNotNull(FloatDeductionCertificate.of(model, doubleArrayOf(0.0)))
+
+        assertFalse(certificate.isIntegralObjective())
+        assertNull(certificate.integralObjectiveRows())
+        assertTrue(certificate.roundedLowerBound <= lo, "roundedLowerBound ${certificate.roundedLowerBound}")
+    }
+
     // z - x >= 1 and z <= 0 for a binary x and an open z of at least 0.
     private fun refutedOpenColumnModel() = LpBuilder().apply {
         val x = addVar(0L, 1L)
@@ -374,6 +393,88 @@ class FloatEvidenceTest {
         val u = addVar(0L, 100_000_000L)
         addRow(intArrayOf(z, u), longArrayOf(1L, -1L), Relation.EQ, 100_000_000L)
     }.build(Sense.MINIMIZE)
+
+    @Test
+    fun `a missing open side should decline a numerical deduction certificate within rounding`() {
+        val big = (1L shl 50).toDouble()
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = -(big + 1.0))
+            val y = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = big)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(-1.0, 1.0), Relation.EQ, 0.0)
+        }.build(Sense.MINIMIZE)
+
+        assertNull(FloatDeductionCertificate.of(model, doubleArrayOf(big)))
+    }
+
+    @Test
+    fun `reduced cost fixing should account for summation error in the step price`() {
+        val big = (1L shl 50).toDouble()
+        val model = LpBuilder().apply {
+            val x = addVar(0L, 8L, cost = (1L shl 50) + 4L)
+            val w = addRealVar(0.0, 8.0, cost = -2.125)
+            val y = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = -big)
+            val z = addRealVar(Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY, cost = -big)
+            addRealRow(intArrayOf(x, w), doubleArrayOf(1.0, -1.0), Relation.EQ, 0.0)
+            addRealRow(intArrayOf(x, y, z), doubleArrayOf(1.0, -1.0, -1.0), Relation.EQ, 0.0)
+        }.build(Sense.MINIMIZE)
+
+        val certificate = assertNotNull(FloatDeductionCertificate.of(model, doubleArrayOf(2.125, big)))
+        val steps = certificate.fixSteps(0, 15L, 0L)
+
+        assertTrue(certificate.permitsMovement(0, 8L, 15L, 0L))
+        assertTrue(steps == null || steps >= 8L, "expected at least 8 steps, got $steps")
+    }
+
+    @Test
+    fun `floatDualVerdict should reject an unbounded basic column with nonzero binary64 dual residual`() {
+        val model = LpBuilder().apply {
+            val x = addFreeVar(0L, null, cost = -7505999378950827L)
+            val y = addFreeVar(0L, null, cost = 5L)
+            addRow(intArrayOf(x, y), longArrayOf(-(1L shl 52), 3L), Relation.EQ, 0L)
+        }.build(Sense.MINIMIZE)
+        val basis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.FIXED))
+        val result = FloatLpResult(
+            basis = basis,
+            objective = 0.0,
+            duals = doubleArrayOf(5.0 / 3.0),
+            primal = doubleArrayOf(0.0, 0.0),
+        )
+
+        val verdict = floatDualVerdict(model, result)
+
+        assertTrue(verdict != FloatDualVerdict.ACCEPTED, "expected refusal, got $verdict")
+    }
+
+    @Test
+    fun `numericalLpUnboundedness should reject a direction that violates a model row`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = -1.0)
+            val y = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = 0.0)
+            val z = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = 0.0)
+            addRealRow(intArrayOf(x, z), doubleArrayOf(1.0, -1.0), Relation.EQ, 0.0)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1e-8, 1.0), Relation.LE, 1.0)
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        val basis = Basis(
+            intArrayOf(2, model.slackCol(1)),
+            arrayOf(VarStatus.AT_LOWER, VarStatus.AT_LOWER, VarStatus.BASIC, VarStatus.FIXED, VarStatus.BASIC),
+        )
+        val origin = FloatLpResult(
+            basis = basis,
+            objective = 0.0,
+            duals = doubleArrayOf(0.0, 0.0),
+            primal = doubleArrayOf(0.0, 0.0, 0.0),
+            exactState = model.exactState,
+        )
+        val recession = FloatLpRecession(origin, doubleArrayOf(1.0, 0.0, 1.0))
+        val solver = object : UnsolvedLp() {
+            override val lastTermination: LpFloatTermination = LpFloatTermination.UNBOUNDED_CANDIDATE
+            override val solvedExactState: LpExactState? = model.exactState
+            override val floatRecession: FloatLpRecession = recession
+        }
+
+        assertFalse(floatRecedes(model, recession.direction))
+        assertNull(numericalLpUnboundedness(model, solver, null, { true }, ExecutionControl.Never, null))
+    }
 }
 
 private const val UPPER_SIDE = 2

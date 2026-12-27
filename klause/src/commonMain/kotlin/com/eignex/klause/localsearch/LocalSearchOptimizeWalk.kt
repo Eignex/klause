@@ -69,7 +69,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     val weightedObjective = objective as? PreparedWeightedClauseObjective
     val pooled = PooledIncumbents(
         exchange = params.pooledIncumbents,
-        importEnabled = effectiveAssumptions.isEmpty,
+        importEnabled = effectiveAssumptions.isEmpty && effectiveAssumptions.deductions.isEmpty,
         evaluate = { sample ->
             when {
                 weightedObjective != null ->
@@ -236,7 +236,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 if (liveCompletion == null && totalFlips >= maxFlips) continue
             }
         }
-        if (state.cost == 0L || liveCompletion != null) {
+        if ((state.cost == 0L && state.intValuesInDomain()) || liveCompletion != null) {
             // Each descent step is O(numVars); the once-per-LS_CANCEL_CHECK_INTERVAL throttle above
             // is too coarse to keep the optimize phase deadline-responsive. One extra poll per
             // descent step is negligible against the step's own cost.

@@ -30,4 +30,18 @@ class ViolationDegreeTest {
             assertEquals(bitLengthByLoop(raw), compressViolation(raw, 0), "raw=$raw")
         }
     }
+
+    @Test
+    fun `large soft cap should saturate at int max instead of wrapping negative`() {
+        for (raw in longArrayOf(Int.MAX_VALUE.toLong(), Int.MAX_VALUE.toLong() + 1L, Long.MAX_VALUE)) {
+            assertEquals(Int.MAX_VALUE, compressViolation(raw, Int.MAX_VALUE), "raw=$raw")
+        }
+        assertEquals(Int.MAX_VALUE, compressViolation(Long.MAX_VALUE, Int.MAX_VALUE - 10))
+    }
+
+    @Test
+    fun `negative soft cap should clamp to zero instead of returning negative degrees`() {
+        assertEquals(1, compressViolation(1L, -1))
+        assertEquals(63, compressViolation(Long.MAX_VALUE, Int.MIN_VALUE))
+    }
 }

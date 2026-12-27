@@ -169,6 +169,7 @@ internal class SpatialExpressionGraph(
     val ops: List<SpatialOpNode>,
     val objective: SpatialObjective?,
     val guardedRows: List<SpatialGuardedRow> = emptyList(),
+    val eliminatedProducts: List<Triple<Int, Int, Int>> = emptyList(),
 ) {
     val numColumns: Int get() = columns.size
 
@@ -272,6 +273,14 @@ internal class SpatialExpressionGraph(
                     val colSpec = columns[op.result]
                     repaired[op.result] = mid.coerceIn(colSpec.lower, colSpec.upper)
                 }
+            }
+        }
+        for ((colA, colB, colW) in eliminatedProducts) {
+            if (stop()) break
+            val prod = repaired[colA] * repaired[colB]
+            if (prod.isFinite()) {
+                val colSpec = columns[colW]
+                repaired[colW] = prod.coerceIn(colSpec.lower, colSpec.upper)
             }
         }
         return repaired

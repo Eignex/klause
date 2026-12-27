@@ -1,6 +1,13 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.result.SolveResult
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -118,5 +125,95 @@ class FlatZincFloatConstraintsTest {
         assertIs<SolveResult.Unsat>(
             solveFlatZinc("var 1..5: x; constraint int2float(x, 2.5); solve satisfy;"),
         )
+    }
+
+    @Test
+    fun `constant float_times should fold to linear equality in numerical and exact modes`() {
+        val src = """
+            var 0.0..20.0: z;
+            constraint float_times(2.5, 4.0, z);
+            solve satisfy;
+        """.trimIndent()
+        for (exact in listOf(false, true)) {
+            val program = parseFlatZinc(src, exactFloats = exact)
+            assertEquals(0, program.problem.factors.filterIsInstance<Product>().size)
+            val result = assertIs<SolveResult.Sat>(program.solve())
+            assertEquals(10.0, result.assignment.reals[0])
+        }
+
+        val exactDecimal = parseFlatZinc(
+            """
+            var 0.0..1.0: z;
+            constraint float_times(0.1, 0.2, z);
+            solve satisfy;
+            """.trimIndent(),
+            exactFloats = true,
+        )
+        assertEquals(0, exactDecimal.problem.factors.filterIsInstance<Product>().size)
+        val exactSat = assertIs<SolveResult.Sat>(exactDecimal.solve())
+        val exactZ = requireNotNull(exactSat.assignment.exactReals)[0]
+        val expectedExact = checkNotNull(BigFraction.ofDouble(0.1)) * checkNotNull(BigFraction.ofDouble(0.2))
+        assertEquals(expectedExact, exactZ)
+        assertTrue(expectedExact != BigFraction.ofDouble(0.1 * 0.2))
+
+        val inexactSrc = """
+            constraint float_times(10000000001.0, 10000000001.0, 100000000019999997952.0);
+            solve satisfy;
+        """.trimIndent()
+        val inexactNumerical = parseFlatZinc(inexactSrc, exactFloats = false)
+        assertEquals(1, inexactNumerical.problem.factors.filterIsInstance<Product>().size)
+        assertIs<SolveResult.Unknown>(inexactNumerical.solve())
+        assertIs<SolveResult.Unsat>(parseFlatZinc(inexactSrc, exactFloats = true).solve())
+
+        val relativeTol = SemanticOverrides(
+            feasibilityTolerance = SourceTolerance(
+                relative = SemanticRational.of(BIG_ONE, bigIntOf(1000L)),
+            ),
+        )
+        val relSrc = """
+            var 1.0015..1.0015: c;
+            constraint float_times(1.0, 1.0, c);
+            solve satisfy;
+        """.trimIndent()
+        val withRelative = parseFlatZinc(relSrc, semanticOverrides = relativeTol)
+        assertEquals(1, withRelative.problem.factors.filterIsInstance<Product>().size)
+        assertTrue(withRelative.solve() !is SolveResult.Unsat)
+        val withoutRelative = parseFlatZinc(relSrc)
+        assertEquals(0, withoutRelative.problem.factors.filterIsInstance<Product>().size)
+        assertIs<SolveResult.Unsat>(withoutRelative.solve())
+    }
+
+    @Test
+    fun `repeated FlatZinc constants should reuse cached columns without polluting disjoint aliases`() {
+        val reused = parseFlatZinc(
+            """
+            var bool: b0;
+            var 0..5: x;
+            var 0..5: y;
+            var 0.0..5.0: a = 2.0;
+            var 0.0..5.0: b = 2.0;
+            var 0.0..5.0: f;
+            var 0.0..5.0: g;
+            constraint bool_clause([b0, true, true], [false, false]);
+            constraint array_var_int_element(1, [x, 7, 7, 7], y);
+            constraint float_times(f, g, 2.0);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        // b0, const(true), const(false) -> 3 bool vars; x, y, const(1), const(7) -> 4 int vars;
+        // f, g, const(2.0) -> 3 real vars (shared by a, b, and float_times).
+        assertEquals(3, reused.problem.numBoolVars)
+        assertEquals(4, reused.problem.numIntVars)
+        assertEquals(3, reused.problem.numRealVars)
+
+        val disjointAlias = parseFlatZinc(
+            """
+            var 0.0..1.0: a = 2.0;
+            var 0.0..5.0: y;
+            constraint float_eq(y, 2.0);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        assertIs<SolveResult.Unsat>(disjointAlias.solve())
     }
 }

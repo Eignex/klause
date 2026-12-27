@@ -5,6 +5,7 @@ import com.eignex.klause.factor.global.AllDifferentTuples
 import com.eignex.klause.factor.global.BinPacking
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.NValue
+import com.eignex.klause.factor.scheduling.Diffn
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.factor.table.Regular
 import com.eignex.klause.factor.table.SparseRegular
@@ -32,6 +33,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class Xcsp3GlobalsTest {
@@ -147,6 +149,28 @@ class Xcsp3GlobalsTest {
             )
 
             assertTrue(solutions(parsed, 1).isEmpty(), capacity)
+        }
+    }
+
+    @Test
+    fun `strict bin packing conditions should preserve negative limits without wrapping`() {
+        val parsed = parse(
+            "<binPacking><list>x y</list><sizes>1 1</sizes>" +
+                "<condition>(lt,-2147483648)</condition></binPacking>",
+            """<var id="x">0..1</var><var id="y">0..1</var>""",
+        )
+
+        assertEquals(emptySet(), solutions(parsed, 2))
+    }
+
+    @Test
+    fun `strict bin packing condition overflowing signed 64-bit bounds should be rejected`() {
+        assertFailsWith<UnsupportedXcsp3Exception> {
+            parse(
+                "<binPacking><list>x y</list><sizes>1 1</sizes>" +
+                    "<condition>(lt,-9223372036854775808)</condition></binPacking>",
+                """<var id="x">0..1</var><var id="y">0..1</var>""",
+            )
         }
     }
 
@@ -710,7 +734,8 @@ class Xcsp3GlobalsTest {
     @Test
     fun `bin packing channels should follow item moves in every capacity form`() {
         for ((capacity, expectedCost, hasChannels) in listOf(
-            Triple("<limits>3 3</limits>", 2L, true),
+            Triple("<limits>3 3</limits>", 2L, false),
+            Triple("<limits>3 4</limits>", 1L, true),
             Triple("<condition>(le,3)</condition>", 2L, false),
             Triple("<loads>l0 l1</loads>", 4L, true),
         )) {
@@ -801,7 +826,7 @@ class Xcsp3GlobalsTest {
         val parsed = parse(
             """
             <intension>eq(index,add(mul(2,day),theater))</intension>
-            <binPacking><list>index</list><sizes>2</sizes><limits>3 3 3 3</limits></binPacking>
+            <binPacking><list>index</list><sizes>2</sizes><limits>3 3 3 4</limits></binPacking>
             """.trimIndent(),
             """<var id="day">0..1</var><var id="theater">0..1</var><var id="index">0..3</var>""",
         )
@@ -824,7 +849,7 @@ class Xcsp3GlobalsTest {
     @Test
     fun `Boolean packing repairs should move source items after binary lowering`() {
         for ((size, capacity) in listOf(1 to 1, 2 to 3, 1 to 2)) {
-            val limits = List(33) { capacity }.joinToString(" ")
+            val limits = List(33) { if (it == 0) capacity + 1 else capacity }.joinToString(" ")
             val parsed = parse(
                 "<binPacking><list>x y z</list><sizes>$size $size $size</sizes><limits>$limits</limits></binPacking>",
                 """<var id="x">0..32</var><var id="y">0..32</var><var id="z">0..32</var>""",
@@ -1135,6 +1160,52 @@ class Xcsp3GlobalsTest {
         val baked = parsed.problem.bake()
         assertIs<SolveResult.Sat>(baked.solve(x to -1L))
         assertIs<SolveResult.Sat>(baked.solve(x to 0L))
+    }
+
+    @Test
+    fun `uniform bin packing limits should emit one native BinPacking factor`() {
+        val parsed = parse(
+            "<binPacking><list>x y</list><sizes>2 3</sizes><limits>3 3</limits></binPacking>",
+            """<var id="x">0..1</var><var id="y">0..1</var>""",
+        )
+
+        val factor = assertIs<BinPacking>(factorsOf(parsed).single())
+        assertEquals(2, parsed.problem.numIntVars)
+        assertEquals(0, parsed.problem.numBoolVars)
+        assertEquals(3L, factor.capacity)
+        assertEquals(setOf(listOf(0L, 1L), listOf(1L, 0L)), solutions(parsed, 4))
+    }
+
+    @Test
+    fun `2D noOverlap with constant lengths should keep constant axes without aux vars`() {
+        val parsed = parse(
+            "<noOverlap><origins>(x0,y0)(x1,y1)</origins><lengths>(2,3)(1,2)</lengths></noOverlap>",
+            """
+            <var id="x0">0..3</var><var id="y0">0..3</var>
+            <var id="x1">0..3</var><var id="y1">0..3</var>
+            """.trimIndent(),
+        )
+
+        val diffn = assertIs<Diffn>(factorsOf(parsed).single())
+        assertEquals(4, parsed.problem.numIntVars)
+        assertNull(diffn.widthVars)
+        assertNull(diffn.heightVars)
+        assertContentEquals(longArrayOf(2L, 1L), diffn.widths)
+        assertContentEquals(longArrayOf(3L, 2L), diffn.heights)
+
+        val mixed = parse(
+            "<noOverlap><origins>(x0,y0)(x1,y1)</origins><lengths>(2,h0)(1,h1)</lengths></noOverlap>",
+            """
+            <var id="x0">0..3</var><var id="y0">0..3</var>
+            <var id="x1">0..3</var><var id="y1">0..3</var>
+            <var id="h0">1..2</var><var id="h1">1..2</var>
+            """.trimIndent(),
+        )
+        val mixedDiffn = assertIs<Diffn>(factorsOf(mixed).single())
+        assertEquals(6, mixed.problem.numIntVars)
+        assertNull(mixedDiffn.widthVars)
+        assertNotNull(mixedDiffn.heightVars)
+        assertContentEquals(longArrayOf(2L, 1L), mixedDiffn.widths)
     }
 
     private fun unitCumulative(comparison: String): String = """

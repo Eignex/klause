@@ -14,6 +14,7 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 
@@ -370,6 +371,63 @@ class FlatZincIntConstraintsTest {
         )
 
         assertIs<SolveResult.Unsat>(program.solve())
+    }
+
+    @Test
+    fun `bool_lin_eq should allow a variable right hand side`() {
+        val simple = parseFlatZinc("var 0..1: x; constraint bool_lin_eq([1], [true], x); solve satisfy;")
+        val xSimple = simple.intVarsByName.getValue("x")
+        val simpleSample = BacktrackSolver(simple.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).single()
+        assertEquals(1L, simpleSample.ints[xSimple])
+
+        val weighted = parseFlatZinc(
+            """
+            var bool: a;
+            var bool: b;
+            var -5..5: x;
+            constraint bool_lin_eq([2, -3], [a, b], x);
+            solve satisfy;
+            """.trimIndent(),
+        )
+        val aVar = weighted.boolVarsByName.getValue("a")
+        val bVar = weighted.boolVarsByName.getValue("b")
+        val xVar = weighted.intVarsByName.getValue("x")
+        val actual = BacktrackSolver(weighted.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L))
+            .map { Triple(it.bools[aVar], it.bools[bVar], it.ints[xVar]) }
+            .toSet()
+        assertEquals(
+            setOf(
+                Triple(false, false, 0L),
+                Triple(true, false, 2L),
+                Triple(false, true, -3L),
+                Triple(true, true, -1L),
+            ),
+            actual,
+        )
+
+        val empty = parseFlatZinc("var -1..1: x; constraint bool_lin_eq([], [], x); solve satisfy;")
+        val emptySample = BacktrackSolver(empty.problem.bake()).enumerate(BacktrackParams(randomSeed = 0L)).single()
+        assertEquals(0L, emptySample.ints[empty.intVarsByName.getValue("x")])
+    }
+
+    @Test
+    fun `bool_lin_le should reject a variable right hand side`() {
+        assertFailsWith<FlatZincParseException> {
+            parseFlatZinc("var 0..1: x; constraint bool_lin_le([1], [true], x); solve satisfy;")
+        }
+    }
+
+    @Test
+    fun `empty integer and Boolean element arrays should lower to a contradiction`() {
+        val cases = listOf(
+            "constraint array_int_element(1, [], 1); solve satisfy;",
+            "var 1..2: i; var 0..1: x; constraint array_var_int_element(i, [], x); solve satisfy;",
+            "constraint array_bool_element(1, [], true); solve satisfy;",
+            "var 1..2: i; var bool: b; constraint array_var_bool_element(i, [], b); solve satisfy;",
+        )
+        for (source in cases) {
+            assertIs<SolveResult.Unsat>(solveFlatZinc(source), source)
+        }
     }
 
     // The values that the solutions of the presolved model give the named Boolean variables.

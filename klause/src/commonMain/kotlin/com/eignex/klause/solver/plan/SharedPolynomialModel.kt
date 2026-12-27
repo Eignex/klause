@@ -27,6 +27,7 @@ import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.qfnra.PolynomialTheoryService
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -86,47 +87,7 @@ internal class SharedPolynomialModel private constructor(
             for (id in 0 until source.numIntVars) {
                 if (!source.intBounds.hasLower(id) || !source.intBounds.hasUpper(id)) return null
             }
-            val participating = BooleanArray(source.numFactors)
-            val relevantIntegers = BooleanArray(source.numIntVars)
-            val relevantBooleans = BooleanArray(source.numBoolVars)
-            for ((index, factor) in source.factors.withIndex()) {
-                if (stopped()) return null
-                val continuous = factor.variables.reals.isNotEmpty() ||
-                    factor.linearForm?.rows?.any { it.constants is RealConstants } == true
-                val required = continuous ||
-                    projections.capabilities(index).propagation == PropagationCapability.UNSUPPORTED
-                if (required) participating[index] = true
-            }
-            var changed = true
-            while (changed) {
-                if (stopped()) return null
-                changed = false
-                for ((index, factor) in source.factors.withIndex()) {
-                    if (stopped()) return null
-                    if (!participating[index] && projections.encoder(index, EncodingTarget.POLYNOMIAL).enforcesSource) {
-                        val sharesColumn = factor.intVars.any { relevantIntegers[it] } ||
-                            factor.boolVars.any { relevantBooleans[it] }
-                        if (sharesColumn) {
-                            participating[index] = true
-                            changed = true
-                        }
-                    }
-                    if (participating[index]) {
-                        for (id in factor.intVars) {
-                            if (!relevantIntegers[id]) {
-                                relevantIntegers[id] = true
-                                changed = true
-                            }
-                        }
-                        for (id in factor.boolVars) {
-                            if (!relevantBooleans[id]) {
-                                relevantBooleans[id] = true
-                                changed = true
-                            }
-                        }
-                    }
-                }
-            }
+            val participating = propagateParticipating(source, projections, ::stopped) ?: return null
             val numericalTolerance = source.semantics.effective.feasibilityTolerance?.isExact == false
             val selectedFactors = participating.indices.filter {
                 participating[it] && !(numericalTolerance && source.factors[it] is RealFunction)
@@ -210,6 +171,109 @@ internal class SharedPolynomialModel private constructor(
                 kept.toList(),
                 attributions.toList(),
             )
+        }
+
+        private fun propagateParticipating(
+            source: Problem,
+            projections: PreparedFactorProjections,
+            stopped: () -> Boolean,
+        ): BooleanArray? {
+            val participating = BooleanArray(source.numFactors)
+            val relevantIntegers = BooleanArray(source.numIntVars)
+            val relevantBooleans = BooleanArray(source.numBoolVars)
+            val intQueue = IntArrayList()
+            val boolQueue = IntArrayList()
+            fun markParticipating(index: Int): Boolean {
+                participating[index] = true
+                val factor = source.factors[index]
+                return enqueueColumns(factor.intVars, relevantIntegers, intQueue, stopped) &&
+                    enqueueColumns(factor.boolVars, relevantBooleans, boolQueue, stopped)
+            }
+            var candidates = 0
+            for ((index, factor) in source.factors.withIndex()) {
+                if (stopped()) return null
+                val continuous = factor.variables.reals.isNotEmpty() ||
+                    factor.linearForm?.rows?.any { it.constants is RealConstants } == true
+                val required = continuous ||
+                    projections.capabilities(index).propagation == PropagationCapability.UNSUPPORTED
+                if (required) {
+                    if (!markParticipating(index)) return null
+                } else {
+                    candidates++
+                }
+            }
+            if (candidates == 0 || (intQueue.isEmpty() && boolQueue.isEmpty())) return participating
+            val (intIncident, boolIncident) = indexEnforcingFactors(source, projections, participating, stopped)
+                ?: return null
+            var intHead = 0
+            var boolHead = 0
+            while (intHead < intQueue.size || boolHead < boolQueue.size) {
+                while (intHead < intQueue.size) {
+                    if (stopped()) return null
+                    val incident = intIncident[intQueue[intHead++]] ?: continue
+                    if (!visitIncident(incident, participating, stopped, ::markParticipating)) return null
+                }
+                while (boolHead < boolQueue.size) {
+                    if (stopped()) return null
+                    val incident = boolIncident[boolQueue[boolHead++]] ?: continue
+                    if (!visitIncident(incident, participating, stopped, ::markParticipating)) return null
+                }
+            }
+            return participating
+        }
+
+        private fun enqueueColumns(
+            columns: IntArray,
+            seen: BooleanArray,
+            queue: IntArrayList,
+            stopped: () -> Boolean,
+        ): Boolean {
+            for (id in columns) {
+                if (stopped()) return false
+                if (!seen[id]) {
+                    seen[id] = true
+                    queue.add(id)
+                }
+            }
+            return true
+        }
+
+        private fun indexEnforcingFactors(
+            source: Problem,
+            projections: PreparedFactorProjections,
+            participating: BooleanArray,
+            stopped: () -> Boolean,
+        ): Pair<Array<IntArrayList?>, Array<IntArrayList?>>? {
+            val intIncident = arrayOfNulls<IntArrayList>(source.numIntVars)
+            val boolIncident = arrayOfNulls<IntArrayList>(source.numBoolVars)
+            for ((index, factor) in source.factors.withIndex()) {
+                if (stopped()) return null
+                if (participating[index]) continue
+                if (!projections.encoder(index, EncodingTarget.POLYNOMIAL).enforcesSource) continue
+                for (id in factor.intVars) {
+                    if (stopped()) return null
+                    (intIncident[id] ?: IntArrayList(2).also { intIncident[id] = it }).add(index)
+                }
+                for (id in factor.boolVars) {
+                    if (stopped()) return null
+                    (boolIncident[id] ?: IntArrayList(2).also { boolIncident[id] = it }).add(index)
+                }
+            }
+            return intIncident to boolIncident
+        }
+
+        private inline fun visitIncident(
+            incident: IntArrayList,
+            participating: BooleanArray,
+            stopped: () -> Boolean,
+            markParticipating: (Int) -> Boolean,
+        ): Boolean {
+            for (i in 0 until incident.size) {
+                if (stopped()) return false
+                val index = incident[i]
+                if (!participating[index] && !markParticipating(index)) return false
+            }
+            return true
         }
 
         private fun constant(value: BigFraction): PolynomialExpression = PolynomialRealLowering.constant(value)

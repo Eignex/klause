@@ -90,8 +90,17 @@ internal class PolynomialTheoryService private constructor(
         fixedReals: Map<Int, BigFraction> = emptyMap(),
     ) : this(boolCount, realCount, withFixedReals(formula, fixedReals), fixedReals.toMap())
 
-    fun invocation(params: QfNraParams = QfNraParams()): PolynomialTheoryInvocation =
-        PolynomialTheoryInvocation(formula, boolCount, realCount, params, fixedReals)
+    fun invocation(
+        params: QfNraParams = QfNraParams(),
+        sharedSubresultantCache: ProjectionSubresultantCache? = null,
+        preparedRoot: PreparedPolynomialRoot? = null,
+        onPreparedRoot: ((PreparedPolynomialRoot) -> Unit)? = null,
+    ): PolynomialTheoryInvocation = PolynomialTheoryInvocation(
+        formula, boolCount, realCount, params, fixedReals,
+        sharedSubresultantCache = sharedSubresultantCache,
+        preparedRoot = preparedRoot,
+        onPreparedRoot = onPreparedRoot,
+    )
 }
 
 private fun withFixedReals(
@@ -106,18 +115,27 @@ private fun withFixedReals(
     },
 )
 
+@Suppress("LongParameterList")
 internal class PolynomialTheoryInvocation(
     private val formula: PolynomialRealFormula,
     private val boolCount: Int,
     private val realCount: Int,
     private val params: QfNraParams,
     private val fixedReals: Map<Int, BigFraction>,
+    sharedSubresultantCache: ProjectionSubresultantCache? = null,
+    preparedRoot: PreparedPolynomialRoot? = null,
+    private val onPreparedRoot: ((PreparedPolynomialRoot) -> Unit)? = null,
 ) : AutoCloseable {
     private var closed = false
     private var active = false
     private var completedStats = QfNraStats(0, 0, 0)
     private var pending: PolynomialRetainedQuery? = null
     private var witness: QfNraAssignment? = null
+    private val ownsSubresultantCache = sharedSubresultantCache == null
+    private val subresultantCache = sharedSubresultantCache
+        ?: ProjectionSubresultantCache(MAX_SHARED_SUBRESULTANT_ENTRIES)
+    private var cachedPreparedRoot: PreparedPolynomialRoot? = preparedRoot?.takeIf { it.rootCondition.isEmpty }
+    private var unconditionedRootDeclined = false
     val stats: QfNraStats get() = pending?.stats?.let { completedStats.followedBy(it) } ?: completedStats
     var lastUnknown: QfNraResult.Unknown? = null
         private set
@@ -155,11 +173,20 @@ internal class PolynomialTheoryInvocation(
         }
     }
 
+    private fun ensurePreparedRoot(arithmetic: PolynomialArithmetic): PreparedPolynomialRoot {
+        cachedPreparedRoot?.let { return it }
+        formula.requireVariableCounts(boolCount, realCount, arithmetic::step)
+        val normalized = PolynomialFormula.normalize(formula, arithmetic)
+        return PreparedPolynomialRoot(normalized).also { root ->
+            cachedPreparedRoot = root
+            onPreparedRoot?.invoke(root)
+        }
+    }
+
     private fun queryBounds(condition: PolynomialCondition, variables: Set<Int>,
         arithmetic: PolynomialArithmetic, work: QfNraWork): PolynomialLpBounds {
         if (condition.isEmpty) {
-            formula.requireVariableCounts(boolCount, realCount, arithmetic::step)
-            val normalized = PolynomialFormula.normalize(formula, arithmetic)
+            val normalized = ensurePreparedRoot(arithmetic).normalized
             val atoms = normalized.forcedAtoms(arithmetic)
                 ?: return PolynomialLpBounds(infeasible = true, conflictCore = PolynomialConflictCore.EMPTY)
             val bounds = queryExactPolynomialBounds(
@@ -178,9 +205,19 @@ internal class PolynomialTheoryInvocation(
                 )
             }
         }
-        condition.apply(formula, boolCount, realCount, arithmetic::step)
-            .requireVariableCounts(boolCount, realCount, arithmetic::step)
-        val baseNormalized = PolynomialFormula.normalize(formula, arithmetic)
+        for (id in condition.bools.keys) {
+            arithmetic.step()
+            require(id in 0 until boolCount) { "conditioned Boolean id out of range" }
+        }
+        for (id in condition.lower.keys) {
+            arithmetic.step()
+            require(id in 0 until realCount) { "conditioned real id out of range" }
+        }
+        for (id in condition.upper.keys) {
+            arithmetic.step()
+            require(id in 0 until realCount) { "conditioned real id out of range" }
+        }
+        val baseNormalized = ensurePreparedRoot(arithmetic).normalized
         val assumptions = baseNormalized.conditionedAssumptions(condition, arithmetic)
         val forced = when (val result = assumptions.forcedAtomsWithAssumptions(arithmetic)) {
             is ForcedAssumptionState.Conflict -> return PolynomialLpBounds(
@@ -217,11 +254,21 @@ internal class PolynomialTheoryInvocation(
         check(!active) { "polynomial invocation has an active query" }
         active = true
         val remaining = params.maximumWork?.let { (it - completedStats.workSpent).coerceAtLeast(0) }
-        val query = PolynomialRetainedQuery(formula, boolCount, realCount,
-            params.copy(cancellation = queryControls( cancellation), maximumWork = remaining),
+        val query = PolynomialRetainedQuery(
+            formula, boolCount, realCount,
+            params.copy(cancellation = queryControls(cancellation), maximumWork = remaining),
             PolynomialCondition(condition.bools, fixedReals + condition.lower, fixedReals + condition.upper),
             witness.takeIf { condition.lower.isEmpty() && condition.upper.isEmpty() },
-            collectConflictCore)
+            collectConflictCore,
+            subresultantCache = subresultantCache,
+            existingRoot = cachedPreparedRoot,
+            skipUnconditionedRoot = unconditionedRootDeclined,
+            onPreparedRoot = { root ->
+                cachedPreparedRoot = root
+                onPreparedRoot?.invoke(root)
+            },
+            onUnconditionedRootDeclined = { unconditionedRootDeclined = true },
+        )
         pending = query
         queries = saturatedAdd(queries, 1)
         return object : Iterator<QfNraResult?> {
@@ -283,6 +330,8 @@ internal class PolynomialTheoryInvocation(
         pending = null
         active = false
         witness = null
+        if (ownsSubresultantCache) subresultantCache.clear()
+        cachedPreparedRoot = null
         closed = true
     }
 }
@@ -299,6 +348,7 @@ internal class PolynomialLpBounds(
         PolynomialLpBounds(lower, upper, infeasible, stopped, coreAtomIndices, core)
 }
 
+@Suppress("LongParameterList")
 private class PolynomialRetainedQuery(
     formula: PolynomialRealFormula,
     boolCount: Int,
@@ -307,6 +357,11 @@ private class PolynomialRetainedQuery(
     condition: PolynomialCondition,
     witness: QfNraAssignment?,
     collectConflictCore: Boolean = false,
+    subresultantCache: ProjectionSubresultantCache? = null,
+    existingRoot: PreparedPolynomialRoot? = null,
+    skipUnconditionedRoot: Boolean = false,
+    onPreparedRoot: ((PreparedPolynomialRoot) -> Unit)? = null,
+    onUnconditionedRootDeclined: (() -> Unit)? = null,
 ) {
     private val work = QfNraWork(params)
     private var query: QfNraQuery? = null
@@ -333,9 +388,62 @@ private class PolynomialRetainedQuery(
                 return@sequence
             }
         }
+        val hasFixed = condition.lower.any { (id, lo) -> condition.upper[id] == lo }
+        val preparedRoot: PreparedPolynomialRoot? = existingRoot ?: if (skipUnconditionedRoot) {
+            null
+        } else {
+            val arithmetic = PolynomialArithmetic(work, params.polynomialLimits).also {
+                work.execution = it.execution
+            }
+            try {
+                // When pins fix coordinates, keep unconditioned cache preparation optional and bounded so
+                // expressions that collapse under fixed pins still fall through to fixed-aware normalization.
+                if (hasFixed) {
+                    val remaining = params.maximumWork?.let { (it - work.snapshot().workSpent).coerceAtLeast(0L) }
+                    val allowance = minOf(
+                        INITIAL_POLYNOMIAL_BOUND_WORK,
+                        remaining?.div(4) ?: Long.MAX_VALUE,
+                        work.admission.quotaAvailable?.div(4) ?: Long.MAX_VALUE,
+                    )
+                    val built = work.envelope(allowance) {
+                        formula.requireVariableCounts(boolCount, realCount, arithmetic::step)
+                        PreparedPolynomialRoot(PolynomialFormula.normalize(formula, arithmetic))
+                    }
+                    if (built != null) {
+                        onPreparedRoot?.invoke(built)
+                    } else if (!work()) {
+                        onUnconditionedRootDeclined?.invoke()
+                    }
+                    built
+                } else {
+                    formula.requireVariableCounts(boolCount, realCount, arithmetic::step)
+                    PreparedPolynomialRoot(PolynomialFormula.normalize(formula, arithmetic)).also {
+                        onPreparedRoot?.invoke(it)
+                    }
+                }
+            } catch (_: PolynomialInterrupted) {
+                val reason = if (work.limitReached) QfNraReason.WorkLimit else QfNraReason.Interrupted
+                yield(QfNraResult.Unknown(reason, work.snapshot()))
+                return@sequence
+            } catch (stop: PolynomialResourceLimit) {
+                if (hasFixed) {
+                    onUnconditionedRootDeclined?.invoke()
+                    null
+                } else {
+                    yield(QfNraResult.Unknown(QfNraReason.ResourceLimit, work.snapshot(), stop.resource))
+                    return@sequence
+                }
+            } finally {
+                arithmetic.execution.flush()
+            }
+        }
         val remaining = params.maximumWork?.let { (it - work.snapshot().workSpent).coerceAtLeast(0) }
-        val native = QfNraQuery(formula, boolCount, realCount, params.copy(maximumWork = remaining), condition,
-            collectConflictCore = collectConflictCore)
+        val native = QfNraQuery(
+            formula, boolCount, realCount, params.copy(maximumWork = remaining), condition,
+            sharedSubresultantCache = subresultantCache,
+            preparedRoot = preparedRoot,
+            collectConflictCore = collectConflictCore,
+        )
         query = native
         while (true) {
             when (val result = native.next()) {

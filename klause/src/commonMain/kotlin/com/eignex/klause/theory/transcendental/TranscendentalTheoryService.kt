@@ -18,8 +18,10 @@ import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.lp.engine.LpEngineTuning
+import com.eignex.klause.theory.qfnra.MAX_SHARED_SUBRESULTANT_ENTRIES
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.theory.qfnra.ProjectionSubresultantCache
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraQuery
 import com.eignex.klause.theory.qfnra.QfNraResult
@@ -113,9 +115,14 @@ internal class TranscendentalTheoryService(
     private val transcendental = TranscendentalArithmetic(stop, maximumBits)
     private val polynomial = PolynomialArithmetic(stop, polynomialLimits)
     private val arithmetic = ExactRealArithmetic(transcendental, AlgebraicArithmetic(polynomial))
+    private val subresultantCache = ProjectionSubresultantCache(MAX_SHARED_SUBRESULTANT_ENTRIES)
 
     init {
         require(maximumWork == null || maximumWork >= 0)
+    }
+
+    fun clearCaches() {
+        subresultantCache.clear()
     }
 
     fun approximate(value: ExactRealValue): Double = value.approximate(stop)
@@ -257,6 +264,7 @@ internal class TranscendentalTheoryService(
                 stop, polynomialLimits = polynomialLimits, bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
             ),
             condition.rational,
+            sharedSubresultantCache = subresultantCache,
         )
     }
 
@@ -267,12 +275,15 @@ internal class TranscendentalTheoryService(
         strict: List<PolynomialRealFormula>,
     ): TranscendentalPolynomialCompletion? {
         val formula = polynomialRegion(atoms, source.numericCount, transcendental) ?: return null
-        val query = QfNraQuery(PolynomialRealFormula.And(listOf(formula) + strict), source.boolCount,
+        val query = QfNraQuery(
+            PolynomialRealFormula.And(listOf(formula) + strict), source.boolCount,
             source.numericCount,
             QfNraParams(
                 stop, polynomialLimits = polynomialLimits, bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
             ),
-            condition.rational)
+            condition.rational,
+            sharedSubresultantCache = subresultantCache,
+        )
         return polynomialCompletion(query) { assignment ->
             val point = List(source.numericCount) { arithmetic.scalar(assignment.realValue(it)) }
             certify(point, bools, condition)

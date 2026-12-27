@@ -73,16 +73,8 @@ internal class AllDifferentInvariant(
         val n = presentOccurrences(state, intVar)
         if (n == 0) return 0
         val before = s.excess
-        if (oldValue !in exceptValues) {
-            val oldCount = s.counts.getOrDefault(oldValue, 0)
-            s.counts.put(oldValue, oldCount - n)
-            s.excess += excessOf(oldCount - n) - excessOf(oldCount)
-        }
-        if (cur !in exceptValues) {
-            val newCount = s.counts.getOrDefault(cur, 0)
-            s.counts.put(cur, newCount + n)
-            s.excess += excessOf(newCount + n) - excessOf(newCount)
-        }
+        if (oldValue !in exceptValues) s.excess += adjustExcess(s.counts, oldValue, -n)
+        if (cur !in exceptValues) s.excess += adjustExcess(s.counts, cur, n)
         return state.violationChange(before = before.toLong(), after = s.excess.toLong())
     }
 
@@ -349,7 +341,7 @@ internal class AllDifferentInvariant(
     private fun adjustExcess(counts: MutableLongIntMap, value: Long, delta: Int): Int {
         val before = counts.getOrDefault(value, 0)
         val after = before + delta
-        counts.put(value, after)
+        if (after == 0) counts.remove(value) else counts.put(value, after)
         return excessOf(after) - excessOf(before)
     }
 

@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.intdomain.boundRestrictionWork
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
@@ -18,9 +19,9 @@ import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
 
 internal class SymmetryBreakingResult(
@@ -250,6 +251,13 @@ internal object SymmetryBreaking {
             return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = wasInterrupted)
         }
 
+        var ingestWork = 0L
+        for (f in extra) {
+            ingestWork = saturatedAdd(ingestWork, 1L + factorDegree(f))
+        }
+        if (!control.fitsSymmetryWork(ingestWork)) {
+            return SymmetryBreakingResult(changed = false, infeasible = false, interrupted = true)
+        }
         for (f in extra) {
             PresolveMatrixCodec.ingestFactor(
                 matrix = matrix,
@@ -499,6 +507,7 @@ internal object SymmetryBreaking {
     // `Factor.remapValues`. One variable whose domain lies within a verified orbit is pinned to the orbit
     // minimum, since any solution can be relabeled so. If every factor is value-anonymous, verification is
     // skipped; an unkeyed or non-relabelable factor blocks it.
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     private fun breakValueSymmetry(
         problem: Problem,
         columns: SymmetryColumns,
@@ -508,30 +517,63 @@ internal object SymmetryBreaking {
     ): List<Factor> {
         val orbits = verifiedValueOrbits(problem, columns, cancellation) ?: return emptyList()
         val extra = ArrayList<Factor>()
+        var reservedWork = 0L
         for (orbit in orbits) {
-            if (objectiveIntVars.any { columns.contains(it, orbit.first()) }) continue
-            val orbitSet = LongHashSet()
-            orbit.forEach { orbitSet.add(it) }
-            val internal = (0 until problem.numIntVars)
-                .filter { it !in objectiveIntVars && domainWithin(columns.finite(it), orbitSet) }
+            if (cancellation()) break
+            val sample = orbit.first()
+            if (objectiveIntVars.any { columns.contains(it, sample) }) continue
+            val orbitSize = orbit.size.toLong()
+            val internal = (0 until problem.numIntVars).filter { v ->
+                if (v in objectiveIntVars) return@filter false
+                val d = columns.finite(v) ?: return@filter false
+                // Every value in `orbit` shares the same containing columns, so `sample in d` implies
+                // `orbit ⊆ d`, and equality with `orbit` reduces to matching cardinalities.
+                sample in d && d.valueCount == orbitSize
+            }
             when {
                 // Value precedence (Law and Lee, CP 2004): one representative per value-symmetry class
                 // survives, strictly stronger than pinning a single variable. With one variable it degrades
-                // to the single-variable pin.
+                // to the single-variable pin. At most `seq.size` distinct values can appear in `seq`, so
+                // orbits wider than `seq.size + 1` cap `seq` at the `seq.size`-th smallest value and chain
+                // only the reachable prefix.
                 chainPrecedence && internal.size >= 2 -> {
-                    val sortedValues = orbit.sorted()
                     val seq = internal.toIntArray()
-                    for (i in 0 until sortedValues.size - 1) {
+                    val capped = orbit.size > seq.size + 1
+                    val chainCount = if (capped) seq.size - 1 else orbit.size - 1
+                    val boundCount = if (capped) seq.size else 0
+                    val emitWork = saturatedAdd(
+                        saturatedMul(chainCount.toLong(), 1L + seq.size.toLong()),
+                        saturatedMul(boundCount.toLong(), 2L),
+                    )
+                    val totalWork = saturatedAdd(reservedWork, emitWork)
+                    if (!cancellation.fitsSymmetryWork(totalWork)) break
+                    val sortedValues = if (isAscending(orbit)) orbit else orbit.sorted()
+                    for (i in 0 until chainCount) {
                         extra.add(ValuePrecede(sortedValues[i], sortedValues[i + 1], seq))
                     }
+                    if (capped) {
+                        val upper = sortedValues[seq.size - 1]
+                        for (v in seq) {
+                            extra.add(Linear(longArrayOf(1), intArrayOf(v), LinearOp.LE, upper))
+                        }
+                    }
+                    reservedWork = totalWork
                 }
 
-                internal.isNotEmpty() -> extra.add(
-                    Linear(longArrayOf(1), intArrayOf(internal[0]), LinearOp.EQ, orbit.min()),
-                )
+                internal.isNotEmpty() -> {
+                    val totalWork = saturatedAdd(reservedWork, 2L)
+                    if (!cancellation.fitsSymmetryWork(totalWork)) break
+                    extra.add(Linear(longArrayOf(1), intArrayOf(internal[0]), LinearOp.EQ, orbit.min()))
+                    reservedWork = totalWork
+                }
             }
         }
         return extra
+    }
+
+    private fun isAscending(values: List<Long>): Boolean {
+        for (i in 1 until values.size) if (values[i] <= values[i - 1]) return false
+        return true
     }
 
     // Values grouped by domain incidence, then verified unless every factor is value-anonymous. Orbits of
@@ -623,7 +665,7 @@ internal object SymmetryBreaking {
     // value between two consecutive such boundaries has the same containing columns. Testing each column once
     // per segment builds the same incidence as testing it once per value. Falls back to the per-value scan when
     // a column has an open side; stops cleanly when materializing boundaries or values exceeds remaining work.
-    @Suppress("ReturnCount")
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     private fun segmentIncidence(
         active: List<Int>,
         columns: SymmetryColumns,
@@ -635,18 +677,78 @@ internal object SymmetryBreaking {
         starts.add(lo)
         for (x in active) {
             val d = columns.finite(x) ?: return SegmentResult.Fallback
-            val needed = 2L + 2L * d.holeCount
-            if (!cancellation.fitsSymmetryWork(needed)) return SegmentResult.Stopped
-            if (cancellation()) return SegmentResult.Stopped
-            if (d.min > lo) starts.add(d.min)
-            if (d.max < hi) starts.add(d.max + 1)
-            d.forEachHole { hole ->
-                if (hole > lo) starts.add(hole)
-                if (hole < hi) starts.add(hole + 1)
+            if (d.holeCount == 0L) {
+                if (!cancellation.fitsSymmetryWork(2L) || cancellation()) return SegmentResult.Stopped
+                if (d.min > lo) starts.add(d.min)
+                if (d.max < hi) starts.add(d.max + 1)
+                cancellation.charge(2L)
+            } else if (d.valueCount < d.holeCount) {
+                val needed = saturatedAdd(2L, saturatedMul(2L, d.valueCount))
+                if (d.valueCount > Int.MAX_VALUE.toLong() ||
+                    !cancellation.fitsSymmetryWork(needed) ||
+                    cancellation()
+                ) {
+                    return SegmentResult.Stopped
+                }
+                val span = d.spanOrNull() ?: return SegmentResult.Stopped
+                var hasRun = false
+                var runStart = 0L
+                var runEnd = 0L
+                var count = 0L
+                span.forEachValue { v ->
+                    if (!hasRun) {
+                        hasRun = true
+                        runStart = v
+                        runEnd = v
+                    } else if (v == runEnd + 1L) {
+                        runEnd = v
+                    } else {
+                        if (runStart > lo) starts.add(runStart)
+                        if (runEnd < hi) starts.add(runEnd + 1L)
+                        runStart = v
+                        runEnd = v
+                    }
+                    count++
+                    if ((count and 255L) == 0L) {
+                        cancellation.charge(256L)
+                        if (cancellation()) return SegmentResult.Stopped
+                    }
+                }
+                if (hasRun) {
+                    if (runStart > lo) starts.add(runStart)
+                    if (runEnd < hi) starts.add(runEnd + 1L)
+                }
+                val rem = count and 255L
+                if (rem > 0L) cancellation.charge(rem)
+            } else {
+                val needed = saturatedAdd(2L, saturatedMul(2L, d.holeCount))
+                if (d.holeCount > Int.MAX_VALUE.toLong() ||
+                    !cancellation.fitsSymmetryWork(needed) ||
+                    cancellation()
+                ) {
+                    return SegmentResult.Stopped
+                }
+                if (d.min > lo) starts.add(d.min)
+                if (d.max < hi) starts.add(d.max + 1)
+                var count = 0L
+                var cancelled = false
+                d.forEachHole { hole ->
+                    if (cancelled) return@forEachHole
+                    if (hole > lo) starts.add(hole)
+                    if (hole < hi) starts.add(hole + 1)
+                    count++
+                    if ((count and 255L) == 0L) {
+                        cancellation.charge(256L)
+                        if (cancellation()) cancelled = true
+                    }
+                }
+                if (cancelled) return SegmentResult.Stopped
+                val rem = count and 255L
+                if (rem > 0L) cancellation.charge(rem)
             }
         }
+        if (!cancellation.fitsSymmetryWork(starts.size.toLong()) || cancellation()) return SegmentResult.Stopped
         cancellation.charge(starts.size.toLong())
-        if (cancellation()) return SegmentResult.Stopped
         val sorted = starts.toLongArray()
         sorted.sort()
         val incidence = HashMap<RefineKey, MutableList<Long>>()
@@ -665,7 +767,7 @@ internal object SymmetryBreaking {
             } else {
                 end - start + 1L
             }
-            if (!cancellation.fitsSymmetryWork(segLen)) return SegmentResult.Stopped
+            if (segLen > Int.MAX_VALUE.toLong() || !cancellation.fitsSymmetryWork(segLen)) return SegmentResult.Stopped
             val values = incidence.getOrPut(RefineKey(sig.toLongArray())) { ArrayList() }
             var count = 0L
             for (value in start..end) {
@@ -709,15 +811,6 @@ internal object SymmetryBreaking {
             }
         }
         return PresolveShared.matchesMultiset(problem.factors.asList(), base) { it.remapValues(swap) }
-    }
-
-    private fun domainWithin(d: IntDomain?, values: LongHashSet): Boolean {
-        if (d == null) return false
-        for (v in d.min..d.max) {
-            if (v !in d) continue
-            if (v !in values) return false
-        }
-        return true
     }
 
     private fun ExecutionControl.fitsSymmetryWork(work: Long): Boolean {
@@ -1111,7 +1204,8 @@ internal object SymmetryBreaking {
         return PresolveShared.matchesMultiset(problem.factors.asList(), base) { it.remap(mapping) }
     }
 
-    // Charges `pairCost` per pair tested, skipping pairs already connected.
+    // Charges `pairCost` per pair tested. Transposition symmetry is an equivalence relation, so each sweep
+    // removes every member merged into the current representative's class instead of revisiting connected pairs.
     private inline fun unionVerifiedPairs(
         ds: IntDisjointSet,
         scope: IntArray,
@@ -1119,17 +1213,30 @@ internal object SymmetryBreaking {
         cancellation: ExecutionControl = ExecutionControl.Never,
         verify: (Int, Int) -> Boolean,
     ) {
-        for (i in scope.indices) {
-            for (j in i + 1 until scope.size) {
+        if (scope.size < 2) return
+        val remaining = scope.copyOf()
+        var size = remaining.size
+        val charge = maxOf(1L, pairCost)
+        while (size >= 2) {
+            val u = remaining[0]
+            var nextSize = 0
+            for (k in 1 until size) {
                 // Each pair may re-key the whole factor set, so the budget is polled per pair; bailing keeps
                 // the unions found so far.
                 if (cancellation()) return
-                val u = scope[i]
-                val v = scope[j]
-                if (ds.connected(u, v)) continue
-                cancellation.charge(pairCost)
-                if (verify(u, v)) ds.union(u, v)
+                val v = remaining[k]
+                if (ds.connected(u, v)) {
+                    cancellation.charge(1L)
+                    continue
+                }
+                cancellation.charge(charge)
+                if (verify(u, v)) {
+                    ds.union(u, v)
+                } else {
+                    remaining[nextSize++] = v
+                }
             }
+            size = nextSize
         }
     }
 }

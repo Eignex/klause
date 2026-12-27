@@ -16,8 +16,10 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.lowering.CnfLowering
+import com.eignex.klause.lowering.ImpliedFactors
 import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.SetLayout
+import com.eignex.klause.lowering.channelBoolTo01
 import com.eignex.klause.lowering.constRelationHolds
 import com.eignex.klause.lowering.reifyRealLinear
 import com.eignex.klause.lowering.tseitinAnd
@@ -84,6 +86,8 @@ import com.eignex.klause.model.VariableCumulativeExpr
 import com.eignex.klause.model.XorExpr
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.skema.SchemaDef
+import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableLongIntMap
 
 internal class Compiler(
     config: KlauseConfig,
@@ -114,7 +118,8 @@ internal class Lowering(
     internal val problemBuilder = ProblemBuilder(settings, semantics)
 
     // Factors posted by implied or symmetry-breaking constraints.
-    val impliedFactors = HashSet<Int>()
+    internal val implied = ImpliedFactors()
+    internal var compilingImpliedConstraint = false
     var hasSymmetryBreaking = false
     val pinAbsentOptVars = checkNotNull(semantics.effective.pinAbsentOptionalValues)
 
@@ -125,6 +130,8 @@ internal class Lowering(
     val intDomains get() = problemBuilder.intDomains
     internal val divModOperands = HashMap<IntExpr, Int>()
     internal val divModRelations = com.eignex.klause.lowering.DivModRelationIndex()
+    internal val setIndicatorIntVars = MutableIntIntMap()
+    internal val constIntVars = MutableLongIntMap()
     val nominalIndicators = mutableMapOf<String, Map<String, Int>>()
 
     val floatDecoders = mutableMapOf<String, FloatSpec>()
@@ -150,6 +157,26 @@ internal class Lowering(
 
     fun newIntVar(domain: IntDomain): Int = problemBuilder.newInt(domain)
 
+    internal fun constIntVar(value: Long): Int {
+        val existing = constIntVars.getOrDefault(value, -1)
+        if (existing >= 0) return existing
+        return newIntVar(IntDomain(value, value)).also { constIntVars.put(value, it) }
+    }
+
+    // Shares one 0/1 integer channel per indicator Boolean across set membership and cardinality constraints.
+    internal fun setIndicatorIntVar(boolId: Int): Int {
+        val start = factors.size
+        val existing = setIndicatorIntVars.getOrDefault(boolId, -1)
+        val column = if (existing >= 0) existing else {
+            newIntVar(IntDomain(0L, 1L)).also { id ->
+                setIndicatorIntVars.put(boolId, id)
+                channelBoolTo01(factors, boolId, id, whenTrue = true)
+            }
+        }
+        implied.define(column, start, factors.size, compilingImpliedConstraint)
+        return column
+    }
+
     fun markOpenInt(id: Int, lower: Boolean, upper: Boolean) = problemBuilder.markOpen(id, lower, upper)
 
     fun newRealVar(lower: Double, upper: Double, name: String? = null): Int =
@@ -158,7 +185,7 @@ internal class Lowering(
     fun continuousProduct(a: Int, b: Int, result: Int) = problemBuilder.continuousProduct(a, b, result)
 
     fun buildProblem() = problemBuilder.build(
-        impliedFactorMask = if (impliedFactors.isEmpty()) null else BooleanArray(factors.size) { it in impliedFactors },
+        impliedFactorMask = implied.mask(factors.size),
         hasSymmetryBreaking = hasSymmetryBreaking,
     )
 
@@ -256,7 +283,7 @@ internal class Lowering(
 
         is GccExprOpt -> reifyGccOpt(expr)
 
-        is LexExpr -> lowerToLit(lexDecomposition(expr))
+        is LexExpr -> reifyLex(expr)
 
         is VariableCumulativeExpr -> error("cumulativeVars: reified context not supported (use at top-level)")
 
@@ -302,16 +329,24 @@ internal class Lowering(
 
     fun reifyCardinality(children: List<BoolExpr>, min: Int, max: Int): Int {
         val lits = lowerAllBool(children)
-        val aux = newBoolVar()
-        factors += ReifiedCardinality(aux, lits, min, max)
-        return Lit.make(aux, positive = true)
+        val lo = maxOf(0, min)
+        val hi = minOf(lits.size, max)
+        return when {
+            lo > hi -> falseLit()
+            lo == 0 && hi == lits.size -> trueLit()
+            else -> {
+                val aux = newBoolVar()
+                factors += ReifiedCardinality(aux, lits, lo, hi)
+                Lit.make(aux, positive = true)
+            }
+        }
     }
 
     fun reifyIntCompare(expr: IntCompare): Int {
         val (op, normBound) = normalize(expr.op, 0L)
-        val combined = subtract(affine(lift(expr.left)), affine(lift(expr.right)))
+        val combined = subtractForComparison(affine(lift(expr.left)), affine(lift(expr.right)))
         val coeffs = combined.coeffs
-        val bound = normBound - combined.constant.toLong()
+        val bound = normBound - combined.constant
         if (coeffs.isEmpty()) return if (constRelationHolds(op.toLinearOp(), bound)) trueLit() else falseLit()
         if (coeffs.size == 1) {
             val (id, c) = coeffs.entries.first()
@@ -330,12 +365,12 @@ internal class Lowering(
         return Lit.make(aux, positive = !negated)
     }
 
-    internal fun reifySingleVar(varId: Int, coeff: Int, op: IntCmpOp, bound: Long): Int {
+    internal fun reifySingleVar(varId: Int, coeff: Long, op: IntCmpOp, bound: Long): Int {
         // Normalize so the var has unit coefficient when possible; else fall back to a reified Linear.
         val (effectiveOp, effectiveBound) = when (coeff) {
-            1 -> op to bound
-            -1 -> op.mirrored() to -bound
-            else -> return reifyRow(longArrayOf(coeff.toLong()), intArrayOf(varId), op, bound)
+            1L -> op to bound
+            -1L -> op.mirrored() to -bound
+            else -> return reifyRow(longArrayOf(coeff), intArrayOf(varId), op, bound)
         }
         val aux = newBoolVar()
         factors += Linear.reified(
@@ -396,7 +431,7 @@ private fun Lowering.run(def: SchemaDef<SchemaEntry>): CompiledSchema {
 
             is NominalSpec -> {
                 val ids = LinkedHashMap<String, Int>()
-                for (label in entry.labels) ids[label] = newBoolVar()
+                for (label in entry.labels) ids.getOrPut(label) { newBoolVar() }
                 nominalIndicators[name] = ids
                 val lits = IntArray(ids.size)
                 var i = 0
@@ -436,10 +471,12 @@ private fun Lowering.run(def: SchemaDef<SchemaEntry>): CompiledSchema {
     for ((_, entry) in def.entries) {
         if (entry !is NamedConstraint) continue
         val first = factors.size
+        compilingImpliedConstraint = entry.role != ConstraintRole.REQUIRED
         assertExpr(entry.expr)
-        if (entry.role != ConstraintRole.REQUIRED) impliedFactors.addAll(first until factors.size)
+        if (compilingImpliedConstraint) implied.mark(first, factors.size)
         if (entry.role == ConstraintRole.SYMMETRY_BREAKING) hasSymmetryBreaking = true
     }
+    compilingImpliedConstraint = false
 
     // Canonical absent values remove dead-value symmetry.
     if (pinAbsentOptVars) emitOptVarPins(def)

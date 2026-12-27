@@ -6,6 +6,7 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.intProblem
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -17,6 +18,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
@@ -125,5 +127,96 @@ class KnapsackCoverSeparatorTest {
         assertEquals(setOf(0, 1, 2, 3), coverVarsOf(r, cut))
         assertEquals(listOf(1L, 1L, 1L, 1L), cut.coeffs.toList())
         assertEquals(2L, cut.rhs)
+    }
+
+    @Test
+    fun `separator should record positive work and poll cancellation across lifting`() {
+        val n = 24
+        val lits = posLits(n)
+        val factors = buildList<Factor> {
+            for (row in 0 until 6) {
+                add(PseudoBoolean(LongArray(n) { i -> if (i % 6 == row) 17L else 11L }, lits, PbOp.LE, 60L))
+            }
+            for (i in 0 until n) {
+                for (j in i + 1 until minOf(n, i + 4)) add(Clause(intArrayOf(Lit.negate(lits[i]), Lit.negate(lits[j]))))
+            }
+        }.toTypedArray()
+        val p = boolProblem(n, *factors)
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(n) { -1L })).build(session)
+        var work = 0L
+        var polls = 0
+
+        KnapsackCoverSeparator().separate(
+            CutContext(
+                p, r, DoubleArray(r.model.n) { 0.45 }, session,
+                cancellation = ExecutionControl {
+                    polls++
+                    false
+                },
+                onWork = { work += it },
+            ),
+        )
+
+        assertTrue(work > 0L, "expected positive recorded work, got $work")
+        assertTrue(polls > 1, "expected cancellation polls during separation, got $polls")
+    }
+
+    @Test
+    fun `separator should stop early when cancellation poll trips mid separation`() {
+        val n = 24
+        val lits = posLits(n)
+        val factors = buildList<Factor> {
+            for (row in 0 until 6) {
+                add(PseudoBoolean(LongArray(n) { i -> if (i % 6 == row) 17L else 11L }, lits, PbOp.LE, 60L))
+            }
+            for (i in 0 until n) {
+                for (j in i + 1 until minOf(n, i + 4)) add(Clause(intArrayOf(Lit.negate(lits[i]), Lit.negate(lits[j]))))
+            }
+        }.toTypedArray()
+        val p = boolProblem(n, *factors)
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(n) { -1L })).build(session)
+        val primal = DoubleArray(r.model.n) { 0.45 }
+        var fullWork = 0L
+        KnapsackCoverSeparator().separate(CutContext(p, r, primal, session, onWork = { fullWork += it }))
+        var cancelledWork = 0L
+        var polls = 0
+
+        KnapsackCoverSeparator().separate(
+            CutContext(
+                p, r, primal, session,
+                cancellation = ExecutionControl { ++polls >= 3 },
+                onWork = { cancelledWork += it },
+            ),
+        )
+
+        assertTrue(cancelledWork > 0L, "expected cancellation after work started, got $cancelledWork")
+        assertTrue(cancelledWork < fullWork, "expected early stop work $cancelledWork < $fullWork")
+    }
+
+    @Test
+    fun `separator should stop within the configured work limit`() {
+        val n = 24
+        val lits = posLits(n)
+        val factors = buildList<Factor> {
+            for (row in 0 until 6) {
+                add(PseudoBoolean(LongArray(n) { i -> if (i % 6 == row) 17L else 11L }, lits, PbOp.LE, 60L))
+            }
+            for (i in 0 until n) {
+                for (j in i + 1 until minOf(n, i + 4)) add(Clause(intArrayOf(Lit.negate(lits[i]), Lit.negate(lits[j]))))
+            }
+        }.toTypedArray()
+        val p = boolProblem(n, *factors)
+        val session = PropagationSession(p)
+        val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(n) { -1L })).build(session)
+        var recorded = 0L
+        val limit = 300L
+
+        KnapsackCoverSeparator().separate(
+            CutContext(p, r, DoubleArray(r.model.n) { 0.45 }, session, onWork = { recorded += it }, workLimit = limit),
+        )
+
+        assertTrue(recorded in 1L..limit, "expected work in 1..$limit, got $recorded")
     }
 }

@@ -43,7 +43,7 @@ internal fun NlExpressionValue.Number.negatedZero(
     nlAllSigns(listOf(nlIsZero(expression, constantSign), negativeZero?.let(::not)))
 
 internal fun nlAllSigns(signs: List<PolynomialRealFormula?>): PolynomialRealFormula? {
-    if (FALSE in signs) return FALSE
+    if (signs.isEmpty() || FALSE in signs) return FALSE
     if (null in signs) return null
     return and(signs.filterNotNull())
 }

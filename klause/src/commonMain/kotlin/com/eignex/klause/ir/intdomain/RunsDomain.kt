@@ -73,12 +73,26 @@ internal class RunsDomain(
 
     fun copyRuns(): LongArray = runs.copyOf()
 
+    internal fun hasSameRuns(other: RunsDomain): Boolean = runs.contentEquals(other.runs)
+
+    internal fun runEqualsAt(index: Int, lo: Long, hi: Long): Boolean =
+        index + 1 < runs.size && runs[index] == lo && runs[index + 1] == hi
+
+    override fun forEachRun(action: RunConsumer) {
+        var k = 0
+        while (k < runs.size) {
+            action.accept(runs[k], runs[k + 1])
+            k += 2
+        }
+    }
+
     override fun contains(value: Long): Boolean = value in min..max && runIndexContaining(value) >= 0
 
     // The interface defaults binary-search positions in `0 until size`; on a saturated count that
     // misses every value past index Int.MAX_VALUE and returns a wrong neighbour. Search the runs
     // instead — exact at any width, and O(log runs) rather than O(log size) valueAt walks.
     override fun lower(value: Long): Long {
+        if (value > max) return max
         val cand = value - 1
         if (cand in this) return cand
         // Last run starting below value; its end is the nearest present value on the left (the run
@@ -88,6 +102,7 @@ internal class RunsDomain(
     }
 
     override fun higher(value: Long): Long {
+        if (value < min) return min
         val cand = value + 1
         if (cand in this) return cand
         // First run starting above value; its start is the nearest present value on the right.

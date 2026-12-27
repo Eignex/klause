@@ -19,9 +19,7 @@ internal fun Regular.emitLpRelaxation(builder: RelaxationBuilder) {
     val s = alphabetSize
     val trans = transitions
     fun delta(state: Int, sym: Long): Int = trans[(state - 1) * s + (sym - 1).toInt()].toInt() // 1-based; 0 = dead
-    val ns = numStates
-
-    val flow = LayeredFlowRows(len) { ns + 1 }
+    val flow = LayeredFlowRows(len) { reach[it].size }
     for (t in 0 until len) {
         val box = builder.rootDomain(seq[t])
         val live = builder.liveDomain(seq[t])

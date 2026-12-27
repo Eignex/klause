@@ -10,11 +10,14 @@ import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.plus
+import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotEquals
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SmtTermSessionTest {
@@ -528,6 +531,156 @@ class SmtTermSessionTest {
                 sat.model.representative(smt.select(a1, i1)),
                 sat.model.representative(smt.select(a2, i1)),
             )
+        }
+    }
+
+    @Test
+    fun `datatype occurs check should reject cycles through array fields`() {
+        SmtTermSession().use { smt ->
+            val d = SmtTermSort.Datatype("D")
+            val arrSort = SmtTermSort.Array(SmtTermSort.Bool, d)
+            smt.declareDatatypes(
+                listOf(
+                    SmtDatatypeDeclaration(
+                        sort = d,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("leaf"),
+                            SmtDatatypeConstructor("node", listOf(SmtDatatypeField("children", arrSort))),
+                        ),
+                    ),
+                ),
+            )
+            val a = smt.declareConst("a", arrSort)
+            val read = smt.select(a, smt.boolConst(true))
+            val node = smt.construct(d, 1, listOf(a))
+
+            smt.push()
+            smt.assertFormula(smt.eq(read, node))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            smt.assertFormula(smt.eq(read, smt.construct(d, 0, emptyList())))
+            assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+        }
+    }
+
+    @Test
+    fun `datatype occurs check should reject cycles through nested array fields`() {
+        SmtTermSession().use { smt ->
+            val d = SmtTermSort.Datatype("D")
+            val innerArr = SmtTermSort.Array(SmtTermSort.Bool, d)
+            val outerArr = SmtTermSort.Array(SmtTermSort.Bool, innerArr)
+            smt.declareDatatypes(
+                listOf(
+                    SmtDatatypeDeclaration(
+                        sort = d,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("leaf"),
+                            SmtDatatypeConstructor("node", listOf(SmtDatatypeField("grid", outerArr))),
+                        ),
+                    ),
+                ),
+            )
+            val a = smt.declareConst("a", outerArr)
+            val inner = smt.select(a, smt.boolConst(true))
+            val leafRead = smt.select(inner, smt.boolConst(false))
+            val node = smt.construct(d, 1, listOf(a))
+
+            smt.assertFormula(smt.eq(leafRead, node))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+        }
+    }
+
+    @Test
+    fun `recursive datatype model construction should share witness spines across unrestricted classes`() {
+        SmtTermSession().use { smt ->
+            val nat = SmtTermSort.Datatype("Nat")
+            smt.declareDatatypes(
+                listOf(
+                    SmtDatatypeDeclaration(
+                        sort = nat,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("zero"),
+                            SmtDatatypeConstructor("succ", listOf(SmtDatatypeField("pred", nat))),
+                        ),
+                    ),
+                ),
+            )
+            val vars = List(100) { i -> smt.declareConst("x$i", nat) }
+            for (v in vars) smt.assertFormula(smt.isConstructor(v, 1))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            val predsWithDepth = vars.map { v ->
+                val value = assertIs<SmtTermValue.Datatype>(sat.model.value(v))
+                assertEquals("succ", value.constructor)
+                val pred = assertIs<SmtTermValue.Datatype>(value.arguments.single())
+                var depth = 0
+                var cursor = pred
+                while (cursor.constructor == "succ") {
+                    depth++
+                    cursor = assertIs<SmtTermValue.Datatype>(cursor.arguments.single())
+                }
+                assertEquals("zero", cursor.constructor)
+                pred to depth
+            }.sortedBy { it.second }
+
+            for (i in 1 until predsWithDepth.size) {
+                val (prev, prevDepth) = predsWithDepth[i - 1]
+                val (curr, currDepth) = predsWithDepth[i]
+                assertTrue(currDepth > prevDepth)
+                var cursor = curr
+                repeat(currDepth - prevDepth) {
+                    cursor = assertIs<SmtTermValue.Datatype>(cursor.arguments.single())
+                }
+                assertSame(prev, cursor)
+            }
+        }
+    }
+
+    @Test
+    fun `distinct over many repeated integer terms should return false without integer overflow`() {
+        SmtTermSession().use { smt ->
+            val x = smt.declareConst("x", SmtTermSort.Int)
+
+            smt.push()
+            smt.assertFormula(smt.distinct(List(46_342) { x }))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            smt.assertFormula(smt.distinct(List(46_342) { smt.intConst(0) }))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+        }
+    }
+
+    @Test
+    fun `linear addition over many distinct variables should scale linearly and respect cancellation`() {
+        var limit = 0L
+        var work = 0L
+        val control = ExecutionControl(
+            Cancellation { limit > 0L && work >= limit },
+            WorkMeter { if (limit > 0L) work += it },
+        )
+        SmtTermSession(control).use { smt ->
+            val vars = List(1_000) { i -> smt.declareConst("x$i", SmtTermSort.Int) }
+
+            limit = 5_000L
+            work = 0L
+            val forward = smt.add(vars)
+            val reverse = smt.add(vars.asReversed())
+            limit = 0L
+
+            smt.push()
+            smt.assertFormula(smt.not(smt.eq(forward, reverse)))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            val cancelled = smt.add(listOf(vars[0], smt.neg(vars[0]), smt.intConst(7)))
+            smt.assertFormula(smt.not(smt.eq(cancelled, smt.intConst(7))))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+
+            limit = 500L
+            work = 0L
+            assertFailsWith<CancellationException> { smt.add(vars) }
         }
     }
 }

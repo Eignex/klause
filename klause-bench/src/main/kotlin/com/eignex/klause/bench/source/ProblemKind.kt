@@ -9,6 +9,10 @@ import com.eignex.klause.bench.metric.InstanceClassifier
 import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
 import java.io.File
+import java.io.InterruptedIOException
+import javax.xml.stream.XMLInputFactory
+import javax.xml.stream.XMLStreamConstants
+import javax.xml.stream.XMLStreamReader
 
 // Classifies before sampling and without compilation, which keeps capped kind selections full. A corpus source takes
 // its kind from the index, so a selection never fetches a collection, and an unknown kind fails instead of excluding
@@ -24,7 +28,6 @@ internal enum class ProblemKind(val label: String) {
 
     companion object {
         private val OPB_OBJECTIVE = Regex("""^\s*(?:(?:min|max|soft)\s*:|\[)""")
-        private val XCSP_OBJECTIVE = Regex("""<objective|type\s*=\s*"COP"""")
 
         // Formats whose objective only the source text declares.
         private val FORMAT_BY_EXTENSION = mapOf(
@@ -94,11 +97,47 @@ internal enum class ProblemKind(val label: String) {
                     lines.any(OPB_OBJECTIVE::containsMatchIn)
                 }
 
-                Format.XCSP3 -> XCSP_OBJECTIVE.containsMatchIn(CorpusFiles.readText(file))
+                Format.XCSP3 -> hasXcspObjective(file)
 
                 else -> error("$format declares no objective in its source text")
             }
             return if (objective) COP else CSP
+        }
+
+        private fun hasXcspObjective(file: File): Boolean = CorpusFiles.open(file).use { input ->
+            val factory = XMLInputFactory.newInstance().apply {
+                setProperty(XMLInputFactory.SUPPORT_DTD, false)
+                setProperty(XMLInputFactory.IS_SUPPORTING_EXTERNAL_ENTITIES, false)
+            }
+            val reader = factory.createXMLStreamReader(input)
+            try {
+                hasXcspObjective(reader)
+            } finally {
+                reader.close()
+            }
+        }
+
+        private fun hasXcspObjective(reader: XMLStreamReader): Boolean {
+            var objectivesDepth = 0
+            while (reader.hasNext()) {
+                if (Thread.currentThread().isInterrupted) {
+                    throw InterruptedIOException("XCSP3 objective scan interrupted")
+                }
+                val event = reader.next()
+                if (event == XMLStreamConstants.START_ELEMENT) {
+                    when (reader.localName) {
+                        "instance" -> if (reader.getAttributeValue(null, "type") == "COP") return true
+                        "objectives" -> objectivesDepth++
+                        "objective" -> return true
+                        "minimize", "maximize" -> if (objectivesDepth > 0) return true
+                    }
+                } else if (event == XMLStreamConstants.END_ELEMENT &&
+                    reader.localName == "objectives" && objectivesDepth > 0
+                ) {
+                    objectivesDepth--
+                }
+            }
+            return false
         }
     }
 }

@@ -57,6 +57,10 @@ internal const val NATIVE_PAYLOAD_CACHE_SIZE: Int = 2048
 internal const val NATIVE_PAYLOAD_MIN_SLAB_CAPACITY: Int = 16
 internal const val NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR: Int = 2
 
+// Learned clauses at or below this LBD already belong to the permanent glue tier, so conflict-use LBD
+// recomputation skips them to avoid redundant level scans.
+internal const val LEARNED_LBD_RECOMPUTE_FLOOR: Int = 2
+
 // Learned PB watch-posting budget: clauses take two watch postings per row, so PB rows are capped at twice the
 // learned-clause cap in total postings and reduced to half that ceiling on trigger to amortize retirement passes.
 internal const val PB_POSTING_CAP_PER_CLAUSE: Long = 2L

@@ -19,6 +19,7 @@ import com.eignex.klause.ir.materializeKey
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.numbers.addExactOrNull
 
 /**
  * The values of [xs] equal one row of [tuples], stored row-major: `tuples(i, j)` is at `tuples(i * arity + j)`.
@@ -71,21 +72,61 @@ class Table private constructor(
     )
 
     // Rows where `(v − offset)` is not divisible by scale can never match and drop; survivors store
-    // `(v − offset) / scale`. Null when no row survives, leaving the table for propagation to refute.
+    // `(v − offset) / scale`. Null when no row survives or a surviving inverse overflows Long.
     override fun substituteAffine(x: Int, scale: Int, offset: Int, replacement: Int): Factor? {
         // Interval and wildcard cells would need their bounds rewritten; not worth it on a rare path.
-        if (hi != null) return null
-        if (scale == 0 || x !in xs) return null
+        if (hi != null || scale == 0 || x !in xs) return null
         val cols = xs.indices.filter { xs[it] == x }
-        val kept = (0 until numTuples).filter { r -> cols.all { c -> (tuples[r * arity + c] - offset) % scale == 0L } }
+        return if (scale == 1 || scale == -1) {
+            substituteUnitAffine(x, cols, scale, offset, replacement)
+        } else {
+            substituteScaledAffine(x, cols, scale.toLong(), offset.toLong(), replacement)
+        }
+    }
+
+    private fun substituteUnitAffine(
+        x: Int,
+        cols: List<Int>,
+        scale: Int,
+        offset: Int,
+        replacement: Int,
+    ): Table? {
+        for (r in 0 until numTuples) {
+            for (c in cols) {
+                if (unitInverseOrNull(tuples[r * arity + c], scale, offset) == null) return null
+            }
+        }
+        val newXs = IntArray(arity) { if (xs[it] == x) replacement else xs[it] }
+        val newTuples = LongArray(tuples.size)
+        for (r in 0 until numTuples) {
+            val base = r * arity
+            for (c in 0 until arity) {
+                val v = tuples[base + c]
+                newTuples[base + c] = if (xs[c] == x) checkNotNull(unitInverseOrNull(v, scale, offset)) else v
+            }
+        }
+        return Table(newXs, newTuples)
+    }
+
+    private fun substituteScaledAffine(
+        x: Int,
+        cols: List<Int>,
+        scale: Long,
+        offset: Long,
+        replacement: Int,
+    ): Table? {
+        val kept = (0 until numTuples).filter { r ->
+            cols.all { c -> scaledInverseOrNull(tuples[r * arity + c], scale, offset) != null }
+        }
         if (kept.isEmpty()) return null
         val newXs = IntArray(arity) { if (xs[it] == x) replacement else xs[it] }
         val newTuples = LongArray(kept.size * arity)
         var w = 0
         for (r in kept) {
+            val base = r * arity
             for (c in 0 until arity) {
-                val v = tuples[r * arity + c]
-                newTuples[w++] = if (xs[c] == x) (v - offset) / scale else v
+                val v = tuples[base + c]
+                newTuples[w++] = if (xs[c] == x) checkNotNull(scaledInverseOrNull(v, scale, offset)) else v
             }
         }
         return Table(newXs, newTuples)
@@ -93,10 +134,37 @@ class Table private constructor(
 
     // Allocation-free and early-exiting: the affine scan calls this per candidate, where a rewrite is O(tuples).
     override fun canSubstituteAffine(x: Int, scale: Int, offset: Int, replacement: Int): Boolean {
-        if (hi != null) return false
-        if (scale == 0 || x !in xs) return false
+        if (hi != null || scale == 0 || x !in xs) return false
         val cols = xs.indices.filter { xs[it] == x }
-        return (0 until numTuples).any { r -> cols.all { c -> (tuples[r * arity + c] - offset) % scale == 0L } }
+        if (scale == 1 || scale == -1) {
+            return (0 until numTuples).all { r ->
+                cols.all { c -> unitInverseOrNull(tuples[r * arity + c], scale, offset) != null }
+            }
+        }
+        val s = scale.toLong()
+        val off = offset.toLong()
+        return (0 until numTuples).any { r ->
+            cols.all { c -> scaledInverseOrNull(tuples[r * arity + c], s, off) != null }
+        }
+    }
+
+    // Exact inverse `y` of `v = scale * y + offset` when `|scale| == 1`, or null if `y` overflows Long.
+    private fun unitInverseOrNull(v: Long, scale: Int, offset: Int): Long? {
+        val off = offset.toLong()
+        return if (scale == 1) {
+            addExactOrNull(v, -off)
+        } else if (v == Long.MIN_VALUE) {
+            if (off < 0L) off - v else null
+        } else {
+            addExactOrNull(off, -v)
+        }
+    }
+
+    // For `|scale| >= 2`, `|v - offset| <= 2^63 + 2^31`, so any exact quotient `(v - offset) / scale` fits in Long.
+    private fun scaledInverseOrNull(v: Long, scale: Long, offset: Long): Long? {
+        val remDiff = (v % scale) - (offset % scale)
+        if (remDiff % scale != 0L) return null
+        return (v / scale) - (offset / scale) + (remDiff / scale)
     }
 
     private val keySize: Int get() = 1 + xs.size + tupleKey().size
@@ -115,16 +183,22 @@ class Table private constructor(
         sink.constWords(tupleKey())
     }
 
-    override fun remapValues(valueMap: (Long) -> Long): Factor {
+    // Non-trivial interval cells decline value swaps because arbitrary relabelling can split an interval
+    // into a non-contiguous set; point cells and wildcard sentinels remain exact under value maps.
+    override fun remapValues(valueMap: (Long) -> Long): Factor? {
         val h = hi ?: return Table(xs, LongArray(tuples.size) { valueMap(tuples[it]) })
-
-        // Wildcard sentinels are not domain values and pass through unchanged.
-        fun wild(i: Int) = tuples[i] == Long.MIN_VALUE && h[i] == Long.MAX_VALUE
-        return Table(
-            xs,
-            LongArray(tuples.size) { if (wild(it)) tuples[it] else valueMap(tuples[it]) },
-            LongArray(h.size) { if (wild(it)) h[it] else valueMap(h[it]) },
-        )
+        for (i in tuples.indices) {
+            val lo = tuples[i]
+            val hiC = h[i]
+            if (lo != hiC && !(lo == Long.MIN_VALUE && hiC == Long.MAX_VALUE)) return null
+        }
+        val newLo = LongArray(tuples.size) { i ->
+            if (tuples[i] == Long.MIN_VALUE && h[i] == Long.MAX_VALUE) Long.MIN_VALUE else valueMap(tuples[i])
+        }
+        val newHi = LongArray(h.size) { i ->
+            if (tuples[i] == Long.MIN_VALUE && h[i] == Long.MAX_VALUE) Long.MAX_VALUE else newLo[i]
+        }
+        return Table(xs, newLo, newHi)
     }
 
     override val variables: VarList = SpanIntVars(xs)

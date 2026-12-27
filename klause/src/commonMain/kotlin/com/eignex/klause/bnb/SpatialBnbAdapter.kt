@@ -59,6 +59,7 @@ import kotlin.math.floor
 import kotlin.math.nextDown
 import kotlin.math.nextUp
 import kotlin.math.round
+import kotlin.math.sqrt
 import kotlin.math.ulp
 
 internal sealed interface SpatialWitnessOutcome {
@@ -186,6 +187,16 @@ internal class SpatialBnbAdapter(
         config.operatorResidualAbsTol > 0.0 || config.operatorResidualRelTol > 0.0
     private val quadraticCuts by lazy(LazyThreadSafetyMode.NONE) {
         SpatialQuadraticCuts.build(graph, hasOperatorResidualSlack)
+    }
+    private val productOpCount: Int = graph.ops.count { it.operator == NonlinearOperator.Product }
+    private val useLazyMcCormick: Boolean =
+        numericalMode && productOpCount > config.tuning.spatialLazyMcCormickThreshold
+    private val operatorMonotonicity: Array<EstimatorNeed> by lazy(LazyThreadSafetyMode.NONE) {
+        if (numericalMode) {
+            computeOperatorMonotonicity(graph, quadraticCuts.protectedProductColumns)
+        } else {
+            Array(graph.ops.size) { EstimatorNeed.BOTH }
+        }
     }
     private val rootBqpSeen = HashSet<String>()
     private val rootRltSeen = HashSet<String>()
@@ -640,9 +651,18 @@ internal class SpatialBnbAdapter(
         if (config.discreteSource && isFixedDiscretePoint()) return initial
         val cutTuning = config.cutTuning
         val maxRounds = cutTuning.defaultRootCutRounds
-        val maxRootCuts = cutTuning.maxRootCuts
-        val maxPerRound = minOf(cutTuning.maxRootCutsPerRound, maxRootCuts)
-        if (maxRounds <= 0 || maxPerRound <= 0 || !quadraticCuts.hasStructure) return initial
+        val lazyCap = config.tuning.spatialLazyMcCormickMaxCutsPerRound
+        val maxRootCuts = if (useLazyMcCormick) {
+            maxOf(cutTuning.maxRootCuts, maxRounds * lazyCap)
+        } else {
+            cutTuning.maxRootCuts
+        }
+        val maxPerRound = if (useLazyMcCormick) {
+            minOf(maxOf(cutTuning.maxRootCutsPerRound, lazyCap), maxRootCuts)
+        } else {
+            minOf(cutTuning.maxRootCutsPerRound, maxRootCuts)
+        }
+        if (maxRounds <= 0 || maxPerRound <= 0 || (!quadraticCuts.hasStructure && !useLazyMcCormick)) return initial
         if (!numericalMode && config.satisfactionOnly) {
             val exactPrimal = (initial.exactEvidence as? com.eignex.klause.lp.engine.CertifiedLpResult)
                 ?.witness?.primal?.takeIf { it.size >= graph.numColumns }
@@ -665,18 +685,39 @@ internal class SpatialBnbAdapter(
         for (round in 0 until maxRounds) {
             val roundCap = minOf(maxPerRound, maxRootCuts - totalAdded)
             if (stop() || roundCap <= 0) break
-            val cuts = separateQuadraticCutRows(
-                primal = currentRes.primal,
-                globalCut = true,
-                maxCuts = roundCap,
-                workLimit = roundWorkLimit,
-                stop = stop,
-                bqpSeen = rootBqpSeen,
-                rltSeen = rootRltSeen,
-            )
+            val lazyCuts = if (useLazyMcCormick) {
+                separateViolatedMcCormickRows(
+                    primal = currentRes.primal,
+                    globalCut = true,
+                    maxCuts = minOf(roundCap, lazyCap),
+                    stop = stop,
+                )
+            } else {
+                emptyList()
+            }
+            val quadBudget = roundCap - lazyCuts.size
+            val quadCuts = if (quadraticCuts.hasStructure && quadBudget > 0 && !stop()) {
+                separateQuadraticCutRows(
+                    primal = currentRes.primal,
+                    globalCut = true,
+                    maxCuts = quadBudget,
+                    workLimit = roundWorkLimit,
+                    stop = stop,
+                    bqpSeen = rootBqpSeen,
+                    rltSeen = rootRltSeen,
+                )
+            } else {
+                emptyList()
+            }
+            val cuts = when {
+                lazyCuts.isEmpty() -> quadCuts
+                quadCuts.isEmpty() -> lazyCuts
+                else -> lazyCuts + quadCuts
+            }
             if (cuts.isEmpty()) break
             totalAdded += cuts.size
-            quadraticCutsAdded += cuts.size
+            tangentCutsAdded += lazyCuts.size
+            quadraticCutsAdded += quadCuts.size
             sink.lp.observeCuts(cuts.size)
             when (driver.applyNodeEdits(emptyList(), cuts, stop)) {
                 false -> return BnbNodeLpResult.Infeasible(
@@ -782,6 +823,16 @@ internal class SpatialBnbAdapter(
         for (round in 0 until config.maxTangentRoundsPerNode) {
             if (stop()) return cancelledNodeLp(extraIterations)
             val tangentCuts = separateViolatedTangents(currentPrimal, currentExactPrimal, stop)
+            val lazyMcCormickCuts = if (useLazyMcCormick && !stop()) {
+                separateViolatedMcCormickRows(
+                    primal = currentPrimal,
+                    globalCut = node.depth == 0,
+                    maxCuts = config.tuning.spatialLazyMcCormickMaxCutsPerRound,
+                    stop = stop,
+                )
+            } else {
+                emptyList()
+            }
             val quadCuts = if (round == 0 && node.depth in 1..config.tuning.spatialNodeBqpRltMaxDepth &&
                 config.tuning.spatialNodeBqpRltMaxCuts > 0 && quadraticCuts.hasStructure && !stop()
             ) {
@@ -797,9 +848,13 @@ internal class SpatialBnbAdapter(
             } else {
                 emptyList()
             }
-            val cuts = if (quadCuts.isEmpty()) tangentCuts else tangentCuts + quadCuts
+            val cuts = ArrayList<BnbLocalRow>(tangentCuts.size + lazyMcCormickCuts.size + quadCuts.size).apply {
+                addAll(tangentCuts)
+                addAll(lazyMcCormickCuts)
+                addAll(quadCuts)
+            }
             if (cuts.isEmpty()) break
-            tangentCutsAdded += tangentCuts.size
+            tangentCutsAdded += tangentCuts.size + lazyMcCormickCuts.size
             if (quadCuts.isNotEmpty()) {
                 quadraticCutsAdded += quadCuts.size
                 sink.lp.observeCuts(quadCuts.size)
@@ -1781,9 +1836,21 @@ internal class SpatialBnbAdapter(
         if (graph.ops.isEmpty()) return emptyList()
         val rows = ArrayList<BnbLocalRow>()
         if (numericalMode) {
+            val monotonicity = operatorMonotonicity
             for (op in graph.ops) {
                 if (stop()) break
+                if (useLazyMcCormick && op.operator == NonlinearOperator.Product) {
+                    val left = nodeBoxes[op.arguments[0]]
+                    val right = nodeBoxes[op.arguments[1]]
+                    if (!left.isPoint && !right.isPoint) continue
+                }
+                val need = if (op.operator == NonlinearOperator.Quotient) {
+                    EstimatorNeed.BOTH
+                } else {
+                    monotonicity[op.id]
+                }
                 for (cut in numericalEstimators(op, anchor = null, stop)) {
+                    if (!cutMatchesNeed(need, cut)) continue
                     numericalCutToLocalRow(op, cut)?.let(rows::add)
                 }
             }
@@ -1822,11 +1889,19 @@ internal class SpatialBnbAdapter(
         val rows = ArrayList<BnbLocalRow>()
         val tol = if (numericalMode) spatialTangentViolationTolerance(config.feasibilityTolerance) else 0.0
         if (numericalMode) {
+            val monotonicity = operatorMonotonicity
             for (op in graph.ops) {
                 if (stop()) break
+                if (useLazyMcCormick && op.operator == NonlinearOperator.Product) continue
+                val need = if (op.operator == NonlinearOperator.Quotient) {
+                    EstimatorNeed.BOTH
+                } else {
+                    monotonicity[op.id]
+                }
                 val anchor = DoubleArray(op.arguments.size) { primal[op.arguments[it]] }
                 val yVal = primal[op.result]
                 for (cut in numericalEstimators(op, anchor, stop)) {
+                    if (!cutMatchesNeed(need, cut)) continue
                     val viol = cut.violation(anchor, yVal)
                     if (viol.isFinite() && viol > tol * maxOf(1.0, abs(cut.rhs))) {
                         numericalCutToLocalRow(op, cut)?.let(rows::add)
@@ -1968,7 +2043,66 @@ internal class SpatialBnbAdapter(
         return BnbLocalRow(lpRow, origin = rltCutOriginSlack(cut, nodeBoxes))
     }
 
-    private fun numericalCutToLocalRow(op: SpatialOpNode, cut: NumericalLinearCut): BnbLocalRow? {
+    private fun cutMatchesNeed(need: EstimatorNeed, cut: NumericalLinearCut): Boolean = when (need) {
+        EstimatorNeed.BOTH -> true
+        EstimatorNeed.UNDER_ONLY -> cut.resultCoeff < 0.0
+        EstimatorNeed.OVER_ONLY -> cut.resultCoeff > 0.0
+    }
+
+    private class LazyMcCormickCandidate(
+        val op: SpatialOpNode,
+        val cut: NumericalLinearCut,
+        val efficacy: Double,
+    )
+
+    @Suppress("NestedBlockDepth")
+    private fun separateViolatedMcCormickRows(
+        primal: DoubleArray,
+        globalCut: Boolean,
+        maxCuts: Int,
+        stop: ExecutionControl,
+    ): List<BnbLocalRow> {
+        if (maxCuts <= 0 || stop()) return emptyList()
+        val tol = spatialTangentViolationTolerance(config.feasibilityTolerance)
+        val monotonicity = operatorMonotonicity
+        val candidates = ArrayList<LazyMcCormickCandidate>()
+        val anchor = DoubleArray(2)
+        for (op in graph.ops) {
+            if (stop()) break
+            if (op.operator != NonlinearOperator.Product) continue
+            val left = nodeBoxes[op.arguments[0]]
+            val right = nodeBoxes[op.arguments[1]]
+            if (left.isPoint || right.isPoint) continue
+            anchor[0] = primal[op.arguments[0]]
+            anchor[1] = primal[op.arguments[1]]
+            val yVal = primal[op.result]
+            val need = monotonicity[op.id]
+            for (cut in numericalEstimators(op, anchor = null, stop)) {
+                if (!cutMatchesNeed(need, cut)) continue
+                val viol = cut.violation(anchor, yVal)
+                if (!viol.isFinite() || viol <= tol * maxOf(1.0, abs(cut.rhs))) continue
+                var normSq = cut.resultCoeff * cut.resultCoeff
+                for (c in cut.argCoeffs) normSq += c * c
+                val norm = sqrt(normSq)
+                if (norm <= 0.0 || !norm.isFinite()) continue
+                candidates.add(LazyMcCormickCandidate(op, cut, viol / norm))
+            }
+        }
+        if (candidates.isEmpty()) return emptyList()
+        candidates.sortByDescending { it.efficacy }
+        val rows = ArrayList<BnbLocalRow>(minOf(maxCuts, candidates.size))
+        for (cand in candidates) {
+            if (rows.size >= maxCuts || stop()) break
+            numericalCutToLocalRow(cand.op, cand.cut, globalCut = globalCut)?.let(rows::add)
+        }
+        return rows
+    }
+
+    private fun numericalCutToLocalRow(
+        op: SpatialOpNode,
+        cut: NumericalLinearCut,
+        globalCut: Boolean = false,
+    ): BnbLocalRow? {
         if (!cut.isFinite()) return null
         val merged = MutableIntObjectMap<BigFraction>(cut.argIndices.size + 1)
         for (k in cut.argIndices.indices) {
@@ -1984,7 +2118,7 @@ internal class SpatialBnbAdapter(
         val rhsBf = BigFraction.ofDouble(cut.rhs) ?: return null
         if (!rhsBf.fitsSpatialLp()) return null
         val terms = sortedLpTerms(merged) ?: return null
-        val row = scopedRow(terms, rhsBf, cut.strict)
+        val row = scopedRow(terms, rhsBf, cut.strict, global = globalCut)
         val delta = cutRelaxationDelta(op, cut)
         val origin: Any? = if (delta == null) {
             Double.POSITIVE_INFINITY
@@ -2018,10 +2152,11 @@ internal class SpatialBnbAdapter(
         rhs: BigFraction,
         strict: Boolean,
         range: ExactLpBounds? = null,
+        global: Boolean = false,
     ): LpScopedRow {
         val slack = range ?: ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L), strict))
         return LpScopedRow(nextLocalRowId++, terms, ExactLpNumber.of(rhs), ExactLpColumn(slack, integral = false),
-            ExactLpRow(global = false, strict = strict))
+            ExactLpRow(global = global, strict = strict))
     }
 
     private fun accumulateCoeff(merged: MutableIntObjectMap<BigFraction>, col: Int, value: BigFraction) {

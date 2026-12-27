@@ -90,6 +90,7 @@ private class BinRepairTracker(private val capacity: Long) {
 
 private class BinPackingState(
     val slots: MutableLongIntMap = MutableLongIntMap(),
+    val slotBins: LongArrayList = LongArrayList(),
     val loads: LongArrayList = LongArrayList(),
     var overage: Long = 0L,
 ) {
@@ -99,12 +100,25 @@ private class BinPackingState(
     }
 
     fun setLoad(bin: Long, load: Long) {
+        if (load == 0L) {
+            val slot = slots.removeAndGet(bin, -1)
+            if (slot < 0) return
+            val last = loads.size - 1
+            if (slot != last) {
+                val movedBin = slotBins[last]
+                slotBins[slot] = movedBin
+                loads[slot] = loads[last]
+                slots.put(movedBin, slot)
+            }
+            slotBins.truncateTo(last)
+            loads.truncateTo(last)
+            return
+        }
         val slot = slots.getOrDefault(bin, -1)
         if (slot < 0) {
-            if (load != 0L) {
-                slots.put(bin, loads.size)
-                loads.add(load)
-            }
+            slots.put(bin, loads.size)
+            slotBins.add(bin)
+            loads.add(load)
         } else {
             loads[slot] = load
         }
@@ -262,6 +276,12 @@ internal class BinPackingInvariant(
 
     private fun currentOverage(state: LocalSearchState, factorId: Int): Long =
         if (fitsLong) (state.refPayload[factorId] as BinPackingState).overage else state.longPayload[factorId]
+
+    internal fun retainedBinSlots(state: LocalSearchState, factorId: Int): Int {
+        if (!fitsLong) return 0
+        val s = state.refPayload[factorId] as BinPackingState
+        return maxOf(s.slots.size, s.loads.size)
+    }
 
     private fun computeWideOverage(
         state: LocalSearchState,

@@ -27,33 +27,33 @@ internal class PhaseSaving(private val numBoolVars: Int, numIntVars: Int, privat
     private var rephaseMode = RephaseMode.TARGET
     private var conflictsSinceRephase = 0L
 
+    // Returns the preferred Boolean polarity for `v` without allocating a Sequence, or null when no phase applies.
+    fun preferredBool(v: Int, rng: Random? = null): Boolean? {
+        val savedFirst = boolPhase?.phaseAt(v)
+        val solution = solutionBools
+        val solutionFirst: Long? = if (solution != null && hasSolution && v < solution.size) {
+            if (solution[v]) 1L else 0L
+        } else {
+            null
+        }
+        // Each source falls back to the saved phase when its array isn't populated, so a disabled feature is a
+        // no-op.
+        val preferred: Long? = when (rephaseMode) {
+            RephaseMode.SOLUTION -> solutionFirst ?: savedFirst
+            RephaseMode.TARGET -> boolTarget?.phaseAt(v) ?: savedFirst
+            RephaseMode.SAVED -> savedFirst
+            RephaseMode.TRUE -> 1L
+            RephaseMode.FALSE -> 0L
+            RephaseMode.RANDOM -> if ((rng ?: Random.Default).nextBoolean()) 1L else 0L
+        }
+        return preferred?.let { it != 0L }
+    }
+
     // For a Boolean the preferred value is the target phase, the saved phase, or a rephase-mode polarity; for an
     // integer it is the saved value. It is tried first and dropped from the rest of the order.
     fun applyPhase(varRef: VarRef, values: Sequence<Long>, rng: Random? = null): Sequence<Long> = when (varRef) {
         is VarRef.Bool -> {
-            val v = varRef.varId
-            val savedFirst = boolPhase?.phaseAt(v)
-            val solution = solutionBools
-            val solutionFirst: Long? = if (solution != null && hasSolution && v < solution.size) {
-                if (solution[v]) 1L else 0L
-            } else {
-                null
-            }
-            // Each source falls back to the saved phase when its array isn't populated, so a disabled feature is a
-            // no-op.
-            val preferred: Long? = when (rephaseMode) {
-                RephaseMode.SOLUTION -> solutionFirst ?: savedFirst
-
-                RephaseMode.TARGET -> boolTarget?.phaseAt(v) ?: savedFirst
-
-                RephaseMode.SAVED -> savedFirst
-
-                RephaseMode.TRUE -> 1L
-
-                RephaseMode.FALSE -> 0L
-
-                RephaseMode.RANDOM -> if ((rng ?: Random.Default).nextBoolean()) 1L else 0L
-            }
+            val preferred = preferredBool(varRef.varId, rng)?.let { if (it) 1L else 0L }
             if (preferred != null) sequenceOf(preferred) + values.filter { it != preferred } else values
         }
 

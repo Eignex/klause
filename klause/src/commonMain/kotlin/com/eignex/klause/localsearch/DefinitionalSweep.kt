@@ -318,89 +318,125 @@ class DefinitionalSweep internal constructor(
             }
             if (cancellation()) return null
             val nodes = ArrayList<SweepNode>(boolFolds.size)
-            val state = ByteArray(numIntVars) // 0 unseen, 1 on-stack, 2 done
-            val cyclic = BooleanArray(numIntVars)
-            fun visit(v: Int) {
-                if (cancellation.definitionStopped()) return
-                if (v < 0 || v >= numIntVars || state[v].toInt() == 2) return
-                if (state[v].toInt() == 1) {
-                    cyclic[v] = true
-                    return
-                }
-                val f = def[v] ?: return
-                state[v] = 1
-                val node: FunctionalObjective.Node
-                val inputs: IntArray
-                if (f is Product) {
-                    visit(f.a)
-                    if (cancellation()) return
-                    visit(f.b)
-                    if (cancellation()) return
-                    node = FunctionalObjective.Times(
-                        v,
-                        FunctionalObjective.Operand.v(f.a),
-                        FunctionalObjective.Operand.v(f.b),
-                    )
-                    inputs = intArrayOf(f.a, f.b)
-                } else if (f is Abs) {
-                    visit(f.operand)
-                    if (cancellation()) return
-                    node = FunctionalObjective.Abs(v, FunctionalObjective.Operand.v(f.operand))
-                    inputs = intArrayOf(f.operand)
-                } else if (f is Power) {
-                    val input = (f.base as Power.Coordinate.Integer).id.index
-                    visit(input)
-                    if (cancellation()) return
-                    node = FunctionalObjective.Power(v, FunctionalObjective.Operand.v(input), f.exponent)
-                    inputs = intArrayOf(input)
-                } else if (f is ArrayMinMax) {
-                    for (input in f.xs) {
-                        if (cancellation.definitionStopped()) return
-                        visit(input)
-                    }
-                    node = FunctionalObjective.Extreme(
-                        v,
-                        Array(f.xs.size) { FunctionalObjective.Operand.v(f.xs[it]) },
-                        f.max,
-                    )
-                    inputs = f.xs
-                } else {
-                    val lin = f as Linear
-                    val linRow = checkNotNull(lin.integerConstants) { "a claimed definition is an integer row" }
-                    val j = defOut[v]
-                    val ins = ArrayList<FunctionalObjective.Operand>(lin.vars.size - 1)
-                    val inc = LongArrayList(lin.vars.size - 1)
-                    for (k in lin.vars.indices) {
-                        if (cancellation.definitionStopped()) return
-                        if (k != j) {
-                            visit(lin.vars[k])
-                            ins.add(FunctionalObjective.Operand.v(lin.vars[k]))
-                            inc.add(linRow.coeff(k))
-                        }
-                    }
-                    node = FunctionalObjective.Lin(
-                        v,
-                        linRow.coeff(j),
-                        inc.toLongArray(),
-                        ins.toTypedArray(),
-                        linRow.bound,
-                    )
-                    inputs = IntArray(ins.size) { lin.vars[if (it < j) it else it + 1] }
-                }
-                if (cancellation()) return
-                if (inputs.any { it in cyclic.indices && cyclic[it] }) cyclic[v] = true
-                if (!cyclic[v]) nodes.add(SweepNode.IntDef(node, inputs, extremumOutputs[v]))
-                state[v] = 2
-            }
-            for (v in 0 until numIntVars) {
-                if (cancellation.definitionStopped()) return null
-                visit(v)
-            }
+            if (!visitIntDefinitions(def, defOut, extremumOutputs, numIntVars, cancellation, nodes)) return null
             // Bool AND/OR definitions supplied by the front-end (e.g. OPB Tseitin product indicators),
             // which the factor IR alone can't recover from the reified clauses. Appended after the int
             // cone; callers list them so an input fold precedes any fold that reads it.
             if (!nodes.appendBooleanFolds(boolFolds, cancellation)) return null
             return if (cancellation()) null else nodes
+        }
+
+        private fun visitIntDefinitions(
+            def: Array<Factor?>,
+            defOut: IntArray,
+            extremumOutputs: BooleanArray,
+            numIntVars: Int,
+            cancellation: ExecutionControl,
+            nodes: MutableList<SweepNode>,
+        ): Boolean {
+            val state = ByteArray(numIntVars) // 0 unseen, 1 on-stack, 2 done
+            val cyclic = BooleanArray(numIntVars)
+            val stack = IntArrayList()
+            val nextInput = IntArray(numIntVars)
+            for (root in 0 until numIntVars) {
+                if (cancellation.definitionStopped()) return false
+                if (state[root].toInt() != 0 || def[root] == null) continue
+                state[root] = 1
+                stack.add(root)
+                while (stack.size > 0) {
+                    if (cancellation.definitionStopped()) return false
+                    val v = stack.last()
+                    val f = checkNotNull(def[v])
+                    val index = nextInput[v]
+                    if (index < definitionInputCount(f)) {
+                        nextInput[v] = index + 1
+                        stepDefinitionInput(v, definitionInputAt(f, defOut[v], index), def, state, cyclic, stack)
+                    } else {
+                        stack.truncateTo(stack.size - 1)
+                        val defNode = buildIntDef(v, f, defOut[v], extremumOutputs[v])
+                        if (defNode.intInputs.any { it in cyclic.indices && cyclic[it] }) cyclic[v] = true
+                        if (!cyclic[v]) nodes.add(defNode)
+                        state[v] = 2
+                        if (cyclic[v] && stack.size > 0) cyclic[stack.last()] = true
+                    }
+                }
+            }
+            return true
+        }
+
+        private fun stepDefinitionInput(
+            parent: Int,
+            input: Int,
+            def: Array<Factor?>,
+            state: ByteArray,
+            cyclic: BooleanArray,
+            stack: IntArrayList,
+        ) {
+            if (input !in def.indices) return
+            when (state[input].toInt()) {
+                1 -> {
+                    cyclic[input] = true
+                    cyclic[parent] = true
+                }
+                0 -> if (def[input] != null) {
+                    state[input] = 1
+                    stack.add(input)
+                }
+            }
+        }
+
+        private fun definitionInputCount(f: Factor): Int = when (f) {
+            is Product -> 2
+            is Abs, is Power -> 1
+            is ArrayMinMax -> f.xs.size
+            else -> (f as Linear).vars.size - 1
+        }
+
+        private fun definitionInputAt(f: Factor, outIdx: Int, index: Int): Int = when (f) {
+            is Product -> if (index == 0) f.a else f.b
+            is Abs -> f.operand
+            is Power -> (f.base as Power.Coordinate.Integer).id.index
+            is ArrayMinMax -> f.xs[index]
+            else -> (f as Linear).vars[if (index < outIdx) index else index + 1]
+        }
+
+        private fun buildIntDef(v: Int, f: Factor, outIdx: Int, inverseRepair: Boolean): SweepNode.IntDef = when (f) {
+            is Product -> SweepNode.IntDef(
+                FunctionalObjective.Times(v, FunctionalObjective.Operand.v(f.a), FunctionalObjective.Operand.v(f.b)),
+                intArrayOf(f.a, f.b),
+                inverseRepair,
+            )
+            is Abs -> SweepNode.IntDef(
+                FunctionalObjective.Abs(v, FunctionalObjective.Operand.v(f.operand)),
+                intArrayOf(f.operand),
+                inverseRepair,
+            )
+            is Power -> {
+                val input = (f.base as Power.Coordinate.Integer).id.index
+                SweepNode.IntDef(
+                    FunctionalObjective.Power(v, FunctionalObjective.Operand.v(input), f.exponent),
+                    intArrayOf(input),
+                    inverseRepair,
+                )
+            }
+            is ArrayMinMax -> SweepNode.IntDef(
+                FunctionalObjective.Extreme(v, Array(f.xs.size) { FunctionalObjective.Operand.v(f.xs[it]) }, f.max),
+                f.xs,
+                inverseRepair,
+            )
+            else -> {
+                val lin = f as Linear
+                val linRow = checkNotNull(lin.integerConstants) { "a claimed definition is an integer row" }
+                val size = lin.vars.size - 1
+                val ins = Array(size) { FunctionalObjective.Operand.v(lin.vars[if (it < outIdx) it else it + 1]) }
+                val inc = LongArray(size) { linRow.coeff(if (it < outIdx) it else it + 1) }
+                val inputs = IntArray(size) { lin.vars[if (it < outIdx) it else it + 1] }
+                SweepNode.IntDef(
+                    FunctionalObjective.Lin(v, linRow.coeff(outIdx), inc, ins, linRow.bound),
+                    inputs,
+                    inverseRepair,
+                )
+            }
         }
 
         private fun MutableList<SweepNode>.appendBooleanFolds(

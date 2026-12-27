@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.factorAt
+import com.eignex.klause.propagation.reasonOf
 import com.eignex.klause.solution.Assumptions
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -48,5 +49,32 @@ class CardinalityPropagatorTest {
         assertIs<PropagationResult.Implied>(session.pinBool(1, false))
         assertEquals(true, session.boolValue(2))
         assertEquals(true, session.boolValue(3))
+    }
+
+    @Test
+    fun `direct watched cardinality propagator should swap watches across levels and explain pins`() {
+        val n = 6
+        val lits = IntArray(n) { Lit.make(it, true) }
+        val factor = Cardinality(lits, min = 2, max = 4)
+        val problem = boolProblem(n, factor)
+        val prop = CardinalityPropagator(factor.boolVars, factor.intVars, factor.literals, factor.min, factor.max)
+        val state = PropagationState(problem, Assumptions.None)
+        state.undoLogging = true
+        state.currentFactor = 0
+        state.currentLevel = 1
+
+        check(state.pinBool(0, false))
+        assertTrue(prop.propagate(state, 0))
+        check(state.pinBool(1, false))
+        assertTrue(prop.propagate(state, 0))
+        check(state.pinBool(2, false))
+        assertTrue(prop.propagate(state, 0))
+        check(state.pinBool(3, false))
+        assertTrue(prop.propagate(state, 0))
+
+        assertEquals(true, state.boolValues[4])
+        assertEquals(true, state.boolValues[5])
+        val reason = state.reasonOf(state.booleanReasons.antecedentsAt(4))!!
+        assertEquals(setOf(Lit.make(0, true), Lit.make(1, true), Lit.make(2, true), Lit.make(3, true)), reason.toSet())
     }
 }

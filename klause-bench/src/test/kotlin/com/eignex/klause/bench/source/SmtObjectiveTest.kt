@@ -43,10 +43,41 @@ class SmtObjectiveTest {
         "(declare-fun maximize (Int) Bool)\n(assert (maximize 1))\n(check-sat)",
         "(maximizer x)\n(check-sat)",
         "(exit)\n(maximize x)",
+        "(declare-const x Int) (push 1) (minimize x) (pop 1) (check-sat)",
+        "(declare-const x Int) (minimize x) (reset) (declare-const x Int) (check-sat)",
+        "(declare-const x Int) (minimize x) (reset-assertions) (check-sat)",
     ])
     fun `non objective text does not select optimization`(text: String, @TempDir root: Path) {
         val source = root.resolve("source.smt2").toFile().apply { writeText(text) }
 
         assertNull(SmtObjective.read(source))
+    }
+
+    @Test
+    fun `popped objective should not override a later active objective`(@TempDir root: Path) {
+        val source = root.resolve("source.smt2").toFile().apply {
+            writeText(
+                """
+                (declare-const x Int)
+                (assert (<= 0 x 4))
+                (push 1)
+                (minimize x)
+                (pop 1)
+                (maximize x)
+                (check-sat)
+                """.trimIndent(),
+            )
+        }
+
+        assertEquals(ObjectiveSense.MAXIMIZE, SmtObjective.read(source))
+    }
+
+    @Test
+    fun `objective checked before a trailing pop should keep the checked sense`(@TempDir root: Path) {
+        val source = root.resolve("source.smt2").toFile().apply {
+            writeText("(declare-const x Int) (push 1) (minimize x) (check-sat) (pop 1)")
+        }
+
+        assertEquals(ObjectiveSense.MINIMIZE, SmtObjective.read(source))
     }
 }

@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.formats.json.ProblemJson
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -263,5 +264,18 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
     fun `a feasible bilinear product across a branch should be SAT`() {
         val p = problem(arrayOf(IntDomain(1, 3)), 0.0, 5.0, Product.mixed(0, 0, 1), resultEquals(9))
         assertIs<SolveResult.Sat>(BacktrackSolver(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
+    }
+
+    @Test
+    fun `an empty real interval with no factors should be UNSAT`() {
+        val fromJson = ProblemJson.default.decodeFromString("""{"reals":[{"lower":2,"upper":1}]}""")
+        val fromBounds = realProblem(realLower = doubleArrayOf(2.0), realUpper = doubleArrayOf(1.0))
+
+        assertIs<SolveResult.Unsat>(BacktrackSolver(fromJson.bake()).solve(BacktrackParams(randomSeed = 0L)))
+        assertIs<SolveResult.Unsat>(BacktrackSolver(fromBounds.bake()).solve(BacktrackParams(randomSeed = 0L)))
+        assertEquals(
+            LpVerdict.INFEASIBLE,
+            leafRealFeasibility(fromJson, objective = null, sample = Sample(booleanArrayOf(), longArrayOf())).verdict,
+        )
     }
 }

@@ -279,4 +279,35 @@ class IntDomainTest {
             assertEquals(true, d.contains(v), "randomValue produced $v")
         }
     }
+
+    @Test
+    fun `wide contiguous domains should answer out-of-range neighbour queries`() {
+        val wide = IntDomain(0L, 3_000_000_000L)
+
+        assertEquals(0L, wide.higher(-2L))
+        assertEquals(3_000_000_000L, wide.lower(3_000_000_002L))
+        assertEquals(0L, IntDomain(0L, Long.MAX_VALUE).higher(Long.MIN_VALUE))
+        assertEquals(0L, IntDomain(Long.MIN_VALUE, 0L).lower(Long.MAX_VALUE))
+    }
+
+    @Test
+    fun `wide randomValue should sample across the declared range without clamping out-of-range draws`() {
+        fun scriptedRandom(first: Long): Random = object : Random() {
+            private val fallback = Random(0)
+            private var consumed = false
+            override fun nextBits(bitCount: Int): Int = fallback.nextBits(bitCount)
+            override fun nextLong(): Long = if (!consumed) {
+                consumed = true
+                first
+            } else {
+                fallback.nextLong()
+            }
+        }
+
+        val upperDraw = IntDomain(0L, Long.MAX_VALUE).randomValue(scriptedRandom(-1L))
+        val lowerDraw = IntDomain(Long.MIN_VALUE, 0L).randomValue(scriptedRandom(123_456_789L))
+
+        assertTrue(upperDraw in 1L..Long.MAX_VALUE, "expected draw above lower endpoint, got $upperDraw")
+        assertTrue(lowerDraw in Long.MIN_VALUE until 0L, "expected draw below upper endpoint, got $lowerDraw")
+    }
 }

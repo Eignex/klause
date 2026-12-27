@@ -17,11 +17,11 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
     private val pending = IntArrayList()
     private var active: SearchContext? = null
     private var unitsPending = false
+    private var settledUnitsPrefix: SearchTrail.PremisePrefix? = null
 
     override fun initialize(context: SearchContext): ComponentResult = withContext(context) {
         val raw = sourceClauses ?: return@withContext ComponentResult.Consistent
-        sourceClauses = null
-        val clauses = if (raw is Collection<Clause>) raw else raw.toList()
+        val clauses = raw as? Collection<Clause> ?: raw.toList().also { sourceClauses = it }
         val session = context as? SearchSession
         var clauseCount = 0
         var totalLiterals = 0L
@@ -45,7 +45,22 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
                 totalLiterals += literals.size
             }
         }
-        if (clauseCount == 0) return@withContext ComponentResult.Consistent
+        if (clauseCount == 0) {
+            sourceClauses = null
+            return@withContext ComponentResult.Consistent
+        }
+        val result = installClauses(clauses, context, clauseCount, totalLiterals, maxLiteral)
+        if (result is ComponentResult.Consistent) sourceClauses = null
+        result
+    }
+
+    private fun installClauses(
+        clauses: Collection<Clause>,
+        context: SearchContext,
+        clauseCount: Int,
+        totalLiterals: Long,
+        maxLiteral: Int,
+    ): ComponentResult {
         val denseCapacity = if (
             maxLiteral >= 0 &&
             maxLiteral < MAX_DENSE_CLAUSE_LITERAL &&
@@ -61,19 +76,22 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
             denseLiteralCapacity = denseCapacity,
         )
         store = packed
+        pending.clear()
+        unitsPending = false
+        settledUnitsPrefix = null
         var installed = 0
         for (clause in clauses) {
             if ((installed and CLAUSE_INSTALL_POLL_MASK) == 0 && context.cancelled()) {
-                return@withContext ComponentResult.Indeterminate
+                return ComponentResult.Indeterminate
             }
             val literals = clause.literals
             val index = packed.add(literals)
             if (index < 0) continue
             installed++
             val result = packed.attach(index, this)
-            if (result !is ComponentResult.Consistent) return@withContext result
+            if (result !is ComponentResult.Consistent) return result
         }
-        drain()
+        return drain()
     }
 
     override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult {
@@ -86,23 +104,35 @@ class ClauseSearchComponent(clauses: Iterable<Clause>) :
 
     override fun propagate(context: SearchContext): ComponentResult = withContext(context) {
         // A unit clause is woken by no assignment, so it is re-examined after a retraction and at the
-        // root, where a rebuilt seed can unassign its literal without any retraction at all.
-        if (unitsPending || context.decisionLevel == 0) {
+        // root when the trail prefix from the last root unit pass is no longer retained.
+        val session = context as? SearchSession
+        val unitsSettled = settledUnitsPrefix?.let { session != null && session.retainsPremise(it) } == true
+        if (!unitsSettled && (unitsPending || context.decisionLevel == 0)) {
             unitsPending = false
-            val units = store.propagateUnits(this)
+            val units = store.propagateUnits(this, context::cancelled)
             if (units !is ComponentResult.Consistent) {
                 unitsPending = true
                 return@withContext units
+            }
+            if (sourceClauses == null) {
+                settledUnitsPrefix = session?.takeIf { it.decisionLevel == 0 }?.premisePrefix()
             }
         }
         drain()
     }
 
+    override fun check(context: SearchContext): ComponentCheck =
+        if (sourceClauses != null) ComponentCheck.Indeterminate else ComponentCheck.Feasible
+
     override fun retract(decisionLevel: Int) {
         // Draining is synchronous, so anything still queued was interrupted by a conflict at the level
         // being left, and the retraction unassigns exactly those literals.
         pending.clear()
-        unitsPending = true
+        val settled = settledUnitsPrefix
+        if (settled == null || decisionLevel < settled.level) {
+            settledUnitsPrefix = null
+            unitsPending = true
+        }
     }
 
     override fun truth(literal: Int): Boolean? {

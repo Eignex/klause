@@ -40,6 +40,8 @@ import com.eignex.klause.lowering.trueLit
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
+import com.eignex.util.numbers.CheckedLongOverflowException
+import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.unaryMinus
@@ -811,12 +813,20 @@ internal object Compiler {
         internal fun domainMin(vars: IntArray) = vars.minOf { domains[it].min }
         internal fun domainSpan(vars: IntArray) = vars.maxOf { domains[it].max } - domainMin(vars) + 1
 
-        internal fun condition(text: String): Pair<LinearOp, Int> {
+        internal fun condition(text: String): Pair<LinearOp, Long> {
             val (opTok, rhs) = splitCondition(text)
             val (op, delta) = namedComparison(opTok) ?: throw UnsupportedXcsp3Exception("condition op '$opTok'")
-            val k = rhs.toIntOrNull()
-                ?: throw UnsupportedXcsp3Exception("condition '$text' (only (op,const) supported)")
-            return op to (k + delta)
+            val k = rhs.toLongOrNull()
+            val bound = if (k != null) {
+                try {
+                    addExact(k, delta.toLong())
+                } catch (_: CheckedLongOverflowException) {
+                    null
+                }
+            } else {
+                null
+            } ?: throw UnsupportedXcsp3Exception("condition '$text' (only 64-bit (op,const) supported)")
+            return op to bound
         }
 
         fun build(): Xcsp3Problem {

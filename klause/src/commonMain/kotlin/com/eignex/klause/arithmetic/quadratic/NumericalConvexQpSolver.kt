@@ -1,0 +1,974 @@
+package com.eignex.klause.arithmetic.quadratic
+
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.UNIT_ROUNDOFF
+import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntDoubleMap
+import kotlin.math.abs
+import kotlin.math.max
+import kotlin.math.min
+import kotlin.math.nextDown
+import kotlin.math.nextUp
+
+internal class NumericalQpLinearRow(
+    val columns: IntArray,
+    val coefficients: DoubleArray,
+    val lower: Double,
+    val upper: Double,
+    val rowSlack: Double = 0.0,
+)
+
+/**
+ * Numerical continuous quadratic program:
+ * `min 0.5 * x^T H x + c^T x + constant` subject to `rows` (`lower <= a^T x <= upper`) and `varLower <= x <= varUpper`.
+ */
+internal class NumericalQpProblem(
+    val numVars: Int,
+    val hessian: SparseSymmetricMatrix,
+    val linearCosts: DoubleArray,
+    val constant: Double,
+    val varLower: DoubleArray,
+    val varUpper: DoubleArray,
+    val rows: List<NumericalQpLinearRow>,
+    val hessianSourceErr: DoubleArray? = null,
+    val linearCostSourceErr: DoubleArray? = null,
+    val constantSourceErr: Double = 0.0,
+)
+
+internal class NumericalQpPsdDecomposition(
+    val components: List<IntArray>,
+    val blocks: List<PsdBlockResult.PositiveSemidefinite>,
+    val allGershgorinCertified: Boolean,
+)
+
+internal sealed interface NumericalQpPsdCheck {
+    data object Indefinite : NumericalQpPsdCheck
+    data object Declined : NumericalQpPsdCheck
+    class Convex(val decomposition: NumericalQpPsdDecomposition) : NumericalQpPsdCheck
+}
+
+internal class NumericalQpSolution(
+    val primal: DoubleArray,
+    val rowDuals: DoubleArray,
+    val primalObjective: Double,
+    val certifiedDualBound: Double?,
+    val iterations: Int,
+    val converged: Boolean,
+)
+
+/**
+ * Pure binary64 convexity detector and Mehrotra predictor-corrector primal-dual interior-point solver for
+ * continuous convex QPs (`min 0.5 * x^T H x + c^T x + d` s.t. `l_r <= A x <= u_r`, `l_x <= x <= u_x`).
+ *
+ * Handles free variables, boxed variables, equalities, ranged inequalities, and singular PSD Hessians
+ * without splitting free variables or invoking exact arithmetic. Dual lower bounds are certified in pure
+ * binary64 via rank-1 supporting hyperplanes `0.5 * d_p (l_p^T x)^2 >= d_p alpha_p (l_p^T x) - 0.5 d_p alpha_p^2`
+ * combined with outward-rounded Lagrangian duality.
+ */
+internal object NumericalConvexQpSolver {
+
+    @Suppress("ReturnCount")
+    fun checkConvexity(
+        hessian: SparseSymmetricMatrix,
+        stop: ExecutionControl = ExecutionControl.Never,
+        maxComponentDim: Int = QP_MAX_DENSE_COMPONENT_DIM,
+    ): NumericalQpPsdCheck {
+        val components = hessian.connectedComponents(stop) ?: return NumericalQpPsdCheck.Declined
+        val blocks = ArrayList<PsdBlockResult.PositiveSemidefinite>(components.size)
+        val globalToLocal = IntArray(hessian.dimension) { -1 }
+        var allCertified = true
+        for (comp in components) {
+            if (stop()) return NumericalQpPsdCheck.Declined
+            if (comp.size > maxComponentDim) return NumericalQpPsdCheck.Declined
+            val dense = hessian.extractDenseBlock(comp, globalToLocal)
+            when (val psd = pivotedLdltPsd(dense, stop, allowGershgorinShift = true)) {
+                PsdBlockResult.Indefinite -> return NumericalQpPsdCheck.Indefinite
+                PsdBlockResult.Stopped -> return NumericalQpPsdCheck.Declined
+                is PsdBlockResult.PositiveSemidefinite -> {
+                    if (!psd.gershgorinCertifiedPsd) allCertified = false
+                    blocks.add(psd)
+                }
+            }
+        }
+        return NumericalQpPsdCheck.Convex(NumericalQpPsdDecomposition(components, blocks, allCertified))
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    fun solve(
+        problem: NumericalQpProblem,
+        psd: NumericalQpPsdDecomposition,
+        feasibilityTolerance: Double = 1e-6,
+        stop: ExecutionControl = ExecutionControl.Never,
+    ): NumericalQpSolution? {
+        val nOrig = problem.numVars
+        if (nOrig <= 0) return null
+        for (j in 0 until nOrig) {
+            if (problem.varLower[j] > problem.varUpper[j]) return null
+        }
+
+        // 1. Identify fixed original variables (varLower == varUpper, finite) and free/active variables.
+        val isFixed = BooleanArray(nOrig) { j ->
+            problem.varLower[j].isFinite() && problem.varLower[j] == problem.varUpper[j]
+        }
+        val origToFree = IntArray(nOrig) { -1 }
+        var nFree = 0
+        for (j in 0 until nOrig) {
+            if (!isFixed[j]) origToFree[j] = nFree++
+        }
+
+        // Handle all-fixed edge case directly.
+        if (nFree == 0) {
+            val fixedX = DoubleArray(nOrig) { problem.varLower[it] }
+            val obj = evaluateObjective(problem, fixedX)
+            val dual = certifyDualBound(problem, psd, fixedX, DoubleArray(problem.rows.size), feasibilityTolerance)
+            return NumericalQpSolution(fixedX, DoubleArray(problem.rows.size), obj, dual, 0, true)
+        }
+
+        // 2. Standardize rows: equalities stay equalities; inequality/ranged rows gain a bounded slack variable.
+        val activeRowIndices = IntArrayList()
+        val rowSlackVar = IntArray(problem.rows.size) { -1 }
+        val slackLower = ArrayList<Double>()
+        val slackUpper = ArrayList<Double>()
+        for (i in problem.rows.indices) {
+            val row = problem.rows[i]
+            if (!row.lower.isFinite() && !row.upper.isFinite()) continue
+            if (row.lower > row.upper) return null
+            if (row.lower.isFinite() && row.lower == row.upper) {
+                activeRowIndices.add(i)
+            } else {
+                rowSlackVar[i] = nFree + slackLower.size
+                slackLower.add(row.lower)
+                slackUpper.add(row.upper)
+                activeRowIndices.add(i)
+            }
+        }
+        val nTotal = nFree + slackLower.size
+        val mTotal = activeRowIndices.size
+        val kktDim = nTotal + mTotal
+        if (kktDim > QP_IPM_MAX_KKT_DIM) return null
+
+        // 3. Assemble reduced linear cost c_red (absorbing fixed variables via H_{free,fixed} * x_fixed),
+        //    reduced bounds, equality matrix A, and RHS b.
+        val cRed = DoubleArray(nTotal)
+        val lo = DoubleArray(nTotal)
+        val hi = DoubleArray(nTotal)
+        for (j in 0 until nOrig) {
+            val f = origToFree[j]
+            if (f >= 0) {
+                cRed[f] = problem.linearCosts[j]
+                lo[f] = problem.varLower[j]
+                hi[f] = problem.varUpper[j]
+            }
+        }
+        for (s in slackLower.indices) {
+            lo[nFree + s] = slackLower[s]
+            hi[nFree + s] = slackUpper[s]
+        }
+
+        // Extract reduced upper-triangular Hessian H_red on free variables and shift cRed by H * x_fixed.
+        val hRows = IntArrayList()
+        val hCols = IntArrayList()
+        val hVals = ArrayList<Double>()
+        val hess = problem.hessian
+        for (k in 0 until hess.nnzUpper) {
+            val r = hess.rowIndices[k]
+            val c = hess.colIndices[k]
+            val v = hess.values[k]
+            if (v == 0.0) continue
+            val fr = origToFree[r]
+            val fc = origToFree[c]
+            when {
+                fr >= 0 && fc >= 0 -> {
+                    val a = min(fr, fc)
+                    val b = max(fr, fc)
+                    hRows.add(a)
+                    hCols.add(b)
+                    hVals.add(v)
+                }
+                fr >= 0 && isFixed[c] -> cRed[fr] += v * problem.varLower[c]
+                fc >= 0 && isFixed[r] -> cRed[fc] += v * problem.varLower[r]
+            }
+        }
+
+        // Build row-wise A and rhs b for active equality rows.
+        val rowCols = Array(mTotal) { IntArray(0) }
+        val rowVals = Array(mTotal) { DoubleArray(0) }
+        val bRhs = DoubleArray(mTotal)
+        val colToRows = Array(nTotal) { IntArrayList() }
+        val colToRowVals = Array(nTotal) { ArrayList<Double>() }
+        for (rPos in 0 until mTotal) {
+            val origRowIdx = activeRowIndices[rPos]
+            val row = problem.rows[origRowIdx]
+            val slack = rowSlackVar[origRowIdx]
+            var rhs = if (slack < 0) row.lower else 0.0
+            val cList = IntArrayList()
+            val vList = ArrayList<Double>()
+            for (k in row.columns.indices) {
+                val origCol = row.columns[k]
+                val coeff = row.coefficients[k]
+                if (coeff == 0.0) continue
+                val f = origToFree[origCol]
+                if (f >= 0) {
+                    cList.add(f)
+                    vList.add(coeff)
+                    colToRows[f].add(rPos)
+                    colToRowVals[f].add(coeff)
+                } else {
+                    rhs -= coeff * problem.varLower[origCol]
+                }
+            }
+            if (slack >= 0) {
+                cList.add(slack)
+                vList.add(-1.0)
+                colToRows[slack].add(rPos)
+                colToRowVals[slack].add(-1.0)
+            }
+            val rc = cList.toIntArray()
+            val rv = DoubleArray(vList.size) { vList[it] }
+            rowCols[rPos] = rc
+            rowVals[rPos] = rv
+            bRhs[rPos] = rhs
+        }
+
+        // 4. Assemble static upper-triangular KKT matrix pattern:
+        //    [ -(H_red)  A^T ]
+        //    [    A       0  ]
+        //    (barrier -Theta and regularization -delta_p / +delta_d are supplied per iteration).
+        val kktColRows = Array(kktDim) { IntArrayList() }
+        val kktColVals = Array(kktDim) { ArrayList<Double>() }
+        for (k in 0 until kktDim) {
+            kktColRows[k].add(k)
+            kktColVals[k].add(0.0)
+        }
+        for (k in 0 until hRows.size) {
+            val r = hRows[k]
+            val c = hCols[k]
+            val v = -hVals[k]
+            kktColRows[c].add(r)
+            kktColVals[c].add(v)
+        }
+        for (rPos in 0 until mTotal) {
+            val dualCol = nTotal + rPos
+            val rc = rowCols[rPos]
+            val rv = rowVals[rPos]
+            for (k in rc.indices) {
+                kktColRows[dualCol].add(rc[k])
+                kktColVals[dualCol].add(rv[k])
+            }
+        }
+
+        val origAp = IntArray(kktDim + 1)
+        val coalescedRows = Array(kktDim) { IntArray(0) }
+        val coalescedVals = Array(kktDim) { DoubleArray(0) }
+        val colAccum = MutableIntDoubleMap()
+        for (c in 0 until kktDim) {
+            colAccum.clear()
+            val rs = kktColRows[c]
+            val vs = kktColVals[c]
+            for (k in 0 until rs.size) {
+                val r = rs[k]
+                colAccum.put(r, colAccum.getOrDefault(r, 0.0) + vs[k])
+            }
+            val sortedR = IntArray(colAccum.size)
+            var out = 0
+            colAccum.forEach { r, _ -> sortedR[out++] = r }
+            sortedR.sort()
+            val sortedV = DoubleArray(sortedR.size) { colAccum.getOrDefault(sortedR[it], 0.0) }
+            coalescedRows[c] = sortedR
+            coalescedVals[c] = sortedV
+            origAp[c + 1] = origAp[c] + sortedR.size
+        }
+        val origAi = IntArray(origAp[kktDim])
+        val origAx = DoubleArray(origAp[kktDim])
+        for (c in 0 until kktDim) {
+            val base = origAp[c]
+            val cr = coalescedRows[c]
+            val cv = coalescedVals[c]
+            for (k in cr.indices) {
+                origAi[base + k] = cr[k]
+                origAx[base + k] = cv[k]
+            }
+        }
+        val pivotSign = DoubleArray(kktDim) { if (it < nTotal) -1.0 else 1.0 }
+        val ldl = SparseSqdLdlt.analyze(kktDim, origAp, origAi, pivotSign, stop) ?: return null
+
+        // Bounds classification.
+        val hasLo = BooleanArray(nTotal) { lo[it].isFinite() }
+        val hasHi = BooleanArray(nTotal) { hi[it].isFinite() }
+        var numBounds = 0
+        for (j in 0 until nTotal) {
+            if (hasLo[j]) numBounds++
+            if (hasHi[j]) numBounds++
+        }
+
+        val diagBarrier = DoubleArray(kktDim)
+        val diagReg = DoubleArray(kktDim) { if (it < nTotal) -QP_IPM_PRIMAL_REG else QP_IPM_DUAL_REG }
+        val rhsVec = DoubleArray(kktDim)
+        val solVec = DoubleArray(kktDim)
+
+        // 5. Fast 1-step direct KKT path when there are NO inequality/box bounds (e.g. HS52, HS51, GENHS28).
+        if (numBounds == 0) {
+            ldl.setPermutedEntries(origAp, origAi, origAx, diagBarrier, diagReg)
+            if (!ldl.factorNumeric(stop)) return null
+            for (j in 0 until nTotal) rhsVec[j] = cRed[j]
+            for (rPos in 0 until mTotal) rhsVec[nTotal + rPos] = bRhs[rPos]
+            if (!ldl.solve(rhsVec, solVec)) return null
+            val fullX = reconstructFullPrimal(nOrig, origToFree, problem.varLower, solVec)
+            val fullY = reconstructFullRowDuals(problem.rows.size, activeRowIndices, solVec, nTotal)
+            val obj = evaluateObjective(problem, fullX)
+            val dualBound = certifyDualBound(problem, psd, fullX, fullY, feasibilityTolerance)
+            val hx = DoubleArray(nTotal)
+            multiplyReducedHessian(hRows, hCols, hVals, solVec, hx)
+            val (pRes, dRes) = kktResiduals(
+                nTotal, mTotal, hx, cRed, rowCols, rowVals, bRhs, colToRows, colToRowVals,
+                solVec, DoubleArray(mTotal) { solVec[nTotal + it] },
+                DoubleArray(nTotal), DoubleArray(nTotal),
+            )
+            val eqTol = max(QP_IPM_DEFAULT_TOL, feasibilityTolerance * QP_IPM_EQUALITY_STOP_RATIO)
+            val converged = pRes <= eqTol && dRes <= eqTol
+            return NumericalQpSolution(fullX, fullY, obj, dualBound, iterations = 1, converged = converged)
+        }
+
+        // 6. General Mehrotra Predictor-Corrector Primal-Dual IPM.
+        val x = DoubleArray(nTotal)
+        val y = DoubleArray(mTotal)
+        val sL = DoubleArray(nTotal)
+        val sU = DoubleArray(nTotal)
+        val zL = DoubleArray(nTotal)
+        val zU = DoubleArray(nTotal)
+
+        // Initial point from KKT solve with unit barrier diagonal Theta = I.
+        for (j in 0 until nTotal) {
+            diagBarrier[j] = if (hasLo[j] || hasHi[j]) -1.0 else 0.0
+            rhsVec[j] = cRed[j]
+        }
+        for (rPos in 0 until mTotal) rhsVec[nTotal + rPos] = bRhs[rPos]
+        ldl.setPermutedEntries(origAp, origAi, origAx, diagBarrier, diagReg)
+        if (!ldl.factorNumeric(stop)) return null
+        if (ldl.solve(rhsVec, solVec, refineSteps = 1)) {
+            for (j in 0 until nTotal) x[j] = solVec[j]
+            for (rPos in 0 until mTotal) y[rPos] = solVec[nTotal + rPos]
+        }
+        for (j in 0 until nTotal) {
+            if (hasLo[j] && hasHi[j]) {
+                val half = 0.5 * hi[j] - 0.5 * lo[j]
+                val mid = 0.5 * lo[j] + 0.5 * hi[j]
+                if (!half.isFinite() || !mid.isFinite() || half < 0.0) return null
+                val inset = QP_IPM_INIT_BOX_FRACTION * half
+                val loInner = lo[j] + inset
+                val hiInner = hi[j] - inset
+                x[j] = if (x[j].isFinite() && loInner.isFinite() && hiInner.isFinite() && loInner <= hiInner) {
+                    x[j].coerceIn(loInner, hiInner)
+                } else {
+                    mid
+                }
+                val boxSlackFloor = QP_IPM_INIT_SHIFT_FLOOR * QP_IPM_INIT_BOX_SLACK_SCALE
+                sL[j] = max(boxSlackFloor, x[j] - lo[j])
+                sU[j] = max(boxSlackFloor, hi[j] - x[j])
+                zL[j] = QP_IPM_INIT_SHIFT_FLOOR
+                zU[j] = QP_IPM_INIT_SHIFT_FLOOR
+            } else if (hasLo[j]) {
+                if (!x[j].isFinite() || x[j] < lo[j] + QP_IPM_INIT_SHIFT_FLOOR) {
+                    x[j] = lo[j] + QP_IPM_INIT_SHIFT_FLOOR
+                }
+                sL[j] = max(QP_IPM_INIT_SHIFT_FLOOR, x[j] - lo[j])
+                zL[j] = QP_IPM_INIT_SHIFT_FLOOR
+            } else if (hasHi[j]) {
+                if (!x[j].isFinite() || x[j] > hi[j] - QP_IPM_INIT_SHIFT_FLOOR) {
+                    x[j] = hi[j] - QP_IPM_INIT_SHIFT_FLOOR
+                }
+                sU[j] = max(QP_IPM_INIT_SHIFT_FLOOR, hi[j] - x[j])
+                zU[j] = QP_IPM_INIT_SHIFT_FLOOR
+            }
+        }
+
+        val hx = DoubleArray(nTotal)
+        val rd = DoubleArray(nTotal)
+        val rp = DoubleArray(mTotal)
+        val rsL = DoubleArray(nTotal)
+        val rsU = DoubleArray(nTotal)
+        val dsLAff = DoubleArray(nTotal)
+        val dsUAff = DoubleArray(nTotal)
+        val dzLAff = DoubleArray(nTotal)
+        val dzUAff = DoubleArray(nTotal)
+        val dsL = DoubleArray(nTotal)
+        val dsU = DoubleArray(nTotal)
+        val dzL = DoubleArray(nTotal)
+        val dzU = DoubleArray(nTotal)
+
+        var cNorm = 1.0
+        for (j in 0 until nTotal) cNorm = max(cNorm, abs(cRed[j]))
+        var bNorm = 1.0
+        for (r in 0 until mTotal) bNorm = max(bNorm, abs(bRhs[r]))
+        for (j in 0 until nTotal) {
+            if (hasLo[j]) bNorm = max(bNorm, abs(lo[j]))
+            if (hasHi[j]) bNorm = max(bNorm, abs(hi[j]))
+        }
+        val stopTol = min(QP_IPM_DEFAULT_TOL, feasibilityTolerance * QP_IPM_STOP_TOL_RATIO)
+            .coerceAtLeast(QP_IPM_STOP_TOL_FLOOR)
+        val muTightTol = min(stopTol, QP_IPM_COMPLEMENTARITY_TOL)
+
+        var converged = false
+        var looselyConverged = false
+        var iters = 0
+        for (iter in 0 until QP_IPM_MAX_ITERATIONS) {
+            if (stop.stoppedAfter((ldl.factorNnz + kktDim).toLong())) break
+            iters = iter + 1
+
+            multiplyReducedHessian(hRows, hCols, hVals, x, hx)
+            var maxRd = 0.0
+            for (j in 0 until nTotal) {
+                var aTy = 0.0
+                val rowsJ = colToRows[j]
+                val valsJ = colToRowVals[j]
+                for (k in 0 until rowsJ.size) aTy += valsJ[k] * y[rowsJ[k]]
+                val v = hx[j] + cRed[j] - aTy - (if (hasLo[j]) zL[j] else 0.0) + (if (hasHi[j]) zU[j] else 0.0)
+                rd[j] = v
+                maxRd = max(maxRd, abs(v))
+            }
+            var maxRp = 0.0
+            for (rPos in 0 until mTotal) {
+                var ax = 0.0
+                val rc = rowCols[rPos]
+                val rv = rowVals[rPos]
+                for (k in rc.indices) ax += rv[k] * x[rc[k]]
+                val v = ax - bRhs[rPos]
+                rp[rPos] = v
+                maxRp = max(maxRp, abs(v))
+            }
+            var maxBoundRes = 0.0
+            var muSum = 0.0
+            for (j in 0 until nTotal) {
+                if (hasLo[j]) {
+                    val r = x[j] - lo[j] - sL[j]
+                    rsL[j] = r
+                    maxBoundRes = max(maxBoundRes, abs(r))
+                    muSum += sL[j] * zL[j]
+                }
+                if (hasHi[j]) {
+                    val r = hi[j] - x[j] - sU[j]
+                    rsU[j] = r
+                    maxBoundRes = max(maxBoundRes, abs(r))
+                    muSum += sU[j] * zU[j]
+                }
+            }
+            val mu = muSum / numBounds
+            val relP = max(maxRp, maxBoundRes) / bNorm
+            val relD = maxRd / cNorm
+            if (relP <= stopTol && relD <= stopTol) {
+                if (mu <= stopTol * max(1.0, cNorm)) looselyConverged = true
+                if (mu <= muTightTol * max(1.0, cNorm)) {
+                    converged = true
+                    break
+                }
+            }
+
+            // Assemble barrier diagonal Theta and factorize KKT once per Mehrotra iteration.
+            for (j in 0 until nTotal) {
+                var theta = 0.0
+                if (hasLo[j]) theta += zL[j] / max(sL[j], QP_IPM_STEP_MIN_BARRIER)
+                if (hasHi[j]) theta += zU[j] / max(sU[j], QP_IPM_STEP_MIN_BARRIER)
+                diagBarrier[j] = -theta
+            }
+            for (rPos in 0 until mTotal) diagBarrier[nTotal + rPos] = 0.0
+            ldl.setPermutedEntries(origAp, origAi, origAx, diagBarrier, diagReg)
+            if (!ldl.factorNumeric(stop)) break
+
+            // Affine-scaling predictor RHS: rcL = -sL*zL, rcU = -sU*zU.
+            for (j in 0 until nTotal) {
+                var rhs = rd[j]
+                if (hasLo[j]) rhs -= (-sL[j] * zL[j] - zL[j] * rsL[j]) / max(sL[j], QP_IPM_STEP_MIN_BARRIER)
+                if (hasHi[j]) rhs += (-sU[j] * zU[j] - zU[j] * rsU[j]) / max(sU[j], QP_IPM_STEP_MIN_BARRIER)
+                rhsVec[j] = rhs
+            }
+            for (rPos in 0 until mTotal) rhsVec[nTotal + rPos] = -rp[rPos]
+            if (!ldl.solve(rhsVec, solVec)) break
+
+            for (j in 0 until nTotal) {
+                val dx = solVec[j]
+                if (hasLo[j]) {
+                    dsLAff[j] = dx + rsL[j]
+                    dzLAff[j] = (-sL[j] * zL[j] - zL[j] * dsLAff[j]) / max(sL[j], QP_IPM_STEP_MIN_BARRIER)
+                }
+                if (hasHi[j]) {
+                    dsUAff[j] = -dx + rsU[j]
+                    dzUAff[j] = (-sU[j] * zU[j] - zU[j] * dsUAff[j]) / max(sU[j], QP_IPM_STEP_MIN_BARRIER)
+                }
+            }
+            val alphaPAff = maxStepLength(nTotal, hasLo, hasHi, sL, dsLAff, sU, dsUAff, 1.0)
+            val alphaDAff = maxStepLength(nTotal, hasLo, hasHi, zL, dzLAff, zU, dzUAff, 1.0)
+            var muAffSum = 0.0
+            for (j in 0 until nTotal) {
+                if (hasLo[j]) {
+                    muAffSum += max(0.0, sL[j] + alphaPAff * dsLAff[j]) * max(0.0, zL[j] + alphaDAff * dzLAff[j])
+                }
+                if (hasHi[j]) {
+                    muAffSum += max(0.0, sU[j] + alphaPAff * dsUAff[j]) * max(0.0, zU[j] + alphaDAff * dzUAff[j])
+                }
+            }
+            val muAff = muAffSum / numBounds
+            val ratio = if (mu > 0.0) (muAff / mu).coerceIn(0.0, 1.0) else 0.0
+            val sigma = (ratio * ratio * ratio).coerceIn(QP_IPM_MIN_CENTERING, QP_IPM_MAX_CENTERING)
+            val targetMu = sigma * mu
+
+            // Corrector + centering RHS (reusing the same LDL^T factorization).
+            for (j in 0 until nTotal) {
+                var rhs = rd[j]
+                if (hasLo[j]) {
+                    val rcL = -sL[j] * zL[j] - dsLAff[j] * dzLAff[j] + targetMu
+                    rhs -= (rcL - zL[j] * rsL[j]) / max(sL[j], QP_IPM_STEP_MIN_BARRIER)
+                }
+                if (hasHi[j]) {
+                    val rcU = -sU[j] * zU[j] - dsUAff[j] * dzUAff[j] + targetMu
+                    rhs += (rcU - zU[j] * rsU[j]) / max(sU[j], QP_IPM_STEP_MIN_BARRIER)
+                }
+                rhsVec[j] = rhs
+            }
+            for (rPos in 0 until mTotal) rhsVec[nTotal + rPos] = -rp[rPos]
+            if (!ldl.solve(rhsVec, solVec)) break
+
+            for (j in 0 until nTotal) {
+                val dx = solVec[j]
+                if (hasLo[j]) {
+                    val rcL = -sL[j] * zL[j] - dsLAff[j] * dzLAff[j] + targetMu
+                    dsL[j] = dx + rsL[j]
+                    dzL[j] = (rcL - zL[j] * dsL[j]) / max(sL[j], QP_IPM_STEP_MIN_BARRIER)
+                }
+                if (hasHi[j]) {
+                    val rcU = -sU[j] * zU[j] - dsUAff[j] * dzUAff[j] + targetMu
+                    dsU[j] = -dx + rsU[j]
+                    dzU[j] = (rcU - zU[j] * dsU[j]) / max(sU[j], QP_IPM_STEP_MIN_BARRIER)
+                }
+            }
+            val alphaP = maxStepLength(nTotal, hasLo, hasHi, sL, dsL, sU, dsU, QP_IPM_FRACTION_TO_BOUNDARY)
+            val alphaD = maxStepLength(nTotal, hasLo, hasHi, zL, dzL, zU, dzU, QP_IPM_FRACTION_TO_BOUNDARY)
+            if (alphaP <= 0.0 && alphaD <= 0.0) break
+
+            for (j in 0 until nTotal) {
+                x[j] += alphaP * solVec[j]
+                if (hasLo[j]) {
+                    sL[j] = max(QP_IPM_STEP_MIN_BARRIER, sL[j] + alphaP * dsL[j])
+                    zL[j] = max(QP_IPM_STEP_MIN_BARRIER, zL[j] + alphaD * dzL[j])
+                }
+                if (hasHi[j]) {
+                    sU[j] = max(QP_IPM_STEP_MIN_BARRIER, sU[j] + alphaP * dsU[j])
+                    zU[j] = max(QP_IPM_STEP_MIN_BARRIER, zU[j] + alphaD * dzU[j])
+                }
+            }
+            for (rPos in 0 until mTotal) {
+                y[rPos] += alphaD * solVec[nTotal + rPos]
+            }
+        }
+
+        val fullX = reconstructFullPrimal(nOrig, origToFree, problem.varLower, x)
+        val fullY = reconstructFullRowDuals(problem.rows.size, activeRowIndices, y, offset = 0)
+        val obj = evaluateObjective(problem, fullX)
+        val dualBound = certifyDualBound(problem, psd, fullX, fullY, feasibilityTolerance)
+        return NumericalQpSolution(fullX, fullY, obj, dualBound, iters, converged || looselyConverged)
+    }
+
+    /**
+     * Pure binary64 sound dual lower bound certification using the pivoted LDL^T decomposition
+     * `H = sum_p d_p l_p l_p^T + E` and dual row multipliers `rowDuals`.
+     *
+     * For any anchor `xHat` and any scalar `alpha_p`, convexity of `0.5 * d_p (l_p^T x)^2` gives
+     * `0.5 * d_p (l_p^T x)^2 >= d_p alpha_p (l_p^T x) - 0.5 * d_p alpha_p^2` everywhere on `R^n`, so
+     * rounding in `alpha_p` never weakens soundness; only the linear summation and residual `E` need
+     * outward binary64 error bounds.
+     */
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    fun certifyDualBound(
+        problem: NumericalQpProblem,
+        psd: NumericalQpPsdDecomposition,
+        xHat: DoubleArray,
+        rowDuals: DoubleArray,
+        feasibilityTolerance: Double = 1e-6,
+    ): Double? {
+        val n = problem.numVars
+        val m = problem.rows.size
+        if (xHat.size != n || rowDuals.size != m) return null
+        if (xHat.any { !it.isFinite() } || rowDuals.any { !it.isFinite() }) return null
+
+        // 1. Project row duals to valid signs for each row's finite sides and accumulate A^T * duals.
+        var maxDual = 0.0
+        for (y in rowDuals) maxDual = max(maxDual, abs(y))
+        var gradScale = 0.0
+        for (j in 0 until n) gradScale = max(gradScale, abs(problem.linearCosts[j]))
+        var maxXHat = 0.0
+        for (j in 0 until n) maxXHat = max(maxXHat, abs(xHat[j]))
+        if (maxXHat > 0.0) {
+            val hVals = problem.hessian.values
+            for (k in hVals.indices) {
+                val prod = abs(hVals[k]) * maxXHat
+                if (prod.isFinite() && prod > gradScale) gradScale = prod
+            }
+        }
+        val dualScale = max(maxDual, gradScale)
+        val duals = DoubleArray(m)
+        for (i in 0 until m) {
+            val row = problem.rows[i]
+            var yi = rowDuals[i]
+            var rowMaxCoeff = 1.0
+            for (c in row.coefficients) {
+                val a = abs(c)
+                if (a > rowMaxCoeff) rowMaxCoeff = a
+            }
+            if (abs(yi) * rowMaxCoeff <= QP_DUAL_NEGLIGIBLE_MULTIPLIER * dualScale) yi = 0.0
+            if (yi > 0.0 && !row.lower.isFinite()) yi = 0.0
+            if (yi < 0.0 && !row.upper.isFinite()) yi = 0.0
+            duals[i] = yi
+        }
+        val aTy = DoubleArray(n)
+        val aTyMag = DoubleArray(n)
+        val aTyTerms = IntArray(n)
+        for (i in 0 until m) {
+            val yi = duals[i]
+            if (yi == 0.0) continue
+            val row = problem.rows[i]
+            for (k in row.columns.indices) {
+                val col = row.columns[k]
+                val prod = row.coefficients[k] * yi
+                aTy[col] += prod
+                aTyMag[col] += abs(prod)
+                aTyTerms[col]++
+            }
+        }
+
+        // 2. Compute supporting linear objective g^T x + c0 - deltaE <= 0.5 x^T H x + c^T x + d.
+        //    Because `0.5 * d_p * (l_p^T x)^2 >= d_p * alpha_p * (l_p^T x) - 0.5 * d_p * alpha_p^2` holds
+        //    for every scalar `alpha_p`, we may adjust `alpha_p` within each PSD block's column space to
+        //    eliminate tiny IPM/regularization reduced-cost violations on open variable sides.
+        val g = problem.linearCosts.copyOf()
+        val gMag = DoubleArray(n) { abs(g[it]) }
+        val gTerms = IntArray(n) { 1 }
+        var c0 = problem.constant
+        var c0Mag = abs(c0)
+        var c0Terms = 1
+        var deltaE = problem.constantSourceErr
+        if (!deltaE.isFinite() || deltaE < 0.0) return null
+
+        // Account for non-dyadic source-coefficient and Hessian coalescing rounding errors on each variable.
+        val hSrcErr = problem.hessianSourceErr
+        val hCoalErr = problem.hessian.coalesceRowErrors
+        if (hSrcErr != null || hCoalErr != null) {
+            for (j in 0 until n) {
+                val sErr = hSrcErr?.get(j) ?: 0.0
+                val cErr = hCoalErr?.get(j) ?: 0.0
+                val rSum = when {
+                    sErr == 0.0 -> cErr
+                    cErr == 0.0 -> sErr
+                    else -> (sErr + cErr).nextUp()
+                }
+                if (rSum <= 0.0) continue
+                if (!rSum.isFinite()) return null
+                val lo = problem.varLower[j]
+                val hi = problem.varUpper[j]
+                if (!lo.isFinite() || !hi.isFinite()) return null
+                val maxX = max(abs(lo), abs(hi))
+                val term = (0.5 * rSum * maxX * maxX).nextUp()
+                if (!term.isFinite()) return null
+                deltaE = (deltaE + term).nextUp()
+            }
+        }
+
+        val cSrcErr = problem.linearCostSourceErr
+        for (compIdx in psd.components.indices) {
+            val nodes = psd.components[compIdx]
+            val block = psd.blocks[compIdx]
+            // Account for PSD residual E if not Gershgorin-certified PSD.
+            if (!block.gershgorinCertifiedPsd) {
+                for (local in nodes.indices) {
+                    val rSum = block.rowResidualSums[local]
+                    if (rSum <= 0.0) continue
+                    val col = nodes[local]
+                    val lo = problem.varLower[col]
+                    val hi = problem.varUpper[col]
+                    if (!lo.isFinite() || !hi.isFinite()) return null
+                    val maxX = max(abs(lo), abs(hi))
+                    val term = (0.5 * rSum * maxX * maxX).nextUp()
+                    if (!term.isFinite()) return null
+                    deltaE = (deltaE + term).nextUp()
+                }
+            }
+            val alphas = DoubleArray(block.rank) { p ->
+                val lp = block.factors[p]
+                var a = 0.0
+                for (local in nodes.indices) {
+                    val lv = lp[local]
+                    if (lv != 0.0) a += lv * xHat[nodes[local]]
+                }
+                a
+            }
+            if (alphas.any { !it.isFinite() }) return null
+
+            // Check if any variable in this block has an open-side reduced-cost violation that can be removed
+            // by shifting `alphas` via unit lower-triangular forward substitution on `L`.
+            var hasOpenSide = false
+            for (local in nodes.indices) {
+                val col = nodes[local]
+                if (!problem.varLower[col].isFinite() || !problem.varUpper[col].isFinite()) {
+                    hasOpenSide = true
+                    break
+                }
+            }
+            if (hasOpenSide && block.rank > 0) {
+                val deltaR = DoubleArray(nodes.size)
+                var needsShift = false
+                for (local in nodes.indices) {
+                    val col = nodes[local]
+                    val lo = problem.varLower[col]
+                    val hi = problem.varUpper[col]
+                    if (lo.isFinite() && hi.isFinite()) continue
+                    var gLocal = problem.linearCosts[col]
+                    var gLocalMag = abs(gLocal)
+                    for (p in 0 until block.rank) {
+                        val lv = block.factors[p][local]
+                        if (lv == 0.0) continue
+                        val contrib = block.pivots[p] * alphas[p] * lv
+                        gLocal += contrib
+                        gLocalMag += abs(contrib)
+                    }
+                    val d = gLocal - aTy[col]
+                    val colMag = gLocalMag + aTyMag[col] + abs(gLocal) + abs(aTy[col])
+                    val estErr = ((block.rank + aTyTerms[col] + 4) * UNIT_ROUNDOFF * colMag).nextUp() +
+                        (cSrcErr?.get(col) ?: 0.0)
+                    when {
+                        !lo.isFinite() && !hi.isFinite() -> if (abs(d) > estErr) {
+                            deltaR[local] = -d
+                            needsShift = true
+                        }
+                        !hi.isFinite() && d < 2.0 * estErr -> {
+                            deltaR[local] = 2.0 * estErr - d
+                            needsShift = true
+                        }
+                        !lo.isFinite() && d > -2.0 * estErr -> {
+                            deltaR[local] = -2.0 * estErr - d
+                            needsShift = true
+                        }
+                    }
+                }
+                if (needsShift) {
+                    val shifted = alphas.copyOf()
+                    val v = DoubleArray(block.rank)
+                    var ok = true
+                    for (p in 0 until block.rank) {
+                        val pivRow = block.pivotIndices[p]
+                        var rhs = deltaR[pivRow]
+                        for (q in 0 until p) rhs -= block.factors[q][pivRow] * v[q]
+                        val dAlpha = rhs / block.pivots[p]
+                        if (!dAlpha.isFinite()) {
+                            ok = false
+                            break
+                        }
+                        v[p] = rhs
+                        shifted[p] += dAlpha
+                    }
+                    if (ok && shifted.all { it.isFinite() }) {
+                        for (p in 0 until block.rank) alphas[p] = shifted[p]
+                    }
+                }
+            }
+
+            for (p in 0 until block.rank) {
+                val dp = block.pivots[p]
+                val lp = block.factors[p]
+                val alpha = alphas[p]
+                val scale = dp * alpha
+                if (!scale.isFinite()) return null
+                // Exact supporting hyperplane for this exact binary64 scalar `alpha`:
+                // 0.5 * dp * (l^T x)^2 >= (dp * alpha) * (l^T x) - 0.5 * dp * alpha^2.
+                val quadShift = 0.5 * dp * alpha * alpha
+                if (!quadShift.isFinite()) return null
+                c0 -= quadShift
+                c0Mag += abs(quadShift)
+                c0Terms++
+                for (local in nodes.indices) {
+                    val lv = lp[local]
+                    if (lv == 0.0) continue
+                    val col = nodes[local]
+                    val contrib = scale * lv
+                    if (!contrib.isFinite()) return null
+                    g[col] += contrib
+                    gMag[col] += abs(contrib)
+                    gTerms[col]++
+                }
+            }
+        }
+        val c0Error = ((c0Terms + 2) * UNIT_ROUNDOFF * c0Mag).nextUp()
+        var value = c0 - c0Error - deltaE
+        var magnitude = abs(c0) + abs(c0Error) + abs(deltaE)
+        if (!value.isFinite()) return null
+
+        // 3. Accumulate row dual contributions (including source row tolerance slack).
+        for (i in 0 until m) {
+            val yi = duals[i]
+            if (yi == 0.0) continue
+            val row = problem.rows[i]
+            if (yi > 0.0) {
+                val term = yi * row.lower
+                value += term
+                magnitude += abs(term)
+            } else {
+                val term = yi * row.upper
+                value += term
+                magnitude += abs(term)
+            }
+            if (row.rowSlack > 0.0) {
+                if (!row.rowSlack.isFinite()) return null
+                val penalty = (abs(yi) * row.rowSlack).nextUp()
+                if (!penalty.isFinite()) return null
+                value -= penalty
+                magnitude += penalty
+            }
+        }
+
+        // 4. Price reduced costs g - A^T * duals against variable bounds.
+        var margin = 0.0
+        for (j in 0 until n) {
+            val d = g[j] - aTy[j]
+            val termCount = gTerms[j] + aTyTerms[j] + 2
+            val colMag = gMag[j] + aTyMag[j] + abs(g[j]) + abs(aTy[j])
+            val baseRoundErr = if (gTerms[j] == 1 && aTyTerms[j] == 0) {
+                0.0
+            } else {
+                (termCount * UNIT_ROUNDOFF * colMag).nextUp()
+            }
+            val srcErr = cSrcErr?.get(j) ?: 0.0
+            if (!srcErr.isFinite() || srcErr < 0.0) return null
+            val roundErr = if (srcErr > 0.0) (baseRoundErr + srcErr).nextUp() else baseRoundErr
+            val lo = problem.varLower[j]
+            val hi = problem.varUpper[j]
+            if (srcErr > 0.0 && (!lo.isFinite() || !hi.isFinite())) return null
+            if (abs(d) > roundErr) {
+                val side = if (d > 0.0) lo else hi
+                if (!side.isFinite()) return null
+                val prod = d * side
+                value += prod
+                magnitude += abs(prod)
+                margin += roundErr * abs(side)
+            } else if (lo.isFinite() || hi.isFinite()) {
+                val maxSide = max(
+                    if (lo.isFinite()) abs(lo) else 0.0,
+                    if (hi.isFinite()) abs(hi) else 0.0,
+                )
+                margin += (abs(d) + roundErr) * maxSide
+            }
+        }
+
+        margin += (n + m + 4) * UNIT_ROUNDOFF * magnitude
+        val bound = (value - margin).nextDown()
+        val continuousBound = bound - 2.0 * UNIT_ROUNDOFF * abs(bound)
+        return continuousBound.takeIf { it.isFinite() }
+    }
+
+    private fun maxStepLength(
+        n: Int,
+        hasLo: BooleanArray,
+        hasHi: BooleanArray,
+        vL: DoubleArray,
+        dvL: DoubleArray,
+        vU: DoubleArray,
+        dvU: DoubleArray,
+        tau: Double,
+    ): Double {
+        var alpha = 1.0
+        for (j in 0 until n) {
+            if (hasLo[j] && dvL[j] < 0.0) {
+                val step = -tau * vL[j] / dvL[j]
+                if (step < alpha) alpha = step
+            }
+            if (hasHi[j] && dvU[j] < 0.0) {
+                val step = -tau * vU[j] / dvU[j]
+                if (step < alpha) alpha = step
+            }
+        }
+        return alpha.coerceIn(0.0, 1.0)
+    }
+
+    private fun multiplyReducedHessian(
+        hRows: IntArrayList,
+        hCols: IntArrayList,
+        hVals: ArrayList<Double>,
+        x: DoubleArray,
+        out: DoubleArray,
+    ) {
+        out.fill(0.0)
+        for (k in 0 until hRows.size) {
+            val r = hRows[k]
+            val c = hCols[k]
+            val v = hVals[k]
+            out[r] += v * x[c]
+            if (r != c) out[c] += v * x[r]
+        }
+    }
+
+    private fun kktResiduals(
+        nTotal: Int,
+        mTotal: Int,
+        hx: DoubleArray,
+        cRed: DoubleArray,
+        rowCols: Array<IntArray>,
+        rowVals: Array<DoubleArray>,
+        bRhs: DoubleArray,
+        colToRows: Array<IntArrayList>,
+        colToRowVals: Array<ArrayList<Double>>,
+        x: DoubleArray,
+        y: DoubleArray,
+        zL: DoubleArray,
+        zU: DoubleArray,
+    ): Pair<Double, Double> {
+        var maxP = 0.0
+        var bNorm = 1.0
+        for (rPos in 0 until mTotal) {
+            var ax = 0.0
+            val rc = rowCols[rPos]
+            val rv = rowVals[rPos]
+            for (k in rc.indices) ax += rv[k] * x[rc[k]]
+            maxP = max(maxP, abs(ax - bRhs[rPos]))
+            bNorm = max(bNorm, abs(bRhs[rPos]))
+        }
+        var maxD = 0.0
+        var cNorm = 1.0
+        for (j in 0 until nTotal) {
+            var aTy = 0.0
+            val rj = colToRows[j]
+            val vj = colToRowVals[j]
+            for (k in 0 until rj.size) aTy += vj[k] * y[rj[k]]
+            maxD = max(maxD, abs(hx[j] + cRed[j] - aTy - zL[j] + zU[j]))
+            cNorm = max(cNorm, abs(cRed[j]))
+        }
+        return (maxP / bNorm) to (maxD / cNorm)
+    }
+
+    private fun reconstructFullPrimal(
+        nOrig: Int,
+        origToFree: IntArray,
+        varLower: DoubleArray,
+        freeX: DoubleArray,
+    ): DoubleArray = DoubleArray(nOrig) { j ->
+        val f = origToFree[j]
+        if (f >= 0) freeX[f] else varLower[j]
+    }
+
+    private fun reconstructFullRowDuals(
+        numOrigRows: Int,
+        activeRowIndices: IntArrayList,
+        ySource: DoubleArray,
+        offset: Int,
+    ): DoubleArray {
+        val fullY = DoubleArray(numOrigRows)
+        for (rPos in 0 until activeRowIndices.size) {
+            fullY[activeRowIndices[rPos]] = ySource[offset + rPos]
+        }
+        return fullY
+    }
+
+    private fun evaluateObjective(problem: NumericalQpProblem, x: DoubleArray): Double {
+        var total = problem.constant + problem.hessian.quadraticForm(x)
+        for (j in 0 until problem.numVars) {
+            total += problem.linearCosts[j] * x[j]
+        }
+        return total
+    }
+}

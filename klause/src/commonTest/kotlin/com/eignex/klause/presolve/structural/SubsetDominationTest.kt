@@ -377,4 +377,31 @@ class SubsetDominationTest {
         assertTrue(matrix.isLive(0))
         assertFalse(matrix.isLive(1))
     }
+
+    @Test
+    fun `many disjoint narrow and wide rows on a shared anchor should skip tested dominators on recheck`() {
+        val n = 400
+        val numVars = 1 + 3 * n
+        val narrow = List(n) { i -> Linear(intArrayOf(1, 1), intArrayOf(0, 1 + i), LinearOp.LE, 1) }
+        val wide = List(n) { j ->
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1 + n + 2 * j, 2 + n + 2 * j), LinearOp.LE, 2)
+        }
+        val tighter = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
+        val domains = Array(numVars) { IntDomain(0, 1) }
+        val base = Problem(0, numVars, domains, narrow + wide)
+        val withTighter = Problem(0, numVars, domains, narrow + wide + tighter)
+
+        val cold = Sweeps(withTighter)
+        assertTrue(cold.removeDominated())
+        val coldWork = cold.budget.invocations.single().work
+
+        val sweeps = Sweeps(base)
+        assertFalse(sweeps.removeDominated())
+        assertEquals(2 * n, sweeps.matrix.liveSlotCount)
+
+        sweeps.matrix.addRow(PresolveMatrixCodec.rowFromLinear(tighter), origin = tighter, foldSingleVar = false)
+        assertTrue(sweeps.removeDominated())
+        assertEquals(1, sweeps.matrix.liveSlotCount)
+        assertTrue(sweeps.budget.invocations.last().work < coldWork)
+    }
 }

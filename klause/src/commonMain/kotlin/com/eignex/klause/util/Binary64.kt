@@ -18,6 +18,12 @@ internal const val INTEGRAL_DOUBLE_LIMIT: Double = 4_503_599_627_370_496.0
 // `2²⁷ + 1`: the Veltkamp split factor of Dekker's error-free product.
 internal const val VELTKAMP_SPLIT: Double = 134_217_729.0
 
+// `2⁻⁴⁵⁰` and `2⁴⁵⁰`: normal-range bounds for Dekker's 27-bit exact-product verification so low-half
+// products stay well above `sqrt(MIN_NORMAL)` (no subnormal underflow) and `VELTKAMP_SPLIT * x` stays
+// well below `MAX_VALUE` (no overflow).
+internal const val DEKKER_MIN_NORMAL: Double = 3.4375748966041736e-136
+internal const val DEKKER_MAX_NORMAL: Double = 2.9090275120554368e+135
+
 // `2⁶³`: smallest positive double that overflows signed 64-bit `Long`; every double with `|x| < TWO_POW_63`
 // converts to `Long` without saturation or hitting `Long.MIN_VALUE`.
 internal const val TWO_POW_63: Double = 9_223_372_036_854_775_808.0

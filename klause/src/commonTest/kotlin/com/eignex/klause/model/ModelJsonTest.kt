@@ -6,6 +6,7 @@ import com.eignex.skema.SchemaDef
 import com.eignex.skema.SchemaJson
 import com.eignex.skema.serialization.JsonNodeShape
 import com.eignex.skema.serialization.toJsonSchema
+import com.eignex.util.numbers.BigFraction
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
@@ -139,6 +140,23 @@ class ModelJsonTest {
     }
 
     @Test
+    fun `flat sums and conjunctions should serialize and round trip without stack overflow`() {
+        val sum = IntSum(List(1_000) { x })
+        val conjunction = And(List(1_000) { p })
+        val deepJson = Json { maxNestingDepth = 3_000 }
+
+        val sumText = Json.encodeToString(IntExpr.serializer(), sum)
+        val andText = Json.encodeToString(BoolExpr.serializer(), conjunction)
+        val sumElement = Json.encodeToJsonElement(IntExpr.serializer(), sum)
+        val andElement = Json.encodeToJsonElement(BoolExpr.serializer(), conjunction)
+
+        assertEquals(sum, deepJson.decodeFromString(IntExpr.serializer(), sumText))
+        assertEquals(conjunction, deepJson.decodeFromString(BoolExpr.serializer(), andText))
+        assertEquals(sum, Json.decodeFromJsonElement(IntExpr.serializer(), sumElement))
+        assertEquals(conjunction, Json.decodeFromJsonElement(BoolExpr.serializer(), andElement))
+    }
+
+    @Test
     fun `chains nested in the right operand keep their grouping`() {
         assertShapes(
             IntExpr.serializer(),
@@ -162,6 +180,16 @@ class ModelJsonTest {
             BoolExpr.serializer(),
             FloatLinearConstraint(doubleArrayOf(1.5), listOf("f"), IntCmpOp.GE, 0.5) to
                 """{"floatLinear":{"coeffs":[1.5],"varNames":["f"],"op":"GE","bound":0.5}}""",
+            FloatLinearConstraint(
+                doubleArrayOf(1.0),
+                listOf("f"),
+                IntCmpOp.EQ,
+                0.5,
+                exactCoeffs = listOf(BigFraction.of(1L, 3L)),
+                exactBound = BigFraction.of(2L, 3L),
+            ) to
+                """{"floatLinear":{"coeffs":[1.0],"varNames":["f"],"op":"EQ","bound":0.5,""" +
+                """"exactCoeffs":["1/3"],"exactBound":"2/3"}}""",
             ContinuousRealEquality(f, ContinuousRealExpr.Affine(emptyMap(), 2.0)) to
                 """{"realEq":[{"affine":{"coefficients":{"f":2.0},"constant":1.5}},""" +
                 """{"affine":{"coefficients":{},"constant":2.0}}]}""",

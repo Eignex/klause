@@ -5,9 +5,15 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.forEachValue
 import com.eignex.util.collections.LongArrayList
 
+internal fun interface RunConsumer {
+    fun accept(lo: Long, hi: Long)
+}
+
 internal abstract class AbstractIntDomain(val storage: DomainStorageSettings) : IntDomain {
 
     abstract fun withStorage(settings: DomainStorageSettings): IntDomain
+
+    internal abstract fun forEachRun(action: RunConsumer)
 
     // Holes = span − present. Exact for the reps whose `size` is an exact present count (bitset,
     // survivors); ContiguousDomain (no holes) and RunsDomain (whose `size` saturates) override.
@@ -74,14 +80,13 @@ internal abstract class AbstractIntDomain(val storage: DomainStorageSettings) : 
     override fun equals(other: Any?): Boolean {
         if (this === other) return true
         if (other !is IntDomain) return false
-        if (min != other.min || max != other.max) return false
-        if (valueCount != other.valueCount) return false
-        if (holeCount != other.holeCount) return false
+        if (min != other.min || max != other.max || valueCount != other.valueCount || holeCount != other.holeCount) {
+            return false
+        }
+        if (holeCount == 0L) return true
+        if (other is AbstractIntDomain) return sameRunsAs(other)
         val span = spanOrNull()
         if (span == null) {
-            // A saturated size carries no information, but `holeCount` stays exact: with equal bounds
-            // and hole counts, disjointness of this domain's holes from the other's present values
-            // means the hole sets coincide — checked in O(holes), never walking the span.
             var ok = true
             forEachHole { v -> if (v in other) ok = false }
             return ok
@@ -91,16 +96,39 @@ internal abstract class AbstractIntDomain(val storage: DomainStorageSettings) : 
         return true
     }
 
-    override fun hashCode(): Int {
-        var h = min.hashCode() * 31 + max.hashCode()
-        val span = spanOrNull()
-        if (span == null) {
-            // Hash the holes instead of the unwalkable values. Consistent with equals: a non-enumerable domain
-            // never set-equals an enumerable one, since their exact counts differ.
-            forEachHole { v -> h = h * 31 + v.hashCode() }
-            return h
+    private fun sameRunsAs(other: AbstractIntDomain): Boolean = when {
+        this is RunsDomain && other is RunsDomain -> hasSameRuns(other)
+        this is SurvivorsDomain && other is SurvivorsDomain -> hasSameSurvivors(other)
+        other is RunsDomain -> matchesRuns(other)
+        this is RunsDomain -> other.matchesRuns(this)
+        other is SurvivorsDomain && this !is SurvivorsDomain -> other.sameRunsAs(this)
+        else -> {
+            // Both are BitsetDomain or SurvivorsDomain: bounds and exact valueCount already matched.
+            requireNotNull(spanOrNull()).forEachValue { if (it !in other) return false }
+            true
         }
-        span.forEach { v -> h = h * 31 + v.hashCode() }
+    }
+
+    private fun matchesRuns(other: RunsDomain): Boolean {
+        var idx = 0
+        var equal = true
+        forEachRun { lo, hi ->
+            if (!equal || !other.runEqualsAt(idx, lo, hi)) {
+                equal = false
+            } else {
+                idx += 2
+            }
+        }
+        return equal && idx == other.storedEndpointCount
+    }
+
+    // Hash the canonical maximal runs: representation-independent and proportional to run count, never gap width.
+    override fun hashCode(): Int {
+        var h = 1
+        forEachRun { lo, hi ->
+            h = h * 31 + lo.hashCode()
+            h = h * 31 + hi.hashCode()
+        }
         return h
     }
 }

@@ -1,14 +1,21 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.localsearch.movesource.ObjectiveSeed
+import com.eignex.klause.localsearch.strategy.Cbls
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.objective.LinearObjective
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -33,10 +40,12 @@ class ImplicitSeedingTest {
         state.recompute()
 
         assertEquals(2L, state.assignment.intValue(0))
-        assertContentEquals(intArrayOf(1, 1, 1, 2, 2), state.seeding.ownerInt)
+        assertContentEquals(intArrayOf(-1, -1, 1, 2, 2), state.seeding.ownerInt)
         assertEquals(0L, state.cost)
-        state.moveSink.addIntSet(1, state.assignment.intValue(0))
+        state.moveSink.addIntSet(2, state.assignment.intValue(0))
         assertTrue(state.moveSink.list.isEmpty())
+        state.moveSink.addIntSet(1, state.assignment.intValue(0))
+        assertTrue(state.moveSink.list.isNotEmpty())
     }
 
     @Test
@@ -63,5 +72,31 @@ class ImplicitSeedingTest {
         owned.proposer = 0
         state.factors[0].proposeStructuredMoves(state, 0, owned)
         assertTrue(owned.list.isNotEmpty())
+    }
+
+    @Test
+    fun `implicit seeding should permit side constraint repair and objective moves on shared variables`() {
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 3) },
+            AllDifferent(intArrayOf(0, 1, 2)),
+            Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 2),
+        )
+        val baked = problem.bake()
+        val state = LocalSearchState(baked, Random(5))
+        state.seedImplicitFeasible()
+        state.recompute()
+
+        assertContentEquals(intArrayOf(-1, 0, 0), state.seeding.ownerInt)
+        state.assignment.setInt(0, 3L)
+        state.shaping.objective = LinearObjective(intCoefficients = longArrayOf(1L, 0L, 0L))
+        state.moveSink.clear()
+        ObjectiveSeed().generate(state, state.moveSink)
+        assertTrue(state.moveSink.list.isNotEmpty())
+
+        val result = LocalSearchSolver(baked, strategy = Cbls(), seedImplicitOnRestart = true)
+            .solve(LocalSearchParams(maxFlips = 200L, randomSeed = 1L))
+        val sat = assertIs<SolveResult.Sat>(result)
+        assertTrue(sat.assignment.intValue(0) >= 2L)
+        assertEquals(3, (0..2).map { sat.assignment.intValue(it) }.toSet().size)
     }
 }

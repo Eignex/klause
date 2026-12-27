@@ -81,7 +81,7 @@ internal class PropagationBuffers(
             yield(PropagationBuffers(
                 pins,
                 rootDomains,
-                baked?.rootDomainsRefuted ?: (reader?.refuted == true),
+                baked?.rootDomainsRefuted ?: (reader?.refuted == true || problem.hasEmptyRealDomain()),
                 intDomains,
                 dirtyBools,
                 dirtyInts,

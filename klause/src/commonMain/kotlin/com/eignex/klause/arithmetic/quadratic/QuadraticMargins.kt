@@ -1,0 +1,69 @@
+package com.eignex.klause.arithmetic.quadratic
+
+import com.eignex.klause.util.UNIT_ROUNDOFF
+
+// Every float margin of the numerical quadratic algebra and convex QP solver, in one place so that
+// PSD detection, eigendecomposition, KKT regularization, and dual-bound certification agree.
+
+// Pivoted LDL^T PSD pivot threshold relative to ||A||_inf: diagonals below -QP_PSD_NEGATIVE_PIVOT_TOL * norm
+// declare the block indefinite; remaining pivots at or below QP_PSD_ZERO_PIVOT_TOL * norm terminate the
+// positive-definite rank (checking remaining off-diagonals against QP_PSD_ZERO_PIVOT_TOL * norm).
+internal const val QP_PSD_NEGATIVE_PIVOT_TOL: Double = 1e-11
+internal const val QP_PSD_ZERO_PIVOT_TOL: Double = 1e-12
+
+// Gershgorin diagonal-shift certification: tries shifting A by QP_PSD_GERSHGORIN_SHIFT_FACTOR * ||E||_inf,
+// declining shifts above QP_PSD_MAX_SHIFT_RATIO * ||A||_inf so near-singular blocks are not over-shifted.
+internal const val QP_PSD_GERSHGORIN_SHIFT_FACTOR: Double = 2.0
+internal const val QP_PSD_MAX_SHIFT_RATIO: Double = 0.25
+
+// Cyclic Jacobi off-diagonal convergence threshold relative to ||A||_inf (~64 * UNIT_ROUNDOFF), early-sweep
+// skip threshold, per-entry skip factor, and negligible-eigenvalue cutoff relative to ||A||_inf.
+internal const val QP_EIGEN_CONVERGENCE_TOL: Double = 64.0 * UNIT_ROUNDOFF
+internal const val QP_EIGEN_INITIAL_SWEEP_THRESHOLD: Double = 0.2
+internal const val QP_EIGEN_SKIP_FACTOR: Double = 0.1
+internal const val QP_EIGEN_ZERO_TOL: Double = 1e-12
+
+// Maximum residual-to-scale ratio allowed when replacing an indefinite quadratic block with its
+// eigendecomposition in a spatial relaxation; larger residuals keep the original Product ops.
+internal const val QP_EIGEN_MAX_RELATIVE_RESIDUAL: Double = 1e-6
+
+// Primal-dual KKT regularization floor and replacement pivot for sparse symmetric quasi-definite LDL^T
+// (Vanderbei 1995): keeps singular PSD Hessians and rank-deficient constraint matrices nonsingular while
+// iterative refinement removes regularization bias.
+internal const val QP_IPM_PRIMAL_REG: Double = 1e-11
+internal const val QP_IPM_DUAL_REG: Double = 1e-11
+internal const val QP_IPM_DYNAMIC_PIVOT_FLOOR: Double = 1e-14
+internal const val QP_IPM_DYNAMIC_PIVOT_REG: Double = 1e-12
+
+// Iterative refinement stopping floor (~100 * UNIT_ROUNDOFF) and required residual contraction per step
+// when polishing sparse SQD LDL^T solves.
+internal const val QP_LDL_REFINEMENT_STOP_RESIDUAL: Double = 1e-14
+internal const val QP_LDL_REFINEMENT_REQUIRED_DECREASE: Double = 0.8
+
+// Mehrotra predictor-corrector step-to-boundary damping and centering bounds (Mehrotra 1992).
+internal const val QP_IPM_FRACTION_TO_BOUNDARY: Double = 0.995
+internal const val QP_IPM_MIN_CENTERING: Double = 1e-4
+internal const val QP_IPM_MAX_CENTERING: Double = 0.99
+internal const val QP_IPM_STEP_MIN_BARRIER: Double = 1e-16
+
+// Initial interior-point placement margins: keep boxed variables at least QP_IPM_INIT_BOX_FRACTION of the
+// half-width inside finite bounds, floor initial boxed slacks at QP_IPM_INIT_BOX_SLACK_SCALE * shiftFloor,
+// and shift one-sided bounds by QP_IPM_INIT_SHIFT_FLOOR so slacks and duals start strictly positive.
+internal const val QP_IPM_INIT_SHIFT_FLOOR: Double = 1.0
+internal const val QP_IPM_INIT_BOX_FRACTION: Double = 0.1
+internal const val QP_IPM_INIT_BOX_SLACK_SCALE: Double = 0.01
+
+// Stopping tolerance margins for the direct convex QP IPM solver: targets QP_IPM_STOP_TOL_RATIO times
+// feasibilityTolerance (capped by QP_IPM_DEFAULT_TOL and floored at QP_IPM_STOP_TOL_FLOOR) for primal/dual
+// residuals, and QP_IPM_COMPLEMENTARITY_TOL for the complementarity gap so weakly active bounds (whose
+// primal error scales as sqrt(mu)) still settle within 1e-6; equality-only 1-step KKT uses
+// QP_IPM_EQUALITY_STOP_RATIO.
+internal const val QP_IPM_DEFAULT_TOL: Double = 1e-9
+internal const val QP_IPM_COMPLEMENTARITY_TOL: Double = 1e-13
+internal const val QP_IPM_STOP_TOL_RATIO: Double = 1e-2
+internal const val QP_IPM_STOP_TOL_FLOOR: Double = 1e-11
+internal const val QP_IPM_EQUALITY_STOP_RATIO: Double = 0.1
+
+// Negligible dual multiplier noise floor relative to max(||y||_inf, gradient scale) in pure-binary64 QP
+// dual certification (matches FloatEvidence NEGLIGIBLE_DUAL = 1e-13).
+internal const val QP_DUAL_NEGLIGIBLE_MULTIPLIER: Double = 1e-13

@@ -6,6 +6,7 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.realProblem
 import kotlin.random.Random
 import kotlin.test.Test
+import kotlin.test.assertTrue
 
 class RealAbsInvariantTest {
     @Test
@@ -26,5 +27,23 @@ class RealAbsInvariantTest {
                 }
             }
         }
+    }
+
+    @Test
+    fun `non finite real abs should remain violated when soft cap is zero`() {
+        val source = realProblem(
+            Abs.real(0, 1),
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, 0.0),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        )
+        val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
+        state.violationSoftCap = 0
+        state.assignment.setReal(0, Double.POSITIVE_INFINITY)
+        state.assignment.setReal(1, 0.0)
+
+        state.recompute()
+
+        assertTrue(state.factors[0].isViolated(state, 0))
+        assertTrue(state.cost > 0L)
     }
 }
