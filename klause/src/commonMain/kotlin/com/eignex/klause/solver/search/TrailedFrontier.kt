@@ -11,7 +11,7 @@ internal enum class TrailAdvance {
 // Each frame owns the untried siblings at one level. A suspended check keeps the pushed level,
 // whereas an interrupted assertion is retracted and must claim the same alternative again.
 internal class TrailedFrontier(private val session: SearchSession) {
-    private class Frame(val level: Int, val decisions: List<SearchDecision>, var next: Int = 0)
+    internal class Frame(val level: Int, val decisions: List<SearchDecision>, var next: Int = 0)
 
     private val frames = ArrayList<Frame>()
     private var unfinished: SearchDecision? = null
