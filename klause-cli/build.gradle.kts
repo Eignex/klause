@@ -260,7 +260,9 @@ val recordAotCache = tasks.register<JavaExec>("recordAotCache") {
     inputs.property("trainingCases", cases)
     // Training runs tiny smoke cases; cap the heap and clear inherited JVM option env vars so the training JVM
     // and its `-XX:AOTMode=create` child do not each reserve a multi-gigabyte build heap in constrained containers.
-    jvmArgs(cliTierJvmOpt, aotLogJvmOpt, "-Xmx512m")
+    // Starting a recording adds jdk.jfr to the module graph. Training and both launchers must agree
+    // on that graph or HotSpot discards the linked classes when a recording is requested.
+    jvmArgs(cliTierJvmOpt, aotLogJvmOpt, "-Xmx512m", "--add-modules=jdk.jfr")
     jvmArgumentProviders += CommandLineArgumentProvider {
         listOf("-XX:AOTCacheOutput=${cache.get().asFile.absolutePath}")
     }
