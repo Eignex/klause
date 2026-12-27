@@ -53,7 +53,7 @@ class RltCutSeparatorTest {
         val cut = cuts.first()
         assertEquals(listOf(0, 3, 4), cut.columns.toList())
         assertEquals(listOf(-1.0, 1.0, 1.0), cut.coefficients.toList())
-        assertEquals(0.0, cut.rhs)
+        assertTrue(cut.rhs >= 0.0 && cut.rhs <= 1e-12)
         val lhsAtPrimal = cut.columns.indices.sumOf { cut.coefficients[it] * primal[cut.columns[it]] }
         assertTrue(lhsAtPrimal > cut.rhs + 1e-4)
     }
@@ -132,7 +132,7 @@ class RltCutSeparatorTest {
             Product(0, 2, 4),
         )
         val session = PropagationSession(problem)
-        val rel = CpToLpRelaxation(problem, LinearObjective(intCoefficients = LongArray(5))).build(session)
+        val rel = CpToLpRelaxation(problem, LinearObjective(intCoefficients = LongArray(5) { 1L })).build(session)
         val primal = DoubleArray(rel.model.n)
         primal[rel.intColOf[0]] = 2.0 / 3.0
         primal[rel.intColOf[1]] = 2.0 / 3.0

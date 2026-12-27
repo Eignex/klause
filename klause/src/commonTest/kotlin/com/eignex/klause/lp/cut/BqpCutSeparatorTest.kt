@@ -141,7 +141,7 @@ class BqpCutSeparatorTest {
             Product(1, 2, 5),
         )
         val session = PropagationSession(problem)
-        val rel = CpToLpRelaxation(problem, LinearObjective(intCoefficients = LongArray(6))).build(session)
+        val rel = CpToLpRelaxation(problem, LinearObjective(intCoefficients = LongArray(6) { 1L })).build(session)
         val primal = DoubleArray(rel.model.n)
         primal[rel.intColOf[0]] = 0.5
         primal[rel.intColOf[1]] = 0.5
