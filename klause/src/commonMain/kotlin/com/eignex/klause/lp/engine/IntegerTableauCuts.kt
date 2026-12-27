@@ -47,6 +47,8 @@ internal data class TableauCutMetrics(
     val extractionNanos: Long = 0L,
     val gomoryNanos: Long = 0L,
     val mirNanos: Long = 0L,
+    val gomoryWork: Long = 0L,
+    val mirWork: Long = 0L,
 ) {
     operator fun plus(other: TableauCutMetrics) = TableauCutMetrics(
         liveRows + other.liveRows,
@@ -57,6 +59,8 @@ internal data class TableauCutMetrics(
         saturatedAdd(extractionNanos, other.extractionNanos),
         saturatedAdd(gomoryNanos, other.gomoryNanos),
         saturatedAdd(mirNanos, other.mirNanos),
+        saturatedAdd(gomoryWork, other.gomoryWork),
+        saturatedAdd(mirWork, other.mirWork),
     )
 }
 
@@ -131,11 +135,21 @@ internal fun integerTableauCuts(
     var liveRows = 0
     var freshRows = 0
     var extractionWork = 0L
+    var gomoryWork = 0L
+    var mirWork = 0L
     var extractionNanos = 0L
     var gomoryNanos = 0L
     var mirNanos = 0L
     fun charge(work: Long) {
         extractionWork = saturatedAdd(extractionWork, work)
+        request.charge(work)
+    }
+    fun chargeGomory(work: Long) {
+        gomoryWork = saturatedAdd(gomoryWork, work)
+        request.charge(work)
+    }
+    fun chargeMir(work: Long) {
+        mirWork = saturatedAdd(mirWork, work)
         request.charge(work)
     }
     try {
@@ -199,7 +213,7 @@ internal fun integerTableauCuts(
                 val rounding = TimeSource.Monotonic.markNow()
                 bestRoundedCut(
                     input, w, isLeRow, zStar, mir = false, minViolation = minViolation,
-                    maxDivisors = tuning.maxTableauCutDivisors, cancellation = cancellation, charge = ::charge,
+                    maxDivisors = tuning.maxTableauCutDivisors, cancellation = cancellation, charge = ::chargeGomory,
                 )?.let(gomory::add)
                 gomoryNanos += rounding.elapsedNow().inWholeNanoseconds
             }
@@ -208,7 +222,7 @@ internal fun integerTableauCuts(
                 val rounding = TimeSource.Monotonic.markNow()
                 bestRoundedCut(
                     input, w, isLeRow, zStar, mir = true, minViolation = minViolation,
-                    maxDivisors = tuning.maxTableauCutDivisors, cancellation = cancellation, charge = ::charge,
+                    maxDivisors = tuning.maxTableauCutDivisors, cancellation = cancellation, charge = ::chargeMir,
                 )?.let(mir::add)
                 mirNanos += rounding.elapsedNow().inWholeNanoseconds
             }
@@ -217,7 +231,7 @@ internal fun integerTableauCuts(
         fresh?.close()
     }
     val metrics = TableauCutMetrics(liveRows, freshRows, if (fresh != null) 1 else 0, if (freshDeclined) 1 else 0,
-        extractionWork, extractionNanos, gomoryNanos, mirNanos)
+        extractionWork, extractionNanos, gomoryNanos, mirNanos, gomoryWork, mirWork)
     return TableauCuts(gomory, mir, metrics)
 }
 

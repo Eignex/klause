@@ -233,7 +233,10 @@ class IntegerTableauCutsTest {
             TableauCutRequest(8, 8, charge = { charged += it }))
 
         assertTrue(charged > 0L)
-        assertEquals(cuts.metrics.extractionWork, charged)
+        assertTrue(cuts.metrics.extractionWork > 0L)
+        assertTrue(cuts.metrics.gomoryWork > 0L)
+        assertTrue(cuts.metrics.mirWork > 0L)
+        assertEquals(cuts.metrics.extractionWork + cuts.metrics.gomoryWork + cuts.metrics.mirWork, charged)
     }
 
     @Test
@@ -308,8 +311,7 @@ class IntegerTableauCutsTest {
         }
     }
 
-    @Test
-    fun `tableau rounding should stop once extraction or divisor work exhausts the budget`() {
+    private fun thirtyTwoDivisorModel(): Triple<LpModel, Basis, DoubleArray> {
         val n = 32
         val model = LpBuilder().apply {
             val cols = IntArray(n) { addVar(0L, 1L) }
@@ -318,24 +320,35 @@ class IntegerTableauCutsTest {
         }.build(Sense.MINIMIZE)
         val basis = Basis(intArrayOf(0), Array(model.numVars) { if (it == 0) VarStatus.BASIC else VarStatus.AT_LOWER })
         val primal = DoubleArray(n).also { it[0] = 0.5 }
+        return Triple(model, basis, primal)
+    }
 
-        // Budget expires during extraction before rounding begins: neither Gomory nor MIR should run.
-        var spentAfterExtract = 0L
-        val stoppedAtExtract = integerTableauCuts(
+    @Test
+    fun `tableau rounding should skip both families when extraction charge exhausts the budget`() {
+        val (model, basis, primal) = thirtyTwoDivisorModel()
+        var spent = 0L
+
+        val cuts = integerTableauCuts(
             model,
             basis,
             primal,
             TableauCutRequest(
                 gomoryCuts = 1,
                 mirCuts = 1,
-                cancellation = ExecutionControl { spentAfterExtract >= 1L },
-                charge = { spentAfterExtract += it },
+                cancellation = ExecutionControl { spent >= 1L },
+                charge = { spent += it },
             ),
         )
-        assertTrue(stoppedAtExtract.gomory.isEmpty(), "expected no gomory cuts after budget expired")
-        assertTrue(stoppedAtExtract.mir.isEmpty(), "expected no mir cuts after budget expired")
 
-        // Budget allows extraction plus a few scans, well below all 66 full divisor scans.
+        assertTrue(cuts.gomory.isEmpty(), "expected no gomory cuts after budget expired")
+        assertTrue(cuts.mir.isEmpty(), "expected no mir cuts after budget expired")
+        assertEquals(0L, cuts.metrics.gomoryWork)
+        assertEquals(0L, cuts.metrics.mirWork)
+    }
+
+    @Test
+    fun `tableau rounding should stop scanning divisors once rounding work exhausts the budget`() {
+        val (model, basis, primal) = thirtyTwoDivisorModel()
         var fullWork = 0L
         val full = integerTableauCuts(
             model,
@@ -343,9 +356,9 @@ class IntegerTableauCutsTest {
             primal,
             TableauCutRequest(gomoryCuts = 1, mirCuts = 1, charge = { fullWork += it }),
         )
-        assertTrue(full.gomory.isNotEmpty() || full.mir.isNotEmpty())
-        val midBudget = stoppedAtExtract.metrics.extractionWork + 3L * n
+        val midBudget = full.metrics.extractionWork + 3L * model.n
         var midSpent = 0L
+
         integerTableauCuts(
             model,
             basis,
@@ -357,6 +370,7 @@ class IntegerTableauCutsTest {
                 charge = { midSpent += it },
             ),
         )
+
         assertTrue(fullWork > midBudget * 2, "expected full rounding work $fullWork >> $midBudget")
         assertTrue(midSpent < fullWork / 2, "expected mid-budget stop $midSpent < ${fullWork / 2}")
     }

@@ -70,8 +70,9 @@ internal fun LpEngine.constructTableauCuts(
         val mirFamily = family == CutFamily.MIR
         val familyCuts = cuts.family(mirFamily)
         val nanos = if (mirFamily) metrics.mirNanos else metrics.gomoryNanos
+        val familyWork = if (mirFamily) metrics.mirWork else metrics.gomoryWork
         lifecycle.observe(family, "EXTRACTION", extraction)
-        lifecycle.observe(family, "CONSTRUCTION", LpPhaseStats(calls = 1L, nanos = nanos,
+        lifecycle.observe(family, "CONSTRUCTION", LpPhaseStats(calls = 1L, nanos = nanos, work = familyWork,
             outcomes = mapOf("COMPLETED" to 1L)))
         lifecycle.event(family, "CONSTRUCTION", "CANDIDATE", familyCuts.size.toLong())
     }

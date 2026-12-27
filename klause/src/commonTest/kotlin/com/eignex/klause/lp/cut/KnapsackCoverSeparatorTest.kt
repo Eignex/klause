@@ -129,8 +129,11 @@ class KnapsackCoverSeparatorTest {
         assertEquals(2L, cut.rhs)
     }
 
-    @Test
-    fun `separator should record work and stop when cancellation trips or work limit expires`() {
+    private fun conflictKnapsackContext(
+        cancellation: ExecutionControl = ExecutionControl.Never,
+        onWork: (Long) -> Unit = {},
+        workLimit: Long = CutTuning.DEFAULT.separatorWorkLimit,
+    ): CutContext {
         val n = 24
         val lits = posLits(n)
         val factors = buildList<Factor> {
@@ -147,53 +150,50 @@ class KnapsackCoverSeparatorTest {
         val p = boolProblem(n, *factors)
         val session = PropagationSession(p)
         val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(n) { -1L })).build(session)
-        val primal = DoubleArray(r.model.n) { 0.45 }
+        return CutContext(p, r, DoubleArray(r.model.n) { 0.45 }, session, cancellation, onWork, workLimit = workLimit)
+    }
 
-        var fullWork = 0L
-        var fullPolls = 0
+    @Test
+    fun `separator should record positive work and poll cancellation across lifting`() {
+        var work = 0L
+        var polls = 0
         KnapsackCoverSeparator().separate(
-            CutContext(
-                p,
-                r,
-                primal,
-                session,
+            conflictKnapsackContext(
                 cancellation = ExecutionControl {
-                    fullPolls++
+                    polls++
                     false
                 },
-                onWork = { fullWork += it },
+                onWork = { work += it },
             ),
         )
-        assertTrue(fullWork > 0L, "expected positive recorded work, got $fullWork")
-        assertTrue(fullPolls > 0, "expected cancellation polls, got $fullPolls")
 
+        assertTrue(work > 0L, "expected positive recorded work, got $work")
+        assertTrue(polls > 0, "expected cancellation polls, got $polls")
+    }
+
+    @Test
+    fun `separator should stop early when cancellation poll trips`() {
+        var fullWork = 0L
+        KnapsackCoverSeparator().separate(conflictKnapsackContext(onWork = { fullWork += it }))
         var cancelledWork = 0L
-        var cancelPolls = 0
+        var polls = 0
         KnapsackCoverSeparator().separate(
-            CutContext(
-                p,
-                r,
-                primal,
-                session,
-                cancellation = ExecutionControl { ++cancelPolls >= 2 },
+            conflictKnapsackContext(
+                cancellation = ExecutionControl { ++polls >= 2 },
                 onWork = { cancelledWork += it },
             ),
         )
-        assertTrue(cancelPolls == 2, "expected stop on second poll, got $cancelPolls")
-        assertTrue(cancelledWork < fullWork, "expected early stop work $cancelledWork < $fullWork")
 
-        var limitedWork = 0L
+        assertEquals(2, polls)
+        assertTrue(cancelledWork < fullWork, "expected early stop work $cancelledWork < $fullWork")
+    }
+
+    @Test
+    fun `separator should stop within the configured work limit`() {
+        var recorded = 0L
         val limit = 300L
-        KnapsackCoverSeparator().separate(
-            CutContext(
-                p,
-                r,
-                primal,
-                session,
-                onWork = { limitedWork += it },
-                workLimit = limit,
-            ),
-        )
-        assertTrue(limitedWork in 1L..limit, "expected work in 1..$limit, got $limitedWork")
+        KnapsackCoverSeparator().separate(conflictKnapsackContext(onWork = { recorded += it }, workLimit = limit))
+
+        assertTrue(recorded in 1L..limit, "expected work in 1..$limit, got $recorded")
     }
 }
