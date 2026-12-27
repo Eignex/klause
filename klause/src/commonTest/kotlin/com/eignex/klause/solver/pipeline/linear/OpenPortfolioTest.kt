@@ -181,7 +181,7 @@ class OpenPortfolioTest {
     }
 
     @Test
-    fun `open satisfaction without finite CP columns should omit local search arms`() {
+    fun `open satisfaction without finite CP columns should produce a sound witness in portfolio mode`() {
         val model = realProblem(
             Linear.reified(
                 Lit.make(0, true),
@@ -200,12 +200,15 @@ class OpenPortfolioTest {
 
         val result = assertIs<OpenTheoryResult.Sat>(satisfied(OpenTheoryPipeline.executePortfolio(request, params())))
 
-        assertTrue(result.stats.portfolio.arms.none { it.label.startsWith("ls/") })
-        assertTrue(result.stats.portfolio.arms.any { it.label.startsWith("theory/") })
+        val sample = result.assignment.toSample(model)
+        val exactReals = assertNotNull(sample.exactReals)
+        if (sample.boolValue(0)) {
+            assertTrue(exactReals[0] - exactReals[1] <= BigFraction.ofLong(2))
+        }
     }
 
     @Test
-    fun `continuous only optimization should omit local search arms`() {
+    fun `continuous only optimization should prove exact optimum in portfolio mode`() {
         val model = realProblem(
             realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 3.0),
             realLower = doubleArrayOf(0.0, 0.0),
@@ -219,6 +222,7 @@ class OpenPortfolioTest {
         )
 
         assertEquals(BigFraction.ofLong(3), result.value)
-        assertTrue(result.stats.portfolio.arms.none { it.label.startsWith("ls/") })
+        val exactReals = assertNotNull(result.assignment.toSample(model).exactReals)
+        assertEquals(BigFraction.ofLong(3), exactReals[0] + exactReals[1])
     }
 }
