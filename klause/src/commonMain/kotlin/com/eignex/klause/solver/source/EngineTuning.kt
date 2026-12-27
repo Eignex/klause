@@ -112,6 +112,15 @@ internal val BNB_TUNING_SCHEMA: TuningSchema<BnbTuning> = TuningSchema(
         intTuningField("rounding-heuristic-full-depth", min = 0) { t, v -> t.copy(roundingHeuristicFullDepth = v) },
         longTuningField("rounding-heuristic-cadence", min = 1L) { t, v -> t.copy(roundingHeuristicCadence = v) },
         intTuningField("node-lp-compact-retired-rows", min = 1) { t, v -> t.copy(nodeLpCompactRetiredRows = v) },
+        intTuningField("probe-side-node-iteration-factor", min = 1) { t, v ->
+            t.copy(probeSideNodeIterationFactor = v)
+        },
+        intTuningField("probe-min-iterations-per-side", min = 1) { t, v ->
+            t.copy(probeMinIterationsPerSide = v)
+        },
+        intTuningField("probe-node-budget-divisor", min = 1) { t, v ->
+            t.copy(probeNodeBudgetDivisor = v)
+        },
         intTuningField("spatial-node-lp-pivot-factor", min = 0) { t, v -> t.copy(spatialNodeLpPivotFactor = v) },
         intTuningField("spatial-node-lp-pivot-base", min = 0) { t, v -> t.copy(spatialNodeLpPivotBase = v) },
         intTuningField("spatial-node-lp-max-restarts", min = 0) { t, v -> t.copy(spatialNodeLpMaxRestarts = v) },

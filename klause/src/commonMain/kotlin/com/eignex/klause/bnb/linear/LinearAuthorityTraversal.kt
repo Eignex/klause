@@ -127,6 +127,8 @@ internal class LinearAuthorityTraversal(
     private var retained = 1L
     private var nodeCutOpportunities = 0L
 
+    val pendingLeaves: Long get() = pending
+
     var allocationStop: TerminationReason? = null
         private set
     var ray: SourceEvidence? = null
@@ -247,11 +249,7 @@ internal class LinearAuthorityTraversal(
         null -> BnbPropagationOutcome.Indeterminate(
             if (stop()) TerminationReason.Cancelled else TerminationReason.RepresentationDeclined,
         )
-        true -> {
-            pending--
-            observe("numericalClosedLeaves")
-            BnbPropagationOutcome.Infeasible()
-        }
+        true -> BnbPropagationOutcome.Infeasible()
         false -> null
     }
 
@@ -478,8 +476,6 @@ internal class LinearAuthorityTraversal(
         val search = numerical ?: return BnbPropagationOutcome.Consistent()
         val outcome = search.applyReducedCostFixingForBnb(activeCondition, result, cutoff, stop)
         if (outcome.infeasible) {
-            if (pending > 0L) pending--
-            observe("numericalClosedLeaves")
             return BnbPropagationOutcome.Infeasible()
         }
         if (outcome.boundChanges.isEmpty()) return BnbPropagationOutcome.Consistent()
@@ -597,9 +593,6 @@ internal class LinearAuthorityTraversal(
     ): BnbBranch? {
         val branch = numerical?.splitUnboundedForBnb(conditionOf(node), result, stop) ?: return null
         observe("numericalFractionalSplits")
-        pending++
-        retained += 2
-        peakPending = maxOf(peakPending, pending)
         return branch
     }
 
@@ -630,9 +623,6 @@ internal class LinearAuthorityTraversal(
         numerical?.let { search ->
             val coord = search.coordinateForColumn(column)
             observe("numericalFractionalSplits")
-            pending++
-            retained += 2
-            peakPending = maxOf(peakPending, pending)
             return integerChildren(
                 activeCondition.bound(coord, threshold, upper = true),
                 activeCondition.bound(coord, next, upper = false),
@@ -650,7 +640,14 @@ internal class LinearAuthorityTraversal(
     }
 
     override fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {
-        if (numerical != null) return
+        if (numerical != null) {
+            if (children.isNotEmpty()) {
+                pending += children.size - 1L
+                retained += children.size.toLong()
+                peakPending = maxOf(peakPending, pending)
+            }
+            return
+        }
         if (children.size != 2) return
         val parentProof = proofNodeOf(node)
         val belowChild = children.firstOrNull { it.branchUpper } ?: children[0]
@@ -679,7 +676,7 @@ internal class LinearAuthorityTraversal(
                 val b = ctx?.exactBound ?: node.exactDualBound ?: BigFraction.ofDouble(node.dualBound)
                 search.recordBoundClosure(b)
             }
-            if (pending > 0L) pending--
+            pending--
             observe("numericalClosedLeaves")
             return
         }

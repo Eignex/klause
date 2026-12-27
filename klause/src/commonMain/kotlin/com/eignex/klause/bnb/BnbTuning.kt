@@ -62,6 +62,17 @@ internal data class BnbTuning(
     // forcing a warm-start refactorization.
     val nodeLpCompactRetiredRows: Int = 32,
     val nodeLpLiveReuseMaxPopDepth: Int = 2,
+    // Adaptive strong-branching probing caps: per-side simplex iteration limit scales to
+    // probeSideNodeIterationFactor * avgNodeLpIterations clamped to
+    // [probeMinIterationsPerSide, BnbConfig.maxProbeIterationsPerSide], avoiding expensive probes on fast-LP
+    // models; probing also requires at least 2 * probeMinIterationsPerSide remaining budget before launching a
+    // candidate (so budget slivers do not pay scope setup for 1-pivot probes), and once at least one candidate
+    // is probed at a node, further candidates stop once node probe iterations reach
+    // max(2 * adaptiveSideLimit, remainingBudget / probeNodeBudgetDivisor) so early nodes do not exhaust the
+    // initial probe budget in one cliff. Exceeding any cap stops probing and falls back to pseudocost scores.
+    val probeSideNodeIterationFactor: Int = 2,
+    val probeMinIterationsPerSide: Int = 10,
+    val probeNodeBudgetDivisor: Int = 4,
     // Per-query yielding simplex allowance for numerical spatial-B&B node LPs and OBBT probes:
     // caps pivots at `spatialNodeLpPivotFactor * (m + numVars) + spatialNodeLpPivotBase` and
     // numerical/singular restarts at `spatialNodeLpMaxRestarts` (0 leaves a side unbounded).
@@ -200,6 +211,9 @@ internal data class BnbTuning(
         require(roundingHeuristicCadence > 0L) { "roundingHeuristicCadence must be > 0" }
         require(nodeLpCompactRetiredRows > 0) { "nodeLpCompactRetiredRows must be > 0" }
         require(nodeLpLiveReuseMaxPopDepth >= 0) { "nodeLpLiveReuseMaxPopDepth must be >= 0" }
+        require(probeSideNodeIterationFactor >= 1) { "probeSideNodeIterationFactor must be >= 1" }
+        require(probeMinIterationsPerSide >= 1) { "probeMinIterationsPerSide must be >= 1" }
+        require(probeNodeBudgetDivisor >= 1) { "probeNodeBudgetDivisor must be >= 1" }
         require(spatialNodeLpPivotFactor >= 0) { "spatialNodeLpPivotFactor must be >= 0" }
         require(spatialNodeLpPivotBase >= 0) { "spatialNodeLpPivotBase must be >= 0" }
         require(spatialNodeLpMaxRestarts >= 0) { "spatialNodeLpMaxRestarts must be >= 0" }
