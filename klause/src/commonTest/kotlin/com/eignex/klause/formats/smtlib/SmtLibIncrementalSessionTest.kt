@@ -762,6 +762,49 @@ class SmtLibIncrementalSessionTest {
         assertEquals(listOf("sat", "(((select arr 10) 3) ((mod a b) 2))"), replies)
     }
 
+    @Test
+    fun `incremental session should preserve cached nonlinear definition semantics after pop`() {
+        val replies = nativeReplies(
+            """
+            (set-logic QF_NIA)
+            (declare-const x Int)
+            (define-fun sq () Int (* x x))
+            (push 1)
+            (assert (= sq 4))
+            (pop 1)
+            (assert (= x 3))
+            (assert (= sq 4))
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("unsat"), replies)
+    }
+
+    @Test
+    fun `incremental session should coerce div mod and to_int results in Real-valued contexts`() {
+        val replies = nativeReplies(
+            """
+            (set-logic QF_UFLIRA)
+            (declare-fun f (Real) Bool)
+            (assert (f (div 4 2)))
+            (assert (f (mod 7 3)))
+            (assert (f (to_int 2.5)))
+            (push 1)
+            (assert (not (f 2.0)))
+            (check-sat)
+            (pop 1)
+            (push 1)
+            (assert (not (f 1.0)))
+            (check-sat)
+            (pop 1)
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("unsat", "unsat", "sat"), replies)
+    }
+
     private fun nativeReplies(script: String): List<String> {
         val (fallbackCalls, replies) = runSession(script) { error("snapshot fallback must not run for this script") }
         assertEquals(0, fallbackCalls)

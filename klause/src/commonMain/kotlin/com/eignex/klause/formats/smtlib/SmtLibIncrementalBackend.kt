@@ -113,10 +113,10 @@ internal class SmtLibIncrementalBackend(
         class FinishSub(val arity: Int, val expectedSort: SmtTermSort?) : LowerWork
         class FinishMul(val arity: Int, val expectedSort: SmtTermSort?) : LowerWork
         class FinishDiv(val arity: Int) : LowerWork
-        class FinishIntDiv(val arity: Int) : LowerWork
-        data object FinishIntMod : LowerWork
+        class FinishIntDiv(val arity: Int, val expectedSort: SmtTermSort?) : LowerWork
+        class FinishIntMod(val expectedSort: SmtTermSort?) : LowerWork
         class FinishAbs(val expectedSort: SmtTermSort?) : LowerWork
-        data object FinishToInt : LowerWork
+        class FinishToInt(val expectedSort: SmtTermSort?) : LowerWork
         data object FinishIsInt : LowerWork
         class FinishDivisible(val divisorText: String) : LowerWork
         class FinishPower(val operator: String, val expectedSort: SmtTermSort?) : LowerWork
@@ -903,13 +903,13 @@ internal class SmtLibIncrementalBackend(
 
                 "div" -> {
                     if (rawArgs.size < 2) bail()
-                    work.addLast(LowerWork.FinishIntDiv(rawArgs.size))
+                    work.addLast(LowerWork.FinishIntDiv(rawArgs.size, targetSort))
                     for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], SmtTermSort.Int))
                 }
 
                 "mod" -> {
                     if (rawArgs.size != 2) bail()
-                    work.addLast(LowerWork.FinishIntMod)
+                    work.addLast(LowerWork.FinishIntMod(targetSort))
                     work.addLast(LowerWork.Eval(rawArgs[1], SmtTermSort.Int))
                     work.addLast(LowerWork.Eval(rawArgs[0], SmtTermSort.Int))
                 }
@@ -922,7 +922,7 @@ internal class SmtLibIncrementalBackend(
 
                 "to_int" -> {
                     if (rawArgs.size != 1) bail()
-                    work.addLast(LowerWork.FinishToInt)
+                    work.addLast(LowerWork.FinishToInt(targetSort))
                     work.addLast(LowerWork.Eval(rawArgs[0], SmtTermSort.Real))
                 }
 
@@ -1383,11 +1383,11 @@ internal class SmtLibIncrementalBackend(
                 }
 
                 is LowerWork.FinishIntDiv -> {
-                    results.addLast(arithmetic.intDiv(popArgs(step.arity)))
+                    results.addLast(coerceIfNeeded(arithmetic.intDiv(popArgs(step.arity)), step.expectedSort))
                 }
 
-                LowerWork.FinishIntMod -> {
-                    results.addLast(arithmetic.intMod(popArgs(2)))
+                is LowerWork.FinishIntMod -> {
+                    results.addLast(coerceIfNeeded(arithmetic.intMod(popArgs(2)), step.expectedSort))
                 }
 
                 is LowerWork.FinishAbs -> {
@@ -1395,8 +1395,8 @@ internal class SmtLibIncrementalBackend(
                     results.addLast(coerceIfNeeded(arithmetic.abs(args, step.expectedSort), step.expectedSort))
                 }
 
-                LowerWork.FinishToInt -> {
-                    results.addLast(arithmetic.toInt(popArgs(1)))
+                is LowerWork.FinishToInt -> {
+                    results.addLast(coerceIfNeeded(arithmetic.toInt(popArgs(1)), step.expectedSort))
                 }
 
                 LowerWork.FinishIsInt -> {

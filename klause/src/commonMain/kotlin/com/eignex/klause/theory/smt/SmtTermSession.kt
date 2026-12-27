@@ -491,7 +491,6 @@ class SmtTermSession(
         val affB = requireNotNull(termAffine[rhs.id])
         if (affA.terms.isEmpty()) return linearTerm(lhs.sort, affB.scale(affA.constant))
         if (affB.terms.isEmpty()) return linearTerm(lhs.sort, affA.scale(affB.constant))
-        val actLit = scopes.last().activationLit
         val canExpand = affA.terms.size.toLong() * affB.terms.size.toLong() <=
             SmtTuning.MAX_AFFINE_PRODUCT_EXPANSION_TERMS.toLong() &&
             (!isReal || (affA.terms.keys.all { it.isReal } && affB.terms.keys.all { it.isReal }))
@@ -504,7 +503,7 @@ class SmtTermSession(
             }
             for ((ka, ca) in affA.terms) {
                 for ((kb, cb) in affB.terms) {
-                    val prodVar = nonlinear.registerProduct(ka.varId, kb.varId, isReal, actLit)
+                    val prodVar = nonlinear.registerProduct(ka.varId, kb.varId, isReal)
                     addTerm(VarKey(prodVar, isReal), ca * cb)
                 }
             }
@@ -518,7 +517,7 @@ class SmtTermSession(
         }
         val varA = materializeAffineVar(affA, isReal)
         val varB = materializeAffineVar(affB, isReal)
-        val prodVar = nonlinear.registerProduct(varA, varB, isReal, actLit)
+        val prodVar = nonlinear.registerProduct(varA, varB, isReal)
         return linearTerm(
             lhs.sort,
             if (isReal) AffineForm.singleReal(prodVar) else AffineForm.singleInt(prodVar),

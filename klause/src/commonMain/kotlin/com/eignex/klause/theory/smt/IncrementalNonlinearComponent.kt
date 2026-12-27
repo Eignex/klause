@@ -54,14 +54,11 @@ internal class IncrementalNonlinearComponent(
 
     fun hasPendingClauses(): Boolean = pendingClauses.isNotEmpty()
 
-    fun registerProduct(varA: Int, varB: Int, isReal: Boolean, activationLit: Int): Int {
+    fun registerProduct(varA: Int, varB: Int, isReal: Boolean): Int {
         val a = minOf(varA, varB)
         val b = maxOf(varA, varB)
         val key = ProductKey(a, b, isReal)
-        productByKey[key]?.let { existing ->
-            if (existing.activationLit != activationLit) existing.activationLit = -1
-            return existing.resultVar
-        }
+        productByKey[key]?.let { return it.resultVar }
         val resultVar = if (isReal) lira.addRealVariable() else lira.addIntVariable()
         if (a == b) {
             lira.addRow(listOf(termOf(resultVar, isReal, BigFraction.ONE)), LinearOp.GE, BigFraction.ZERO)
@@ -90,7 +87,6 @@ internal class IncrementalNonlinearComponent(
             varA = a,
             varB = b,
             isReal = isReal,
-            activationLit = activationLit,
         )
         products.add(entry)
         productByKey[key] = entry
@@ -158,7 +154,6 @@ internal class IncrementalNonlinearComponent(
             context.executionControls.cancellation.charge(1L)
             if (context.cancelled()) return ComponentCheck.Indeterminate
             val entry = products[i]
-            if (!isEntryActive(context, entry)) continue
             val evaluated = evaluateProduct(entry) ?: return ComponentCheck.Indeterminate
             active.add(evaluated)
             if (evaluated.vp != evaluated.expected) violated.add(evaluated)
@@ -171,14 +166,6 @@ internal class IncrementalNonlinearComponent(
 
         val target = selectViolation(violated)
         return emitRefinementLemma(context, target)
-    }
-
-    private fun isEntryActive(context: SearchContext, entry: ProductEntry): Boolean {
-        val actLit = entry.activationLit
-        if (actLit < 0) return true
-        val assigned = context.boolValue(actLit ushr 1) ?: return true
-        val positive = (actLit and 1) == 0
-        return assigned == positive
     }
 
     private fun evaluateProduct(entry: ProductEntry): EvaluatedProduct? {
@@ -815,7 +802,6 @@ internal class IncrementalNonlinearComponent(
         val varA: Int,
         val varB: Int,
         val isReal: Boolean,
-        var activationLit: Int,
     ) {
         val isSquare: Boolean get() = varA == varB
         var lastViolationX: BigFraction? = null
