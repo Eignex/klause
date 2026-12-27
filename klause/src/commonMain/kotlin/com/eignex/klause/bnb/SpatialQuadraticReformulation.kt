@@ -1284,5 +1284,6 @@ internal fun reformulateNumericalQuadratics(
         objective = finalObjective,
         guardedRows = graph.guardedRows,
         eliminatedProducts = eliminatedProducts,
+        eliminatedLinearDefs = graph.eliminatedLinearDefs,
     )
 }

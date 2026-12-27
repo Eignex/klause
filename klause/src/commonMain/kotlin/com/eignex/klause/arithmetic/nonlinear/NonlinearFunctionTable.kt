@@ -12,8 +12,15 @@ import com.eignex.klause.arithmetic.transcendental.trigRelaxation
 import com.eignex.klause.util.CircularFunction
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
+import kotlin.math.cos
+import kotlin.math.cosh
+import kotlin.math.hypot
+import kotlin.math.ln
 import kotlin.math.nextDown
 import kotlin.math.nextUp
+import kotlin.math.pow
+import kotlin.math.sin
+import kotlin.math.sinh
 import kotlin.math.sqrt
 
 /**
@@ -1930,5 +1937,113 @@ internal object NonlinearFunctionTable {
             cuts += ExactLinearCut(intArrayOf(0, 1), listOf(m0.negated(), m1.negated()), BigFraction.ONE, hiInt)
         }
         return cuts
+    }
+
+    /**
+     * Exact floating-point partial derivatives `df / d(args[k])` evaluated at [args] (with precomputed
+     * function value [value]), or `null` at non-differentiable points or for operators where the caller
+     * should fall back to central finite differences.
+     */
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+    fun analyticGradientNumerical(op: NonlinearOperator, args: DoubleArray, value: Double): DoubleArray? {
+        if (args.size != op.arity || !value.isFinite()) return null
+        val grad: DoubleArray = when (op) {
+            NonlinearOperator.Square -> doubleArrayOf(2.0 * args[0])
+            NonlinearOperator.Product -> doubleArrayOf(args[1], args[0])
+            NonlinearOperator.Reciprocal -> {
+                val x = args[0]
+                if (x == 0.0) return null
+                doubleArrayOf(-1.0 / (x * x))
+            }
+            NonlinearOperator.Quotient -> {
+                val v = args[1]
+                if (v == 0.0) return null
+                doubleArrayOf(1.0 / v, -args[0] / (v * v))
+            }
+            is NonlinearOperator.IntPower -> {
+                val x = args[0]
+                val k = op.exponent
+                val slope = when {
+                    k == 0 -> 0.0
+                    k == 1 -> 1.0
+                    k == 2 -> 2.0 * x
+                    x == 0.0 -> if (k > 1) 0.0 else return null
+                    else -> k.toDouble() * x.pow(k - 1)
+                }
+                doubleArrayOf(slope)
+            }
+            NonlinearOperator.Sqrt -> {
+                if (args[0] <= 0.0 || value <= 0.0) return null
+                doubleArrayOf(0.5 / value)
+            }
+            NonlinearOperator.Exp -> doubleArrayOf(value)
+            is NonlinearOperator.ExpBase -> {
+                val b = op.base.toDouble()
+                if (!(b > 0.0) || !b.isFinite()) return null
+                doubleArrayOf(value * ln(b))
+            }
+            NonlinearOperator.Log -> {
+                if (args[0] <= 0.0) return null
+                doubleArrayOf(1.0 / args[0])
+            }
+            is NonlinearOperator.LogBase -> {
+                val b = op.base.toDouble()
+                if (args[0] <= 0.0 || !(b > 0.0) || b == 1.0 || !b.isFinite()) return null
+                doubleArrayOf(1.0 / (args[0] * ln(b)))
+            }
+            NonlinearOperator.Logistic -> doubleArrayOf(value * (1.0 - value))
+            NonlinearOperator.Sin -> doubleArrayOf(cos(args[0]))
+            NonlinearOperator.Cos -> doubleArrayOf(-sin(args[0]))
+            NonlinearOperator.Tan -> {
+                val c = cos(args[0])
+                if (c == 0.0) return null
+                doubleArrayOf(1.0 / (c * c))
+            }
+            NonlinearOperator.Asin -> {
+                val d = 1.0 - args[0] * args[0]
+                if (d <= 0.0) return null
+                doubleArrayOf(1.0 / sqrt(d))
+            }
+            NonlinearOperator.Acos -> {
+                val d = 1.0 - args[0] * args[0]
+                if (d <= 0.0) return null
+                doubleArrayOf(-1.0 / sqrt(d))
+            }
+            NonlinearOperator.Atan -> doubleArrayOf(1.0 / (1.0 + args[0] * args[0]))
+            is NonlinearOperator.Atan2 -> {
+                val y = args[0]
+                val x = args[1]
+                val r2 = x * x + y * y
+                if (r2 <= 0.0) return null
+                doubleArrayOf(x / r2, -y / r2)
+            }
+            NonlinearOperator.Sinh -> doubleArrayOf(cosh(args[0]))
+            NonlinearOperator.Cosh -> doubleArrayOf(sinh(args[0]))
+            NonlinearOperator.Tanh -> doubleArrayOf(1.0 - value * value)
+            NonlinearOperator.Asinh -> doubleArrayOf(1.0 / hypot(1.0, args[0]))
+            NonlinearOperator.Acosh -> {
+                val x = args[0]
+                if (x <= 1.0) return null
+                val d = x * x - 1.0
+                if (d <= 0.0) return null
+                doubleArrayOf(1.0 / sqrt(d))
+            }
+            NonlinearOperator.Atanh -> {
+                val d = 1.0 - args[0] * args[0]
+                if (d <= 0.0) return null
+                doubleArrayOf(1.0 / d)
+            }
+            is NonlinearOperator.EuclideanNorm -> {
+                if (value <= 0.0) return null
+                DoubleArray(args.size) { args[it] / value }
+            }
+            NonlinearOperator.Abs -> when {
+                args[0] > 0.0 -> doubleArrayOf(1.0)
+                args[0] < 0.0 -> doubleArrayOf(-1.0)
+                else -> return null
+            }
+            else -> return null
+        }
+        return if (grad.all { it.isFinite() }) grad else null
     }
 }

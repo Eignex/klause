@@ -21,8 +21,8 @@ import kotlin.math.nextDown
 import kotlin.math.nextUp
 
 internal sealed interface SpatialPropagationResult {
-    data class Tightened(val changedColumns: IntArray) : SpatialPropagationResult
-    data class Conflict(val column: Int) : SpatialPropagationResult
+    data class Tightened(val changedColumns: IntArray, val usedCutoff: Boolean = false) : SpatialPropagationResult
+    data class Conflict(val column: Int, val usedCutoff: Boolean = false) : SpatialPropagationResult
 }
 
 /**
@@ -32,6 +32,7 @@ internal sealed interface SpatialPropagationResult {
  */
 internal object SpatialPropagator {
 
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     fun propagateNumerical(
         graph: SpatialExpressionGraph,
         boxes: Array<RealBox>,
@@ -39,6 +40,8 @@ internal object SpatialPropagator {
         activeGuardedRows: List<SpatialLinearRow> = emptyList(),
         operatorAbsTol: Double = 0.0,
         operatorRelTol: Double = 0.0,
+        objectiveCutoff: Double = Double.POSITIVE_INFINITY,
+        cutoffMargin: Double = 0.0,
         stop: ExecutionControl = ExecutionControl.Never,
         tuning: BnbTuning = BnbTuning.DEFAULT,
     ): SpatialPropagationResult {
@@ -52,6 +55,15 @@ internal object SpatialPropagator {
         val strictUpper = BooleanArray(n) { graph.columns[it].strictUpper }
         val liveGuarded = ArrayList<SpatialLinearRow>(activeGuardedRows)
         val guardedActivated = BooleanArray(graph.guardedRows.size)
+        val cutoffRow = buildObjectiveCutoffRow(graph, objectiveCutoff, cutoffMargin)
+        val inCutoffRow = if (cutoffRow != null) {
+            BooleanArray(n).also { mask ->
+                for (c in cutoffRow.columns) mask[c] = true
+            }
+        } else {
+            null
+        }
+        var usedCutoff = false
 
         fun enqueue(col: Int) {
             if (!inQueue[col]) {
@@ -139,8 +151,29 @@ internal object SpatialPropagator {
                         integralityTol, ::enqueue, touched, minImprovement,
                     )
                     if (conflictCol >= 0) {
-                        return SpatialPropagationResult.Conflict(conflictCol)
+                        return SpatialPropagationResult.Conflict(conflictCol, usedCutoff)
                     }
+                }
+            }
+            if (cutoffRow != null && inCutoffRow != null && inCutoffRow[col] && !stop()) {
+                var cutoffTightened = false
+                val conflictCol = propagateLinearRowNumerical(
+                    graph,
+                    cutoffRow,
+                    boxes,
+                    strictLower,
+                    strictUpper,
+                    integralityTol,
+                    { c ->
+                        cutoffTightened = true
+                        enqueue(c)
+                    },
+                    touched,
+                    minImprovement,
+                )
+                if (cutoffTightened) usedCutoff = true
+                if (conflictCol >= 0) {
+                    return SpatialPropagationResult.Conflict(conflictCol, usedCutoff = true)
                 }
             }
 
@@ -152,7 +185,7 @@ internal object SpatialPropagator {
                 val argBoxes = List(op.arguments.size) { boxes[op.arguments[it]] }
                 val fwd = NonlinearFunctionTable.forwardNumerical(effectiveOp, argBoxes) { stop.charge(1L) }
                 if (fwd.isEmpty) {
-                    return SpatialPropagationResult.Conflict(op.result)
+                    return SpatialPropagationResult.Conflict(op.result, usedCutoff)
                 }
                 val opAbsTol = if (op.readsSlack) operatorAbsTol else 0.0
                 val opRelTol = if (op.readsSlack) operatorRelTol else 0.0
@@ -163,7 +196,7 @@ internal object SpatialPropagator {
                     integralityTol,
                 )
                 if (!narrow(op.result, nextRes)) {
-                    return SpatialPropagationResult.Conflict(op.result)
+                    return SpatialPropagationResult.Conflict(op.result, usedCutoff)
                 }
 
                 val targetImg = relaxImageBox(boxes[op.result], opAbsTol, opRelTol)
@@ -171,7 +204,7 @@ internal object SpatialPropagator {
                     stop.charge(1L)
                 }
                 if (bwd == null) {
-                    return SpatialPropagationResult.Conflict(op.arguments.firstOrNull() ?: op.result)
+                    return SpatialPropagationResult.Conflict(op.arguments.firstOrNull() ?: op.result, usedCutoff)
                 }
                 for (k in op.arguments.indices) {
                     val argCol = op.arguments[k]
@@ -181,13 +214,50 @@ internal object SpatialPropagator {
                         integralityTol,
                     )
                     if (!narrow(argCol, nextArg)) {
-                        return SpatialPropagationResult.Conflict(argCol)
+                        return SpatialPropagationResult.Conflict(argCol, usedCutoff)
                     }
                 }
             }
         }
 
-        return tightenedColumns(touched)
+        val base = tightenedColumns(touched) as SpatialPropagationResult.Tightened
+        return if (usedCutoff) SpatialPropagationResult.Tightened(base.changedColumns, usedCutoff = true) else base
+    }
+
+    private fun buildObjectiveCutoffRow(
+        graph: SpatialExpressionGraph,
+        objectiveCutoff: Double,
+        cutoffMargin: Double,
+    ): SpatialLinearRow? {
+        if (!objectiveCutoff.isFinite() || !cutoffMargin.isFinite() || cutoffMargin < 0.0) return null
+        val obj = graph.objective ?: return null
+        val cols = IntArrayList()
+        val coeffs = ArrayList<Double>()
+        val exactList = obj.exactCoefficients?.let { ArrayList<BigFraction>() }
+        for (c in obj.coefficients.indices) {
+            val exactC = obj.exactCoefficients?.get(c)
+            val d = obj.coefficients[c]
+            if (d == 0.0 && (exactC == null || exactC.isZero)) continue
+            cols.add(c)
+            coeffs.add(d)
+            if (exactList != null && exactC != null) exactList.add(exactC)
+        }
+        if (cols.isEmpty()) return null
+        val constLo = obj.exactConstant.toOutwardLowerDouble()
+        if (!constLo.isFinite()) return null
+        val rawUpper = outwardAddUpper(objectiveCutoff, -constLo)
+        val paddedUpper = outwardAddUpper(rawUpper, cutoffMargin)
+        if (!paddedUpper.isFinite()) return null
+        return SpatialLinearRow(
+            columns = cols.toIntArray(),
+            coefficients = DoubleArray(coeffs.size) { coeffs[it] },
+            exactCoefficients = exactList,
+            lower = Double.NEGATIVE_INFINITY,
+            upper = paddedUpper,
+            exactLower = null,
+            exactUpper = null,
+            readsSlack = false,
+        )
     }
 
     private fun refineStrictOperator(

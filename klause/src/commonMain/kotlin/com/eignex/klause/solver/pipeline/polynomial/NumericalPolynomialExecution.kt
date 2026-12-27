@@ -12,9 +12,11 @@ import com.eignex.klause.bnb.SpatialBnbConfig
 import com.eignex.klause.bnb.SpatialBnbGraphBuild
 import com.eignex.klause.bnb.SpatialBnbGraphBuilder
 import com.eignex.klause.bnb.SpatialBnbGraphResult
+import com.eignex.klause.bnb.SpatialNumericalPresolveResult
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
 import com.eignex.klause.bnb.linear.NumericalSourceRays
+import com.eignex.klause.bnb.presolveNumericalSpatialGraph
 import com.eignex.klause.bnb.runNumericalSpatialBnb
 import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.bnb.trySolveDirectNumericalConvexQp
@@ -188,28 +190,41 @@ private class NumericalPolynomialExecution(
         if (stop() || budget?.exhausted() == true || costs.any { !it.isFinite() }) return false
         val originalSelected = invocation.preparedPlan?.finiteFactorProjections?.forEngineView(model.finite)
         val relaxesDiscreteRows = quadraticSource != null && model.source.semantics.relaxesRows(0)
-        val needsReducedBake = prepared.changed || (relaxesDiscreteRows && model.finite.factors.any {
-            it is Linear && linearAdmitsIntegerSlack(it, absoluteFeasibility, relativeFeasibility)
-        })
-        val baked = if (!needsReducedBake) {
-            originalSelected?.let { model.finite.bake(it, stop) } ?: model.finite.bake(stop)
+        val pureContinuous = reducedSource.numBoolVars == 0 && reducedSource.numIntVars == 0 &&
+            model.finite.factors.isEmpty()
+        val baked = if (pureContinuous) {
+            null
         } else {
-            val providers = invocation.preparedPlan?.factorProjections?.providers ?: FactorProjectionProviders.Default
-            val reducedProjections = providers.prepare(reducedSource)
-            val view = quadraticSource?.view
-            val sourceIds = prepared.sourceFactorIds
-            val finiteIndices = reducedSource.factors.indices.filter { idx ->
-                if (!reducedProjections.hasFinitePeer(idx)) return@filter false
-                val factor = reducedSource.factors[idx]
-                if (!relaxesDiscreteRows || factor !is Linear) return@filter true
-                val origIdx = if (sourceIds != null) sourceIds[idx] else if (!prepared.changed) idx else -1
-                if (view != null && origIdx >= 0 && view.sourceRowIndex(origIdx) < 0) return@filter true
-                !linearAdmitsIntegerSlack(factor, absoluteFeasibility, relativeFeasibility)
+            val needsReducedBake = prepared.changed || (relaxesDiscreteRows && model.finite.factors.any {
+                it is Linear && linearAdmitsIntegerSlack(it, absoluteFeasibility, relativeFeasibility)
+            })
+            if (!needsReducedBake) {
+                originalSelected?.let { model.finite.bake(it, stop) } ?: model.finite.bake(stop)
+            } else {
+                val providers = invocation.preparedPlan?.factorProjections?.providers
+                    ?: FactorProjectionProviders.Default
+                val reducedProjections = providers.prepare(reducedSource)
+                val view = quadraticSource?.view
+                val sourceIds = prepared.sourceFactorIds
+                val finiteIndices = reducedSource.factors.indices.filter { idx ->
+                    if (!reducedProjections.hasFinitePeer(idx)) return@filter false
+                    val factor = reducedSource.factors[idx]
+                    if (!relaxesDiscreteRows || factor !is Linear) return@filter true
+                    val origIdx = if (sourceIds != null) sourceIds[idx] else if (!prepared.changed) idx else -1
+                    if (view != null && origIdx >= 0 && view.sourceRowIndex(origIdx) < 0) return@filter true
+                    !linearAdmitsIntegerSlack(factor, absoluteFeasibility, relativeFeasibility)
+                }
+                if (finiteIndices.isEmpty() && reducedSource.numBoolVars == 0 && reducedSource.numIntVars == 0) {
+                    null
+                } else {
+                    val reducedFinite = reducedSource.finiteFactorPeer(finiteIndices)
+                    reducedFinite.bake(reducedProjections.forEngineView(reducedFinite), stop)
+                }
             }
-            val reducedFinite = reducedSource.finiteFactorPeer(finiteIndices)
-            reducedFinite.bake(reducedProjections.forEngineView(reducedFinite), stop)
         }
-        val discrete = if (relaxesDiscreteRows) null else model.finitePointCheck(originalSelected, stop)
+        val discrete = if (pureContinuous || relaxesDiscreteRows) null else {
+            model.finitePointCheck(originalSelected, stop)
+        }
         val reducedObjective = if (objective != null && objective.boolWeightValues.size < reducedSource.numBoolVars) {
             objective.copy(boolWeights = objective.boolWeightValues.copyOf(reducedSource.numBoolVars))
         } else {
@@ -291,15 +306,29 @@ private class NumericalPolynomialExecution(
                     }
 
                 val hasOpSlack = config.operatorResidualAbsTol > 0.0 || config.operatorResidualRelTol > 0.0
+                val presolvedBuild = when (
+                    val pre = presolveNumericalSpatialGraph(
+                        graph = rawBuild.graph,
+                        integralityTol = config.integralityTolerance,
+                        operatorAbsTol = config.operatorResidualAbsTol,
+                        operatorRelTol = config.operatorResidualRelTol,
+                        stop = stop,
+                        tuning = bnbTuning,
+                    )
+                ) {
+                    SpatialNumericalPresolveResult.Infeasible -> return true
+                    is SpatialNumericalPresolveResult.Reduced ->
+                        if (pre.graph === rawBuild.graph) rawBuild else rawBuild.copy(graph = pre.graph)
+                }
 
                 // Direct pure-binary64 convex QP fast path (zero exact arithmetic): closes continuous
                 // convex QPs (including open-variable QPs such as HS52) without entering spatial B&B.
                 if (objective != null && !stop()) {
                     val directQp = trySolveDirectNumericalConvexQp(
-                        rawBuild.graph, absoluteFeasibility, stop, hasOperatorSlack = hasOpSlack,
+                        presolvedBuild.graph, absoluteFeasibility, stop, hasOperatorSlack = hasOpSlack,
                     )
                     if (directQp != null) {
-                        val directOutcome = makeChecker(rawBuild).check(directQp.fullPoint, null, stop)
+                        val directOutcome = makeChecker(presolvedBuild).check(directQp.fullPoint, null, stop)
                         val dual = directQp.certifiedDualBound
                         if (directOutcome is SpatialWitnessOutcome.Accepted && dual != null && dual.isFinite()) {
                             if (closesDirectQpGap(directOutcome.objective, directOutcome.exactObjective, dual)) {
@@ -311,7 +340,7 @@ private class NumericalPolynomialExecution(
                     }
                 }
 
-                val build = rawBuild.withNumericalQuadraticReformulation(
+                val build = presolvedBuild.withNumericalQuadraticReformulation(
                     stop, bnbTuning.spatialQuadraticReformulationMaxEigenDim, hasOperatorSlack = hasOpSlack,
                 )
                 val checker = makeChecker(build)

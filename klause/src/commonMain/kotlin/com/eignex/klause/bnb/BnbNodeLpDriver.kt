@@ -138,7 +138,21 @@ internal class BnbNodeLpDriver(
         }
         if (localRows.isNotEmpty()) {
             val stamped = stampRows(localRows)
-            if (!solver.append(emptyList(), stamped, scoped = true, token = stop)) {
+            var permanentIds: HashSet<Long>? = null
+            for (i in localRows.indices) {
+                if (localRows[i].permanent) {
+                    val set = permanentIds ?: HashSet<Long>().also { permanentIds = it }
+                    set.add(stamped[i].id)
+                }
+            }
+            if (!solver.append(
+                    emptyList(),
+                    stamped,
+                    scoped = true,
+                    token = stop,
+                    permanentRows = permanentIds ?: emptySet(),
+                )
+            ) {
                 return null
             }
             lastSolvedNode = null
@@ -147,8 +161,10 @@ internal class BnbNodeLpDriver(
                 val origin = localRows[i].origin ?: continue
                 val id = stamped[i].id
                 localRowOrigins.put(id, origin)
-                scopedOriginDepths.add(depth)
-                scopedOriginIds.add(id)
+                if (!localRows[i].permanent) {
+                    scopedOriginDepths.add(depth)
+                    scopedOriginIds.add(id)
+                }
             }
         }
         return solver.state.conflict == null
@@ -431,6 +447,12 @@ internal class BnbNodeLpDriver(
     fun resetSyncTracking() {
         syncedPath.clear()
         lastSharedNodes = 0
+        lastSolvedNode = null
+        pendingFloatNode = null
+    }
+
+    // Invalidate live-plunge basis reuse without clearing `syncedPath` (e.g., after probing another objective).
+    fun clearLastSolved() {
         lastSolvedNode = null
         pendingFloatNode = null
     }

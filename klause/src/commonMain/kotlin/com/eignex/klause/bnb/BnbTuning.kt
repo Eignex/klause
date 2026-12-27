@@ -91,10 +91,24 @@ internal data class BnbTuning(
     // Spatial point polish: polishMaxRounds caps Newton rounds (returning the point reached so far or null if
     // no round improved, falling back to other repairs or branching); polishMaxIterations caps CG iterations
     // per round (using the accumulated step); a round leaving more than polishRequiredDecrease of the prior
-    // residual stops early.
+    // residual stops early; polishObjectiveSteps caps projected objective-descent steps after reaching
+    // feasibility, each trying up to polishObjectiveBacktracks step-size halvings.
     val polishMaxRounds: Int = 12,
     val polishMaxIterations: Int = 200,
     val polishRequiredDecrease: Double = 0.5,
+    val polishObjectiveSteps: Int = 6,
+    val polishObjectiveBacktracks: Int = 4,
+    // Incremental spatial estimator refresh: at non-root nodes, box-dependent estimators for an operator are
+    // re-emitted only when an operand box narrows by at least `spatialEstimatorRefreshMinShrink` (or changes
+    // boundedness/point/sign state) relative to the last synced snapshot on the active path, avoiding redundant
+    // `LpScopedSolver.append` calls and preserving live simplex LU factorizations across plunges.
+    val spatialEstimatorRefreshMinShrink: Double = 0.05,
+    // Cap on globally valid convex tangent cuts permanently promoted across backtracks in numerical spatial B&B;
+    // once full, additional tangent cuts are emitted node-scoped so the base LP stays bounded in size.
+    val spatialMaxGlobalTangents: Int = 1024,
+    // Maximum bounded nonlinear argument columns probed by work-funded root OBBT in numerical spatial B&B;
+    // columns beyond this budget keep their FBBT boxes and tighten via branching.
+    val spatialBoundedObbtMaxColumns: Int = 24,
     // A guard within the integrality tolerance of its value relaxes its row by the coefficient times that
     // tolerance; exceeding maxGuardCoefficient emits a dedicated slack column instead of big-M terms.
     val maxGuardCoefficient: Long = 10_000L,
@@ -163,6 +177,17 @@ internal data class BnbTuning(
         require(polishRequiredDecrease.isFinite() && polishRequiredDecrease > 0.0 && polishRequiredDecrease <= 1.0) {
             "polishRequiredDecrease must be in (0, 1]"
         }
+        require(polishObjectiveSteps >= 0) { "polishObjectiveSteps must be >= 0" }
+        require(polishObjectiveBacktracks >= 0) { "polishObjectiveBacktracks must be >= 0" }
+        require(
+            spatialEstimatorRefreshMinShrink.isFinite() &&
+                spatialEstimatorRefreshMinShrink >= 0.0 &&
+                spatialEstimatorRefreshMinShrink <= 1.0,
+        ) {
+            "spatialEstimatorRefreshMinShrink must be in [0, 1]"
+        }
+        require(spatialMaxGlobalTangents >= 0) { "spatialMaxGlobalTangents must be >= 0" }
+        require(spatialBoundedObbtMaxColumns >= 0) { "spatialBoundedObbtMaxColumns must be >= 0" }
         require(maxGuardCoefficient > 0L) { "maxGuardCoefficient must be > 0" }
         require(spatialNodeBqpRltMaxDepth >= 0) { "spatialNodeBqpRltMaxDepth must be >= 0" }
         require(spatialNodeBqpRltMaxCuts >= 0) { "spatialNodeBqpRltMaxCuts must be >= 0" }

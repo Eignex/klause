@@ -22,6 +22,8 @@ internal class SpatialPointPolish(
     private val maxRounds = tuning.polishMaxRounds
     private val maxIterations = tuning.polishMaxIterations
     private val requiredDecrease = tuning.polishRequiredDecrease
+    private val objectiveSteps = tuning.polishObjectiveSteps
+    private val objectiveBacktracks = tuning.polishObjectiveBacktracks
     private val lower = DoubleArray(graph.numColumns) {
         graph.columns[it].exactLower?.toInwardLowerDouble() ?: Double.NEGATIVE_INFINITY
     }
@@ -46,7 +48,69 @@ internal class SpatialPointPolish(
         var system = initial
         var rounds = 0
         while (system.error > POLISH_SETTLED && rounds++ < maxRounds) system = advance(system, stop) ?: break
+        val obj = graph.objective
+        if (obj != null && objectiveSteps > 0 && !stop() && system.error <= max(tolerance, POLISH_SETTLED)) {
+            system = descendObjective(system, obj, stop)
+        }
         return system.point.takeIf { system !== initial && !stop() }
+    }
+
+    // Slide along the active-constraint tangent nullspace to lower the linear objective, re-projecting onto
+    // nonlinear equations after each backtracking trial step.
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
+    private fun descendObjective(initial: System, obj: SpatialObjective, stop: ExecutionControl): System {
+        var current = initial
+        var currentObj = obj.evaluateNumerical(current.point)
+        if (!currentObj.isFinite()) return current
+        val feasLimit = max(tolerance, POLISH_SETTLED)
+        var stepCount = 0
+        while (stepCount++ < objectiveSteps && !stop()) {
+            val dir = current.projectedDescentDirection(obj, stop) ?: break
+            var maxStep = 1.0
+            var dirNorm = 0.0
+            for (c in dir.indices) {
+                val dc = dir[c]
+                if (dc == 0.0) continue
+                val ad = abs(dc)
+                if (ad > dirNorm) dirNorm = ad
+                if (dc < 0.0 && lower[c].isFinite()) {
+                    val room = (current.point[c] - lower[c]).coerceAtLeast(0.0)
+                    val lim = room / (-dc)
+                    if (lim < maxStep) maxStep = lim
+                } else if (dc > 0.0 && upper[c].isFinite()) {
+                    val room = (upper[c] - current.point[c]).coerceAtLeast(0.0)
+                    val lim = room / dc
+                    if (lim < maxStep) maxStep = lim
+                }
+            }
+            if (dirNorm <= POLISH_SETTLED || maxStep <= 0.0) break
+            var alpha = maxStep
+            var accepted: System? = null
+            var acceptedObj = currentObj
+            val minImprove = POLISH_OBJECTIVE_IMPROVE_TOL * max(1.0, abs(currentObj))
+            var bt = 0
+            while (bt++ <= objectiveBacktracks && !stop()) {
+                val trial = DoubleArray(current.point.size) { c -> bounded(c, current.point[c] + alpha * dir[c]) }
+                var candidate = linearize(trial, stop)
+                var reproj = 0
+                while (candidate != null && candidate.error > feasLimit && reproj++ < 2 && !stop()) {
+                    candidate = advance(candidate, stop)
+                }
+                if (candidate != null && candidate.error <= max(feasLimit, current.error)) {
+                    val candObj = obj.evaluateNumerical(candidate.point)
+                    if (candObj.isFinite() && candObj < currentObj - minImprove) {
+                        accepted = candidate
+                        acceptedObj = candObj
+                        break
+                    }
+                }
+                alpha *= 0.5
+            }
+            val next = accepted ?: break
+            current = next
+            currentObj = acceptedObj
+        }
+        return current
     }
 
     // One Newton step, or null when it does not bring the point clearly closer.
@@ -129,22 +193,30 @@ internal class SpatialPointPolish(
             }
             val here = value()
             if (!here.isFinite()) return false
-            for (k in arguments.indices) {
-                if (!movable[op.arguments[k]]) continue
-                val at = arguments[k]
-                val width = POLISH_SLOPE_WIDTH * max(1.0, abs(at))
-                arguments[k] = at + width
-                val above = value()
-                arguments[k] = at - width
-                val below = value()
-                arguments[k] = at
-                val slope = when {
-                    above.isFinite() && below.isFinite() -> (above - below) / (2.0 * width)
-                    above.isFinite() -> (above - here) / width
-                    below.isFinite() -> (here - below) / width
-                    else -> return false
+            val analytic = NonlinearFunctionTable.analyticGradientNumerical(op.operator, arguments, here)
+            if (analytic != null) {
+                for (k in arguments.indices) {
+                    if (!movable[op.arguments[k]]) continue
+                    entry(op.arguments[k], analytic[k])
                 }
-                entry(op.arguments[k], slope)
+            } else {
+                for (k in arguments.indices) {
+                    if (!movable[op.arguments[k]]) continue
+                    val at = arguments[k]
+                    val width = POLISH_SLOPE_WIDTH * max(1.0, abs(at))
+                    arguments[k] = at + width
+                    val above = value()
+                    arguments[k] = at - width
+                    val below = value()
+                    arguments[k] = at
+                    val slope = when {
+                        above.isFinite() && below.isFinite() -> (above - below) / (2.0 * width)
+                        above.isFinite() -> (above - here) / width
+                        below.isFinite() -> (here - below) / width
+                        else -> return false
+                    }
+                    entry(op.arguments[k], slope)
+                }
             }
             entry(op.result, -1.0)
             finish(point[op.result] - here)
@@ -174,10 +246,67 @@ internal class SpatialPointPolish(
         }
 
         // The smallest change that closes the gaps to first order, by conjugate gradients on the normal equations.
-        fun leastChange(stop: ExecutionControl, frozen: BooleanArray? = null): DoubleArray? {
+        fun leastChange(stop: ExecutionControl, frozen: BooleanArray? = null): DoubleArray? =
+            leastChangeScaled(gaps.copyOf(starts.size - 1), stop, frozen)?.also { change ->
+                for (c in change.indices) {
+                    change[c] *= scale[c]
+                    if (!change[c].isFinite()) return null
+                }
+            }
+
+        // Negative objective gradient projected onto the tangent nullspace of active constraints `J * d = 0`.
+        @Suppress("ReturnCount")
+        fun projectedDescentDirection(obj: SpatialObjective, stop: ExecutionControl): DoubleArray? {
+            val n = scale.size
+            val frozen = BooleanArray(n)
+            val negGrad = DoubleArray(n)
+            var hasFree = false
+            val coeffLimit = minOf(n, obj.coefficients.size)
+            for (c in 0 until n) {
+                if (!movable[c]) {
+                    frozen[c] = true
+                    continue
+                }
+                val g = if (c < coeffLimit) obj.coefficients[c] * scale[c] else 0.0
+                if ((point[c] <= lower[c] && g > 0.0) || (point[c] >= upper[c] && g < 0.0)) {
+                    frozen[c] = true
+                    continue
+                }
+                if (g != 0.0) {
+                    negGrad[c] = -g
+                    hasFree = true
+                }
+            }
+            if (!hasFree) return null
             val rows = starts.size - 1
+            val projectedScaled = if (rows == 0) {
+                negGrad
+            } else {
+                val rhs = applied(negGrad, rows)
+                val correction = leastChangeScaled(rhs, stop, frozen) ?: return null
+                DoubleArray(n) { c -> if (frozen[c]) 0.0 else negGrad[c] - correction[c] }
+            }
+            var normSq = 0.0
+            var directional = 0.0
+            for (c in 0 until n) {
+                val pc = projectedScaled[c]
+                if (!pc.isFinite()) return null
+                normSq += pc * pc
+                if (c < coeffLimit && !frozen[c]) directional += obj.coefficients[c] * scale[c] * pc
+            }
+            if (normSq <= POLISH_SETTLED * POLISH_SETTLED || directional >= 0.0) return null
+            val norm = sqrt(normSq)
+            return DoubleArray(n) { c -> (projectedScaled[c] / norm) * scale[c] }
+        }
+
+        private fun leastChangeScaled(
+            rhs: DoubleArray,
+            stop: ExecutionControl,
+            frozen: BooleanArray? = null,
+        ): DoubleArray? {
+            val rows = rhs.size
             val change = DoubleArray(scale.size)
-            val residual = gaps.copyOf(rows)
+            val residual = rhs
             val gradient = transposed(residual, frozen)
             val direction = gradient.copyOf()
             var energy = gradient.squared()
@@ -198,10 +327,7 @@ internal class SpatialPointPolish(
                 for (c in direction.indices) direction[c] = next[c] + carried * direction[c]
                 energy = nextEnergy
             }
-            for (c in change.indices) {
-                change[c] *= scale[c]
-                if (!change[c].isFinite()) return null
-            }
+            for (c in change.indices) if (!change[c].isFinite()) return null
             return change
         }
 
