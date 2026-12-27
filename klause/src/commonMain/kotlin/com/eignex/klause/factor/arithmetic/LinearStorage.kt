@@ -236,6 +236,7 @@ internal class NormalizedExactRow(
     val storage: LinearStorage,
     val reification: Linear.Reification,
     val activatorLit: Int,
+    val denominatorScale: BigInt = BIG_ONE,
 )
 
 internal fun buildExactLinear(
@@ -366,7 +367,10 @@ internal fun buildExactIntervalRow(
         LinearStorage.Wide(wideCoeffs, accepted, lowDivisor, highDivisor)
     }
 
-    return NormalizedExactRow(norm.boolLits, norm.intVars, norm.realVars, storage, reification, activatorLit)
+    return NormalizedExactRow(
+        norm.boolLits, norm.intVars, norm.realVars, storage, reification, activatorLit,
+        denominatorScale = scale,
+    )
 }
 
 internal fun coalescedIntegralRow(

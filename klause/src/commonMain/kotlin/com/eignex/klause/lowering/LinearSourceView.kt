@@ -1,6 +1,9 @@
 package com.eignex.klause.lowering
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.NormalizedExactRow
+import com.eignex.klause.factor.arithmetic.buildExactIntervalRow
+import com.eignex.klause.factor.arithmetic.buildExactLinear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
@@ -24,9 +27,11 @@ import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.gcd
@@ -48,9 +53,13 @@ internal class LinearSourceView(
     val atan2Coordinates: List<QuadraticSourceDefinition.Atan2> = emptyList(),
     val elementaryCoordinates: List<QuadraticSourceDefinition.Elementary> = emptyList(),
     val sourceRowByFactor: IntArray = emptyIntArray(),
+    val sourceRowScaleByFactor: Array<BigInt> = emptyArray(),
 ) {
     fun sourceRowIndex(factorIndex: Int): Int =
         if (factorIndex in sourceRowByFactor.indices) sourceRowByFactor[factorIndex] else -1
+
+    fun sourceRowScale(factorIndex: Int): BigInt =
+        if (factorIndex in sourceRowScaleByFactor.indices) sourceRowScaleByFactor[factorIndex] else BIG_ONE
 }
 
 // `negativeZeroBound` reports whether a zero bound of source column `index` was written as binary64 -0.0; its
@@ -304,73 +313,101 @@ internal fun lowerLinearSource(
         }
     }
     val sourceRowMap = MutableIntIntMap()
+    val sourceRowScaleMap = MutableIntObjectMap<BigInt>()
     for ((rowId, original) in source.rowValues.withIndex()) {
         if (stop.stoppedAfter(original.termCount.toLong() + 1L)) return null
-        val factorStart = factors.size
         val doubleCols = original.doubleColumns
         val doubleCoeffs = original.doubleCoeffs
         val useDoubleRow = floating && doubleCols != null && doubleCoeffs != null && doubleCols.isNotEmpty()
+        fun emitSourceFactor(factor: Factor, denominatorScale: BigInt = BIG_ONE) {
+            val factorIndex = factors.size
+            factors += factor
+            if (rowId < sourceRowCount) {
+                sourceRowMap.put(factorIndex, rowId)
+                if (denominatorScale != BIG_ONE) sourceRowScaleMap.put(factorIndex, denominatorScale)
+            }
+        }
+        fun emitExact(normalized: NormalizedExactRow) {
+            emitSourceFactor(Linear.fromNormalized(normalized), normalized.denominatorScale)
+        }
+        fun exactComparison(
+            terms: List<LinearSourceTerm>,
+            relation: LinearOp,
+            bound: BigFraction,
+            reification: Linear.Reification = Linear.Reification.NONE,
+            activatorLit: Int = Lit.NONE,
+        ) = emitExact(
+            buildExactLinear(
+                IntArray(terms.size) { columns[terms[it].column] },
+                terms.map { it.coefficient.fraction() },
+                relation, bound, strict = false, reification = reification, activatorLit = activatorLit,
+            ),
+        )
+        fun exactRange(
+            terms: List<LinearSourceTerm>,
+            lo: BigFraction,
+            hi: BigFraction,
+            reification: Linear.Reification = Linear.Reification.NONE,
+            activatorLit: Int = Lit.NONE,
+        ) = emitExact(
+            buildExactIntervalRow(
+                IntArray(terms.size) { columns[terms[it].column] },
+                terms.map { it.coefficient.fraction() },
+                lo, hi, lowerStrict = false, upperStrict = false, sourceDivisors = null,
+                reification = reification, activatorLit = activatorLit, excluded = false,
+            ),
+        )
         fun add(bound: SemanticRational, relation: LinearOp) {
             val guard = original.indicator
-            if (guard == null) {
-                factors += if (useDoubleRow) {
-                    doubleRow(checkNotNull(doubleCols), checkNotNull(doubleCoeffs), relation, bound)
-                } else {
-                    row(original.termValues, relation, bound.fraction())
-                }
-            } else {
-                val refs = IntArray(original.termValues.size) { columns[original.termValues[it].column] }
-                factors += Linear.exact(
-                    refs, original.termValues.map { it.coefficient.fraction() }, relation, bound.fraction(),
-                    reification = Linear.Reification.IMPLIED, activatorLit = guardLiteral(guard),
+            when {
+                guard != null -> exactComparison(
+                    original.termValues, relation, bound.fraction(), Linear.Reification.IMPLIED, guardLiteral(guard),
                 )
+                useDoubleRow -> emitSourceFactor(
+                    doubleRow(checkNotNull(doubleCols), checkNotNull(doubleCoeffs), relation, bound),
+                )
+                !floating || original.termValues.isEmpty() ->
+                    exactComparison(original.termValues, relation, bound.fraction())
+                else -> emitSourceFactor(row(original.termValues, relation, bound.fraction()))
             }
         }
         if (original.lower != null && original.lower == original.upper) {
             add(original.lower, LinearOp.EQ)
         } else if (original.lower != null && original.upper != null) {
             val guard = original.indicator
-            factors += if (guard == null) {
-                if (useDoubleRow) Linear.realInterval(
-                    emptyIntArray(),
-                    emptyDoubleArray(),
-                    IntArray(checkNotNull(doubleCols).size) { Term.realVar(columns[doubleCols[it]]) },
-                    checkNotNull(doubleCoeffs).copyOf(),
-                    projected(original.lower),
-                    projected(original.upper),
-                ) else {
-                    val terms = original.termValues
-                    if (floating && terms.isNotEmpty()) Linear.realInterval(
+            when {
+                guard != null -> exactRange(
+                    original.termValues, original.lower.fraction(), original.upper.fraction(),
+                    Linear.Reification.IMPLIED, guardLiteral(guard),
+                )
+                useDoubleRow -> emitSourceFactor(
+                    Linear.realInterval(
                         emptyIntArray(),
                         emptyDoubleArray(),
-                        IntArray(terms.size) { Term.realVar(columns[terms[it].column]) },
-                        DoubleArray(terms.size) { projected(terms[it].coefficient) },
+                        IntArray(checkNotNull(doubleCols).size) { Term.realVar(columns[doubleCols[it]]) },
+                        checkNotNull(doubleCoeffs).copyOf(),
                         projected(original.lower),
                         projected(original.upper),
-                    ) else Linear.exactInterval(
-                        IntArray(terms.size) { columns[terms[it].column] },
-                        terms.map { it.coefficient.fraction() },
-                        original.lower.fraction(),
-                        original.upper.fraction(),
+                    ),
+                )
+                floating && original.termValues.isNotEmpty() -> {
+                    val terms = original.termValues
+                    emitSourceFactor(
+                        Linear.realInterval(
+                            emptyIntArray(),
+                            emptyDoubleArray(),
+                            IntArray(terms.size) { Term.realVar(columns[terms[it].column]) },
+                            DoubleArray(terms.size) { projected(terms[it].coefficient) },
+                            projected(original.lower),
+                            projected(original.upper),
+                        ),
                     )
                 }
-            } else {
-                val terms = original.termValues
-                Linear.exactInterval(
-                    IntArray(terms.size) { columns[terms[it].column] },
-                    terms.map { it.coefficient.fraction() },
-                    original.lower.fraction(),
-                    original.upper.fraction(),
-                    reification = Linear.Reification.IMPLIED,
-                    activatorLit = guardLiteral(guard),
-                )
+                else -> exactRange(original.termValues, original.lower.fraction(), original.upper.fraction())
             }
         } else {
             original.lower?.let { add(it, LinearOp.GE) }
             original.upper?.let { add(it, LinearOp.LE) }
-        }
-        if (rowId < sourceRowCount) {
-            for (f in factorStart until factors.size) sourceRowMap.put(f, rowId)
         }
     }
     for ((index, extension) in extensions.withIndex()) {
@@ -492,9 +529,14 @@ internal fun lowerLinearSource(
         realUpper = modelUpper,
     )
     val sourceRowByFactor = IntArray(constraintFactorCount) { sourceRowMap.getOrDefault(it, -1) }
+    val sourceRowScaleByFactor = if (sourceRowScaleMap.isEmpty()) {
+        emptyArray()
+    } else {
+        Array(constraintFactorCount) { sourceRowScaleMap[it] ?: BIG_ONE }
+    }
     return LinearSourceView(
         source, model, objective, columns, sourceIntegers, sourceReals, exact, constraintsExact, objectiveScale,
-        constraintFactorCount, sourceRowByFactor = sourceRowByFactor,
+        constraintFactorCount, sourceRowByFactor = sourceRowByFactor, sourceRowScaleByFactor = sourceRowScaleByFactor,
     ).takeUnless { stop() }
 }
 
