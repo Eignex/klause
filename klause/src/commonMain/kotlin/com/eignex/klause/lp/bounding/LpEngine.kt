@@ -20,6 +20,7 @@ import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.cut.AggregationMirSeparator
 import com.eignex.klause.lp.cut.AllDifferentSeparator
 import com.eignex.klause.lp.cut.AssignmentObjectiveCut
+import com.eignex.klause.lp.cut.BqpCutSeparator
 import com.eignex.klause.lp.cut.CircuitSeparator
 import com.eignex.klause.lp.cut.CliqueCutSeparator
 import com.eignex.klause.lp.cut.CutExchange
@@ -31,6 +32,7 @@ import com.eignex.klause.lp.cut.FlowCoverSeparator
 import com.eignex.klause.lp.cut.GccSeparator
 import com.eignex.klause.lp.cut.ImpliedBoundSeparator
 import com.eignex.klause.lp.cut.KnapsackCoverSeparator
+import com.eignex.klause.lp.cut.RltCutSeparator
 import com.eignex.klause.lp.cut.SchedulingCompletionSeparator
 import com.eignex.klause.lp.cut.SharedCut
 import com.eignex.klause.lp.engine.Basis
@@ -2512,6 +2514,8 @@ internal class LpEngine(
                     add(GccSeparator())
                     add(KnapsackCoverSeparator())
                     add(CliqueCutSeparator())
+                    add(BqpCutSeparator())
+                    add(RltCutSeparator())
                     add(AggregationMirSeparator())
                     if (params.lpPlan.impliedBoundCuts) {
                         add(ImpliedBoundSeparator(maxCandidates = cutTuning.maxImpliedBoundCandidates))

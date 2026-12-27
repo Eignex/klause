@@ -472,8 +472,21 @@ internal object SpatialBnbGraphBuilder {
                     val colB = termColumn(factor.bRef) ?: return SpatialBnbGraphResult.Unsupported
                     val colR = termColumn(factor.resultRef) ?: return SpatialBnbGraphResult.Unsupported
                     val opReadsSlack = origIdx in 0 until sourceFactorCount
-                    if (colA == colB) addOp(NonlinearOperator.Square, intArrayOf(colA), colR, opReadsSlack)
-                    else addOp(NonlinearOperator.Product, intArrayOf(colA, colB), colR, opReadsSlack)
+                    if (colA == colB && !opReadsSlack && isBinaryColumnSpec(columns[colA])) {
+                        linearRows += SpatialLinearRow(
+                            columns = intArrayOf(colR, colA),
+                            coefficients = doubleArrayOf(1.0, -1.0),
+                            exactCoefficients = listOf(BigFraction.ONE, BigFraction.MINUS_ONE),
+                            lower = 0.0,
+                            upper = 0.0,
+                            exactLower = BigFraction.ZERO,
+                            exactUpper = BigFraction.ZERO,
+                        )
+                    } else if (colA == colB) {
+                        addOp(NonlinearOperator.Square, intArrayOf(colA), colR, opReadsSlack)
+                    } else {
+                        addOp(NonlinearOperator.Product, intArrayOf(colA, colB), colR, opReadsSlack)
+                    }
                 }
                 is Power -> {
                     val op = if (factor.exponent == 2) NonlinearOperator.Square
@@ -645,6 +658,12 @@ internal object SpatialBnbGraphBuilder {
     }
 
     private enum class BoundFoldOutcome { FOLDED, INFEASIBLE, RETAIN }
+
+    private fun isBinaryColumnSpec(spec: SpatialColumnSpec): Boolean =
+        spec.kind == BnbColumnKind.BOOLEAN ||
+            (spec.kind == BnbColumnKind.INTEGER &&
+                spec.exactLower != null && spec.exactUpper != null &&
+                spec.exactLower >= BigFraction.ZERO && spec.exactUpper <= BigFraction.ONE)
 
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
     private fun tryFoldUnconditionalBound(
