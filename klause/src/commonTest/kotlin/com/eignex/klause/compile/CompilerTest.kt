@@ -217,9 +217,9 @@ class CompilerTest {
             "emptyMddTransitions" to MddExpr(x, listOf(1, 1), listOf(0, 0), emptyList(), 0, listOf(0)),
             "emptyMddAccepting" to MddExpr(x, listOf(1, 1), listOf(0, 3), listOf(0, 1, 0), 0, emptyList()),
             "emptyCostRegularTransitions" to
-                CostRegularExpr(x, 1, 2, listOf(0, 0), listOf(0, 0), 0, listOf(0), c),
+                CostRegularExpr(x, 1, 2, listOf(0, 0), listOf(0, 0), 1, listOf(1), c),
             "emptyCostRegularAccepting" to
-                CostRegularExpr(x, 1, 2, listOf(1, 1), listOf(1, 1), 0, emptyList(), c),
+                CostRegularExpr(x, 1, 2, listOf(1, 1), listOf(1, 1), 1, emptyList(), c),
             "emptyCostMddTransitions" to
                 CostMddExpr(x, listOf(1, 1), listOf(0, 0), emptyList(), 0, listOf(0), c),
             "emptyCostMddAccepting" to

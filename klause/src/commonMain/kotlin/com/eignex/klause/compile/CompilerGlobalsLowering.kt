@@ -140,7 +140,11 @@ internal fun Lowering.assertCostRegular(expr: CostRegularExpr) {
     val n = expr.seq.size
     val numStates = expr.numStates
     val numSymbols = expr.numSymbols
-    val off = expr.symbolOffset
+    val off = expr.symbolOffset.toLong()
+    require(numStates >= 1) { "cost_regular: numStates must be ≥ 1" }
+    require(expr.initial in 1..numStates) {
+        "cost_regular: initial (${expr.initial}) out of [1, $numStates]"
+    }
     if (n == 0) {
         if (expr.initial !in expr.accepting) assertFalse()
         else assertExpr(IntCompare(expr.cost, IntCmpOp.EQ, IntLit(0)))
@@ -151,13 +155,17 @@ internal fun Lowering.assertCostRegular(expr: CostRegularExpr) {
         for (s in 0 until numSymbols) {
             val dst = expr.transitions[q * numSymbols + s]
             if (dst == 0) continue // FlatZinc `regular` convention: 0 means no transition
+            require(dst in 1..numStates) {
+                "cost_regular: transition target ($dst) out of [0, $numStates]"
+            }
             layer.add(q.toLong())
-            layer.add((s + off).toLong())
+            layer.add(s.toLong() + off)
             layer.add((dst - 1).toLong())
             layer.add(expr.weights[q * numSymbols + s].toLong())
         }
     }
-    if (expr.accepting.isEmpty() || layer.isEmpty()) {
+    val accepting = expr.accepting.filter { it in 1..numStates }.map { it - 1 }.distinct().toIntArray()
+    if (accepting.isEmpty() || layer.isEmpty()) {
         assertFalse()
         return
     }
@@ -168,8 +176,8 @@ internal fun Lowering.assertCostRegular(expr: CostRegularExpr) {
         numStatesPerLayer = IntArray(n + 1) { numStates },
         layerStarts = IntArray(n + 1) { it * layerSize },
         transitions = LongArray(n * layerSize) { layerArr[it % layerSize] },
-        initial = expr.initial,
-        accepting = expr.accepting.toIntArray(),
+        initial = expr.initial - 1,
+        accepting = accepting,
         recordStride = 4,
         costExpr = expr.cost,
     )
