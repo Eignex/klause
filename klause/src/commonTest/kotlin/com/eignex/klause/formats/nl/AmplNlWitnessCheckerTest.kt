@@ -309,7 +309,7 @@ class AmplNlWitnessCheckerTest {
 
     @Test
     fun `direct checking should decide large exact all-different rows`() {
-        fun allDiffModel(values: List<Int>): String = nlHeaderRows("1 0 0 0 1") + buildString {
+        fun allDiffModel(values: List<Int>): String = nlHeaderRows("1 0 0 0 0 1") + buildString {
             appendLine("L0")
             appendLine("o74")
             appendLine(values.size)
@@ -326,7 +326,7 @@ class AmplNlWitnessCheckerTest {
 
     @Test
     fun `direct checking should decide mixed exact and inexact all-different rows`() {
-        fun logicalAllDiff(operands: List<String>): String = nlHeaderRows("1 0 0 0 1") + buildString {
+        fun logicalAllDiff(operands: List<String>): String = nlHeaderRows("1 0 0 0 0 1") + buildString {
             appendLine("L0")
             appendLine("o74")
             appendLine(operands.size)
