@@ -88,6 +88,7 @@ internal fun Factor.buildInvariantProjection(domains: Array<IntDomain>?): Invari
 
     is Mdd -> MddInvariant(
         seq, numStatesPerLayer, layerStarts, transitions, initial, accepting, recordStride, cost, symbolHi,
+        deterministicCost = cost < 0 || isDeterministic,
     )
 
     is NValue -> NValueInvariant(

@@ -19,6 +19,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.collections.LongHashSet
 
 /**
  * Acceptance by a layered multi-valued decision diagram with `seq.size + 1` state layers. Layer `i` of
@@ -69,6 +70,28 @@ class Mdd(
                 }
             }
         }
+    }
+
+    // True when every `(layer, src, symbol)` has at most one outgoing transition, so every accepted word has a unique
+    // path weight. Thread-safe because an immutable Mdd can be shared across portfolio workers.
+    internal val isDeterministic: Boolean by lazy(LazyThreadSafetyMode.PUBLICATION) { computeDeterministic() }
+
+    private fun computeDeterministic(): Boolean {
+        if (symbolHi != null) return false
+        for (layer in seq.indices) {
+            val seenByState = arrayOfNulls<LongHashSet>(numStatesPerLayer[layer])
+            var p = layerStarts[layer]
+            val end = layerStarts[layer + 1]
+            while (p < end) {
+                val src = transitions[p].toInt()
+                if (src in seenByState.indices) {
+                    val set = seenByState[src] ?: LongHashSet().also { seenByState[src] = it }
+                    if (!set.add(transitions[p + 1])) return false
+                }
+                p += recordStride
+            }
+        }
+        return true
     }
 
     internal fun recordSymbolHi(p: Int): Long = symbolHi?.get(p / recordStride) ?: transitions[p + 1]

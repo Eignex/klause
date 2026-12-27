@@ -21,8 +21,8 @@ import com.eignex.klause.ir.IntVars
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.localsearch.LocalSearchModel
-import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.model.CostMddExpr
 import com.eignex.klause.model.CostRegularExpr
 import com.eignex.klause.model.FactorConstraint
@@ -48,7 +48,6 @@ import com.eignex.klause.schema.lexLt
 import com.eignex.skema.SchemaDef
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -451,13 +450,47 @@ class CompilerNativeFactorsTest {
             samples.map { it.intValue(0) to it.intValue(1) }.toSet(),
         )
 
-        val ls = LocalSearchState(LocalSearchModel.open(branched.problem), Random(0))
-        ls.assignment.setInt(0, 1L)
-        for ((costVal, expectedCost) in listOf(0L to 0L, 1L to 1L, 2L to 0L)) {
-            ls.assignment.setInt(1, costVal)
-            ls.recompute()
-            assertEquals(expectedCost, ls.cost)
+        val lsUnsat = LocalSearchSolver(fixedUnsat.problem.bake())
+            .solve(LocalSearchParams(maxFlips = 50, randomSeed = 0L))
+        assertTrue(lsUnsat !is SolveResult.Sat)
+
+        val lsSat = assertIs<SolveResult.Sat>(
+            LocalSearchSolver(branched.problem.bake()).solve(LocalSearchParams(maxFlips = 200, randomSeed = 0L)),
+        )
+        assertEquals(1L, lsSat.assignment.intValue(0))
+        assertTrue(lsSat.assignment.intValue(1) in setOf(0L, 2L))
+
+        val layers = 30
+        val entries = LinkedHashMap<String, SchemaEntry>()
+        val seqRefs = List(layers) { i ->
+            entries["x$i"] = IntSpec(1, 1)
+            IntRef("x$i")
         }
+        entries["c"] = IntSpec(0, 0)
+        val transitions = buildList {
+            for (i in 0 until layers) {
+                addAll(listOf(0, 1, 0, 0))
+                addAll(listOf(0, 1, 0, 1 shl i))
+            }
+        }
+        entries["m"] = NamedConstraint(
+            CostMddExpr(
+                seq = seqRefs,
+                numStatesPerLayer = List(layers + 1) { 1 },
+                layerStarts = List(layers + 1) { it * 8 },
+                transitions = transitions,
+                initial = 0,
+                accepting = listOf(0),
+                cost = IntRef("c"),
+            ),
+        )
+        val deepCompiled = SchemaDef(entries).compile()
+        assertIs<SolveResult.Sat>(
+            BacktrackSolver(deepCompiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        assertIs<SolveResult.Sat>(
+            LocalSearchSolver(deepCompiled.problem.bake()).solve(LocalSearchParams(maxFlips = 20, randomSeed = 0L)),
+        )
     }
 }
 

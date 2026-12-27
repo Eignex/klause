@@ -69,6 +69,10 @@ object BuiltInScoringProjectionProvider : ScoringProjectionProvider {
         ScoringCapability.HEURISTIC, AssignmentCheckCapability.SOURCE_CERTIFICATION, null,
         { view, domains -> view.buildInvariantProjection(domains) }, true,
     )
+    private val heuristicUnchecked = ScoringProjection(
+        ScoringCapability.HEURISTIC, AssignmentCheckCapability.UNSUPPORTED, null,
+        { view, domains -> view.buildInvariantProjection(domains) }, true,
+    )
     private val continuous = inert(AssignmentCheckCapability.SOURCE_CERTIFICATION, CONTINUOUS_ENFORCEMENT)
     private val emptyDomain = inert(AssignmentCheckCapability.SOURCE_CERTIFICATION,
         "Empty real membership is enforced by finite propagation and exact source certification.")
@@ -103,7 +107,8 @@ object BuiltInScoringProjectionProvider : ScoringProjectionProvider {
         is RealFunction -> continuous
         is GaussianXor -> redundant
         is SymmetryHandling -> symmetry
-        is Table, is ConflictTable, is RootedTree, is Mdd, is Regular, is SparseRegular, is GlobalCardinality,
+        is Mdd -> if (factor.cost < 0 || factor.isDeterministic) graded else heuristicUnchecked
+        is Table, is ConflictTable, is RootedTree, is Regular, is SparseRegular, is GlobalCardinality,
         is NValue, is SymmetricAllDifferent, is Inverse, is ValuePrecede, is DivMod, is Increasing,
         is Circuit, is Cumulative, is Reified, is BinPacking, is Diffn,
         is ComparisonClause, is Xor, is LexLess, is Sort, is AllDifferentTuples -> graded

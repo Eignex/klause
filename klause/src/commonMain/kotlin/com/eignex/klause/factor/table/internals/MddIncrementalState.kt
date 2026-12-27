@@ -12,7 +12,6 @@ import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.LongHashSet
 
 // Reversible, delta-driven layered-MDD filtering. Each layer keeps forward and backward reachability; a symbol at
 // position i survives iff a forward-reachable state transitions on it to a backward-reachable state. A fire
@@ -489,48 +488,55 @@ internal class MddIncrementalState(
         return minRem to maxRem
     }
 
-    // Exact path-cost attainability when every sequence variable and `cost` are fixed on a non-deterministic diagram.
-    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
+    // Exact O(n)-space path-cost attainability when every sequence variable and `cost` are fixed on a
+    // non-deterministic diagram. Backward bounds prune unreachable prefixes and immediately confirm extreme sums.
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
     private fun attainableFixedCost(state: PropagationState, target: Long): Boolean {
         val inf = Long.MAX_VALUE / 4
         val (minRem, maxRem) = backwardFixedCostBounds(state, inf)
-        if (initial !in 0 until numStatesPerLayer[0] || target !in minRem[0][initial]..maxRem[0][initial]) return false
-        var cur = arrayOfNulls<LongHashSet>(numStatesPerLayer[0])
-        cur[initial] = LongHashSet().also { it.add(0L) }
-        for (i in 0 until n) {
-            val sym = state.intDomains[seq[i]].min
-            val numN = numStatesPerLayer[i + 1]
-            val head = fwdHead[i]
-            val ptr = fwdPtr[i]
-            val next = arrayOfNulls<LongHashSet>(numN)
-            for (src in cur.indices) {
-                val weights = cur[src] ?: continue
-                for (k in head[src] until head[src + 1]) {
-                    owner.checkFiniteWork()
-                    val p = ptr[k]
-                    val dst = transitions[p + 2].toInt()
-                    if (dst !in 0 until numN || minRem[i + 1][dst] == inf) continue
-                    if (sym !in transitions[p + 1]..recordHi(p)) continue
-                    val ww = transitions[p + 3]
-                    val dMin = minRem[i + 1][dst]
-                    val dMax = maxRem[i + 1][dst]
-                    var dstSet = next[dst]
-                    weights.forEach { acc ->
-                        owner.checkFiniteWork()
-                        val sum = acc + ww
-                        if (target in (sum + dMin)..(sum + dMax)) {
-                            val set = dstSet ?: LongHashSet().also {
-                                next[dst] = it
-                                dstSet = it
-                            }
-                            set.add(sum)
-                        }
-                    }
-                }
+        if (initial !in 0 until numStatesPerLayer[0]) return false
+        val rootMin = minRem[0][initial]
+        val rootMax = maxRem[0][initial]
+        if (rootMin == inf || target !in rootMin..rootMax) return false
+        if (target == rootMin || target == rootMax) return true
+        val syms = LongArray(n) { state.intDomains[seq[it]].min }
+        val stateStack = IntArray(n + 1)
+        val edgeStack = IntArray(n + 1)
+        val accStack = LongArray(n + 1)
+        stateStack[0] = initial
+        edgeStack[0] = fwdHead[0][initial]
+        accStack[0] = 0L
+        var depth = 0
+        while (depth >= 0) {
+            owner.checkFiniteWork()
+            val src = stateStack[depth]
+            val k = edgeStack[depth]
+            if (k >= fwdHead[depth][src + 1]) {
+                depth--
+                continue
             }
-            cur = next
+            edgeStack[depth] = k + 1
+            val p = fwdPtr[depth][k]
+            val dst = transitions[p + 2].toInt()
+            val numN = numStatesPerLayer[depth + 1]
+            if (dst !in 0 until numN || minRem[depth + 1][dst] == inf) continue
+            if (syms[depth] !in transitions[p + 1]..recordHi(p)) continue
+            val nextAcc = accStack[depth] + transitions[p + 3]
+            val dMin = minRem[depth + 1][dst]
+            val dMax = maxRem[depth + 1][dst]
+            if (target !in (nextAcc + dMin)..(nextAcc + dMax)) continue
+            if (nextAcc + dMin == target || nextAcc + dMax == target) return true
+            if (depth + 1 == n) {
+                if (nextAcc == target) return true
+                continue
+            }
+            val nextDepth = depth + 1
+            stateStack[nextDepth] = dst
+            edgeStack[nextDepth] = fwdHead[nextDepth][dst]
+            accStack[nextDepth] = nextAcc
+            depth = nextDepth
         }
-        return accepting.any { s -> s in cur.indices && cur[s]?.contains(target) == true }
+        return false
     }
 
     // A pruned position's reason, or the cost bound's (argument 1 for the lower bound), recorded lazily.

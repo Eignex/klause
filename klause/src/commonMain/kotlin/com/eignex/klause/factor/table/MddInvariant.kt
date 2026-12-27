@@ -11,8 +11,6 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.SteppedIntInvariant
 import com.eignex.klause.localsearch.attemptMoves
-import com.eignex.util.arrays.binarySearchLong
-import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntObjectMap
 
 @Suppress("LongParameterList", "TooManyFunctions")
@@ -26,6 +24,7 @@ internal class MddInvariant(
     private val recordStride: Int,
     private val cost: Int,
     private val symbolHi: LongArray? = null,
+    private val deterministicCost: Boolean = cost < 0,
 ) : SteppedIntInvariant {
 
     private fun recordHi(p: Int): Long = symbolHi?.get(p / recordStride) ?: transitions[p + 1]
@@ -53,27 +52,6 @@ internal class MddInvariant(
 
     // A variable repeated across positions falls back to a full DP recompute.
     private val positionsByVar: MutableIntObjectMap<IntArray> = positionsByVariable(seq)
-
-    // Non-deterministic cost diagrams can accept one word along multiple distinct-weight paths.
-    private val deterministicCost: Boolean = cost < 0 || isDeterministicDiagram()
-
-    @Suppress("NestedBlockDepth")
-    private fun isDeterministicDiagram(): Boolean {
-        if (symbolHi != null) return false
-        for (layer in seq.indices) {
-            val seenByState = arrayOfNulls<LongHashSet>(numStatesPerLayer[layer])
-            var duplicate = false
-            forEachRecord(layer) { record ->
-                if (duplicate) return@forEachRecord
-                val src = transitions[record].toInt()
-                if (src !in seenByState.indices) return@forEachRecord
-                val set = seenByState[src] ?: LongHashSet().also { seenByState[src] = it }
-                if (!set.add(transitions[record + 1])) duplicate = true
-            }
-            if (duplicate) return false
-        }
-        return true
-    }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val st = buildState(state)
@@ -128,23 +106,34 @@ internal class MddInvariant(
     private fun refreshCachedWeights(state: LocalSearchState, st: MddLsState) {
         if (cost < 0 || st.distance != 0) {
             st.weight = null
-            st.weights = null
+            st.hasWeightBounds = false
             return
         }
         if (deterministicCost) {
             st.weight = acceptedWeight({}) { state.assignment.intValue(seq[it]) }
-            st.weights = null
+            st.hasWeightBounds = false
+            return
+        }
+        st.weight = null
+        val bounds = acceptedWeightBounds({}) { state.assignment.intValue(seq[it]) }
+        if (bounds == null) {
+            st.hasWeightBounds = false
         } else {
-            st.weight = null
-            st.weights = acceptedWeights({}) { state.assignment.intValue(seq[it]) }
+            st.minWeight = bounds.first
+            st.maxWeight = bounds.second
+            st.hasWeightBounds = true
         }
     }
 
     private fun cachedCostGap(state: LocalSearchState, st: MddLsState, intVar: Int = -1, newValue: Long = 0L): Long {
         val value = if (intVar == cost) newValue else state.assignment.intValue(cost)
         st.weight?.let { weight -> return if (value > weight) value - weight else weight - value }
-        st.weights?.let { weights -> return closestWeightGap(weights, value) }
-        return 0L
+        if (!st.hasWeightBounds) return 0L
+        return when {
+            value < st.minWeight -> st.minWeight - value
+            value > st.maxWeight -> value - st.maxWeight
+            else -> 0L
+        }
     }
 
     private fun updateLayer(state: LocalSearchState, st: MddLsState, layer: Int, forward: Boolean): Boolean {
@@ -225,10 +214,10 @@ internal class MddInvariant(
         }
         st.distance = best
         st.weight = null
-        st.weights = null
+        st.hasWeightBounds = false
         if (cost >= 0 && best == 0) {
             if (!deterministicCost) {
-                st.weights = acceptedWeights({}) { state.assignment.intValue(seq[it]) }
+                yieldAll(refreshWeightBoundsSteps(state, st))
                 return@sequence
             }
             var current = initial
@@ -285,8 +274,8 @@ internal class MddInvariant(
         state.violationSoftCap,
     )
 
-    // Distance of the cost variable from the closest accepted path weight; `intVar` -1 means the current assignment.
-    // Zero while the word is not accepted, which the accept distance already charges.
+    // Distance of the cost variable from the accepted path weight (or the min/max accepting path weight interval
+    // for a non-deterministic diagram, whose exact attainability is certified by MddPropagator).
     private fun costGap(state: LocalSearchState, intVar: Int, newValue: Long): Long {
         if (cost < 0) return 0L
         val c = if (intVar == cost) newValue else state.assignment.intValue(cost)
@@ -296,55 +285,107 @@ internal class MddInvariant(
             } ?: return 0L
             return if (c > weight) c - weight else weight - c
         }
-        val weights = acceptedWeights(state::checkScoringWork) { i ->
+        val (minW, maxW) = acceptedWeightBounds(state::checkScoringWork) { i ->
             if (seq[i] == intVar) newValue else state.assignment.intValue(seq[i])
         } ?: return 0L
-        return closestWeightGap(weights, c)
+        return when {
+            c < minW -> minW - c
+            c > maxW -> c - maxW
+            else -> 0L
+        }
     }
 
-    // Sorted distinct weights of all accepting paths for `symbolAt`, or null when the word is not accepted.
-    @Suppress("NestedBlockDepth")
-    private inline fun acceptedWeights(poll: () -> Unit, symbolAt: (Int) -> Long): LongArray? {
+    // Polynomial O(n * E) min/max accepting path weights for `symbolAt`, or null when the word is not accepted.
+    private inline fun acceptedWeightBounds(poll: () -> Unit, symbolAt: (Int) -> Long): Pair<Long, Long>? {
+        val inf = Long.MAX_VALUE / 4
         if (initial !in 0 until numStatesPerLayer[0]) return null
-        var cur = arrayOfNulls<LongHashSet>(numStatesPerLayer[0])
-        cur[initial] = LongHashSet().also { it.add(0L) }
+        var minCur = LongArray(numStatesPerLayer[0]) { inf }
+        var maxCur = LongArray(numStatesPerLayer[0]) { -inf }
+        minCur[initial] = 0L
+        maxCur[initial] = 0L
         for (layer in seq.indices) {
             val sym = symbolAt(layer)
             val numN = numStatesPerLayer[layer + 1]
-            val next = arrayOfNulls<LongHashSet>(numN)
+            val minNext = LongArray(numN) { inf }
+            val maxNext = LongArray(numN) { -inf }
             forEachRecord(layer) { record ->
                 poll()
                 val src = transitions[record].toInt()
-                val weights = if (src in cur.indices) cur[src] else null
-                if (weights == null || !recordMatches(record, sym)) return@forEachRecord
+                if (src !in minCur.indices || minCur[src] == inf || !recordMatches(record, sym)) return@forEachRecord
                 val dst = transitions[record + 2].toInt()
                 if (dst !in 0 until numN) return@forEachRecord
                 val ww = if (recordStride == 4) transitions[record + 3] else 0L
-                val dstSet = next[dst] ?: LongHashSet().also { next[dst] = it }
-                weights.forEach { acc ->
-                    poll()
-                    dstSet.add(acc + ww)
-                }
+                minNext[dst] = minOf(minNext[dst], minCur[src] + ww)
+                maxNext[dst] = maxOf(maxNext[dst], maxCur[src] + ww)
             }
-            cur = next
+            minCur = minNext
+            maxCur = maxNext
         }
-        val accepted = LongHashSet()
+        var lo = inf
+        var hi = -inf
         for (s in accepting) {
             poll()
-            if (s in cur.indices) cur[s]?.forEach { w -> accepted.add(w) }
+            if (s in minCur.indices && minCur[s] != inf) {
+                lo = minOf(lo, minCur[s])
+                hi = maxOf(hi, maxCur[s])
+            }
         }
-        if (accepted.isEmpty()) return null
-        return accepted.toLongArray().also { it.sort() }
+        return if (lo == inf) null else lo to hi
     }
 
-    private fun closestWeightGap(sorted: LongArray, target: Long): Long {
-        val pos = sorted.binarySearchLong(target)
-        if (pos >= 0) return 0L
-        val ins = -pos - 1
-        var best = Long.MAX_VALUE
-        if (ins < sorted.size) best = minOf(best, sorted[ins] - target)
-        if (ins > 0) best = minOf(best, target - sorted[ins - 1])
-        return best
+    // Resumable O(n * E) weight-bounds sweep for `applyIntSetSteps` so non-deterministic updates observe cancellation.
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
+    private fun refreshWeightBoundsSteps(state: LocalSearchState, st: MddLsState): Sequence<Unit> = sequence {
+        val inf = Long.MAX_VALUE / 4
+        if (initial !in 0 until numStatesPerLayer[0]) return@sequence
+        var minCur = LongArray(numStatesPerLayer[0]) { inf }
+        var maxCur = LongArray(numStatesPerLayer[0]) { -inf }
+        minCur[initial] = 0L
+        maxCur[initial] = 0L
+        var work = 0
+        for (layer in seq.indices) {
+            val sym = state.assignment.intValue(seq[layer])
+            val numN = numStatesPerLayer[layer + 1]
+            val minNext = LongArray(numN) { inf }
+            val maxNext = LongArray(numN) { -inf }
+            var record = layerStarts[layer]
+            val end = layerStarts[layer + 1]
+            while (record < end) {
+                if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
+                    yield(Unit)
+                    work = 0
+                }
+                val src = transitions[record].toInt()
+                if (src in minCur.indices && minCur[src] != inf && recordMatches(record, sym)) {
+                    val dst = transitions[record + 2].toInt()
+                    if (dst in 0 until numN) {
+                        val ww = if (recordStride == 4) transitions[record + 3] else 0L
+                        minNext[dst] = minOf(minNext[dst], minCur[src] + ww)
+                        maxNext[dst] = maxOf(maxNext[dst], maxCur[src] + ww)
+                    }
+                }
+                record += recordStride
+            }
+            minCur = minNext
+            maxCur = maxNext
+        }
+        var lo = inf
+        var hi = -inf
+        for (s in accepting) {
+            if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
+                yield(Unit)
+                work = 0
+            }
+            if (s in minCur.indices && minCur[s] != inf) {
+                lo = minOf(lo, minCur[s])
+                hi = maxOf(hi, maxCur[s])
+            }
+        }
+        if (lo != inf) {
+            st.minWeight = lo
+            st.maxWeight = hi
+            st.hasWeightBounds = true
+        }
     }
 
     // The weight of the path the word `symbolAt` traces, or null when it is not accepted.
@@ -430,11 +471,12 @@ internal class MddInvariant(
                     return
                 }
             } else {
-                val weights = acceptedWeights(state::checkScoringWork) { state.assignment.intValue(seq[it]) }
-                if (weights != null) {
+                val bounds = acceptedWeightBounds(state::checkScoringWork) { state.assignment.intValue(seq[it]) }
+                if (bounds != null) {
                     val costDom = state.rootDomains[cost]
-                    for (w in weights) {
-                        if (w in costDom) sink.addChannelingIntSet(state, cost, w)
+                    if (bounds.first in costDom) sink.addChannelingIntSet(state, cost, bounds.first)
+                    if (bounds.second != bounds.first && bounds.second in costDom) {
+                        sink.addChannelingIntSet(state, cost, bounds.second)
                     }
                     return
                 }
@@ -619,5 +661,7 @@ private class MddLsState(val forward: Array<IntArray>, val backward: Array<IntAr
     val scratch = IntArray(forward.maxOf { it.size })
     var distance = 0
     var weight: Long? = null
-    var weights: LongArray? = null
+    var minWeight: Long = 0L
+    var maxWeight: Long = 0L
+    var hasWeightBounds: Boolean = false
 }
