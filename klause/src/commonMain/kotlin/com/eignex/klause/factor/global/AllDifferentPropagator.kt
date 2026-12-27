@@ -62,18 +62,17 @@ internal class AllDifferentPropagator(
             }
             return true
         }
-        val filtered: IntArray = if (presents.isEmpty()) {
-            IntArray(vars.size) { it }
+        val filteredVars: IntArray = if (presents.isEmpty()) {
+            vars
         } else {
             val acc = IntArrayList()
             for (i in vars.indices) {
-                if (OptionalPresence.isDefinitelyPresent(presents, i, state)) acc.add(i)
+                if (OptionalPresence.isDefinitelyPresent(presents, i, state)) acc.add(vars[i])
             }
-            IntArray(acc.size) { acc[it] }
+            if (acc.size < 2) return true
+            acc.toIntArray()
         }
-        val n = filtered.size
-        if (n < 2) return true
-        val filteredVars = IntArray(n) { vars[filtered[it]] }
+        if (filteredVars.size < 2) return true
         val cache = (state.refPayload[factorId] as? ReginCache)
             ?: ReginCache().also { state.refPayload[factorId] = it }
         cache.conflictVars = null

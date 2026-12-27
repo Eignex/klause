@@ -220,6 +220,28 @@ class DatatypeTheoryComponentTest {
         assertEquals(1, snap.constructorForRep(cc.representative(y))?.ctorIndex)
     }
 
+    @Test
+    fun `occurs check rejects datatype cycles through array fields`() {
+        val arrays = ArrayTheoryComponent(cc)
+        arrays.registerArraySort(arrSort, boolSort, dtSortA)
+        val combined = DatatypeTheoryComponent(
+            cc = cc,
+            isFiniteNonDatatypeSort = { it == boolSort },
+        ).also { it.attachArrays(arrays) }
+        combined.registerDatatypeGroup(
+            listOf(dtSortA to listOf(constructor("leaf"), constructor("node", "children" to arrSort))),
+        )
+        val a = cc.addConstant(arrSort)
+        val flag = cc.addConstant(boolSort)
+        val read = arrays.addSelect(a, flag)
+        val node = combined.addConstructor(dtSortA, 1, intArrayOf(a))
+
+        val session = startedSession(0, cc, arrays, combined)
+        session.addUnits(cc.equalityLiteral(session, read, node)!!)
+
+        assertIs<SearchResult.Exhausted>(solveAtRoot(session))
+    }
+
     private fun constructor(name: String, vararg fields: Pair<String, Int>) =
         DatatypeConstructorSpec(name, fields.map { it.second }.toIntArray(), fields.map { it.first })
 

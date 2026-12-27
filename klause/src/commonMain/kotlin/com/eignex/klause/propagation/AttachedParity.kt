@@ -6,7 +6,6 @@ import com.eignex.klause.factor.bool.GaussianXor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.IntHashSet
 
 // Per-session in-search GaussianXor component attached to a live PropagationState at a safe root.
 // Fires alongside native or general clause propagation and explains deductions and conflicts with
@@ -27,6 +26,7 @@ internal class AttachedParity(val factor: GaussianXor) {
         try {
             if (propagator.propagateIncremental(state, cache)) return null
             val reason = cache.conflict
+            state.nativeConflictClause = -1
             state.nativeConflictReason = reason
             state.conflictLevels = conflictLevelsOf(state, reason)
             return state.conflictLevels
@@ -50,11 +50,12 @@ internal class AttachedParity(val factor: GaussianXor) {
 
     private fun conflictLevelsOf(state: PropagationState, reason: IntArray?): IntArray {
         if (reason == null || reason.isEmpty()) return emptyIntArray()
-        val levels = IntHashSet()
+        val levels = state.levelScratch
+        levels.clear()
         for (literal in reason) {
             val level = state.booleanReasons.levelAt(Lit.variable(literal))
             if (level > 0) levels.add(level)
         }
-        return levels.toIntArray()
+        return if (levels.isEmpty()) emptyIntArray() else levels.toIntArray()
     }
 }

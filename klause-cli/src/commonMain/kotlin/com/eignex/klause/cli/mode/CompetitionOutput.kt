@@ -3,7 +3,10 @@ package com.eignex.klause.cli.mode
 import com.eignex.klause.cli.output.BufferedBestOutput
 import com.eignex.klause.cli.output.Verdict
 
-internal class CompetitionOutput(override val streamFiniteWitness: Boolean = true) : BufferedBestOutput() {
+internal class CompetitionOutput(
+    override val streamFiniteWitness: Boolean = true,
+    enumerate: Boolean = false,
+) : BufferedBestOutput(streamEnumeratedWitness = enumerate) {
     override val commentPrefix: String = "c"
     override val streamObjective: Boolean = true
 

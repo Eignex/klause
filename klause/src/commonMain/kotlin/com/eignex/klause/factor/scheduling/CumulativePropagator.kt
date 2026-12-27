@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.internals.collectLinearTightenAnteced
 import com.eignex.klause.factor.scheduling.internals.CumulativeEff
 import com.eignex.klause.factor.scheduling.internals.CumulativeThetaTree
 import com.eignex.klause.factor.scheduling.internals.EdgeFindingOmegas
+import com.eignex.klause.factor.scheduling.internals.MandatoryProfile
 import com.eignex.klause.factor.scheduling.internals.schedulingBuffers
 import com.eignex.klause.factor.scheduling.internals.schedulingSort
 import com.eignex.klause.ir.Lit
@@ -71,10 +72,12 @@ internal class CumulativePropagator(
         when (p[0]) {
             TIME_TABLE -> shaveReason(p[1], lower = p[2] == 1, unpack(p, 3))
             EDGE -> edgeReason(p[1], tau = unpack(p, 2), omegaStart = unpack(p, 4), omegaEnd = unpack(p, 6))
-            REVERSE_EDGE -> {
-                for (v in intVars) domainOf(v)
-                for (i in 0 until n) if (present(i)) task(i)
-            }
+            REVERSE_EDGE -> reverseEdgeReason(
+                p[1],
+                tau = unpack(p, 2),
+                omegaStart = unpack(p, 4),
+                omegaEnd = unpack(p, 6),
+            )
             ENERGY -> energyReason(p[1], kind = p[2], xMin = unpack(p, 3), xMax = unpack(p, 5))
             else -> heightReason(p[1])
         }
@@ -145,74 +148,32 @@ internal class CumulativePropagator(
         state.finiteWork.checkNow()
         state.propagatorFailures.remove(this)
         if (n == 0) return true
-        // The energetic and profile-height passes do not need a fixed duration/demand/capacity snapshot, so
-        // they are the only filtering that fires while those are still ranges.
+        // Energetic reasoning, single-task demand checks, profile-height pruning, and time-tabling all operate
+        // on minimum durations/demands and maximum capacity, so they filter before waiting for fixed snapshots
+        // and catch easy profile conflicts before Θ-tree edge-finding.
         if (!energeticNaivePass(state)) return false
-        if (!profileHeightPass(state)) return false
+        val cap = capMax(state)
+        for (i in 0 until n) {
+            state.checkFiniteWork()
+            if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
+            val d = minDur(state, i)
+            val r = minHeight(state, i)
+            if (d > 0L && r > cap) {
+                return fail(state) {
+                    task(i)
+                    durGe(i, 1)
+                    resGe(i, cap + 1)
+                    capLe(r - 1)
+                }
+            }
+        }
+        if (!timeTableAndHeightPass(state, cap)) return false
         val eff = effectiveSnapshot(state) ?: return true
         val effDur = eff.dur
         val effRes = eff.res
         val effCap = eff.cap
-        for (i in 0 until n) {
-            state.checkFiniteWork()
-            if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-            if (effDur[i] > 0 && effRes[i] > effCap) {
-                return fail(state) {
-                    task(i)
-                    durGe(i, 1)
-                    resGe(i, effCap + 1)
-                    capLe(effRes[i] - 1)
-                }
-            }
-        }
         if (!edgeFindingPass(state, effDur, effRes, effCap)) return false
         if (!edgeFindingPass(state, effDur, effRes, effCap, reverse = true)) return false
-        val profile = state.schedulingBuffers().profile(n)
-        for (i in 0 until n) {
-            state.checkFiniteWork()
-            if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-            val d = effDur[i]
-            val r = effRes[i]
-            if (d <= 0L || r <= 0L) continue
-            val dom = state.intDomains[starts[i]]
-            profile.addTask(lst = dom.max, est = dom.min, duration = d, resource = r)
-        }
-        if (!profile.build(effCap)) return fail(state) { overloadAt(profile.overloadTime, -1) }
-        for (i in 0 until n) {
-            state.checkFiniteWork()
-            if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-            val d = effDur[i]
-            val r = effRes[i]
-            if (d <= 0L || r <= 0L) continue
-            val v = starts[i]
-            val dom = state.intDomains[v]
-            if (dom.min == dom.max) continue
-            val oldMin = dom.min
-            val oldMax = dom.max
-            val lstI = oldMax
-            val ectI = saturatedAdd(oldMin, d)
-            val ownsMandatory = lstI < ectI
-            var newMin = oldMin
-            while (newMin <= state.intDomains[v].max) {
-                state.checkFiniteWork()
-                if (profile.overloadsAt(newMin, saturatedAdd(newMin, d), r, effCap, ownsMandatory, lstI, ectI)) {
-                    newMin++
-                } else {
-                    break
-                }
-            }
-            if (newMin != oldMin && !tightenMin(state, v, newMin) { packed(TIME_TABLE, i, 1, newMin) }) return false
-            var newMax = state.intDomains[v].max
-            while (newMax >= state.intDomains[v].min) {
-                state.checkFiniteWork()
-                if (profile.overloadsAt(newMax, saturatedAdd(newMax, d), r, effCap, ownsMandatory, lstI, ectI)) {
-                    newMax--
-                } else {
-                    break
-                }
-            }
-            if (newMax != oldMax && !tightenMax(state, v, newMax) { packed(TIME_TABLE, i, 0, newMax) }) return false
-        }
         val subset = unarySubset?.takeIf { state.cumulativeUnarySubsets } ?: return true
         subset.clearFailure(state)
         if (subset.propagate(state, factorId)) return true
@@ -309,33 +270,92 @@ internal class CumulativePropagator(
         return true
     }
 
-    // Profile-based resource-height pruning. A mandatory profile built
-    // from each present task's compulsory part `[start.max, start.min + minDur)` at its *minimum*
-    // demand bounds how tall a task spanning a peak may be: `height ≤ capacity − (peak − ownMin)`.
-    // Sharper than the energetic area bound at a tall, narrow compulsory peak inside a long window.
-    // Bounds-only on min demands, so it is sound while heights are still ranges.
+    // Combined mandatory-profile pass: builds the compulsory profile once from minimum durations/demands and
+    // maximum capacity, applies profile-based height pruning when demands are variables, then shaves starts by
+    // jumping directly past overloaded profile segments.
     @Suppress("ReturnCount")
-    private fun profileHeightPass(state: PropagationState): Boolean {
-        if (resourceVars.isEmpty()) return true
-        val cap = capMax(state)
+    private fun timeTableAndHeightPass(state: PropagationState, cap: Long): Boolean {
         val profile = state.schedulingBuffers().profile(n)
         for (i in 0 until n) {
             state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-            val start = state.intDomains[starts[i]]
-            val h = minHeight(state, i)
-            if (h > 0) profile.addTask(start.max, start.min, minDur(state, i), h)
+            val d = minDur(state, i)
+            val r = minHeight(state, i)
+            if (d <= 0L || r <= 0L) continue
+            val dom = state.intDomains[starts[i]]
+            profile.addTask(lst = dom.max, est = dom.min, duration = d, resource = r)
         }
         if (!profile.build(cap)) return fail(state) { overloadAt(profile.overloadTime, -1) }
+        if (profile.segCount == 0) return true
+        if (resourceVars.isNotEmpty()) {
+            for (i in 0 until n) {
+                state.checkFiniteWork()
+                if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
+                val start = state.intDomains[starts[i]]
+                val lst = start.max
+                val ect = saturatedAdd(start.min, minDur(state, i))
+                if (lst >= ect) continue
+                val newUb = cap - (profile.maxLevelOver(lst, ect) - minHeight(state, i))
+                if (!tightenMax(state, resourceVars[i], newUb) { intArrayOf(HEIGHT, i) }) return false
+            }
+        }
         for (i in 0 until n) {
             state.checkFiniteWork()
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
-            val lst = state.intDomains[starts[i]].max
-            val ect = saturatedAdd(state.intDomains[starts[i]].min, minDur(state, i))
-            if (lst >= ect) continue
-            val newUb = cap - (profile.maxLevelOver(lst, ect) - minHeight(state, i))
-            if (!tightenMax(state, resourceVars[i], newUb) { intArrayOf(HEIGHT, i) }) return false
+            val d = minDur(state, i)
+            val r = minHeight(state, i)
+            if (d <= 0L || r <= 0L) continue
+            if (!shaveAgainstProfile(state, profile, i, d, r, cap)) return false
         }
+        return true
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun shaveAgainstProfile(
+        state: PropagationState,
+        profile: MandatoryProfile,
+        i: Int,
+        d: Long,
+        r: Long,
+        cap: Long,
+    ): Boolean {
+        val v = starts[i]
+        val dom = state.intDomains[v]
+        if (dom.min == dom.max) return true
+        val oldMin = dom.min
+        val oldMax = dom.max
+        val lstI = oldMax
+        val ectI = saturatedAdd(oldMin, d)
+        val ownsMandatory = lstI < ectI
+        val foundMin = profile.earliestFeasibleStart(
+            oldMin,
+            oldMax,
+            d,
+            r,
+            cap,
+            ownsMandatory,
+            lstI,
+            ectI,
+        ) { state.checkFiniteWork() }
+        val newMin = profile.shavedBound
+        if (!foundMin) return fail(state) { shaveConflictReason(i) }
+        if (newMin != oldMin && !tightenMin(state, v, newMin) { packed(TIME_TABLE, i, 1, newMin) }) return false
+        val curDom = state.intDomains[v]
+        val curMin = curDom.min
+        val curMax = curDom.max
+        val foundMax = profile.latestFeasibleStart(
+            curMax,
+            curMin,
+            d,
+            r,
+            cap,
+            ownsMandatory,
+            lstI,
+            ectI,
+        ) { state.checkFiniteWork() }
+        val newMax = profile.shavedBound
+        if (!foundMax) return fail(state) { shaveConflictReason(i) }
+        if (newMax != curMax && !tightenMax(state, v, newMax) { packed(TIME_TABLE, i, 0, newMax) }) return false
         return true
     }
 
@@ -376,7 +396,7 @@ internal class CumulativePropagator(
                 energies[i] = mulExact(effDur[task], effRes[task])
                 totalEnergy = addExact(totalEnergy, energies[i])
             }
-            if (!envelopesFit(effCap, ests, lcts, totalEnergy, reverse)) return true
+            if (!envelopesFit(effCap, ests, lcts, totalEnergy)) return true
         } catch (_: CheckedLongOverflowException) {
             return true
         }
@@ -386,19 +406,13 @@ internal class CumulativePropagator(
 
     // Whether the scan, its tree and its reasons stay in range, throwing when a product or sum below does not.
     // Every time they multiply by a capacity lies between the earliest start and the latest completion, and every
-    // energy they add is at most `energy`. The forward reasons read starts this pass has already raised, which
-    // only their completions bound; a reverse reason cites whole domains and computes nothing.
-    private fun envelopesFit(
-        cap: Long,
-        ests: LongArray,
-        lcts: LongArray,
-        energy: Long,
-        reverse: Boolean,
-    ): Boolean {
+    // energy they add is at most `energy`. Both forward and reverse reasons read bounds this pass has already
+    // tightened, which only the completions bound.
+    private fun envelopesFit(cap: Long, ests: LongArray, lcts: LongArray, energy: Long): Boolean {
         val first = ests.min()
         val last = lcts.max()
         val lastEnvelope = mulExact(cap, last)
-        addExact(if (reverse) mulExact(cap, ests.max()) else lastEnvelope, energy)
+        addExact(lastEnvelope, energy)
         addExact(mulExact(cap, subExact(last, first)), energy)
         // An empty left subtree offers the sentinel plus the right subtree's energy, which must lose to the
         // right subtree's own envelope.
@@ -435,12 +449,7 @@ internal class CumulativePropagator(
             }
             val envTheta = tree.envOfTheta()
             if (envTheta > effCap * tau) return fail(state) {
-                if (reverse) {
-                    for (v in intVars) domainOf(v)
-                    for (i in 0 until n) if (present(i)) task(i)
-                } else {
-                    thetaOverload(tau)
-                }
+                if (reverse) thetaOverloadRev(tau) else thetaOverload(tau)
             }
             for (ki in k until m) {
                 state.checkFiniteWork()
@@ -453,16 +462,19 @@ internal class CumulativePropagator(
                 ).also { omegas = it }
                 val task = taskIds[i]
                 val newEst = windows.earliestStartAfter(k, effRes[task], effCap) ?: continue
+                val omegaStart = windows.windowStart
+                val omegaEnd = windows.windowEnd
                 if (reverse) {
                     val newMax = try {
                         subExact(subExact(0, newEst), effDur[task])
                     } catch (_: CheckedLongOverflowException) {
                         continue
                     }
-                    if (!tightenMax(state, starts[task], newMax) { intArrayOf(REVERSE_EDGE) }) return false
+                    val tightened = tightenMax(state, starts[task], newMax) {
+                        packed(REVERSE_EDGE, task, tau, omegaStart, omegaEnd)
+                    }
+                    if (!tightened) return false
                 } else {
-                    val omegaStart = windows.windowStart
-                    val omegaEnd = windows.windowEnd
                     val tightened = tightenMin(state, starts[task], newEst) {
                         packed(EDGE, task, tau, omegaStart, omegaEnd)
                     }
@@ -583,7 +595,32 @@ internal class CumulativePropagator(
                 hi = lastTime(old, d)
             }
             for (k in 0 until n) {
-                if (k == i || !present(k) || durMin(k) == 0L || resMin(k) == 0L) continue
+                if (k == i || !present(k) || durMin(k) <= 0L || resMin(k) <= 0L) continue
+                val partLo = lst(k)
+                val partHi = lastTime(est(k), durMin(k))
+                if (partLo > partHi || partHi < lo || partLo > hi) continue
+                task(k)
+                durGe(k, durMin(k))
+                resGe(k, resMin(k))
+                startLe(k, partLo)
+                startGe(k, startReaching(partHi, durMin(k)))
+            }
+            capLe(capMax())
+        }
+
+        // Every start in `i`'s current window is blocked by compulsory parts of other tasks.
+        fun shaveConflictReason(i: Int) {
+            task(i)
+            val d = durMin(i)
+            val r = resMin(i)
+            durGe(i, d)
+            resGe(i, r)
+            val lo = est(i)
+            val hi = lastTime(lst(i), d)
+            startGe(i, lo)
+            startLe(i, lst(i))
+            for (k in 0 until n) {
+                if (k == i || !present(k) || durMin(k) <= 0L || resMin(k) <= 0L) continue
                 val partLo = lst(k)
                 val partHi = lastTime(est(k), durMin(k))
                 if (partLo > partHi || partHi < lo || partLo > hi) continue
@@ -597,12 +634,22 @@ internal class CumulativePropagator(
         }
 
         private fun lct(k: Int): Long = lst(k) + durMin(k)
+        private fun estRev(k: Int): Long = -(lst(k) + durMin(k))
+        private fun lctRev(k: Int): Long = -est(k)
         private fun energy(k: Int): Long = durMin(k) * resMin(k)
 
         private fun theta(tau: Long, except: Int): IntArray {
             val tasks = IntArrayList()
             for (k in 0 until n) {
                 if (k != except && present(k) && durMin(k) > 0 && resMin(k) > 0 && lct(k) <= tau) tasks.add(k)
+            }
+            return tasks.toIntArray()
+        }
+
+        private fun thetaRev(tauRev: Long, except: Int): IntArray {
+            val tasks = IntArrayList()
+            for (k in 0 until n) {
+                if (k != except && present(k) && durMin(k) > 0 && resMin(k) > 0 && lctRev(k) <= tauRev) tasks.add(k)
             }
             return tasks.toIntArray()
         }
@@ -617,13 +664,32 @@ internal class CumulativePropagator(
             startLe(k, tau - durMin(k))
         }
 
+        // Task `k` lies in the reversed window `[fromRev, tauRev]`, i.e. `[-tauRev, -fromRev]` in forward time.
+        private fun inWindowRev(k: Int, fromRev: Long, tauRev: Long) {
+            task(k)
+            durGe(k, durMin(k))
+            durLe(k, durMin(k))
+            resGe(k, resMin(k))
+            startGe(k, -tauRev)
+            startLe(k, -fromRev - durMin(k))
+        }
+
         private fun envelopeSubset(set: IntArray, cap: Long): Pair<Long, IntArray> =
             maxEnvelopeSubset(set, cap, est = { est(it) }, energy = { energy(it) })
+
+        private fun envelopeSubsetRev(set: IntArray, cap: Long): Pair<Long, IntArray> =
+            maxEnvelopeSubset(set, cap, est = { estRev(it) }, energy = { energy(it) })
 
         // The tasks completing by `tau` carry more energy than the capacity can place after their threshold.
         fun thetaOverload(tau: Long) {
             val (e, subset) = envelopeSubset(theta(tau, -1), capMax())
             for (k in subset) inWindow(k, e, tau)
+            capLe(capMax())
+        }
+
+        fun thetaOverloadRev(tauRev: Long) {
+            val (eRev, subset) = envelopeSubsetRev(thetaRev(tauRev, -1), capMax())
+            for (k in subset) inWindowRev(k, eRev, tauRev)
             capLe(capMax())
         }
 
@@ -645,6 +711,26 @@ internal class CumulativePropagator(
             // tightenings of earlier tasks, whose updated starts could otherwise reorder `theta`.
             for (k in theta) {
                 if (est(k) >= omegaStart && lct(k) <= omegaEnd) inWindow(k, omegaStart, omegaEnd)
+            }
+        }
+
+        // Mirrored edge-finding bound: `i` starts before every task of the reversed set completing by `tau`, and
+        // the subset in `[omegaStart, omegaEnd]` forces `i`'s latest completion.
+        fun reverseEdgeReason(i: Int, tau: Long, omegaStart: Long, omegaEnd: Long) {
+            val cap = capMax()
+            val c = resMin(i)
+            val d = durMin(i)
+            task(i)
+            durGe(i, d)
+            durLe(i, d)
+            resGe(i, c)
+            resLe(i, c)
+            capLe(cap)
+            val theta = thetaRev(tau, i)
+            val (e1, overflow) = envelopeSubsetRev(theta + i, cap)
+            for (k in overflow) if (k == i) startLe(i, -e1 - d) else inWindowRev(k, e1, tau)
+            for (k in theta) {
+                if (estRev(k) >= omegaStart && lctRev(k) <= omegaEnd) inWindowRev(k, omegaStart, omegaEnd)
             }
         }
 

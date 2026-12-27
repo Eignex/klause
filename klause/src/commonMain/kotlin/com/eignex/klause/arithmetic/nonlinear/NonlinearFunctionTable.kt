@@ -232,35 +232,7 @@ internal object NonlinearFunctionTable {
                 if (tightened.isEmpty || tightened.upper <= -1.0 || tightened.lower >= 1.0) return null
                 listOf(tightened)
             }
-            is NonlinearOperator.EuclideanNorm -> {
-                val y = image.intersect(RealBox.NONNEGATIVE)
-                if (y.isEmpty) return null
-                val ySq = y.squareOutward()
-                val sqBoxes = args.map { it.squareOutward() }
-                var totalSqLo = 0.0
-                var totalSqHi = 0.0
-                for (sq in sqBoxes) {
-                    totalSqLo = outwardAddLower(totalSqLo, sq.lower)
-                    totalSqHi = outwardAddUpper(totalSqHi, sq.upper)
-                }
-                if (totalSqLo > ySq.upper || totalSqHi < ySq.lower) return null
-                List(args.size) { i ->
-                    var otherLo = 0.0
-                    var otherHi = 0.0
-                    for (j in args.indices) {
-                        if (j == i) continue
-                        otherLo = outwardAddLower(otherLo, sqBoxes[j].lower)
-                        otherHi = outwardAddUpper(otherHi, sqBoxes[j].upper)
-                    }
-                    val maxSqI = outwardAddUpper(ySq.upper, -otherLo).coerceAtLeast(0.0)
-                    val minSqI = if (otherHi.isFinite()) {
-                        outwardAddLower(ySq.lower, -otherHi).coerceAtLeast(0.0)
-                    } else 0.0
-                    val rHi = if (maxSqI.isFinite()) sqrt(maxSqI).nextUp() else Double.POSITIVE_INFINITY
-                    val rLo = if (minSqI > 0.0) sqrt(minSqI).nextDown().coerceAtLeast(0.0) else 0.0
-                    intersectSymmetricMagnitude(args[i], rLo, rHi)
-                }
-            }
+            is NonlinearOperator.EuclideanNorm -> backwardEuclideanNormNumerical(args, image, step) ?: return null
             NonlinearOperator.Abs -> {
                 val y = image.intersect(RealBox.NONNEGATIVE)
                 if (y.isEmpty) return null
@@ -284,6 +256,53 @@ internal object NonlinearFunctionTable {
             }
         }
         return if (updated.any { it.isEmpty }) null else updated
+    }
+
+    // Prefix and suffix sums compute every excluded-coordinate sum in linear time without Inf - Inf cancellation.
+    private fun backwardEuclideanNormNumerical(
+        args: List<RealBox>,
+        image: RealBox,
+        step: () -> Unit,
+    ): List<RealBox>? {
+        val y = image.intersect(RealBox.NONNEGATIVE)
+        if (y.isEmpty) return null
+        val ySq = y.squareOutward()
+        val n = args.size
+        val sqBoxes = Array(n) { i ->
+            step()
+            args[i].squareOutward()
+        }
+        val prefixLo = DoubleArray(n)
+        val prefixHi = DoubleArray(n)
+        var totalSqLo = 0.0
+        var totalSqHi = 0.0
+        for (i in 0 until n) {
+            step()
+            prefixLo[i] = totalSqLo
+            prefixHi[i] = totalSqHi
+            totalSqLo = outwardAddLower(totalSqLo, sqBoxes[i].lower)
+            totalSqHi = outwardAddUpper(totalSqHi, sqBoxes[i].upper)
+        }
+        return if (totalSqLo > ySq.upper || totalSqHi < ySq.lower) {
+            null
+        } else {
+            val out = arrayOfNulls<RealBox>(n)
+            var suffixLo = 0.0
+            var suffixHi = 0.0
+            for (i in n - 1 downTo 0) {
+                step()
+                val otherLo = outwardAddLower(prefixLo[i], suffixLo)
+                val otherHi = outwardAddUpper(prefixHi[i], suffixHi)
+                val maxSqI = outwardAddUpper(ySq.upper, -otherLo).coerceAtLeast(0.0)
+                val minSqI = if (otherHi.isFinite()) outwardAddLower(ySq.lower, -otherHi).coerceAtLeast(0.0) else 0.0
+                val rHi = if (maxSqI.isFinite()) sqrt(maxSqI).nextUp() else Double.POSITIVE_INFINITY
+                val rLo = if (minSqI > 0.0) sqrt(minSqI).nextDown().coerceAtLeast(0.0) else 0.0
+                out[i] = intersectSymmetricMagnitude(args[i], rLo, rHi)
+                suffixLo = outwardAddLower(suffixLo, sqBoxes[i].lower)
+                suffixHi = outwardAddUpper(suffixHi, sqBoxes[i].upper)
+            }
+            List(n) { requireNotNull(out[it]) }
+        }
     }
 
     // -------------------------------------------------------------------------

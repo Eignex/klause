@@ -10,6 +10,10 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SearchGroup
+import com.eignex.klause.ir.SearchHints
+import com.eignex.klause.ir.ValueSelection
+import com.eignex.klause.ir.VariableSelection
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solution.Sample
@@ -452,6 +456,97 @@ class IndependentFiniteComponentsTest {
         }
     }
 
+    @Test
+    fun `many independent five-clause Boolean cycles solve cleanly in satisfaction mode`() {
+        val blockCount = 120
+        val varsPerBlock = 5
+        val factors = ArrayList<Factor>(blockCount * varsPerBlock)
+        for (block in 0 until blockCount) {
+            val base = block * varsPerBlock
+            for (offset in 0 until varsPerBlock) {
+                val u = base + offset
+                val v = base + (offset + 1) % varsPerBlock
+                factors.add(Clause(intArrayOf(Lit.make(u, true), Lit.make(v, true))))
+            }
+        }
+        val problem = Problem.of(blockCount * varsPerBlock, 0, emptyArray(), factors.toTypedArray())
+        val shape = FiniteSolveShape(problem, false, false, null)
+        val request = SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
+            shape, FiniteEngine.BACKTRACK, presolveConfig = PresolveConfig.NONE, randomSeed = 17L,
+        )
+
+        val outcome = request.complete()
+
+        assertEquals(FiniteSolveVerdict.SAT, outcome.verdict)
+        val sample = assertNotNull(outcome.bestSample)
+        for (block in 0 until blockCount) {
+            val base = block * varsPerBlock
+            for (offset in 0 until varsPerBlock) {
+                assertTrue(sample.boolValue(base + offset) || sample.boolValue(base + (offset + 1) % varsPerBlock))
+            }
+        }
+    }
+
+    @Test
+    fun `partitioning search hints preserves per-block variable and tier order`() {
+        val mixedHints = SearchHints(
+            tiers = listOf(
+                SearchGroup(
+                    boolVars = intArrayOf(3, 99, 1, 0),
+                    intVars = intArrayOf(2, 0, 2),
+                    varSelector = VariableSelection.InputOrder,
+                    valueSelector = ValueSelection.Maximum,
+                ),
+                SearchGroup(
+                    boolVars = intArrayOf(2),
+                    intVars = intArrayOf(),
+                    varSelector = VariableSelection.DomWdeg,
+                    valueSelector = ValueSelection.Minimum,
+                ),
+            ),
+            fallbackVarSelector = VariableSelection.LargestDomain,
+            fallbackValueSelector = ValueSelection.Split,
+            solutionGuided = true,
+        )
+        val smallBools = arrayOf(intArrayOf(0, 1), intArrayOf(2, 3))
+        val smallInts = arrayOf(intArrayOf(0), intArrayOf(2))
+
+        val projected = assertNotNull(
+            mixedHints.partitionForBlocks(4, 3, 2, { smallBools[it] }, { smallInts[it] }),
+        )
+
+        assertEquals(1, projected[0].tiers.size)
+        assertEquals(listOf(1, 0), projected[0].tiers[0].boolVars.toList())
+        assertEquals(listOf(0), projected[0].tiers[0].intVars.toList())
+        assertEquals(VariableSelection.LargestDomain, projected[0].fallbackVarSelector)
+        assertEquals(ValueSelection.Split, projected[0].fallbackValueSelector)
+        assertTrue(projected[0].solutionGuided)
+        assertEquals(2, projected[1].tiers.size)
+        assertEquals(listOf(1), projected[1].tiers[0].boolVars.toList())
+        assertEquals(listOf(0, 0), projected[1].tiers[0].intVars.toList())
+        assertEquals(listOf(0), projected[1].tiers[1].boolVars.toList())
+    }
+
+    @Test
+    fun `partitioning search hints handles wide single-tier blocks linearly`() {
+        val blockCount = 10_000
+        val varsPerBlock = 5
+        val totalVars = blockCount * varsPerBlock
+        val wideBools = Array(blockCount) { block -> IntArray(varsPerBlock) { block * varsPerBlock + it } }
+        val emptyInts = IntArray(0)
+        val wideTier = IntArray(totalVars) { totalVars - 1 - it }
+        val wideHints = SearchHints(listOf(SearchGroup(wideTier, IntArray(0))))
+
+        val wideProjected = assertNotNull(
+            wideHints.partitionForBlocks(totalVars, 0, blockCount, { wideBools[it] }, { emptyInts }),
+        )
+
+        assertEquals(blockCount, wideProjected.size)
+        val expectedLocal = listOf(4, 3, 2, 1, 0)
+        assertEquals(expectedLocal, wideProjected[0].tiers.single().boolVars.toList())
+        assertEquals(expectedLocal, wideProjected[blockCount - 1].tiers.single().boolVars.toList())
+    }
+
     private fun coreGuidedRequest(problem: Problem, cost: LinearObjective) =
         SourceExecutionPolicy(lpCeiling = LpConfig.OFF, portfolioArms = 1).finiteRequest(
             FiniteSolveShape(problem, true, false, cost), FiniteEngine.BACKTRACK, PresolveConfig.NONE,
@@ -480,7 +575,7 @@ class IndependentFiniteComponentsTest {
         0,
         43,
         Array(43) { IntDomain(0, 1) },
-        (circulantCoverEdges(21, 3) + listOf(
+        (circulantCoverEdges(21, 4) + listOf(
             Linear(IntArray(22) { 1 }, IntArray(22) { 21 + it }, LinearOp.GE, 1),
         )).toTypedArray(),
     )

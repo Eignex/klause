@@ -11,6 +11,9 @@ import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
+import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
@@ -180,6 +183,49 @@ class ArrayTheoryComponentTest {
                 sat.model.valueOf(SearchExactIntValue(SourceIntId(vj))),
             )
         }
+    }
+
+    @Test
+    fun `extensionality read separation should charge work and respect cancellation`() {
+        val a = cc.addConstant(ARRAY_SORT)
+        val b = cc.addConstant(ARRAY_SORT)
+        cc.separate(a, b)
+        repeat(500) {
+            arrays.addSelect(a, cc.addConstant(INDEX_SORT))
+            arrays.addSelect(b, cc.addConstant(INDEX_SORT))
+        }
+
+        var work = 0L
+        val tight = ExecutionControl(Cancellation { work >= 2_500L }, WorkMeter { work += it })
+        val interrupted = SearchSession(listOf(cc, arrays), cancellation = tight, atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(interrupted.initialize())
+        assertIs<SearchResult.Indeterminate>(interrupted.solve(0))
+
+        work = 0L
+        val generous = ExecutionControl(Cancellation { work >= 20_000L }, WorkMeter { work += it })
+        val completed = SearchSession(listOf(cc, arrays), cancellation = generous, atoms = SearchAtomRegistry(0))
+        assertIs<ComponentResult.Consistent>(completed.initialize())
+        assertIs<SearchResult.Satisfied>(completed.solve(0))
+    }
+
+    @Test
+    fun `extensionality should detect existing separating read across many disjoint reads`() {
+        val a = cc.addConstant(ARRAY_SORT)
+        val b = cc.addConstant(ARRAY_SORT)
+        cc.separate(a, b)
+        val shared = cc.addConstant(INDEX_SORT)
+        val readA = arrays.addSelect(a, shared)
+        val readB = arrays.addSelect(b, shared)
+        cc.separate(readA, readB)
+        repeat(200) {
+            arrays.addSelect(a, cc.addConstant(INDEX_SORT))
+            arrays.addSelect(b, cc.addConstant(INDEX_SORT))
+        }
+        val readsBefore = arrays.selectsSnapshot().size
+
+        val session = startedSession(0, cc, arrays)
+        assertIs<SearchResult.Satisfied>(session.solve(0))
+        assertEquals(readsBefore, arrays.selectsSnapshot().size)
     }
 
     private companion object {

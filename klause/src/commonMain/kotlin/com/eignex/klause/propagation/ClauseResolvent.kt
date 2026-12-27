@@ -49,6 +49,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
 
     // Reused because a conflict is on the hot path; `finalizeResult` copies it out.
     private val learned = IntArrayList()
+    private val distinctLevels = IntHashSet()
 
     // 1UIP terminates when resolving a pivot drops this to zero.
     private var currentLevelCount = 0
@@ -58,9 +59,20 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     override fun isFrontier(v: Int): Boolean = seen[v]
 
     override fun reset(universe: Int) {
+        // Clear only the variables touched by the previous conflict instead of scanning the full universe.
+        for (i in 0 until bumpBoolVars.size) {
+            val v = bumpBoolVars[i]
+            seen[v] = false
+            resolved[v] = false
+        }
+        for (i in 0 until offTrailFrontier.size) {
+            val v = offTrailFrontier[i]
+            seen[v] = false
+            resolved[v] = false
+        }
         this.universe = universe
-        seen = scratch(seen, universe)
-        resolved = scratch(resolved, universe)
+        if (seen.size < universe) seen.resize(universe)
+        if (resolved.size < universe) resolved.resize(universe)
         offTrailFrontier.clear()
         pending.clear()
         substituted.clear()
@@ -69,11 +81,6 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
         bumpIntVars.clear()
         currentLevelCount = 0
         learned.clear()
-    }
-
-    private fun scratch(bits: DynamicBits, n: Int): DynamicBits = bits.also {
-        it.resize(n)
-        it.clear()
     }
 
     override fun resolveOut(pivot: Int) {
@@ -105,9 +112,35 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     }
 
     // Current-level literals join the frontier; lower-level ones go straight to the clause.
-    override fun resolve(reason: IntArray, currentLevel: Int) {
-        pending.addAll(reason)
+    override fun resolve(reason: IntArray, currentLevel: Int) = resolveSlice(reason, 0, reason.size, currentLevel)
+
+    private fun resolvePureBoolSlice(data: IntArray, start: Int, end: Int, currentLevel: Int) {
+        val reasons = state.booleanReasons
+        val bindingTop = state.bindingTop
+        for (i in start until end) {
+            val lit = data[i]
+            val v = Lit.variable(lit)
+            if (seen[v] || resolved[v]) continue
+            val lvl = reasons.levelAt(v)
+            if (lvl <= bindingTop) continue
+            seen[v] = true
+            bumpBoolVars.add(v)
+            if (lvl == currentLevel) {
+                currentLevelCount++
+            } else {
+                addLearned(Lit.make(v, !state.boolValueAt(v)))
+            }
+        }
+    }
+
+    fun resolveSlice(data: IntArray, start: Int, end: Int, currentLevel: Int) {
+        if (state.problem.numIntVars == 0) {
+            resolvePureBoolSlice(data, start, end, currentLevel)
+            return
+        }
         val numBoolVars = state.problem.numBoolVars
+        val bindingTop = state.bindingTop
+        for (i in start until end) pending.add(data[i])
         while (pending.size > 0) {
             val lit = pending.last()
             pending.truncateTo(pending.size - 1)
@@ -132,7 +165,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
             // the conflict level and leave the clause non-asserting; re-resolving would ping-pong.
             if (resolved[v]) continue
             val lvl = graph.levelOf(v)
-            if (lvl <= state.bindingTop) continue
+            if (lvl <= bindingTop) continue
             seen[v] = true
             if (v < numBoolVars) {
                 bumpBoolVars.add(v)
@@ -237,7 +270,8 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
 
     private fun distinctLevelsOf(learned: IntArrayList): IntArray {
         if (learned.size == 0) return emptyIntArray()
-        val seen = IntHashSet(learned.size)
+        val seen = distinctLevels
+        seen.clear()
         for (i in 0 until learned.size) seen.add(graph.levelOf(Lit.variable(learned[i])))
         val out = seen.toIntArray()
         out.sort()

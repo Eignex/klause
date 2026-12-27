@@ -251,6 +251,31 @@ class MddTest {
 
         assertEquals(FactorReduction.Unchanged, diagram.structuralReduce(domains, ExecutionControl { true }))
     }
+
+    @Test
+    fun `cost mdd value relabelling should decline swaps because the cost column is separate`() {
+        val diagram = Mdd(
+            seq = intArrayOf(0),
+            numStatesPerLayer = intArrayOf(1, 1),
+            layerStarts = intArrayOf(0, 4),
+            transitions = longArrayOf(0, 0, 0, 2),
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 4,
+            cost = 1,
+        )
+        val swap = { v: Long ->
+            when (v) {
+                1L -> 2L
+                2L -> 1L
+                else -> v
+            }
+        }
+
+        val relabelled = diagram.remapValues(swap)
+
+        assertEquals(null, relabelled)
+    }
 }
 
 // Accepts exactly (1, 2) and (2, 1).

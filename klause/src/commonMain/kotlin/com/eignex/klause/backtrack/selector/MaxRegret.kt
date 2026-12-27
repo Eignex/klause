@@ -14,7 +14,11 @@ import kotlin.random.Random
 // int. When every remaining regret is 0, `base` decides.
 internal class MaxRegret(private val objective: LinearObjective, private val base: VariableSelector = SmallestDomain) :
     VariableSelector,
-    SelectorConfigKeyed {
+    SelectorConfigKeyed,
+    SelectorNeeds {
+
+    override val needsConflictFactors: Boolean get() = base.needsConflictFactors()
+    override val needsPropagationImplied: Boolean get() = base.needsPropagationImplied()
 
     override fun fresh() = MaxRegret(objective, base.fresh())
 

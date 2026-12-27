@@ -177,9 +177,19 @@ internal class LocalSearchEngine(
             return
         }
         // Partial degrees and payloads stay private to the suspended stream until every factor is initialized.
-        for (from in 0 until problem.numFactors step INITIAL_FACTOR_BATCH) {
-            while (params.cancellation()) yield(null)
-            state.initializeFactors(from, minOf(from + INITIAL_FACTOR_BATCH, problem.numFactors))
+        if (!state.hasSteppedInvariants) {
+            for (from in 0 until problem.numFactors step INITIAL_FACTOR_BATCH) {
+                while (params.cancellation()) yield(null)
+                state.initializeFactors(from, minOf(from + INITIAL_FACTOR_BATCH, problem.numFactors))
+            }
+        } else {
+            for (from in 0 until problem.numFactors step INITIAL_FACTOR_BATCH) {
+                prepareSteps(
+                    state.initializeFactorSteps(from, minOf(from + INITIAL_FACTOR_BATCH, problem.numFactors)),
+                    params,
+                    checkpoint,
+                )
+            }
         }
         state.finishRecompute()
     }

@@ -183,16 +183,22 @@ class Table private constructor(
         sink.constWords(tupleKey())
     }
 
-    override fun remapValues(valueMap: (Long) -> Long): Factor {
+    // Non-trivial interval cells decline value swaps because arbitrary relabelling can split an interval
+    // into a non-contiguous set; point cells and wildcard sentinels remain exact under value maps.
+    override fun remapValues(valueMap: (Long) -> Long): Factor? {
         val h = hi ?: return Table(xs, LongArray(tuples.size) { valueMap(tuples[it]) })
-
-        // Wildcard sentinels are not domain values and pass through unchanged.
-        fun wild(i: Int) = tuples[i] == Long.MIN_VALUE && h[i] == Long.MAX_VALUE
-        return Table(
-            xs,
-            LongArray(tuples.size) { if (wild(it)) tuples[it] else valueMap(tuples[it]) },
-            LongArray(h.size) { if (wild(it)) h[it] else valueMap(h[it]) },
-        )
+        for (i in tuples.indices) {
+            val lo = tuples[i]
+            val hiC = h[i]
+            if (lo != hiC && !(lo == Long.MIN_VALUE && hiC == Long.MAX_VALUE)) return null
+        }
+        val newLo = LongArray(tuples.size) { i ->
+            if (tuples[i] == Long.MIN_VALUE && h[i] == Long.MAX_VALUE) Long.MIN_VALUE else valueMap(tuples[i])
+        }
+        val newHi = LongArray(h.size) { i ->
+            if (tuples[i] == Long.MIN_VALUE && h[i] == Long.MAX_VALUE) Long.MAX_VALUE else newLo[i]
+        }
+        return Table(xs, newLo, newHi)
     }
 
     override val variables: VarList = SpanIntVars(xs)

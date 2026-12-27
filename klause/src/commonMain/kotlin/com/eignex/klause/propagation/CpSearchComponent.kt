@@ -66,6 +66,7 @@ class CpSearchComponent(
     private var lastUnusableRow: ConflictAnalyzer.AnalysisResult.LearnedIntegerRow? = null
     internal val lastConflict: PropagationResult.Unsat? get() = lastResult as? PropagationResult.Unsat
     internal var propagationObserver: ((PropagationResult.Implied) -> Unit)? = null
+    internal var propagationCountObserver: ((Int) -> Unit)? = null
     internal var cascadeConflictObserver: ((PropagationResult.Unsat) -> Unit)? = null
     private var sharedContext: com.eignex.klause.solver.search.SearchContext? = null
     internal fun releaseRetainedState() {
@@ -73,6 +74,7 @@ class CpSearchComponent(
         lastResult = null
         lastUnusableRow = null
         propagationObserver = null
+        propagationCountObserver = null
         cascadeConflictObserver = null
         session.releaseRetainedState()
     }
@@ -352,7 +354,18 @@ class CpSearchComponent(
         val result = when (decision) {
             is SearchDecision.Bool -> {
                 val variable = Lit.variable(decision.literal)
-                result(session.pinBool(variable, Lit.isPositive(decision.literal)), context, variable)
+                if (session.problem.numIntVars == 0 && propagationObserver == null) {
+                    val base = session.explanationState.undoTop
+                    val unsat = session.pinBoolWithoutImplied(variable, Lit.isPositive(decision.literal))
+                    if (unsat != null) {
+                        lastResult = unsat
+                        conflict(unsat)
+                    } else {
+                        publishDirectBools(base, skippedVariable = variable) { context.publish(it) }
+                    }
+                } else {
+                    result(session.pinBool(variable, Lit.isPositive(decision.literal)), context, variable)
+                }
             }
 
             is SearchDecision.IntAtMost -> cpIntId(decision.variable)?.let {
@@ -444,13 +457,19 @@ class CpSearchComponent(
         result: PropagationResult.Implied,
         context: com.eignex.klause.solver.search.SearchContext,
         skippedVariable: Int = -1,
-    ): ComponentResult = publish(result, context, skippedVariable) { decision, premise ->
+    ): ComponentResult = publish(result, context, skippedVariable, publishBool = { context.publish(it) }) {
+            decision,
+            premise,
+        ->
         context.publish(decision, premise)
     }
 
     /** Import facts already applied by the native CP session at its current shared level. */
     fun import(result: PropagationResult.Implied, shared: SearchSession): ComponentResult =
-        publish(result, shared, skippedVariable = -1) { decision, premise ->
+        publish(result, shared, skippedVariable = -1, publishBool = { shared.publishBoolFrom(this, it) }) {
+                decision,
+                premise,
+            ->
             shared.publishFrom(this, decision, premise)
         }
 
@@ -480,7 +499,13 @@ class CpSearchComponent(
         val cursor = PublicationCursor()
         while (true) {
             val publication = session.withCancellation(shared.executionControls.cancellation) {
-                publish(root, shared, skippedVariable = -1, cursor = cursor) { decision, premise ->
+                publish(
+                    root,
+                    shared,
+                    skippedVariable = -1,
+                    cursor = cursor,
+                    publishBool = { shared.publishBoolFrom(this@CpSearchComponent, it) },
+                ) { decision, premise ->
                     shared.publishFrom(this@CpSearchComponent, decision, premise)
                 }
             }
@@ -511,15 +536,56 @@ class CpSearchComponent(
         context: com.eignex.klause.solver.search.SearchContext,
         skippedVariable: Int,
         cursor: PublicationCursor? = null,
+        publishBool: (Int) -> ComponentResult,
         publish: (SearchDecision, SearchAtomPremise) -> ComponentResult,
     ): ComponentResult {
         if (session.fixpointCancelled) return ComponentResult.Indeterminate
         session.explanationState.finiteWork.begin()
         return try {
-            if (cursor == null) propagationObserver?.invoke(result)
-            publishFixpoint(result, context, skippedVariable, cursor, publish)
+            if (cursor == null) {
+                propagationObserver?.invoke(result)
+                propagationCountObserver?.let { observer ->
+                    val deductions = result.deductions
+                    val count = result.numBools + result.numInts + deductions.intMinKeys.size +
+                        deductions.intMaxKeys.size + deductions.intHoleVarIds.size + deductions.intSetKeys.size
+                    observer(count)
+                }
+            }
+            publishFixpoint(result, context, skippedVariable, cursor, publishBool, publish)
         } catch (_: FinitePropagationInterrupted) {
             session.explanationState.runCancelled = true
+            ComponentResult.Indeterminate
+        }
+    }
+
+    private inline fun publishDirectBools(
+        base: Int,
+        skippedVariable: Int,
+        publishBool: (Int) -> ComponentResult,
+    ): ComponentResult {
+        if (session.fixpointCancelled) return ComponentResult.Indeterminate
+        val state = session.explanationState
+        val top = state.undoTop
+        if (top <= base) {
+            propagationCountObserver?.invoke(0)
+            return ComponentResult.Consistent
+        }
+        state.finiteWork.begin()
+        var impliedCount = 0
+        return try {
+            for (i in base until top) {
+                val variable = state.undoVarAt(i)
+                if (variable == skippedVariable || session.isDecisionBoolPinned(variable)) continue
+                if (!state.boolAssignedAt(variable)) continue
+                impliedCount++
+                checkPublication()
+                val res = publishBool(Lit.make(variable, state.boolValueAt(variable)))
+                if (res !is ComponentResult.Consistent) return res
+            }
+            propagationCountObserver?.invoke(impliedCount)
+            if (session.fixpointCancelled) ComponentResult.Indeterminate else ComponentResult.Consistent
+        } catch (_: FinitePropagationInterrupted) {
+            state.runCancelled = true
             ComponentResult.Indeterminate
         }
     }
@@ -538,13 +604,12 @@ class CpSearchComponent(
         context: com.eignex.klause.solver.search.SearchContext,
         skippedVariable: Int,
         cursor: PublicationCursor?,
+        publishBool: (Int) -> ComponentResult,
         publish: (SearchDecision, SearchAtomPremise) -> ComponentResult,
     ): ComponentResult {
         val booleans = publishFacts(result.boolKeys, 0, cursor) { variable, index ->
             if (variable != skippedVariable) {
-                publish(
-                    SearchDecision.Bool(Lit.make(variable, result.boolValues[index])), SearchAtomPremise.Unavailable,
-                )
+                publishBool(Lit.make(variable, result.boolValues[index]))
             } else {
                 ComponentResult.Consistent
             }
@@ -739,6 +804,25 @@ class CpSearchComponent(
             this@CpSearchComponent.session.explanationState.arithmeticLearningTrace?.record(
                 "analysis.mapped-target", learned.backjumpLevel.toLong(), decisionLevel.toLong(),
                 this@CpSearchComponent.session.decisionLevel.toLong())
+            if (this@CpSearchComponent.session.problem.numIntVars == 0 && propagationObserver == null) {
+                val base = this@CpSearchComponent.session.explanationState.undoTop
+                val unsat = this@CpSearchComponent.session.addLearnedWithoutImplied(learned)
+                if (unsat != null) {
+                    lastResult = unsat
+                    cascadeConflictObserver?.invoke(unsat)
+                    if (this@CpSearchComponent.session.fixpointCancelled) session.requestCancellationPoll()
+                    return afterLearned(unsat, session, { it.propagate() }) { CpLearnedConflict(it) }
+                }
+                lastResult = PropagationResult.Implied.EMPTY
+                val imported = publishDirectBools(base, skippedVariable = -1) { lit ->
+                    session.publishBoolFrom(this@CpSearchComponent, lit)
+                }
+                return when (if (imported == ComponentResult.Consistent) session.propagate() else imported) {
+                    ComponentResult.Consistent -> SearchLearnedConflictResult.Resume
+                    is ComponentResult.Conflict -> SearchLearnedConflictResult.Chronological
+                    ComponentResult.Indeterminate -> SearchLearnedConflictResult.Indeterminate
+                }
+            }
             val result = this@CpSearchComponent.session.addLearned(learned)
             lastResult = result
             if (result is PropagationResult.Unsat) {

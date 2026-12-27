@@ -542,4 +542,47 @@ class DiffnPropagatorTest {
         val cited = state.reasonOf(state.intMinAntecedents[2])!!.map { state.atoms.intVar[Lit.variable(it)] }.toSet()
         assertEquals(setOf(0, 1, 3), cited)
     }
+
+    @Test
+    fun `sweep should tighten both endpoints across stacked orthogonal obstacles`() {
+        // Moving box 0 (width 2, height 2) has x in 0..10, y in 0..3.
+        // Obstacles 1 and 2 block all y in 0..3 for x in 0..2; obstacles 3 and 4 block all y for x in 7..10.
+        val problem = intProblem(
+            Diffn(
+                xs = intArrayOf(0, 2, 4, 6, 8),
+                ys = intArrayOf(1, 3, 5, 7, 9),
+                widths = longArrayOf(2, 3, 3, 4, 4),
+                heights = longArrayOf(2, 2, 2, 2, 2),
+            ),
+            IntDomain(0, 10), IntDomain(0, 3),
+            IntDomain(0, 0), IntDomain(0, 0),
+            IntDomain(0, 0), IntDomain(2, 2),
+            IntDomain(8, 8), IntDomain(0, 0),
+            IntDomain(8, 8), IntDomain(2, 2),
+        )
+
+        val result = assertIs<PropagationResult.Implied>(problem.propagate())
+
+        assertEquals(3L, result.deductions.intMinOrNull(0))
+        assertEquals(6L, result.deductions.intMaxOrNull(0))
+    }
+
+    @Test
+    fun `sweep should report conflict when stacked obstacles cover every column`() {
+        val problem = intProblem(
+            Diffn(
+                xs = intArrayOf(0, 2, 4, 6, 8),
+                ys = intArrayOf(1, 3, 5, 7, 9),
+                widths = longArrayOf(2, 3, 3, 4, 4),
+                heights = longArrayOf(2, 2, 2, 2, 2),
+            ),
+            IntDomain(0, 6), IntDomain(0, 3),
+            IntDomain(0, 0), IntDomain(0, 0),
+            IntDomain(0, 0), IntDomain(2, 2),
+            IntDomain(4, 4), IntDomain(0, 0),
+            IntDomain(4, 4), IntDomain(2, 2),
+        )
+
+        assertIs<PropagationResult.Unsat>(problem.propagate())
+    }
 }

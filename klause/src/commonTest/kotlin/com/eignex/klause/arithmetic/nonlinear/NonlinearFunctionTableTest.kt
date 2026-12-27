@@ -462,4 +462,53 @@ class NonlinearFunctionTableTest {
             )
         }
     }
+
+    @Test
+    fun `euclidean norm backward propagation tightens unbounded coordinate from finite peers`() {
+        val mixed = assertNotNull(
+            NonlinearFunctionTable.backwardNumerical(
+                NonlinearOperator.EuclideanNorm(3),
+                listOf(RealBox.ENTIRE, RealBox(3.0, 3.0), RealBox(0.0, 0.0)),
+                RealBox(5.0, 5.0),
+            ),
+        )
+
+        assertTrue(mixed[0].lower >= -4.0001 && mixed[0].upper <= 4.0001)
+        assertTrue(4.0 in mixed[0] && -4.0 in mixed[0])
+    }
+
+    @Test
+    fun `euclidean norm backward propagation scales linearly across wide arity`() {
+        val wideArgs = List(10_000) { RealBox(0.0, 1.0) }
+
+        val updated = assertNotNull(
+            NonlinearFunctionTable.backwardNumerical(
+                NonlinearOperator.EuclideanNorm(wideArgs.size),
+                wideArgs,
+                RealBox(0.0, 1.0),
+            ),
+        )
+
+        assertEquals(wideArgs.size, updated.size)
+        assertTrue(updated.all { it == RealBox(0.0, 1.0) })
+    }
+
+    @Test
+    fun `euclidean norm backward propagation honors cancellation through step callback`() {
+        val wideArgs = List(10_000) { RealBox(0.0, 1.0) }
+        var polls = 0
+        val sentinel = IllegalStateException("stop")
+
+        val caught = kotlin.runCatching {
+            NonlinearFunctionTable.backwardNumerical(
+                NonlinearOperator.EuclideanNorm(wideArgs.size),
+                wideArgs,
+                RealBox(0.0, 1.0),
+            ) {
+                if (++polls > 50) throw sentinel
+            }
+        }.exceptionOrNull()
+
+        assertEquals(sentinel, caught)
+    }
 }

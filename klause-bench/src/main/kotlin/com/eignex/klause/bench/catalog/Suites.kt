@@ -236,6 +236,24 @@ internal object Suites {
                 }
             },
             DynamicSuite(
+                "satcomp-medium-v1",
+                "SAT Competition 2015-26 main-track medium CNFs (GBD baseline <=60 s or reference entry 0.05-10 s): " +
+                    "100 pinned instances across 50 families, 50 SAT / 50 UNSAT (fetched from GBD, ~20MB)",
+            ) { sel ->
+                val expected = SatCompMedium.instances.associate { it.relPath to it.expected }
+                CorpusSelection.select(
+                    ExternalCollections.satcompMedium,
+                    CorpusSelection.Layout.Flat("", "cnf"),
+                    sel,
+                    Category.SAT,
+                    format = Format.DIMACS,
+                ).map { ref ->
+                    val verdict = expected.getValue("${ref.name}.cnf")
+                    val category = if (verdict == Expected.Unsat) Category.UNSAT else Category.SAT
+                    ref.copy(expected = verdict, category = category)
+                }
+            },
+            DynamicSuite(
                 "satcomp-xor-v1",
                 "SAT Competition graph XOR CNFs: 17 pinned satisfiable original and camouflaged encodings",
             ) { sel ->

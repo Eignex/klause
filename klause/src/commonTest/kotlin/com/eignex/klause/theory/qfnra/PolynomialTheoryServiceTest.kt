@@ -2,11 +2,16 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.formats.smtlib.polynomialSource
+import com.eignex.klause.ir.PolynomialExpression
+import com.eignex.klause.ir.PolynomialRealFormula
+import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -336,5 +341,31 @@ class PolynomialTheoryServiceTest {
 
         assertEquals(true, preferred)
         assertEquals(invocation.stats.workSpent, charges)
+    }
+
+    @Test
+    fun `fixed coordinate pins should collapse high degree expression without resource decline`() {
+        val x = PolynomialExpression.Variable(SourceRealId(0))
+        val overflowProduct = PolynomialExpression.Product(
+            listOf(
+                PolynomialExpression.Power(x, Int.MAX_VALUE),
+                x,
+            ),
+        )
+        val formula = PolynomialRealFormula.Atom(
+            overflowProduct,
+            PolynomialRelation.EQ,
+            PolynomialExpression.Constant.of(BIG_ZERO),
+        )
+        val service = PolynomialTheoryService(formula, boolCount = 0, realCount = 1)
+        val pinnedZero = PolynomialCondition(
+            lower = mapOf(0 to BigFraction.ZERO),
+            upper = mapOf(0 to BigFraction.ZERO),
+        )
+
+        service.invocation().use { invocation ->
+            val sat = assertIs<QfNraResult.Satisfiable>(invocation.check(pinnedZero))
+            assertEquals(BigFraction.ZERO, sat.assignment.realValue(0).rational)
+        }
     }
 }

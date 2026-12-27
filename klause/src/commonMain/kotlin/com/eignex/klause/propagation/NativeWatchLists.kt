@@ -205,7 +205,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         else checkNotNull(tail(lit))[index - capacity] = entry
     }
 
-    private fun isLearned(entry: Long): Boolean = entry.toInt() >= baseCount
+    private fun isLearned(entry: Long): Boolean = (entry.toInt() and Int.MAX_VALUE) >= baseCount
 
     fun append(lit: Int, entry: Long, availableWork: Long = -1L): Long {
         val capacity = capacity(lit)
@@ -536,5 +536,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 }
 
-internal fun packNativeWatch(handle: Int, blocker: Int): Long =
-    (blocker.toLong() shl 32) or (handle.toLong() and 0xFFFF_FFFFL)
+// Bit 31 of the low word flags binary clauses so BCP handles them directly from the inline blocker without
+// dereferencing clause storage or watch positions; bit 63 stays free for replacement-page presence.
+internal const val NATIVE_WATCH_BINARY_BIT: Int = Int.MIN_VALUE
+
+internal fun packNativeWatch(handle: Int, blocker: Int, binary: Boolean = false): Long =
+    (blocker.toLong() shl 32) or ((if (binary) handle or NATIVE_WATCH_BINARY_BIT else handle).toLong() and 0xFFFF_FFFFL)

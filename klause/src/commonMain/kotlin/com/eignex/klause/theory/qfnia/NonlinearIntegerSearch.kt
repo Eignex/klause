@@ -33,6 +33,7 @@ internal fun solveNonlinearIntegers(
     problem: NonlinearIntegerProblem,
     params: NonlinearIntegerParams = NonlinearIntegerParams(),
     condition: PolynomialCondition = PolynomialCondition(),
-): NonlinearIntegerExecution = NonlinearIntegerCursor(problem, params, condition).use {
+    sharedState: NonlinearIntegerSharedState? = null,
+): NonlinearIntegerExecution = NonlinearIntegerCursor(problem, params, condition, sharedState = sharedState).use {
     requireNotNull(it.runSlice())
 }

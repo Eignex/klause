@@ -5,6 +5,7 @@ import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.SearchGroup
 import com.eignex.klause.ir.SearchHints
 import com.eignex.klause.portfolio.ResumableBlockSearch
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -41,6 +42,8 @@ import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -270,13 +273,22 @@ internal fun FinitePipeline.executeIndependent(
         )
         else -> null
     }
+    val blockSearchHints = request.searchHints?.partitionForBlocks(
+        problem.numBoolVars, problem.numIntVars, activeBlocks.size,
+        { activeBlocks[it].bools }, { activeBlocks[it].ints }, stop,
+    )
     if (stop()) {
         allBlocksDecided = false
         reason = interruptedReason()
         return finish(FiniteExecutionVerdict.UNKNOWN)
     }
     val states = Array(activeBlocks.size) { index ->
-        ActiveBlockState(activeBlocks[index], groupHasObjective(compactedGroups[index]), blockHints?.get(index))
+        ActiveBlockState(
+            activeBlocks[index],
+            groupHasObjective(compactedGroups[index]),
+            blockHints?.get(index),
+            blockSearchHints?.get(index),
+        )
     }
     var coveredCount = 0
 
@@ -365,15 +377,18 @@ internal fun FinitePipeline.executeIndependent(
                 val pending = satStates.filter { !it.finished }
                 if (pending.isEmpty()) break
                 val lone = pending.size == 1
+                var remaining = pending.size
                 for (state in pending) {
                     if (stop() || request.nodeBudget?.exhausted() == true) break
-                    val remaining = satStates.count { !it.finished }.coerceAtLeast(1)
+                    val activeRemaining = remaining.coerceAtLeast(1)
                     val child = state.child ?: request.child(
                         state.block, root, companions, childOptimize = false, blockHints = state.blockHints,
+                        childSearchHints = state.searchHints,
                     )?.also { state.child = it }
                     if (child == null) {
                         allBlocksDecided = false
                         state.finished = true
+                        remaining--
                         break
                     }
                     val resumable = state.resumableSolve ?: try {
@@ -393,6 +408,7 @@ internal fun FinitePipeline.executeIndependent(
                         stats = stats.mergedWith(result.stats)
                         state.completeAdmitted = result.completeSearchAdmitted == true
                         state.finished = true
+                        remaining--
                         state.child = null
                         if (result.verdict == FiniteExecutionVerdict.UNSAT) {
                             satRefuted = true
@@ -410,14 +426,15 @@ internal fun FinitePipeline.executeIndependent(
                         }
                         continue
                     }
-                    val sliceNodes = if (lone) -1L else request.sliceNodes(phaseNodes, remaining)
+                    val sliceNodes = if (lone) -1L else request.sliceNodes(phaseNodes, activeRemaining)
                     val sliceMillis =
-                        if (lone) Long.MAX_VALUE else request.sliceMillis(phaseMillis, stop, remaining + 1)
+                        if (lone) Long.MAX_VALUE else request.sliceMillis(phaseMillis, stop, activeRemaining + 1)
                     val solved = resumable.handle.runSlice(stop, sliceMillis, sliceNodes) ?: continue
                     resumable.close()
                     stats = stats.mergedWith(resumable.stats)
                     state.resumableSolve = null
                     state.finished = true
+                    remaining--
                     state.child = null
                     when (solved) {
                         is SolveResult.Unsat -> {
@@ -464,6 +481,7 @@ internal fun FinitePipeline.executeIndependent(
         }
         val child = request.child(
             state.block, root, companions, childOptimize = false, blockHints = state.blockHints,
+            childSearchHints = state.searchHints,
         ) ?: run {
             allBlocksDecided = false
             break
@@ -573,6 +591,7 @@ internal fun FinitePipeline.executeIndependent(
         if (!stop() && request.nodeBudget?.exhausted() != true) {
             val child = request.child(
                 state.block, root, companions, childOptimize = true, blockHints = state.blockHints,
+                childSearchHints = state.searchHints,
             )
             if (child != null) {
                 var lastSample: Sample? = null
@@ -634,6 +653,7 @@ internal fun FinitePipeline.executeIndependent(
             state.resumable?.let { return it }
             val fullChild = state.child ?: request.child(
                 state.block, root, companions, childOptimize = true, blockHints = state.blockHints,
+                childSearchHints = state.searchHints,
             )?.also { state.child = it }
             if (fullChild == null) {
                 state.finished = true
@@ -709,18 +729,20 @@ internal fun FinitePipeline.executeIndependent(
                 if (unpointed.isEmpty()) break
                 val lone = unpointed.size == 1
                 val onlyActive = lone && optStates.count { !it.finished } == 1
+                var remaining = unpointed.size
                 var progressed = false
                 for (state in unpointed) {
                     if (stop() || request.nodeBudget?.exhausted() == true) break
-                    val remaining = optStates.count { !it.finished && !it.hasPoint }.coerceAtLeast(1)
-                    val decisionCap = if (lone) -1L else request.sliceNodes(phaseNodes, remaining)
+                    val activeRemaining = remaining.coerceAtLeast(1)
+                    val decisionCap = if (lone) -1L else request.sliceNodes(phaseNodes, activeRemaining)
                     val sliceMillis =
-                        if (lone) Long.MAX_VALUE else request.sliceMillis(phaseMillis, stop, remaining + 1)
+                        if (lone) Long.MAX_VALUE else request.sliceMillis(phaseMillis, stop, activeRemaining + 1)
                     progressed = true
                     if (runBlockTurn(state, decisionCap, sliceMillis, yieldOnPoint = !onlyActive)) {
                         refuted = true
                         break
                     }
+                    if (state.finished || state.hasPoint) remaining--
                 }
                 if (!progressed) break
                 phaseNodes = growSlice(phaseNodes, COMPONENT_MAX_SLICE_NODES)
@@ -736,19 +758,21 @@ internal fun FinitePipeline.executeIndependent(
                     val pending = optStates.filter { !it.finished }
                     if (pending.isEmpty()) break
                     val lone = pending.size == 1
+                    var remaining = pending.size
                     var progressed = false
                     for (state in pending) {
                         if (stop() || request.nodeBudget?.exhausted() == true) break
                         if (direction != null || parentGapClosed()) break
-                        val remaining = optStates.count { !it.finished }.coerceAtLeast(1)
-                        val decisionCap = if (lone) -1L else request.sliceNodes(phaseNodes, remaining)
+                        val activeRemaining = remaining.coerceAtLeast(1)
+                        val decisionCap = if (lone) -1L else request.sliceNodes(phaseNodes, activeRemaining)
                         val sliceMillis =
-                            if (lone) Long.MAX_VALUE else request.sliceMillis(phaseMillis, stop, remaining)
+                            if (lone) Long.MAX_VALUE else request.sliceMillis(phaseMillis, stop, activeRemaining)
                         progressed = true
                         if (runBlockTurn(state, decisionCap, sliceMillis, yieldOnPoint = false)) {
                             refuted = true
                             break
                         }
+                        if (state.finished) remaining--
                     }
                     if (!progressed) break
                     phaseNodes = growSlice(phaseNodes, COMPONENT_MAX_SLICE_NODES)
@@ -974,6 +998,7 @@ private class ActiveBlockState(
     val block: IndependentSourceProjection,
     val hasObjective: Boolean,
     val blockHints: ProjectedDefinitionHints? = null,
+    val searchHints: SearchHints? = null,
 ) {
     var hasPoint: Boolean = false
     var finished: Boolean = false
@@ -1012,6 +1037,7 @@ private fun FiniteExecutionRequest.child(
     childCancellation: ExecutionControl = cancellation,
     childBudget: NodeBudget? = nodeBudget?.trackedChild(),
     blockHints: ProjectedDefinitionHints? = null,
+    childSearchHints: SearchHints? = null,
 ): FiniteExecutionRequest? {
     val baked = block.bakeFrom(problem, root, childCancellation)
     if (childCancellation()) return null
@@ -1019,7 +1045,7 @@ private fun FiniteExecutionRequest.child(
     val plan = baked.prepareExecutionPlan(cost, preferFinite = true, cancellation = childCancellation)
     if (plan.decline == PreparedPlanDecline.RESOURCE || childCancellation()) return null
     return FiniteExecutionRequest(
-        baked, plan, engine, childOptimize, cost, searchHints?.project(block), cores,
+        baked, plan, engine, childOptimize, cost, childSearchHints, cores,
         executionOptions, randomSeed, defaultArms, lpConfig, childCancellation,
         childBudget, solveBudgetMillis, false, null, deadlineExceeded,
         onEvent, onPortfolioEvent, onPortfolioFault, lpSolveContext,
@@ -1031,14 +1057,96 @@ private fun FiniteExecutionRequest.child(
     )
 }
 
-private fun SearchHints.project(block: IndependentSourceProjection): SearchHints {
-    val bools = block.bools.withIndex().associate { it.value to it.index }
-    val ints = block.ints.withIndex().associate { it.value to it.index }
-    return copy(tiers = tiers.mapNotNull { tier ->
-        val bs = tier.boolVars.asList().mapNotNull { bools[it] }.toIntArray()
-        val xs = tier.intVars.asList().mapNotNull { ints[it] }.toIntArray()
-        if (bs.isEmpty() && xs.isEmpty()) null else tier.copy(boolVars = bs, intVars = xs)
-    })
+private class BlockVariableMap(
+    val boolOwner: IntArray,
+    val boolLocal: IntArray,
+    val intOwner: IntArray,
+    val intLocal: IntArray,
+)
+
+private fun buildBlockVariableMap(
+    parentBoolCount: Int,
+    parentIntCount: Int,
+    blockCount: Int,
+    blockBools: (Int) -> IntArray,
+    blockInts: (Int) -> IntArray,
+    stop: ExecutionControl,
+): BlockVariableMap? {
+    val boolOwner = IntArray(parentBoolCount) { -1 }
+    val boolLocal = IntArray(parentBoolCount) { -1 }
+    val intOwner = IntArray(parentIntCount) { -1 }
+    val intLocal = IntArray(parentIntCount) { -1 }
+    for (owner in 0 until blockCount) {
+        val bs = blockBools(owner)
+        val xs = blockInts(owner)
+        if (stop.stoppedAfter(bs.size.toLong() + xs.size)) return null
+        for (local in bs.indices) {
+            val parentId = bs[local]
+            boolOwner[parentId] = owner
+            boolLocal[parentId] = local
+        }
+        for (local in xs.indices) {
+            val parentId = xs[local]
+            intOwner[parentId] = owner
+            intLocal[parentId] = local
+        }
+    }
+    return BlockVariableMap(boolOwner, boolLocal, intOwner, intLocal)
+}
+
+internal fun SearchHints.partitionForBlocks(
+    parentBoolCount: Int,
+    parentIntCount: Int,
+    blockCount: Int,
+    blockBools: (Int) -> IntArray,
+    blockInts: (Int) -> IntArray,
+    stop: ExecutionControl = ExecutionControl.Never,
+): Array<SearchHints>? = when {
+    blockCount == 0 -> emptyArray()
+    tiers.isEmpty() -> Array(blockCount) { this }
+    else -> buildBlockVariableMap(parentBoolCount, parentIntCount, blockCount, blockBools, blockInts, stop)
+        ?.let { map -> partitionTiersForBlocks(blockCount, map, stop) }
+}
+
+private fun SearchHints.partitionTiersForBlocks(
+    blockCount: Int,
+    map: BlockVariableMap,
+    stop: ExecutionControl,
+): Array<SearchHints>? {
+    val perBlockTiers = Array(blockCount) { ArrayList<SearchGroup>() }
+    val tierBools = arrayOfNulls<IntArrayList>(blockCount)
+    val tierInts = arrayOfNulls<IntArrayList>(blockCount)
+    val touched = IntArrayList()
+    val seen = BooleanArray(blockCount)
+    fun record(parentVars: IntArray, owners: IntArray, locals: IntArray, buckets: Array<IntArrayList?>) {
+        for (parentId in parentVars) {
+            if (parentId !in owners.indices) continue
+            val owner = owners[parentId]
+            if (owner < 0) continue
+            if (!seen[owner]) {
+                seen[owner] = true
+                touched.add(owner)
+            }
+            val list = buckets[owner] ?: IntArrayList().also { buckets[owner] = it }
+            list.add(locals[parentId])
+        }
+    }
+    for (tier in tiers) {
+        if (stop.stoppedAfter(tier.boolVars.size.toLong() + tier.intVars.size)) return null
+        record(tier.boolVars, map.boolOwner, map.boolLocal, tierBools)
+        record(tier.intVars, map.intOwner, map.intLocal, tierInts)
+        for (k in 0 until touched.size) {
+            val owner = touched[k]
+            seen[owner] = false
+            val bs = tierBools[owner]?.takeIf { it.size > 0 }?.let { it.toIntArray().also { _ -> it.clear() } }
+                ?: emptyIntArray()
+            val xs = tierInts[owner]?.takeIf { it.size > 0 }?.let { it.toIntArray().also { _ -> it.clear() } }
+                ?: emptyIntArray()
+            perBlockTiers[owner].add(tier.copy(boolVars = bs, intVars = xs))
+        }
+        touched.clear()
+    }
+    return Array(blockCount) { owner -> copy(tiers = perBlockTiers[owner]) }
 }
 
 private class BlockPoint(problem: BakedProblem) {

@@ -7,6 +7,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.openBounds
 import com.eignex.klause.realProblem
@@ -27,6 +28,7 @@ import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
 
@@ -177,5 +179,51 @@ class OpenPortfolioTest {
         val result = optimum(OpenTheoryPipeline.searchWithoutTheory(model, params, objective))
 
         assertEquals(BigFraction.ofLong(12), assertIs<OpenTheoryOptimum.Bounded>(result).value)
+    }
+
+    @Test
+    fun `open satisfaction without finite CP columns should produce a sound witness in portfolio mode`() {
+        val model = realProblem(
+            Linear.reified(
+                Lit.make(0, true),
+                intArrayOf(),
+                doubleArrayOf(),
+                intArrayOf(0, 1),
+                doubleArrayOf(1.0, -1.0),
+                LinearOp.LE,
+                2.0,
+            ),
+            numBoolVars = 1,
+            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY, Double.NEGATIVE_INFINITY),
+            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY),
+        )
+        val request = OpenTheoryRequest(model, componentPlan = model.componentPlan())
+
+        val result = assertIs<OpenTheoryResult.Sat>(satisfied(OpenTheoryPipeline.executePortfolio(request, params())))
+
+        val sample = result.assignment.toSample(model)
+        val exactReals = assertNotNull(sample.exactReals)
+        if (sample.boolValue(0)) {
+            assertTrue(exactReals[0] - exactReals[1] <= BigFraction.ofLong(2))
+        }
+    }
+
+    @Test
+    fun `continuous only optimization should prove exact optimum in portfolio mode`() {
+        val model = realProblem(
+            realRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.GE, 3.0),
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(10.0, 10.0),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(1.0, 1.0))
+        val request = OpenTheoryRequest(model, objective)
+
+        val result = assertIs<OpenTheoryOptimum.Optimal>(
+            optimum(OpenTheoryPipeline.executePortfolio(request, params())),
+        )
+
+        assertEquals(BigFraction.ofLong(3), result.value)
+        val exactReals = assertNotNull(result.assignment.toSample(model).exactReals)
+        assertEquals(BigFraction.ofLong(3), exactReals[0] + exactReals[1])
     }
 }

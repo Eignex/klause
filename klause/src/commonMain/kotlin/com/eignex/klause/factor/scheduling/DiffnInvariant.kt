@@ -3,6 +3,7 @@ package com.eignex.klause.factor.scheduling
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.scheduling.internals.DiffnLsState
 import com.eignex.klause.factor.violationChange
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
@@ -11,6 +12,7 @@ import com.eignex.klause.localsearch.attemptMoves
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solution.Move.IntSet
 import com.eignex.util.arrays.argsortBy
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.saturatedAdd
 
 internal class DiffnInvariant(
@@ -132,18 +134,26 @@ internal class DiffnInvariant(
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        if (!isViolated(state, factorId)) return
-        for (i in 0 until n) {
+        if (!isViolated(state, factorId) || n < 2) return
+        val startOffset = state.rng.nextInt(n)
+        var pairsProcessed = 0
+        var compoundsAdded = 0
+        for (oi in 0 until n) {
+            if (pairsProcessed >= DIFFN_REPAIR_PAIR_CAP) break
+            val i = (startOffset + oi) % n
             val xi = rx(state, i, -1, 0L)
             val yi = ry(state, i, -1, 0L)
             val wi = rw(state, i, -1, 0L)
             val hi = rh(state, i, -1, 0L)
-            for (j in i + 1 until n) {
+            for (oj in oi + 1 until n) {
+                if (pairsProcessed >= DIFFN_REPAIR_PAIR_CAP) break
+                val j = (startOffset + oj) % n
                 val xj = rx(state, j, -1, 0L)
                 val yj = ry(state, j, -1, 0L)
                 val wj = rw(state, j, -1, 0L)
                 val hj = rh(state, j, -1, 0L)
                 if (!overlaps(xi, yi, wi, hi, xj, yj, wj, hj)) continue
+                pairsProcessed++
                 val dxsI = state.rootDomains[xs[i]]
                 val dysI = state.rootDomains[ys[i]]
                 val dxsJ = state.rootDomains[xs[j]]
@@ -152,6 +162,7 @@ internal class DiffnInvariant(
                 val rightI = xj + wj
                 val downI = yj - hi
                 val upI = yj + hj
+                val beforeI = sink.size
                 if (leftI in dxsI && leftI != xi) sink.addChannelingIntSet(state, xs[i], leftI)
                 if (rightI in dxsI && rightI != xi) sink.addChannelingIntSet(state, xs[i], rightI)
                 if (downI in dysI && downI != yi) sink.addChannelingIntSet(state, ys[i], downI)
@@ -164,23 +175,25 @@ internal class DiffnInvariant(
                 if (rightJ in dxsJ && rightJ != xj) sink.addChannelingIntSet(state, xs[j], rightJ)
                 if (downJ in dysJ && downJ != yj) sink.addChannelingIntSet(state, ys[j], downJ)
                 if (upJ in dysJ && upJ != yj) sink.addChannelingIntSet(state, ys[j], upJ)
-                fun proposeDiagonal(nx: Long, ny: Long) {
-                    if (nx == xi && ny == yi) return
-                    if (nx !in dxsI || ny !in dysI) return
-                    sink.addCompound(
-                        listOf(
-                            IntSet(xs[i], nx),
-                            IntSet(ys[i], ny),
-                        ),
-                    )
+                if (compoundsAdded >= DIFFN_REPAIR_COMPOUND_CAP) continue
+                if (sink.size == beforeI) {
+                    // Only fall back to diagonal corner jumps when single-axis separations for rectangle i are blocked.
+                    fun proposeDiagonal(nx: Long, ny: Long) {
+                        if (compoundsAdded >= DIFFN_REPAIR_COMPOUND_CAP) return
+                        if ((nx == xi && ny == yi) || nx !in dxsI || ny !in dysI) return
+                        val before = sink.size
+                        sink.addCompound(listOf(IntSet(xs[i], nx), IntSet(ys[i], ny)))
+                        if (sink.size > before) compoundsAdded++
+                    }
+                    proposeDiagonal(leftI, downI)
+                    proposeDiagonal(leftI, upI)
+                    proposeDiagonal(rightI, downI)
+                    proposeDiagonal(rightI, upI)
                 }
-                proposeDiagonal(leftI, downI)
-                proposeDiagonal(leftI, upI)
-                proposeDiagonal(rightI, downI)
-                proposeDiagonal(rightI, upI)
-                if (xi != xj && yi != yj &&
+                if (compoundsAdded < DIFFN_REPAIR_COMPOUND_CAP && xi != xj && yi != yj &&
                     xj in dxsI && yj in dysI && xi in dxsJ && yi in dysJ
                 ) {
+                    val before = sink.size
                     sink.addCompound(
                         listOf(
                             IntSet(xs[i], xj),
@@ -189,6 +202,7 @@ internal class DiffnInvariant(
                             IntSet(ys[j], yi),
                         ),
                     )
+                    if (sink.size > before) compoundsAdded++
                 }
             }
         }
@@ -226,8 +240,10 @@ internal class DiffnInvariant(
             ) {
                 return@attemptMoves false
             }
-            if (rw(state, i, -1, 0L) != rw(state, j, -1, 0L)) return@attemptMoves false
-            if (rh(state, i, -1, 0L) != rh(state, j, -1, 0L)) return@attemptMoves false
+            val wi = rw(state, i, -1, 0L)
+            val hi = rh(state, i, -1, 0L)
+            val wj = rw(state, j, -1, 0L)
+            val hj = rh(state, j, -1, 0L)
             val xi = state.assignment.intValue(xs[i])
             val yi = state.assignment.intValue(ys[i])
             val xj = state.assignment.intValue(xs[j])
@@ -235,6 +251,9 @@ internal class DiffnInvariant(
             if (xi == xj && yi == yj) return@attemptMoves false
             if (xj !in state.rootDomains[xs[i]] || yj !in state.rootDomains[ys[i]]) return@attemptMoves false
             if (xi !in state.rootDomains[xs[j]] || yi !in state.rootDomains[ys[j]]) return@attemptMoves false
+            if ((wi != wj || hi != hj) && !swapPreservesFeasibility(state, i, j, xj, yj, wi, hi, xi, yi, wj, hj)) {
+                return@attemptMoves false
+            }
             val parts = ArrayList<Move>(4)
             if (xj != xi) parts.add(IntSet(xs[i], xj))
             if (yj != yi) parts.add(IntSet(ys[i], yj))
@@ -246,32 +265,225 @@ internal class DiffnInvariant(
         }
     }
 
-    // Lays the rectangles out left-to-right, pairwise disjoint on the x-axis and so non-overlapping for
-    // any y.
-    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
-        if (n == 0) return false
-        var prevRight = Long.MIN_VALUE
-        val order = argsortBy(n) { a, b ->
-            state.rootDomains[xs[a]].min.compareTo(state.rootDomains[xs[b]].min)
-        }
-        for (i in order) {
-            val xv = xs[i]
-            val w = rw(state, i, -1, 0L)
-            if (!state.assumptions.isFrozenInt(xv)) {
-                val d = state.rootDomains[xv]
-                val cand = if (prevRight > d.min) prevRight else d.min
-                if (cand > d.max) return false
-                val s = d.ceilingOrNull(cand) ?: return false
-                state.assignment.setInt(xv, s)
-                prevRight = saturatedAdd(s, w)
-            } else {
-                val s = state.assignment.intValue(xv)
-                if (s < prevRight) return false
-                prevRight = saturatedAdd(s, w)
-            }
-            val yv = ys[i]
-            if (!state.assumptions.isFrozenInt(yv)) state.assignment.setInt(yv, state.rootDomains[yv].min)
+    @Suppress("LongParameterList")
+    private fun swapPreservesFeasibility(
+        state: LocalSearchState,
+        i: Int,
+        j: Int,
+        nxi: Long,
+        nyi: Long,
+        wi: Long,
+        hi: Long,
+        nxj: Long,
+        nyj: Long,
+        wj: Long,
+        hj: Long,
+    ): Boolean {
+        if (overlaps(nxi, nyi, wi, hi, nxj, nyj, wj, hj)) return false
+        for (k in 0 until n) {
+            if (k == i || k == j) continue
+            val xk = rx(state, k, -1, 0L)
+            val yk = ry(state, k, -1, 0L)
+            val wk = rw(state, k, -1, 0L)
+            val hk = rh(state, k, -1, 0L)
+            if (overlaps(nxi, nyi, wi, hi, xk, yk, wk, hk)) return false
+            if (overlaps(nxj, nyj, wj, hj, xk, yk, wk, hk)) return false
         }
         return true
+    }
+
+    // 2D bottom-left-fill (BLF) seeding: tries descending-area, descending-height, and x-release orders so tight 2D
+    // packing boxes seed feasibly instead of overflowing a 1D x-strip.
+    override fun seedFeasible(state: LocalSearchState, factorId: Int): Boolean {
+        if (n == 0) return false
+        val ws = LongArray(n) { rw(state, it, -1, 0L) }
+        val hs = LongArray(n) { rh(state, it, -1, 0L) }
+        val byArea = argsortBy(n) { a, b ->
+            val cmp = compareAreaDesc(ws[a], hs[a], ws[b], hs[b])
+            if (cmp != 0) cmp else state.rootDomains[xs[a]].min.compareTo(state.rootDomains[xs[b]].min)
+        }
+        if (seedBottomLeftFill(state, byArea, ws, hs)) return true
+        val byHeight = argsortBy(n) { a, b ->
+            val hCmp = hs[b].compareTo(hs[a])
+            if (hCmp != 0) hCmp else ws[b].compareTo(ws[a])
+        }
+        if (seedBottomLeftFill(state, byHeight, ws, hs)) return true
+        val byXMin = argsortBy(n) { a, b ->
+            state.rootDomains[xs[a]].min.compareTo(state.rootDomains[xs[b]].min)
+        }
+        return seedBottomLeftFill(state, byXMin, ws, hs)
+    }
+
+    private fun compareAreaDesc(w1: Long, h1: Long, w2: Long, h2: Long): Int {
+        val a1 = w1.toDouble() * h1.toDouble()
+        val a2 = w2.toDouble() * h2.toDouble()
+        return a2.compareTo(a1)
+    }
+
+    private fun seedBottomLeftFill(state: LocalSearchState, order: IntArray, ws: LongArray, hs: LongArray): Boolean {
+        val placedX = LongArray(n)
+        val placedY = LongArray(n)
+        val placedW = LongArray(n)
+        val placedH = LongArray(n)
+        val outX = LongArray(n)
+        val outY = LongArray(n)
+        var placedCount = 0
+        // Validate and record rectangles with both coordinates frozen first.
+        for (i in 0 until n) {
+            val xFrozen = state.assumptions.isFrozenInt(xs[i])
+            val yFrozen = state.assumptions.isFrozenInt(ys[i])
+            if (!xFrozen || !yFrozen) continue
+            val xi = state.assignment.intValue(xs[i])
+            val yi = state.assignment.intValue(ys[i])
+            for (p in 0 until placedCount) {
+                if (overlaps(xi, yi, ws[i], hs[i], placedX[p], placedY[p], placedW[p], placedH[p])) return false
+            }
+            placedX[placedCount] = xi
+            placedY[placedCount] = yi
+            placedW[placedCount] = ws[i]
+            placedH[placedCount] = hs[i]
+            outX[i] = xi
+            outY[i] = yi
+            placedCount++
+        }
+        val yCands = LongArrayList(n + 1)
+        val xCands = LongArrayList(n + 1)
+        for (oi in order.indices) {
+            val i = order[oi]
+            val xFrozen = state.assumptions.isFrozenInt(xs[i])
+            val yFrozen = state.assumptions.isFrozenInt(ys[i])
+            if (xFrozen && yFrozen) continue
+            val wi = ws[i]
+            val hi = hs[i]
+            if (nonStrict && (wi == 0L || hi == 0L)) {
+                outX[i] = if (xFrozen) state.assignment.intValue(xs[i]) else state.rootDomains[xs[i]].min
+                outY[i] = if (yFrozen) state.assignment.intValue(ys[i]) else state.rootDomains[ys[i]].min
+                continue
+            }
+            if (!placeRectangleBlf(
+                    state, i, wi, hi, xFrozen, yFrozen,
+                    placedX, placedY, placedW, placedH, placedCount,
+                    outX, outY, yCands, xCands,
+                )
+            ) return false
+            placedX[placedCount] = outX[i]
+            placedY[placedCount] = outY[i]
+            placedW[placedCount] = wi
+            placedH[placedCount] = hi
+            placedCount++
+        }
+        for (i in 0 until n) {
+            if (!state.assumptions.isFrozenInt(xs[i])) state.assignment.setInt(xs[i], outX[i])
+            if (!state.assumptions.isFrozenInt(ys[i])) state.assignment.setInt(ys[i], outY[i])
+        }
+        return true
+    }
+
+    @Suppress("LongParameterList")
+    private fun placeRectangleBlf(
+        state: LocalSearchState,
+        rect: Int,
+        wi: Long,
+        hi: Long,
+        xFrozen: Boolean,
+        yFrozen: Boolean,
+        placedX: LongArray,
+        placedY: LongArray,
+        placedW: LongArray,
+        placedH: LongArray,
+        placedCount: Int,
+        outX: LongArray,
+        outY: LongArray,
+        yCands: LongArrayList,
+        xCands: LongArrayList,
+    ): Boolean {
+        val dx = state.rootDomains[xs[rect]]
+        val dy = state.rootDomains[ys[rect]]
+        yCands.clear()
+        if (yFrozen) {
+            yCands.add(state.assignment.intValue(ys[rect]))
+        } else {
+            yCands.add(dy.min)
+            for (p in 0 until placedCount) {
+                val top = saturatedAdd(placedY[p], placedH[p])
+                if (top > dy.min && top <= dy.max) yCands.add(top)
+            }
+        }
+        val yOrder = argsortBy(yCands.size) { a, b -> yCands[a].compareTo(yCands[b]) }
+        var lastY = Long.MIN_VALUE
+        var hasY = false
+        for (yi in yOrder.indices) {
+            val y = if (yFrozen) yCands[yOrder[yi]] else (dy.ceilingOrNull(yCands[yOrder[yi]]) ?: continue)
+            if (hasY && y == lastY) continue
+            hasY = true
+            lastY = y
+            val x = findFirstFitX(
+                state, rect, y, wi, hi, xFrozen, dx, placedX, placedY, placedW, placedH, placedCount, xCands,
+            )
+            if (x != null) {
+                outX[rect] = x
+                outY[rect] = y
+                return true
+            }
+        }
+        return false
+    }
+
+    @Suppress("LongParameterList")
+    private fun findFirstFitX(
+        state: LocalSearchState,
+        rect: Int,
+        y: Long,
+        wi: Long,
+        hi: Long,
+        xFrozen: Boolean,
+        dx: IntDomain,
+        placedX: LongArray,
+        placedY: LongArray,
+        placedW: LongArray,
+        placedH: LongArray,
+        placedCount: Int,
+        xCands: LongArrayList,
+    ): Long? {
+        xCands.clear()
+        if (xFrozen) {
+            xCands.add(state.assignment.intValue(xs[rect]))
+        } else {
+            xCands.add(dx.min)
+            for (p in 0 until placedCount) {
+                if (!beforeDiffnEnd(y, placedY[p], placedH[p]) || !beforeDiffnEnd(placedY[p], y, hi)) continue
+                val right = saturatedAdd(placedX[p], placedW[p])
+                if (right > dx.min && right <= dx.max) xCands.add(right)
+            }
+        }
+        val xOrder = argsortBy(xCands.size) { a, b -> xCands[a].compareTo(xCands[b]) }
+        var lastX = Long.MIN_VALUE
+        var hasX = false
+        for (xi in xOrder.indices) {
+            val x = if (xFrozen) xCands[xOrder[xi]] else (dx.ceilingOrNull(xCands[xOrder[xi]]) ?: continue)
+            if (hasX && x == lastX) continue
+            hasX = true
+            lastX = x
+            if (!overlapsAnyPlaced(x, y, wi, hi, placedX, placedY, placedW, placedH, placedCount)) return x
+        }
+        return null
+    }
+
+    @Suppress("LongParameterList")
+    private fun overlapsAnyPlaced(
+        x: Long,
+        y: Long,
+        wi: Long,
+        hi: Long,
+        placedX: LongArray,
+        placedY: LongArray,
+        placedW: LongArray,
+        placedH: LongArray,
+        placedCount: Int,
+    ): Boolean {
+        for (p in 0 until placedCount) {
+            if (overlaps(x, y, wi, hi, placedX[p], placedY[p], placedW[p], placedH[p])) return true
+        }
+        return false
     }
 }

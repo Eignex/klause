@@ -1988,4 +1988,35 @@ class FiniteBnbAdapterTest {
             }
         }
     }
+
+    @Test
+    fun `tree node cuts tighten child nodes without leaking local cuts across sibling branches`() {
+        // Branching on x0 splits into two subproblems; child x0 = 0 exposes 2*x1 + 2*x2 <= 3 (tightened by
+        // local cut x1 + x2 <= 1) while sibling x0 = 1 allows x1 + x2 = 2 via 2*x1 + 2*x2 - 2*x0 <= 3.
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 1) },
+            Linear(intArrayOf(-2, 2, 2), intArrayOf(0, 1, 2), LinearOp.LE, 3),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(5L, -2L, -2L))
+        val lpConfig = LpConfig(LpEmphasis.DEFAULT)
+        val bnbConfig = BnbConfig(
+            rootCutRounds = false,
+            tuning = BnbTuning(nodeCutMaxDepth = 4, nodeCutFullDepth = 2, nodeCutCadence = 1L, nodeCutMaxCuts = 4),
+        )
+        FiniteBnbSearch(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            readExternalBound = { Double.POSITIVE_INFINITY },
+            bnbConfig = bnbConfig,
+        ).use { search ->
+            val opt = assertIs<MinimizeResult.Optimal>(
+                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+            )
+            // Optimum is x0 = 0, x1 = 1, x2 = 0 (or x1 = 0, x2 = 1) with objective -2.
+            assertEquals(-2.0, opt.objective, 1e-6)
+        }
+    }
 }

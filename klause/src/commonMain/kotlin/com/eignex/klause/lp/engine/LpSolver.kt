@@ -332,6 +332,9 @@ internal interface ComponentLpSolverCapability : LpSolver {
 internal interface TableauCutSolver : LpSolver {
     // Both families from one read of each fractional tableau row. Empty if the last solve was not optimal.
     fun tableauCuts(request: TableauCutRequest): TableauCuts
+
+    // Live transpose-row reader reusing the retained basis factorization when it still matches `basis`.
+    fun liveTableauRowSource(basis: Basis): TableauRowSource? = null
 }
 
 internal data class LpFloatAllowance(val work: Long, val iterations: Int, val restarts: Int = 0) {

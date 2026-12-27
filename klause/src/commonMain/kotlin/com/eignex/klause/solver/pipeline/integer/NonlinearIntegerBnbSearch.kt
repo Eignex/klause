@@ -44,6 +44,7 @@ import com.eignex.klause.theory.qfnia.checkNonlinearSource
 import com.eignex.klause.theory.qfnia.integerBounds
 import com.eignex.klause.theory.qfnia.prepareFormulaCongruenceSimplification
 import com.eignex.klause.theory.qfnia.prepareIntegerCongruenceRefutation
+import com.eignex.klause.theory.qfnia.refuteFastIntegerCongruence
 import com.eignex.klause.theory.qfnra.ExactPolynomialTighteningCursor
 import com.eignex.klause.theory.qfnra.MAX_SHARED_SUBRESULTANT_ENTRIES
 import com.eignex.klause.theory.qfnra.PolynomialAtom
@@ -674,6 +675,10 @@ private class NonlinearIntegerBnbAdapter(
             state.condition,
             sharedSubresultantCache = sharedSubresultantCache,
             preparedRoot = preparedRoot,
+            integerCoordinates = integerSet,
+            regionIntegerRefuter = { atoms, arith ->
+                refuteFastIntegerCongruence(atoms, integerSet, state.condition, arith)
+            },
         ).also {
             state.pendingQuery = it
             activeQueries.put(node.id, it)

@@ -67,6 +67,12 @@ private class AssumptionCoreProjection(
         val assigned = session.boolValue(variable) ?: return null
         val antecedents = state.booleanReasons.antecedentsAt(variable)
         if (antecedents == null) {
+            val fid = state.booleanReasons.factorAt(variable)
+            val nativeClause = if (fid >= 0) state.nativeClauseLiteralsForReason(fid) else null
+            if (nativeClause != null) {
+                if (nativeClause.size > CORE_PROJECTION_MAX_LITERALS || !spend(nativeClause.size)) return null
+                return nativeClause
+            }
             return if (roots?.boolValueOrNull(variable) == assigned) {
                 intArrayOf(Lit.make(variable, assigned))
             } else null

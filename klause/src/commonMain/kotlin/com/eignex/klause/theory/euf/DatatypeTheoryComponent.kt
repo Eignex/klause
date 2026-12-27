@@ -75,6 +75,12 @@ class DatatypeTheoryComponent(
     private val onNewTerm: ((term: Int, sort: Int) -> Unit)? = null,
     private val isFiniteNonDatatypeSort: (sort: Int) -> Boolean = { false },
 ) : SearchComponent {
+    private var arrays: ArrayTheoryComponent? = null
+
+    internal fun attachArrays(arrayTheory: ArrayTheoryComponent) {
+        arrays = arrayTheory
+        recursiveCache.clear()
+    }
     private val sorts = MutableIntObjectMap<DatatypeSortSpec>()
     private val recursiveCache = MutableIntIntMap()
 
@@ -114,7 +120,10 @@ class DatatypeTheoryComponent(
             for ((sortId, ctors) in group) {
                 if (sortId in founded) continue
                 val hasBase = ctors.any { ctor ->
-                    ctor.fieldSorts.all { fieldSort -> fieldSort !in groupIds || fieldSort in founded }
+                    ctor.fieldSorts.all { fieldSort ->
+                        val target = unwrapArrayElementSort(fieldSort)
+                        target !in groupIds || target in founded
+                    }
                 }
                 if (hasBase) {
                     founded.add(sortId)
@@ -178,11 +187,12 @@ class DatatypeTheoryComponent(
             val spec = sorts[cur] ?: continue
             for (ctor in spec.constructors) {
                 for (fSort in ctor.fieldSorts) {
-                    if (fSort == sortId) {
+                    val target = unwrapArrayElementSort(fSort)
+                    if (target == sortId) {
                         recursiveCache.put(sortId, 1)
                         return true
                     }
-                    if (sorts[fSort] != null && visited.add(fSort)) stack.add(fSort)
+                    if (sorts[target] != null && visited.add(target)) stack.add(target)
                 }
             }
         }
@@ -514,18 +524,53 @@ class DatatypeTheoryComponent(
         return ComponentCheck.Feasible
     }
 
+    private fun unwrapArrayElementSort(sortId: Int): Int {
+        val arrayTheory = arrays ?: return sortId
+        var current = sortId
+        while (arrayTheory.isArraySort(current)) {
+            val element = arrayTheory.elementSortOf(current)
+            if (element < 0 || element == current) break
+            current = element
+        }
+        return current
+    }
+
+    private fun buildRelevantArraySelects(
+        context: SearchContext,
+    ): MutableIntObjectMap<ArrayList<ArraySelectEdge>>? {
+        val arrayTheory = arrays ?: return MutableIntObjectMap()
+        val count = arrayTheory.selectCount
+        if (count == 0) return MutableIntObjectMap()
+        val selectsByArrayRep = MutableIntObjectMap<ArrayList<ArraySelectEdge>>()
+        for (i in 0 until count) {
+            context.executionControls.cancellation.charge(1L)
+            if (context.cancelled()) return null
+            val term = arrayTheory.selectTerm(i)
+            val termSort = cc.sortOf(term)
+            if (sorts[termSort] == null && !arrayTheory.isArraySort(termSort)) continue
+            val array = arrayTheory.selectArray(i)
+            val arrRep = cc.representative(array)
+            val list = selectsByArrayRep[arrRep]
+                ?: ArrayList<ArraySelectEdge>(2).also { selectsByArrayRep.put(arrRep, it) }
+            list.add(ArraySelectEdge(array = array, term = term))
+        }
+        return selectsByArrayRep
+    }
+
     private fun checkAcyclicity(
         context: SearchContext,
         repCtor: MutableIntObjectMap<ConstructorAppRecord>,
         repList: IntArrayList,
     ): ComponentCheck? {
         if (repList.isEmpty()) return null
+        val selectsByArrayRep = buildRelevantArraySelects(context)
+            ?: return ComponentCheck.Indeterminate
         // 0 = unvisited, 1 = on active DFS stack, 2 = finished.
         val color = MutableIntIntMap()
         val stackNode = IntArrayList()
-        val stackFieldIdx = IntArrayList()
-        val stackApp = ArrayList<ConstructorAppRecord>()
-        val stackEdgeArg = IntArrayList()
+        val stackEdgeIdx = IntArrayList()
+        val stackEdgeFrom = IntArrayList()
+        val stackEdgeTo = IntArrayList()
 
         for (i in 0 until repList.size) {
             val start = repList[i]
@@ -537,37 +582,66 @@ class DatatypeTheoryComponent(
             }
             color.put(start, 1)
             stackNode.add(start)
-            stackFieldIdx.add(0)
-            stackApp.add(startApp)
-            stackEdgeArg.add(-1)
+            stackEdgeIdx.add(0)
+            stackEdgeFrom.add(-1)
+            stackEdgeTo.add(-1)
 
             while (stackNode.size > 0) {
                 context.executionControls.cancellation.charge(1L)
                 if (context.cancelled()) return ComponentCheck.Indeterminate
                 val depth = stackNode.size - 1
-                val app = stackApp[depth]
-                val fIdx = stackFieldIdx[depth]
-                if (fIdx >= app.args.size) {
-                    val finished = stackNode[depth]
-                    stackNode.truncateTo(depth)
-                    stackFieldIdx.truncateTo(depth)
-                    stackApp.removeAt(depth)
-                    stackEdgeArg.truncateTo(depth)
-                    color.put(finished, 2)
-                    continue
+                val curRep = stackNode[depth]
+                val edgeIdx = stackEdgeIdx[depth]
+                val app = repCtor[curRep]
+                val fromTerm: Int
+                val toTerm: Int
+                if (app != null) {
+                    if (edgeIdx >= app.args.size) {
+                        stackNode.truncateTo(depth)
+                        stackEdgeIdx.truncateTo(depth)
+                        stackEdgeFrom.truncateTo(depth)
+                        stackEdgeTo.truncateTo(depth)
+                        color.put(curRep, 2)
+                        continue
+                    }
+                    stackEdgeIdx[depth] = edgeIdx + 1
+                    fromTerm = app.term
+                    toTerm = app.args[edgeIdx]
+                } else {
+                    val edges = selectsByArrayRep[curRep]
+                    if (edges == null || edgeIdx >= edges.size) {
+                        stackNode.truncateTo(depth)
+                        stackEdgeIdx.truncateTo(depth)
+                        stackEdgeFrom.truncateTo(depth)
+                        stackEdgeTo.truncateTo(depth)
+                        color.put(curRep, 2)
+                        continue
+                    }
+                    stackEdgeIdx[depth] = edgeIdx + 1
+                    fromTerm = edges[edgeIdx].array
+                    toTerm = edges[edgeIdx].term
                 }
-                stackFieldIdx[depth] = fIdx + 1
-                val arg = app.args[fIdx]
-                if (sorts[cc.sortOf(arg)] == null) continue
-                val nextRep = cc.representative(arg)
-                val nextApp = repCtor[nextRep] ?: continue
+
+                val targetSort = cc.sortOf(toTerm)
+                val nextRep = cc.representative(toTerm)
+                val arrayTheory = arrays
+                val hasOutgoing = when {
+                    sorts[targetSort] != null -> repCtor[nextRep] != null
+                    arrayTheory != null && arrayTheory.isArraySort(targetSort) -> selectsByArrayRep[nextRep] != null
+                    else -> false
+                }
+                if (!hasOutgoing) continue
+
+                stackEdgeFrom[depth] = fromTerm
+                stackEdgeTo[depth] = toTerm
+
                 when (color.getOrDefault(nextRep, 0)) {
                     0 -> {
                         color.put(nextRep, 1)
                         stackNode.add(nextRep)
-                        stackFieldIdx.add(0)
-                        stackApp.add(nextApp)
-                        stackEdgeArg.add(arg)
+                        stackEdgeIdx.add(0)
+                        stackEdgeFrom.add(-1)
+                        stackEdgeTo.add(-1)
                     }
 
                     1 -> {
@@ -575,13 +649,11 @@ class DatatypeTheoryComponent(
                         var startPos = depth
                         while (startPos >= 0 && stackNode[startPos] != nextRep) startPos--
                         val clause = IntHashSet()
-                        for (pos in startPos until depth) {
-                            if (!cc.addEqualityProof(clause, stackEdgeArg[pos + 1], stackApp[pos + 1].term)) {
+                        for (pos in startPos..depth) {
+                            val nextPos = if (pos == depth) startPos else pos + 1
+                            if (!cc.addEqualityProof(clause, stackEdgeTo[pos], stackEdgeFrom[nextPos])) {
                                 return ComponentCheck.Indeterminate
                             }
-                        }
-                        if (!cc.addEqualityProof(clause, arg, stackApp[startPos].term)) {
-                            return ComponentCheck.Indeterminate
                         }
                         return injectLemma(context, clause.toIntArray())
                     }
@@ -590,6 +662,8 @@ class DatatypeTheoryComponent(
         }
         return null
     }
+
+    private class ArraySelectEdge(val array: Int, val term: Int)
 
     private fun ensureExhaustiveness(
         context: SearchContext,

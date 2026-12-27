@@ -22,6 +22,7 @@ import com.eignex.klause.lp.cut.FlowCoverSeparator
 import com.eignex.klause.lp.cut.GccSeparator
 import com.eignex.klause.lp.cut.ImpliedBoundSeparator
 import com.eignex.klause.lp.cut.KnapsackCoverSeparator
+import com.eignex.klause.lp.cut.ModelCutSeparator
 import com.eignex.klause.lp.cut.RltCutSeparator
 import com.eignex.klause.lp.cut.RootCutInfeasible
 import com.eignex.klause.lp.cut.RootCutPoint
@@ -241,8 +242,13 @@ internal class FiniteBnbAdapter(
         private set
     var rootCutsAddedCount: Int = 0
         private set
+    private var nodeCutOpportunities: Long = 0L
+    private var nodeCutWork: Long = 0L
     val totalLpWork: Long
-        get() = saturatedAdd(saturatedAdd(sink.lp.totalWork, driver.probeLpWork), driver.solver.pendingFloatWork)
+        get() = saturatedAdd(
+            saturatedAdd(saturatedAdd(sink.lp.totalWork, driver.probeLpWork), nodeCutWork),
+            driver.solver.pendingFloatWork,
+        )
     val propagationWork: Long
         get() = session.work
 
@@ -713,6 +719,60 @@ internal class FiniteBnbAdapter(
             exchangeCuts(stop, flushToLp = result !is BnbNodeLpResult.Infeasible)
         }
         return result
+    }
+
+    // Single bounded local cut round at shallow/periodic tree nodes using the live basis.
+    override fun separateNodeCuts(
+        node: BnbNode,
+        initial: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+    ): BnbNodeLpResult {
+        if (node.depth <= 0 || node.depth > tuning.nodeCutMaxDepth || tuning.nodeCutMaxCuts <= 0) return initial
+        if (!lpConfig.resolved(LpTechnique.CUTS) || initial.isFallback || driver.solver.floatPaused || stop()) {
+            return initial
+        }
+        if (driver.solver.state.depth != node.depth) return initial
+        val opportunity = nodeCutOpportunities++
+        if (node.depth > tuning.nodeCutFullDepth && (opportunity % tuning.nodeCutCadence) != 0L) return initial
+        if (driver.solver.state.rows.activeCount > baseRelaxation.model.m + lpTuning.cut.nodeCutMaxActiveCuts) {
+            return initial
+        }
+
+        val workingModel = driver.solver.state.ownerWorkingModel() ?: return initial
+        val workLimit = lpTuning.cut.nodeCutWorkLimit
+        if (workLimit <= 0L) return initial
+        val cuts = ModelCutSeparator.separate(
+            exactModel = driver.solver.state.model,
+            lpModel = workingModel,
+            basis = initial.basis,
+            primal = initial.primal,
+            numericalMode = numericalMode,
+            globalBoundsOnly = false,
+            maxCuts = tuning.nodeCutMaxCuts,
+            workLimit = workLimit,
+            stop = stop,
+            onWork = { w -> nodeCutWork = saturatedAdd(nodeCutWork, w) },
+            feasibilityTolerance = feasibilityTolerance,
+            tuning = lpTuning.cut,
+            live = initial.basis?.let(driver.solver::liveTableauRowSource),
+        )
+        if (cuts.isEmpty() || stop()) return initial
+
+        val localRows = cuts.map { cut -> BnbLocalRow(cut.toScopedRow(takeCutRowId())) }
+        val applied = driver.applyNodeEdits(emptyList(), localRows, stop)
+        if (applied == null || stop()) return initial
+        if (!applied) return BnbNodeLpResult.Infeasible(exactCertified = false)
+        sink.lp.observeCuts(localRows.size)
+        sink.lp.observeSolve()
+        val (term, floatRes) = driver.solveCurrentFloat(node, initial.basis, stop)
+        val metrics = driver.solver.lastMetrics
+        sink.lp.observeEngineCost(LpRoute.NODE, metrics)
+        return when (val next = interpretLpResult(node, term, floatRes, metrics.pivots, stop)) {
+            is BnbNodeLpResult.Infeasible -> next
+            is BnbNodeLpResult.Optimal -> if (next.isFallback) initial else next
+            is BnbNodeLpResult.Indeterminate -> if (stop()) next else initial
+            is BnbNodeLpResult.Unbounded -> initial
+        }
     }
 
     internal fun layoutKey(): BnbTreeLayoutKey = BnbTreeLayoutKey(

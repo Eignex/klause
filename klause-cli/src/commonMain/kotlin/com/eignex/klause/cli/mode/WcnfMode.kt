@@ -28,7 +28,8 @@ internal object WcnfMode : CliMode {
             }
         }
 
-        override fun output(context: RunContext): OutputProtocol = CompetitionOutput()
+        override fun output(context: RunContext): OutputProtocol =
+            CompetitionOutput(enumerate = context.options.enumerate)
 
         override fun parseWitness(rendered: String): ParsedWitness = parseWcnfWitness(rendered)
     }

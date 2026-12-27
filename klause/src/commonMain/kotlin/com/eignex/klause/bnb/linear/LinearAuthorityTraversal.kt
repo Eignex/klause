@@ -125,6 +125,7 @@ internal class LinearAuthorityTraversal(
     private var pending = 1L
     private var peakPending = 1L
     private var retained = 1L
+    private var nodeCutOpportunities = 0L
 
     var allocationStop: TerminationReason? = null
         private set
@@ -436,6 +437,20 @@ internal class LinearAuthorityTraversal(
             return search.separateRootCutsForBnb(initial, stop)
         }
         return initial
+    }
+
+    override fun separateNodeCuts(
+        node: BnbNode,
+        initial: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+    ): BnbNodeLpResult {
+        val search = numerical ?: return initial
+        if (!useCuts || node.depth <= 0 || node.depth > tuning.nodeCutMaxDepth || tuning.nodeCutMaxCuts <= 0) {
+            return initial
+        }
+        val opportunity = nodeCutOpportunities++
+        if (node.depth > tuning.nodeCutFullDepth && (opportunity % tuning.nodeCutCadence) != 0L) return initial
+        return search.separateNodeCutsForBnb(initial, tuning.nodeCutMaxCuts, stop)
     }
 
     override fun probeColumn(
