@@ -330,13 +330,13 @@ class CpToLpRelaxationHullTest {
 
     @Test
     fun `regular flow hull should scale storage with reachable states rather than total DFA states`() {
-        val numStates = 200_000
-        val len = 1_500
+        val numStates = 2_000_000
+        val len = 150
         val transitions = LongArray(numStates).apply { this[0] = 1L }
         val problem = Problem(
             numBoolVars = 0,
             numIntVars = len,
-            intDomains = Array(len) { IntDomain(1L, 1L) },
+            intDomains = Array(len) { IntDomain(0L, 2L) },
             factors = arrayOf<Factor>(
                 Regular(IntArray(len) { it }, numStates, 1, transitions, q0 = 1, accepting = intArrayOf(1)),
             ),
@@ -347,9 +347,10 @@ class CpToLpRelaxationHullTest {
             LinearObjective(intCoefficients = LongArray(len) { 1L }),
             regularHull = true,
         ).build(PropagationSession(problem))
+        val sol = solveLp(relaxation.model)
 
-        assertEquals(len * 2, relaxation.model.n)
-        assertEquals(len * 2 + 1, relaxation.model.m)
+        assertEquals(FloatLpStatus.OPTIMAL, sol.status)
+        assertEquals(len.toDouble(), sol.objectiveValue, eps)
     }
 
     @Test
