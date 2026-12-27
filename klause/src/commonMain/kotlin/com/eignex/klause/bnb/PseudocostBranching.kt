@@ -118,7 +118,7 @@ internal sealed interface BranchSelection {
 
 // Reliability pseudocost branching with LP-iteration-budgeted strong-branching probes.
 //
-// Works identically for exact and numerical (float) modes: probing delegates to `BnbNodeAdapter.probeColumn`,
+// Works identically for exact and numerical (float) modes: probing delegates to `BnbLpAdapter.probeColumn`,
 // which runs warm-started float dual simplex under an iteration cap without exact certification.
 internal class ReliabilityBrancher(
     val store: PseudocostStore,
@@ -126,17 +126,17 @@ internal class ReliabilityBrancher(
 ) {
     fun select(
         node: BnbNode,
-        result: BnbNodeLpResult.Optimal,
-        adapter: BnbNodeAdapter,
+        result: BnbNodePoint,
+        adapter: BnbBranchColumns,
         stats: BnbStats,
         stop: ExecutionControl,
     ): BranchSelection {
-        val candidates = collectFractionalCandidates(result.primal, adapter)
+        val candidates = collectFractionalCandidates(result, adapter)
         if (candidates.isEmpty()) return BranchSelection.None
 
         if (config.branchingMode == BnbBranchingMode.FIRST_FRACTIONAL) {
             val col = candidates[0]
-            val value = result.primal[col]
+            val value = result.guideValue(col)
             val fl = floor(value)
             val frac = value - fl
             val floorLong = fl.toLong()
@@ -164,7 +164,7 @@ internal class ReliabilityBrancher(
 
         for (i in 0 until count) {
             val col = candidates[i]
-            val v = result.primal[col]
+            val v = result.guideValue(col)
             val fl = floor(v)
             val frac = (v - fl).coerceIn(config.integralityTolerance, 1.0 - config.integralityTolerance)
             values[i] = v
@@ -213,7 +213,9 @@ internal class ReliabilityBrancher(
             val remainingIters = (allowedProbeIters - stats.probeLpIterations)
                 .coerceAtMost(2L * config.maxProbeIterationsPerSide)
             val iterLimit = minOf(config.maxProbeIterationsPerSide, maxOf(1, (remainingIters / 2L).toInt()))
-            val probe = adapter.probeColumn(node, result, col, floorLongs[idx], iterLimit, stop) ?: continue
+            if (result !is BnbLpPoint) break
+            val probe = result.adapter.probeColumn(node, result.result, col, floorLongs[idx], iterLimit, stop)
+                ?: continue
             stats.probeLpIterations += probe.totalIterations
             stats.probeCandidatesEvaluated++
             probedCount++
@@ -222,7 +224,7 @@ internal class ReliabilityBrancher(
             val downInf = probe.down.infeasible
             val upInf = probe.up.infeasible
             if (downInf && upInf) {
-                if (adapter.numericalMode) {
+                if (result.adapter.numericalMode) {
                     stats.probeInfeasibleFixings++
                     return BranchSelection.DomainTightening(emptyList(), nodeInfeasible = true)
                 }
@@ -235,7 +237,7 @@ internal class ReliabilityBrancher(
                 upGains[idx] = Double.POSITIVE_INFINITY
                 break
             }
-            if (downInf && adapter.numericalMode) {
+            if (downInf && result.adapter.numericalMode) {
                 stats.probeInfeasibleFixings++
                 tightenings.add(
                     BnbBoundChange(
@@ -246,7 +248,7 @@ internal class ReliabilityBrancher(
                 )
                 continue
             }
-            if (upInf && adapter.numericalMode) {
+            if (upInf && result.adapter.numericalMode) {
                 stats.probeInfeasibleFixings++
                 tightenings.add(
                     BnbBoundChange(col, upper = true, com.eignex.klause.lp.engine.ExactLpNumber.of(floorLongs[idx])),
@@ -315,13 +317,13 @@ internal class ReliabilityBrancher(
         return split
     }
 
-    private fun collectFractionalCandidates(primal: DoubleArray, adapter: BnbNodeAdapter): IntArrayList {
+    private fun collectFractionalCandidates(point: BnbNodePoint, adapter: BnbBranchColumns): IntArrayList {
         val tol = config.integralityTolerance
-        val limit = minOf(primal.size, adapter.numColumns)
+        val limit = minOf(point.guideSize, adapter.numColumns)
         val out = IntArrayList()
         for (col in 0 until limit) {
             if (adapter.columnKind(col) == BnbColumnKind.REAL) continue
-            val v = primal[col]
+            val v = point.guideValue(col)
             if (!v.isFinite()) continue
             val fl = floor(v)
             val frac = v - fl

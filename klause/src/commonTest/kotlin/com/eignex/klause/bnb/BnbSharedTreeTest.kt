@@ -19,7 +19,7 @@ class BnbSharedTreeTest {
 
     private abstract class StubAdapter(
         override val numericalMode: Boolean = false,
-    ) : BnbNodeAdapter {
+    ) : BnbLpAdapter {
         override val numColumns: Int = 1
         override val integralObjective: Boolean = false
         override fun columnKind(column: Int) = BnbColumnKind.INTEGER

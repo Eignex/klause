@@ -74,6 +74,39 @@ import kotlin.test.assertTrue
 
 class BnbEngineTest {
     @Test
+    fun `a theory witness should leave its improving branch open across slices`() {
+        val adapter = object : BnbTheoryAdapter {
+            override val integralObjective = true
+            override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
+
+            override fun evaluateNode(node: BnbNode, stop: ExecutionControl, shouldPause: (() -> Boolean)?) =
+                object : BnbNodePoint {
+                    override val objective = 1.0
+                    override val certifiedBound = 1.0
+
+                    override fun check(node: BnbNode, stop: ExecutionControl): BnbIncumbentCheck {
+                        if (node.depth > 0) return BnbIncumbentCheck.Feasible(1.0, null, "child", canCloseLeaf = true)
+                        val children = listOf(BnbBranchChild(adapterState = 1), BnbBranchChild(adapterState = 2))
+                        val split = BnbBranch(children, BnbBranchSource.ADAPTER)
+                        return BnbIncumbentCheck.Feasible(2.0, null, "root",
+                            followUp = BnbIncumbentCheck.NeedsBranching(split))
+                    }
+                }
+        }
+
+        BnbEngine(adapter).use { engine ->
+            assertNull(engine.runSlice(ExecutionControl.Never, sliceNodes = 1))
+            assertEquals("root", engine.incumbentWitness)
+            assertEquals(1.0, engine.globalDualBound)
+
+            val optimum = assertIs<BnbTerminal.Optimal>(engine.run(ExecutionControl.Never))
+
+            assertEquals("child", optimum.witness)
+            assertEquals(1.0, optimum.objective)
+        }
+    }
+
+    @Test
     fun `pseudocost store retains history past 128 visits and falls back to global average`() {
         val store = PseudocostStore(reliabilityThreshold = 4)
         assertEquals(DEFAULT_PSEUDOCOST, store.globalAvgDown())
@@ -636,7 +669,7 @@ class BnbEngineTest {
         val brancher = ReliabilityBrancher(store, BnbConfig(reliabilityThreshold = 2))
         val root = rootNode(bound = 0.0)
         val lpRes = relaxationOptimum(0.0, doubleArrayOf(0.5, 0.5))
-        val sel = brancher.select(root, lpRes, adapter, BnbStats(), ExecutionControl.Never)
+        val sel = brancher.select(root, BnbLpPoint(adapter, lpRes), adapter, BnbStats(), ExecutionControl.Never)
         val split = assertIs<BranchSelection.Split>(sel)
         assertEquals(0, split.column)
         assertEquals(BnbBranchSource.PSEUDOCOST, split.source)
@@ -1304,7 +1337,7 @@ class BnbEngineTest {
     private abstract class IntegerNodeAdapter(
         override val numColumns: Int,
         private val upper: Double,
-    ) : BnbNodeAdapter {
+    ) : BnbLpAdapter {
         override val integralObjective: Boolean = false
         override val numericalMode: Boolean = true
         override fun columnKind(column: Int) = BnbColumnKind.INTEGER
@@ -1336,7 +1369,7 @@ class BnbEngineTest {
     private class SimpleMipAdapter(
         private val driver: BnbNodeLpDriver,
         private val model: ExactLpModel,
-    ) : BnbNodeAdapter {
+    ) : BnbLpAdapter {
         override val numColumns: Int get() = model.n
         override val integralObjective: Boolean get() = true
         override val numericalMode: Boolean get() = true
