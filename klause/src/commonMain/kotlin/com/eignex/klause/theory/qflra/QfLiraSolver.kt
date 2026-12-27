@@ -700,10 +700,7 @@ class ExactLiraSearchComponent internal constructor(
     override fun retract(decisionLevel: Int) = lp.retract(decisionLevel)
 
     override fun onRestart(context: SearchContext) {
-        if (systemDelegate.isInitialized()) {
-            system.core.retractStrictLevels(decisionLevel)
-            system.core.clearFloatCandidate()
-        }
+        if (systemDelegate.isInitialized()) system.core.clearFloatCandidate()
         pointHints.clearActive()
         lp.onRestart(context)
     }
@@ -931,10 +928,7 @@ class ExactLiraSearchComponent internal constructor(
         assignment = null
         outcome = null
         candidate = null
-        if (systemDelegate.isInitialized()) {
-            system.core.retractStrictLevels(decisionLevel)
-            system.core.clearFloatCandidate()
-        }
+        if (systemDelegate.isInitialized()) system.core.clearFloatCandidate()
         val priorHints = pointHints.snapshotValues()
         pointHints.clearActive()
         val wasDirty = dirty
@@ -1338,10 +1332,7 @@ class ExactLiraSearchComponent internal constructor(
     private fun relaxWithin(context: SearchContext): ComponentResult {
         if (operationStop()) return ComponentResult.Indeterminate
         if (!dirty) return ComponentResult.Consistent
-        if (systemDelegate.isInitialized()) {
-            system.core.retractStrictLevels(decisionLevel)
-            system.core.clearFloatCandidate()
-        }
+        if (systemDelegate.isInitialized()) system.core.clearFloatCandidate()
         pointHints.clearActive()
         // Root publications precede their delivery to components during shared initialization.
         if (context.decisionLevel == 0 && unassignedBooleans > 0 &&
