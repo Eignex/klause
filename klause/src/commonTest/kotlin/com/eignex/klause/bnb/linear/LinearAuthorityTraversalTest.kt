@@ -206,7 +206,7 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
             ),
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
-        val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE)
+        val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE).apply { grant(Long.MAX_VALUE) }
         val model = assertNotNull(
             NumericalLinearModel.capture(
                 problem = problem,
