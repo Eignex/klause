@@ -150,6 +150,15 @@ class FlatZincFloatConstraintsTest {
         val expectedExact = checkNotNull(BigFraction.ofDouble(0.1)) * checkNotNull(BigFraction.ofDouble(0.2))
         assertEquals(expectedExact, exactZ)
         assertTrue(expectedExact != BigFraction.ofDouble(0.1 * 0.2))
+
+        val inexactSrc = """
+            constraint float_times(10000000001.0, 10000000001.0, 100000000019999997952.0);
+            solve satisfy;
+        """.trimIndent()
+        val inexactNumerical = parseFlatZinc(inexactSrc, exactFloats = false)
+        assertEquals(1, inexactNumerical.problem.factors.filterIsInstance<Product>().size)
+        assertIs<SolveResult.Unknown>(inexactNumerical.solve())
+        assertIs<SolveResult.Unsat>(parseFlatZinc(inexactSrc, exactFloats = true).solve())
     }
 
     @Test

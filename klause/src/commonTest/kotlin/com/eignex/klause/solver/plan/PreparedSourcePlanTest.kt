@@ -431,9 +431,9 @@ class PreparedSourcePlanTest {
 
             assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
             assertEquals(if (sharedClause) FactorOwner.SHARED else FactorOwner.CP, plan.factorOwner(1))
-            assertEquals(if (sharedClause) 1 else 2, installations[EncodingTarget.LINEAR to 0])
+            assertEquals(1, installations[EncodingTarget.LINEAR to 0])
             assertEquals(0, installations[EncodingTarget.DIFFERENCE to 0] ?: 0)
-            assertEquals(1, installations[EncodingTarget.LINEAR to 1])
+            assertEquals(if (sharedClause) 1 else 0, installations[EncodingTarget.LINEAR to 1] ?: 0)
             assertEquals(0, installations[EncodingTarget.DIFFERENCE to 1] ?: 0)
             val fragment = assertNotNull(plan.encodedTheoryFragment(source))
             assertFalse(plan.factorEncoded(1))
@@ -508,7 +508,7 @@ class PreparedSourcePlanTest {
             val plan = source.componentPlan(providers.prepare(source))
 
             assertEquals(ProblemPipeline.EXACT_LIRA, plan.theoryPipeline)
-            assertEquals(2, installations[EncodingTarget.LINEAR])
+            assertEquals(1, installations[EncodingTarget.LINEAR])
             assertEquals(1, installations[EncodingTarget.DIFFERENCE])
             assertEquals(1, assertNotNull(plan.encodedTheoryFragment(source)).numFactors)
         }

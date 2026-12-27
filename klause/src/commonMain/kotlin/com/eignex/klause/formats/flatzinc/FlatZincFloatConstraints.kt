@@ -8,6 +8,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.FloatCoordinate
+import com.eignex.klause.util.MeasuredReal
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.*
@@ -252,8 +253,10 @@ private fun FlatZincCompiler.emitConstFloatTimes(a: Double, b: Double, cRef: Flo
         }
         return
     }
-    val product = a * b
-    if (!product.isFinite()) {
+    val measured = MeasuredReal.exact(a) * MeasuredReal.exact(b)
+    // Fold in numerical mode only when the binary64 product is exact; otherwise keep Product.real so
+    // the multiplication rounding error is preserved in tolerance checking without any exact fallback.
+    if (!measured.isDecided || !measured.hi.isFinite() || measured.lo != 0.0 || measured.error != 0.0) {
         val aCoord = constFloat(a)
         val bCoord = constFloat(b)
         val cCoord = when (cRef) {
@@ -263,6 +266,7 @@ private fun FlatZincCompiler.emitConstFloatTimes(a: Double, b: Double, cRef: Flo
         factors.add(Product.real(aCoord.varId, bCoord.varId, cCoord.varId))
         return
     }
+    val product = measured.hi
     when (cRef) {
         is FloatRef.Var -> postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(cRef.bk.varId), LinearOp.EQ, product)
         is FloatRef.Const -> if (product != cRef.value) {

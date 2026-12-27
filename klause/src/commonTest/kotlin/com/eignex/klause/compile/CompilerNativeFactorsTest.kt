@@ -21,6 +21,8 @@ import com.eignex.klause.ir.IntVars
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.localsearch.LocalSearchModel
+import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.model.CostMddExpr
 import com.eignex.klause.model.CostRegularExpr
 import com.eignex.klause.model.FactorConstraint
@@ -36,6 +38,7 @@ import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.SchemaEntry
 import com.eignex.klause.model.TableConstraint
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.cumulative
 import com.eignex.klause.schema.factor
@@ -45,6 +48,7 @@ import com.eignex.klause.schema.lexLt
 import com.eignex.skema.SchemaDef
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.JsonObject
+import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -398,6 +402,62 @@ class CompilerNativeFactorsTest {
             setOf(listOf(1L, 1L, 2L), listOf(1L, 2L, 4L), listOf(2L, 1L, 4L), listOf(2L, 2L, 6L)),
             costRegSamples.map { listOf(it.intValue(0), it.intValue(1), it.intValue(2)) }.toSet(),
         )
+    }
+
+    @Test
+    fun `non-deterministic cost mdd should reject unattainable intermediate path costs`() {
+        val fixedUnsat = SchemaDef<SchemaEntry>(
+            mapOf(
+                "x" to IntSpec(1, 1),
+                "c" to IntSpec(1, 1),
+                "m" to NamedConstraint(
+                    CostMddExpr(
+                        seq = listOf(IntRef("x")),
+                        numStatesPerLayer = listOf(1, 1),
+                        layerStarts = listOf(0, 8),
+                        transitions = listOf(0, 1, 0, 0, 0, 1, 0, 2),
+                        initial = 0,
+                        accepting = listOf(0),
+                        cost = IntRef("c"),
+                    ),
+                ),
+            ),
+        ).compile()
+        assertIs<SolveResult.Unsat>(
+            BacktrackSolver(fixedUnsat.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+
+        val branched = SchemaDef<SchemaEntry>(
+            mapOf(
+                "x" to IntSpec(0, 1),
+                "c" to IntSpec(0, 2),
+                "m" to NamedConstraint(
+                    CostMddExpr(
+                        seq = listOf(IntRef("x")),
+                        numStatesPerLayer = listOf(1, 1),
+                        layerStarts = listOf(0, 8),
+                        transitions = listOf(0, 1, 0, 0, 0, 1, 0, 2),
+                        initial = 0,
+                        accepting = listOf(0),
+                        cost = IntRef("c"),
+                    ),
+                ),
+            ),
+        ).compile()
+        val samples = BacktrackSolver(branched.problem.bake())
+            .enumerate(BacktrackParams(randomSeed = 0L)).toList()
+        assertEquals(
+            setOf(1L to 0L, 1L to 2L),
+            samples.map { it.intValue(0) to it.intValue(1) }.toSet(),
+        )
+
+        val ls = LocalSearchState(LocalSearchModel.open(branched.problem), Random(0))
+        ls.assignment.setInt(0, 1L)
+        for ((costVal, expectedCost) in listOf(0L to 0L, 1L to 1L, 2L to 0L)) {
+            ls.assignment.setInt(1, costVal)
+            ls.recompute()
+            assertEquals(expectedCost, ls.cost)
+        }
     }
 }
 

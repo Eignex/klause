@@ -148,17 +148,27 @@ internal class MddExplainer(
         return cut.literals()
     }
 
-    // The diagram still accepts a word, so the conflict is its weight against the cost's bounds: every live path
-    // weighs more than the cost's upper bound allows, or less than its lower bound.
+    // The diagram still accepts a word, so the conflict is its weight against the cost's bounds, or an
+    // unattainable exact cost on a fixed non-deterministic assignment.
     private fun costConflict(state: PropagationState, cut: Cut): IntArray {
         val d = state.domainAt(cost, cut.atTrail)
         val root = state.rootDomains[cost]
         if (cut.livePathWeight(lower = true) > d.max) {
             if (d.max < root.max) cut.add(Lit.make(state.atomVarLe(cost, d.max), false))
             cut.cutLighter(lower = true, bound = d.max + 1)
-        } else {
+        } else if (cut.livePathWeight(lower = false) < d.min) {
             if (d.min > root.min) cut.add(Lit.make(state.atomVarGe(cost, d.min), false))
             cut.cutLighter(lower = false, bound = d.min - 1)
+        } else {
+            for (i in 0 until n) {
+                val v = seq[i]
+                val sd = cut.domainOf(i)
+                val sRoot = state.rootDomains[v]
+                if (sd.min > sRoot.min) cut.add(Lit.make(state.atomVarGe(v, sd.min), false))
+                if (sd.max < sRoot.max) cut.add(Lit.make(state.atomVarLe(v, sd.max), false))
+            }
+            if (d.min > root.min) cut.add(Lit.make(state.atomVarGe(cost, d.min), false))
+            if (d.max < root.max) cut.add(Lit.make(state.atomVarLe(cost, d.max), false))
         }
         return cut.literals()
     }
