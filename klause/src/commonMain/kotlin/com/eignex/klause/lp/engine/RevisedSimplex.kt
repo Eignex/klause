@@ -210,6 +210,7 @@ internal class RevisedSimplex(
     private lateinit var rowPtr: IntArray
     private lateinit var rowCols: IntArray
     private lateinit var rowVals: DoubleArray
+    private lateinit var rowMaxAbs: DoubleArray
 
     private val basisLifecycle = SimplexBasisLifecycle(m, numVars)
     private val basicVar = basisLifecycle.basicVar
@@ -531,11 +532,12 @@ internal class RevisedSimplex(
             rowPtr = initialMatrix.rowPtr
             rowCols = initialMatrix.rowCols
             rowVals = initialMatrix.rowVals
+            rowMaxAbs = initialMatrix.rowMaxAbs
         }
     }
 
     private fun matrixView(): SimplexMatrixView =
-        SimplexMatrixView(numerical, columns, colPtr, rowIdx, colVal, rowPtr, rowCols, rowVals)
+        SimplexMatrixView(numerical, columns, colPtr, rowIdx, colVal, rowPtr, rowCols, rowVals, rowMaxAbs)
 
     private fun rebuildRowView() {
         // Counting-sort the column view by row into flat CSR for hypersparse pivotal-row assembly.
@@ -551,17 +553,22 @@ internal class RevisedSimplex(
         ptr[m] = offset
         val cols = IntArray(offset)
         val vals = DoubleArray(offset)
+        val maxAbs = DoubleArray(m)
         for (j in 0 until numVars) {
             for (k in colPtr[j] until colPtr[j + 1]) {
                 val i = rowIdx[k]
                 val at = counts[i]++
+                val v = colVal[k]
                 cols[at] = j
-                vals[at] = colVal[k]
+                vals[at] = v
+                val mag = abs(v)
+                if (mag > maxAbs[i] || mag.isNaN()) maxAbs[i] = mag
             }
         }
         rowPtr = ptr
         rowCols = cols
         rowVals = vals
+        rowMaxAbs = maxAbs
     }
 
     private fun columnNnz(j: Int): Int = colPtr[j + 1] - colPtr[j]
@@ -1866,8 +1873,8 @@ internal class RevisedSimplex(
             solve = { rhs, change -> ftranDense(rhs, change, rhsVec, boundUpdateFtran = true) },
         )
         return when (dualPhase.run(
-            model, numerical, enforced, progress, finite?.lower, finite?.upper,
-            rowPtr, rowCols, rowVals, useCached,
+            model, numerical, enforced, progress, finite?.lower, finite?.upper, finite?.fixed,
+            rowPtr, rowCols, rowVals, rowMaxAbs, useCached,
             zeroObjective = feasibilityOnly || objectiveCostColumn() == NO_OBJECTIVE_COST,
             feasibilityOnly = feasibilityOnly,
         )) {

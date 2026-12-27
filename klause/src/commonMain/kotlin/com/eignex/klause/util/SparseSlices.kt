@@ -38,6 +38,21 @@ internal object SparseSlices {
         return total
     }
 
+    @Suppress("LongParameterList")
+    fun scatterAxpyDenseUnchecked(
+        alpha: Double,
+        indices: IntArray,
+        indexOffset: Int,
+        values: DoubleArray,
+        valueOffset: Int,
+        count: Int,
+        accumulator: DoubleArray,
+    ) {
+        for (k in 0 until count) {
+            accumulator[indices[indexOffset + k]] += alpha * values[valueOffset + k]
+        }
+    }
+
     fun clearTouchedUnchecked(
         touched: IntArray,
         touchedOffset: Int,

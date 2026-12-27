@@ -12,6 +12,17 @@ import kotlin.math.ln
 // Loop steps between two cancellation polls in simplex phases.
 internal const val SIMPLEX_CANCEL_POLL: Int = 32
 
+// Smallest active slice partitioned by the dual bound-flipping ratio test before finishing with an in-place
+// insertion sort. Below 16 elements, linear insertion sort beats another 3-way partition pass.
+internal const val DUAL_BFRT_PARTITION_CUTOFF: Int = 16
+
+// Bound-flipping ratio test fallback guards against adversarial pivot orders: a partition that removes less
+// than `1 / DUAL_BFRT_MIN_SHRINK_DIVISOR` of the active span counts as slow, and after
+// `DUAL_BFRT_SLOW_SPLIT_LIMIT` consecutive slow splits pivot choice switches from median-of-3 to a
+// deterministic pseudo-random index. Exceeding only changes pivot selection; termination stays guaranteed.
+internal const val DUAL_BFRT_MIN_SHRINK_DIVISOR: Int = 4
+internal const val DUAL_BFRT_SLOW_SPLIT_LIMIT: Int = 3
+
 // Pivots run per checkpoint quantum in exact optimization; yields to checkpoint() and resumes up to pivotLimit.
 internal const val EXACT_OPTIMIZATION_PIVOT_QUANTUM: Int = 20
 
@@ -60,6 +71,9 @@ internal data class LpEngineTuning(
     // devexDualResetMinPivots / devexPrimalResetMinPivots (or a multiple of m) pivots rather than on every LU
     // refactorization. The steepest-edge constants decide when dense weight solves switch the pricing to Devex.
     // Models with fewer rows than minIndexedLeavingRows use a dense scan instead of the indexed leaving heap.
+    // When active BTRAN rows carry at least `dualPivotRowDenseRatio * numVars` matrix entries, pivot-row
+    // assembly switches from epoch-marked sparse scatter to a pre-zeroed branchless dense scatter and
+    // sequential column scans, avoiding random epoch checks and touched-list indirection on dense rows.
     val devexWeightThreshold: Double = 0.25,
     val devexMaxCorrectionRetries: Int = 4,
     val devexDualResetMinPivots: Int = 500,
@@ -69,6 +83,7 @@ internal data class LpEngineTuning(
     val dseMaxDensity: Double = 0.08,
     val dseDenseSwitchCount: Int = 6,
     val minIndexedLeavingRows: Int = 64,
+    val dualPivotRowDenseRatio: Double = 0.5,
     // Minimum relative pivot ratio in triangular crash basis construction (default in `FloatLpMargins.kt`).
     val minCrashPivotRatio: Double = DEFAULT_MIN_CRASH_PIVOT_RATIO,
     // Artificial bounds of the dual phase: scale initial box by artificialBoundFactor clamped to
@@ -184,6 +199,9 @@ internal data class LpEngineTuning(
         }
         require(dseDenseSwitchCount >= 1) { "dseDenseSwitchCount must be positive" }
         require(minIndexedLeavingRows >= 1) { "minIndexedLeavingRows must be positive" }
+        require(dualPivotRowDenseRatio.isFinite() && dualPivotRowDenseRatio > 0.0) {
+            "dualPivotRowDenseRatio must be positive"
+        }
         require(minCrashPivotRatio.isFinite() && minCrashPivotRatio > 0.0 && minCrashPivotRatio <= 1.0) {
             "minCrashPivotRatio must be in (0, 1]"
         }

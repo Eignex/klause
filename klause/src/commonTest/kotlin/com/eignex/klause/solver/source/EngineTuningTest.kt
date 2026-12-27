@@ -240,6 +240,7 @@ class EngineTuningTest {
                 "lp.min-crash-pivot-ratio=0.05",
                 "lp.primal-refresh-interval=64",
                 "lp.dse-min-weight=1e-5",
+                "lp.dual-pivot-row-dense-ratio=0.75",
                 "lp.artificial-bound-floor=1e5",
                 "lp.artificial-bound-ceiling=1e8",
                 "lp.perturbation-max-rounds=2",
@@ -260,6 +261,7 @@ class EngineTuningTest {
             minCrashPivotRatio = 0.05,
             primalRefreshInterval = 64,
             dseMinWeight = 1e-5,
+            dualPivotRowDenseRatio = 0.75,
             artificialBoundFloor = 1e5,
             artificialBoundCeiling = 1e8,
             perturbationMaxRounds = 2,
@@ -357,7 +359,7 @@ class EngineTuningTest {
         assertEquals(1024, parsed.lp.bounding.maxQueryDelay)
         assertEquals(0.9, parsed.lp.cut.modelCutMaxCosine, 1e-12)
         assertEquals(LpEngineTuning.DEFAULT, parsed.lpEngine)
-        assertEquals(121, LP_TUNING_SCHEMA.keys.size)
+        assertEquals(122, LP_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
     }
 

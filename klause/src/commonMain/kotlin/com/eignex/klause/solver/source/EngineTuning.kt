@@ -384,6 +384,9 @@ internal val LP_TUNING_SCHEMA: TuningSchema<LpTuning> = TuningSchema(
         intTuningField("min-indexed-leaving-rows", min = 1) { t, v ->
             t.copy(engine = t.engine.copy(minIndexedLeavingRows = v))
         },
+        doubleTuningField("dual-pivot-row-dense-ratio", min = 0.0, minInclusive = false) { t, v ->
+            t.copy(engine = t.engine.copy(dualPivotRowDenseRatio = v))
+        },
         doubleTuningField("min-crash-pivot-ratio", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
             t.copy(engine = t.engine.copy(minCrashPivotRatio = v))
         },
