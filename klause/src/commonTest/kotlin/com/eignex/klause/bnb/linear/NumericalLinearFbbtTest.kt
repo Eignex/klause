@@ -3,14 +3,8 @@ package com.eignex.klause.bnb.linear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemantics
-import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -184,53 +178,29 @@ class NumericalLinearFbbtTest {
     }
 
     @Test
-    fun `propagateLinearFbbt skips Boolean folded rows under relative tolerance`() {
-        // 100*b + x + y <= 99 with b = true, x = 0, y in [0, 0], absTol = 1e-6, relTol = 0.02:
-        // Source allowance is 0.02 * 100 = 2 so x = y = 0 is feasible; folded row must not refute.
-        val semantics = SourceSemantics(
-            SourceFormat.IR,
-            feasibilityTolerance = SourceTolerance(
-                absolute = SemanticRational.of(bigIntOf(1L), bigIntOf(1_000_000L)),
-                relative = SemanticRational.of(bigIntOf(2L), bigIntOf(100L)),
-            ),
-        ).resolve()
-        val problem = Problem(
-            numBoolVars = 1,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 0)),
-            factors = listOf(
-                Linear.exact(
-                    intArrayOf(Term.ofBoolLit(Lit.make(0, true)), Term.ofIntVar(0), Term.ofRealVar(0)),
-                    listOf(BigFraction.ofLong(100L), BigFraction.ONE, BigFraction.ONE),
-                    LinearOp.LE,
-                    BigFraction.ofLong(99L),
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(0.0),
-        ).withSourceSemantics(semantics)
-        val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE).also { it.grant(Long.MAX_VALUE) }
-        val model = assertNotNull(
-            NumericalLinearModel.capture(problem, null, funding, ExecutionControl.Never, rangedIndicators = false),
+    fun `propagateLinearFbbt skips propagation under positive relative tolerance`() {
+        // Coalesced rows (e.g. 100*y - 99*y + x <= 0 -> y + x <= 0) and Boolean-folded rows lose
+        // authored term magnitudes; under positive relative tolerance FBBT must not refute feasible points.
+        val columns = listOf(
+            ExactLpColumn(ExactLpBounds(side(1L), side(1L)), integral = false),
+            ExactLpColumn(ExactLpBounds(side(0L), side(0L)), integral = true),
         )
-        val condition = model.context.scope.condition.pin(0, true)
-        val (rows, exponents) = assertNotNull(model.rowsWithExponents(condition, ExecutionControl.Never))
+        val rows = listOf(row(BigFraction.ZERO, 0 to BigFraction.ONE, 1 to BigFraction.ONE))
 
         val result = propagateLinearFbbt(
             rows = rows,
             numRealVars = 1,
             numIntVars = 1,
-            columns = model.columns,
+            columns = columns,
             intLower = arrayOf(BigFraction.ZERO),
             intUpper = arrayOf(BigFraction.ZERO),
             absTolerance = 1e-6,
             relTolerance = 0.02,
-            rowExponents = exponents,
             stop = ExecutionControl.Never,
         )
 
         val tightened = assertIs<NumericalFbbtResult.Tightened>(result)
+        assertEquals(0, tightened.tightenedCount)
         assertEquals(BigFraction.ZERO, tightened.intLower[0])
         assertEquals(BigFraction.ZERO, tightened.intUpper[0])
     }

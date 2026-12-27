@@ -14,8 +14,7 @@ import kotlin.math.nextDown
 import kotlin.math.nextUp
 import kotlin.math.pow
 
-// Sentinel row exponent marking synthetic/auxiliary rows or Boolean-folded relative-tolerance rows
-// whose original source tolerance scale/activity is unavailable and must be skipped conservatively.
+// Sentinel row exponent marking synthetic/auxiliary rows without a source `ToleranceRowScale` entry.
 internal const val FBBT_SKIP_ROW_EXPONENT: Int = Int.MIN_VALUE
 
 internal sealed interface NumericalFbbtResult {
@@ -55,8 +54,9 @@ internal class LinearFbbtAdjacency(
 // Pure binary64 outward-rounded Feasibility-Based Bound Tightening (FBBT) over linear rows
 // `Σ a_k x_{col_k} <= rhs`. Uses a column-incidence worklist funded directly from the solve's
 // available work (`workBudget` and `stop`) with no fixed row/pass ceiling, honoring both real
-// declaration slack and equilibrated source row scaling (`absTolerance * 2^-rowExponent` plus
-// relative tolerance) so zero tolerance-feasible points are ever pruned.
+// declaration slack and equilibrated source row scaling (`absTolerance * 2^-rowExponent`).
+// Skips positive relative-tolerance models because coalesced `ExactRationalInequality` rows do
+// not retain authored uncoalesced/Boolean term magnitudes needed to bound relative row slack.
 @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
 internal fun propagateLinearFbbt(
     rows: List<ExactRationalInequality>,
@@ -74,7 +74,7 @@ internal fun propagateLinearFbbt(
     stop: ExecutionControl,
 ): NumericalFbbtResult {
     val totalCols = numRealVars + numIntVars
-    if (rows.isEmpty() || totalCols == 0 || workBudget <= 0L || relTolerance >= 0.5 || stop()) {
+    if (rows.isEmpty() || totalCols == 0 || workBudget <= 0L || relTolerance > 0.0 || stop()) {
         return NumericalFbbtResult.Tightened(intLower, intUpper, 0)
     }
 
@@ -88,8 +88,7 @@ internal fun propagateLinearFbbt(
         if (!d.isFinite()) {
             Double.NEGATIVE_INFINITY
         } else if (col < numRealVars) {
-            val declSlack = maxOf(absTolerance, (relTolerance * abs(d)).nextUp()).nextUp()
-            val widened = (d.nextDown() - declSlack).nextDown()
+            val widened = (d.nextDown() - absTolerance.nextUp()).nextDown()
             if (widened.isFinite()) widened else Double.NEGATIVE_INFINITY
         } else {
             d.nextDown()
@@ -105,8 +104,7 @@ internal fun propagateLinearFbbt(
         if (!d.isFinite()) {
             Double.POSITIVE_INFINITY
         } else if (col < numRealVars) {
-            val declSlack = maxOf(absTolerance, (relTolerance * abs(d)).nextUp()).nextUp()
-            val widened = (d.nextUp() + declSlack).nextUp()
+            val widened = (d.nextUp() + absTolerance.nextUp()).nextUp()
             if (widened.isFinite()) widened else Double.POSITIVE_INFINITY
         } else {
             d.nextUp()
@@ -162,10 +160,10 @@ internal fun propagateLinearFbbt(
             if (!absScale.isFinite()) continue
             val absSlack = (absTolerance * absScale).nextUp()
             if (!absSlack.isFinite()) continue
+            val rhsUp = (rhsApprox.nextUp() + absSlack).nextUp()
+            if (!rhsUp.isFinite()) continue
 
             var minAct = 0.0
-            var maxActMag = 0.0
-            var anyOpenForRel = false
             var infCount = 0
             var infPos = -1
             var skipRow = false
@@ -184,16 +182,6 @@ internal fun propagateLinearFbbt(
                 }
                 coeffs[i] = a
                 if (a == 0.0) continue
-                if (relTolerance > 0.0) {
-                    if (!lo[c].isFinite() || !hi[c].isFinite()) {
-                        anyOpenForRel = true
-                    } else {
-                        val maxX = maxOf(abs(lo[c]), abs(hi[c]))
-                        val aMag = abs(a).nextUp()
-                        maxActMag = (maxActMag + (aMag * maxX).nextUp()).nextUp()
-                        if (!maxActMag.isFinite()) anyOpenForRel = true
-                    }
-                }
                 val bnd = if (a > 0.0) lo[c] else hi[c]
                 if (!bnd.isFinite()) {
                     infCount++
@@ -213,16 +201,6 @@ internal fun propagateLinearFbbt(
                 }
             }
             if (skipRow || infCount > 1 || !minAct.isFinite()) continue
-            if (relTolerance > 0.0 && anyOpenForRel) continue
-            val relSlack = if (relTolerance > 0.0) {
-                (relTolerance * maxOf(abs(rhsApprox).nextUp(), maxActMag)).nextUp()
-            } else {
-                0.0
-            }
-            if (!relSlack.isFinite()) continue
-            val rowTol = maxOf(absSlack, relSlack)
-            val rhsUp = (rhsApprox.nextUp() + rowTol).nextUp()
-            if (!rhsUp.isFinite()) continue
             if (infCount == 0 && minAct > rhsUp) return NumericalFbbtResult.Infeasible
 
             val startIdx = if (infCount == 1) infPos else 0
@@ -253,8 +231,7 @@ internal fun propagateLinearFbbt(
                             enqueueColumn(c, rowIdx)
                         }
                     } else {
-                        val crossTol = maxOf(absTolerance, relTolerance * maxOf(abs(lo[c]), abs(newHi)))
-                        if (lo[c].isFinite() && lo[c] > newHi + crossTol) {
+                        if (lo[c].isFinite() && lo[c] > newHi + absTolerance) {
                             return NumericalFbbtResult.Infeasible
                         }
                         val minDelta = maxOf(
@@ -289,8 +266,7 @@ internal fun propagateLinearFbbt(
                             enqueueColumn(c, rowIdx)
                         }
                     } else {
-                        val crossTol = maxOf(absTolerance, relTolerance * maxOf(abs(newLo), abs(hi[c])))
-                        if (hi[c].isFinite() && newLo > hi[c] + crossTol) {
+                        if (hi[c].isFinite() && newLo > hi[c] + absTolerance) {
                             return NumericalFbbtResult.Infeasible
                         }
                         val minDelta = maxOf(
