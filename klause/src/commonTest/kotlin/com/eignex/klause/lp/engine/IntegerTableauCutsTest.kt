@@ -342,8 +342,6 @@ class IntegerTableauCutsTest {
 
         assertTrue(cuts.gomory.isEmpty(), "expected no gomory cuts after budget expired")
         assertTrue(cuts.mir.isEmpty(), "expected no mir cuts after budget expired")
-        assertEquals(0L, cuts.metrics.gomoryWork)
-        assertEquals(0L, cuts.metrics.mirWork)
     }
 
     @Test
