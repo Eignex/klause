@@ -11,6 +11,7 @@ import com.eignex.klause.lowering.FloatCoordinate
 import com.eignex.klause.util.MeasuredReal
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.isZero
 import kotlin.math.*
 
 internal fun FlatZincCompiler.emitFloatLinear(c: FznConstraint, reified: Boolean) {
@@ -253,10 +254,14 @@ private fun FlatZincCompiler.emitConstFloatTimes(a: Double, b: Double, cRef: Flo
         }
         return
     }
+    val hasRelativeTolerance =
+        sourceSemantics.effective.feasibilityTolerance?.relative?.numerator?.isZero() == false
     val measured = MeasuredReal.exact(a) * MeasuredReal.exact(b)
-    // Fold in numerical mode only when the binary64 product is exact; otherwise keep Product.real so
-    // the multiplication rounding error is preserved in tolerance checking without any exact fallback.
-    if (!measured.isDecided || !measured.hi.isFinite() || measured.lo != 0.0 || measured.error != 0.0) {
+    // Fold in numerical mode only when the binary64 product is exact and no relative feasibility tolerance
+    // depends on Product's separate term-magnitude scale; otherwise keep Product.real without any exact fallback.
+    if (hasRelativeTolerance || !measured.isDecided || !measured.hi.isFinite() ||
+        measured.lo != 0.0 || measured.error != 0.0
+    ) {
         val aCoord = constFloat(a)
         val bCoord = constFloat(b)
         val cCoord = when (cRef) {

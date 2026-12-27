@@ -320,25 +320,42 @@ internal fun Lowering.canMaterializeFiniteIntTerm(expr: IntExpr): Boolean {
     return lo >= INT_MIN_BIG && hi <= INT_MAX_BIG
 }
 
+@Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
 private fun Lowering.exactAffineRange(expr: IntExpr): Pair<BigInt, BigInt>? = when (expr) {
-    is IntLit -> bigIntOf(expr.value.toLong()).let { it to it }
+    is IntLit -> if (expr.value == Int.MIN_VALUE) null else bigIntOf(expr.value.toLong()).let { it to it }
     is IntColumn -> if (problemBuilder.isOpen(expr.id)) null else intDomains[expr.id].let {
         bigIntOf(it.min) to bigIntOf(it.max)
     }
     is IntScale -> {
-        val (lo, hi) = exactAffineRange(expr.child) ?: return null
-        val c = bigIntOf(expr.coeff.toLong())
-        if (expr.coeff >= 0) (lo * c) to (hi * c) else (hi * c) to (lo * c)
+        if (expr.coeff == Int.MIN_VALUE) {
+            null
+        } else {
+            exactAffineRange(expr.child)?.let { (lo, hi) ->
+                val c = bigIntOf(expr.coeff.toLong())
+                val scaledLo = if (expr.coeff >= 0) lo * c else hi * c
+                val scaledHi = if (expr.coeff >= 0) hi * c else lo * c
+                if (scaledLo < INT_MIN_BIG || scaledHi > INT_MAX_BIG) null else scaledLo to scaledHi
+            }
+        }
     }
     is IntSum -> {
         var lo = BIG_ZERO
         var hi = BIG_ZERO
+        var valid = true
         for (ch in expr.children) {
-            val (cLo, cHi) = exactAffineRange(ch) ?: return null
-            lo += cLo
-            hi += cHi
+            val childRange = exactAffineRange(ch)
+            if (childRange == null) {
+                valid = false
+                break
+            }
+            lo += childRange.first
+            hi += childRange.second
+            if (lo < INT_MIN_BIG || hi > INT_MAX_BIG) {
+                valid = false
+                break
+            }
         }
-        lo to hi
+        if (valid) lo to hi else null
     }
     else -> null
 }

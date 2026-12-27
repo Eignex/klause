@@ -32,6 +32,7 @@ import com.eignex.klause.model.IntCompare
 import com.eignex.klause.model.IntDomainSpec
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntRef
+import com.eignex.klause.model.IntScale
 import com.eignex.klause.model.IntSpec
 import com.eignex.klause.model.IntSum
 import com.eignex.klause.model.MddExpr
@@ -337,6 +338,23 @@ class CompilerNativeFactorsTest {
             BacktrackSolver.source(openNeg.problem).solve(BacktrackParams(randomSeed = 0L)),
         )
         assertTrue(openSat.assignment.intValue(0) != 1L)
+
+        val doubleNeg = SchemaDef<SchemaEntry>(
+            mapOf(
+                "x" to IntSpec(Int.MIN_VALUE, 0),
+                "t" to NamedConstraint(
+                    TableConstraint(
+                        terms = listOf(IntScale(-1, IntScale(-1, IntRef("x")))),
+                        tuples = listOf(listOf(0)),
+                        negative = false,
+                    ),
+                ),
+            ),
+        ).compile()
+        val doubleNegSat = assertIs<SolveResult.Sat>(
+            BacktrackSolver(doubleNeg.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        assertEquals(0L, doubleNegSat.assignment.intValue(0))
     }
 
     @Test

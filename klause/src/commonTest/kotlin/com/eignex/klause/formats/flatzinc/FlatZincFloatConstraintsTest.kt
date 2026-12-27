@@ -1,8 +1,13 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.ir.SemanticOverrides
+import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.result.SolveResult
+import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -159,6 +164,22 @@ class FlatZincFloatConstraintsTest {
         assertEquals(1, inexactNumerical.problem.factors.filterIsInstance<Product>().size)
         assertIs<SolveResult.Unknown>(inexactNumerical.solve())
         assertIs<SolveResult.Unsat>(parseFlatZinc(inexactSrc, exactFloats = true).solve())
+
+        val relativeTol = SemanticOverrides(
+            feasibilityTolerance = SourceTolerance(
+                relative = SemanticRational.of(BIG_ONE, bigIntOf(1000L)),
+            ),
+        )
+        val withRelative = parseFlatZinc(
+            """
+            var 1.0015..1.0015: c;
+            constraint float_times(1.0, 1.0, c);
+            solve satisfy;
+            """.trimIndent(),
+            semanticOverrides = relativeTol,
+        )
+        assertEquals(1, withRelative.problem.factors.filterIsInstance<Product>().size)
+        assertIs<SolveResult.Sat>(withRelative.solve())
     }
 
     @Test
