@@ -277,6 +277,12 @@ internal class BinPackingInvariant(
     private fun currentOverage(state: LocalSearchState, factorId: Int): Long =
         if (fitsLong) (state.refPayload[factorId] as BinPackingState).overage else state.longPayload[factorId]
 
+    internal fun retainedBinSlots(state: LocalSearchState, factorId: Int): Int {
+        if (!fitsLong) return 0
+        val s = state.refPayload[factorId] as BinPackingState
+        return maxOf(s.slots.size, s.loads.size)
+    }
+
     private fun computeWideOverage(
         state: LocalSearchState,
         overrideVar: Int = -1,
