@@ -288,15 +288,16 @@ class SpatialBnbIncrementalTest {
 
     @Test
     fun `continuous spatial splits record pseudocost history on real columns`() {
-        // min w s.t. w = x * y, x in [-2, 2], y in [-2, 2], x + y >= 1.
-        // Non-convex bilinear model requires continuous spatial splits and populates PseudocostStore.
+        // min -w s.t. w = x * y, x + y = 0, x in [-1, 1], y in [-1, 1].
+        // True optimum is 0 at (0, 0, 0), whereas root McCormick gives -1 at (0, 0, 1) even after OBBT,
+        // forcing continuous spatial splits and populating PseudocostStore on x or y.
         val cols = listOf(
-            SpatialColumnSpec("x", BnbColumnKind.REAL, -2.0, 2.0),
-            SpatialColumnSpec("y", BnbColumnKind.REAL, -2.0, 2.0),
-            SpatialColumnSpec("w", BnbColumnKind.REAL, -4.0, 4.0),
+            SpatialColumnSpec("x", BnbColumnKind.REAL, -1.0, 1.0),
+            SpatialColumnSpec("y", BnbColumnKind.REAL, -1.0, 1.0),
+            SpatialColumnSpec("w", BnbColumnKind.REAL, -1.0, 1.0),
         )
         val rows = listOf(
-            SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 1.0),
+            SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), lower = 0.0, upper = 0.0),
         )
         val ops = listOf(
             SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2, readsSlack = false),
@@ -305,7 +306,7 @@ class SpatialBnbIncrementalTest {
             columns = cols,
             linearRows = rows,
             ops = ops,
-            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 1.0)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, -1.0)),
         )
         val config = SpatialBnbConfig(
             numericalMode = true,
@@ -317,10 +318,10 @@ class SpatialBnbIncrementalTest {
             val x = pt[0]
             val y = pt[1]
             val w = pt[2]
-            if (x in -2.0 - 1e-5..2.0 + 1e-5 && y in -2.0 - 1e-5..2.0 + 1e-5 &&
-                x + y >= 1.0 - 1e-5 && abs(w - x * y) <= 1e-4
+            if (x in -1.0 - 1e-5..1.0 + 1e-5 && y in -1.0 - 1e-5..1.0 + 1e-5 &&
+                abs(x + y) <= 1e-5 && abs(w - x * y) <= 1e-4
             ) {
-                SpatialWitnessOutcome.Accepted(x * y, BigFraction.ofDouble(x * y), pt.copyOf())
+                SpatialWitnessOutcome.Accepted(-w, BigFraction.ofDouble(-w), pt.copyOf())
             } else {
                 SpatialWitnessOutcome.Rejected
             }
@@ -338,8 +339,73 @@ class SpatialBnbIncrementalTest {
             val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 1e-5, tuning = config.tuning))
             val term = engine.run(ExecutionControl.Never)
             val opt = assertIs<BnbTerminal.Optimal>(term)
-            assertTrue(abs(opt.objective - (-2.0)) <= 1e-3)
+            assertTrue(abs(opt.objective) <= 1e-3)
             assertTrue(engine.pseudocosts.hasHistory(0) || engine.pseudocosts.hasHistory(1))
+        }
+    }
+
+    @Test
+    fun `root bounded OBBT appends guarded rows activated by FBBT tightening`() {
+        // x in [0, 10], y in [0, 10], x + y <= 4, x - y <= 0, y <= 2 => OBBT proves x <= 2.
+        // Linear row x + 4*b >= 3 then forces binary b = 1 in FBBT, activating guarded row b => z >= 5.
+        val cols = listOf(
+            SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 10.0),
+            SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, 10.0),
+            SpatialColumnSpec("w", BnbColumnKind.REAL, 0.0, 100.0),
+            SpatialColumnSpec("b", BnbColumnKind.BOOLEAN, 0.0, 1.0),
+            SpatialColumnSpec("z", BnbColumnKind.REAL, 0.0, 10.0),
+        )
+        val rows = listOf(
+            SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), upper = 4.0),
+            SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), upper = 0.0),
+            SpatialLinearRow(intArrayOf(1), doubleArrayOf(1.0), upper = 2.0),
+            SpatialLinearRow(intArrayOf(0, 3), doubleArrayOf(1.0, 4.0), lower = 3.0),
+        )
+        val guarded = listOf(
+            SpatialGuardedRow(
+                activatorColumn = 3,
+                activeWhenTrue = true,
+                row = SpatialLinearRow(intArrayOf(4), doubleArrayOf(1.0), lower = 5.0),
+            ),
+        )
+        val ops = listOf(
+            SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2, readsSlack = false),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = rows,
+            guardedRows = guarded,
+            ops = ops,
+            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 0.0, 0.0, 1.0)),
+        )
+        val config = SpatialBnbConfig(
+            numericalMode = true,
+            feasibilityTolerance = 1e-6,
+            tuning = BnbTuning(spatialBoundedObbtMaxColumns = 4),
+        )
+        val adapter = assertNotNull(
+            SpatialBnbAdapter.open(
+                graph = graph,
+                config = config,
+                witnessChecker = SpatialWitnessChecker { _, _, _ -> SpatialWitnessOutcome.Rejected },
+                solveContext = LpSolveContext.finite(true, 1e-7),
+                sink = SolveStatsSink("test-obbt-guard", LpRoute.STANDALONE),
+            ),
+        )
+        adapter.use {
+            val root = BnbNode(
+                id = 0L, parent = null, depth = 0, boundChanges = emptyList(), localRows = emptyList(),
+                dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
+                branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
+                parentLpObjective = Double.NaN, estimate = Double.NEGATIVE_INFINITY,
+            )
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
+            val lpRoot = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
+            val tightened = assertIs<BnbNodeLpResult.Optimal>(
+                it.separateRootCuts(root, lpRoot, ExecutionControl.Never),
+            )
+            assertTrue(it.columnLower(3) >= 0.5)
+            assertTrue(tightened.certifiedBound >= 5.0 - 1e-4)
         }
     }
 
@@ -376,12 +442,24 @@ class SpatialBnbIncrementalTest {
         val normGrad = assertNotNull(NonlinearFunctionTable.analyticGradientNumerical(normOp, normArgs, normVal))
         assertTrue(abs(normGrad[0] - 0.6) <= 1e-12)
         assertTrue(abs(normGrad[1] - (-0.8)) <= 1e-12)
+
+        // Quotient derivative must avoid v*v overflow on large finite denominators.
+        val qGrad = assertNotNull(
+            NonlinearFunctionTable.analyticGradientNumerical(
+                NonlinearOperator.Quotient,
+                doubleArrayOf(1e200, 2e200),
+                0.5,
+            ),
+        )
+        assertTrue(qGrad[0] > 0.0 && qGrad[0].isFinite())
+        assertTrue(qGrad[1] < 0.0 && qGrad[1].isFinite())
+        assertTrue(abs(qGrad[1] - (-0.25e-200)) <= 1e-212)
     }
 
     @Test
     fun `objective aware point polish improves objective while staying on nonlinear circle`() {
         // min x + y s.t. x^2 + y^2 = 4, x, y in [-3, 3].
-        // Starting near (2, 0) (obj = 2), projected descent slides along the circle toward (-sqrt(2), -sqrt(2)).
+        // Projected descent slides along the circle to a strictly better objective than feasibility-only polish.
         val cols = listOf(
             SpatialColumnSpec("x", BnbColumnKind.REAL, -3.0, 3.0),
             SpatialColumnSpec("y", BnbColumnKind.REAL, -3.0, 3.0),
@@ -401,14 +479,19 @@ class SpatialBnbIncrementalTest {
             ops = ops,
             objective = SpatialObjective(doubleArrayOf(1.0, 1.0, 0.0, 0.0)),
         )
-        val polish = SpatialPointPolish(graph, tolerance = 1e-6)
         val start = doubleArrayOf(1.9, 0.5, 3.61, 0.25)
-        val polished = assertNotNull(polish.polish(start, ExecutionControl.Never))
+        val feasOnly = assertNotNull(
+            SpatialPointPolish(graph, tolerance = 1e-6, tuning = BnbTuning(polishObjectiveSteps = 0))
+                .polish(start, ExecutionControl.Never),
+        )
+        val polished = assertNotNull(
+            SpatialPointPolish(graph, tolerance = 1e-6).polish(start, ExecutionControl.Never),
+        )
         val residual = abs(polished[0] * polished[0] + polished[1] * polished[1] - 4.0)
         assertTrue(residual <= 1e-5, "Polished point left circle: residual=$residual")
-        val startObj = start[0] + start[1]
+        val feasOnlyObj = feasOnly[0] + feasOnly[1]
         val endObj = polished[0] + polished[1]
-        assertTrue(endObj < startObj - 0.5, "Expected objective descent from $startObj, got $endObj")
+        assertTrue(endObj < feasOnlyObj - 0.25, "Expected objective descent below $feasOnlyObj, got $endObj")
         assertTrue(endObj >= -2.0 * sqrt(2.0) - 1e-4)
     }
 

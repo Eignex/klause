@@ -24,6 +24,7 @@ internal class SpatialPointPolish(
     private val requiredDecrease = tuning.polishRequiredDecrease
     private val objectiveSteps = tuning.polishObjectiveSteps
     private val objectiveBacktracks = tuning.polishObjectiveBacktracks
+    private val objectiveReprojRounds = tuning.polishObjectiveReprojRounds
     private val lower = DoubleArray(graph.numColumns) {
         graph.columns[it].exactLower?.toInwardLowerDouble() ?: Double.NEGATIVE_INFINITY
     }
@@ -93,7 +94,9 @@ internal class SpatialPointPolish(
                 val trial = DoubleArray(current.point.size) { c -> bounded(c, current.point[c] + alpha * dir[c]) }
                 var candidate = linearize(trial, stop)
                 var reproj = 0
-                while (candidate != null && candidate.error > feasLimit && reproj++ < 2 && !stop()) {
+                while (candidate != null && candidate.error > feasLimit &&
+                    reproj++ < objectiveReprojRounds && !stop()
+                ) {
                     candidate = advance(candidate, stop)
                 }
                 if (candidate != null && candidate.error <= max(feasLimit, current.error)) {

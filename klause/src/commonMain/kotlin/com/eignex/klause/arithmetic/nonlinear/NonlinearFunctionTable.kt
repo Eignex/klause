@@ -1958,7 +1958,7 @@ internal object NonlinearFunctionTable {
             NonlinearOperator.Quotient -> {
                 val v = args[1]
                 if (v == 0.0) return null
-                doubleArrayOf(1.0 / v, -args[0] / (v * v))
+                doubleArrayOf(1.0 / v, -value / v)
             }
             is NonlinearOperator.IntPower -> {
                 val x = args[0]

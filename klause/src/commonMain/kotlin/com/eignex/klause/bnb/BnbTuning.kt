@@ -92,12 +92,15 @@ internal data class BnbTuning(
     // no round improved, falling back to other repairs or branching); polishMaxIterations caps CG iterations
     // per round (using the accumulated step); a round leaving more than polishRequiredDecrease of the prior
     // residual stops early; polishObjectiveSteps caps projected objective-descent steps after reaching
-    // feasibility, each trying up to polishObjectiveBacktracks step-size halvings.
+    // feasibility, each trying up to polishObjectiveBacktracks step-size halvings and up to
+    // polishObjectiveReprojRounds Newton re-projection rounds per trial step (when exhausted, the trial is
+    // accepted only if its residual stays within max(feasLimit, current.error), else the step is halved).
     val polishMaxRounds: Int = 12,
     val polishMaxIterations: Int = 200,
     val polishRequiredDecrease: Double = 0.5,
     val polishObjectiveSteps: Int = 6,
     val polishObjectiveBacktracks: Int = 4,
+    val polishObjectiveReprojRounds: Int = 2,
     // Incremental spatial estimator refresh: at non-root nodes, box-dependent estimators for an operator are
     // re-emitted only when an operand box narrows by at least `spatialEstimatorRefreshMinShrink` (or changes
     // boundedness/point/sign state) relative to the last synced snapshot on the active path, avoiding redundant
@@ -193,6 +196,7 @@ internal data class BnbTuning(
         }
         require(polishObjectiveSteps >= 0) { "polishObjectiveSteps must be >= 0" }
         require(polishObjectiveBacktracks >= 0) { "polishObjectiveBacktracks must be >= 0" }
+        require(polishObjectiveReprojRounds >= 0) { "polishObjectiveReprojRounds must be >= 0" }
         require(
             spatialEstimatorRefreshMinShrink.isFinite() &&
                 spatialEstimatorRefreshMinShrink >= 0.0 &&

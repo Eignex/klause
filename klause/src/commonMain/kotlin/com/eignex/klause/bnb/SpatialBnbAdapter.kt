@@ -176,6 +176,20 @@ internal class SpatialBnbAdapter(
     private val nodeBoxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
     private val rootBoxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
     private val hasDiscreteColumns: Boolean = graph.columns.any { it.kind != BnbColumnKind.REAL }
+    private val singleObjColumn: Int = run {
+        val obj = graph.objective ?: return@run -1
+        var col = -1
+        var count = 0
+        for (c in obj.coefficients.indices) {
+            if (obj.coefficients[c] != 0.0 || obj.exactCoefficients?.get(c)?.isZero == false) {
+                col = c
+                count++
+            }
+        }
+        if (count == 1 && col >= 0 && graph.columns[col].kind == BnbColumnKind.REAL) col else -1
+    }
+    private val singleObjPositive: Boolean =
+        singleObjColumn >= 0 && (graph.objective?.coefficients?.get(singleObjColumn) ?: 0.0) > 0.0
     private val rcFixingTolerance = reducedCostFixingTolerance(solveContext.feasibilityTolerance)
     private val rcFixingSafety = reducedCostFixingSafety(solveContext.feasibilityTolerance)
     private var pseudocosts: PseudocostStore? = null
@@ -347,9 +361,10 @@ internal class SpatialBnbAdapter(
         }
 
         // 2. Sync LP driver via LCA (restores parent bounds and pops sibling local rows).
-        driver.syncTo(node, stop = stop).lpRejection(stop)?.let { return it }
+        val syncOk = driver.syncTo(node, stop = stop)
         val lcaDepth = (driver.lastSharedNodes - 1).coerceAtLeast(0)
         popSyncedStateAbove(lcaDepth)
+        syncOk.lpRejection(stop)?.let { return it }
 
         // 3. Populate current node boxes.
         loadCurrentBoxes(cp)
@@ -366,6 +381,11 @@ internal class SpatialBnbAdapter(
             minOf(bestLocalIncumbentObjective, extCut)
         } else {
             Double.POSITIVE_INFINITY
+        }
+        val preCutoffObjBox = if (singleObjColumn >= 0 && effectiveCutoff.isFinite()) {
+            nodeBoxes[singleObjColumn]
+        } else {
+            null
         }
         val propResult = if (numericalMode) {
             SpatialPropagator.propagateNumerical(
@@ -407,7 +427,9 @@ internal class SpatialBnbAdapter(
                 return BnbPropagationOutcome.Infeasible()
             }
             is SpatialPropagationResult.Tightened -> {
-                if (propResult.usedCutoff && effectiveCutoff.isFinite()) {
+                if (propResult.usedCutoff && effectiveCutoff.isFinite() &&
+                    !restoreCutoffObjectiveBound(preCutoffObjBox, propResult.changedColumns)
+                ) {
                     syncDualBoundCap = minOf(syncDualBoundCap, effectiveCutoff)
                     if (extCut < bestLocalIncumbentObjective) {
                         dependedOnExternalCutoff = true
@@ -466,6 +488,20 @@ internal class SpatialBnbAdapter(
         pendingNodeDualBoundCap = syncDualBoundCap
 
         return BnbPropagationOutcome.Consistent(extraBounds, estimatorRows, dualBoundCap = syncDualBoundCap)
+    }
+
+    // Never push a cutoff upper bound on a single-column minimization objective into the node LP:
+    // it cannot improve the LP lower bound and turns bound-prunable nodes near cutoff + margin
+    // into unrefutable INFEASIBLE_CANDIDATE fallbacks. Returns true if only that bound changed.
+    private fun restoreCutoffObjectiveBound(preCutoffObjBox: RealBox?, changedColumns: IntArray): Boolean {
+        if (preCutoffObjBox == null) return false
+        val cur = nodeBoxes[singleObjColumn]
+        nodeBoxes[singleObjColumn] = if (singleObjPositive) {
+            RealBox(cur.lower, preCutoffObjBox.upper)
+        } else {
+            RealBox(preCutoffObjBox.lower, cur.upper)
+        }
+        return changedColumns.size == 1 && changedColumns[0] == singleObjColumn
     }
 
     override fun solveNodeLp(node: BnbNode, warm: Basis?, stop: ExecutionControl): BnbNodeLpResult =
@@ -2826,8 +2862,21 @@ internal class SpatialBnbAdapter(
                 true -> Unit
             }
         }
+        val newlyActiveGuardedIndices = collectNewlyActiveGuardedIndices()
+        val newlyActiveGuarded = if (newlyActiveGuardedIndices.isEmpty()) {
+            emptyList()
+        } else {
+            List(newlyActiveGuardedIndices.size) { graph.guardedRows[newlyActiveGuardedIndices[it]].row }
+        }
         val refreshedCols = collectRefreshedEstimatorColumns()
-        val estimatorRows = buildIncrementalEstimatorRows(refreshedCols, stop)
+        val opRows = buildIncrementalEstimatorRows(refreshedCols, stop)
+        val guardedLocalRows = buildActiveGuardedLocalRows(newlyActiveGuarded)
+        val estimatorRows = when {
+            opRows.isEmpty() -> guardedLocalRows
+            guardedLocalRows.isEmpty() -> opRows
+            else -> opRows + guardedLocalRows
+        }
+        if (stop()) return cancelledNodeLp(0)
         if (estimatorRows.isNotEmpty()) {
             when (driver.applyNodeEdits(emptyList(), estimatorRows, stop)) {
                 false -> return BnbNodeLpResult.Infeasible(exactCertified = false, iterations = 0)
@@ -2838,7 +2887,7 @@ internal class SpatialBnbAdapter(
                 true -> Unit
             }
         }
-        commitSyncedState(driver.solver.state.depth, refreshedCols, IntArrayList())
+        commitSyncedState(driver.solver.state.depth, refreshedCols, newlyActiveGuardedIndices)
         for (c in 0 until graph.numColumns) rootBoxes[c] = nodeBoxes[c]
         if (cp != null) cpTrail?.retainPins()
         return solveNodeLp(node, warm = null, stop = stop)
@@ -2945,8 +2994,8 @@ internal class SpatialBnbAdapter(
                 if (changes.size > beforeCount) stalledColumns = 0 else stalledColumns++
             }
         } finally {
-            solver.replaceObjective(originalObj, ExecutionControl.Never)
-            if (includeBounded) driver.clearLastSolved() else driver.resetSyncTracking()
+            val restored = solver.replaceObjective(originalObj, ExecutionControl.Never)
+            if (restored) driver.clearLastSolved() else driver.resetSyncTracking()
         }
         return changes
     }
