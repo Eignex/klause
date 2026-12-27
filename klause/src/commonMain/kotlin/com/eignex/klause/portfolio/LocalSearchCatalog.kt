@@ -77,7 +77,9 @@ object LocalSearchCatalog {
 
     // A pseudo-Boolean model leads with the flip walk over violated constraints and the jump moves that read its
     // linear rows; clausal satisfaction leads with the fixed-break flip walk, and clausal optimization pairs it
-    // with the bandit-adaptive restart walk so Boolean local search fills its heuristic slots.
+    // with the bandit-adaptive restart walk so Boolean local search fills its heuristic slots. Mixed-integer models
+    // retain CBLS first and pair it with the adaptive break-score walk and linear jump moves instead of seating two
+    // CBLS variants.
     internal fun rankedArms(kind: Kind, problemClass: ProblemClass): List<LocalSearchArm> {
         val lead = when (problemClass) {
             ProblemClass.Sat -> if (kind == Kind.CSP) {
@@ -86,6 +88,11 @@ object LocalSearchCatalog {
                 listOf(LocalSearchArm.ProbsatPlain, LocalSearchArm.ProbsatBanditFixed)
             }
             ProblemClass.PseudoBoolean -> listOf(LocalSearchArm.ProbsatBanditFixed, LocalSearchArm.FeasibilityJumpFixed)
+            ProblemClass.MixedInteger -> listOf(
+                LocalSearchArm.CblsFixed,
+                LocalSearchArm.ProbsatBanditFixed,
+                LocalSearchArm.FeasibilityJumpFixed,
+            )
             else -> emptyList()
         }
         val order = rankedArms(kind)
