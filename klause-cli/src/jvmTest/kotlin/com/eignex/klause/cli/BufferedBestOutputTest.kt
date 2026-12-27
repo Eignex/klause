@@ -1,4 +1,5 @@
 package com.eignex.klause.cli
+import com.eignex.klause.cli.config.CliOptions
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.mode.OpbMode
 import com.eignex.klause.cli.mode.WcnfMode
@@ -88,6 +89,29 @@ class BufferedBestOutputTest(private val format: String) {
         }
 
         assertEquals("s SATISFIABLE\n$first\n", text)
+    }
+
+    @Test
+    fun `enumeration should stream every satisfaction witness without duplicating the final model`() {
+        val output = mode.newSession().output(RunContext(options = CliOptions(allSolutions = true)))
+
+        val text = capture { bytes ->
+            output.begin(optimize = false, maximize = false)
+            output.onSolution(first, null)
+            assertEquals("$first\n", bytes.toString())
+            output.onSolution(second, null)
+            assertEquals("$first\n$second\n", bytes.toString())
+            output.onComplete(Verdict.SATISFIABLE)
+        }
+
+        assertEquals(
+            """
+            $first
+            $second
+            s SATISFIABLE
+            """.trimIndent() + "\n",
+            text,
+        )
     }
 
     private fun capture(block: (ByteArrayOutputStream) -> Unit): String {

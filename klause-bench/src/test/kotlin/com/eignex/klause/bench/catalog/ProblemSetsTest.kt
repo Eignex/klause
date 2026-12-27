@@ -69,7 +69,7 @@ class ProblemSetsTest {
             "sweep", "sweep-v2", "sweep-v3", "sweep-v8", "sweep-v9", "reference-v2", "reference-v3",
             "lp", "mp-mip", "qp", "miqp", "minlp", "nlp", "mp-nonlinear",
             "netlib-lp", "netlib-infeas", "kennington-lp", "meszaros-problematic",
-            "orlib-bqp", "orlib-pmedcap", "orlib-stein",
+            "orlib-bqp", "orlib-pmedcap", "orlib-stein", "satcomp-medium-v1",
         )
         for (name in ProblemSets.names(root)) {
             val entries = ProblemSets.load(listOf(name), root)

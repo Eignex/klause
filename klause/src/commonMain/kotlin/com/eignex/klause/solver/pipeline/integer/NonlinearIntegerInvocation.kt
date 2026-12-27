@@ -50,6 +50,7 @@ import com.eignex.klause.solver.source.satisfactionArithmetic
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnia.NonlinearIntegerParams
+import com.eignex.klause.theory.qfnia.NonlinearIntegerSharedState
 import com.eignex.klause.theory.qfnia.NonlinearIntegerStrategy
 import com.eignex.klause.theory.qfnia.integerSeeds
 import com.eignex.klause.theory.qfnia.solveNonlinearIntegers
@@ -215,18 +216,23 @@ internal class NonlinearIntegerInvocation(
             }.mapIndexed { id, value ->
                 pins.lower[source.integerCoordinates[id]] ?: value
             }
-            val neighborhood = ExactNeighborhood(
-                source.boolCount, centers, this,
-                coordinateValues = { sample ->
-                    List(sample.numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE) }
-                },
-                adaptive = adaptive, seed = polynomial.strategy.localSearch.randomSeed ?: 1L,
-                nodeBudget = nodeBudget?.allowance, maximumMoves = cap, nativeWork = { neighborhoodQueries },
-            )
-            neighborhood.advance(stop, Long.MAX_VALUE)
-            val solved = neighborhood.solveResult(reason())
-            heuristicStats = heuristicStats.mergedWith(solved.stats)
-            if (solved is SolveResult.Sat) result = OpenTheoryResult.Sat(capture(solved.assignment), solved.stats)
+            NonlinearIntegerSharedState().use { shared ->
+                val completion = ExactNeighborhoodCompletion { condition, cancellation ->
+                    checkCondition(condition, cancellation, shared)
+                }
+                val neighborhood = ExactNeighborhood(
+                    source.boolCount, centers, completion,
+                    coordinateValues = { sample ->
+                        List(sample.numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE) }
+                    },
+                    adaptive = adaptive, seed = polynomial.strategy.localSearch.randomSeed ?: 1L,
+                    nodeBudget = nodeBudget?.allowance, maximumMoves = cap, nativeWork = { neighborhoodQueries },
+                )
+                neighborhood.advance(stop, Long.MAX_VALUE)
+                val solved = neighborhood.solveResult(reason())
+                heuristicStats = heuristicStats.mergedWith(solved.stats)
+                if (solved is SolveResult.Sat) result = OpenTheoryResult.Sat(capture(solved.assignment), solved.stats)
+            }
         }
         when (engine) {
             FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> search()
@@ -281,6 +287,10 @@ internal class NonlinearIntegerInvocation(
                 .bindEvidence(identity)
         }
         val adaptive = strategy == ExecutionStrategy.ALNS
+        val shared = slot.own(NonlinearIntegerSharedState())
+        val completion = ExactNeighborhoodCompletion { condition, cancellation ->
+            checkCondition(condition, cancellation, shared)
+        }
         return exactNeighborhoodWorker(
             "${strategy.labelPrefix}+exact-nia",
             strategy.arm,
@@ -295,7 +305,7 @@ internal class NonlinearIntegerInvocation(
                     external.charge(1)
                 }.mapIndexed { id, value -> pins.lower[plan.integerCoordinate(id)] ?: value }
                 ExactNeighborhood(
-                    source.boolCount, centers, this,
+                    source.boolCount, centers, completion,
                     coordinateValues = { sample ->
                         List(sample.numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE) }
                     }, adaptive = adaptive, seed = slot.seed, nodeBudget = nodeBudget?.allowance,
@@ -332,7 +342,14 @@ internal class NonlinearIntegerInvocation(
         lpEngineTuning = lpEngineTuning,
     )
 
-    override fun check(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): ExactNeighborhoodResult {
+    override fun check(condition: ExactNeighborhoodCondition, cancellation: ExecutionControl): ExactNeighborhoodResult =
+        checkCondition(condition, cancellation, sharedState = null)
+
+    private fun checkCondition(
+        condition: ExactNeighborhoodCondition,
+        cancellation: ExecutionControl,
+        sharedState: NonlinearIntegerSharedState?,
+    ): ExactNeighborhoodResult {
         require(condition.cutoff == null) { "nonlinear integer satisfaction has no objective cutoff" }
         fun remap(values: Map<Int, BigFraction>): Map<Int, BigFraction> = values.mapKeys { (id, _) ->
             require(id in source.integerCoordinates.indices) { "nonlinear neighborhood coordinate out of range" }
@@ -346,8 +363,12 @@ internal class NonlinearIntegerInvocation(
             tightestBounds(remap(condition.lower), pins.lower, true),
             tightestBounds(remap(condition.upper), pins.upper, false),
         )
-        val checked =
-            query(constrained, minOf(params.maximumCandidates, NONLINEAR_NEIGHBORHOOD_CANDIDATES), cancellation)
+        val checked = query(
+            constrained,
+            minOf(params.maximumCandidates, NONLINEAR_NEIGHBORHOOD_CANDIDATES),
+            cancellation,
+            sharedState,
+        )
         return when (val result = checked) {
             is QfNraResult.Satisfiable -> ExactNeighborhoodResult.Witness(sample(result.assignment))
             is QfNraResult.Unsatisfiable -> ExactNeighborhoodResult.Refuted
@@ -359,6 +380,7 @@ internal class NonlinearIntegerInvocation(
         condition: PolynomialCondition,
         cap: Long,
         cancellation: ExecutionControl = ExecutionControl.Never,
+        sharedState: NonlinearIntegerSharedState? = null,
     ): QfNraResult {
         val remaining = polynomial.maximumWork?.let { (it - native.workSpent).coerceAtLeast(0) }
         val execution = solveNonlinearIntegers(
@@ -382,6 +404,7 @@ internal class NonlinearIntegerInvocation(
                 seed = polynomial.strategy.backtrack.randomSeed ?: 1L,
             ),
             condition,
+            sharedState = sharedState,
         )
         native = native.followedBy(execution.stats.polynomial)
         neighborhoodQueries = saturatedAdd(neighborhoodQueries, execution.stats.checks)

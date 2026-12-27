@@ -36,7 +36,8 @@ private class CpBranchingState(private val session: PropagationSession) : Branch
 // so a fresh view each pick would look like a fresh solve.
 private class NeutralVariableSelector(private val branching: VariableBranching<BranchingState>) :
     VariableSelector,
-    SelectorConfigKeyed {
+    SelectorConfigKeyed,
+    SelectorNeeds {
     override fun configKey(): Any = (branching as? NeutralVsids)?.configKey() ?: branching
     private var view: CpBranchingState? = null
     private var viewOf: PropagationSession? = null

@@ -17,6 +17,11 @@ internal const val NATIVE_CANCEL_POLL_MASK: Int = 0xFFF
 // The same gate over the terms of the native lane's objective cutoff.
 internal const val NATIVE_CUTOFF_CANCEL_POLL_MASK: Int = 0xFFF
 
+// Sample non-root fixpoint wall time every 64 calls (power of two minus one) to avoid two monotonic clock
+// reads per propagation on the CDCL hot path while keeping aggregate propagation timing unbiased.
+internal const val PROPAGATION_TIMING_SAMPLE_SHIFT: Int = 6
+internal const val PROPAGATION_TIMING_SAMPLE_MASK: Int = (1 shl PROPAGATION_TIMING_SAMPLE_SHIFT) - 1
+
 // Steps between two token reads of a learned-row cleanup, once it has run that many steps.
 internal const val CLEANUP_CANCEL_POLL_INTERVAL: Int = 64
 
@@ -41,12 +46,16 @@ internal const val NATIVE_MIN_TAIL_POSTINGS: Int = 16
 internal const val NATIVE_CONTIGUOUS_BYTE_BUDGET: Long = 16L * NATIVE_POSTING_SIZE * Long.SIZE_BYTES
 internal const val NATIVE_CONTIGUOUS_COPY_LIMIT: Long = NATIVE_CONTIGUOUS_BYTE_BUDGET * 4L
 
-// Native base watch positions: wider allocations stay paged instead of copying into a contiguous array.
-internal const val NATIVE_BASE_WATCH_MAX_CONTIGUOUS_BYTES: Int = 2_048
+// Native base watch positions: promote up to 256K base clauses into a flat byte array; wider models stay paged.
+internal const val NATIVE_BASE_WATCH_MAX_CONTIGUOUS_BYTES: Int = 262_144
 
-// Learned row storage: initial policy array grows dynamically; direct-mapped payload cache overwrites on collision.
+// Learned row storage: initial policy array grows dynamically; direct-mapped payload cache overwrites on collision;
+// each learned-payload page starts its literal slab at least at this floor, doubling on overflow and compacting
+// on trim when live literals drop below 1 / NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR of slab capacity.
 internal const val LEARNED_POLICY_INITIAL_ROWS: Int = 8
 internal const val NATIVE_PAYLOAD_CACHE_SIZE: Int = 2048
+internal const val NATIVE_PAYLOAD_MIN_SLAB_CAPACITY: Int = 16
+internal const val NATIVE_PAYLOAD_SLAB_COMPACT_DIVISOR: Int = 2
 
 // Learned PB watch-posting budget: clauses take two watch postings per row, so PB rows are capped at twice the
 // learned-clause cap in total postings and reduced to half that ceiling on trigger to amortize retirement passes.

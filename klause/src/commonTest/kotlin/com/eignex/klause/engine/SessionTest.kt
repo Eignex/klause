@@ -13,11 +13,14 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.portfolio.exactlyOneOver
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SampleResult
 import com.eignex.klause.result.SolveResult
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
@@ -304,6 +307,57 @@ class SessionTest {
         assertSame(result, handle.runSlice(ExecutionControl.Never, 0L, 0L))
         other.close()
         session.push(Assumptions.None)
+    }
+
+    @Test
+    fun `deep assumption stack should merge all pushed pins and reflect scope changes`() {
+        val count = 10_000
+        val received = mutableListOf<Assumptions>()
+        val backing = Problem(count, 0, emptyArray(), emptyArray()).bake()
+        val probe = object : Solver<BacktrackParams> {
+            override val problem: BakedProblem = backing
+            override fun solve(params: BacktrackParams): SolveResult {
+                received.add(params.assumptions)
+                return SolveResult.Unknown(TerminationReason.Cancelled)
+            }
+            override fun samples(params: BacktrackParams): Sequence<Sample> = emptySequence()
+            override fun enumerate(params: BacktrackParams): Sequence<Sample> = emptySequence()
+        }
+        val session = StatelessSession(probe)
+        for (i in 0 until count) {
+            session.push(Assumptions.None.withBool(i, i % 2 == 0))
+        }
+
+        val params = BacktrackParams(randomSeed = 0L)
+        session.solve(params)
+        session.solve(params)
+
+        assertEquals(2, received.size)
+        assertEquals(received[0], received[1])
+        assertEquals(count, received[0].numBools)
+        assertEquals(true, received[0].boolValueOrNull(0))
+        assertEquals(false, received[0].boolValueOrNull(count - 1))
+
+        session.push(Assumptions.None.withBool(0, false))
+        session.solve(params)
+        assertEquals(false, received[2].boolValueOrNull(0))
+
+        session.pop()
+        session.solve(params)
+        assertEquals(true, received[3].boolValueOrNull(0))
+    }
+
+    @Test
+    fun `merging multiple scopes should preserve deduced restrictions and exact pin subsumption`() {
+        val scopes = listOf(
+            Assumptions.None.withTightenedMin(0, 1L).withTightenedMax(0, 8L).withIntHole(0, 3L),
+            Assumptions.None.withTightenedMin(0, 2L).withTightenedMax(0, 6L).withIntHole(0, 4L),
+            Assumptions.None.withTightenedMin(1, 5L),
+            Assumptions.None.withInt(1, 7L),
+        )
+        val expected = scopes.fold(Assumptions.None) { acc, next -> acc.mergedWith(next) }
+
+        assertEquals(expected, Assumptions.mergeAll(scopes))
     }
 
     @Test

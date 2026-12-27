@@ -52,6 +52,7 @@ internal class StructuredOutput(
     private var latestObjective: String? = null
     private var bound: ObjectiveBoundInfo? = null
     private val recorded = mutableListOf<RecordedSolution>()
+    internal val retainedSolutionCount: Int get() = recorded.size
     private val allowanceStats = mutableListOf<Pair<String, String>>()
     private var collectedStats: List<Pair<String, String>>? = null
     private var emitted = false
@@ -138,6 +139,7 @@ internal class StructuredOutput(
 
     private fun recordSolution(rendered: String, objective: String?) {
         if (objective != null) latestObjective = objective
+        if (outputFormat == OutputFormat.STATUS) return
         if (enumerate && !optimize) {
             recorded += RecordedSolution(rendered, objective)
         } else {

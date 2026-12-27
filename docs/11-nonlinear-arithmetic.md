@@ -105,8 +105,9 @@ It searches until the caller's [budget](12-budgets-and-sessions.md) ends and the
 `UNKNOWN`. Constraints often bound a variable indirectly or forbid integer solutions by
 divisibility alone, so each node tightens bounds through exact interval and LP reasoning
 (rounding integer bounds inward), reuses polynomial subresultants and root reductions
-across the tree, and runs work-funded modular and congruence refutation — using greatest
-common divisors, squeezed inequalities and prime-power residues interleaved with the real
+across the tree, excludes integer-empty real gaps directly inside single-cell algebraic
+search, and runs work-funded modular and congruence refutation — using greatest common
+divisors, squeezed inequalities and prime-power residues interleaved with the real
 solver.
 
 Satisfiable instances are often easier to guess than to derive. Alongside the systematic

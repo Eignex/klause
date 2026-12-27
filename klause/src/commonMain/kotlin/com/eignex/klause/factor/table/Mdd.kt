@@ -39,7 +39,7 @@ class Mdd(
     val numStatesPerLayer: IntArray,
     /** Prefix-sum index into [transitions] per layer. */
     val layerStarts: IntArray,
-    /** Flat records `(src, symbol, dst[, weight])` of stride [recordStride]; all but the symbol fit [Int]. */
+    /** Flat records `(src, symbol, dst[, weight])` of stride [recordStride]; `src` and `dst` fit [Int]. */
     val transitions: LongArray,
     /** Start state. */
     val initial: Int,
@@ -115,10 +115,11 @@ class Mdd(
         sink.intVars(seq)
     }
 
-    // Records carry the symbol explicitly, so any map yields a valid diagram for point-labeled diagrams and the
-    // verifier's key comparison decides whether it is a symmetry. Interval labels decline value swaps.
+    // Records carry the symbol explicitly, so any map yields a valid diagram for point-labeled plain diagrams
+    // and the verifier's key comparison decides whether it is a symmetry. Interval labels and cost diagrams
+    // decline value swaps because their value ranges or cost column do not share the symbol universe.
     override fun remapValues(valueMap: (Long) -> Long): Factor? {
-        if (symbolHi != null) return null
+        if (symbolHi != null || cost >= 0) return null
         val newTransitions = transitions.copyOf()
         var p = 0
         while (p < newTransitions.size) {

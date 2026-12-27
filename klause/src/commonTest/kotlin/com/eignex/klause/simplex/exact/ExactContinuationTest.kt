@@ -467,6 +467,42 @@ class ExactContinuationTest {
         }
     }
 
+    @Test
+    fun `already basic headings should not rescan an unchanged tableau per row`() {
+        val m = 120
+        val input = ExactContinuationInput(
+            List(m) { listOf(it to BigFraction.ONE) },
+            List(m) { BigFraction.ONE },
+            List(2 * m) { BigFraction.ZERO },
+            List(2 * m) { null },
+            List(m) { m + it },
+            List(m) { ContinuationStatus.LOWER } + List(m) { ContinuationStatus.BASIC },
+        )
+
+        val result = ExactContinuation(input).resume(ExactContinuationLimits(maxWork = 500_000L))
+
+        assertEquals(List(m) { BigFraction.ZERO }, assertNotNull(result.values).take(m))
+        assertNull(result.ray)
+    }
+
+    @Test
+    fun `sparse independent pivots should not clone unmodified tableau rows`() {
+        val m = 80
+        val input = ExactContinuationInput(
+            List(m) { listOf(it to BigFraction.ONE) },
+            List(m) { BigFraction.ONE },
+            List(2 * m) { BigFraction.ZERO },
+            List(m) { null } + List(m) { BigFraction.ZERO },
+            List(m) { m + it },
+            List(m) { ContinuationStatus.LOWER } + List(m) { ContinuationStatus.BASIC },
+        )
+
+        val result = ExactContinuation(input).resume(ExactContinuationLimits(maxAllocation = 2_000_000L))
+
+        assertEquals(List(m) { BigFraction.ONE }, assertNotNull(result.values).take(m))
+        assertNull(result.ray)
+    }
+
     private fun singleColumn(
         column: ContinuationStatus,
         logical: ContinuationStatus,

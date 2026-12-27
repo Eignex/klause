@@ -35,7 +35,7 @@ internal class NativeWatchSeed private constructor(
     fun posting(literal: Int, offset: Int): Long {
         val handle = handles[offset]
         val row = (factors[handle] as Clause).literals
-        return packNativeWatch(handle, row[if (row[0] == literal) 1 else 0])
+        return packNativeWatch(handle, row[if (row[0] == literal) 1 else 0], binary = row.size == 2)
     }
 
     private class Builder(val factors: Array<out Factor>, val literalCount: Int, val shared: Boolean) {

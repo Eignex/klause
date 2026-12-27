@@ -330,7 +330,7 @@ internal class ElementPropagator(
             }
         }
         if (!changed) return true
-        if (!elementPropagateVarArray(state)) return false
+        if (!elementPropagateVarArray(state, cache)) return false
         for (k in intVars.indices) cache.cachedDoms[k] = state.intDomains[intVars[k]]
         return true
     }
@@ -356,23 +356,48 @@ internal class ElementPropagator(
         (payload[offset].toLong() shl 32) or (payload[offset + 1].toLong() and 0xFFFFFFFFL)
 
     // Domains wider than the walk cap filter by bounds overlap only.
-    private fun elementPropagateVarArray(state: PropagationState): Boolean {
+    private fun elementPropagateVarArray(state: PropagationState, cache: ElementCache): Boolean {
         state.propagatorFailures.remove(this)
         val len = arr.size
         val atRoot = state.currentLevel == 0
         val resultDom = state.intDomains[result]
         val idxDom = state.intDomains[idx]
-        // Walk array positions, so a wide index domain is tested by membership, never enumerated.
-        var toExclude: IntArrayList? = null
-        for (pos in 0 until len) {
-            val iv = indexOffset + pos.toLong()
-            if (iv in idxDom && !elementDomainsIntersect(state.intDomains[arr[pos].toInt()], resultDom)) {
-                (toExclude ?: state.activeIndices(len).also { toExclude = it }).add(pos)
+        // Single pass over live index positions: partition into disjoint indices to exclude and surviving
+        // positions while tracking the result's union bounds.
+        val toExclude = cache.excludeBuf.also { it.clear() }
+        val positions = state.activeIndices(len)
+        var minCellMin = Long.MAX_VALUE
+        var maxCellMax = Long.MIN_VALUE
+        val span = idxDom.spanOrNull(len.toLong())
+        if (span != null && span.size < len) {
+            span.forEachValue { iv ->
+                val pos = (iv - indexOffset).toInt()
+                val cellDom = state.intDomains[arr[pos].toInt()]
+                if (!elementDomainsIntersect(cellDom, resultDom)) {
+                    toExclude.add(pos)
+                } else {
+                    positions.add(pos)
+                    if (cellDom.min < minCellMin) minCellMin = cellDom.min
+                    if (cellDom.max > maxCellMax) maxCellMax = cellDom.max
+                }
+            }
+        } else {
+            for (pos in 0 until len) {
+                val iv = indexOffset + pos.toLong()
+                if (iv !in idxDom) continue
+                val cellDom = state.intDomains[arr[pos].toInt()]
+                if (!elementDomainsIntersect(cellDom, resultDom)) {
+                    toExclude.add(pos)
+                } else {
+                    positions.add(pos)
+                    if (cellDom.min < minCellMin) minCellMin = cellDom.min
+                    if (cellDom.max > maxCellMax) maxCellMax = cellDom.max
+                }
             }
         }
-        toExclude?.let { ex ->
-            for (i in 0 until ex.size) {
-                val cell = arr[ex[i]].toInt()
+        if (toExclude.size > 0) {
+            for (i in 0 until toExclude.size) {
+                val cell = arr[toExclude[i]].toInt()
                 val ant = when {
                     atRoot -> null
                     state.undoLogging -> state.lazyReason(intArrayOf(REASON_DISJOINT, cell))
@@ -380,7 +405,7 @@ internal class ElementPropagator(
                         disjointAt(state, cell, state.undo.size, state.currentLevel)
                     }.literals()
                 }
-                if (!state.excludeIntValue(idx, indexOffset + ex[i].toLong(), ant)) {
+                if (!state.excludeIntValue(idx, indexOffset + toExclude[i].toLong(), ant)) {
                     state.propagatorFailures[this] = ReasonLiterals().apply {
                         disjointAt(state, cell, state.undo.size, state.currentLevel)
                         addAll(ownDomain(state, idx))
@@ -388,18 +413,14 @@ internal class ElementPropagator(
                     return false
                 }
             }
-        }
-
-        val liveIdxDom = state.intDomains[idx]
-        val positions = state.activeIndices(len)
-        var minCellMin = Long.MAX_VALUE
-        var maxCellMax = Long.MIN_VALUE
-        for (pos in 0 until len) {
-            if (indexOffset + pos.toLong() in liveIdxDom) {
-                positions.add(pos)
-                val cellDom = state.intDomains[arr[pos].toInt()]
-                if (cellDom.min < minCellMin) minCellMin = cellDom.min
-                if (cellDom.max > maxCellMax) maxCellMax = cellDom.max
+            if (cache.cellFirstPos[idx] >= 0 || idx == result) {
+                minCellMin = Long.MAX_VALUE
+                maxCellMax = Long.MIN_VALUE
+                for (k in 0 until positions.size) {
+                    val cellDom = state.intDomains[arr[positions[k]].toInt()]
+                    if (cellDom.min < minCellMin) minCellMin = cellDom.min
+                    if (cellDom.max > maxCellMax) maxCellMax = cellDom.max
+                }
             }
         }
         if (positions.size == 0) {

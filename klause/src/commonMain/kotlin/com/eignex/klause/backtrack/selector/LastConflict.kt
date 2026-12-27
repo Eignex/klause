@@ -15,6 +15,10 @@ import kotlin.random.Random
  */
 class LastConflict(private val base: VariableSelector) : VariableSelector {
 
+    internal fun needsConflictFactors(): Boolean = base.needsConflictFactors()
+
+    internal fun needsPropagationImplied(): Boolean = base.needsPropagationImplied()
+
     override fun fresh() = LastConflict(base.fresh())
 
     internal fun configKey(): Any = listOf("LastConflict", base.configKey())

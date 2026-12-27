@@ -10,6 +10,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.runtime.identityHash
 
 /** An original-source inequality, optionally guarded by Boolean and exact integer source pins. */
 class SourcePremise(
@@ -200,6 +201,8 @@ class SourceEvidenceVerifier(
         class CheckConsequenceInequality(val inequality: SourceInequality) : ProofFrame
         class ReturnImportedInequality(val inequality: SourceInequality) : ProofFrame
 
+        class CacheInequality(val key: IdentityKey, val scope: SourceScope) : ProofFrame
+
         class CombineTerms(
             val terms: List<SourceDerivation.Combination.Term>,
             val scope: SourceScope,
@@ -224,6 +227,9 @@ class SourceEvidenceVerifier(
         private val cancellation: ExecutionControl,
     ) {
         private val integerScopes = mutableMapOf<SourceCondition, SourceIntegerBounds>()
+        private val scopeInequalities = HashMap<IdentityKey, HashMap<IdentityKey, SourceInequality>>()
+        private var lastInequalityScope: SourceScope? = null
+        private var lastInequalityCache: HashMap<IdentityKey, SourceInequality>? = null
         private val frames = ArrayList<ProofFrame>()
         private var lastCheckedBound: SourceEvidence? = null
         private var mode = Mode.Claim
@@ -449,15 +455,14 @@ class SourceEvidenceVerifier(
         private fun processClause(claim: SourceClaim.Clause, derivation: SourceDerivation, scope: SourceScope) {
             val discharged = derivation as? SourceDerivation.Discharge
                 ?: rejectProof("clause requires a checked conditional refutation")
-            if (claim.literals.keys.any {
-                    !context.containsCoordinate(SourceCoordinate(SourceCoordinate.Kind.Boolean, it)) ||
-                        scope.condition.booleanValue(it) != null
+            val condition = scope.condition.pinAll(claim.literalCount) { put ->
+                claim.forEachLiteral { id, value ->
+                    step()
+                    if (!context.containsCoordinate(SourceCoordinate(SourceCoordinate.Kind.Boolean, id)) ||
+                        scope.condition.booleanValue(id) != null
+                    ) rejectProof("clause discharge requires unpinned declared source Booleans")
+                    put(id, !value)
                 }
-            ) rejectProof("clause discharge requires unpinned declared source Booleans")
-            var condition = scope.condition
-            for ((id, value) in claim.literals) {
-                step()
-                condition = condition.pin(id, !value)
             }
             if (discharged.refutation.claim != SourceClaim.Refutation) {
                 rejectProof("clause discharge has no refutation claim")
@@ -489,10 +494,33 @@ class SourceEvidenceVerifier(
             return false
         }
 
+        private fun inequalityCache(scope: SourceScope): HashMap<IdentityKey, SourceInequality> {
+            if (scope === lastInequalityScope) return checkNotNull(lastInequalityCache)
+            val cache = scopeInequalities.getOrPut(IdentityKey(scope)) { HashMap() }
+            lastInequalityScope = scope
+            lastInequalityCache = cache
+            return cache
+        }
+
+        private fun inequalityCacheKey(derivation: SourceDerivation): IdentityKey? = when (derivation) {
+            is SourceDerivation.Combination -> if (derivation.terms.isEmpty()) null else IdentityKey(derivation)
+            is SourceDerivation.IntegerRounding,
+            is SourceDerivation.MixedIntegerRounding -> IdentityKey(derivation)
+            is SourceDerivation.Import -> IdentityKey(derivation.evidence)
+            else -> null
+        }
+
         private fun processInequality() {
             step()
             val derivation = currentDerivation
             val scope = currentScope
+            val cacheKey = inequalityCacheKey(derivation)
+            if (cacheKey != null) {
+                inequalityCache(scope)[cacheKey]?.let {
+                    completeInequality(it)
+                    return
+                }
+            }
             when (derivation) {
                 is SourceDerivation.Premise -> completeInequality(resolvePremise(derivation, scope))
                 is SourceDerivation.Assumption -> completeInequality(resolveAssumption(derivation, scope))
@@ -502,20 +530,24 @@ class SourceEvidenceVerifier(
                     step()
                     val first = derivation.terms[0]
                     if (first.weight < BigFraction.ZERO) rejectProof("negative inequality multiplier")
+                    frames.add(ProofFrame.CacheInequality(checkNotNull(cacheKey), scope))
                     frames.add(ProofFrame.CombineTerms(derivation.terms, scope))
                     startInequality(first.derivation, scope)
                 }
                 is SourceDerivation.IntegerRounding -> {
+                    frames.add(ProofFrame.CacheInequality(checkNotNull(cacheKey), scope))
                     frames.add(ProofFrame.RoundInteger)
                     startInequality(derivation.inequality, scope)
                 }
                 is SourceDerivation.MixedIntegerRounding -> {
+                    frames.add(ProofFrame.CacheInequality(checkNotNull(cacheKey), scope))
                     frames.add(ProofFrame.RoundMixed(derivation.bounds, scope))
                     startInequality(derivation.inequality, scope)
                 }
                 is SourceDerivation.Import -> {
                     val consequence = derivation.evidence.claim as? SourceClaim.Consequence
                         ?: rejectProof("inequality import requires a proved consequence")
+                    frames.add(ProofFrame.CacheInequality(checkNotNull(cacheKey), scope))
                     frames.add(ProofFrame.ReturnImportedInequality(consequence.inequality))
                     startClaim(consequence, derivation, scope)
                 }
@@ -580,6 +612,11 @@ class SourceEvidenceVerifier(
                     completeInequality(roundInteger(row))
                 }
                 is ProofFrame.RoundMixed -> advanceMixedRounding(frame, row)
+                is ProofFrame.CacheInequality -> {
+                    frames.removeAt(frames.lastIndex)
+                    inequalityCache(frame.scope)[frame.key] = row
+                    completeInequality(row)
+                }
                 else -> error("unexpected proof frame on inequality completion")
             }
         }
@@ -613,9 +650,10 @@ class SourceEvidenceVerifier(
 
         private fun advanceCombination(frame: ProofFrame.CombineTerms, row: SourceInequality) {
             val term = frame.terms[frame.index]
-            for ((id, value) in row.coefficients) {
+            row.forEachCoefficient { id, value ->
                 step(scalarWork(term.weight, value))
                 frame.coefficients[id] = (frame.coefficients[id] ?: BigFraction.ZERO) + term.weight * value
+                true
             }
             step(scalarWork(term.weight, row.rhs))
             frame.rhs += term.weight * row.rhs
@@ -695,6 +733,11 @@ internal fun ExecutionControl.latched(): ExecutionControl {
             return stopped
         }
     }
+}
+
+private class IdentityKey(val target: Any) {
+    override fun equals(other: Any?): Boolean = other is IdentityKey && target === other.target
+    override fun hashCode(): Int = identityHash(target)
 }
 
 private class ProofStop(val verdict: SourceEvidenceCheck) : RuntimeException()

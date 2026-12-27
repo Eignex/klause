@@ -1,5 +1,7 @@
 package com.eignex.klause.factor.table
 
+import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.PropagationReasonOracle
 import com.eignex.klause.factor.PropagationReasonOracle.Outcome
 import com.eignex.klause.factor.citedAtoms
@@ -8,16 +10,21 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.AtomKind
+import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.holeReasonFor
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.undoTo
+import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -199,5 +206,70 @@ class MddPropagatorTest {
 
         val cited = state.citedAtoms(state.intMaxAntecedents[1])
         assertEquals(listOf(Triple(0, AtomKind.LE, 1L)), cited)
+    }
+
+    @Test
+    fun `weighted mdd propagation should reject unattainable fixed cost between path extrema`() {
+        val factor = Mdd(
+            seq = intArrayOf(0),
+            numStatesPerLayer = intArrayOf(1, 1),
+            layerStarts = intArrayOf(0, 8),
+            transitions = longArrayOf(0, 7, 0, 0, 0, 7, 0, 2),
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 4,
+            cost = 1,
+        )
+        val problem = intProblem(factor, IntDomain(7, 7), IntDomain(1, 1))
+        val state = PropagationState(problem, Assumptions.None)
+
+        val conflict = state.runToFixpoint(allFactors = true)
+
+        assertNotNull(conflict)
+        assertIs<SolveResult.Unsat>(BacktrackSolver(problem.bake()).solve(BacktrackParams(randomSeed = 0L)))
+    }
+
+    @Test
+    fun `weighted mdd unattainable cost conflict should produce sound learning reasons`() {
+        val factor = Mdd(
+            seq = intArrayOf(0),
+            numStatesPerLayer = intArrayOf(1, 1),
+            layerStarts = intArrayOf(0, 12),
+            transitions = longArrayOf(0, 7, 0, 0, 0, 7, 0, 2, 0, 8, 0, 1),
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 4,
+            cost = 1,
+        )
+        val problem = intProblem(factor, IntDomain(7, 8), IntDomain(0, 2))
+
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "unattainable-cost-conflict") { state ->
+            state.setInt(0, 7L) && state.setInt(1, 1L)
+        }
+
+        assertEquals(Outcome.CONFLICT, outcome)
+    }
+
+    @Test
+    fun `weighted mdd propagation should accept large reachable weights without infinity confusion`() {
+        val weight = Long.MAX_VALUE / 4
+        val factor = Mdd(
+            seq = intArrayOf(0),
+            numStatesPerLayer = intArrayOf(1, 1),
+            layerStarts = intArrayOf(0, 4),
+            transitions = longArrayOf(0, 7, 0, weight),
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 4,
+            cost = 1,
+        )
+        val problem = intProblem(factor, IntDomain(7, 7), IntDomain(weight, weight))
+        val state = PropagationState(problem, Assumptions.None)
+
+        val conflict = state.runToFixpoint(allFactors = true)
+
+        assertNull(conflict)
+        assertEquals(weight, state.intDomains[1].min)
+        assertEquals(weight, state.intDomains[1].max)
     }
 }

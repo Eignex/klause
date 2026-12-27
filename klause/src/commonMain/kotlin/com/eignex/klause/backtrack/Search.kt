@@ -818,8 +818,7 @@ private class CpSatisfactionTraversalPolicy(
         leafColumns = leafColumns,
         tuning = tuning,
     ).also {
-        cp.propagationObserver = it::onPropagation
-        cp.cascadeConflictObserver = it::onCascadeConflict
+        it.attachTo(cp)
     }
 
     override val solveParams = SearchSolveParams(

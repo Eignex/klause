@@ -1,5 +1,6 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.litVars
 import com.eignex.klause.ir.Lit
 import com.eignex.util.arrays.emptyIntArray
@@ -148,6 +149,14 @@ internal fun PropagationState.extractConflictFactors(): IntArray {
                 val r = reasons.factorAt(native.variableOf(index, i))
                 if (r >= 0) scratch.add(r)
             }
+        } else if (fid < baseFactorCount && problem.factors[fid] is Clause) {
+            val lits = (problem.factors[fid] as Clause).literals
+            for (lit in lits) {
+                val v = Lit.variable(lit)
+                if (v >= problem.numBoolVars) continue
+                val r = reasons.factorAt(v)
+                if (r >= 0) scratch.add(r)
+            }
         } else {
             for (v in factorBoolVars(fid)) {
                 // Atom causation is captured by the underlying integer endpoint reasons.
@@ -181,4 +190,41 @@ internal class ConflictFactorScratch {
             frontier.add(fid)
         }
     }
+}
+
+internal fun antecedentsExceptVar(lits: IntArray, start: Int, len: Int, variable: Int): IntArray? {
+    if (len <= 1) return null
+    val out = IntArray(len - 1)
+    var next = 0
+    for (k in 0 until len) {
+        val lit = lits[start + k]
+        if (Lit.variable(lit) != variable) {
+            if (next < out.size) out[next++] = lit
+        }
+    }
+    return if (next == out.size) out else out.copyOf(next)
+}
+
+internal fun PropagationState.boolAntecedentsOf(variable: Int): IntArray? {
+    val raw = booleanReasons.antecedentsAt(variable)
+    if (raw != null) return reasonOf(raw)
+    val fid = booleanReasons.factorAt(variable)
+    if (fid < 0) return null
+    nativeEngine?.let { return it.antecedentsForVar(fid, variable) }
+    if (nativeBaseClauseAt(fid)) {
+        val lits = (problem.factors[fid] as Clause).literals
+        return antecedentsExceptVar(lits, 0, lits.size, variable)
+    }
+    return null
+}
+
+internal fun PropagationState.nativeClauseLiteralsForReason(fid: Int): IntArray? {
+    nativeEngine?.let { native ->
+        return if (native.hasClauseAntecedent(fid)) native.clauseLitsCopy(fid) else null
+    }
+    if (nativeBaseClauseAt(fid)) {
+        val lits = (problem.factors[fid] as Clause).literals
+        return if (lits.size > 1) lits else null
+    }
+    return null
 }

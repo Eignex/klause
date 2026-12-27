@@ -451,4 +451,14 @@ class LpAutoConfigTest {
         assertTrue(plan.energeticReasoning)
         assertTrue(plan.energeticEvery > 1)
     }
+
+    @Test
+    fun `time indexed estimate should decline start boxes whose span or end overflows Long`() {
+        val p = intProblem(
+            arrayOf(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE - 1L)),
+            Cumulative(intArrayOf(0), longArrayOf(3L), longArrayOf(1L), 1L),
+        )
+
+        assertFalse(LpAutoConfig.recommend(p).cumulativeTimeIndexed)
+    }
 }

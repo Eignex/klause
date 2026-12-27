@@ -31,6 +31,7 @@ import com.eignex.klause.portfolio.PortfolioInvocation
 import com.eignex.klause.portfolio.PortfolioInvocationControls
 import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.PortfolioWorker
+import com.eignex.klause.portfolio.PortfolioWorkerDescriptor
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SearchSessionClauseBridge
 import com.eignex.klause.portfolio.SharedClausePool
@@ -369,6 +370,7 @@ internal class OpenPortfolio(
                 factory.armId,
                 factory.family,
                 binding = { SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs) },
+                descriptor = factory.descriptor,
             ) { slot -> factory.materialize(preparedPlan, slot) }
         }
 
@@ -381,7 +383,9 @@ internal class OpenPortfolio(
         worker = PortfolioWorker.ofSolve(
             "theory/${request.route.name.lowercase()}",
             0,
-            resumable = { theorySlices(request, workerParams(slot), clausePool) { worker.evidenceInvocation } },
+            resumable = {
+                theorySlices(request, workerParams(slot), clausePool, slot.index) { worker.evidenceInvocation }
+            },
         ) { slice, _ ->
             toSolveResult(
                 decide(
@@ -401,12 +405,13 @@ internal class OpenPortfolio(
         request: OpenTheoryRequest,
         params: TheoryParams,
         clausePool: SharedClausePool?,
+        origin: Int,
         invocation: () -> EngineInvocation?,
     ): ResumableSolve = object : ResumableSolve {
         private val exchange = clausePool?.let { pool ->
             SearchSessionClauseBridge(
                 pool = pool,
-                origin = 0,
+                origin = origin,
                 maxExportBoolVars = model.numBoolVars,
                 maxImportBoolVars = model.numBoolVars,
                 cancelled = { params.cancellation() || params.timeout() },
@@ -512,20 +517,39 @@ internal class OpenPortfolio(
         objective: LinearObjective?,
     ): List<PortfolioArmFactory> {
         if (completeOnly || localSearchArms <= 0) return emptyList()
-        if (!searchesContinuousOnly && model.numIntVars == 0 && model.numBoolVars == 0 && request == null) {
+        if (!searchesContinuousOnly && model.numIntVars == 0 && model.numBoolVars == 0) {
+            return emptyList()
+        }
+        // Decidable open satisfaction models without finite CP integer columns are solved directly by the theory;
+        // finite-domain CBLS over synthetic open windows and its eager LP seed only contend with that search.
+        if (request != null && objective == null && request.componentPlan.cpIntVars.isEmpty()) {
             return emptyList()
         }
         val searchModel = preparedPlan.factorProjections?.forEngineView(model)?.let {
             LocalSearchModel.open(model, it)
         } ?: LocalSearchModel.open(model)
         if (!localSearchSupports(searchModel, completes = model.numRealVars > 0)) return emptyList()
-        val seedStop = if (cancellation.workScheduled()) cancellation else cancellation or
-            ExecutionControl.after(OPEN_SEED_BUDGET)
-        val start = model.lpSeed(searchModel.domains, seedStop, lpTuning)
+        val lazySeed = lazy {
+            val seedStop = if (cancellation.workScheduled()) cancellation else cancellation or
+                ExecutionControl.after(OPEN_SEED_BUDGET)
+            model.lpSeed(searchModel.domains, seedStop, lpTuning)
+        }
         val profile = problemProfileOf(model, optimizing = objective != null)
         val recipes = LocalSearchCatalog.diverse(profile.kind, localSearchArms, profile.problemClass)
         return recipes.mapIndexed { i, recipe ->
-            PortfolioArmFactory(preparedPlan, firstArm + i, ArmFamily.LocalSearch) { slot ->
+            val label = "ls/${recipe.label}"
+            PortfolioArmFactory(
+                preparedPlan,
+                firstArm + i,
+                ArmFamily.LocalSearch,
+                descriptor = PortfolioWorkerDescriptor(
+                    label = label,
+                    armId = firstArm + i,
+                    family = ArmFamily.LocalSearch,
+                    withInstructions = true,
+                ),
+            ) { slot ->
+                val start = lazySeed.value
                 val local = workerParams(slot)
                 val theory = if (model.numRealVars > 0) {
                     slot.own(TheoryCompletion(sourceModel, local, preparedPlan, lpTuning))
@@ -557,7 +581,6 @@ internal class OpenPortfolio(
                     initialAssignment = start,
                     nodeBudget = slot.nodeBudget,
                 )
-                val label = "ls/${recipe.label}"
                 val worker = if (objective == null) {
                     PortfolioWorker.ofSolve(
                         label,

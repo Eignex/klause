@@ -27,7 +27,8 @@ internal object OpbMode : CliMode {
             return booleanSourceSolvable(path, document, size, context) { renderPbModel(document.numDeclaredVars, it) }
         }
 
-        override fun output(context: RunContext): OutputProtocol = CompetitionOutput()
+        override fun output(context: RunContext): OutputProtocol =
+            CompetitionOutput(enumerate = context.options.enumerate)
 
         override fun parseWitness(rendered: String): ParsedWitness = parseOpbWitness(rendered)
     }

@@ -179,6 +179,14 @@ internal object ExternalCollections {
         reason = "40 pinned instances, ~13MB as .cnf.xz; fetched per instance by content hash rather than vendored",
         fetch = FetchMethod.GbdFiles(SatCompCompact.instances),
     )
+    val satcompMedium = ExternalCollection(
+        id = "satcomp-medium-v1",
+        url = "https://benchmark-database.de",
+        license = "SAT Competition benchmarks (public for research; cite GBD and the competition proceedings)",
+        reason = "100 pinned medium SAT Comp instances (50 SAT / 50 UNSAT), ~20MB as .cnf.xz; " +
+            "fetched per instance by content hash rather than vendored",
+        fetch = FetchMethod.GbdFiles(SatCompMedium.instances),
+    )
     val satcompXor = ExternalCollection(
         id = "satcomp-xor-v1",
         url = "https://benchmark-database.de",

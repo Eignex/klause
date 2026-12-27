@@ -1321,11 +1321,86 @@ private val EMPTY_INTEGRAL_ROWS = IntArray(0)
 private fun exactFloatInteger(value: Double): Boolean =
     value.isFinite() && abs(value) < INTEGRAL_DOUBLE_LIMIT && value == round(value)
 
-private fun isFloatInteger(value: Double, error: Double): Boolean =
-    value.isFinite() && error.isFinite() &&
-        abs(value) < INTEGRAL_DOUBLE_LIMIT &&
-        error <= floatEvidenceTolerance() &&
-        abs(value - round(value)) <= error
+// Certifies that `value / scale` equals an exact integer with zero binary64 rounding error, or returns NaN.
+private fun exactScaledInteger(value: Double, scale: Double, arith: ExactDoubleArithmetic): Double {
+    if (!value.isFinite() || !(scale > 0.0) || !scale.isFinite()) return Double.NaN
+    if (scale == 1.0) return if (exactFloatInteger(value)) value else Double.NaN
+    val q = round(value / scale)
+    if (!exactFloatInteger(q)) return Double.NaN
+    arith.reset()
+    val prod = arith.product(q, scale)
+    return if (!arith.rounded && prod == value) q else Double.NaN
+}
+
+// Certifies that `(c - (objCost / aObj) * a) / scale` equals an exact integer with zero binary64 rounding error.
+@Suppress("ReturnCount")
+private fun exactEqualityScaledInteger(
+    c: Double,
+    a: Double,
+    objCost: Double,
+    aObj: Double,
+    scale: Double,
+    arith: ExactDoubleArithmetic,
+): Double {
+    if (a == 0.0) return exactScaledInteger(c, scale, arith)
+    val scaled = (c - (objCost / aObj) * a) / scale
+    val intCost = round(scaled)
+    if (!exactFloatInteger(intCost)) return Double.NaN
+    if (aObj == 1.0 || aObj == -1.0) {
+        val m = if (aObj == 1.0) objCost else -objCost
+        arith.reset()
+        val lhs = arith.sum(c, -arith.product(m, a))
+        val rhs = arith.product(intCost, scale)
+        return if (!arith.rounded && lhs == rhs) intCost else Double.NaN
+    }
+    val m = objCost / aObj
+    arith.reset()
+    if (arith.product(m, aObj) == objCost && !arith.rounded) {
+        val lhs = arith.sum(c, -arith.product(m, a))
+        val rhs = arith.product(intCost, scale)
+        if (!arith.rounded && lhs == rhs) return intCost
+    }
+    arith.reset()
+    val lhs = arith.sum(arith.product(c, aObj), -arith.product(objCost, a))
+    val rhs = arith.product(arith.product(intCost, scale), aObj)
+    return if (!arith.rounded && lhs == rhs) intCost else Double.NaN
+}
+
+// Certifies that `(constant + (objCost / aObj) * (rhs - fixed)) / scale` is exact in binary64, or returns NaN.
+@Suppress("LongParameterList", "ReturnCount")
+private fun exactEqualityBase(
+    constant: Double,
+    objCost: Double,
+    aObj: Double,
+    rhs: Double,
+    fixed: Double,
+    scale: Double,
+    arith: ExactDoubleArithmetic,
+): Double {
+    arith.reset()
+    val rhsDiff = arith.sum(rhs, -fixed)
+    if (arith.rounded) return Double.NaN
+    val m = objCost / aObj
+    val base = (constant + m * rhsDiff) / scale
+    if (!base.isFinite() || abs(base) >= INTEGRAL_DOUBLE_LIMIT) return Double.NaN
+    if (aObj == 1.0 || aObj == -1.0) {
+        val exactM = if (aObj == 1.0) objCost else -objCost
+        arith.reset()
+        val lhs = arith.sum(constant, arith.product(exactM, rhsDiff))
+        val rhsCheck = arith.product(base, scale)
+        return if (!arith.rounded && lhs == rhsCheck) base else Double.NaN
+    }
+    arith.reset()
+    if (arith.product(m, aObj) == objCost && !arith.rounded) {
+        val lhs = arith.sum(constant, arith.product(m, rhsDiff))
+        val rhsCheck = arith.product(base, scale)
+        if (!arith.rounded && lhs == rhsCheck) return base
+    }
+    arith.reset()
+    val lhs = arith.sum(arith.product(constant, aObj), arith.product(objCost, rhsDiff))
+    val rhsCheck = arith.product(arith.product(base, scale), aObj)
+    return if (!arith.rounded && lhs == rhsCheck) base else Double.NaN
+}
 
 // Empty array when the objective is directly integer-valued, the defining equality row when a single continuous
 // objective column eliminates into an integral expression, or null otherwise.
@@ -1365,34 +1440,27 @@ private fun directIntegralObjective(
     constant: Double,
     extFrac: Double,
 ): IntArray? {
+    val arith = ExactDoubleArithmetic()
     val base = constant / scale
     if (!base.isFinite() || abs(base) >= INTEGRAL_DOUBLE_LIMIT) return null
+    if (scale != 1.0 && (arith.product(base, scale) != constant || arith.rounded)) return null
     val baseFrac = base - round(base)
-    val baseError = if (scale == 1.0) 0.0 else 4 * UNIT_ROUNDOFF * abs(base)
-    var constSum = baseFrac + extFrac
-    var constMag = abs(baseFrac) + abs(extFrac)
-    var constError = baseError
-    var constTerms = 2
+    val constArith = ExactDoubleArithmetic()
+    var constSum = constArith.sum(baseFrac, extFrac)
     for (j in 0 until view.n) {
         val c = view.cost(j)
         if (c == 0.0) continue
-        val scaled = c / scale
-        val scaledErr = if (scale == 1.0) 0.0 else 4 * UNIT_ROUNDOFF * abs(scaled)
-        if (!isFloatInteger(scaled, scaledErr)) return null
+        val intCost = exactScaledInteger(c, scale, arith)
+        if (intCost.isNaN()) return null
         val origin = view.origin(j)
         if (origin == 0.0) continue
         if (!origin.isFinite() || abs(origin) >= INTEGRAL_DOUBLE_LIMIT) return null
         val originFrac = origin - round(origin)
         if (originFrac != 0.0) {
-            val term = round(scaled) * originFrac
-            constSum -= term
-            constMag += abs(term)
-            constError += scaledErr * abs(originFrac)
-            constTerms++
+            constSum = constArith.sum(constSum, -constArith.product(intCost, originFrac))
         }
     }
-    constError += (constTerms + 4) * UNIT_ROUNDOFF * constMag
-    return if (isFloatInteger(constSum, constError)) EMPTY_INTEGRAL_ROWS else null
+    return if (!constArith.rounded && exactFloatInteger(constSum)) EMPTY_INTEGRAL_ROWS else null
 }
 
 @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod")
@@ -1431,56 +1499,51 @@ private fun equalityIntegralObjective(
             }
         }
     }
+    val arith = ExactDoubleArithmetic()
     val valid = BooleanArray(count) { true }
-    val multipliers = DoubleArray(count)
-    val exactMult = BooleanArray(count)
     val constSum = DoubleArray(count)
-    val constMag = DoubleArray(count)
-    val constErr = DoubleArray(count)
-    val constTerms = IntArray(count)
+    val constRounded = BooleanArray(count)
     var active = 0
     for (k in 0 until count) {
         if (stride.due(1L) && cancellation()) return null
-        val m = objCost / aObjs[k]
         val rhs = view.rhs(rows[k])
         val fixed = fixedSlacks[k]
-        if (!m.isFinite() || !rhs.isFinite()) {
+        val mExact = exactFloatInteger(objCost) && (aObjs[k] == 1.0 || aObjs[k] == -1.0)
+        if (!rhs.isFinite()) {
             valid[k] = false
             continue
         }
-        multipliers[k] = m
-        val mExact = exactFloatInteger(objCost) && (aObjs[k] == 1.0 || aObjs[k] == -1.0)
-        exactMult[k] = mExact
         if (scale == 1.0 && mExact && exactFloatInteger(constant) &&
             exactFloatInteger(rhs) && exactFloatInteger(fixed)
         ) {
             constSum[k] = extFrac
-            constMag[k] = abs(extFrac)
-            constErr[k] = 0.0
-            constTerms[k] = 1
+            constRounded[k] = false
         } else {
-            val rhsDiff = rhs - fixed
-            val base = (constant + m * rhsDiff) / scale
-            if (!base.isFinite() || abs(base) >= INTEGRAL_DOUBLE_LIMIT) {
+            val base = exactEqualityBase(constant, objCost, aObjs[k], rhs, fixed, scale, arith)
+            if (base.isNaN()) {
                 valid[k] = false
                 continue
             }
             val baseFrac = base - round(base)
-            val baseMag = (abs(constant) + abs(m) * (abs(rhs) + abs(fixed))) / scale
-            constSum[k] = baseFrac + extFrac
-            constMag[k] = abs(baseFrac) + abs(extFrac)
-            constErr[k] = 10 * UNIT_ROUNDOFF * baseMag
-            constTerms[k] = 2
+            arith.reset()
+            constSum[k] = arith.sum(baseFrac, extFrac)
+            constRounded[k] = arith.rounded
         }
         active++
     }
     if (active == 0) return null
     val coeffs = DoubleArray(count)
+    val coeffsRounded = BooleanArray(count)
     val touchedStamp = IntArray(count)
     val touched = IntArrayList()
     var stamp = 0
     fun checkCandidate(k: Int, c: Double, integral: Boolean, origin: Double) {
         if (!valid[k]) return
+        if (coeffsRounded[k]) {
+            valid[k] = false
+            active--
+            return
+        }
         val a = coeffs[k]
         if (a == 0.0 && c == 0.0) return
         if (!integral) {
@@ -1488,30 +1551,11 @@ private fun equalityIntegralObjective(
             active--
             return
         }
-        val intCost: Double
-        val scaledErr: Double
-        if (scale == 1.0 && exactFloatInteger(c) && (a == 0.0 || (exactMult[k] && exactFloatInteger(a)))) {
-            val prod = multipliers[k] * a
-            val raw = c - prod
-            if (!raw.isFinite() || abs(prod) >= INTEGRAL_DOUBLE_LIMIT || abs(raw) >= INTEGRAL_DOUBLE_LIMIT) {
-                valid[k] = false
-                active--
-                return
-            }
-            intCost = round(raw)
-            scaledErr = 0.0
-        } else {
-            val prod = multipliers[k] * a
-            val raw = c - prod
-            val scaled = raw / scale
-            val rawErr = if (a == 0.0) 0.0 else 8 * UNIT_ROUNDOFF * (abs(c) + abs(prod))
-            scaledErr = (rawErr + (if (scale == 1.0) 0.0 else 4 * UNIT_ROUNDOFF * abs(raw))) / scale
-            if (!isFloatInteger(scaled, scaledErr)) {
-                valid[k] = false
-                active--
-                return
-            }
-            intCost = round(scaled)
+        val intCost = exactEqualityScaledInteger(c, a, objCost, aObjs[k], scale, arith)
+        if (intCost.isNaN()) {
+            valid[k] = false
+            active--
+            return
         }
         if (intCost != 0.0 && origin != 0.0) {
             if (!origin.isFinite() || abs(origin) >= INTEGRAL_DOUBLE_LIMIT) {
@@ -1520,12 +1564,10 @@ private fun equalityIntegralObjective(
                 return
             }
             val originFrac = origin - round(origin)
-            if (originFrac != 0.0) {
-                val term = intCost * originFrac
-                constSum[k] -= term
-                constMag[k] += abs(term)
-                constErr[k] += scaledErr * abs(originFrac)
-                constTerms[k]++
+            if (originFrac != 0.0 && !constRounded[k]) {
+                arith.reset()
+                constSum[k] = arith.sum(constSum[k], -arith.product(intCost, originFrac))
+                if (arith.rounded) constRounded[k] = true
             }
         }
     }
@@ -1540,8 +1582,13 @@ private fun equalityIntegralObjective(
                 if (touchedStamp[k] != stamp) {
                     touchedStamp[k] = stamp
                     touched.add(k)
+                    coeffs[k] = a
+                    coeffsRounded[k] = !a.isFinite()
+                } else if (!coeffsRounded[k]) {
+                    arith.reset()
+                    coeffs[k] = arith.sum(coeffs[k], a)
+                    if (arith.rounded) coeffsRounded[k] = true
                 }
-                coeffs[k] += a
             }
         }
         val c = view.cost(j)
@@ -1558,13 +1605,15 @@ private fun equalityIntegralObjective(
                 checkCandidate(k, c, integral, origin)
             }
         }
-        for (idx in 0 until touched.size) coeffs[touched[idx]] = 0.0
+        for (idx in 0 until touched.size) {
+            val k = touched[idx]
+            coeffs[k] = 0.0
+            coeffsRounded[k] = false
+        }
         if (active == 0) return null
     }
     for (k in 0 until count) {
-        if (!valid[k]) continue
-        val totalErr = constErr[k] + (constTerms[k] + 4) * UNIT_ROUNDOFF * constMag[k]
-        if (isFloatInteger(constSum[k], totalErr)) return intArrayOf(rows[k])
+        if (valid[k] && !constRounded[k] && exactFloatInteger(constSum[k])) return intArrayOf(rows[k])
     }
     return null
 }

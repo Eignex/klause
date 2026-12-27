@@ -6,7 +6,6 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.ir.complemented
 import com.eignex.klause.ir.linearRows
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactOrderedTerms
@@ -80,29 +79,19 @@ internal class LiveQfLraSystem(
                 val row = rows[rowIndex]
                 preparationStop.charge(row.size.toLong() + 1L)
                 if (preparationStop.pollStop()) return@buildList
-                val includeInitial = core.usesStrictMargin ||
-                    (linearForm !is LinearForm.Disjunction && row.activator == LinearRow.ALWAYS &&
-                        !form.hasBooleanTerms)
+                val includeInitial = linearForm !is LinearForm.Disjunction &&
+                    row.activator == LinearRow.ALWAYS &&
+                    !form.hasBooleanTerms
                 if (!includeInitial) continue
                 val ordered = form.ordered
                 preparationStop.charge(16L * (ordered.size + 1L))
                 val canonical = core.preInternTerm(ordered).ordered
                 if (canonical.size != 1 && seen.add(canonical)) add(canonical)
                 if (core.usesStrictMargin && ordered.isNotEmpty()) {
-                    fun includeSide(relation: LinearOp, strict: Boolean, hasReals: Boolean) {
-                        when (relation) {
-                            LinearOp.LE -> if (strict) addStrict(ordered, ordered, reversed = false)
-                            LinearOp.GE -> if (strict) addStrict(ordered.negated(), ordered, reversed = true)
-                            LinearOp.NE -> if (hasReals) {
-                                addStrict(ordered, ordered, reversed = false)
-                                addStrict(ordered.negated(), ordered, reversed = true)
-                            }
-                            LinearOp.EQ -> Unit
-                        }
-                    }
-                    includeSide(form.relation, form.strict, form.hasReals)
-                    if (row.activator != LinearRow.ALWAYS) {
-                        includeSide(form.relation.complemented(), !form.strict, form.hasReals)
+                    when (form.relation) {
+                        LinearOp.LE -> if (form.strict) addStrict(ordered, ordered, reversed = false)
+                        LinearOp.GE -> if (form.strict) addStrict(ordered.negated(), ordered, reversed = true)
+                        LinearOp.NE, LinearOp.EQ -> Unit
                     }
                 }
             }

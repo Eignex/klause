@@ -599,4 +599,37 @@ class NativeSatStateTest {
         val glue = session.exportGlueClauses(maxLbd = 2, maxLen = 8)
         assertEquals(1, glue.size)
     }
+
+    @Test
+    fun `root learned units should survive backtracking and keep propagating`() {
+        val session = session(
+            3,
+            or(1, true, 2, true),
+            intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true)),
+        )
+        session.addLearnedClause(Clause(intArrayOf(Lit.make(0, true))), lbd = 1)
+        assertEquals(true, session.boolValue(0))
+
+        session.pinBool(1, false)
+        assertEquals(true, session.boolValue(2))
+        session.popToLevel(0)
+
+        assertEquals(true, session.boolValue(0))
+        assertEquals(null, session.boolValue(1))
+        assertEquals(null, session.boolValue(2))
+        session.pinBool(1, true)
+        assertEquals(true, session.boolValue(2))
+    }
+
+    @Test
+    fun `skipping conflict factor collection should keep 1UIP learning intact`() {
+        val session = session(3, or(0, false, 1, true), or(0, false, 2, true), or(1, false, 2, false))
+        session.collectConflictFactors = false
+
+        val conflict = assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
+
+        assertEquals(0, conflict.conflictFactors.size)
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
+        assertEquals(listOf(Lit.make(0, false)), learned.literals.toList())
+    }
 }

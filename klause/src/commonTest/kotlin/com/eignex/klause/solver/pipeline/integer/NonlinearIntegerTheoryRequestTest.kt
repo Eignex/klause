@@ -314,7 +314,7 @@ class NonlinearIntegerTheoryRequestTest {
     fun `unresolved branches after node budget exhaustion should remain unknown`() {
         val sources = listOf(
             "(declare-const x Int) (declare-const y Int) " +
-                "(assert (and (>= x 1) (<= x 8) (>= y 1) (<= y 8) (= (* x x) (* 2 (* y y)))))" to 1L,
+                "(assert (and (>= x 1) (<= x 200) (>= y 1) (<= y 200) (= (* x x) (* 2 (* y y)))))" to 1L,
             "(declare-const x Int) (declare-const y Int) " +
                 "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y)))))" to 6L,
         )
@@ -446,6 +446,21 @@ class NonlinearIntegerTheoryRequestTest {
             assertEquals(parseBigInt("4"), value * value)
             assertEquals(1L, budget.spent)
         }
+    }
+
+    @Test
+    fun `region congruence refutation should prune modularly infeasible disjunct and find witness`() {
+        val source = integerModel(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (or (= (* 2 (- x y)) 1) (and (= x 3) (= (* y y) 4))))",
+        )
+
+        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), engine = FiniteEngine.BACKTRACK)
+
+        val witness = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
+        assertEquals(parseBigInt("3"), parseBigInt(witness.intValue(0)))
+        val y = parseBigInt(witness.intValue(1))
+        assertEquals(parseBigInt("4"), y * y)
     }
 
     private fun integerModel(script: String): NonlinearIntegerProblem =

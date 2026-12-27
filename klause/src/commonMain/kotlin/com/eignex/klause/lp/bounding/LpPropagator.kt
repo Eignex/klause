@@ -488,6 +488,7 @@ internal class LpPropagator(
         sparsePointRecovery: Boolean = false,
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         boundTarget: BigFraction? = null,
+        strictMarginColumn: Int = -1,
     ): CertifiedLpResult? =
         solveOwned {
             val profile = effort()
@@ -498,6 +499,7 @@ internal class LpPropagator(
                 sparsePointRecovery = sparsePointRecovery,
                 claim = claim,
                 boundTarget = boundTarget,
+                strictMarginColumn = strictMarginColumn,
             ).also { solved = true }
         }
 

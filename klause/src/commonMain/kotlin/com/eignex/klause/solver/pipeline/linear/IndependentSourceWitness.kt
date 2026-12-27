@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
@@ -75,13 +76,8 @@ internal fun joinIndependentWitnesses(
         val bools = BooleanArray(source.numBoolVars)
         val ints = Array(source.numIntVars) { id ->
             if (!scan.visit(1)) return null
-            val bounds = source.intBounds
-            if (bounds.hasLower(id) && bounds.hasUpper(id) && bounds.lower(id) > bounds.upper(id)) return null
-            bigIntOf(source.intDomainOrNull(id)?.min ?: when {
-                bounds.hasLower(id) -> bounds.lower(id)
-                bounds.hasUpper(id) -> bounds.upper(id)
-                else -> 0L
-            })
+            val value = defaultIntValue(source, id) ?: return null
+            bigIntOf(value)
         }
         val reals = MutableList<SourceRealCoordinate>(source.numRealVars) { id ->
             if (!scan.visit(1)) return null
@@ -122,5 +118,23 @@ internal fun joinIndependentWitnesses(
         }
         if (!coveredFactors.all { it } || !scan.check()) return null
         return SourceCoordinateWitness(bools, ints, reals)
+    }
+}
+
+private fun defaultIntValue(source: Problem, id: Int): Long? {
+    val bounds = source.intBounds
+    val hasLower = bounds.hasLower(id)
+    val hasUpper = bounds.hasUpper(id)
+    if (hasLower && hasUpper && bounds.lower(id) > bounds.upper(id)) return null
+    val declared = source.intDomainOrNull(id)
+    if (declared != null) {
+        val candidate = if (hasLower) declared.ceilingOrNull(bounds.lower(id)) else declared.min
+        if (candidate == null || (hasUpper && candidate > bounds.upper(id))) return null
+        return candidate
+    }
+    return when {
+        hasLower -> bounds.lower(id)
+        hasUpper -> bounds.upper(id)
+        else -> 0L
     }
 }

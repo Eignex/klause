@@ -225,4 +225,31 @@ class TableTest {
         val reduced = table.structuralReduce(arrayOf(IntDomain(0, 1), IntDomain(0, 1)), ExecutionControl { true })
         assertEquals(FactorReduction.Unchanged, reduced)
     }
+
+    @Test
+    fun `interval table value relabelling should decline swaps on non-trivial interval cells`() {
+        val intervalTable = Table(
+            xs = intArrayOf(0, 1),
+            tuples = longArrayOf(2L, 0L, Long.MIN_VALUE, 5L),
+            hi = longArrayOf(4L, 0L, Long.MAX_VALUE, 5L),
+        )
+        val swap13 = { v: Long ->
+            when (v) {
+                1L -> 3L
+                3L -> 1L
+                else -> v
+            }
+        }
+
+        assertEquals(null, intervalTable.remapValues(swap13))
+
+        val wildcardPointTable = Table(
+            xs = intArrayOf(0, 1),
+            tuples = longArrayOf(1L, 0L, Long.MIN_VALUE, 5L),
+            hi = longArrayOf(1L, 0L, Long.MAX_VALUE, 5L),
+        )
+        val remapped = wildcardPointTable.remapValues(swap13) as Table
+        assertContentEquals(longArrayOf(3L, 0L, Long.MIN_VALUE, 5L), remapped.tuples)
+        assertContentEquals(longArrayOf(3L, 0L, Long.MAX_VALUE, 5L), remapped.hi)
+    }
 }

@@ -1,5 +1,6 @@
 package com.eignex.klause.backtrack.selector
 
+import com.eignex.klause.backtrack.TieredVariableSelector
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
@@ -46,6 +47,48 @@ interface VariableSelector : VariableBranching<PropagationSession> {
 
 internal interface SelectorConfigKeyed {
     fun configKey(): Any
+}
+
+internal interface SelectorNeeds {
+    val needsConflictFactors: Boolean get() = false
+    val needsPropagationImplied: Boolean get() = false
+}
+
+internal fun VariableSelector.needsConflictFactors(): Boolean = when (this) {
+    is SelectorNeeds -> needsConflictFactors
+    is LastConflict -> needsConflictFactors()
+    is TieredVariableSelector -> fallback.needsConflictFactors()
+    is DomWdeg -> true
+    is Chb,
+    is ActivityBasedSearch,
+    is RegressionVariableSelector,
+    SmallestDomain,
+    LargestDomain,
+    SmallestLowerBound,
+    LargestUpperBound,
+    DomainMaxRegret,
+    InputOrder,
+    RandomVariable,
+    -> false
+    else -> true
+}
+
+internal fun VariableSelector.needsPropagationImplied(): Boolean = when (this) {
+    is SelectorNeeds -> needsPropagationImplied
+    is LastConflict -> needsPropagationImplied()
+    is TieredVariableSelector -> fallback.needsPropagationImplied()
+    is Chb, is ActivityBasedSearch -> true
+    is DomWdeg,
+    is RegressionVariableSelector,
+    SmallestDomain,
+    LargestDomain,
+    SmallestLowerBound,
+    LargestUpperBound,
+    DomainMaxRegret,
+    InputOrder,
+    RandomVariable,
+    -> false
+    else -> true
 }
 
 internal fun VariableSelector.configKey(): Any = when (this) {

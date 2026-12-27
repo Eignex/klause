@@ -95,6 +95,7 @@ internal fun <R> LpScopedSolver.separateRootCuts(
                 },
                 feasibilityTolerance = feasibilityTolerance,
                 tuning = tuning,
+                live = current.basis?.let(::liveTableauRowSource),
             )
             round.candidates += cuts.size
             for (cut in cuts) {

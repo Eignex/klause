@@ -44,9 +44,10 @@ internal inline fun excludeClaimedSuccessors(
     state: PropagationState,
     succ: IntArray,
     claimed: IntArray,
+    targets: IntArrayList = IntArrayList(),
     exclude: (variable: Int, target: Long, owner: Int, competitor: Int) -> Boolean,
 ): Boolean {
-    val targets = IntArrayList()
+    targets.clear()
     for (target in claimed.indices) if (claimed[target] >= 0) targets.add(target)
     if (targets.isEmpty()) return true
     for (i in succ.indices) {
