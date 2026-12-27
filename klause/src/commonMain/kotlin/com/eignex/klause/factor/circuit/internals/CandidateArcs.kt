@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.circuit.internals
 
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.util.collections.IntArrayList
@@ -11,11 +12,18 @@ internal class CandidateArcs(private val succ: IntArray) : CpGate() {
     private val head = IntArray(n + 1)
     private val cursor = IntArray(n)
     private var sources = IntArray(n)
+    private val frontier = Frontier(n)
+
+    val pred = IntArray(n)
+    val claimedTargets = IntArrayList()
+    private var dominators: DominatorScratch? = null
+
+    fun dominatorScratch(): DominatorScratch = dominators ?: DominatorScratch(n).also { dominators = it }
 
     fun indexReversed(state: PropagationState) {
         head.fill(0)
         for (i in 0 until n) {
-            state.intDomains[succ[i]].values.forEach { j ->
+            state.intDomains[succ[i]].values.forEachValue { j ->
                 if (j != i.toLong() && j in 0 until n) head[j.toInt() + 1]++
             }
         }
@@ -23,21 +31,54 @@ internal class CandidateArcs(private val succ: IntArray) : CpGate() {
         if (sources.size < head[n]) sources = IntArray(maxOf(head[n], sources.size * 2))
         head.copyInto(cursor, 0, 0, n)
         for (i in 0 until n) {
-            state.intDomains[succ[i]].values.forEach { j ->
+            state.intDomains[succ[i]].values.forEachValue { j ->
                 if (j != i.toLong() && j in 0 until n) sources[cursor[j.toInt()]++] = i
             }
         }
     }
 
     // The nodes root reaches (forward), or that reach it over the arcs last indexed.
+    // The returned array is owned by this instance and overwritten on the next `reached` call.
     fun reached(state: PropagationState, root: Int, forward: Boolean): BooleanArray =
-        reachedNodes(n, root) { u, frontier ->
+        reachedNodesInto(frontier, root) { u, f ->
             if (forward) {
-                state.intDomains[succ[u]].values.forEach { t -> if (t in 0 until n) frontier.visit(t.toInt()) }
+                state.intDomains[succ[u]].values.forEachValue { t -> if (t in 0 until n) f.visit(t.toInt()) }
             } else {
-                for (k in head[u] until head[u + 1]) frontier.visit(sources[k])
+                for (k in head[u] until head[u + 1]) f.visit(sources[k])
             }
         }
+}
+
+internal class DominatorScratch(n: Int) {
+    private val total = n + 1
+    val succAdj = Array(total) { IntArrayList() }
+    val predAdj = Array(total) { IntArrayList() }
+    val order = IntArrayList()
+    val visited = BooleanArray(total)
+    val stack = IntArrayList()
+    val iter = IntArray(total)
+    val rpoNum = IntArray(total)
+    val idom = IntArray(total)
+    val dvals = IntArrayList()
+    val cutCache = arrayOfNulls<IntArray>(n)
+    val cutComputed = BooleanArray(n)
+    val cutTouched = IntArrayList()
+
+    fun clearGraph() {
+        for (u in 0 until total) {
+            succAdj[u].clear()
+            predAdj[u].clear()
+        }
+    }
+
+    fun clearCuts() {
+        for (k in 0 until cutTouched.size) {
+            val y = cutTouched[k]
+            cutComputed[y] = false
+            cutCache[y] = null
+        }
+        cutTouched.clear()
+    }
 }
 
 // The factor's retained arcs, or null when its gate skips the run.
@@ -50,6 +91,11 @@ internal class Frontier(n: Int) {
     val seen = BooleanArray(n)
     val pending = IntArrayList()
 
+    fun reset() {
+        seen.fill(false)
+        pending.clear()
+    }
+
     fun visit(node: Int) {
         if (seen[node]) return
         seen[node] = true
@@ -57,8 +103,12 @@ internal class Frontier(n: Int) {
     }
 }
 
-internal inline fun reachedNodes(n: Int, root: Int, expand: (node: Int, frontier: Frontier) -> Unit): BooleanArray {
-    val frontier = Frontier(n)
+internal inline fun reachedNodesInto(
+    frontier: Frontier,
+    root: Int,
+    expand: (node: Int, frontier: Frontier) -> Unit,
+): BooleanArray {
+    frontier.reset()
     frontier.visit(root)
     while (!frontier.pending.isEmpty()) {
         val last = frontier.pending.size - 1
@@ -68,6 +118,9 @@ internal inline fun reachedNodes(n: Int, root: Int, expand: (node: Int, frontier
     }
     return frontier.seen
 }
+
+internal inline fun reachedNodes(n: Int, root: Int, expand: (node: Int, frontier: Frontier) -> Unit): BooleanArray =
+    reachedNodesInto(Frontier(n), root, expand)
 
 // The nodes, in tour order, of the first cycle of fixed successors shorter than limit, or null. A node fixed to
 // itself is a cycle of one only with selfLoops.

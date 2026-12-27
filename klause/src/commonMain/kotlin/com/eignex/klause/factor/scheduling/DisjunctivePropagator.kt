@@ -26,12 +26,13 @@ import com.eignex.util.numbers.subExact
 // "O(n log n) Filtering Algorithms for Unary Resource Constraint", CPAIOR 2004,
 // https://doi.org/10.1007/978-3-540-24664-0_23).
 //
-// Those passes wait for every duration to be fixed. Before them, a Θ-tree overload check over minimum durations
-// runs while a duration is unfixed or a presence unknown: every solution shortens to one where each task runs
-// exactly its minimum, so present tasks whose minima cannot fit between their earliest start and latest
-// completion conflict, and an unknown task whose minimum would overload them is absent. Tasks sharing one exact
-// signed presence literal are present together, so an unknown literal is ruled out when its tasks' minima would
-// together overload the present tasks.
+// Overload checking, time-tabling, and detectable precedences operate on minimum durations so they filter
+// while durations are still ranges; Θ-tree edge-finding waits for fixed durations. Before them, a Θ-tree
+// overload check over minimum durations runs while a duration is unfixed or a presence unknown: every solution
+// shortens to one where each task runs exactly its minimum, so present tasks whose minima cannot fit between
+// their earliest start and latest completion conflict, and an unknown task whose minimum would overload them
+// is absent. Tasks sharing one exact signed presence literal are present together, so an unknown literal is
+// ruled out when its tasks' minima would together overload the present tasks.
 //
 // Each deduction cites only the tasks it rests on: a detectable precedence its pair, a time-table shave the
 // tasks whose compulsory parts block the shaved starts, an edge-finding bound the tasks of the overloaded set
@@ -77,16 +78,20 @@ internal class DisjunctivePropagator(
         guardRuns = runs.toIntArray()
     }
 
-    // Effective per-task durations, or null while any duration var is unfixed (propagation then waits).
-    private fun effDurOrNull(state: PropagationState): LongArray? {
+    private fun minDurations(state: PropagationState): LongArray {
         if (durationVars.isEmpty()) return durations
         val out = state.schedulingBuffers().durations(n)
+        for (i in 0 until n) out[i] = state.intDomains[durationVars[i]].min
+        return out
+    }
+
+    private fun allDurationsFixed(state: PropagationState): Boolean {
+        if (durationVars.isEmpty()) return true
         for (i in 0 until n) {
             val d = state.intDomains[durationVars[i]]
-            if (d.min != d.max) return null
-            out[i] = d.min
+            if (d.min != d.max) return false
         }
-        return out
+        return true
     }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray? =
@@ -104,10 +109,11 @@ internal class DisjunctivePropagator(
         if (n == 0) return true
         if (!overloadCheck(state)) return false
         if (!guardOverloadCheck(state)) return false
-        val effDur = effDurOrNull(state) ?: return true
-        if (!timeTable(state, effDur)) return false
-        if (!detectablePrecedences(state, effDur)) return false
-        if (!edgeFinding(state, effDur)) return false
+        val minDur = minDurations(state)
+        if (!timeTable(state, minDur)) return false
+        if (!detectablePrecedences(state, minDur)) return false
+        if (!allDurationsFixed(state)) return true
+        if (!edgeFinding(state, minDur)) return false
         return true
     }
 
@@ -314,6 +320,7 @@ internal class DisjunctivePropagator(
     private fun timeTable(state: PropagationState, effDur: LongArray): Boolean {
         val profile = mandatoryProfile(state, effDur)
         if (!profile.build(cap = 1L)) return fail(state) { overloadAt(profile.overloadTime) }
+        if (profile.segCount == 0) return true
         for (i in 0 until n) {
             checkSubsetWork(state)
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
@@ -332,7 +339,7 @@ internal class DisjunctivePropagator(
             checkSubsetWork(state)
             if (!OptionalPresence.isDefinitelyPresent(presents, i, state)) continue
             val d = effDur[i]
-            if (d == 0L) continue
+            if (d <= 0L) continue
             val dom = state.intDomains[starts[i]]
             profile.addTask(lst = dom.max, est = dom.min, duration = d, resource = 1L)
         }
@@ -340,38 +347,48 @@ internal class DisjunctivePropagator(
     }
 
     // Shave task `i`'s start endpoints that would add a unit overlap with the mandatory profile.
+    @Suppress("ReturnCount")
     private fun shaveAgainstProfile(state: PropagationState, profile: MandatoryProfile, i: Int, d: Long): Boolean {
         val v = starts[i]
         val dom = state.intDomains[v]
         if (dom.min == dom.max) return true
-        val lstI = dom.max
-        val ectI = saturatedAdd(dom.min, d)
+        val oldMin = dom.min
+        val oldMax = dom.max
+        val lstI = oldMax
+        val ectI = saturatedAdd(oldMin, d)
         val ownsMandatory = lstI < ectI
-        var newMin = dom.min
-        while (newMin <= state.intDomains[v].max) {
-            checkSubsetWork(state)
-            if (profile.overloadsAt(newMin, saturatedAdd(newMin, d), r = 1L, cap = 1L, ownsMandatory, lstI, ectI)) {
-                newMin++
-            } else {
-                break
-            }
-        }
-        if (newMin > state.intDomains[v].max) return failWith(state, i) { timeTableReason(i, true, newMin) }
-        if (newMin != state.intDomains[v].min) {
+        val foundMin = profile.earliestFeasibleStart(
+            oldMin,
+            oldMax,
+            d,
+            r = 1L,
+            cap = 1L,
+            ownsMandatory,
+            lstI,
+            ectI,
+        ) { checkSubsetWork(state) }
+        val newMin = profile.shavedBound
+        if (!foundMin) return failWith(state, i) { timeTableConflictReason(i) }
+        if (newMin != oldMin) {
             val ant = reasonFor(state, packed(TIME_TABLE, i, 1, newMin))
             if (!state.tightenIntMin(v, newMin, ant)) return failWith(state, i) { timeTableReason(i, true, newMin) }
         }
-        var newMax = state.intDomains[v].max
-        while (newMax >= state.intDomains[v].min) {
-            checkSubsetWork(state)
-            if (profile.overloadsAt(newMax, saturatedAdd(newMax, d), r = 1L, cap = 1L, ownsMandatory, lstI, ectI)) {
-                newMax--
-            } else {
-                break
-            }
-        }
-        if (newMax < state.intDomains[v].min) return failWith(state, i) { timeTableReason(i, false, newMax) }
-        if (newMax != state.intDomains[v].max) {
+        val curDom = state.intDomains[v]
+        val curMin = curDom.min
+        val curMax = curDom.max
+        val foundMax = profile.latestFeasibleStart(
+            curMax,
+            curMin,
+            d,
+            r = 1L,
+            cap = 1L,
+            ownsMandatory,
+            lstI,
+            ectI,
+        ) { checkSubsetWork(state) }
+        val newMax = profile.shavedBound
+        if (!foundMax) return failWith(state, i) { timeTableConflictReason(i) }
+        if (newMax != curMax) {
             val ant = reasonFor(state, packed(TIME_TABLE, i, 0, newMax))
             if (!state.tightenIntMax(v, newMax, ant)) {
                 return failWith(state, i) { timeTableReason(i, false, newMax) }
@@ -598,7 +615,7 @@ internal class DisjunctivePropagator(
 
         fun overloadAt(t: Long) {
             for (k in 0 until n) {
-                if (!present(k) || dur(k) == 0L) continue
+                if (!present(k) || dur(k) <= 0L) continue
                 if (lst(k) <= t && t <= lastTime(est(k), dur(k))) covers(k, t)
             }
         }
@@ -620,7 +637,23 @@ internal class DisjunctivePropagator(
                 hi = lastTime(lst(i), d)
             }
             for (k in 0 until n) {
-                if (k == i || !present(k) || dur(k) == 0L) continue
+                if (k == i || !present(k) || dur(k) <= 0L) continue
+                val partLo = lst(k)
+                val partHi = lastTime(est(k), dur(k))
+                if (partLo > partHi || partHi < lo || partLo > hi) continue
+                task(k)
+                startLe(k, partLo)
+                startGe(k, startReaching(partHi, dur(k)))
+            }
+        }
+
+        // Every start in `i`'s window overlaps another task's compulsory part (`failWith` adds `i`'s bounds).
+        fun timeTableConflictReason(i: Int) {
+            task(i)
+            val lo = est(i)
+            val hi = lastTime(lst(i), dur(i))
+            for (k in 0 until n) {
+                if (k == i || !present(k) || dur(k) <= 0L) continue
                 val partLo = lst(k)
                 val partHi = lastTime(est(k), dur(k))
                 if (partLo > partHi || partHi < lo || partLo > hi) continue

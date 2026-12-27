@@ -7,6 +7,7 @@ import com.eignex.klause.factor.table.internals.TableStr2State
 import com.eignex.klause.factor.table.internals.setBitRange
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.ExtensionalSupportCounts
 import com.eignex.klause.propagation.ExtensionalSupportProvider
@@ -499,8 +500,10 @@ internal class TablePropagator(
         val domLo = LongArray(capacity)
         val domHi = LongArray(capacity)
         val supportBits = arrayOfNulls<LongArray>(capacity)
+        val wordCounts = IntArray(capacity)
         val remainingSupports = IntArray(capacity)
         val fullySupported = BooleanArray(capacity)
+        val removeBuf = LongArrayList()
         var allocatedWords = 0L
             private set
 
@@ -511,9 +514,10 @@ internal class TablePropagator(
             fullySupported[col] = false
             // The forward and reverse scans visit exactly the current span, including after undo.
             val words = ((d.max - d.min + 64) ushr 6).toInt()
+            wordCounts[col] = words
             val bits = supportBits[col]
-            if (bits != null && bits.size == words) {
-                bits.fill(0L)
+            if (bits != null && bits.size >= words) {
+                bits.fill(0L, 0, words)
             } else {
                 allocatedWords += words - (bits?.size ?: 0)
                 supportBits[col] = LongArray(words)
@@ -578,13 +582,15 @@ internal class TablePropagator(
         if (!anyValid) return false
         if ((0 until arity).all { fullySupported[it] }) return true
         val coarse by lazy(LazyThreadSafetyMode.NONE) { collectHoleAndBoundAntecedents(state, xs) }
+        val wordCounts = scratch.wordCounts
+        val removeBuf = scratch.removeBuf
         for (col in 0 until arity) {
             state.checkFiniteWork()
             if (fullySupported[col]) continue
-            val ant = if (hi == null) null else columnReason(state, col) { coarse }
             val bits = requireNotNull(supportBits[col])
+            val words = wordCounts[col]
             var firstSet = -1
-            for (w in bits.indices) {
+            for (w in 0 until words) {
                 state.checkFiniteWork()
                 if (bits[w] != 0L) {
                     firstSet = (w shl 6) + bits[w].countTrailingZeroBits()
@@ -593,7 +599,7 @@ internal class TablePropagator(
             }
             if (firstSet < 0) return false
             var lastSet = -1
-            for (w in bits.indices.reversed()) {
+            for (w in words - 1 downTo 0) {
                 state.checkFiniteWork()
                 if (bits[w] != 0L) {
                     lastSet = (w shl 6) + (63 - bits[w].countLeadingZeroBits())
@@ -602,23 +608,46 @@ internal class TablePropagator(
             }
             val minSup = domLo[col] + firstSet
             val maxSup = domLo[col] + lastSet
-            if (!tightenToSupport(state, col, minSup, maxSup, ant) { coarse }) return false
+            var cachedAnt: IntArray? = UNSET_REASON
+            if (!tightenToSupport(
+                    state,
+                    col,
+                    minSup,
+                    maxSup,
+                    intervalReason = {
+                        if (cachedAnt === UNSET_REASON) cachedAnt = columnReason(state, col) { coarse }
+                        cachedAnt
+                    },
+                ) { coarse }
+            ) {
+                return false
+            }
             val d = state.intDomains[xs[col]]
             val colLo = domLo[col]
             val colHi = domHi[col]
-            var toRemoveCount = 0
-            val toRemove = LongArray(d.values.size)
-            d.values.forEach { value ->
+            removeBuf.clear()
+            d.values.forEachValue { value ->
                 state.checkFiniteWork()
                 if (value in colLo..colHi) {
                     val off = (value - colLo).toInt()
-                    if (((bits[off ushr 6] ushr (off and 63)) and 1L) == 0L) toRemove[toRemoveCount++] = value
+                    if (((bits[off ushr 6] ushr (off and 63)) and 1L) == 0L) removeBuf.add(value)
                 } else {
-                    toRemove[toRemoveCount++] = value
+                    removeBuf.add(value)
                 }
             }
-            val removed = if (toRemoveCount == toRemove.size) toRemove else toRemove.copyOf(toRemoveCount)
-            if (!excludeUnsupported(state, col, removed, ant) { coarse }) return false
+            if (!removeBuf.isEmpty()) {
+                val removed = removeBuf.toLongArray()
+                val excluded = excludeUnsupported(
+                    state,
+                    col,
+                    removed,
+                    intervalReason = {
+                        if (cachedAnt === UNSET_REASON) cachedAnt = columnReason(state, col) { coarse }
+                        cachedAnt
+                    },
+                ) { coarse }
+                if (!excluded) return false
+            }
         }
         return true
     }
@@ -664,7 +693,7 @@ internal class TablePropagator(
         col: Int,
         minSup: Long,
         maxSup: Long,
-        intervalReason: IntArray?,
+        intervalReason: () -> IntArray?,
         coarse: () -> IntArray?,
     ): Boolean {
         val v = xs[col]
@@ -711,18 +740,41 @@ internal class TablePropagator(
         for (col in 0 until arity) {
             state.checkFiniteWork()
             if (fullySupported[col]) continue
-            val ant = if (hi == null) null else columnReason(state, col) { coarse }
+            var cachedAnt: IntArray? = UNSET_REASON
             // A valid row leaves every column at least one supported value.
-            if (!tightenToSupport(state, col, minSup[col], maxSup[col], ant) { coarse }) return false
+            if (!tightenToSupport(
+                    state,
+                    col,
+                    minSup[col],
+                    maxSup[col],
+                    intervalReason = {
+                        if (cachedAnt === UNSET_REASON) cachedAnt = columnReason(state, col) { coarse }
+                        cachedAnt
+                    },
+                ) { coarse }
+            ) {
+                return false
+            }
             val sup = supported[col]
             // Skipping a column too large to walk is sound: removal runs once it narrows, and leaves are singletons.
             if (state.intDomains[xs[col]].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null) {
                 val toRemove = LongArrayList()
-                state.intDomains[xs[col]].values.forEach { value ->
+                state.intDomains[xs[col]].values.forEachValue { value ->
                     state.checkFiniteWork()
                     if (value !in sup) toRemove.add(value)
                 }
-                if (!excludeUnsupported(state, col, toRemove.toLongArray(), ant) { coarse }) return false
+                if (!toRemove.isEmpty()) {
+                    val excluded = excludeUnsupported(
+                        state,
+                        col,
+                        toRemove.toLongArray(),
+                        intervalReason = {
+                            if (cachedAnt === UNSET_REASON) cachedAnt = columnReason(state, col) { coarse }
+                            cachedAnt
+                        },
+                    ) { coarse }
+                    if (!excluded) return false
+                }
             }
         }
         return true
@@ -732,7 +784,7 @@ internal class TablePropagator(
         state: PropagationState,
         col: Int,
         values: LongArray,
-        intervalReason: IntArray?,
+        crossinline intervalReason: () -> IntArray?,
         crossinline coarse: () -> IntArray?,
     ): Boolean {
         if (values.isEmpty()) return true
@@ -774,10 +826,10 @@ internal class TablePropagator(
         col: Int,
         kind: Int,
         value: Long,
-        intervalReason: IntArray?,
+        intervalReason: () -> IntArray?,
         coarse: () -> IntArray?,
     ): IntArray? = when {
-        hi != null -> intervalReason
+        hi != null -> intervalReason()
         state.currentLevel == 0 -> null
         state.undoLogging -> state.lazyReason(intArrayOf(col, kind, (value ushr 32).toInt(), value.toInt()))
         else -> coarse()
@@ -791,6 +843,7 @@ internal class TablePropagator(
         const val LOWER = 0
         const val UPPER = 1
         const val VALUE = 2
+        val UNSET_REASON = IntArray(0)
 
         private fun mergeRanges(ranges: List<LongRange>): List<LongRange> {
             val merged = ArrayList<LongRange>()
