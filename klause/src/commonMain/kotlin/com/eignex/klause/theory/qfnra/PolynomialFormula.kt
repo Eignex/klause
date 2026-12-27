@@ -160,12 +160,19 @@ internal class PolynomialFormula private constructor(
         val conjuncts = IntArrayList()
         conjuncts.add(root)
         val booleans = LinkedHashSet<Int>(booleanVariables)
+        val existingBoolNodes = HashMap<Int, Int>()
+        for ((index, node) in nodes.withIndex()) {
+            arithmetic.step()
+            if (node is FormulaNode.BooleanVariable) existingBoolNodes[node.variable] = index
+        }
         for ((id, value) in condition.bools) {
             arithmetic.step()
             require(id in 0 until boolCount) { "conditioned Boolean id out of range" }
             booleans.add(id)
-            nextNodes.add(FormulaNode.BooleanVariable(id))
-            var nodeIndex = nextNodes.lastIndex
+            var nodeIndex = existingBoolNodes[id] ?: run {
+                nextNodes.add(FormulaNode.BooleanVariable(id))
+                nextNodes.lastIndex.also { existingBoolNodes[id] = it }
+            }
             if (!value) {
                 nextNodes.add(FormulaNode.Not(nodeIndex))
                 nodeIndex = nextNodes.lastIndex

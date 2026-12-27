@@ -7,6 +7,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.PolynomialResource
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.arithmetic.polynomial.exactInteger
 import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.PolynomialRealFormula
@@ -140,6 +141,7 @@ internal class QfNraQuery(
     private var envelopeSpent = 0L
     private var firstAdvance = true
     private var acceptingWitness = false
+    private var fallbackFractionalWitness: QfNraAssignment? = null
     private val ownsSubresultantCache = sharedSubresultantCache == null
     private val subresultantCache = sharedSubresultantCache ?: ProjectionSubresultantCache()
     private class QueryBase(
@@ -372,7 +374,14 @@ internal class QfNraQuery(
                     } ?: return null
                     val witness = pruning.centeredWitness(accepted, centering, ::check)
                     arithmetic.step()
-                    QfNraResult.Satisfiable(witness, work.snapshot())
+                    if (isIntegralOn(witness, algebraic)) {
+                        QfNraResult.Satisfiable(witness, work.snapshot())
+                    } else {
+                        if (fallbackFractionalWitness == null) fallbackFractionalWitness = witness
+                        pruning.close()
+                        envelopePruning = null
+                        null
+                    }
                 }
             }
         } catch (_: PolynomialResourceLimit) {
@@ -382,6 +391,15 @@ internal class QfNraQuery(
         } finally {
             envelopeSpent += work.spentWork - start
         }
+    }
+
+    private fun isIntegralOn(assignment: QfNraAssignment, algebraic: AlgebraicArithmetic): Boolean {
+        if (integerCoordinates.isEmpty()) return true
+        for (coord in integerCoordinates) {
+            arithmetic.step()
+            if (algebraic.exactInteger(assignment.realValue(coord)) == null) return false
+        }
+        return true
     }
 
     override fun close() {
@@ -425,14 +443,16 @@ internal class QfNraQuery(
                 }
             }
             arithmetic.step()
-            yield(
-                if (refuted) {
-                    QfNraResult.Unsatisfiable(work.snapshot())
-                } else {
-                    QfNraResult.Satisfiable(checkNotNull(checked), work.snapshot())
-                },
-            )
-            return@sequence
+            if (refuted) {
+                yield(QfNraResult.Unsatisfiable(work.snapshot()))
+                return@sequence
+            }
+            val checkedWitness = checkNotNull(checked)
+            if (isIntegralOn(checkedWitness, algebraic)) {
+                yield(QfNraResult.Satisfiable(checkedWitness, work.snapshot()))
+                return@sequence
+            }
+            if (fallbackFractionalWitness == null) fallbackFractionalWitness = checkedWitness
         }
         yield(null)
         initRegionStats()
@@ -708,7 +728,8 @@ internal class QfNraQuery(
             if (incomplete == null) {
                 QfNraResult.Unsatisfiable(work.snapshot(), buildUnsatCore?.invoke())
             } else {
-                QfNraResult.Unknown(QfNraReason.ResourceLimit, work.snapshot(), incomplete)
+                fallbackFractionalWitness?.let { QfNraResult.Satisfiable(it, work.snapshot()) }
+                    ?: QfNraResult.Unknown(QfNraReason.ResourceLimit, work.snapshot(), incomplete)
             },
         )
     }.iterator()
