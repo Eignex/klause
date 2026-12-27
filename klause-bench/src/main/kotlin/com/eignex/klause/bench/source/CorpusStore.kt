@@ -103,6 +103,7 @@ internal class CorpusStore(private val root: File, private val workspace: File =
                 val content = staging.resolve("collection").toFile()
                 fetch(content)
                 check(present(content)) { "corpus collection '$id' is empty" }
+                if (replace) preserveMatchingPlainFiles(collection.toPath(), content.toPath())
                 replaceDirectory(content.toPath(), collection.toPath(), staging)
             } finally {
                 remove(staging)
@@ -129,11 +130,37 @@ internal class CorpusStore(private val root: File, private val workspace: File =
                     }
                 }
             }
+            if (replace) preserveMatchingPlainFiles(target.toPath(), content)
             replaceDirectory(content, target.toPath(), staging)
         } finally {
             remove(staging)
         }
         return target
+    }
+
+    // Keeps plain siblings already staged beside compressed members when their decoded bytes match the refreshed
+    // collection, so earlier planned inputs in the same run do not vanish on a mid-plan refresh.
+    private fun preserveMatchingPlainFiles(existing: Path, fresh: Path) {
+        if (!Files.isDirectory(existing, NOFOLLOW_LINKS)) return
+        Files.walk(existing).use { paths ->
+            paths.filter { Files.isRegularFile(it, NOFOLLOW_LINKS) && !CorpusFiles.isCompressed(it.toFile()) }
+                .forEach { plain ->
+                    val target = fresh.resolve(existing.relativize(plain))
+                    val packed = target.resolveSibling(target.fileName.toString() + CorpusFiles.SUFFIX)
+                    if (!Files.exists(target, NOFOLLOW_LINKS) && Files.isRegularFile(packed, NOFOLLOW_LINKS) &&
+                        sameDecodedContent(plain.toFile(), packed.toFile())
+                    ) {
+                        Files.createDirectories(target.parent)
+                        linkOrCopy(plain, target)
+                    }
+                }
+        }
+    }
+
+    private fun sameDecodedContent(plain: File, packed: File): Boolean {
+        val plainDigest = plain.inputStream().use { it.sha256Digest() }
+        val packedDigest = CorpusFiles.open(packed).use { it.sha256Digest() }
+        return plainDigest.bytes == packedDigest.bytes && plainDigest.hex == packedDigest.hex
     }
 
     // Swaps `source` into `target` atomically under the collection lock, restoring `target` if the move fails.
