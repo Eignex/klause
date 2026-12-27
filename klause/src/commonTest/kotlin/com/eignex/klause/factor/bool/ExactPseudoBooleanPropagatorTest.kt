@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.parseBigInt
@@ -104,8 +105,12 @@ class ExactPseudoBooleanPropagatorTest {
             PseudoBoolean(w, pos(0, 1, 2), PbOp.GE, bigIntOf(4) * scale),
             PseudoBoolean(w, pos(0, 1, 2), PbOp.LE, bigIntOf(2) * scale),
         )
-        assertIs<SolveResult.Unsat>(BacktrackSolver(unsat).solve(BacktrackParams(pbLearning = true, randomSeed = 1L)))
-        assertIs<SolveResult.Unsat>(BacktrackSolver(unsat).solve(BacktrackParams(pbLearning = false, randomSeed = 1L)))
+        assertIs<SolveResult.Unsat>(
+            BacktrackSolver(unsat.bake()).solve(BacktrackParams(pbLearning = true, randomSeed = 1L)),
+        )
+        assertIs<SolveResult.Unsat>(
+            BacktrackSolver(unsat.bake()).solve(BacktrackParams(pbLearning = false, randomSeed = 1L)),
+        )
 
         val sat = boolProblem(
             3,
@@ -113,9 +118,31 @@ class ExactPseudoBooleanPropagatorTest {
             PseudoBoolean(arrayOf(scale, scale), pos(0, 1), PbOp.LE, scale),
         )
         val solved = assertIs<SolveResult.Sat>(
-            BacktrackSolver(sat).solve(BacktrackParams(pbLearning = true, randomSeed = 1L)),
+            BacktrackSolver(sat.bake()).solve(BacktrackParams(pbLearning = true, randomSeed = 1L)),
         )
         assertTrue(solved.assignment.boolValue(2))
         assertTrue(solved.assignment.boolValue(0) != solved.assignment.boolValue(1))
+    }
+
+    @Test
+    fun `watched exact PB should subscribe outside candidates when replacement falls short of target`() {
+        // 4S·x0 + 4S·x1 + S·x2 + S·x3 + S·x4 + S·x5 >= 5S: initial watches are {x0, x1, x2} (sum 9S).
+        // Falsifying x0 forces x1=true without reaching 9S; falsifying x2..x4 must still wake and force x5=true.
+        val weights = arrayOf(bigIntOf(4) * scale, bigIntOf(4) * scale, scale, scale, scale, scale)
+        val problem = boolProblem(6, PseudoBoolean(weights, pos(0, 1, 2, 3, 4, 5), PbOp.GE, bigIntOf(5) * scale))
+        val session = PropagationSession(problem, nativeSat = false)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+        assertEquals(true, session.boolValue(1))
+        assertIs<PropagationResult.Implied>(session.pinBool(2, false))
+        assertIs<PropagationResult.Implied>(session.pinBool(3, false))
+        assertNull(session.boolValue(5))
+        assertIs<PropagationResult.Implied>(session.pinBool(4, false))
+        assertEquals(true, session.boolValue(5))
+
+        session.popToLevel(2)
+        assertIs<PropagationResult.Implied>(session.pinBool(3, false))
+        assertIs<PropagationResult.Implied>(session.pinBool(5, false))
+        assertEquals(true, session.boolValue(4))
     }
 }

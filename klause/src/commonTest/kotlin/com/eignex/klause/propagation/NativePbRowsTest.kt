@@ -365,25 +365,24 @@ class NativePbRowsTest {
 
     @Test
     fun `partial backtrack should resync only PB rows admitted above the new trail depth`() {
-        val session = nativeSession(10)
-        // Level 1: x0=false, admit rowA: 2·x3 + x0 + x4 >= 3 (needs x3=true once x0=false and x4=false).
+        val session = nativeSession(12)
+        // Each row has form 2·target + a + b + c >= 2 (limit 3): 1 false literal leaves slack 2 (no pin),
+        // 2 false literals drop slack to 1 < 2 and force target=true.
         assertIs<PropagationResult.Implied>(session.pinBool(0, false))
-        session.admit(longArrayOf(2, 1, 1), positive(3, 0, 4), degree = 3, lbd = 2)
-        // Level 2: x1=false, admit rowB: 2·x5 + x1 + x6 >= 3.
+        session.admit(longArrayOf(2, 1, 1, 1), positive(3, 0, 4, 9), degree = 2, lbd = 2)
         assertIs<PropagationResult.Implied>(session.pinBool(1, false))
-        session.admit(longArrayOf(2, 1, 1), positive(5, 1, 6), degree = 3, lbd = 2)
-        // Level 3: x2=false, admit rowC: 2·x7 + x2 + x8 >= 3.
+        session.admit(longArrayOf(2, 1, 1, 1), positive(5, 1, 6, 10), degree = 2, lbd = 2)
         assertIs<PropagationResult.Implied>(session.pinBool(2, false))
-        session.admit(longArrayOf(2, 1, 1), positive(7, 2, 8), degree = 3, lbd = 2)
+        session.admit(longArrayOf(2, 1, 1, 1), positive(7, 2, 8, 11), degree = 2, lbd = 2)
 
-        // Backtrack to level 2: rowC resyncs to trail size at level 2; rowA and rowB stay intact.
+        // Backtrack to level 2: rowC resyncs to slack 3 (x2 unassigned); rowA and rowB stay at slack 2.
         session.popToLevel(2)
         assertIs<PropagationResult.Implied>(session.pinBool(8, false))
         assertNull(session.boolValue(7))
         assertIs<PropagationResult.Implied>(session.pinBool(2, false))
         assertEquals(true, session.boolValue(7))
 
-        // Backtrack to level 1: rowB and rowC resync; rowA still forces x3 when x4=false.
+        // Backtrack to level 1: rowB and rowC resync; rowA still has slack 2 (x0=false) so x4=false forces x3.
         session.popToLevel(1)
         assertIs<PropagationResult.Implied>(session.pinBool(4, false))
         assertEquals(true, session.boolValue(3))
@@ -391,6 +390,7 @@ class NativePbRowsTest {
         // Backtrack to level 0: all three rows reset to root baseTrailPos=0 and still propagate cleanly.
         session.popToLevel(0)
         assertIs<PropagationResult.Implied>(session.pinBool(0, false))
+        assertNull(session.boolValue(3))
         assertIs<PropagationResult.Implied>(session.pinBool(4, false))
         assertEquals(true, session.boolValue(3))
     }

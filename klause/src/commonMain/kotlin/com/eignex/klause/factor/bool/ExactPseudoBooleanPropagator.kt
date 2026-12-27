@@ -197,7 +197,20 @@ internal class ExactPseudoBooleanPropagator(
             }
         }
         // Available weight across the entire half-space is now in `sum`, strictly below `watchTarget`.
-        // Leave watches untouched so the watch-weight invariant holds across backtracks.
+        // Keep the existing watches so the watched-weight invariant holds across backtracks, and also subscribe
+        // to every surviving outside candidate so a later falsification of any of them still wakes this row.
+        if (candidates.size > 0) {
+            var wc = watchCount
+            for (r in 0 until candidates.size) {
+                val candPos = candidates[r]
+                val newTerm = perm[candPos]
+                state.installLitWatch(lits[newTerm], factorId, NO_BLOCKER)
+                perm[candPos] = perm[wc]
+                perm[wc] = newTerm
+                wc++
+            }
+            watchState.watchCount = wc
+        }
         if (sum.compareTo(half.degree) < 0) return false
         sum.subtract(half.degree)
         for (k in 0 until m) {

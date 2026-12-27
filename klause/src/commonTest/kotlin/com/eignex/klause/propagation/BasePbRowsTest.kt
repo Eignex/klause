@@ -286,7 +286,10 @@ class BasePbRowsTest {
         assertEquals(false, session.boolValue(3))
         assertEquals(false, session.boolValue(4))
 
-        val infeasible = boolProblem(3, Cardinality(pos(0, 1, 2), min = 3, max = 2))
+        val infeasible = boolProblem(
+            1,
+            Cardinality(intArrayOf(Lit.make(0, true), Lit.make(0, false)), min = 2, max = 2),
+        )
         assertTrue(PropagationSession(infeasible, nativeSat = false).isUnsatAtRoot)
 
         val dupes = boolProblem(
