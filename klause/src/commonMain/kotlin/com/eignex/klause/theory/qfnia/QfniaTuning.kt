@@ -35,8 +35,9 @@ internal const val INTEGER_INTERVAL_INITIAL_QUANTUM: Long = 4_096L
 // refuter alongside CAD, bounding overhead while letting every pending propagation finish given enough budget.
 internal const val INTEGER_INTERVAL_WORK_SHARE_DIVISOR: Long = 4L
 
-// Finite domain width at or below which every unit bound tightening re-enqueues incident atoms; wider or open domains
-// re-enqueue only on relative moves of at least `1 / 2^INTEGER_INTERVAL_REENQUEUE_SHIFT` to avoid slow-drift spins.
+// Finite domain width at or below which every unit bound tightening enters the priority worklist immediately;
+// smaller moves on wider or open domains move to a deferred worklist drained after priority propagation under
+// solve-funded work quanta so slow-drift chains do not starve large moves and no deduction is dropped.
 internal const val INTEGER_INTERVAL_EXACT_SPAN: Long = 64L
 internal const val INTEGER_INTERVAL_REENQUEUE_SHIFT: Int = 3
 

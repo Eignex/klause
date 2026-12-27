@@ -168,6 +168,18 @@ class NonlinearIntegerRefutationTest {
         assertTrue(verdict)
     }
 
+    @Test
+    fun `deferred propagation should reach fixpoint after small bound moves on wide domains`() {
+        val result = refute(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 0) (<= x 1000) (>= y 0) (<= y 1000) (<= x y) (<= (* y y) 998001)))",
+        )
+
+        assertFalse(result.infeasible)
+        assertEquals(bigIntOf(999), result.upper[0])
+        assertEquals(bigIntOf(999), result.upper[1])
+    }
+
     private fun refute(
         smt: String,
         condition: PolynomialCondition = PolynomialCondition(),

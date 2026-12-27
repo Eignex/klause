@@ -73,21 +73,58 @@ internal class NonlinearIntegerRefuter private constructor(
     private val arithmetic: PolynomialArithmetic,
 ) {
     private val inQueue = BooleanArray(pureAtoms.size)
+    private val inDeferred = BooleanArray(pureAtoms.size)
+    private val dirty = BooleanArray(pureAtoms.size)
     private val queue = IntArrayDeque(pureAtoms.size.coerceAtLeast(8))
+    private val deferred = IntArrayDeque(pureAtoms.size.coerceAtLeast(8))
     private var initIndex = 0
     private var finished = immediateInfeasible || pureAtoms.isEmpty() || localToVar.size == 0
     private var refuted = immediateInfeasible
 
+    val hasPriorityWork: Boolean
+        get() = !finished && (initIndex < pureAtoms.size || !queue.isEmpty())
+
     private fun enqueueAtom(aIdx: Int) {
+        dirty[aIdx] = true
         if (!inQueue[aIdx]) {
             inQueue[aIdx] = true
             queue.addLast(aIdx)
         }
     }
 
+    private fun deferAtom(aIdx: Int) {
+        dirty[aIdx] = true
+        if (!inQueue[aIdx] && !inDeferred[aIdx]) {
+            inDeferred[aIdx] = true
+            deferred.addLast(aIdx)
+        }
+    }
+
     private fun enqueueNeighbors(v: Int) {
         val adj = varToAtoms[v]
         for (i in 0 until adj.size) enqueueAtom(adj[i])
+    }
+
+    private fun deferNeighbors(v: Int) {
+        val adj = varToAtoms[v]
+        for (i in 0 until adj.size) deferAtom(adj[i])
+    }
+
+    private fun pollDirty(deque: IntArrayDeque, inFlag: BooleanArray): Int {
+        while (!deque.isEmpty()) {
+            val aIdx = deque.removeFirst()
+            inFlag[aIdx] = false
+            if (dirty[aIdx]) {
+                dirty[aIdx] = false
+                return aIdx
+            }
+        }
+        return -1
+    }
+
+    private fun popNextAtom(): Int {
+        val next = pollDirty(queue, inQueue)
+        return if (next >= 0) next else pollDirty(deferred, inDeferred)
     }
 
     // Returns -1 on conflict, 1 if tightened, 0 otherwise.
@@ -119,6 +156,8 @@ internal class NonlinearIntegerRefuter private constructor(
             hi[v] = curHi
             if (shouldEnqueue || (curLo != null && curHi != null && curLo == curHi)) {
                 enqueueNeighbors(v)
+            } else {
+                deferNeighbors(v)
             }
             return 1
         }
@@ -145,12 +184,11 @@ internal class NonlinearIntegerRefuter private constructor(
             enqueueAtom(aIdx)
             return null
         }
-        if (queue.isEmpty()) {
+        val aIdx = popNextAtom()
+        if (aIdx < 0) {
             finished = true
             return false
         }
-        val aIdx = queue.removeFirst()
-        inQueue[aIdx] = false
         val atom = pureAtoms[aIdx]
         if (!propagatePureIntAtom(atom, lo, hi, ::tightenVar, arithmetic)) {
             refuted = true
@@ -164,7 +202,7 @@ internal class NonlinearIntegerRefuter private constructor(
             finished = true
             return true
         }
-        if (queue.isEmpty()) {
+        if (queue.isEmpty() && deferred.isEmpty()) {
             finished = true
             return false
         }
@@ -359,14 +397,20 @@ internal fun refuteAndTightenNonlinearIntegers(
 }
 
 // Fast combined nonlinear-integer refutation for a single Boolean region inside CAD:
-// runs cheap bound/interval/divisibility refutation and passes any tightened bounds into fast congruence refutation.
+// runs the priority bound/interval/divisibility pass (exact LP and CAD follow immediately on the region,
+// while node-level refutation drains deferred small-move propagation resumably) and passes tightened bounds
+// into fast congruence refutation.
 internal fun refuteFastNonlinearIntegerRegion(
     atoms: List<PolynomialAtom>,
     integerCoordinates: Set<Int>,
     condition: PolynomialCondition,
     arithmetic: PolynomialArithmetic,
 ): Boolean {
-    val cheap = refuteAndTightenNonlinearIntegers(atoms, integerCoordinates, condition, arithmetic)
+    val refuter = NonlinearIntegerRefuter.prepare(atoms, integerCoordinates, condition, arithmetic)
+    while (refuter.hasPriorityWork) {
+        if (refuter.step() == true) break
+    }
+    val cheap = refuter.drainTightened()
     if (cheap.infeasible) return true
     val effectiveCondition = if (cheap.lower.isEmpty() && cheap.upper.isEmpty()) {
         condition
