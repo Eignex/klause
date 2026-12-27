@@ -54,10 +54,10 @@ class SemanticRational private constructor(
 
     // Fixed per value; concurrent readers build equal pairs, so the last write wins harmlessly.
     internal val measured: MeasuredReal
-        get() = measuredValue ?: (
-            if (!exactDoubleOrNaN.isNaN()) MeasuredReal.exact(exactDoubleOrNaN)
-            else MeasuredReal.of(fraction())
-        ).also { measuredValue = it }
+        get() = measuredValue ?: computeMeasured().also { measuredValue = it }
+
+    private fun computeMeasured(): MeasuredReal =
+        if (!exactDoubleOrNaN.isNaN()) MeasuredReal.exact(exactDoubleOrNaN) else MeasuredReal.of(fraction())
 
     private var measuredValue: MeasuredReal? = null
 
