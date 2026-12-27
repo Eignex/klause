@@ -386,7 +386,7 @@ private fun SourceSetupRequest.scoredRoute(
 private fun SourceSetupRequest.unscoredRoute(reason: TerminationReason): SourceProblemRoute.Declined =
     declined(reason, "a caller's score needs a finite route over a factor source")
 
-private fun stopReason(stop: ExecutionControl): TerminationReason {
+internal fun stopReason(stop: ExecutionControl): TerminationReason {
     val deadline = stop.deadline()
     return if (deadline != null && deadline.hasPassedNow()) TerminationReason.Timeout else TerminationReason.Cancelled
 }

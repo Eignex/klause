@@ -1,5 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.ir.NonlinearIntegerProblem
+import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.presolve.PresolveBudget
@@ -8,6 +10,7 @@ import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.assertDeclined
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.pipeline.execute
+import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceAttachment
@@ -30,6 +33,8 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class SmtLibAdmissionLifecycleTest {
     @Test
@@ -285,6 +290,49 @@ class SmtLibAdmissionLifecycleTest {
         val limit = fullWork - 1L
         val stop = ExecutionControl(Cancellation { spent >= limit }, WorkMeter { spent += it })
         val declined = assertIs<DeferredSourceOutcome.Declined>(document.prepare(ProblemSettings(), stop))
+        assertEquals(TerminationReason.Cancelled, declined.reason)
+        assertIs<DeferredSourceOutcome.Ready>(document.prepare(ProblemSettings()))
+    }
+
+    @Test
+    fun `attached native source preparation should report timeout when a logical deadline expires`() {
+        val clock = TestTimeSource()
+        val deadline = clock.markNow() + 1.seconds
+        clock += 2.seconds
+        val source = NonlinearIntegerProblem(
+            formula = PolynomialRealFormula.Constant(true),
+            numericCount = 2,
+            boolCount = 0,
+            intVarNames = mapOf("x" to 0, "y" to 1),
+            realVarNames = emptyMap(),
+            boolVarNames = emptyMap(),
+        )
+        val request = SourceSetupRequest(
+            SourceAttachment(source, ProblemSettings()),
+            ExecutionOperation.SATISFY,
+            FiniteEngine.BACKTRACK,
+            cancellation = ExecutionControl.until(deadline),
+        )
+
+        val invocation = SourceSetup.prepare(request)
+
+        assertEquals(TerminationReason.Timeout, invocation.declineReason)
+    }
+
+    @Test
+    fun `factor lowering should observe cancellation during declaration ingestion`() {
+        val declarations = (0 until 64).joinToString(" ") { "(declare-const b$it Bool)" }
+        val document = SmtLib.parse("$declarations (check-sat)")
+        var fullWork = 0L
+        assertIs<DeferredSourceOutcome.Ready>(
+            document.prepare(ProblemSettings(), ExecutionControl(Cancellation.Never, WorkMeter { fullWork += it })),
+        )
+
+        var spent = 0L
+        val limit = fullWork - 10L
+        val stop = ExecutionControl(Cancellation { spent >= limit }, WorkMeter { spent += it })
+        val declined = assertIs<DeferredSourceOutcome.Declined>(document.prepare(ProblemSettings(), stop))
+
         assertEquals(TerminationReason.Cancelled, declined.reason)
         assertIs<DeferredSourceOutcome.Ready>(document.prepare(ProblemSettings()))
     }

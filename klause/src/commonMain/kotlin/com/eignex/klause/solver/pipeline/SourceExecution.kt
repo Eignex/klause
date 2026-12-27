@@ -56,6 +56,7 @@ fun SourceSetup.execute(
     // A run that finds and reports its own independent blocks gets no layout here, since a second one would charge the
     // caller and the presolve budget twice.
     val auxiliaryLayout = when {
+        declinedPreparation -> null
         kind == SourceExecutionKind.FINITE || kind == SourceExecutionKind.REFUTED -> null
         kind == SourceExecutionKind.LINEAR && invocation.route is SourceProblemRoute.OpenTheory -> null
         invocation.canonicalPolynomial && invocation.arithmetic == SourceArithmetic.EXACT -> null

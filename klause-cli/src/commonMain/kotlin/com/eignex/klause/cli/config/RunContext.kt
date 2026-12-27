@@ -19,6 +19,7 @@ import com.eignex.klause.solver.source.executionKind
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.withBoundedPolling
 import com.eignex.util.process.printErrorLine
 import com.eignex.util.process.processProperty
 import kotlin.time.Duration.Companion.milliseconds
@@ -82,6 +83,8 @@ internal class RunContext(
     var loadElapsedMs: Long? = null
     var frontendRouting: CliRoutingStats? = null
 
+    private val usesWallClockDeadline: Boolean = deadline == null && options.timeLimitMs != null
+
     val invocationDeadline: Cancellation = deadline
         ?: options.timeLimitMs?.let(clock::deadline)
         ?: Cancellation.Never
@@ -142,8 +145,10 @@ internal class RunContext(
     fun routingCancellation(): ExecutionControl = routingToken
 
     // Required admission observes the containing stop while retaining the shared routing work ledger.
+    // Wall-clock runs bind bounded polling so tight lowering loops amortize clock reads; explicit test
+    // deadlines keep every poll live.
     fun routingPreparationCancellation(): RoutingPreparationScope = RoutingPreparationScope(
-        invocationStop,
+        if (!reproducible && usesWallClockDeadline) invocationStop.withBoundedPolling() else invocationStop,
         routingToken.accounting,
     )
 

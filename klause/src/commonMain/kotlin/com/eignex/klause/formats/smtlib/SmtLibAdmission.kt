@@ -5,6 +5,7 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
+import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.solver.source.DeferredSourceOutcome
@@ -136,7 +137,10 @@ private fun captureFactors(
     val builder = Compiler.Builder(unboundedIntLo, unboundedIntHi, settings = settings,
         sourceCancellation = cancellation, boundCancellation = boundCancellation,
         semantics = semantics, semanticDeclarations = semanticDeclarations)
-    for (command in commands) builder.accept(command)
+    for (command in commands) {
+        cancellation.polynomialSourceCheckpoint(1)
+        builder.accept(command)
+    }
     if (builder.objectiveSpec == null) return builder.build()
     val objective = try {
         captureSmtFormula(commands, cancellation, semantics, semanticDeclarations, objectiveOnly = true).also {

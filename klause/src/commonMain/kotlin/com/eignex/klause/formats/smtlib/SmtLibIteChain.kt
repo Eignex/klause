@@ -4,6 +4,7 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.LinComb
+import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableLongIntMap
 
@@ -127,7 +128,10 @@ internal fun Compiler.Builder.closeIteChain(variable: Int) {
 }
 
 internal fun Compiler.Builder.lowerOpenIteChains() {
-    for (chain in iteChains.drain()) lowerIteChain(chain)
+    for (chain in iteChains.drain()) {
+        sourceCancellation.polynomialSourceCheckpoint(1)
+        lowerIteChain(chain)
+    }
 }
 
 private fun Compiler.Builder.lowerIteChain(chain: IteChain) {

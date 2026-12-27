@@ -27,6 +27,7 @@ import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.qfnra.PolynomialTheoryService
 import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.pollStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import kotlin.concurrent.atomics.AtomicReference
@@ -40,9 +41,15 @@ internal class SharedPolynomialModel private constructor(
     val finiteFactorIndices: List<Int>,
     val encodingAttributions: List<EncodingAttribution>,
 ) {
-    val finiteEnforcingFactors: Set<Int> = finiteFactorIndices.indices.filter { local ->
-        encodingAttributions.any { it.sourceFactorIndex == finiteFactorIndices[local] }
-    }.toSet()
+    val finiteEnforcingFactors: Set<Int> = run {
+        val attributed = BooleanArray(source.numFactors)
+        for (attribution in encodingAttributions) attributed[attribution.sourceFactorIndex] = true
+        val enforced = HashSet<Int>()
+        for (local in finiteFactorIndices.indices) {
+            if (attributed[finiteFactorIndices[local]]) enforced.add(local)
+        }
+        enforced
+    }
 
     // The finite view and its selected projections are immutable, so one bake serves every witness check. A bake
     // cut short by cancellation keeps sound but weaker root deductions and is rebuilt by the next check.
@@ -78,16 +85,19 @@ internal class SharedPolynomialModel private constructor(
         ): SharedPolynomialModel? {
             projections.requireSource(source)
             val stop = cancellation.encodingPreparationScope()
-            fun stopped(): Boolean {
-                if (!stop()) return false
+            fun stopped(units: Long = 0L, immediate: Boolean = false): Boolean {
+                if (units > 0L) stop.charge(units)
+                val cancelled = if (immediate) stop() else stop.admission?.exhausted == true || stop.pollStop()
+                if (!cancelled) return false
                 onDecline(EncoderDecline.RESOURCE)
                 return true
             }
-            if (stopped()) return null
+            if (stopped(immediate = true)) return null
             for (id in 0 until source.numIntVars) {
+                if (stopped()) return null
                 if (!source.intBounds.hasLower(id) || !source.intBounds.hasUpper(id)) return null
             }
-            val participating = propagateParticipating(source, projections, ::stopped) ?: return null
+            val participating = propagateParticipating(source, projections) { stopped() } ?: return null
             val numericalTolerance = source.semantics.effective.feasibilityTolerance?.isExact == false
             val selectedFactors = participating.indices.filter {
                 participating[it] && !(numericalTolerance && source.factors[it] is RealFunction)
@@ -113,8 +123,7 @@ internal class SharedPolynomialModel private constructor(
             val strictScale by lazy(LazyThreadSafetyMode.NONE) { source.toleranceRowScale(installationStop) }
             var selectedIndex = 0
             for ((index, factor) in source.factors.withIndex()) {
-                if (stopped()) return null
-                stop.charge(1)
+                if (stopped(1)) return null
                 if (projections.hasFinitePeer(index)) kept += index
                 if (!participating[index]) continue
                 if (numericalTolerance && factor is RealFunction) {
@@ -143,7 +152,7 @@ internal class SharedPolynomialModel private constructor(
             }
             val fixedReals = LinkedHashMap<Int, BigFraction>()
             for (id in 0 until source.numRealVars) {
-                if (stopped()) return null
+                if (stopped(1)) return null
                 val lower = source.realLower[id]
                 val upper = source.realUpper[id]
                 if (lower.isNaN() || upper.isNaN()) return null
@@ -160,9 +169,9 @@ internal class SharedPolynomialModel private constructor(
                     formulas += bound(real(id), PolynomialRelation.LE, upperValue)
                 }
             }
-            if (stopped()) return null
+            if (stopped(immediate = true)) return null
             val formula = lowering.formula(formulas)
-            if (stopped()) return null
+            if (stopped(immediate = true)) return null
             return SharedPolynomialModel(
                 source,
                 source.finiteFactorPeer(kept),
