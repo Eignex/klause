@@ -59,7 +59,8 @@ internal abstract class FiniteTraversalPolicy(
     fun simplify(context: SearchContext, restarting: Boolean): SearchRunDisposition {
         learnedStore.run(state, maintenance, inprocessing?.retainsPublication == true, restart.conflicts)
         if (context.decisionLevel != 0) return SearchRunDisposition.Continue
-        val refresh = if (restarting) inprocessing?.onRestart(state, controls) else inprocessing?.onRoot(state, controls)
+        val refresh = if (restarting) inprocessing?.onRestart(state, controls)
+        else inprocessing?.onRoot(state, controls)
         if (state.isUnsatAtRoot) return SearchRunDisposition.Exhausted
         if (refresh != true) return SearchRunDisposition.Continue
         return when (checkNotNull(inprocessing).refreshRoot(finite, context, controls)) {
@@ -78,9 +79,9 @@ internal abstract class FiniteTraversalPolicy(
                 // A repair's conditional clauses retire with the binding and cannot be published.
                 if (entry.registered) continue
                 val scoped = state.bindingScopedClause(nogood) ?: continue
-                if (scoped.isEmpty() || state.addLearnedClause(Clause(scoped), scoped.size) is PropagationResult.Unsat) {
-                    return true
-                }
+                if (scoped.isEmpty()) return true
+                val result = state.addLearnedClause(Clause(scoped), scoped.size)
+                if (result is PropagationResult.Unsat) return true
                 continue
             }
             if (!entry.registered) {
