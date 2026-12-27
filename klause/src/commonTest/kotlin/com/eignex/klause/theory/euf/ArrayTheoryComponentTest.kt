@@ -3,9 +3,12 @@ package com.eignex.klause.theory.euf
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.propagation.startedSession
+import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchAtomRegistry
+import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
+import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.search.SearchSession
@@ -226,6 +229,121 @@ class ArrayTheoryComponentTest {
         val session = startedSession(0, cc, arrays)
         assertIs<SearchResult.Satisfied>(session.solve(0))
         assertEquals(readsBefore, arrays.selectsSnapshot().size)
+    }
+
+    @Test
+    fun `unshared non-disequal arrays should not allocate extensionality witnesses`() {
+        repeat(20) {
+            val arr = cc.addConstant(ARRAY_SORT)
+            arrays.addSelect(arr, cc.addConstant(INDEX_SORT))
+        }
+        val readsBefore = arrays.selectsSnapshot().size
+        val termsBefore = cc.termCount
+
+        val session = startedSession(0, cc, arrays)
+        assertIs<SearchResult.Satisfied>(session.solve(0))
+        assertEquals(readsBefore, arrays.selectsSnapshot().size)
+        assertEquals(termsBefore, cc.termCount)
+    }
+
+    @Test
+    fun `unshared non-disequal store chain should not allocate extensionality index witnesses`() {
+        val localCc = CongruenceClosureComponent()
+        var newIndexTerms = 0
+        val trackedArrays = ArrayTheoryComponent(
+            cc = localCc,
+            onNewTerm = { _, sort -> if (sort == INDEX_SORT) newIndexTerms++ },
+        ).apply { registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT) }
+        var current = localCc.addConstant(ARRAY_SORT)
+        repeat(10) {
+            current = trackedArrays.addStore(
+                current,
+                localCc.addConstant(INDEX_SORT),
+                localCc.addConstant(VALUE_SORT),
+            )
+        }
+
+        val session = startedSession(0, localCc, trackedArrays)
+        assertIs<SearchResult.Satisfied>(session.solve(0))
+        assertEquals(0, newIndexTerms)
+    }
+
+    @Test
+    fun `active disequality should allocate extensionality witness only for disequal pair`() {
+        val arrayTerms = IntArray(8) { cc.addConstant(ARRAY_SORT) }
+        val session = startedSession(0, cc, arrays)
+        val eqFirstTwo = assertNotNull(cc.equalityLiteral(session, arrayTerms[0], arrayTerms[1]))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(eqFirstTwo xor 1))))
+
+        assertIs<SearchResult.Satisfied>(session.solve(0))
+        val reads = arrays.selectsSnapshot()
+        assertEquals(2, reads.size)
+        assertEquals(setOf(arrayTerms[0], arrayTerms[1]), reads.map { it.second }.toSet())
+    }
+
+    @Test
+    fun `extensionality should refute active disequality literal on redundant store`() {
+        val a = cc.addConstant(ARRAY_SORT)
+        val i = cc.addConstant(INDEX_SORT)
+        val ai = arrays.addSelect(a, i)
+        val same = arrays.addStore(a, i, ai)
+        val session = startedSession(0, cc, arrays)
+        val eqSame = assertNotNull(cc.equalityLiteral(session, same, a))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(eqSame xor 1))))
+
+        assertIs<SearchResult.Exhausted>(session.solve(0))
+    }
+
+    @Test
+    fun `extensionality should refute non-explicit separation of arrays used as select indices`() {
+        arrays.registerArraySort(INNER_ARRAY_SORT, INDEX_SORT, VALUE_SORT)
+        arrays.registerArraySort(OUTER_ARRAY_SORT, INNER_ARRAY_SORT, VALUE_SORT)
+
+        val outer = cc.addConstant(OUTER_ARRAY_SORT)
+        val a = cc.addConstant(INNER_ARRAY_SORT)
+        val i = cc.addConstant(INDEX_SORT)
+        val ai = arrays.addSelect(a, i)
+        val same = arrays.addStore(a, i, ai)
+        val readA = arrays.addSelect(outer, a)
+        val readSame = arrays.addSelect(outer, same)
+        cc.separate(readA, readSame)
+
+        val session = startedSession(0, cc, arrays)
+        assertIs<SearchResult.Exhausted>(session.solve(0))
+    }
+
+    @Test
+    fun `extensionality should track shared array arguments created before sort registration`() {
+        val localCc = CongruenceClosureComponent()
+        val f = localCc.addFunctionSymbol()
+        val a = localCc.addConstant(ARRAY_SORT)
+        val b = localCc.addConstant(ARRAY_SORT)
+        val fA = localCc.addApplication(f, intArrayOf(a), VALUE_SORT)
+        val fB = localCc.addApplication(f, intArrayOf(b), VALUE_SORT)
+        val localArrays = ArrayTheoryComponent(localCc).apply {
+            registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
+        }
+        val i = localCc.addConstant(INDEX_SORT)
+        val ai = localArrays.addSelect(a, i)
+        val same = localArrays.addStore(a, i, ai)
+        assertTrue(localCc.addUnconditionalEquality(b, same))
+        localCc.separate(fA, fB)
+
+        val session = startedSession(0, localCc, localArrays)
+        assertIs<SearchResult.Exhausted>(session.solve(0))
+    }
+
+    @Test
+    fun `retracted array disequality should not allocate witnesses after backtracking`() {
+        val a = cc.addConstant(ARRAY_SORT)
+        val b = cc.addConstant(ARRAY_SORT)
+        val session = startedSession(0, cc, arrays)
+        val eqAB = assertNotNull(cc.equalityLiteral(session, a, b))
+
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(eqAB xor 1)))
+        session.popTo(0)
+        assertIs<ComponentCheck.Feasible>(session.check())
+        assertEquals(0, arrays.selectsSnapshot().size)
     }
 
     private companion object {
