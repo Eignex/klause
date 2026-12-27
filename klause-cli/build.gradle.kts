@@ -216,7 +216,9 @@ tasks.withType<CreateStartScripts>().configureEach {
             val at = if (before) match.range.first else match.range.last + 1
             writeText(text.substring(0, at) + snippet + text.substring(at))
         }
-        unixScript.insert(Regex("(?m)^DEFAULT_JVM_OPTS='.*'\n"), unixSnippet.asFile.readText(), before = false)
+        val defaults = (defaultJvmOpts ?: emptyList()).joinToString(" ") { "'${it.replace("'", "'\\''")}'" }
+        val unixText = unixSnippet.asFile.readText().replace("@DEFAULT_OPTS@", defaults)
+        unixScript.insert(Regex("(?m)^# Stop when \"xargs\" is not available\\."), unixText, before = true)
         val windowsText = windowsSnippet.asFile.readText().replace(Regex("\r?\n"), "\r\n")
         windowsScript.insert(Regex("(?m)^set CLASSPATH="), windowsText, before = true)
     }
@@ -237,7 +239,8 @@ val stageAotTrainingLib = tasks.register<Sync>("stageAotTrainingLib") {
     }
 }
 
-val recordAotCache = tasks.register<JavaExec>("recordAotCache") {
+// HotSpot eagerly links the classes reached by a recording, even for an unrelated input format.
+fun recordCache(taskName: String, directory: String, cases: List<List<String>>) = tasks.register<JavaExec>(taskName) {
     group = "distribution"
     description = "Records the JVM distribution's AOT cache from a training run."
     val stagedLib = layout.buildDirectory.dir("aot-training/lib")
@@ -251,11 +254,9 @@ val recordAotCache = tasks.register<JavaExec>("recordAotCache") {
     setExecutable(javaHome.resolve(if (isWindows) "bin/java.exe" else "bin/java").absolutePath)
     val jdkRelease = javaHome.resolve("release")
     inputs.file(jdkRelease).withPathSensitivity(PathSensitivity.NONE)
-    val cache = layout.buildDirectory.file("aot-training/$aotCacheName")
-    val release = layout.buildDirectory.file("aot-training/$aotCacheName.release")
-    outputs.files(cache, release)
+    val cache = layout.buildDirectory.file("aot-training/$directory/$aotCacheName")
+    outputs.file(cache)
     val corpus = aotTrainingCorpus
-    val cases = aotTrainingCases
     inputs.files(cases.map { corpus.file(it.first()) }).withPathSensitivity(PathSensitivity.RELATIVE)
     inputs.property("trainingCases", cases)
     // Training runs tiny smoke cases; cap the heap and clear inherited JVM option env vars so the training JVM
@@ -276,16 +277,25 @@ val recordAotCache = tasks.register<JavaExec>("recordAotCache") {
         environment.remove("JAVA_TOOL_OPTIONS")
         environment.remove("JDK_JAVA_OPTIONS")
         cache.get().asFile.delete()
-        release.get().asFile.delete()
     }
     doLast {
         check(cache.get().asFile.isFile) { "the training run wrote no AOT cache" }
-        jdkRelease.copyTo(release.get().asFile, overwrite = true)
     }
 }
 
+val aotCasesByFormat = aotTrainingCases.partition { it.first().startsWith("smtlib/") }
+val recordAotCache = recordCache("recordAotCache", "general", aotCasesByFormat.second)
+val recordSmtAotCache = recordCache("recordSmtAotCache", "smt", aotCasesByFormat.first)
+
 the<DistributionContainer>().named("jvm") {
-    contents { from(recordAotCache) { into("lib") } }
+    contents {
+        from(recordAotCache) { into("lib") }
+        from(recordSmtAotCache) { into("lib/smt") }
+        from(aotTrainingJavaHome.map { it.resolve("release") }) {
+            into("lib")
+            rename("release", "$aotCacheName.release")
+        }
+    }
 }
 
 tasks.named<Sync>("installJvmDist") {

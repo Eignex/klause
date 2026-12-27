@@ -4,11 +4,21 @@
 # jar and the recorded JDK's release file the fixed epoch time 946684800 (2000-01-01T00:00:00Z), so the cache
 # is passed only when the cache exists, the running JDK's release file matches, and every jar still carries
 # that recorded time.
-use_klause_cache() {
+select_klause_cache() {
     # The version preflight only reads the build identity. Linking solver classes would dominate it.
-    if [ "$#" -eq 1 ] && [ "$1" = "--version" ] ; then return; fi
+    # Gradle has prepended -classpath, the class path and the main class.
+    shift 3
+    if [ "$#" -eq 1 ] && [ "$1" = "--version" ] ; then return 1; fi
     aot_cache=$APP_HOME/lib/klause-cli.aot
     aot_release=$aot_cache.release
+    # This is only a cache hint. The CLI handles format detection and overrides.
+    for arg do
+        case $arg in
+            *.[sS][mM][tT]|*.[sS][mM][tT]2|--format=smt|--format=smt2|--format=smtlib)
+                aot_cache=$APP_HOME/lib/smt/klause-cli.aot
+                break ;;
+        esac
+    done
     if [ -n "$JAVA_HOME" ] ; then
         aot_java_home=$JAVA_HOME
     else
@@ -23,15 +33,24 @@ use_klause_cache() {
         done
         aot_java_home=${aot_java%/bin/java}
     fi
-    [ -f "$aot_cache" ] || return
+    [ -f "$aot_cache" ] || return 1
     aot_mtime=$( stat -c %Y "$aot_release" 2> /dev/null || stat -f %m "$aot_release" 2> /dev/null )
-    [ "$aot_mtime" = 946684800 ] || return
-    cmp -s "$aot_java_home/release" "$aot_release" 2> /dev/null || return
+    [ "$aot_mtime" = 946684800 ] || return 1
+    cmp -s "$aot_java_home/release" "$aot_release" 2> /dev/null || return 1
     for aot_jar in "$APP_HOME"/lib/*.jar ; do
         if [ "$aot_jar" -nt "$aot_release" ] || [ "$aot_jar" -ot "$aot_release" ] ; then
-            return
+            return 1
         fi
     done
-    DEFAULT_JVM_OPTS="$DEFAULT_JVM_OPTS \"--add-modules=jdk.jfr\" \"-XX:AOTCache=$aot_cache\" \"-Xlog:aot*=off,cds*=off\""
+    return 0
 }
-use_klause_cache "$@" || :
+
+# Only external option strings need Gradle's xargs parsing pipeline.
+if select_klause_cache "$@" ; then
+    if [ -z "$JAVA_OPTS$KLAUSE_CLI_OPTS" ] ; then
+        exec "$JAVACMD" @DEFAULT_OPTS@ --add-modules=jdk.jfr "-XX:AOTCache=$aot_cache" '-Xlog:aot*=off,cds*=off' "$@"
+    fi
+    DEFAULT_JVM_OPTS="$DEFAULT_JVM_OPTS \"--add-modules=jdk.jfr\" \"-XX:AOTCache=$aot_cache\" \"-Xlog:aot*=off,cds*=off\""
+elif [ -z "$JAVA_OPTS$KLAUSE_CLI_OPTS" ] ; then
+    exec "$JAVACMD" @DEFAULT_OPTS@ "$@"
+fi
