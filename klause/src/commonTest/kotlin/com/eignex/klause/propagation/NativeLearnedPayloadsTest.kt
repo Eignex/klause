@@ -1,10 +1,10 @@
 package com.eignex.klause.propagation
 
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class NativeLearnedPayloadsTest {
@@ -56,7 +56,7 @@ class NativeLearnedPayloadsTest {
         }
 
         payloads.usingBudget(unfunded) {
-            assertSame(colliding, payloads[64 * 2049])
+            assertContentEquals(colliding, payloads[64 * 2049])
             assertFailsWith<ReclamationPreparation.Deferred> { payloads[64] }
         }
         assertEquals(0L, unfunded.work)
@@ -80,7 +80,7 @@ class NativeLearnedPayloadsTest {
         }
         assertEquals(0, payloads.length(64))
         payloads.move(128, 64)
-        payloads.usingBudget(unfunded) { assertSame(survivor, payloads[64]) }
+        payloads.usingBudget(unfunded) { assertContentEquals(survivor, payloads[64]) }
         assertEquals(0, payloads.length(128))
     }
 
@@ -101,7 +101,7 @@ class NativeLearnedPayloadsTest {
         }
 
         assertTrue(sweepFinished(payloads::sweepDirectory))
-        assertSame(first, payloads[0])
+        assertContentEquals(first, payloads[0])
         assertEquals(0, payloads.length(64))
     }
 
@@ -132,7 +132,7 @@ class NativeLearnedPayloadsTest {
 
         payloads.sweepDirectory(ReclamationPreparation(24L, 256L, { false }, {}))
 
-        assertSame(source, payloads[64])
+        assertContentEquals(source, payloads[64])
         assertEquals(0, payloads.length(128))
     }
 
@@ -162,7 +162,7 @@ class NativeLearnedPayloadsTest {
         payloads.release(127)
         payloads.sweepDirectory(ReclamationPreparation(24L, 256L, { false }, {}))
 
-        assertSame(survivor, payloads[64])
+        assertContentEquals(survivor, payloads[64])
         assertEquals(0, payloads.length(127))
         assertEquals(0, payloads.length(128))
     }

@@ -101,6 +101,7 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
     // rewound state.
     learned.unitsPending = learned.units.size > 0
     nativeConflictReason = null
+    nativeConflictClause = -1
     nativeCutoffConflict = false
     nativeConflictPbRow = -1
     nativeEngine?.let {
@@ -151,8 +152,11 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
                     for (p in parities.indices) parities[p].onBoolUnassigned(v)
                 }
                 val reason = reasons.factorAt(v)
-                recheckRetractedLearning(reason)
-                noteLearnedBoolReason(reason, -1)
+                if (nativeEngine != null && reasons.levelAt(v) == 0) nativeEngine.noteRootPinRetracted()
+                if (reason != -1) {
+                    recheckRetractedLearning(reason)
+                    noteLearnedBoolReason(reason, -1)
+                }
                 pins.clear(v)
                 reasons.clear(v)
                 unassigned?.invoke(v)

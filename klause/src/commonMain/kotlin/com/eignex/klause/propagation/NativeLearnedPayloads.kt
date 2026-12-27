@@ -1,20 +1,65 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.util.MutableIntObjectIndex
+import com.eignex.util.arrays.emptyIntArray
 
+// Contiguous per-page slab storage for learned clauses. Each 64-row page packs its clauses' literals into one
+// flat IntArray slab so BCP and conflict analysis avoid per-clause heap objects while retaining independent
+// page release and bounded directory cleanup.
 internal class NativeLearnedPayloads(private val state: PropagationState? = null) {
-    private class Page(capacity: Int) {
-        var rows = arrayOfNulls<IntArray>(capacity)
+    internal class Page(capacity: Int, initialSlabCapacity: Int) {
+        var offsets = IntArray(capacity)
+        var lengths = IntArray(capacity)
+        var slab = IntArray(initialSlabCapacity)
+        var slabUsed = 0
+        var liveLiterals = 0
         var live = 0
         var queued = 0
         var slot: MutableIntObjectIndex.Slot<Page>? = null
         var next: Page? = null
 
-        fun growthWork(required: Int): Long = if (required <= rows.size) 0L else
-            capacityFor(required) * 2L + rows.size + 4L
+        fun growthWork(required: Int, addedLiterals: Int): Long {
+            var work = 0L
+            if (required > lengths.size) work += capacityFor(required) * 4L + lengths.size * 2L + 4L
+            val neededSlab = slabUsed + addedLiterals
+            if (neededSlab > slab.size) work += slabCapacityFor(slab.size, neededSlab) * 2L + slabUsed + 4L
+            return work
+        }
 
         fun growTo(required: Int) {
-            if (required > rows.size) rows = rows.copyOf(capacityFor(required))
+            if (required > lengths.size) {
+                val cap = capacityFor(required)
+                offsets = offsets.copyOf(cap)
+                lengths = lengths.copyOf(cap)
+            }
+        }
+
+        fun ensureSlab(addedLiterals: Int): Long {
+            val needed = slabUsed + addedLiterals
+            if (needed <= slab.size) return 0L
+            val cap = slabCapacityFor(slab.size, needed)
+            val work = cap * 2L + slabUsed + 4L
+            slab = slab.copyOf(cap)
+            return work
+        }
+
+        fun compactSlabIfSparse(): Long {
+            if (live == 0) return 0L
+            if (slab.size <= MIN_SLAB_CAPACITY || liveLiterals * 2 >= slab.size) return 0L
+            val tightCap = maxOf(liveLiterals, MIN_SLAB_CAPACITY)
+            val nextSlab = IntArray(tightCap)
+            var dst = 0
+            for (slotIdx in lengths.indices) {
+                val len = lengths[slotIdx]
+                if (len == 0) continue
+                val src = offsets[slotIdx]
+                slab.copyInto(nextSlab, destinationOffset = dst, startIndex = src, endIndex = src + len)
+                offsets[slotIdx] = dst
+                dst += len
+            }
+            slab = nextSlab
+            slabUsed = dst
+            return tightCap * 2L + dst + 4L
         }
     }
 
@@ -59,24 +104,36 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
         }
     }
 
-    fun admissionWork(literals: Int, ownedLiterals: Boolean = false): Long {
+    fun pageFor(index: Int): Page = checkNotNull(pageAt(index ushr PAGE_SHIFT))
+
+    fun pageOrNull(index: Int): Page? = pageAt(index ushr PAGE_SHIFT)
+
+    fun admissionWork(literals: Int): Long {
         val index = size ushr PAGE_SHIFT
         val required = (size and PAGE_MASK) + 1
         var lookup = 0L
         val page = locate(index) { lookup += it }
         val insertion = if (page != null || index == 0) 0L else if (directory.size == 0) 8L else
             (Int.SIZE_BITS - index.countLeadingZeroBits()) * 2L + 18L
-        val allocation = page?.growthWork(required) ?: (capacityFor(required) * 2L + 8L)
-        return (if (ownedLiterals) 0L else literals * 2L) + (if (index == 0) 12L else 14L) +
-            lookup + insertion + allocation
+        val allocation = page?.growthWork(required, literals)
+            ?: (capacityFor(required) * 4L + slabCapacityFor(0, literals) * 2L + 8L)
+        return literals * 2L + (if (index == 0) 12L else 14L) + lookup + insertion + allocation
     }
 
-    fun add(literals: IntArray, ownedLiterals: Boolean = false) {
+    fun add(literals: IntArray) {
         val index = size ushr PAGE_SHIFT
         val slot = size and PAGE_MASK
-        val page = pageAt(index) ?: Page(capacityFor(slot + 1)).also { install(index, it) {} }
+        val page = pageAt(index) ?: Page(capacityFor(slot + 1), slabCapacityFor(0, literals.size)).also {
+            install(index, it) {}
+        }
         page.growTo(slot + 1)
-        page.rows[slot] = if (ownedLiterals) literals else literals.copyOf()
+        page.ensureSlab(literals.size)
+        val start = page.slabUsed
+        literals.copyInto(page.slab, destinationOffset = start)
+        page.offsets[slot] = start
+        page.lengths[slot] = literals.size
+        page.slabUsed = start + literals.size
+        page.liveLiterals += literals.size
         page.live++
         size++
     }
@@ -91,22 +148,45 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
         }
     }
 
-    operator fun get(index: Int): IntArray = checkNotNull(checkNotNull(pageAt(index ushr PAGE_SHIFT))
-        .rows[index and PAGE_MASK])
+    operator fun get(index: Int): IntArray {
+        val page = checkNotNull(pageAt(index ushr PAGE_SHIFT))
+        val slot = index and PAGE_MASK
+        val len = page.lengths[slot]
+        check(len > 0) { "released or absent payload at index $index" }
+        val start = page.offsets[slot]
+        return page.slab.copyOfRange(start, start + len)
+    }
 
-    fun length(index: Int): Int = pageAt(index ushr PAGE_SHIFT)?.rows?.getOrNull(index and PAGE_MASK)?.size ?: 0
+    fun literalAt(index: Int, k: Int): Int {
+        val page = checkNotNull(pageAt(index ushr PAGE_SHIFT))
+        val slot = index and PAGE_MASK
+        return page.slab[page.offsets[slot] + k]
+    }
+
+    fun length(index: Int): Int {
+        val page = pageAt(index ushr PAGE_SHIFT) ?: return 0
+        val slot = index and PAGE_MASK
+        return if (slot < page.lengths.size) page.lengths[slot] else 0
+    }
 
     fun release(index: Int) {
         val page = pageAt(index ushr PAGE_SHIFT) ?: return
         val slot = index and PAGE_MASK
-        if (page.rows.getOrNull(slot) == null) return
-        page.rows[slot] = null
+        if (slot >= page.lengths.size) return
+        val len = page.lengths[slot]
+        if (len == 0) return
+        page.lengths[slot] = 0
+        page.liveLiterals -= len
         page.live--
         if (page.live == 0) empty(page)
     }
 
     private fun empty(page: Page) {
-        page.rows = emptyArray()
+        page.offsets = emptyIntArray()
+        page.lengths = emptyIntArray()
+        page.slab = emptyIntArray()
+        page.slabUsed = 0
+        page.liveLiterals = 0
         if (page.queued != 0) return
         page.queued = 1
         if (emptyTail == null) emptyHead = page else checkNotNull(emptyTail).next = page
@@ -152,26 +232,48 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
     fun move(source: Int, target: Int): Long {
         if (source == target) return 1L
         var work = 32L
-        val sourcePage = locate(source ushr PAGE_SHIFT) { work += it } ?: return work
+        val sourceIndex = source ushr PAGE_SHIFT
+        val sourcePage = locate(sourceIndex) { work += it } ?: return work
         val sourceSlot = source and PAGE_MASK
-        val literals = sourcePage.rows[sourceSlot] ?: return work
+        val len = if (sourceSlot < sourcePage.lengths.size) sourcePage.lengths[sourceSlot] else 0
+        if (len == 0) return work
+        val srcStart = sourcePage.offsets[sourceSlot]
         val targetIndex = target ushr PAGE_SHIFT
         val targetSlot = target and PAGE_MASK
-        val targetPage = locate(targetIndex) { work += it } ?: Page(capacityFor(targetSlot + 1)).also {
-            install(targetIndex, it) { units -> work += units }
-            work += it.rows.size * 2L + 8L
+        if (sourceIndex == targetIndex) {
+            sourcePage.growTo(targetSlot + 1)
+            check(sourcePage.lengths[targetSlot] == 0)
+            sourcePage.offsets[targetSlot] = srcStart
+            sourcePage.lengths[targetSlot] = len
+            sourcePage.lengths[sourceSlot] = 0
+            return work
         }
-        work += targetPage.growthWork(targetSlot + 1)
+        val targetPage = locate(targetIndex) { work += it }
+            ?: Page(capacityFor(targetSlot + 1), slabCapacityFor(0, len)).also {
+                install(targetIndex, it) { units -> work += units }
+                work += it.lengths.size * 4L + it.slab.size * 2L + 8L
+            }
+        work += targetPage.growthWork(targetSlot + 1, len)
         targetPage.growTo(targetSlot + 1)
-        check(targetPage.rows[targetSlot] == null)
-        targetPage.rows[targetSlot] = literals
-        sourcePage.rows[sourceSlot] = null
-        if (sourcePage !== targetPage) {
-            targetPage.live++
-            sourcePage.live--
-            if (sourcePage.live == 0) empty(sourcePage)
-        }
-        return work
+        targetPage.ensureSlab(len)
+        check(targetPage.lengths[targetSlot] == 0)
+        val dstStart = targetPage.slabUsed
+        sourcePage.slab.copyInto(
+            targetPage.slab,
+            destinationOffset = dstStart,
+            startIndex = srcStart,
+            endIndex = srcStart + len,
+        )
+        targetPage.offsets[targetSlot] = dstStart
+        targetPage.lengths[targetSlot] = len
+        targetPage.slabUsed = dstStart + len
+        targetPage.liveLiterals += len
+        targetPage.live++
+        sourcePage.lengths[sourceSlot] = 0
+        sourcePage.liveLiterals -= len
+        sourcePage.live--
+        if (sourcePage.live == 0) empty(sourcePage)
+        return work + len
     }
 
     fun trimTo(count: Int): Long {
@@ -182,12 +284,18 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
             work += unlinkingWork(page)
             unlinkEmpty(page)
         }
+        val pageCount = if (count == 0) 0 else ((count - 1) ushr PAGE_SHIFT) + 1
+        for (pageIdx in 0 until pageCount) {
+            val page = locate(pageIdx) { work += it } ?: continue
+            work += page.compactSlabIfSparse()
+        }
         if (count > 0) {
             val page = locate((count - 1) ushr PAGE_SHIFT) { work += it }
             val required = ((count - 1) and PAGE_MASK) + 1
-            if (page != null && page.rows.size > required) {
-                page.rows = page.rows.copyOf(required)
-                work += required * 2L + 4L
+            if (page != null && page.lengths.size > required) {
+                page.offsets = page.offsets.copyOf(required)
+                page.lengths = page.lengths.copyOf(required)
+                work += required * 4L + 4L
             }
         }
         return work
@@ -195,15 +303,25 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
 
     fun prepareRemap(budget: ReclamationPreparation) {
         val pages = ((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).coerceAtLeast(1L)
-        budget.atomic(size * 8L + directory.size * 8L + pages * PAGE_SIZE * 2L,
-            pages * (PAGE_SIZE * Long.SIZE_BYTES * 2L + 128L))
+        budget.atomic(
+            size * 8L + directory.size * 8L + pages * PAGE_SIZE * 2L,
+            pages * (PAGE_SIZE * Long.SIZE_BYTES * 2L + 128L),
+        )
     }
 
-    private companion object {
+    internal companion object {
         const val CACHE_MASK = NATIVE_PAYLOAD_CACHE_SIZE - 1
         const val PAGE_SHIFT = 6
         const val PAGE_SIZE = 1 shl PAGE_SHIFT
         const val PAGE_MASK = PAGE_SIZE - 1
+        private const val MIN_SLAB_CAPACITY = 16
+
         fun capacityFor(count: Int): Int = 1 shl (Int.SIZE_BITS - (count - 1).countLeadingZeroBits())
+
+        fun slabCapacityFor(current: Int, needed: Int): Int {
+            var cap = maxOf(current, MIN_SLAB_CAPACITY)
+            while (cap < needed) cap = cap shl 1
+            return cap
+        }
     }
 }

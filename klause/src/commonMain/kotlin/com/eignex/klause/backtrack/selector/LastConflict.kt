@@ -13,7 +13,12 @@ import kotlin.random.Random
  * Picks the variable of the most recent conflict while it is unpinned, otherwise delegates to [base]. The
  * priority clears when that variable commits or on restart.
  */
-class LastConflict(private val base: VariableSelector) : VariableSelector {
+class LastConflict(private val base: VariableSelector) :
+    VariableSelector,
+    SelectorNeeds {
+
+    override val needsConflictFactors: Boolean get() = base.needsConflictFactors()
+    override val needsPropagationImplied: Boolean get() = base.needsPropagationImplied()
 
     override fun fresh() = LastConflict(base.fresh())
 

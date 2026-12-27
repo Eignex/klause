@@ -48,6 +48,44 @@ internal interface SelectorConfigKeyed {
     fun configKey(): Any
 }
 
+internal interface SelectorNeeds {
+    val needsConflictFactors: Boolean get() = false
+    val needsPropagationImplied: Boolean get() = false
+}
+
+internal fun VariableSelector.needsConflictFactors(): Boolean = when (this) {
+    is SelectorNeeds -> needsConflictFactors
+    is DomWdeg -> true
+    is Chb,
+    is ActivityBasedSearch,
+    is RegressionVariableSelector,
+    SmallestDomain,
+    LargestDomain,
+    SmallestLowerBound,
+    LargestUpperBound,
+    DomainMaxRegret,
+    InputOrder,
+    RandomVariable,
+    -> false
+    else -> true
+}
+
+internal fun VariableSelector.needsPropagationImplied(): Boolean = when (this) {
+    is SelectorNeeds -> needsPropagationImplied
+    is Chb, is ActivityBasedSearch -> true
+    is DomWdeg,
+    is RegressionVariableSelector,
+    SmallestDomain,
+    LargestDomain,
+    SmallestLowerBound,
+    LargestUpperBound,
+    DomainMaxRegret,
+    InputOrder,
+    RandomVariable,
+    -> false
+    else -> true
+}
+
 internal fun VariableSelector.configKey(): Any = when (this) {
     is Chb -> configKey()
     is LastConflict -> configKey()

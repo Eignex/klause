@@ -392,6 +392,7 @@ class PropagationState private constructor(
     internal var finiteMaintenanceActive = false
     internal var pendingFiniteMutation: FiniteDomainCompletion? = null
     internal var propagationNanos: Long = 0L
+    private var nonRootFixpointCount: Int = 0
 
     // Sticky, since the deadline is monotone. The engine returns `BudgetCapped` rather than reading the partial
     // fixpoint as a solved leaf, which would be an unsound SAT.
@@ -815,6 +816,9 @@ class PropagationState private constructor(
     // Seed reason stashed on a native conflict, so 1UIP needs no factor lookup.
     internal var nativeConflictReason: IntArray? = null
 
+    // Clause handle stashed on a native-SAT clause conflict so analysis reads its backing slice without copying.
+    internal var nativeConflictClause: Int = -1
+
     // Whether the pending native conflict came from the objective cutoff.
     internal var nativeCutoffConflict = false
 
@@ -1046,7 +1050,8 @@ class PropagationState private constructor(
         skipExpensiveBake: Boolean = false,
     ): IntArray? {
         checkBindingCurrent()
-        val start = monotonicNanos()
+        val sampleTime = allFactors || ((++nonRootFixpointCount and PROPAGATION_TIMING_SAMPLE_MASK) == 0)
+        val start = if (sampleTime) monotonicNanos() else 0L
         finiteWork.cancellation = cancellation
         try {
             return drainFixpoint(allFactors, initialFactor, cancellation, skipExpensiveBake)
@@ -1054,7 +1059,10 @@ class PropagationState private constructor(
             rootWakeScan?.close()
             rootWakeScan = null
             deferUnfiredAttachments()
-            propagationNanos += monotonicNanos() - start
+            if (sampleTime) {
+                val elapsed = monotonicNanos() - start
+                propagationNanos += if (allFactors) elapsed else (elapsed shl PROPAGATION_TIMING_SAMPLE_SHIFT)
+            }
         }
     }
 

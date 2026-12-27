@@ -6,6 +6,7 @@ import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.OriginCounts
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.storage.borrowBackingArray
@@ -67,9 +68,11 @@ internal class NativeSatState(
     private val metadata = NativeLearnedMetadata()
     private val learnedUnits = IntArrayList()
     private var unitsPending = false
+    private var hasNonRootUnits = false
     internal val hasPendingUnits: Boolean get() = unitsPending
     private val rechecks = IntArrayList()
     private var recheckHead = 0
+    private var mismatchedLevelLearnedPins = 0
 
     val importUses = OriginCounts()
 
@@ -107,7 +110,7 @@ internal class NativeSatState(
         check(factor in 0 until baseCount)
         val retired = retiredRootSources ?: IntHashSet().also { retiredRootSources = it }
         retired.add(factor)
-        val literals = rowLiterals(factor)
+        val literals = (baseFactors[factor] as Clause).literals
         if (literals.size < 2) return
         watches.markRootSourceRetired(literals[watchPos[factor, 0, literals.size]])
         watches.markRootSourceRetired(literals[watchPos[factor, 1, literals.size]])
@@ -124,13 +127,48 @@ internal class NativeSatState(
         if (!sourceOnly) state.work += watchSeed.postingCount
     }
 
-    private fun rowLiterals(h: Int): IntArray =
-        if (h < baseCount) (baseFactors[h] as Clause).literals else learnedPayloads[h - baseCount]
-
     private fun clauseLen(h: Int): Int =
-        if (h < baseCount) rowLiterals(h).size else learnedPayloads.length(h - baseCount)
+        if (h < baseCount) (baseFactors[h] as Clause).literals.size else learnedPayloads.length(h - baseCount)
 
-    private fun litOf(h: Int, k: Int): Int = rowLiterals(h)[k]
+    private fun litOf(h: Int, k: Int): Int =
+        if (h < baseCount) (baseFactors[h] as Clause).literals[k] else learnedPayloads.literalAt(h - baseCount, k)
+
+    internal fun hasClauseAntecedent(h: Int): Boolean = clauseLen(h) > 1
+
+    internal fun fillClauseSlice(h: Int, out: ReasonSlice): Boolean {
+        if (h < baseCount) {
+            val lits = (baseFactors[h] as Clause).literals
+            out.data = lits
+            out.start = 0
+            out.end = lits.size
+            return true
+        }
+        val index = h - baseCount
+        val page = learnedPayloads.pageOrNull(index) ?: return false
+        val slot = index and NativeLearnedPayloads.PAGE_MASK
+        val len = if (slot < page.lengths.size) page.lengths[slot] else 0
+        if (len == 0) return false
+        val start = page.offsets[slot]
+        out.data = page.slab
+        out.start = start
+        out.end = start + len
+        return true
+    }
+
+    internal fun antecedentsForVar(h: Int, variable: Int): IntArray? {
+        if (h < baseCount) {
+            val lits = (baseFactors[h] as Clause).literals
+            return antecedentsExceptVar(lits, 0, lits.size, variable)
+        }
+        val index = h - baseCount
+        val page = learnedPayloads.pageOrNull(index) ?: return null
+        val slot = index and NativeLearnedPayloads.PAGE_MASK
+        val len = if (slot < page.lengths.size) page.lengths[slot] else 0
+        if (len <= 1) return null
+        return antecedentsExceptVar(page.slab, page.offsets[slot], len, variable)
+    }
+
+    internal fun clauseLitsCopy(h: Int): IntArray = clauseLits(h)
 
     private fun setWatchPosition(h: Int, slot: Int, position: Int) {
         metadata[h - baseCount, NativeLearnedMetadata.WATCH_FIRST + slot] = position
@@ -173,9 +211,9 @@ internal class NativeSatState(
         retiredMetadataCount++
     }
 
-    private fun addWatch(lit: Int, handle: Int, blocker: Int, pendingWork: Long = -1L) {
+    private fun addWatch(lit: Int, handle: Int, blocker: Int, pendingWork: Long = -1L, binary: Boolean = false) {
         val available = if (pendingWork >= 0L) availableWatchWork(pendingWork) else -1L
-        state.work += watches.append(lit, packNativeWatch(handle, blocker), available)
+        state.work += watches.append(lit, packNativeWatch(handle, blocker, binary), available)
     }
 
     private fun availableWatchWork(pendingWork: Long = 0L): Long {
@@ -211,7 +249,7 @@ internal class NativeSatState(
         for (read in 0 until watches.size(lit)) {
             state.work++
             val entry = watches[lit, read]
-            if (isRetired(entry.toInt())) continue
+            if (isRetired(entry.toInt() and Int.MAX_VALUE)) continue
             if (write != read) {
                 state.work += 1L + watches.prefixWriteWork(lit, write)
                 watches[lit, write] = entry
@@ -229,9 +267,12 @@ internal class NativeSatState(
     }
 
     private fun flagRetiredPostings(index: Int) {
-        val literals = learnedPayloads[index]
-        watches.markLearnedRetired(literals[metadata[index, NativeLearnedMetadata.WATCH_FIRST]])
-        watches.markLearnedRetired(literals[metadata[index, NativeLearnedMetadata.WATCH_SECOND]])
+        val page = learnedPayloads.pageFor(index)
+        val slot = index and NativeLearnedPayloads.PAGE_MASK
+        val start = page.offsets[slot]
+        val slab = page.slab
+        watches.markLearnedRetired(slab[start + metadata[index, NativeLearnedMetadata.WATCH_FIRST]])
+        watches.markLearnedRetired(slab[start + metadata[index, NativeLearnedMetadata.WATCH_SECOND]])
     }
 
     internal fun sweepRetiredWatches(budget: ReclamationPreparation) {
@@ -280,8 +321,10 @@ internal class NativeSatState(
         watchCleanupScan = 0
     }
 
-    private fun watchPostingRetired(entry: Long): Boolean =
-        entry.toInt() >= baseCount && retiredOf(entry.toInt() - baseCount)
+    private fun watchPostingRetired(entry: Long): Boolean {
+        val h = entry.toInt() and Int.MAX_VALUE
+        return h >= baseCount && retiredOf(h - baseCount)
+    }
 
     private fun advanceWatchCleanup(lit: Int, budget: ReclamationPreparation) {
         val read = watchCleanupReadIndex
@@ -336,18 +379,8 @@ internal class NativeSatState(
         removeWatchAt(lit, last)
     }
 
-    private fun clauseLits(h: Int): IntArray = rowLiterals(h).copyOf()
-
-    // Matches the general clause propagator's reason exactly; null for a single-literal clause.
-    private fun antecedentsExcept(h: Int, skip: Int): IntArray? {
-        val len = clauseLen(h)
-        if (len <= 1) return null
-        val lits = rowLiterals(h)
-        val out = IntArray(len - 1)
-        var next = 0
-        for (k in 0 until len) if (k != skip) out[next++] = lits[k]
-        return out
-    }
+    private fun clauseLits(h: Int): IntArray =
+        if (h < baseCount) (baseFactors[h] as Clause).literals.copyOf() else learnedPayloads[h - baseCount]
 
     private fun recordConflict(h: Int) {
         state.conflictSeedFactors.add(h)
@@ -355,14 +388,35 @@ internal class NativeSatState(
         // The general analyzer can use the original factor as an arithmetic seed.
         state.nativeCutoffConflict = false
         state.nativeConflictPbRow = -1
-        if (sourceOnly) state.currentFactor = h else state.nativeConflictReason = clauseLits(h)
-        val levels = IntHashSet()
-        val len = clauseLen(h)
+        state.nativeConflictReason = null
+        if (sourceOnly) {
+            state.nativeConflictClause = -1
+            state.currentFactor = h
+        } else {
+            state.nativeConflictClause = h
+        }
+        val levels = state.levelScratch
+        levels.clear()
+        val lits: IntArray
+        val start: Int
+        val len: Int
+        if (h < baseCount) {
+            lits = (baseFactors[h] as Clause).literals
+            start = 0
+            len = lits.size
+        } else {
+            val index = h - baseCount
+            val page = learnedPayloads.pageFor(index)
+            val slot = index and NativeLearnedPayloads.PAGE_MASK
+            lits = page.slab
+            start = page.offsets[slot]
+            len = page.lengths[slot]
+        }
         for (k in 0 until len) {
-            val lvl = reasons.levelAt(Lit.variable(litOf(h, k)))
+            val lvl = reasons.levelAt(Lit.variable(lits[start + k]))
             if (lvl > 0) levels.add(lvl)
         }
-        state.conflictLevels = levels.toIntArray()
+        state.conflictLevels = if (levels.isEmpty()) emptyIntArray() else levels.toIntArray()
     }
 
     // Fires once against the current assignment: pins the sole non-false literal, flags a conflict when every
@@ -382,11 +436,20 @@ internal class NativeSatState(
         val len = lits.size
         if (len == 1) {
             learnedUnits.add(h)
-            if (litFalse(lits[0])) {
+            val unitLit = lits[0]
+            if (litFalse(unitLit)) {
+                hasNonRootUnits = true
                 recordConflict(h)
                 pendingConflict = true
-            } else if (!litTrue(lits[0])) {
-                if (!pinUnit(h, 0)) pendingConflict = true
+            } else if (!litTrue(unitLit)) {
+                if (!pinUnit(h, unitLit, falseWatchLevel = state.levelToDecisionVar.size)) {
+                    hasNonRootUnits = true
+                    pendingConflict = true
+                } else if (reasons.levelAt(Lit.variable(unitLit)) > 0) {
+                    hasNonRootUnits = true
+                }
+            } else if (reasons.levelAt(Lit.variable(unitLit)) > 0) {
+                hasNonRootUnits = true
             }
             return h
         }
@@ -402,13 +465,14 @@ internal class NativeSatState(
                 }
             }
         }
+        val binary = len == 2
         if (w0 < 0) {
             val first = highestLevelLiteral(h)
             val second = highestLevelLiteral(h, first)
             setWatchPosition(h, 0, first)
             setWatchPosition(h, 1, second)
-            addWatch(litOf(h, first), h, litOf(h, second))
-            addWatch(litOf(h, second), h, litOf(h, first))
+            addWatch(lits[first], h, lits[second], binary = binary)
+            addWatch(lits[second], h, lits[first], binary = binary)
             recordConflict(h)
             pendingConflict = true
             return h
@@ -420,9 +484,12 @@ internal class NativeSatState(
         }
         setWatchPosition(h, 0, w0)
         setWatchPosition(h, 1, second)
-        addWatch(litOf(h, w0), h, litOf(h, second))
-        addWatch(litOf(h, second), h, litOf(h, w0))
-        if (w1 < 0 && !pinUnit(h, w0)) pendingConflict = true // exactly one open literal — assert it
+        addWatch(lits[w0], h, lits[second], binary = binary)
+        addWatch(lits[second], h, lits[w0], binary = binary)
+        if (w1 < 0) {
+            val secondLevel = reasons.levelAt(Lit.variable(lits[second]))
+            if (!pinUnit(h, lits[w0], secondLevel)) pendingConflict = true // exactly one open literal — assert it
+        }
         return h
     }
 
@@ -493,8 +560,8 @@ internal class NativeSatState(
                 index.reserveAdmission()
             }
         }
-        state.work += learnedPayloads.admissionWork(lits.size, ownedLiterals)
-        learnedPayloads.add(lits, ownedLiterals)
+        state.work += learnedPayloads.admissionWork(lits.size)
+        learnedPayloads.add(lits)
         state.checkBindingCurrent()
         state.work += metadata.admissionWork
         check(state.nextLearnedAdmissionKey < Long.MAX_VALUE)
@@ -756,9 +823,12 @@ internal class NativeSatState(
 
     private fun retiringWatchLiterals(index: Int, budget: ReclamationPreparation): Long {
         budget.visit(8L)
-        val literals = learnedPayloads[index]
-        val first = literals[metadata[index, NativeLearnedMetadata.WATCH_FIRST]]
-        val second = literals[metadata[index, NativeLearnedMetadata.WATCH_SECOND]]
+        val page = learnedPayloads.pageFor(index)
+        val slot = index and NativeLearnedPayloads.PAGE_MASK
+        val start = page.offsets[slot]
+        val slab = page.slab
+        val first = slab[start + metadata[index, NativeLearnedMetadata.WATCH_FIRST]]
+        val second = slab[start + metadata[index, NativeLearnedMetadata.WATCH_SECOND]]
         return (second.toLong() shl 32) or (first.toLong() and 0xFFFFFFFFL)
     }
 
@@ -804,7 +874,9 @@ internal class NativeSatState(
     private fun retireStoredRow(index: Int) {
         flagRetiredPostings(index)
         learnedPayloads.release(index)
-        metadata[index, NativeLearnedMetadata.STAGES] = metadata[index, NativeLearnedMetadata.STAGES] or RETIRED
+        val stages = metadata[index, NativeLearnedMetadata.STAGES]
+        if (stages and MISMATCHED_LEVEL_PIN != 0) mismatchedLevelLearnedPins--
+        metadata[index, NativeLearnedMetadata.STAGES] = (stages and MISMATCHED_LEVEL_PIN.inv()) or RETIRED
         state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Retired)
         retiredCount++
         enqueueRetiredMetadata(index)
@@ -870,7 +942,8 @@ internal class NativeSatState(
         }
         rechecks.truncateTo(pending)
         recheckHead = 0
-        unitsPending = learnedUnits.size > 0
+        hasNonRootUnits = learnedUnits.size > 0
+        unitsPending = hasNonRootUnits
     }
 
     internal fun capWindowStatistics(): Map<String, Long> = buildMap {
@@ -908,10 +981,11 @@ internal class NativeSatState(
     fun forEachBinaryPartner(lit: Int, action: (Int) -> Unit) {
         for (i in 0 until watches.size(lit)) {
             state.work++
-            val h = watches[lit, i].toInt()
-            if (isRetired(h) || clauseLen(h) != 2) continue
-            val first = litOf(h, 0)
-            action(if (first == lit) litOf(h, 1) else first)
+            val entry = watches[lit, i]
+            val raw = entry.toInt()
+            if (raw >= 0) continue
+            if (isRetired(raw and Int.MAX_VALUE)) continue
+            action((entry ushr 32).toInt())
         }
     }
 
@@ -1023,12 +1097,14 @@ internal class NativeSatState(
             for (r in 0 until size) {
                 state.work++
                 val entry = watches[lit, r]
-                val h = entry.toInt()
+                val raw = entry.toInt()
+                val binary = raw < 0
+                val h = raw and Int.MAX_VALUE
                 val newH = if (h < baseCount) h else remap[h - baseCount].let { if (it < 0) -1 else baseCount + it }
                 if (newH < 0) continue
                 if (w != r || newH != h) {
                     state.work += watches.prefixWriteWork(lit, w)
-                    watches[lit, w] = packNativeWatch(newH, (entry ushr 32).toInt())
+                    watches[lit, w] = packNativeWatch(newH, (entry ushr 32).toInt(), binary)
                 }
                 w++
             }
@@ -1046,6 +1122,7 @@ internal class NativeSatState(
         // A survivor's destination precedes its source, so moving references cannot overwrite unread rows.
         permanentCount = 0
         retiredCount = 0
+        mismatchedLevelLearnedPins = 0
         state.work += metadata.resetRetirements()
         retiredMetadataCount = 0
         capCandidates.clear()
@@ -1060,6 +1137,9 @@ internal class NativeSatState(
             if (target < 0) continue
             state.work += learnedPayloads.move(i, target)
             state.work += metadata.move(i, target)
+            if (metadata[target, NativeLearnedMetadata.STAGES] and MISMATCHED_LEVEL_PIN != 0) {
+                mismatchedLevelLearnedPins++
+            }
             if (defaultCapIndex != null && !retiredOf(target)) {
                 state.work += 8L
                 metadata[target, NativeLearnedMetadata.STAGES] =
@@ -1083,24 +1163,38 @@ internal class NativeSatState(
             state.work++
             if (!retiredOf(i) && clauseLen(baseCount + i) == 1) learnedUnits.add(baseCount + i)
         }
+        hasNonRootUnits = learnedUnits.size > 0
         for (column in listOf(learnedUnits, rechecks, capCandidates)) {
             state.work += column.learnedTrimmingWork
             column.trim()
         }
     }
 
-    private fun pinUnit(h: Int, unitIdx: Int): Boolean {
+    private fun pinUnit(h: Int, unitLit: Int, falseWatchLevel: Int): Boolean {
         state.currentFactor = h
-        state.currentLevel = state.levelToDecisionVar.size
-        if (!state.pinLit(litOf(h, unitIdx), antecedentsExcept(h, unitIdx))) {
+        val curLevel = state.levelToDecisionVar.size
+        state.currentLevel = curLevel
+        if (!state.pinLit(unitLit, null)) {
             recordConflict(h)
             return false
+        }
+        if (h >= baseCount && falseWatchLevel < curLevel) {
+            val index = h - baseCount
+            val stages = metadata[index, NativeLearnedMetadata.STAGES]
+            if (stages and MISMATCHED_LEVEL_PIN == 0) {
+                metadata[index, NativeLearnedMetadata.STAGES] = stages or MISMATCHED_LEVEL_PIN
+                mismatchedLevelLearnedPins++
+            }
         }
         return true
     }
 
+    internal fun noteRootPinRetracted() {
+        if (learnedUnits.size > 0) hasNonRootUnits = true
+    }
+
     fun onRetraction() {
-        unitsPending = learnedUnits.size > 0
+        if (hasNonRootUnits) unitsPending = true
         pendingConflict = false
         objectiveCutoff?.retract()
         pbRows?.onRetraction(state.boolPinOrder.size, state.levelToDecisionVar.size)
@@ -1111,11 +1205,21 @@ internal class NativeSatState(
             pbRows?.recheckAfterUndo(NativePbRows.rowIdOfFactor(fid))
             return
         }
+        // Standard 2WL pins carry both watched literals at the same decision level, so retracting the forced
+        // literal always retracts its false watch too. Only an out-of-order learned assertion whose false watch
+        // sat at a strictly shallower level can survive retraction as an unqueued unit.
+        if (mismatchedLevelLearnedPins == 0) return
         val index = fid - baseCount
-        if (index !in 0 until learnedCount || retiredOf(index) ||
-            metadata[index, NativeLearnedMetadata.STAGES] and 2 != 0
-        ) return
-        metadata[index, NativeLearnedMetadata.STAGES] = metadata[index, NativeLearnedMetadata.STAGES] or 2
+        if (index !in 0 until learnedCount || retiredOf(index)) return
+        val stages = metadata[index, NativeLearnedMetadata.STAGES]
+        if (stages and MISMATCHED_LEVEL_PIN == 0) return
+        mismatchedLevelLearnedPins--
+        val cleared = stages and MISMATCHED_LEVEL_PIN.inv()
+        if (cleared and 2 != 0) {
+            metadata[index, NativeLearnedMetadata.STAGES] = cleared
+            return
+        }
+        metadata[index, NativeLearnedMetadata.STAGES] = cleared or 2
         rechecks.add(fid)
     }
 
@@ -1130,17 +1234,23 @@ internal class NativeSatState(
                 return false
             }
             val h = rechecks[recheckHead]
-            var unit = -1
+            var unitLit = 0
             var open = 0
-            for (k in 0 until clauseLen(h)) {
+            var maxFalseLevel = 0
+            val len = clauseLen(h)
+            for (k in 0 until len) {
                 state.work++
-                if (litTrue(litOf(h, k))) {
+                val lit = litOf(h, k)
+                if (litTrue(lit)) {
                     open = 2
                     break
                 }
-                if (!litFalse(litOf(h, k))) {
-                    unit = k
+                if (!litFalse(lit)) {
+                    unitLit = lit
                     if (++open == 2) break
+                } else {
+                    val lvl = reasons.levelAt(Lit.variable(lit))
+                    if (lvl > maxFalseLevel) maxFalseLevel = lvl
                 }
             }
             if (open == 0) {
@@ -1150,7 +1260,7 @@ internal class NativeSatState(
             metadata[h - baseCount, NativeLearnedMetadata.STAGES] =
                 metadata[h - baseCount, NativeLearnedMetadata.STAGES] and 2.inv()
             recheckHead++
-            if (open == 1 && !pinUnit(h, unit)) return false
+            if (open == 1 && !pinUnit(h, unitLit, maxFalseLevel)) return false
         }
         rechecks.clear()
         recheckHead = 0
@@ -1171,18 +1281,24 @@ internal class NativeSatState(
         }
         if (unitsPending) {
             unitsPending = false
+            var nonRoot = false
             for (i in 0 until learnedUnits.size) {
                 val h = learnedUnits[i]
-                if (litFalse(litOf(h, 0))) {
+                val unitLit = litOf(h, 0)
+                if (litFalse(unitLit)) {
                     unitsPending = true
+                    hasNonRootUnits = true
                     recordConflict(h)
                     return state.conflictLevels
                 }
-                if (!litTrue(litOf(h, 0)) && !pinUnit(h, 0)) {
+                if (!litTrue(unitLit) && !pinUnit(h, unitLit, falseWatchLevel = state.levelToDecisionVar.size)) {
                     unitsPending = true
+                    hasNonRootUnits = true
                     return state.conflictLevels
                 }
+                if (reasons.levelAt(Lit.variable(unitLit)) > 0) nonRoot = true
             }
+            hasNonRootUnits = nonRoot
         }
         if (allFactors && !initialized) {
             initialized = true
@@ -1249,29 +1365,62 @@ internal class NativeSatState(
         var listSize = watches.size(falseLit, sourceCapacity)
         val initialSize = listSize
         var wi = 0
+        val falseLitLevel = reasons.levelAt(Lit.variable(falseLit))
         while (wi < listSize) {
             val entry = flat?.get(wi) ?: watches.scanSplitPosting(falseLit, wi, sourceStart, sourceCapacity)
-            val h = entry.toInt()
+            val raw = entry.toInt()
             // A satisfied blocker settles the posting without reading the clause.
             val blocker = (entry ushr 32).toInt()
             work += 2L
-            if (watchTruth(blocker, truthPage) == 2 - (blocker and 1)) {
+            val blockerTruth = watchTruth(blocker, truthPage)
+            if (blockerTruth == 2 - (blocker and 1)) {
                 wi++
                 continue
             }
+            // Binary-clause inline fast path: the other literal is carried directly in the blocker word.
+            if (raw < 0) {
+                val h = raw and Int.MAX_VALUE
+                state.work += work + 1L
+                work = 0L
+                if (blockerTruth == 1 + (blocker and 1)) {
+                    if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
+                    recordConflict(h)
+                    return false
+                }
+                if (!pinUnit(h, blocker, falseLitLevel)) {
+                    if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
+                    return false
+                }
+                wi++
+                continue
+            }
+            val h = raw
             val baseClause = h < baseCount
-            val lits = rowLiterals(h)
-            val len = lits.size
+            val lits: IntArray
+            val litStart: Int
+            val len: Int
+            if (baseClause) {
+                lits = (baseFactors[h] as Clause).literals
+                litStart = 0
+                len = lits.size
+            } else {
+                val learnedIdx = h - baseCount
+                val page = learnedPayloads.pageFor(learnedIdx)
+                val pSlot = learnedIdx and NativeLearnedPayloads.PAGE_MASK
+                lits = page.slab
+                litStart = page.offsets[pSlot]
+                len = page.lengths[pSlot]
+            }
             // One row lookup serves the watch positions and scan cursor of a learned clause.
             val learnedRow = if (baseClause) null else metadata.rowValues(h - baseCount)
             val learnedWatch = if (baseClause) 0
             else metadata.rowOffset(h - baseCount) + NativeLearnedMetadata.WATCH_FIRST
             val i0 = learnedRow?.get(learnedWatch) ?: watchPos[h, 0, len]
             val i1 = learnedRow?.get(learnedWatch + 1) ?: watchPos[h, 1, len]
-            val slot0IsFalse = lits[i0] == falseLit
+            val slot0IsFalse = lits[litStart + i0] == falseLit
             val lIdx = if (slot0IsFalse) i0 else i1
             val otherIdx = if (slot0IsFalse) i1 else i0
-            val otherLit = lits[otherIdx]
+            val otherLit = lits[litStart + otherIdx]
             val otherTruth = watchTruth(otherLit, truthPage)
             work++
             if (otherTruth == 2 - (otherLit and 1)) {
@@ -1283,7 +1432,7 @@ internal class NativeSatState(
             }
             val scan = learnedWatch + NativeLearnedMetadata.SCAN - NativeLearnedMetadata.WATCH_FIRST
             val scanStart = learnedRow?.get(scan) ?: 0
-            val replacement = findNonFalse(lits, lIdx, otherIdx, scanStart, truthPage)
+            val replacement = findNonFalse(lits, litStart, len, lIdx, otherIdx, scanStart, truthPage)
             if (replacement >= 0) {
                 val slot = if (slot0IsFalse) 0 else 1
                 if (learnedRow == null) {
@@ -1292,7 +1441,7 @@ internal class NativeSatState(
                     learnedRow[scan] = if (replacement + 1 == len) 0 else replacement + 1
                     learnedRow[learnedWatch + slot] = replacement
                 }
-                val newLit = lits[replacement]
+                val newLit = lits[litStart + replacement]
                 // Swap-pop; the moved posting is processed at the same index. Only a list under the cleanup
                 // cursor has scan state to keep.
                 if (falseLit == watchCleanupLiteral) {
@@ -1316,7 +1465,7 @@ internal class NativeSatState(
                 recordConflict(h)
                 return false
             }
-            if (!pinUnit(h, otherIdx)) {
+            if (!pinUnit(h, otherLit, falseLitLevel)) {
                 if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
                 return false
             }
@@ -1337,12 +1486,21 @@ internal class NativeSatState(
         return (if (truthPage == null) boolTruth[variable] else truthPage[variable]).toInt()
     }
 
-    private fun findNonFalse(lits: IntArray, lIdx: Int, otherIdx: Int, scanStart: Int, truthPage: ByteArray?): Int {
-        val len = lits.size
+    private fun findNonFalse(
+        lits: IntArray,
+        litStart: Int,
+        len: Int,
+        lIdx: Int,
+        otherIdx: Int,
+        scanStart: Int,
+        truthPage: ByteArray?,
+    ): Int {
         if (len == 2) return -1
         if (len == 3) {
             val remaining = 3 - lIdx - otherIdx
-            return if (!litFalse(lits[remaining])) remaining else -1
+            val lit = lits[litStart + remaining]
+            state.work++
+            return if (watchTruth(lit, truthPage) != 1 + (lit and 1)) remaining else -1
         }
         var found = -1
         var inspected = 0L
@@ -1351,7 +1509,7 @@ internal class NativeSatState(
         var remaining = len
         while (remaining-- > 0) {
             if (k != lIdx && k != otherIdx) {
-                val lit = lits[k]
+                val lit = lits[litStart + k]
                 inspected++
                 if (watchTruth(lit, truthPage) != 1 + (lit and 1)) {
                     found = k
@@ -1369,5 +1527,6 @@ internal class NativeSatState(
         const val RECENT_USED = 8
         const val CAP_KEEP = 16
         const val CAP_CLASSIFIED = 32
+        const val MISMATCHED_LEVEL_PIN = 64
     }
 }
