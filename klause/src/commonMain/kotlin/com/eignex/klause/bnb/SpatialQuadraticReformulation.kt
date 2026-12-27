@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.quadratic.NumericalConvexQpSolver
 import com.eignex.klause.arithmetic.quadratic.NumericalQpLinearRow
@@ -8,6 +9,7 @@ import com.eignex.klause.arithmetic.quadratic.NumericalQpPsdCheck
 import com.eignex.klause.arithmetic.quadratic.PsdBlockResult
 import com.eignex.klause.arithmetic.quadratic.QP_EIGEN_MAX_RELATIVE_RESIDUAL
 import com.eignex.klause.arithmetic.quadratic.QP_EIGEN_ZERO_TOL
+import com.eignex.klause.arithmetic.quadratic.QP_IPM_MAX_KKT_DIM
 import com.eignex.klause.arithmetic.quadratic.QP_MAX_DENSE_COMPONENT_DIM
 import com.eignex.klause.arithmetic.quadratic.SparseSymmetricMatrix
 import com.eignex.klause.arithmetic.quadratic.pivotedLdltPsd
@@ -48,10 +50,14 @@ private class ObjectiveBinding(
     val aObj: Double,
     val effectiveCoeffs: MutableIntDoubleMap,
     val effectiveConstant: Double,
+    val objRowSlack: Double = 0.0,
 )
 
 @Suppress("ReturnCount")
-private fun extractObjectiveBinding(graph: SpatialExpressionGraph): ObjectiveBinding? {
+private fun extractObjectiveBinding(
+    graph: SpatialExpressionGraph,
+    allowObjRowSlack: Boolean = false,
+): ObjectiveBinding? {
     val objective = graph.objective ?: return null
     val coeffs = objective.coefficients
     var singleCol = -1
@@ -75,7 +81,7 @@ private fun extractObjectiveBinding(graph: SpatialExpressionGraph): ObjectiveBin
         ) {
             val rowIdx = rows[0]
             val row = graph.linearRows[rowIdx]
-            if (!row.readsSlack && row.lower.isFinite() && row.lower == row.upper) {
+            if ((!row.readsSlack || allowObjRowSlack) && row.lower.isFinite() && row.lower == row.upper) {
                 var aObj = 0.0
                 for (k in row.columns.indices) {
                     if (row.columns[k] == singleCol) aObj += row.coefficients[k]
@@ -93,7 +99,14 @@ private fun extractObjectiveBinding(graph: SpatialExpressionGraph): ObjectiveBin
                         }
                         val effConst = objective.constant + cObj * (row.lower / aObj)
                         if (effConst.isFinite()) {
-                            return ObjectiveBinding(singleCol, rowIdx, cObj, aObj, eff, effConst)
+                            val slack = if (row.readsSlack) {
+                                val boxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
+                                val rawSlack = row.rowSlackInBox(boxes)
+                                if (rawSlack.isFinite()) (rawSlack * abs(scale)).nextUp() else Double.POSITIVE_INFINITY
+                            } else {
+                                0.0
+                            }
+                            return ObjectiveBinding(singleCol, rowIdx, cObj, aObj, eff, effConst, slack)
                         }
                     }
                 }
@@ -108,6 +121,21 @@ private fun extractObjectiveBinding(graph: SpatialExpressionGraph): ObjectiveBin
 }
 
 /**
+ * Returns true when the declared bounds on [op]'s result column do not restrict the operator's image
+ * over its argument columns' declared boxes (including bounds derived by presolve interval propagation).
+ */
+private fun isRedundantOpResultBound(op: SpatialOpNode, graph: SpatialExpressionGraph): Boolean {
+    val resSpec = graph.columns[op.result]
+    if (!resSpec.lower.isFinite() && !resSpec.upper.isFinite()) return true
+    val argBoxes = List(op.arguments.size) { graph.columns[op.arguments[it]].numericalBox() }
+    val img = NonlinearFunctionTable.forwardNumerical(op.operator, argBoxes)
+    if (img.isEmpty) return false
+    val loRedundant = !resSpec.lower.isFinite() || (img.lower.isFinite() && resSpec.lower <= img.lower)
+    val hiRedundant = !resSpec.upper.isFinite() || (img.upper.isFinite() && resSpec.upper >= img.upper)
+    return loRedundant && hiRedundant
+}
+
+/**
  * Attempts to recognize [graph] as a pure continuous numerical convex QP and solve it directly in
  * pure binary64 using [NumericalConvexQpSolver] (zero exact arithmetic).
  */
@@ -116,25 +144,24 @@ internal fun trySolveDirectNumericalConvexQp(
     graph: SpatialExpressionGraph,
     feasibilityTolerance: Double,
     stop: ExecutionControl,
+    hasOperatorSlack: Boolean = false,
 ): DirectConvexQpOutcome? {
     if (stop() || graph.ops.isEmpty() || graph.guardedRows.isNotEmpty()) return null
     for (spec in graph.columns) {
         if (spec.kind != BnbColumnKind.REAL) return null
     }
-    val binding = extractObjectiveBinding(graph) ?: return null
+    val binding = extractObjectiveBinding(graph, allowObjRowSlack = true) ?: return null
 
     // Every op must be a zero-slack Product or Square whose result column is exclusive to the objective.
     val producerOp = IntArray(graph.numColumns) { -1 }
     val isProductResult = BooleanArray(graph.numColumns)
     for ((idx, op) in graph.ops.withIndex()) {
-        if (op.readsSlack) return null
+        if (hasOperatorSlack && op.readsSlack) return null
         if (op.operator != NonlinearOperator.Product && op.operator != NonlinearOperator.Square) return null
         val res = op.result
         if (producerOp[res] >= 0) return null
         if (graph.isNonlinearArgument[res]) return null
-        val resSpec = graph.columns[res]
-        if (resSpec.upper.isFinite()) return null
-        if (resSpec.lower.isFinite() && (op.operator != NonlinearOperator.Square || resSpec.lower > 0.0)) return null
+        if (!isRedundantOpResultBound(op, graph)) return null
         // Result column may appear only in the objective-defining row (if indirected) or in no linear rows (if direct).
         val rows = graph.rowsByColumn[res]
         if (binding.objRowIdx >= 0) {
@@ -156,6 +183,21 @@ internal fun trySolveDirectNumericalConvexQp(
     }
     val n = qpToCol.size
     if (n == 0) return null
+
+    // Decline before Hessian assembly and convexity checks if the KKT system exceeds the direct IPM cap.
+    var estimatedKkt = 0
+    for (q in 0 until n) {
+        val spec = graph.columns[qpToCol[q]]
+        if (!(spec.lower.isFinite() && spec.lower == spec.upper)) estimatedKkt++
+    }
+    for (rowIdx in graph.linearRows.indices) {
+        if (rowIdx == binding.objRowIdx) continue
+        val row = graph.linearRows[rowIdx]
+        if (!row.lower.isFinite() && !row.upper.isFinite()) continue
+        estimatedKkt += if (row.lower.isFinite() && row.lower == row.upper) 1 else 2
+        if (estimatedKkt > QP_IPM_MAX_KKT_DIM) return null
+    }
+    if (estimatedKkt > QP_IPM_MAX_KKT_DIM) return null
 
     // Extract linear costs and symmetric Hessian H (in 0.5 * x^T H x + c^T x + d).
     val linearCosts = DoubleArray(n)
@@ -263,10 +305,17 @@ internal fun trySolveDirectNumericalConvexQp(
         if (!objVal.isFinite()) return null
         fullPoint[binding.objCol] = objVal
     }
+    val adjustedDualBound = solution.certifiedDualBound?.let { rawDual ->
+        when {
+            binding.objRowSlack <= 0.0 -> rawDual
+            !binding.objRowSlack.isFinite() -> null
+            else -> (rawDual - binding.objRowSlack).nextDown().takeIf { it.isFinite() }
+        }
+    }
     return DirectConvexQpOutcome(
         fullPoint = fullPoint,
         primalObjective = solution.primalObjective,
-        certifiedDualBound = solution.certifiedDualBound,
+        certifiedDualBound = adjustedDualBound,
         iterations = solution.iterations,
         converged = solution.converged,
     )
@@ -367,6 +416,7 @@ internal fun reformulateNumericalQuadratics(
     graph: SpatialExpressionGraph,
     stop: ExecutionControl,
     maxEigenDim: Int = 64,
+    hasOperatorSlack: Boolean = false,
 ): SpatialExpressionGraph {
     if (stop() || graph.ops.isEmpty()) return graph
 
@@ -386,13 +436,11 @@ internal fun reformulateNumericalQuadratics(
         val opIdx = producerOp[col]
         if (opIdx < 0 || producerCount[col] != 1) return false
         val op = graph.ops[opIdx]
-        if (op.readsSlack) return false
+        if (hasOperatorSlack && op.readsSlack) return false
         if (op.operator != NonlinearOperator.Product && op.operator != NonlinearOperator.Square) return false
         if (graph.isNonlinearArgument[col] || col in guardedCols) return false
         if (checkObjectiveUnused && (graph.objective?.coefficients?.getOrNull(col) ?: 0.0) != 0.0) return false
-        val spec = graph.columns[col]
-        if (spec.upper.isFinite()) return false
-        if (spec.lower.isFinite() && (op.operator != NonlinearOperator.Square || spec.lower > 0.0)) return false
+        if (!isRedundantOpResultBound(op, graph)) return false
         val rows = graph.rowsByColumn[col]
         return if (allowedRowIdx >= 0) {
             rows.size == 1 && rows[0] == allowedRowIdx
@@ -804,6 +852,9 @@ internal fun reformulateNumericalQuadratics(
         if (stop()) break
         if (binding != null && rowIdx == binding.objRowIdx) continue
         val row = linearRows[rowIdx]
+        // Relative source row slack depends on the sum of original term magnitudes; skip rows with
+        // nonzero relative slack so quadratic cancellation cannot shrink the permitted tolerance band.
+        if (row.readsSlack && row.rowRelTol > 0.0) continue
         val hasLo = row.lower.isFinite()
         val hasHi = row.upper.isFinite()
         if (hasLo == hasHi) continue // skip equalities and doubly-bounded/free rows

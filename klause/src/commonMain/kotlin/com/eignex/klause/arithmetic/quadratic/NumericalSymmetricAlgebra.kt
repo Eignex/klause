@@ -27,6 +27,33 @@ internal class SparseSymmetricMatrix(
 
     val nnzUpper: Int get() = values.size
 
+    private val rowPtr: IntArray by lazy(LazyThreadSafetyMode.NONE) {
+        val counts = IntArray(dimension + 1)
+        for (k in rowIndices.indices) counts[rowIndices[k] + 1]++
+        for (r in 0 until dimension) counts[r + 1] += counts[r]
+        counts
+    }
+
+    private val csrCols: IntArray by lazy(LazyThreadSafetyMode.NONE) {
+        val ptr = rowPtr.copyOf()
+        val out = IntArray(colIndices.size)
+        for (k in rowIndices.indices) {
+            val pos = ptr[rowIndices[k]]++
+            out[pos] = colIndices[k]
+        }
+        out
+    }
+
+    private val csrVals: DoubleArray by lazy(LazyThreadSafetyMode.NONE) {
+        val ptr = rowPtr.copyOf()
+        val out = DoubleArray(values.size)
+        for (k in rowIndices.indices) {
+            val pos = ptr[rowIndices[k]]++
+            out[pos] = values[k]
+        }
+        out
+    }
+
     fun multiply(x: DoubleArray, out: DoubleArray) {
         out.fill(0.0)
         for (k in values.indices) {
@@ -98,19 +125,23 @@ internal class SparseSymmetricMatrix(
         return components
     }
 
-    /** Extract the dense symmetric submatrix on [nodes] (sorted indices in `0 until dimension`). */
+    /** Extract the dense symmetric submatrix on [nodes] (sorted indices in `0 until dimension`) in O(nnz(block)). */
     fun extractDenseBlock(nodes: IntArray, globalToLocal: IntArray): Array<DoubleArray> {
         val k = nodes.size
         val block = Array(k) { DoubleArray(k) }
         for (i in 0 until k) globalToLocal[nodes[i]] = i
-        for (e in values.indices) {
-            val lr = globalToLocal[rowIndices[e]]
-            if (lr < 0) continue
-            val lc = globalToLocal[colIndices[e]]
-            if (lc < 0) continue
-            val v = values[e]
-            block[lr][lc] += v
-            if (lr != lc) block[lc][lr] += v
+        val ptr = rowPtr
+        val cols = csrCols
+        val vals = csrVals
+        for (lr in 0 until k) {
+            val gr = nodes[lr]
+            for (p in ptr[gr] until ptr[gr + 1]) {
+                val lc = globalToLocal[cols[p]]
+                if (lc < 0) continue
+                val v = vals[p]
+                block[lr][lc] += v
+                if (lr != lc) block[lc][lr] += v
+            }
         }
         for (i in 0 until k) globalToLocal[nodes[i]] = -1
         return block

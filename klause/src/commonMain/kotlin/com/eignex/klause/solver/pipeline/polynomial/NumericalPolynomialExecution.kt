@@ -290,10 +290,14 @@ private class NumericalPolynomialExecution(
                         }
                     }
 
+                val hasOpSlack = config.operatorResidualAbsTol > 0.0 || config.operatorResidualRelTol > 0.0
+
                 // Direct pure-binary64 convex QP fast path (zero exact arithmetic): closes continuous
                 // convex QPs (including open-variable QPs such as HS52) without entering spatial B&B.
                 if (objective != null && !stop()) {
-                    val directQp = trySolveDirectNumericalConvexQp(rawBuild.graph, absoluteFeasibility, stop)
+                    val directQp = trySolveDirectNumericalConvexQp(
+                        rawBuild.graph, absoluteFeasibility, stop, hasOperatorSlack = hasOpSlack,
+                    )
                     if (directQp != null) {
                         val directOutcome = makeChecker(rawBuild).check(directQp.fullPoint, null, stop)
                         val dual = directQp.certifiedDualBound
@@ -308,7 +312,7 @@ private class NumericalPolynomialExecution(
                 }
 
                 val build = rawBuild.withNumericalQuadraticReformulation(
-                    stop, bnbTuning.spatialQuadraticReformulationMaxEigenDim,
+                    stop, bnbTuning.spatialQuadraticReformulationMaxEigenDim, hasOperatorSlack = hasOpSlack,
                 )
                 val checker = makeChecker(build)
                 val quadraticRays = if (quadraticSource != null && objective != null) {

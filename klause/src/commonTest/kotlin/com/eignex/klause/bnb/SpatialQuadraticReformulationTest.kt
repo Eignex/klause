@@ -159,6 +159,42 @@ class SpatialQuadraticReformulationTest {
     }
 
     @Test
+    fun `constraint reformulation skips rows with nonzero relative source slack`() {
+        // x^2 + 2xy + y^2 <= 0 with relative slack 1e-3: replacing with (x+y)^2 <= 0 would shrink term magnitude.
+        val cols = listOf(
+            SpatialColumnSpec("x0", BnbColumnKind.REAL, 100.0, 100.0),
+            SpatialColumnSpec("x1", BnbColumnKind.REAL, -99.0, -99.0),
+            SpatialColumnSpec("w00", BnbColumnKind.REAL),
+            SpatialColumnSpec("w01", BnbColumnKind.REAL),
+            SpatialColumnSpec("w11", BnbColumnKind.REAL),
+        )
+        val rows = listOf(
+            SpatialLinearRow(
+                columns = intArrayOf(2, 3, 4),
+                coefficients = doubleArrayOf(1.0, 2.0, 1.0),
+                lower = Double.NEGATIVE_INFINITY,
+                upper = 0.0,
+                readsSlack = true,
+                exactRowRelTol = requireNotNull(BigFraction.ofDouble(1e-3)),
+            ),
+        )
+        val ops = listOf(
+            SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 2, readsSlack = false),
+            SpatialOpNode(1, NonlinearOperator.Product, intArrayOf(0, 1), 3, readsSlack = false),
+            SpatialOpNode(2, NonlinearOperator.Square, intArrayOf(1), 4, readsSlack = false),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = rows,
+            ops = ops,
+            objective = null,
+        )
+
+        val reformulated = reformulateNumericalQuadratics(graph, ExecutionControl.Never)
+        assertEquals(graph, reformulated)
+    }
+
+    @Test
     fun `monotonicity filtering classifies objective products and respects protected columns`() {
         val cols = listOf(
             SpatialColumnSpec("x0", BnbColumnKind.REAL, 0.0, 2.0),

@@ -86,8 +86,9 @@ internal data class SpatialBnbGraphBuild(
     fun withNumericalQuadraticReformulation(
         stop: ExecutionControl,
         maxEigenDim: Int,
+        hasOperatorSlack: Boolean = false,
     ): SpatialBnbGraphBuild {
-        val next = reformulateNumericalQuadratics(graph, stop, maxEigenDim)
+        val next = reformulateNumericalQuadratics(graph, stop, maxEigenDim, hasOperatorSlack)
         return if (next === graph) this else copy(graph = next)
     }
 
