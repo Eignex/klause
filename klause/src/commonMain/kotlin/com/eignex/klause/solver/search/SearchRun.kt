@@ -31,7 +31,7 @@ class SearchRun internal constructor(
                 session.branchAlternatives(kind)
         }
     }
-    private val frames = ArrayList<Frame>()
+    private val frontier = TrailedFrontier(session)
     private var queryRoot = minimumDecisionLevel
     private var decisions = 0L
     private var decisionsSinceRestart = 0L
@@ -68,7 +68,6 @@ class SearchRun internal constructor(
     internal var pauseBeforeDecision: () -> Boolean = { false }
     internal var finishDecision: ((SearchContext) -> ComponentCheck)? = null
     internal var onChargedDecision: ((SearchDecision) -> Unit)? = null
-    private var unfinishedDecision: SearchDecision? = null
     private var pendingAdvance = false
     private var surfaceSkip = false
     private var pendingCancellation = false
@@ -270,7 +269,7 @@ class SearchRun internal constructor(
 
                 SearchModelContinuation.BlockAtRoot -> excludeConsumedModelAtRoot(
                     checkNotNull(lastModel),
-                    onConsistent = { frames.clear() },
+                    onConsistent = { frontier.clear() },
                     onConflict = { finish(SearchRunEvent.Exhausted) },
                 )?.let { return it }
             }
@@ -404,14 +403,13 @@ class SearchRun internal constructor(
                         restart()?.let { return it }
                         continue
                     }
-                    frames += Frame(session.decisionLevel, alternatives.decisions)
-                    when (advanceFrame()) {
-                        Advance.Expanded -> Unit
-                        Advance.Paused -> return SearchRunEvent.Paused
-                        Advance.Cancelled -> return cancelledAssertion()
-                        Advance.Budget -> return finish(SearchRunEvent.Indeterminate.Budget)
-                        Advance.Exhausted -> if (!backtrack()) return stopAfterBacktrack()
-                        Advance.Restart -> restart()?.let { return it }
+                    frontier.split(alternatives.decisions)
+                    when (advanceFrontier(fresh = true)) {
+                        TrailAdvance.Expanded -> Unit
+                        TrailAdvance.Paused -> return SearchRunEvent.Paused
+                        TrailAdvance.Cancelled -> return cancelledAssertion()
+                        TrailAdvance.Budget -> return finish(SearchRunEvent.Indeterminate.Budget)
+                        TrailAdvance.Exhausted -> if (!backtrack()) return stopAfterBacktrack()
                     }
                 }
             }
@@ -472,7 +470,7 @@ class SearchRun internal constructor(
 
                     SearchModelContinuation.BlockAtRoot -> excludeConsumedModelAtRoot(
                         checkNotNull(lastModel),
-                        onConsistent = { frames.clear() },
+                        onConsistent = { frontier.clear() },
                         onConflict = { finish(SearchRunEvent.Exhausted) },
                     )?.let { return it }
                 }
@@ -511,108 +509,99 @@ class SearchRun internal constructor(
         return if (decisions == null) Alternatives.Leaf else Alternatives.Branch(decisions)
     }
 
-    private fun advanceFrame(): Advance {
-        val frame = frames.last()
-        while (unfinishedDecision != null || frame.next < frame.decisions.size) {
-            if (pauseBeforeDecision()) {
-                pendingAdvance = true
-                return Advance.Paused
-            }
-            if (unfinishedDecision == null && session.consumeCancellationPollRequest() && session.cancelled()) {
-                pendingAdvance = true
-                pendingCancellation = true
-                return Advance.Cancelled
-            }
-            val decision: SearchDecision
-            var result: ComponentResult
-            val unfinished = unfinishedDecision
-            val level = if (unfinished != null) frame.level else session.decisionLevel
-            if (unfinished != null) {
-                decision = unfinished
-                result = ComponentResult.Consistent
-                unfinishedDecision = null
-            } else {
-                if (decisions == params.maxDecisions) {
-                    session.markDecisionBudgetExhausted()
-                    return Advance.Budget
-                }
-                decision = frame.decisions[frame.next++]
-                if (!decision.tightens(session)) continue
-                if (!session.executionControls.canCommitDecision()) return Advance.Budget
-                branchObserver?.onAttempt(decision, session)
-                result = session.push(decision)
-            }
-            if (result == ComponentResult.Consistent && session.lastPushCreatedLevel()) {
-                when (val checked = finishDecision?.invoke(session)) {
-                    null, ComponentCheck.Feasible -> Unit
-                    is ComponentCheck.Infeasible -> result = ComponentResult.Conflict(checked.explanation)
-                    ComponentCheck.Indeterminate -> result = ComponentResult.Indeterminate
-                    ComponentCheck.Paused -> {
-                        unfinishedDecision = decision
-                        pendingAdvance = true
-                        return Advance.Paused
-                    }
-                }
-            }
-            when (result) {
-                ComponentResult.Consistent -> {
-                    if (!session.lastPushCreatedLevel()) continue
-                    if (!session.executionControls.recordDecision(decision)) return Advance.Budget
-                    decisions++
-                    decisionsSinceRestart++
-                    observer.onCommit(decision, session.decisionLevel)
-                    if (!consumeDecision(decision)) {
-                        session.markDecisionBudgetExhausted()
-                        return Advance.Budget
-                    }
-                    return Advance.Expanded
-                }
+    private fun advanceFrontier(fresh: Boolean = false): TrailAdvance =
+        frontier.advance(fresh, ::beforeDecision, ::enterDecision)
 
-                ComponentResult.Indeterminate -> {
-                    val interrupted = session.cancelled()
-                    session.popTo(level)
-                    if (interrupted) {
-                        // Retraction restores the completed parent; the unrefuted alternative must be retried.
-                        frame.next--
-                        pendingAdvance = true
-                        pendingCancellation = true
-                        retryingAssertion = true
-                        return Advance.Cancelled
-                    }
-                    rememberIndeterminate()
-                }
+    private fun beforeDecision(resuming: Boolean): TrailAdvance? {
+        if (pauseBeforeDecision()) {
+            pendingAdvance = true
+            return TrailAdvance.Paused
+        }
+        if (!resuming && session.consumeCancellationPollRequest() && session.cancelled()) {
+            pendingAdvance = true
+            pendingCancellation = true
+            return TrailAdvance.Cancelled
+        }
+        if (!resuming && decisions == params.maxDecisions) {
+            session.markDecisionBudgetExhausted()
+            return TrailAdvance.Budget
+        }
+        return null
+    }
 
-                is ComponentResult.Conflict -> {
-                    if (session.consumeCancellationPollRequest() && session.cancelled()) {
-                        // Conflict analysis was cut by cancellation: retract and retry on the next slice so learning
-                        // is preserved instead of falling back chronologically.
-                        session.popTo(level)
-                        frame.next--
-                        pendingAdvance = true
-                        pendingCancellation = true
-                        retryingAssertion = true
-                        return Advance.Cancelled
-                    }
-                    observer.onConflict(decision)
-                    val outcome = if (session.hasNativeConflictResolver) {
-                        LearnedOutcome.UNAPPLIED
-                    } else {
-                        resolveExplainedConflict(result.explanation)
-                    }
-                    if (outcome == LearnedOutcome.RESUMED) return Advance.Expanded
-                    if (session.decisionLevel < level) return Advance.Exhausted
-                    // Only an unapplied learned conflict leaves the original conflict for chronological resolvers.
-                    val unapplied = outcome == LearnedOutcome.UNAPPLIED
-                    if (unapplied) retainExplanation(result.explanation)
-                    session.popTo(level)
-                    if (unapplied && resolveConflict()) return Advance.Expanded
-                    if (frames.isEmpty()) return Advance.Exhausted
-                    if (frames.last() !== frame) return Advance.Exhausted
+    private fun enterDecision(decision: SearchDecision, level: Int, resuming: Boolean): TrailAdvance? {
+        var result = if (resuming) {
+            ComponentResult.Consistent
+        } else {
+            if (!decision.tightens(session)) return null
+            if (!session.executionControls.canCommitDecision()) return TrailAdvance.Budget
+            branchObserver?.onAttempt(decision, session)
+            session.push(decision)
+        }
+        if (result == ComponentResult.Consistent && session.lastPushCreatedLevel()) {
+            when (val checked = finishDecision?.invoke(session)) {
+                null, ComponentCheck.Feasible -> Unit
+                is ComponentCheck.Infeasible -> result = ComponentResult.Conflict(checked.explanation)
+                ComponentCheck.Indeterminate -> result = ComponentResult.Indeterminate
+                ComponentCheck.Paused -> {
+                    pendingAdvance = true
+                    return TrailAdvance.Paused
                 }
             }
         }
-        frames.removeLast()
-        return Advance.Exhausted
+        when (result) {
+            ComponentResult.Consistent -> {
+                if (!session.lastPushCreatedLevel()) return null
+                if (!session.executionControls.recordDecision(decision)) return TrailAdvance.Budget
+                decisions++
+                decisionsSinceRestart++
+                observer.onCommit(decision, session.decisionLevel)
+                if (!consumeDecision(decision)) {
+                    session.markDecisionBudgetExhausted()
+                    return TrailAdvance.Budget
+                }
+                return TrailAdvance.Expanded
+            }
+
+            ComponentResult.Indeterminate -> {
+                val interrupted = session.cancelled()
+                session.popTo(level)
+                if (interrupted) {
+                    // Retraction restores the completed parent; the unrefuted alternative must be retried.
+                    pendingAdvance = true
+                    pendingCancellation = true
+                    retryingAssertion = true
+                    return TrailAdvance.Cancelled
+                }
+                rememberIndeterminate()
+            }
+
+            is ComponentResult.Conflict -> {
+                if (session.consumeCancellationPollRequest() && session.cancelled()) {
+                    // Conflict analysis was cut by cancellation: retract and retry on the next slice so learning
+                    // is preserved instead of falling back chronologically.
+                    session.popTo(level)
+                    pendingAdvance = true
+                    pendingCancellation = true
+                    retryingAssertion = true
+                    return TrailAdvance.Cancelled
+                }
+                observer.onConflict(decision)
+                val outcome = if (session.hasNativeConflictResolver) {
+                    LearnedOutcome.UNAPPLIED
+                } else {
+                    resolveExplainedConflict(result.explanation)
+                }
+                if (outcome == LearnedOutcome.RESUMED) return TrailAdvance.Expanded
+                if (session.decisionLevel < level) return TrailAdvance.Exhausted
+                // Only an unapplied learned conflict leaves the original conflict for chronological resolvers.
+                val unapplied = outcome == LearnedOutcome.UNAPPLIED
+                if (unapplied) retainExplanation(result.explanation)
+                session.popTo(level)
+                if (unapplied && resolveConflict()) return TrailAdvance.Expanded
+            }
+        }
+        return null
     }
 
     private fun SearchDecision.tightens(context: SearchContext): Boolean = when (this) {
@@ -629,26 +618,13 @@ class SearchRun internal constructor(
         is SearchDecision.Theory -> true
     }
 
-    private fun backtrack(): Boolean {
-        while (frames.isNotEmpty()) {
-            val frame = frames.last()
-            if (unfinishedDecision == null && session.decisionLevel > frame.level) session.popTo(frame.level)
-            when (advanceFrame()) {
-                Advance.Expanded -> return true
-
-                Advance.Paused, Advance.Cancelled -> return false
-
-                Advance.Budget -> {
-                    budgetInterrupted = true
-                    return false
-                }
-
-                Advance.Exhausted -> Unit
-
-                Advance.Restart -> return restart() == null
-            }
+    private fun backtrack(): Boolean = when (advanceFrontier()) {
+        TrailAdvance.Expanded -> true
+        TrailAdvance.Paused, TrailAdvance.Cancelled, TrailAdvance.Exhausted -> false
+        TrailAdvance.Budget -> {
+            budgetInterrupted = true
+            false
         }
-        return false
     }
 
     // A component that keeps its explanations in its own database already propagates them; a second copy
@@ -726,8 +702,7 @@ class SearchRun internal constructor(
             learnedApplied = true
             params.restart.recordConflict(conflict.lbd, session.trailSize)
             observer.onLearnedConflict(conflict)
-            session.popTo(target)
-            while (frames.isNotEmpty() && frames.last().level >= target) frames.removeLast()
+            frontier.backjump(target)
             when (val result = conflict.apply(session)) {
                 SearchLearnedConflictResult.Resume,
                 SearchLearnedConflictResult.Exhausted,
@@ -802,7 +777,7 @@ class SearchRun internal constructor(
         if (pendingCancellation) return cancelledAssertion()
         if (pendingAdvance) return SearchRunEvent.Paused
         // An exhausted frame stack has no pending region for a later slice to resume.
-        if (frames.isEmpty() && !budgetInterrupted) {
+        if (frontier.empty && !budgetInterrupted) {
             coverageComplete = true
             return finish(exhausted())
         }
@@ -819,7 +794,7 @@ class SearchRun internal constructor(
 
     private fun restart(): SearchRunEvent? = when (session.restartAt(queryRoot)) {
         ComponentResult.Consistent -> {
-            frames.clear()
+            frontier.clear()
             params.restart.onRestart()
             observer.onRestart(decisionsSinceRestart)
             decisionsSinceRestart = 0L
@@ -848,19 +823,11 @@ class SearchRun internal constructor(
         if (modelContinuation != SearchModelContinuation.Chronological || queryRoot != minimumDecisionLevel ||
             !started || terminal != null || sawIndeterminate || leafRetries?.pending == true ||
             pendingModel != null || lastModel != null ||
-            pendingCancellation || pendingCheck || retryingAssertion || unfinishedDecision != null ||
+            pendingCancellation || pendingCheck || retryingAssertion || frontier.checking ||
             learnedPropagationPending ||
             budgetInterrupted) return false
-        val frame = frames.firstOrNull() ?: return false
-        if (frame.level != minimumDecisionLevel || session.decisionLevel <= frame.level ||
-            frame.decisions.size != 2) return false
-        val selected = frame.decisions.getOrNull(frame.next - 1) as? SearchDecision.Bool ?: return false
-        val opposite = frame.decisions.getOrNull(2 - frame.next) as? SearchDecision.Bool ?: return false
-        if (selected.literal != literal || opposite.literal != (literal xor 1) ||
-            session.boolValue(literal ushr 1) != (literal and 1 == 0)) return false
-        // The peer owns the complementary region; descendant frames and their charged work stay here.
-        frames.removeAt(0)
-        queryRoot = frame.level + 1
+        if (!frontier.retainBooleanRoot(literal, minimumDecisionLevel)) return false
+        queryRoot = minimumDecisionLevel + 1
         return true
     }
 
@@ -886,7 +853,7 @@ class SearchRun internal constructor(
 
     private fun resetAt(root: Int) {
         queryRoot = root
-        frames.clear()
+        frontier.clear()
         decisions = 0L
         decisionsSinceRestart = 0L
         sawIndeterminate = false
@@ -904,7 +871,6 @@ class SearchRun internal constructor(
         componentStopReplayed = false
         budgetInterrupted = false
         pendingAdvance = false
-        unfinishedDecision = null
         surfaceSkip = false
         pendingCancellation = false
         pendingCheck = false
@@ -916,8 +882,6 @@ class SearchRun internal constructor(
         params.restart.beginRun()
     }
 
-    private data class Frame(val level: Int, val decisions: List<SearchDecision>, var next: Int = 0)
-
     private sealed interface Alternatives {
         data object Leaf : Alternatives
         data class Branch(val decisions: List<SearchDecision>) : Alternatives
@@ -927,15 +891,6 @@ class SearchRun internal constructor(
         if (!decisionBudget.consume()) return false
         onChargedDecision?.invoke(decision)
         return true
-    }
-
-    private enum class Advance {
-        Expanded,
-        Paused,
-        Cancelled,
-        Exhausted,
-        Budget,
-        Restart,
     }
 }
 
