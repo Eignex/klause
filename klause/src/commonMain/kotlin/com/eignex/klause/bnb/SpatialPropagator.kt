@@ -64,6 +64,9 @@ internal object SpatialPropagator {
             null
         }
         var usedCutoff = false
+        var cutoffTriggers = 0
+        val maxCutoffTriggers = tuning.spatialCutoffFbbtMaxTriggers
+        val cutoffMinImprovement = maxOf(minImprovement, SPATIAL_CUTOFF_FBBT_MIN_IMPROVEMENT)
 
         fun enqueue(col: Int) {
             if (!inQueue[col]) {
@@ -155,7 +158,9 @@ internal object SpatialPropagator {
                     }
                 }
             }
-            if (cutoffRow != null && inCutoffRow != null && inCutoffRow[col] && !stop()) {
+            if (cutoffRow != null && inCutoffRow != null && inCutoffRow[col] &&
+                cutoffTriggers < maxCutoffTriggers && !stop()
+            ) {
                 var cutoffTightened = false
                 val conflictCol = propagateLinearRowNumerical(
                     graph,
@@ -169,9 +174,12 @@ internal object SpatialPropagator {
                         enqueue(c)
                     },
                     touched,
-                    minImprovement,
+                    cutoffMinImprovement,
                 )
-                if (cutoffTightened) usedCutoff = true
+                if (cutoffTightened) {
+                    usedCutoff = true
+                    cutoffTriggers++
+                }
                 if (conflictCol >= 0) {
                     return SpatialPropagationResult.Conflict(conflictCol, usedCutoff = true)
                 }

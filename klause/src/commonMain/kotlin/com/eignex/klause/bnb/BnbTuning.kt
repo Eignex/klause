@@ -103,12 +103,20 @@ internal data class BnbTuning(
     // boundedness/point/sign state) relative to the last synced snapshot on the active path, avoiding redundant
     // `LpScopedSolver.append` calls and preserving live simplex LU factorizations across plunges.
     val spatialEstimatorRefreshMinShrink: Double = 0.05,
-    // Cap on globally valid convex tangent cuts permanently promoted across backtracks in numerical spatial B&B;
-    // once full, additional tangent cuts are emitted node-scoped so the base LP stays bounded in size.
-    val spatialMaxGlobalTangents: Int = 1024,
-    // Maximum bounded nonlinear argument columns probed by work-funded root OBBT in numerical spatial B&B;
-    // columns beyond this budget keep their FBBT boxes and tighten via branching.
+    // Cap on globally valid convex tangent cuts permanently promoted across backtracks in numerical spatial B&B,
+    // both globally and per operator; once full, additional tangent cuts are emitted node-scoped so the base LP
+    // stays compact and well-conditioned without accumulating near-parallel rows.
+    val spatialMaxGlobalTangents: Int = 256,
+    val spatialMaxGlobalTangentsPerOp: Int = 4,
+    // Root bounded OBBT budgets in numerical spatial B&B: caps the number of bounded nonlinear argument columns
+    // probed, cumulative simplex pivots spent across bounded probes, and consecutive non-tightening columns before
+    // stopping early; columns beyond these budgets keep their FBBT boxes and tighten via branching.
     val spatialBoundedObbtMaxColumns: Int = 24,
+    val spatialBoundedObbtMaxTotalPivots: Int = 1000,
+    val spatialBoundedObbtMaxStallColumns: Int = 4,
+    // Maximum times the virtual incumbent-cutoff row may tighten domains within one numerical FBBT pass;
+    // exceeding skips further cutoff-row propagation at that node and lets LP tangents close the remaining gap.
+    val spatialCutoffFbbtMaxTriggers: Int = 16,
     // A guard within the integrality tolerance of its value relaxes its row by the coefficient times that
     // tolerance; exceeding maxGuardCoefficient emits a dedicated slack column instead of big-M terms.
     val maxGuardCoefficient: Long = 10_000L,
@@ -187,7 +195,11 @@ internal data class BnbTuning(
             "spatialEstimatorRefreshMinShrink must be in [0, 1]"
         }
         require(spatialMaxGlobalTangents >= 0) { "spatialMaxGlobalTangents must be >= 0" }
+        require(spatialMaxGlobalTangentsPerOp >= 0) { "spatialMaxGlobalTangentsPerOp must be >= 0" }
         require(spatialBoundedObbtMaxColumns >= 0) { "spatialBoundedObbtMaxColumns must be >= 0" }
+        require(spatialBoundedObbtMaxTotalPivots >= 0) { "spatialBoundedObbtMaxTotalPivots must be >= 0" }
+        require(spatialBoundedObbtMaxStallColumns >= 0) { "spatialBoundedObbtMaxStallColumns must be >= 0" }
+        require(spatialCutoffFbbtMaxTriggers >= 0) { "spatialCutoffFbbtMaxTriggers must be >= 0" }
         require(maxGuardCoefficient > 0L) { "maxGuardCoefficient must be > 0" }
         require(spatialNodeBqpRltMaxDepth >= 0) { "spatialNodeBqpRltMaxDepth must be >= 0" }
         require(spatialNodeBqpRltMaxCuts >= 0) { "spatialNodeBqpRltMaxCuts must be >= 0" }

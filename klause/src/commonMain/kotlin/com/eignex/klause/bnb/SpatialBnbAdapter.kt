@@ -244,6 +244,8 @@ internal class SpatialBnbAdapter(
     var tangentCutsAdded: Long = 0L
         private set
     private var globalTangentsAdded: Long = 0L
+    private val opGlobalTangentsAdded = IntArray(graph.ops.size)
+    private val opGlobalTangentAnchors = Array<ArrayList<Double>?>(graph.ops.size) { null }
     var quadraticCutsAdded: Long = 0L
         private set
     var initialEstimatorCutsAdded: Long = 0L
@@ -1074,7 +1076,7 @@ internal class SpatialBnbAdapter(
 
         for (round in 0 until config.maxTangentRoundsPerNode) {
             if (stop()) return cancelledNodeLp(extraIterations)
-            val tangentCuts = separateViolatedTangents(currentPrimal, currentExactPrimal, stop)
+            val tangentCuts = separateViolatedTangents(node.depth, currentPrimal, currentExactPrimal, stop)
             val lazyMcCormickCuts = if (useLazyMcCormick && !stop()) {
                 separateViolatedMcCormickRows(
                     primal = currentPrimal,
@@ -2299,8 +2301,7 @@ internal class SpatialBnbAdapter(
                 }
                 for (cut in numericalEstimators(op, anchor = null, stop)) {
                     if (!cutMatchesNeed(need, cut)) continue
-                    val perm = isRoot && (!hasOperatorResidualSlack || !op.readsSlack)
-                    numericalCutToLocalRow(op, cut, globalCut = isRoot, permanent = perm)?.let(rows::add)
+                    numericalCutToLocalRow(op, cut, globalCut = isRoot, permanent = false)?.let(rows::add)
                 }
             }
         } else {
@@ -2359,8 +2360,25 @@ internal class SpatialBnbAdapter(
         else -> false
     }
 
+    private fun isWellSpacedGlobalAnchor(opId: Int, argCol: Int, anchorVal: Double): Boolean {
+        val prev = opGlobalTangentAnchors[opId] ?: return true
+        val rootBox = rootBoxes[argCol]
+        val scale = if (rootBox.isBounded && rootBox.width > 0.0) rootBox.width else maxOf(1.0, abs(anchorVal))
+        val minGap = SPATIAL_GLOBAL_TANGENT_MIN_ANCHOR_GAP * scale
+        for (i in prev.indices) {
+            if (abs(anchorVal - prev[i]) < minGap) return false
+        }
+        return true
+    }
+
+    private fun recordGlobalAnchor(opId: Int, anchorVal: Double) {
+        val list = opGlobalTangentAnchors[opId] ?: ArrayList<Double>(4).also { opGlobalTangentAnchors[opId] = it }
+        list.add(anchorVal)
+    }
+
     @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     private fun separateViolatedTangents(
+        nodeDepth: Int,
         primal: DoubleArray,
         exactPrimal: List<BigFraction>?,
         stop: ExecutionControl,
@@ -2370,6 +2388,8 @@ internal class SpatialBnbAdapter(
         if (numericalMode) {
             val monotonicity = operatorMonotonicity
             val maxGlobal = config.tuning.spatialMaxGlobalTangents.toLong()
+            val maxGlobalPerOp = config.tuning.spatialMaxGlobalTangentsPerOp
+            val isRoot = nodeDepth == 0
             for (op in graph.ops) {
                 if (stop()) break
                 if (useLazyMcCormick && op.operator == NonlinearOperator.Product) continue
@@ -2386,48 +2406,73 @@ internal class SpatialBnbAdapter(
                     if (!cutMatchesNeed(need, cut)) continue
                     val viol = cut.violation(anchor, yVal)
                     if (!viol.isFinite() || viol <= tol * maxOf(1.0, abs(cut.rhs))) continue
-                    val canPromote = zeroOpSlack && globalTangentsAdded < maxGlobal
-                    if (canPromote && isUnconditionallyGlobalConvexCut(op, cut)) {
-                        numericalCutToLocalRow(op, cut, globalCut = true, permanent = true)?.let {
+                    val isUncondConvex = isUnconditionallyGlobalConvexCut(op, cut)
+                    val isRootBoxConvex = !isUncondConvex && op.arguments.size == 1 &&
+                        isRootBoxGlobalConvexCut(op, cut)
+                    // Depth-0 cuts already survive the entire search without entering permanentRows.
+                    if (isRoot && zeroOpSlack && (isUncondConvex || isRootBoxConvex)) {
+                        numericalCutToLocalRow(op, cut, globalCut = true, permanent = false)?.let {
                             rows.add(it)
-                            globalTangentsAdded++
+                            if (op.arguments.size == 1) recordGlobalAnchor(op.id, anchor[0])
                         }
                         continue
                     }
-                    if (canPromote && isRootBoxGlobalConvexCut(op, cut) && op.arguments.size == 1) {
-                        val argCol = op.arguments[0]
-                        val rootArgBox = rootBoxes[argCol]
-                        if (nodeBoxes[argCol] == rootArgBox) {
+                    val canPromote = !isRoot && zeroOpSlack &&
+                        globalTangentsAdded < maxGlobal &&
+                        opGlobalTangentsAdded[op.id] < maxGlobalPerOp
+                    if (canPromote && isUncondConvex) {
+                        val spaced = op.arguments.size != 1 ||
+                            isWellSpacedGlobalAnchor(op.id, op.arguments[0], anchor[0])
+                        if (spaced) {
                             numericalCutToLocalRow(op, cut, globalCut = true, permanent = true)?.let {
                                 rows.add(it)
                                 globalTangentsAdded++
+                                opGlobalTangentsAdded[op.id]++
+                                if (op.arguments.size == 1) recordGlobalAnchor(op.id, anchor[0])
                             }
                             continue
                         }
-                        if (!rootPromotedForOp && rootArgBox.isBounded) {
-                            rootPromotedForOp = true
-                            val rootCuts = NonlinearFunctionTable.estimatorsNumerical(
-                                op = op.operator,
-                                args = listOf(rootArgBox),
-                                image = rootBoxes[op.result],
-                                anchor = anchor,
-                            ) { stop.charge(1L) }
-                            var bestRoot: NumericalLinearCut? = null
-                            var bestRootViol = 0.0
-                            for (rc in rootCuts) {
-                                if (!cutMatchesNeed(need, rc) || !isRootBoxGlobalConvexCut(op, rc)) continue
-                                val rv = rc.violation(anchor, yVal)
-                                if (rv.isFinite() && rv > tol * maxOf(1.0, abs(rc.rhs)) && rv > bestRootViol) {
-                                    bestRootViol = rv
-                                    bestRoot = rc
-                                }
-                            }
-                            if (bestRoot != null) {
-                                numericalCutToLocalRow(op, bestRoot, globalCut = true, permanent = true)?.let {
+                    }
+                    if (canPromote && isRootBoxConvex) {
+                        val argCol = op.arguments[0]
+                        if (isWellSpacedGlobalAnchor(op.id, argCol, anchor[0])) {
+                            val rootArgBox = rootBoxes[argCol]
+                            if (nodeBoxes[argCol] == rootArgBox) {
+                                numericalCutToLocalRow(op, cut, globalCut = true, permanent = true)?.let {
                                     rows.add(it)
                                     globalTangentsAdded++
+                                    opGlobalTangentsAdded[op.id]++
+                                    recordGlobalAnchor(op.id, anchor[0])
                                 }
                                 continue
+                            }
+                            if (!rootPromotedForOp && rootArgBox.isBounded) {
+                                rootPromotedForOp = true
+                                val rootCuts = NonlinearFunctionTable.estimatorsNumerical(
+                                    op = op.operator,
+                                    args = listOf(rootArgBox),
+                                    image = rootBoxes[op.result],
+                                    anchor = anchor,
+                                ) { stop.charge(1L) }
+                                var bestRoot: NumericalLinearCut? = null
+                                var bestRootViol = 0.0
+                                for (rc in rootCuts) {
+                                    if (!cutMatchesNeed(need, rc) || !isRootBoxGlobalConvexCut(op, rc)) continue
+                                    val rv = rc.violation(anchor, yVal)
+                                    if (rv.isFinite() && rv > tol * maxOf(1.0, abs(rc.rhs)) && rv > bestRootViol) {
+                                        bestRootViol = rv
+                                        bestRoot = rc
+                                    }
+                                }
+                                if (bestRoot != null) {
+                                    numericalCutToLocalRow(op, bestRoot, globalCut = true, permanent = true)?.let {
+                                        rows.add(it)
+                                        globalTangentsAdded++
+                                        opGlobalTangentsAdded[op.id]++
+                                        recordGlobalAnchor(op.id, anchor[0])
+                                    }
+                                    continue
+                                }
                             }
                         }
                     }
@@ -2710,7 +2755,13 @@ internal class SpatialBnbAdapter(
         }
         val limit = minOf(maxCols, candidates.size)
         val selected = IntArray(limit) { candidates[it] }
-        val changes = runFloatObbtBatch(selected, includeBounded = true, stop = stop)
+        val changes = runFloatObbtBatch(
+            columns = selected,
+            includeBounded = true,
+            stop = stop,
+            maxTotalPivots = config.tuning.spatialBoundedObbtMaxTotalPivots,
+            maxStallColumns = config.tuning.spatialBoundedObbtMaxStallColumns,
+        )
             ?: return BnbNodeLpResult.Infeasible(exactCertified = false, iterations = 0)
         if (changes.isEmpty() || stop()) return current
 
@@ -2798,6 +2849,8 @@ internal class SpatialBnbAdapter(
         columns: IntArray,
         includeBounded: Boolean,
         stop: ExecutionControl,
+        maxTotalPivots: Int = 0,
+        maxStallColumns: Int = 0,
     ): List<BnbBoundChange>? {
         val changes = ArrayList<BnbBoundChange>(columns.size * 2)
         val solver = driver.solver
@@ -2811,13 +2864,16 @@ internal class SpatialBnbAdapter(
         )
         val rowSlack = if (hasAnyToleranceSlack) currentRowSlack() else null
         val minImp = config.tuning.spatialMinImprovement
+        var totalPivots = 0
 
         fun probeDirection(col: Int, maximize: Boolean): Pair<Boolean, Double?> {
+            if (maxTotalPivots > 0 && totalPivots >= maxTotalPivots) return false to null
             val sign = if (maximize) ExactLpNumber.of(-1L) else ExactLpNumber.of(1L)
             val costs = List(numVars) { if (it == col) sign else zero }
             val probeObj = ExactLpObjective(costs = costs, sense = Sense.MINIMIZE)
             if (!solver.replaceObjective(probeObj, stop)) return false to null
             val attempt = solver.solveFloat(warm = null, token = stop, allowance = allowance)
+            totalPivots += solver.lastMetrics.pivots
             val term = solver.lastFloatTermination
             if (term == LpFloatTermination.INFEASIBLE_CANDIDATE) return floatRayRefutesWithinTolerance(stop) to null
             if (term == LpFloatTermination.OPTIMAL_CANDIDATE) {
@@ -2849,11 +2905,15 @@ internal class SpatialBnbAdapter(
         }
 
         try {
+            var stalledColumns = 0
             for (col in columns) {
                 if (stop()) break
+                if (maxTotalPivots > 0 && totalPivots >= maxTotalPivots) break
+                if (maxStallColumns > 0 && stalledColumns >= maxStallColumns) break
                 val box = nodeBoxes[col]
                 val probeLo = !box.lower.isFinite() || (includeBounded && !box.isPoint)
                 val probeHi = !box.upper.isFinite() || (includeBounded && !box.isPoint)
+                val beforeCount = changes.size
                 if (probeLo) {
                     val (inf, bound) = probeDirection(col, maximize = false)
                     if (inf) return null
@@ -2868,7 +2928,7 @@ internal class SpatialBnbAdapter(
                         }
                     }
                 }
-                if (probeHi && !stop()) {
+                if (probeHi && !stop() && (maxTotalPivots <= 0 || totalPivots < maxTotalPivots)) {
                     val (inf, bound) = probeDirection(col, maximize = true)
                     if (inf) return null
                     if (bound != null && bound.isFinite() && bound < box.upper && abs(bound) <= maxFbbtLpBound) {
@@ -2882,6 +2942,7 @@ internal class SpatialBnbAdapter(
                         }
                     }
                 }
+                if (changes.size > beforeCount) stalledColumns = 0 else stalledColumns++
             }
         } finally {
             solver.replaceObjective(originalObj, ExecutionControl.Never)

@@ -8,6 +8,7 @@ import com.eignex.klause.util.DEKKER_MAX_NORMAL
 import com.eignex.klause.util.DEKKER_MIN_NORMAL
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.VELTKAMP_SPLIT
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -55,29 +56,62 @@ internal object SpatialNumericalPresolve {
         if (firstFbbt is SpatialPropagationResult.Conflict) return SpatialNumericalPresolveResult.Infeasible
         if (stop()) return SpatialNumericalPresolveResult.Reduced(graph)
 
+        val maxLpBits = tuning.spatialMaxLpBits
+        val maxFbbtLpBound: Double = run {
+            var maxOrig = SPATIAL_FBBT_LP_BOUND_BASE
+            for (col in graph.columns) {
+                if (col.lower.isFinite()) maxOrig = maxOf(maxOrig, abs(col.lower))
+                if (col.upper.isFinite()) maxOrig = maxOf(maxOrig, abs(col.upper))
+            }
+            (maxOrig * SPATIAL_FBBT_LP_BOUND_SCALE).coerceAtMost(SPATIAL_FBBT_LP_BOUND_CAP)
+        }
+        // Keep a single-use free objective epigraph column unbounded and un-eliminated so downstream
+        // objective binding (direct convex QP and quadratic reformulation) keeps the exact defining row.
+        val freeObjCol: Int = run {
+            val obj = graph.objective ?: return@run -1
+            var single = -1
+            var count = 0
+            for (c in obj.coefficients.indices) {
+                if (obj.coefficients[c] != 0.0 || obj.exactCoefficients?.get(c)?.isZero == false) {
+                    single = c
+                    count++
+                }
+            }
+            if (count != 1 || single < 0) return@run -1
+            val spec = graph.columns[single]
+            if (spec.kind != BnbColumnKind.REAL || spec.lower.isFinite() || spec.upper.isFinite()) return@run -1
+            if (graph.rowsByColumn[single].size != 1 || graph.opsByColumn[single].isNotEmpty()) return@run -1
+            if (graph.guardedRows.any { g -> g.activatorColumn == single || single in g.row.columns }) return@run -1
+            single
+        }
+
+        fun representableBound(value: Double): BigFraction? {
+            if (!value.isFinite() || abs(value) > maxFbbtLpBound) return null
+            val bf = BigFraction.ofDouble(value) ?: return null
+            return bf.takeIf { it.maxBitLength() <= maxLpBits }
+        }
+
         val colSpecs = ArrayList<SpatialColumnSpec>(n)
         var boxesChanged = false
         for (c in 0 until n) {
             val orig = graph.columns[c]
+            if (c == freeObjCol) {
+                colSpecs.add(orig)
+                continue
+            }
             val nextBox = boxes[c]
-            val tightenedLo = nextBox.lower > orig.lower
-            val tightenedHi = nextBox.upper < orig.upper
-            if (tightenedLo || tightenedHi) {
+            val loBf = if (nextBox.lower > orig.lower) representableBound(nextBox.lower) else null
+            val hiBf = if (nextBox.upper < orig.upper) representableBound(nextBox.upper) else null
+            if (loBf != null || hiBf != null) {
                 boxesChanged = true
-                val newLo = if (tightenedLo) nextBox.lower else orig.lower
-                val newHi = if (tightenedHi) nextBox.upper else orig.upper
-                val newExactLo = if (tightenedLo) newLo.takeIf { it.isFinite() }?.let { BigFraction.ofDouble(it) }
-                else orig.exactLower
-                val newExactHi = if (tightenedHi) newHi.takeIf { it.isFinite() }?.let { BigFraction.ofDouble(it) }
-                else orig.exactUpper
                 colSpecs.add(
                     orig.copy(
-                        lower = newLo,
-                        upper = newHi,
-                        exactLower = newExactLo,
-                        exactUpper = newExactHi,
-                        strictLower = if (tightenedLo) false else orig.strictLower,
-                        strictUpper = if (tightenedHi) false else orig.strictUpper,
+                        lower = if (loBf != null) nextBox.lower else orig.lower,
+                        upper = if (hiBf != null) nextBox.upper else orig.upper,
+                        exactLower = loBf ?: orig.exactLower,
+                        exactUpper = hiBf ?: orig.exactUpper,
+                        strictLower = if (loBf != null) false else orig.strictLower,
+                        strictUpper = if (hiBf != null) false else orig.strictUpper,
                     ),
                 )
             } else {
@@ -106,8 +140,22 @@ internal object SpatialNumericalPresolve {
         }
 
         val rows = ArrayList<SpatialLinearRow?>(graph.linearRows)
+        val rowsByCol = Array(n) { IntArrayList() }
+        for (rIdx in rows.indices) {
+            val r = rows[rIdx] ?: continue
+            for (c in r.columns) rowsByCol[c].add(rIdx)
+        }
+        val rowVisitStamp = IntArray(rows.size)
+        var visitToken = 0
         val ops = ArrayList<SpatialOpNode>(graph.ops)
         val guardedRows = ArrayList<SpatialGuardedRow?>(graph.guardedRows)
+        val guardedByCol = Array(n) { IntArrayList() }
+        for (gIdx in guardedRows.indices) {
+            val g = guardedRows[gIdx] ?: continue
+            for (c in g.row.columns) guardedByCol[c].add(gIdx)
+        }
+        val guardedVisitStamp = IntArray(guardedRows.size)
+        var guardedVisitToken = 0
         var objCoeffs = graph.objective?.coefficients?.copyOf()
         var objExact = graph.objective?.exactCoefficients?.toMutableList()
         var objConst = graph.objective?.constant ?: 0.0
@@ -295,7 +343,7 @@ internal object SpatialNumericalPresolve {
                 else -> continue
             }
             fun canEliminate(col: Int, into: Int): Boolean {
-                if (colSpecs[col].kind != BnbColumnKind.REAL) return false
+                if (col == freeObjCol || colSpecs[col].kind != BnbColumnKind.REAL) return false
                 if (isOpResult[col] || isGuardedActivator[col]) return false
                 if (sign < 0.0 && (isInNonEvenOp[col] || isInGuardedRow[col])) return false
                 // Never turn `y = f(x)` into a self-referential op `y = f(y)`.
@@ -345,11 +393,15 @@ internal object SpatialNumericalPresolve {
             }
             val repCols = intArrayOf(keep)
             val repCoeffs = doubleArrayOf(sign)
-            // Dry-run every row substitution before mutating state.
+            // Dry-run every incident row substitution before mutating state.
             val nextRows = ArrayList<Pair<Int, SpatialLinearRow>>()
             var allOk = true
-            for (i in rows.indices) {
-                if (i == rIdx) continue
+            val stamp = ++visitToken
+            val incidentRows = rowsByCol[target]
+            for (k in 0 until incidentRows.size) {
+                val i = incidentRows[k]
+                if (i == rIdx || rowVisitStamp[i] == stamp) continue
+                rowVisitStamp[i] = stamp
                 val r = rows[i] ?: continue
                 if (target !in r.columns) continue
                 val sub = substituteRow(r, target, repCols, repCoeffs, 0.0)
@@ -361,7 +413,12 @@ internal object SpatialNumericalPresolve {
             }
             val nextGuarded = ArrayList<Pair<Int, SpatialGuardedRow>>()
             if (allOk) {
-                for (gIdx in guardedRows.indices) {
+                val gStamp = ++guardedVisitToken
+                val incidentGuarded = guardedByCol[target]
+                for (k in 0 until incidentGuarded.size) {
+                    val gIdx = incidentGuarded[k]
+                    if (guardedVisitStamp[gIdx] == gStamp) continue
+                    guardedVisitStamp[gIdx] = gStamp
                     val g = guardedRows[gIdx] ?: continue
                     if (target !in g.row.columns) continue
                     val sub = substituteRow(g.row, target, repCols, repCoeffs, 0.0)
@@ -381,6 +438,7 @@ internal object SpatialNumericalPresolve {
                     rows[i] = null
                 } else {
                     rows[i] = sub
+                    rowsByCol[keep].add(i)
                 }
             }
             for ((gIdx, subG) in nextGuarded) {
@@ -406,6 +464,7 @@ internal object SpatialNumericalPresolve {
                     guardedRows[gIdx] = null
                 } else {
                     guardedRows[gIdx] = subG
+                    guardedByCol[keep].add(gIdx)
                 }
             }
             for (opIdx in ops.indices) {
@@ -473,7 +532,7 @@ internal object SpatialNumericalPresolve {
             var targetPos = -1
             for (k in 0 until m) {
                 val col = row.columns[k]
-                if (eliminated[col]) continue
+                if (col == freeObjCol || eliminated[col]) continue
                 if (abs(row.coefficients[k]) != 1.0) continue
                 val spec = colSpecs[col]
                 if (spec.kind != BnbColumnKind.REAL || spec.lower.isFinite() || spec.upper.isFinite()) continue
@@ -497,8 +556,12 @@ internal object SpatialNumericalPresolve {
             val repConst = row.lower * pivotSign
             val nextRows = ArrayList<Pair<Int, SpatialLinearRow>>()
             var allOk = true
-            for (i in rows.indices) {
-                if (i == rIdx) continue
+            val stamp = ++visitToken
+            val incidentRows = rowsByCol[target]
+            for (k in 0 until incidentRows.size) {
+                val i = incidentRows[k]
+                if (i == rIdx || rowVisitStamp[i] == stamp) continue
+                rowVisitStamp[i] = stamp
                 val r = rows[i] ?: continue
                 if (target !in r.columns) continue
                 val sub = substituteRow(r, target, repCols, repCoeffs, repConst)
@@ -516,6 +579,7 @@ internal object SpatialNumericalPresolve {
                     rows[i] = null
                 } else {
                     rows[i] = sub
+                    for (rc in repCols) rowsByCol[rc].add(i)
                 }
             }
             colSpecs[target] = colSpecs[target].copy(
@@ -573,23 +637,23 @@ internal object SpatialNumericalPresolve {
             val updatedSpecs = ArrayList<SpatialColumnSpec>(n)
             for (c in 0 until n) {
                 val orig = reduced.columns[c]
+                if (c == freeObjCol) {
+                    updatedSpecs.add(orig)
+                    continue
+                }
                 val nextBox = boxes2[c]
-                val tightenedLo = nextBox.lower > orig.lower
-                val tightenedHi = nextBox.upper < orig.upper
-                if (tightenedLo || tightenedHi) {
+                val loBf = if (nextBox.lower > orig.lower) representableBound(nextBox.lower) else null
+                val hiBf = if (nextBox.upper < orig.upper) representableBound(nextBox.upper) else null
+                if (loBf != null || hiBf != null) {
                     anyTight = true
-                    val newLo = if (tightenedLo) nextBox.lower else orig.lower
-                    val newHi = if (tightenedHi) nextBox.upper else orig.upper
                     updatedSpecs.add(
                         orig.copy(
-                            lower = newLo,
-                            upper = newHi,
-                            exactLower = if (tightenedLo) newLo.takeIf { it.isFinite() }?.let(BigFraction::ofDouble)
-                            else orig.exactLower,
-                            exactUpper = if (tightenedHi) newHi.takeIf { it.isFinite() }?.let(BigFraction::ofDouble)
-                            else orig.exactUpper,
-                            strictLower = if (tightenedLo) false else orig.strictLower,
-                            strictUpper = if (tightenedHi) false else orig.strictUpper,
+                            lower = if (loBf != null) nextBox.lower else orig.lower,
+                            upper = if (hiBf != null) nextBox.upper else orig.upper,
+                            exactLower = loBf ?: orig.exactLower,
+                            exactUpper = hiBf ?: orig.exactUpper,
+                            strictLower = if (loBf != null) false else orig.strictLower,
+                            strictUpper = if (hiBf != null) false else orig.strictUpper,
                         ),
                     )
                 } else {

@@ -306,6 +306,28 @@ private class NumericalPolynomialExecution(
                     }
 
                 val hasOpSlack = config.operatorResidualAbsTol > 0.0 || config.operatorResidualRelTol > 0.0
+
+                fun tryDirectConvexQp(targetBuild: SpatialBnbGraphBuild): Boolean {
+                    if (objective == null || stop()) return false
+                    val directQp = trySolveDirectNumericalConvexQp(
+                        targetBuild.graph, absoluteFeasibility, stop, hasOperatorSlack = hasOpSlack,
+                    ) ?: return false
+                    val directOutcome = makeChecker(targetBuild).check(directQp.fullPoint, null, stop)
+                    val dual = directQp.certifiedDualBound
+                    if (directOutcome is SpatialWitnessOutcome.Accepted && dual != null && dual.isFinite()) {
+                        if (closesDirectQpGap(directOutcome.objective, directOutcome.exactObjective, dual)) {
+                            val bound = if (dual < directOutcome.objective) dual else directOutcome.objective
+                            closedBound = minOf(closedBound, bound)
+                            return true
+                        }
+                    }
+                    return false
+                }
+
+                // Direct pure-binary64 convex QP fast path (zero exact arithmetic): closes continuous
+                // convex QPs (including open-variable QPs such as HS52) before presolve or spatial B&B.
+                if (tryDirectConvexQp(rawBuild)) return true
+
                 val presolvedBuild = when (
                     val pre = SpatialNumericalPresolve.presolve(
                         graph = rawBuild.graph,
@@ -321,23 +343,11 @@ private class NumericalPolynomialExecution(
                         if (pre.graph === rawBuild.graph) rawBuild else rawBuild.copy(graph = pre.graph)
                 }
 
-                // Direct pure-binary64 convex QP fast path (zero exact arithmetic): closes continuous
-                // convex QPs (including open-variable QPs such as HS52) without entering spatial B&B.
-                if (objective != null && !stop()) {
-                    val directQp = trySolveDirectNumericalConvexQp(
-                        presolvedBuild.graph, absoluteFeasibility, stop, hasOperatorSlack = hasOpSlack,
-                    )
-                    if (directQp != null) {
-                        val directOutcome = makeChecker(presolvedBuild).check(directQp.fullPoint, null, stop)
-                        val dual = directQp.certifiedDualBound
-                        if (directOutcome is SpatialWitnessOutcome.Accepted && dual != null && dual.isFinite()) {
-                            if (closesDirectQpGap(directOutcome.objective, directOutcome.exactObjective, dual)) {
-                                val bound = if (dual < directOutcome.objective) dual else directOutcome.objective
-                                closedBound = minOf(closedBound, bound)
-                                return true
-                            }
-                        }
-                    }
+                // Re-try direct convex QP if presolve eliminated linear aliases (e.g. turning Product into Square).
+                if (presolvedBuild.graph.eliminatedLinearDefs.size > rawBuild.graph.eliminatedLinearDefs.size &&
+                    tryDirectConvexQp(presolvedBuild)
+                ) {
+                    return true
                 }
 
                 val build = presolvedBuild.withNumericalQuadraticReformulation(

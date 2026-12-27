@@ -597,4 +597,53 @@ class SpatialBnbIncrementalTest {
         assertEquals(2, reduced.linearRows.size)
         assertTrue(reduced.eliminatedLinearDefs.isEmpty())
     }
+
+    @Test
+    fun `numerical spatial presolve preserves free objective epigraph column for direct convex qp`() {
+        // min obj s.t. obj - x^2 + 2 x = 0, x in [0, 5], obj free.
+        val cols = listOf(
+            SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 5.0),
+            SpatialColumnSpec("s", BnbColumnKind.REAL, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY),
+            SpatialColumnSpec("obj", BnbColumnKind.REAL, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY),
+        )
+        val rows = listOf(
+            SpatialLinearRow(intArrayOf(0, 1, 2), doubleArrayOf(2.0, -1.0, 1.0), lower = 0.0, upper = 0.0),
+        )
+        val ops = listOf(
+            SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1, readsSlack = false),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = rows,
+            ops = ops,
+            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 1.0)),
+        )
+        val reduced = assertIs<SpatialNumericalPresolveResult.Reduced>(
+            SpatialNumericalPresolve.presolve(graph),
+        ).graph
+        assertTrue(!reduced.columns[2].lower.isFinite() && !reduced.columns[2].upper.isFinite())
+        val qp = assertNotNull(trySolveDirectNumericalConvexQp(reduced, 1e-7, ExecutionControl.Never))
+        assertTrue(abs(qp.primalObjective - (-1.0)) <= 1e-4)
+    }
+
+    @Test
+    fun `numerical spatial presolve omits unrepresentable huge fbbt bounds from column specs`() {
+        // y = exp(x), x - y = 0, x >= 0, y >= 0: FBBT drives bounds past 1e100, so presolve must not
+        // write unrepresentable LP bounds into the graph before spatial B&B opens.
+        val cols = listOf(
+            SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, Double.POSITIVE_INFINITY),
+            SpatialColumnSpec("y", BnbColumnKind.REAL, 0.0, Double.POSITIVE_INFINITY),
+        )
+        val rows = listOf(
+            SpatialLinearRow(intArrayOf(0, 1), doubleArrayOf(1.0, -1.0), lower = 0.0, upper = 0.0),
+        )
+        val ops = listOf(
+            SpatialOpNode(0, NonlinearOperator.Exp, intArrayOf(0), 1, readsSlack = false),
+        )
+        val graph = SpatialExpressionGraph(columns = cols, linearRows = rows, ops = ops, objective = null)
+        val res = SpatialNumericalPresolve.presolve(graph)
+        if (res is SpatialNumericalPresolveResult.Reduced) {
+            assertNotNull(res.graph.buildBaseLpModelWithRows())
+        }
+    }
 }
