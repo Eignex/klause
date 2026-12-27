@@ -26,14 +26,6 @@ internal const val RELAXED_ROUNDING_ERROR_FLOOR: Double = 1e-300
 internal const val PROBE_REAL_MIN_ABS: Double = 1e-9
 internal const val PROBE_REAL_MIN_REL: Double = 1e-6
 
-// Implied real variable-bound lifting during probing: requires a meaningful fractional cut of the column's
-// finite span and keeps the binary big-M coefficient inside a well-conditioned magnitude window so lifted
-// rows strengthen the LP relaxation without distorting matrix equilibration.
-internal const val PROBE_VBOUND_REAL_MIN_REL: Double = 1e-4
-internal const val PROBE_VBOUND_REAL_TOL_MULTIPLE: Double = 16.0
-internal const val PROBE_VBOUND_REAL_MIN_COEFF: Double = 1e-6
-internal const val PROBE_VBOUND_REAL_MAX_COEFF: Double = 1e6
-
 // Threshold pivoting ratio `|a_r| >= REAL_ELIM_PIVOT_RATIO * rowMaxAbs` for real equality elimination,
 // matching FloatDependentEqualities to reject ill-conditioned pivots.
 internal const val REAL_ELIM_PIVOT_RATIO: Double = 0.1

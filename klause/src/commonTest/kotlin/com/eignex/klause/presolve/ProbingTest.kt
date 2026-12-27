@@ -599,4 +599,44 @@ class ProbingTest {
         assertTrue(zCoeff * (4.0 + 36.0 * tol) + pCoeff * 1.0 <= lifted.upper)
         assertTrue(zCoeff * 10.0 + pCoeff * 0.5 > lifted.upper + 1.0)
     }
+
+    @Test
+    fun `real variable bound lifting admits large finite coefficients without an arbitrary cutoff`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(1L), null, null),
+            factors = arrayOf(
+                Linear.real(
+                    intVars = intArrayOf(0),
+                    intCoeffs = doubleArrayOf(-4_194_304.0),
+                    realVars = intArrayOf(0),
+                    realCoeffs = doubleArrayOf(1.0),
+                    op = LinearOp.GE,
+                    bound = 0.0,
+                ),
+                Linear.real(
+                    intVars = IntArray(0),
+                    intCoeffs = DoubleArray(0),
+                    realVars = intArrayOf(0, 1),
+                    realCoeffs = doubleArrayOf(1.0, 1.0),
+                    op = LinearOp.LE,
+                    bound = 8_388_608.0,
+                ),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(0.0, 0.0),
+            realUpper = doubleArrayOf(8_388_608.0, 8_388_608.0),
+            semantics = mpsSemantics.resolve(),
+        )
+
+        val (matrix, result) = probeSource(problem)
+        assertTrue(result.changed)
+        val lifted = (0 until matrix.slotCount).mapNotNull { slot ->
+            if (matrix.isImplied(slot)) matrix.rowOrNull(slot) as? MatrixRow.DoubleRow else null
+        }.single()
+        val pCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofIntVar(0))]
+        val yCoeff = lifted.coeffs[lifted.indexOfRef(Term.ofRealVar(1))]
+        assertTrue(pCoeff > 1_000_000.0)
+        assertTrue(yCoeff * 8_388_608.0 + pCoeff * 0.5 > lifted.upper + 1.0)
+    }
 }

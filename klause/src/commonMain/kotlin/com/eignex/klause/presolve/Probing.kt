@@ -1639,14 +1639,13 @@ private class MatrixIntervalProbe(
             if (!span.isFinite() || span <= 0.0) continue
             if (!visit()) return
             if (existingDirectPairs.contains(packUnorderedPair(col, allCol))) continue
-            val minCut = maxOf(cols.absTolerance * PROBE_VBOUND_REAL_TOL_MULTIPLE, PROBE_VBOUND_REAL_MIN_REL * span)
             val bHi = tHi[s]
-            if (bHi.isFinite() && rootHi - bHi >= minCut &&
+            if (bHi.isFinite() && bHi < rootHi &&
                 isRealVBoundTagUseful(tHiTag[s], col, allCol, rootHi - bHi)
             ) {
                 val uEff = rootHi.nextUp()
                 val d = if (uEff.isFinite() && uEff > bHi) (uEff - bHi).nextDown() else Double.NaN
-                if (d.isFinite() && d in PROBE_VBOUND_REAL_MIN_COEFF..PROBE_VBOUND_REAL_MAX_COEFF) {
+                if (d.isFinite() && d > 0.0) {
                     val key = vBoundKey(col, branchVal, allCol, isUpper = true)
                     val row = buildRealVBoundRow(
                         colRef, branchVal, r, isUpper = true, boundEff = uEff, branchBound = bHi, d = d,
@@ -1662,12 +1661,12 @@ private class MatrixIntervalProbe(
             }
             if (stopped) return
             val bLo = tLo[s]
-            if (bLo.isFinite() && bLo - rootLo >= minCut &&
+            if (bLo.isFinite() && bLo > rootLo &&
                 isRealVBoundTagUseful(tLoTag[s], col, allCol, bLo - rootLo)
             ) {
                 val lEff = rootLo.nextDown()
                 val d = if (lEff.isFinite() && bLo > lEff) (bLo - lEff).nextDown() else Double.NaN
-                if (d.isFinite() && d in PROBE_VBOUND_REAL_MIN_COEFF..PROBE_VBOUND_REAL_MAX_COEFF) {
+                if (d.isFinite() && d > 0.0) {
                     val key = vBoundKey(col, branchVal, allCol, isUpper = false)
                     val row = buildRealVBoundRow(
                         colRef, branchVal, r, isUpper = false, boundEff = lEff, branchBound = bLo, d = d,
@@ -1744,7 +1743,7 @@ private class MatrixIntervalProbe(
         val absAp = abs(aP)
         val absAy = abs(aY)
         if (absAp == 0.0 || absAy == 0.0) return false
-        return absAy * delta < absAp * (1.0 - PROBE_VBOUND_REAL_MIN_REL)
+        return absAy * delta < absAp * (1.0 - PROBE_REAL_MIN_REL)
     }
 
     private fun tryEmitBinaryImplication(col: Int, branchVal: Int, other: Int, otherVal: Int) {
