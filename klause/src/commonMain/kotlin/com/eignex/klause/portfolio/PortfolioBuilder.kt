@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.bnb.BnbTuning
+import com.eignex.klause.bnb.SharedBnbTrees
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
@@ -422,6 +423,7 @@ object PortfolioBuilder {
             acceptedIncumbents = acceptedIncumbents,
             propagationIndexes = propagationIndexes,
             rootLpPoint = if (linear) SharedRootLpPoint() else null,
+            bnbTrees = if (linear && concurrent) SharedBnbTrees(Mutex(true)) else null,
             buildLocalSearchProjection = {
                 LocalSearchPreparation(
                     problem,

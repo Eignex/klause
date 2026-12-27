@@ -301,6 +301,9 @@ internal data class BacktrackWorkerConfig(
                     lpTuning = lpTuning,
                 ),
                 backtrackTuning = backtrackTuning,
+                sharedBnbTrees = matchedPools?.bnbTrees?.takeIf {
+                    searchParams.assumptions.isEmpty && searchParams.assumptions.deductions.isEmpty
+                },
             )
             worker = if (objective != null) {
                 PortfolioWorker.ofMinimize(

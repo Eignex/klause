@@ -6,6 +6,7 @@ import com.eignex.klause.backtrack.PooledGuidanceKind
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.SolutionGuided
+import com.eignex.klause.bnb.SharedBnbTrees
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
@@ -32,6 +33,9 @@ import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
+import kotlin.concurrent.atomics.AtomicBoolean
+import kotlin.concurrent.atomics.AtomicInt
+import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -399,5 +403,51 @@ class BacktrackWorkerConfigTest {
             assertIs<SolveResult.Sat>(pureSatResult)
             assertTrue(pureSatResult.stats.run.backend != "bnb", armLabel)
         }
+    }
+
+    @OptIn(ExperimentalAtomicApi::class)
+    @Test
+    fun `cancelled portfolio run resets shared bnb trees so next invocation solves cleanly`() {
+        val problem = intProblem(
+            Array(6) { IntDomain(0, 1) },
+            Linear(intArrayOf(2, 2, 2, 2, 2, 2), intArrayOf(0, 1, 2, 3, 4, 5), LinearOp.LE, 7),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = longArrayOf(-2L, -2L, -2L, -2L, -2L, -2L))
+        val pools = SharedPools(
+            clauses = null,
+            cuts = null,
+            bounds = null,
+            identity = ModelIdentity.of(problem, objective),
+            bnbTrees = SharedBnbTrees(),
+        )
+        val noCuts = LpConfig(overrides = mapOf(com.eignex.klause.lp.bounding.LpTechnique.CUTS to false))
+        val recipeA = BacktrackCatalog.byLabel("lp-default").editing { it.copy(lpConfig = noCuts) }
+        val recipeB = BacktrackCatalog.byLabel("lp-aggressive").editing { it.copy(lpConfig = noCuts) }
+        val cancelFirst = AtomicBoolean(false)
+        val cancelArmed = AtomicBoolean(true)
+        val lpQueries = AtomicInt(0)
+        val workerA = BacktrackWorkerConfig(recipeA)
+            .withLpQueryObserver { _, _, _ ->
+                if (cancelArmed.load() && lpQueries.addAndFetch(1) >= 2) cancelFirst.store(true)
+            }
+            .materializeAlone(problem, objective, pools)
+        val workerB = BacktrackWorkerConfig(recipeB)
+            .withLpQueryObserver { _, _, _ ->
+                if (cancelArmed.load() && lpQueries.addAndFetch(1) >= 2) cancelFirst.store(true)
+            }
+            .materializeAlone(problem, objective, pools)
+        val portfolio = Portfolio.thompson(workers = listOf(workerA, workerB), lanes = 2).apply {
+            evidenceVerification = null
+        }
+
+        // First invocation cancels mid-B&B after LP queries begin so the shared tree records Stopped.
+        val first = portfolio.minimize(ExecutionControl { cancelFirst.load() })
+        assertTrue(first !is MinimizeResult.Optimal, "expected first invocation to stop before proving optimality")
+
+        // Second invocation on the same portfolio must start from a fresh shared tree and prove optimality.
+        cancelArmed.store(false)
+        val second = portfolio.minimize(ExecutionControl.Never)
+        val opt = assertIs<MinimizeResult.Optimal>(second)
+        assertEquals(-6.0, opt.objective, 1e-6)
     }
 }

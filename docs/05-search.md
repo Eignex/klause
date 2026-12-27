@@ -238,19 +238,24 @@ LP gives 23 with every choice whole. One split settles the problem.
 
 The engine still learns from dead ends. Both LP infeasibility proofs and propagation
 conflicts produce learned clauses that are flushed at the root and shared with peer
-workers alongside cuts, variable bounds and incumbents. A restart returns the current
-subtree to the pool of open nodes, re-solves the tightened root LP, prunes open nodes that
-contradict the root bounds and raises remaining node bounds without losing the global
-bound. Shared LP primal heuristics — directed rounding, diving, crossover, restricted
-sub-LP neighborhoods around the incumbent and a root feasibility pump — supply early
-solutions.
+workers alongside cuts, variable bounds and incumbents, while keeping cutoff-relative
+deductions isolated. An in-root restart returns the active plunge to the pool of open
+nodes without losing the global bound, then re-runs root-level propagation, bounded
+probing, and additional cut rounds using clauses and bounds discovered during early
+search; open nodes contradicted by the tightened root bounds are pruned and the remaining
+frontier lifts its dual bound. Shared LP primal heuristics — directed rounding, diving,
+crossover, restricted sub-LP neighborhoods around the incumbent and a root feasibility
+pump — supply early solutions.
 
-The price of the design is memory for the open nodes. A conditional row joins the LP once
-its Boolean is fixed, and an integer disequality is split into its two sides. Variants of
-the engine handle open integers and numerical [nonlinear
-problems](11-nonlinear-arithmetic.md). A model with scheduling or other combinatorial
-constraints stays with the conflict-driven search, which can still use LP bounds and the
-same primal heuristics at its nodes.
+When multiple cores run compatible LP workers, they cooperate on one open-node frontier
+instead of duplicating the top of the tree: each worker plunges locally for warm-started
+simplex solves while idle workers steal unexplored best-bound nodes and share pseudocosts,
+incumbents, root bounds and global cuts. The price of the design is memory for the open
+nodes. A conditional row joins the LP once its Boolean is fixed, and an integer
+disequality is split into its two sides. Variants of the engine handle open integers and
+numerical [nonlinear problems](11-nonlinear-arithmetic.md). A model with scheduling or
+other combinatorial constraints stays with the conflict-driven search, which can still use
+LP bounds and the same primal heuristics at its nodes.
 
 ## What exhaustion proves
 

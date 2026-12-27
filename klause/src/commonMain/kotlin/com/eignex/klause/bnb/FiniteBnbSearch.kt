@@ -51,6 +51,7 @@ internal class FiniteBnbSearch(
         dfsTieBreak = objective == null,
     ),
     private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
+    private val sharedBnbTrees: SharedBnbTrees? = null,
 ) : SlicePausableSearch, GapBoundedSearch {
 
     private val sink = SolveStatsSink(backend = "bnb", lpProbeRoute = LpRoute.NODE)
@@ -71,6 +72,7 @@ internal class FiniteBnbSearch(
     private var cachedRootCutRounds: Long = 0L
     private var cachedRootCutsAdded: Long = 0L
     private var retainedNodes: Long = 0L
+    private var retainedBnbStats: BnbStats? = null
     private var retainedLpWork: Long = 0L
     private var retainedPropagationWork: Long = 0L
     private var pendingCallback: ((MinimizeResult.WithSample) -> Unit)? = null
@@ -229,8 +231,17 @@ internal class FiniteBnbSearch(
             lpTuning = bnbConfig.lpTuning,
         )) {
             is FiniteBnbAdapter.OpenOutcome.Ready -> {
-                adapter = opened.adapter
-                engine = BnbEngine(opened.adapter, bnbConfig)
+                val readyAdapter = opened.adapter
+                adapter = readyAdapter
+                val registry = sharedBnbTrees
+                val hasAssumptions = !params.assumptions.isEmpty || !params.assumptions.deductions.isEmpty
+                engine = if (registry != null && !hasAssumptions) {
+                    val shared = registry.getOrCreate(readyAdapter.layoutKey(), bnbConfig)
+                    readyAdapter.attachSharedTree(shared)
+                    BnbEngine(readyAdapter, bnbConfig, shared.pseudocosts, shared = shared)
+                } else {
+                    BnbEngine(readyAdapter, bnbConfig)
+                }
                 null
             }
             FiniteBnbAdapter.OpenOutcome.Infeasible ->
@@ -329,12 +340,17 @@ internal class FiniteBnbSearch(
         return when (terminal) {
             is BnbTerminal.Optimal -> SolveResult.Sat(terminal.witness as Sample, snapshot)
             BnbTerminal.Infeasible -> SolveResult.Unsat(stats = snapshot)
-            is BnbTerminal.ExhaustedByCutoff -> bestSample?.let { SolveResult.Sat(it, snapshot) }
-                ?: SolveResult.Unknown(TerminationReason.SearchExhausted, snapshot)
+            is BnbTerminal.ExhaustedByCutoff -> {
+                val sample = bestSample ?: terminal.incumbentWitness as? Sample
+                if (sample != null) SolveResult.Sat(sample, snapshot)
+                else SolveResult.Unknown(TerminationReason.SearchExhausted, snapshot)
+            }
             is BnbTerminal.Unbounded -> SolveResult.Unknown(TerminationReason.Unsupported, snapshot)
             is BnbTerminal.Stopped -> {
                 val reason = if (terminal.reason == TerminationReason.Cancelled) stopReason(stop) else terminal.reason
-                stopSolveResult(reason)
+                val sample = bestSample ?: terminal.incumbentWitness as? Sample
+                if (sample != null) SolveResult.Sat(sample, snapshot)
+                else SolveResult.Unknown(reason, snapshot)
             }
         }
     }
@@ -366,10 +382,18 @@ internal class FiniteBnbSearch(
             is BnbTerminal.ExhaustedByCutoff -> {
                 terminalAppliedGap = terminal.gapClosed
                 terminalGapFloor = if (terminal.gapClosed) terminal.dualBound else Double.POSITIVE_INFINITY
-                recordedExhaustionBound = minOf(terminalGapFloor, terminal.dualBound, terminal.cutoff, bestObjective)
-                val sample = bestSample
-                if (sample != null) {
-                    MinimizeResult.BestFound(sample, bestObjective, TerminationReason.SearchExhausted, snapshot)
+                val sharedSample = terminal.incumbentWitness as? Sample
+                val sharedObj = terminal.incumbentObjective
+                val (sample, obj) = when {
+                    bestSample != null && (sharedObj == null || bestObjective <= sharedObj) ->
+                        bestSample to bestObjective
+                    sharedSample != null && sharedObj != null && sharedObj.isFinite() ->
+                        sharedSample to sharedObj
+                    else -> bestSample to bestObjective
+                }
+                recordedExhaustionBound = minOf(terminalGapFloor, terminal.dualBound, terminal.cutoff, obj)
+                if (sample != null && obj.isFinite()) {
+                    MinimizeResult.BestFound(sample, obj, TerminationReason.SearchExhausted, snapshot)
                 } else {
                     MinimizeResult.Unknown(TerminationReason.SearchExhausted, snapshot)
                 }
@@ -388,7 +412,20 @@ internal class FiniteBnbSearch(
             }
             is BnbTerminal.Stopped -> {
                 val reason = if (terminal.reason == TerminationReason.Cancelled) stopReason(stop) else terminal.reason
-                stopResult(reason)
+                val sharedSample = terminal.incumbentWitness as? Sample
+                val sharedObj = terminal.incumbentObjective
+                val (sample, obj) = when {
+                    bestSample != null && (sharedObj == null || bestObjective <= sharedObj) ->
+                        bestSample to bestObjective
+                    sharedSample != null && sharedObj != null && sharedObj.isFinite() ->
+                        sharedSample to sharedObj
+                    else -> bestSample to bestObjective
+                }
+                if (sample != null && obj.isFinite()) {
+                    MinimizeResult.BestFound(sample, obj, reason, snapshot)
+                } else {
+                    MinimizeResult.Unknown(reason, snapshot)
+                }
             }
         }
     }
@@ -419,11 +456,10 @@ internal class FiniteBnbSearch(
     }
 
     private fun buildStats(): SolveStats {
-        val eng = engine
+        val s = engine?.stats ?: retainedBnbStats
         val ad = adapter
         val base = sink.snapshot()
-        if (eng == null) return base
-        val s = eng.stats
+        if (s == null) return base
         if (ad != null) {
             cachedRootCutRounds = ad.rootCutRoundsRun.toLong()
             cachedRootCutsAdded = ad.rootCutsAddedCount.toLong()
@@ -450,7 +486,12 @@ internal class FiniteBnbSearch(
         fallback = null
         fallbackSolve?.close()
         fallbackSolve = null
-        engine?.let { retainedNodes = it.stats.nodesProcessed }
+        engine?.let {
+            retainedNodes = it.stats.nodesProcessed
+            retainedBnbStats = it.stats
+            it.close()
+        }
+        engine = null
         adapter?.let {
             cachedRootCutRounds = it.rootCutRoundsRun.toLong()
             cachedRootCutsAdded = it.rootCutsAddedCount.toLong()
