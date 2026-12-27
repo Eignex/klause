@@ -101,7 +101,9 @@ internal class BacktrackRepair(val label: String = "standard", val maxDecisions:
         }
         val engine = context.backtrack ?: return null
         val base = context.backtrackParams ?: return null
-        val incumbentObjective = context.incumbentScore ?: context.evaluate(context.incumbent)
+        val incumbentObjective = context.incumbentScore
+            ?: context.bestObjective.takeIf { it.isFinite() }
+            ?: context.evaluate(context.incumbent)
         val pinned = base
             .withAssumptions(context.pinAssumptions)
             .copy(

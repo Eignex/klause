@@ -114,6 +114,8 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
     /** Queue an int-set move on [varId]. */
     fun addIntSet(varId: Int, newValue: Long) {
         if (!allowsInt(varId)) return
+        val deductions = assumptions.deductions
+        if (!deductions.isEmpty && !deductions.admitsInt(varId, newValue)) return
         lane.add(encodeIntSet(varId))
         valueLane.add(newValue)
         cachedList = null
@@ -143,10 +145,14 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
     }
 
     private fun touchesFrozen(parts: List<Move>): Boolean {
+        val deductions = assumptions.deductions
+        val checkDeductions = !deductions.isEmpty
         for (p in parts) {
             when (p) {
                 is Move.BoolFlip -> if (assumptions.isFrozenBool(p.varId)) return true
-                is Move.IntSet -> if (assumptions.isFrozenInt(p.varId)) return true
+                is Move.IntSet -> if (assumptions.isFrozenInt(p.varId) ||
+                    (checkDeductions && !deductions.admitsInt(p.varId, p.newValue))
+                ) return true
                 is Move.RealSet -> {}
                 is Move.Compound -> error("Compound parts must be primitive (BoolFlip/IntSet/RealSet)")
             }

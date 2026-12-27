@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.util.ExecutionControl
 
 /**
  * What local search needs from a model: its factors, the domain each integer column moves over, and the pins
@@ -24,7 +25,7 @@ class LocalSearchModel private constructor(
     val problem: Problem,
     /** The domain each integer column moves over, in column order. Read only. */
     val domains: Array<IntDomain>,
-    private val rootPins: (Assumptions) -> Assumptions?,
+    private val rootPins: (Assumptions, ExecutionControl) -> Assumptions?,
     /** Whether an assignment refuted by [pinsUnder] refutes the model, so local search may report it
      *  infeasible. False when the domains were not declared by the model. */
     val refutesModel: Boolean,
@@ -41,7 +42,10 @@ class LocalSearchModel private constructor(
      * The pins [assumptions] imply together with the root's own, or `null` when root reasoning refutes them. A
      * `null` is a proof only under [refutesModel].
      */
-    fun pinsUnder(assumptions: Assumptions): Assumptions? = rootPins(assumptions)
+    fun pinsUnder(assumptions: Assumptions): Assumptions? = pinsUnder(assumptions, ExecutionControl.Never)
+
+    internal fun pinsUnder(assumptions: Assumptions, cancellation: ExecutionControl): Assumptions? =
+        rootPins(assumptions, cancellation)
 
     /** The two ways a model reaches local search. */
     companion object {
@@ -58,7 +62,7 @@ class LocalSearchModel private constructor(
             return LocalSearchModel(
                 problem = problem,
                 domains = domains,
-                rootPins = { assumptions -> problem.rootPins(assumptions) },
+                rootPins = { assumptions, cancellation -> problem.rootPins(assumptions, cancellation) },
                 refutesModel = domains === root,
                 anchoredSampling = false,
             )
@@ -77,7 +81,7 @@ class LocalSearchModel private constructor(
             return LocalSearchModel(
                 problem,
                 searchWindows(domains),
-                rootPins = { it },
+                rootPins = { assumptions, _ -> assumptions },
                 refutesModel = false,
                 anchoredSampling = true,
             )
@@ -91,23 +95,22 @@ class LocalSearchModel private constructor(
         ): LocalSearchModel {
             selection.requireSource(problem)
             require(domains.size == problem.numIntVars)
-            return LocalSearchModel(problem, searchWindows(domains), { it }, false, true, selection)
+            return LocalSearchModel(
+                problem, searchWindows(domains), { assumptions, _ -> assumptions }, false, true, selection,
+            )
         }
 
-        /** [open] over [problem]'s declared ranges, every open side replaced by the edge of the 63-bit range. */
+        /** [open] over [problem]'s declared ranges, every open side replaced by the edge of the 64-bit range. */
         fun open(problem: Problem): LocalSearchModel =
             open(problem, Array(problem.numIntVars) { problem.declaredSearchDomain(it) })
     }
 }
 
-// Open sides stand at ±2^62 so a domain's width `max - min` stays inside `Long`.
-private const val OPEN_EDGE: Long = 1L shl 62
-
 private fun Problem.declaredSearchDomain(v: Int): IntDomain {
     intDomainOrNull(v)?.let { return it }
     val bounds = intBounds
-    val lo = if (bounds.hasLower(v)) bounds.lower(v) else -OPEN_EDGE
-    val hi = if (bounds.hasUpper(v)) bounds.upper(v) else OPEN_EDGE
+    val lo = if (bounds.hasLower(v)) bounds.lower(v) else Long.MIN_VALUE
+    val hi = if (bounds.hasUpper(v)) bounds.upper(v) else Long.MAX_VALUE
     return IntDomain(lo, hi)
 }
 
@@ -127,14 +130,15 @@ private fun scheduleWindows(
     return domains.copyOf().also { copy -> for (v in windowed) copy[v] = scheduleWindow(domains[v], scheduleWindow) }
 }
 
-private fun BakedProblem.rootPins(assumptions: Assumptions): Assumptions? {
+private fun BakedProblem.rootPins(assumptions: Assumptions, cancellation: ExecutionControl): Assumptions? {
     val root = baked
     if (root is PropagationResult.Unsat) return null
     root as PropagationResult.Implied
     if (assumptions.isEmpty && assumptions.deductions.isEmpty) {
         return if (root.isEmpty) Assumptions.None else root.toAssumptions()
     }
-    return when (val r = propagate(assumptions)) {
+    if (cancellation()) return assumptions
+    return when (val r = propagate(assumptions, cancellation)) {
         is PropagationResult.Unsat -> null
         is PropagationResult.Implied -> assumptions.mergedWith(r.toAssumptions())
     }
