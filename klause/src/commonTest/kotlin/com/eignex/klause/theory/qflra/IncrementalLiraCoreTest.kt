@@ -19,10 +19,10 @@ import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveMetrics
-import com.eignex.klause.simplex.exact.ExactContinuationLimits
-import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.openBounds
 import com.eignex.klause.propagation.startedSession
+import com.eignex.klause.simplex.exact.ExactContinuationLimits
+import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
@@ -672,7 +672,7 @@ class IncrementalLiraCoreTest {
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertTrue(core.atLevel(session.decisionLevel))
             core.enqueueAssertion(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.LE, BigFraction.ZERO, false)),
+                assertNotNull(core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ONE, false)),
                 SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
                 session.decisionLevel,
             )
@@ -681,7 +681,7 @@ class IncrementalLiraCoreTest {
                     core.normalizeRelation(
                         listOf(realTerm(x, 1), realTerm(y, 1)),
                         LinearOp.GE,
-                        BigFraction.ZERO,
+                        BigFraction.ONE,
                         true,
                     ),
                 ),
@@ -797,7 +797,7 @@ class IncrementalLiraCoreTest {
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertTrue(core.atLevel(session.decisionLevel))
             core.enqueueAssertion(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.LE, BigFraction.ZERO, false)),
+                assertNotNull(core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ONE, false)),
                 SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
                 session.decisionLevel,
             )
@@ -806,7 +806,7 @@ class IncrementalLiraCoreTest {
                     core.normalizeRelation(
                         listOf(realTerm(x, 1), realTerm(y, 1)),
                         LinearOp.GE,
-                        BigFraction.ZERO,
+                        BigFraction.ONE,
                         true,
                     ),
                 ),
@@ -949,7 +949,7 @@ class IncrementalLiraCoreTest {
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertTrue(core.atLevel(session.decisionLevel))
             core.enqueueAssertion(
-                assertNotNull(core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.LE, BigFraction.ZERO, false)),
+                assertNotNull(core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ONE, false)),
                 SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
                 session.decisionLevel,
             )
@@ -958,7 +958,7 @@ class IncrementalLiraCoreTest {
                     core.normalizeRelation(
                         listOf(realTerm(x, 1), realTerm(y, 1)),
                         LinearOp.GE,
-                        BigFraction.ZERO,
+                        BigFraction.ONE,
                         true,
                     ),
                 ),
