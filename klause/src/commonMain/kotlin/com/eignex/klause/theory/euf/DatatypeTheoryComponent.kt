@@ -66,8 +66,6 @@ internal data class SelectorAppRecord(
  *   fresh term of a given sort.
  * @param isFiniteNonDatatypeSort Predicate reporting whether a non-datatype sort has finite domain
  *   cardinality (for example `Bool`, or an `Array` whose index and element sorts are both finite).
- * @param arrays Optional companion [ArrayTheoryComponent] used to detect datatype acyclicity cycles
- *   and recursion passing through array-valued fields.
  */
 class DatatypeTheoryComponent(
     private val cc: CongruenceClosureComponent,
@@ -76,8 +74,13 @@ class DatatypeTheoryComponent(
     },
     private val onNewTerm: ((term: Int, sort: Int) -> Unit)? = null,
     private val isFiniteNonDatatypeSort: (sort: Int) -> Boolean = { false },
-    private val arrays: ArrayTheoryComponent? = null,
 ) : SearchComponent {
+    private var arrays: ArrayTheoryComponent? = null
+
+    internal fun attachArrays(arrayTheory: ArrayTheoryComponent) {
+        arrays = arrayTheory
+        recursiveCache.clear()
+    }
     private val sorts = MutableIntObjectMap<DatatypeSortSpec>()
     private val recursiveCache = MutableIntIntMap()
 
@@ -621,9 +624,10 @@ class DatatypeTheoryComponent(
 
                 val targetSort = cc.sortOf(toTerm)
                 val nextRep = cc.representative(toTerm)
+                val arrayTheory = arrays
                 val hasOutgoing = when {
                     sorts[targetSort] != null -> repCtor[nextRep] != null
-                    arrays != null && arrays.isArraySort(targetSort) -> selectsByArrayRep[nextRep] != null
+                    arrayTheory != null && arrayTheory.isArraySort(targetSort) -> selectsByArrayRep[nextRep] != null
                     else -> false
                 }
                 if (!hasOutgoing) continue

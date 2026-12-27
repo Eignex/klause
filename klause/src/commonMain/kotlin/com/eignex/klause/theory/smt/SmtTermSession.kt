@@ -180,8 +180,7 @@ class SmtTermSession(
             equalityLiteralProvider = { ctx, a, b -> sharer.equalityLiteral(ctx, a, b) },
             onNewTerm = { ccNode, sortId -> onDynamicTheoryTerm(ccNode, sortId) },
             isFiniteNonDatatypeSort = ::isFiniteSortId,
-            arrays = arrays,
-        )
+        ).also { it.attachArrays(arrays) }
 
         atoms = SearchAtomRegistry(0)
         branching = HeuristicBooleanBranching(atoms = atoms, prioritizeSourceBools = false)

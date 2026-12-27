@@ -227,8 +227,7 @@ class DatatypeTheoryComponentTest {
         val combined = DatatypeTheoryComponent(
             cc = cc,
             isFiniteNonDatatypeSort = { it == boolSort },
-            arrays = arrays,
-        )
+        ).also { it.attachArrays(arrays) }
         combined.registerDatatypeGroup(
             listOf(dtSortA to listOf(constructor("leaf"), constructor("node", "children" to arrSort))),
         )
@@ -240,7 +239,7 @@ class DatatypeTheoryComponentTest {
         val session = startedSession(0, cc, arrays, combined)
         session.addUnits(cc.equalityLiteral(session, read, node)!!)
 
-        assertIs<SearchResult.Exhausted>(session.solve(0))
+        assertIs<SearchResult.Exhausted>(solveAtRoot(session))
     }
 
     private fun constructor(name: String, vararg fields: Pair<String, Int>) =
