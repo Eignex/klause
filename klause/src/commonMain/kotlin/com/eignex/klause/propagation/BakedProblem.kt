@@ -89,7 +89,7 @@ class BakedProblem internal constructor(
     }
 
     internal val rootDomainsRefuted: Boolean = rootDomainRefutation
-        ?: (!alreadyFolded && modelBounds != null && intersectRootDomains())
+        ?: (hasEmptyRealDomain() || (!alreadyFolded && modelBounds != null && intersectRootDomains()))
 
     private fun intersectRootDomains(): Boolean {
         val reader = RootIntDomainReader(this)

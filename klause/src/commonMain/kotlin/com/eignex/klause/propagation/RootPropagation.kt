@@ -1,6 +1,9 @@
 package com.eignex.klause.propagation
 
+import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.forEachValue
+import com.eignex.klause.ir.intdomain.runBounds
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.util.ExecutionControl
@@ -98,7 +101,7 @@ private fun collectRootPropagation(
         )
     }
 
-    return state.captureRootDeductions(exportFilter)
+    return state.captureRootDeductions(exportFilter, cancellation)
 }
 
 private sealed interface RootPropagationCapture {
@@ -147,13 +150,22 @@ private sealed interface RootPropagationCapture {
     }
 }
 
-internal fun PropagationState.rootDeductions(assumptions: Assumptions): PropagationResult.Implied =
-    captureRootDeductions(assumptions).export(assumptions)
+internal fun PropagationState.rootDeductions(
+    assumptions: Assumptions,
+    cancellation: ExecutionControl = ExecutionControl.Never,
+): PropagationResult.Implied =
+    captureRootDeductions(assumptions, cancellation).export(assumptions)
 
-private fun PropagationState.captureRootDeductions(assumptions: Assumptions): RootPropagationCapture.Deductions =
-    RootPropagationCapture.Deductions(assignments.rootPins(), rootIntDeductions(assumptions))
+private fun PropagationState.captureRootDeductions(
+    assumptions: Assumptions,
+    cancellation: ExecutionControl,
+): RootPropagationCapture.Deductions =
+    RootPropagationCapture.Deductions(assignments.rootPins(), rootIntDeductions(assumptions, cancellation))
 
-private fun PropagationState.rootIntDeductions(assumptions: Assumptions): PropagationResult.Implied {
+private fun PropagationState.rootIntDeductions(
+    assumptions: Assumptions,
+    cancellation: ExecutionControl,
+): PropagationResult.Implied {
     if (problem.numIntVars == 0) return PropagationResult.Implied.EMPTY
     val intKeys = IntArrayList(initialCapacity = 8)
     val intValues = LongArrayList(initialCapacity = 8)
@@ -174,18 +186,19 @@ private fun PropagationState.rootIntDeductions(assumptions: Assumptions): Propag
             intValues.add(domain.min)
             continue
         }
+        val original = rootDomains[variable]
+        if (domain === original) continue
         val values = domain.spanOrNull()
         if (values != null && values.size <= domain.holeCount) {
             val seed = assumptions.deductions
             val previous = seed.intSetKeys.binarySearchInt(variable)
             if (previous < 0 || values.size < seed.intSetOffsets[previous + 1] - seed.intSetOffsets[previous]) {
+                if (!appendIntSetValues(values, cancellation, intSetValues)) break
                 intSetKeys.add(variable)
-                values.forEach { intSetValues.add(it) }
                 intSetOffsets.add(intSetValues.size)
             }
             continue
         }
-        val original = rootDomains[variable]
         val seedMin = maxOf(original.min, assumptions.deductions.intMinOrNull(variable) ?: Long.MIN_VALUE)
         val seedMax = minOf(original.max, assumptions.deductions.intMaxOrNull(variable) ?: Long.MAX_VALUE)
         if (domain.min > seedMin) {
@@ -196,22 +209,8 @@ private fun PropagationState.rootIntDeductions(assumptions: Assumptions): Propag
             intMaxKeys.add(variable)
             intMaxValues.add(domain.max)
         }
-        domain.forEachHole { value ->
-            if (value in original) {
-                var alreadyAssumed = false
-                for (i in 0 until assumptions.deductions.intHoleVarIds.size) {
-                    if (assumptions.deductions.intHoleVarIds[i] == variable &&
-                        assumptions.deductions.intHoleValues[i] == value
-                    ) {
-                        alreadyAssumed = true
-                        break
-                    }
-                }
-                if (!alreadyAssumed) {
-                    intHoleIds.add(variable)
-                    intHoleValues.add(value)
-                }
-            }
+        if (domain.holeCount > 0L && !collectNewHoles(variable, assumptions, cancellation, intHoleIds, intHoleValues)) {
+            break
         }
     }
     return PropagationResult.Implied(
@@ -231,6 +230,72 @@ private fun PropagationState.rootIntDeductions(assumptions: Assumptions): Propag
             intSetValues = intSetValues.toLongArray(),
         ),
     )
+}
+
+private fun appendIntSetValues(
+    values: IntSpan,
+    cancellation: ExecutionControl,
+    out: LongArrayList,
+): Boolean {
+    val start = out.size
+    values.forEachValue { value ->
+        if (cancellation()) {
+            out.truncateTo(start)
+            return false
+        }
+        out.add(value)
+    }
+    return true
+}
+
+// Intersect `domain`'s interior gaps with `original`'s present runs so pre-existing gaps in `original` are skipped.
+private fun PropagationState.collectNewHoles(
+    variable: Int,
+    assumptions: Assumptions,
+    cancellation: ExecutionControl,
+    intHoleIds: IntArrayList,
+    intHoleValues: LongArrayList,
+): Boolean {
+    val origRuns = rootDomains[variable].runBounds()
+    val domRuns = intDomains[variable].runBounds()
+    var oi = 0
+    var di = 0
+    while (oi < origRuns.size && di + 2 < domRuns.size) {
+        if (cancellation()) return false
+        val gapLo = domRuns[di + 1] + 1L
+        val gapHi = domRuns[di + 2] - 1L
+        val oLo = origRuns[oi]
+        val oHi = origRuns[oi + 1]
+        when {
+            oHi < gapLo -> oi += 2
+            gapHi < oLo -> di += 2
+            else -> {
+                val lo = maxOf(oLo, gapLo)
+                val hi = minOf(oHi, gapHi)
+                var value = lo
+                while (true) {
+                    if (cancellation()) return false
+                    if (!isAssumedHole(assumptions, variable, value)) {
+                        intHoleIds.add(variable)
+                        intHoleValues.add(value)
+                    }
+                    if (value == hi) break
+                    value++
+                }
+                if (oHi <= gapHi) oi += 2 else di += 2
+            }
+        }
+    }
+    return true
+}
+
+private fun isAssumedHole(assumptions: Assumptions, variable: Int, value: Long): Boolean {
+    val ids = assumptions.deductions.intHoleVarIds
+    val values = assumptions.deductions.intHoleValues
+    for (i in ids.indices) {
+        if (ids[i] == variable && values[i] == value) return true
+    }
+    return false
 }
 
 // Propagates the model under presolve or parent-root deductions, keeping both seeded and implied facts.

@@ -142,8 +142,9 @@ class PropagationState private constructor(
         bakedRoot?.settledRootDeductions as? PropagationResult.Unsat
 
     /** Whether the root declarations and the initial assumptions could both be installed. */
-    var seeded: Boolean = !(prepared?.rootDomainsRefuted ?: bakedRoot?.rootDomainsRefuted ?: false) &&
-        bakedRootUnsat == null
+    var seeded: Boolean =
+        !(prepared?.rootDomainsRefuted ?: bakedRoot?.rootDomainsRefuted ?: problem.hasEmptyRealDomain()) &&
+            bakedRootUnsat == null
         private set
 
     /**
@@ -152,7 +153,7 @@ class PropagationState private constructor(
      */
     val rootDomains: Array<IntDomain> =
         prepared?.rootDomains ?: bakedRoot?.foldedIntDomains ?: RootIntDomainReader(problem).let { reader ->
-            Array(problem.numIntVars, reader::domain).also { seeded = !reader.refuted }
+            Array(problem.numIntVars, reader::domain).also { if (reader.refuted) seeded = false }
         }
 
     /** Per-int current domain (copy of [rootDomains], narrowed as propagation proceeds). */
