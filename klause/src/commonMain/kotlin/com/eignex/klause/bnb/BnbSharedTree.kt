@@ -147,6 +147,8 @@ internal class BnbSharedTree(
     private var boundPruneExactFloor: BigFraction? = null
     private var prunedByExternalCutoff: Boolean = false
     private var minExternalCutoffApplied: Double = Double.POSITIVE_INFINITY
+    private var minExternalExactCutoffApplied: BigFraction? = null
+    private var externalPruneMissingExact: Boolean = false
     private var lastPrunedCutoff: Double = Double.POSITIVE_INFINITY
     private var lastPrunedExactCutoff: BigFraction? = null
     private var unresolvedLeaves: Long = 0L
@@ -362,12 +364,7 @@ internal class BnbSharedTree(
         return lock.guarded {
             val local = _incumbentObjective
             val localExact = _exactIncumbentObjective
-            val externalTighter = when {
-                !external.isFinite() && externalExact == null -> false
-                !local.isFinite() && localExact == null -> true
-                externalExact != null && localExact != null -> externalExact < localExact
-                else -> external < local
-            }
+            val externalTighter = isStrictlyTighter(external, externalExact, local, localExact)
             if (externalTighter) {
                 BnbCutoffInfo(external, externalExact, externalTighter = true)
             } else {
@@ -460,6 +457,13 @@ internal class BnbSharedTree(
         if (info.externalTighter) {
             prunedByExternalCutoff = true
             minExternalCutoffApplied = minOf(minExternalCutoffApplied, info.cutoff)
+            val ex = info.exactCutoff
+            if (ex != null) {
+                val prev = minExternalExactCutoffApplied
+                if (prev == null || ex < prev) minExternalExactCutoffApplied = ex
+            } else {
+                externalPruneMissingExact = true
+            }
         }
     }
 
@@ -517,11 +521,12 @@ internal class BnbSharedTree(
         var newBound = Double.NEGATIVE_INFINITY
         var newExact: BigFraction? = null
         lock.guarded {
+            if (_terminal != null) return@guarded
             var combinedActive = Double.POSITIVE_INFINITY
             var combinedExact: BigFraction? = null
             var hasFiniteActive = false
             fun foldBound(bound: Double, exact: BigFraction?) {
-                val safeExact = if (bound.isFinite()) exact else null
+                val safeExact = if (bound == Double.NEGATIVE_INFINITY || bound.isNaN()) null else exact
                 if (!hasFiniteActive) {
                     combinedActive = bound
                     combinedExact = safeExact
@@ -532,15 +537,14 @@ internal class BnbSharedTree(
                 }
             }
             for (slot in slots) {
-                if (slot.active) {
-                    foldBound(slot.activeDualBound, slot.activeExactDualBound)
-                }
-                slot.plungeNode?.let { plunge ->
-                    foldBound(plunge.dualBound, plunge.exactDualBound)
-                }
+                if (slot.active) foldBound(slot.activeDualBound, slot.activeExactDualBound)
+                slot.plungeNode?.let { foldBound(it.dualBound, it.exactDualBound) }
             }
-            if (unresolvedLeaves > 0L) {
-                foldBound(unresolvedBound, unresolvedExactBound)
+            if (unresolvedLeaves > 0L) foldBound(unresolvedBound, unresolvedExactBound)
+            // Cap the published lower bound by the known feasible objective and every non-infeasible prune floor
+            // once search has started or open work exists.
+            if (!tree.isEmpty || hasFiniteActive || rootInitialized) {
+                foldKnownFloors(::foldBound)
             }
             if (!hasFiniteActive) {
                 combinedActive = Double.POSITIVE_INFINITY
@@ -560,15 +564,18 @@ internal class BnbSharedTree(
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
     fun checkGapClosed(adapter: BnbNodeAdapter): BnbTerminal? {
         val extCutoff = adapter.externalIncumbentCutoff()
+        val extExactCutoff = adapter.externalIncumbentExactCutoff()
         return lock.guarded {
             _terminal?.let { return@guarded it }
             val witness = _incumbentWitness ?: return@guarded null
-            if (!_incumbentObjective.isFinite()) return@guarded null
-            if (extCutoff < _incumbentObjective) return@guarded null
-            if (prunedByExternalCutoff && minExternalCutoffApplied < _incumbentObjective) return@guarded null
+            if (!_incumbentObjective.isFinite() && _exactIncumbentObjective == null) return@guarded null
+            if (isStrictlyTighter(extCutoff, extExactCutoff, _incumbentObjective, _exactIncumbentObjective)) {
+                return@guarded null
+            }
+            if (externalPruneDominatesLocal()) return@guarded null
             val bound = tree.globalDualBound
-            if (!bound.isFinite()) return@guarded null
             val exactBound = tree.globalExactDualBound
+            if (!bound.isFinite() && exactBound == null) return@guarded null
             val boundClosed = isBoundPruned(
                 bound,
                 exactBound,
@@ -579,14 +586,18 @@ internal class BnbSharedTree(
             val gapClosedNow = !boundClosed &&
                 adapter.closesGap(_incumbentObjective, _exactIncumbentObjective, bound, exactBound)
             if (!boundClosed && !gapClosedNow) return@guarded null
-            val isGapClosed = (appliedGapPrune && gapFloor < _incumbentObjective) || gapClosedNow
-            val effBound = minOf(bound, gapFloor, boundPruneFloor)
-            val effExact = when {
-                effBound == bound && bound < gapFloor && bound < boundPruneFloor -> exactBound
-                effBound == gapFloor && gapFloor <= boundPruneFloor -> gapExactFloor
-                effBound == boundPruneFloor -> boundPruneExactFloor
-                else -> exactBound
-            }
+            val isGapClosed = (
+                appliedGapPrune &&
+                    isStrictlyTighter(gapFloor, gapExactFloor, _incumbentObjective, _exactIncumbentObjective)
+                ) || gapClosedNow
+            val effBound = minOf(bound, gapFloor, boundPruneFloor, _incumbentObjective)
+            val effExact = weakerExactAtFloor(
+                floor = effBound,
+                treeBound = bound,
+                treeExact = exactBound,
+                includeTree = true,
+                includeIncumbent = true,
+            )
             val result = BnbTerminal.Optimal(
                 objective = _incumbentObjective,
                 exactObjective = _exactIncumbentObjective,
@@ -638,11 +649,10 @@ internal class BnbSharedTree(
             recordExternalPruneLocked(cutoffInfo)
         }
         val witness = _incumbentWitness
-        val externalDominates = prunedByExternalCutoff && (
-            !_incumbentObjective.isFinite() || minExternalCutoffApplied < _incumbentObjective
-            )
+        val externalDominates = externalPruneDominatesLocal()
+        val hasLocalIncumbent = _incumbentObjective.isFinite() || _exactIncumbentObjective != null
         val unresolvedClosedByIncumbent = unresolvedLeaves > 0L && witness != null &&
-            _incumbentObjective.isFinite() && unresolvedBound.isFinite() && !externalDominates && (
+            hasLocalIncumbent && (unresolvedBound.isFinite() || unresolvedExactBound != null) && !externalDominates && (
                 isBoundPruned(
                     unresolvedBound,
                     unresolvedExactBound,
@@ -664,28 +674,30 @@ internal class BnbSharedTree(
                 exactIncumbentObjective = _exactIncumbentObjective,
                 incumbentWitness = witness,
                 dualBound = minOf(tree.globalDualBound, unresolvedBound),
-                exactDualBound = if (unresolvedBound < tree.globalDualBound) {
-                    unresolvedExactBound
-                } else {
-                    tree.globalExactDualBound
+                exactDualBound = when {
+                    unresolvedBound < tree.globalDualBound -> unresolvedExactBound
+                    tree.globalDualBound < unresolvedBound -> tree.globalExactDualBound
+                    else -> weakerExactBound(tree.globalExactDualBound, unresolvedExactBound)
                 },
             )
             unresolvedLeaves > 0L && unresolvedClosedByIncumbent -> {
                 val bestWitness = requireNotNull(witness)
                 val effDual = minOf(unresolvedBound, gapFloor, boundPruneFloor, _incumbentObjective)
-                val viaGap = (appliedGapPrune && gapFloor < _incumbentObjective) || !isBoundPruned(
+                val viaGap = (
+                    appliedGapPrune &&
+                        isStrictlyTighter(gapFloor, gapExactFloor, _incumbentObjective, _exactIncumbentObjective)
+                    ) || !isBoundPruned(
                     unresolvedBound,
                     unresolvedExactBound,
                     _incumbentObjective,
                     _exactIncumbentObjective,
                     boundPruningTolerance,
                 )
-                val effExact = when {
-                    effDual >= _incumbentObjective -> _exactIncumbentObjective
-                    effDual == unresolvedBound -> unresolvedExactBound
-                    effDual == gapFloor -> gapExactFloor
-                    else -> boundPruneExactFloor
-                }
+                val effExact = weakerExactAtFloor(
+                    floor = effDual,
+                    includeIncumbent = true,
+                    includeUnresolved = true,
+                )
                 BnbTerminal.Optimal(
                     objective = _incumbentObjective,
                     exactObjective = _exactIncumbentObjective,
@@ -697,29 +709,31 @@ internal class BnbSharedTree(
             }
             externalDominates -> {
                 val effDual = minOf(gapFloor, boundPruneFloor, minExternalCutoffApplied)
-                val usedGap = appliedGapPrune && gapFloor < minExternalCutoffApplied
+                val extExact = if (externalPruneMissingExact) null else minExternalExactCutoffApplied
+                val usedGap = appliedGapPrune &&
+                    isStrictlyTighter(gapFloor, gapExactFloor, minExternalCutoffApplied, extExact)
+                val effExact = weakerExactAtFloor(
+                    floor = effDual,
+                    includeExternal = true,
+                )
                 BnbTerminal.ExhaustedByCutoff(
                     cutoff = minExternalCutoffApplied,
                     dualBound = effDual,
-                    exactDualBound = when {
-                        effDual >= minExternalCutoffApplied -> null
-                        effDual == gapFloor -> gapExactFloor
-                        else -> boundPruneExactFloor
-                    },
+                    exactDualBound = effExact,
                     gapClosed = usedGap,
                     incumbentObjective = _incumbentObjective.takeIf { it.isFinite() },
                     exactIncumbentObjective = _exactIncumbentObjective,
                     incumbentWitness = witness,
                 )
             }
-            witness != null && _incumbentObjective.isFinite() -> {
+            witness != null && hasLocalIncumbent -> {
                 val effDual = minOf(gapFloor, boundPruneFloor, _incumbentObjective)
-                val usedGap = appliedGapPrune && gapFloor < _incumbentObjective
-                val effExact = when {
-                    effDual >= _incumbentObjective -> _exactIncumbentObjective
-                    effDual == gapFloor -> gapExactFloor
-                    else -> boundPruneExactFloor
-                }
+                val usedGap = appliedGapPrune &&
+                    isStrictlyTighter(gapFloor, gapExactFloor, _incumbentObjective, _exactIncumbentObjective)
+                val effExact = weakerExactAtFloor(
+                    floor = effDual,
+                    includeIncumbent = true,
+                )
                 BnbTerminal.Optimal(
                     objective = _incumbentObjective,
                     exactObjective = _exactIncumbentObjective,
@@ -795,6 +809,82 @@ internal class BnbSharedTree(
             if (origin != excludeSlotId) out.add(row)
         }
         out to size
+    }
+
+    private fun isStrictlyTighter(
+        candidate: Double,
+        candidateExact: BigFraction?,
+        reference: Double,
+        referenceExact: BigFraction?,
+    ): Boolean = when {
+        !candidate.isFinite() && candidateExact == null -> false
+        !reference.isFinite() && referenceExact == null -> true
+        candidateExact != null && referenceExact != null -> candidateExact < referenceExact
+        else -> candidate < reference
+    }
+
+    private inline fun foldKnownFloors(fold: (Double, BigFraction?) -> Unit) {
+        if (_incumbentObjective.isFinite() || _exactIncumbentObjective != null) {
+            fold(_incumbentObjective, _exactIncumbentObjective)
+        }
+        if (appliedGapPrune) {
+            fold(gapFloor, gapExactFloor)
+        }
+        if (boundPruneFloor.isFinite()) {
+            fold(boundPruneFloor, boundPruneExactFloor)
+        }
+        if (prunedByExternalCutoff) {
+            val extExact = if (externalPruneMissingExact) null else minExternalExactCutoffApplied
+            fold(minExternalCutoffApplied, extExact)
+        }
+    }
+
+    private fun externalPruneDominatesLocal(): Boolean {
+        val local = _incumbentObjective
+        val localExact = _exactIncumbentObjective
+        val exactExt = minExternalExactCutoffApplied
+        return when {
+            !prunedByExternalCutoff -> false
+            !local.isFinite() && localExact == null -> true
+            exactExt != null && localExact != null && exactExt < localExact -> true
+            !externalPruneMissingExact && exactExt != null && localExact != null -> false
+            else -> minExternalCutoffApplied < local
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun weakerExactAtFloor(
+        floor: Double,
+        treeBound: Double = Double.POSITIVE_INFINITY,
+        treeExact: BigFraction? = null,
+        includeTree: Boolean = false,
+        includeIncumbent: Boolean = false,
+        includeUnresolved: Boolean = false,
+        includeExternal: Boolean = false,
+    ): BigFraction? {
+        var found = false
+        var best: BigFraction? = null
+        fun consider(active: Boolean, bound: Double, exact: BigFraction?) {
+            if (!active || bound != floor) return
+            if (!found) {
+                best = exact
+                found = true
+            } else {
+                best = weakerExactBound(best, exact)
+            }
+        }
+        consider(includeTree, treeBound, treeExact)
+        consider(
+            includeIncumbent && (_incumbentObjective.isFinite() || _exactIncumbentObjective != null),
+            _incumbentObjective,
+            _exactIncumbentObjective,
+        )
+        consider(includeUnresolved && unresolvedLeaves > 0L, unresolvedBound, unresolvedExactBound)
+        consider(appliedGapPrune, gapFloor, gapExactFloor)
+        consider(boundPruneFloor.isFinite(), boundPruneFloor, boundPruneExactFloor)
+        val extExact = if (externalPruneMissingExact) null else minExternalExactCutoffApplied
+        consider(includeExternal && prunedByExternalCutoff, minExternalCutoffApplied, extExact)
+        return best
     }
 
     private fun weakerExactBound(a: BigFraction?, b: BigFraction?): BigFraction? =
