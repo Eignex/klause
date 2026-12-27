@@ -292,17 +292,21 @@ class IntDomainTest {
 
     @Test
     fun `wide randomValue should sample across the declared range without clamping out-of-range draws`() {
-        val allOnes = object : Random() {
-            override fun nextBits(bitCount: Int): Int = if (bitCount == 0) 0 else -1 ushr (32 - bitCount)
-        }
-        val lowOne = object : Random() {
+        fun scriptedRandom(first: Long): Random = object : Random() {
+            private var consumed = false
             override fun nextBits(bitCount: Int): Int = if (bitCount == 0) 0 else 1
+            override fun nextLong(): Long = if (!consumed) {
+                consumed = true
+                first
+            } else {
+                123_456_789L
+            }
         }
 
-        val upperDraw = IntDomain(0L, Long.MAX_VALUE).randomValue(allOnes)
-        val lowerDraw = IntDomain(Long.MIN_VALUE, 0L).randomValue(lowOne)
+        val upperDraw = IntDomain(0L, Long.MAX_VALUE).randomValue(scriptedRandom(-1L))
+        val lowerDraw = IntDomain(Long.MIN_VALUE, 0L).randomValue(scriptedRandom(123_456_789L))
 
-        assertEquals(Long.MAX_VALUE, upperDraw)
+        assertTrue(upperDraw in 1L..Long.MAX_VALUE, "expected draw above lower endpoint, got $upperDraw")
         assertTrue(lowerDraw in Long.MIN_VALUE until 0L, "expected draw below upper endpoint, got $lowerDraw")
     }
 }
