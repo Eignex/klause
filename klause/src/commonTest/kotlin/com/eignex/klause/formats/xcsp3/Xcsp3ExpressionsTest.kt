@@ -3,7 +3,9 @@ package com.eignex.klause.formats.xcsp3
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.propagation.PropagationResult
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -94,6 +96,59 @@ class Xcsp3ExpressionsTest {
         )
         assertEquals(true, acyclic.intVarNames.getValue("z") in acyclic.definedVars)
     }
+
+    @Test
+    fun `disjunction lowering should be independent of operand order for nonlinear terms`() {
+        val cases = listOf(
+            Triple(
+                "or(eq(mul(x,y),z),in(t,{0}))",
+                "or(in(t,{0}),eq(mul(x,y),z))",
+                listOf(
+                    listOf(2L, 1L, 2L, 1L) to true,
+                    listOf(2L, 1L, 3L, 0L) to true,
+                    listOf(2L, 1L, 3L, 1L) to false,
+                ),
+            ),
+            Triple(
+                "or(eq(mul(x,y),z),eq(t,0))",
+                "or(in(t,{0}),eq(mul(x,y),z))",
+                listOf(
+                    listOf(2L, 1L, 2L, 1L) to true,
+                    listOf(2L, 1L, 3L, 0L) to true,
+                    listOf(2L, 1L, 3L, 1L) to false,
+                ),
+            ),
+            Triple(
+                "or(eq(mul(x,y),1),in(t,{0}))",
+                "or(in(t,{0}),eq(mul(x,y),1))",
+                listOf(
+                    listOf(1L, 1L, 2L, 1L) to true,
+                    listOf(2L, 1L, 2L, 0L) to true,
+                    listOf(2L, 1L, 2L, 1L) to false,
+                ),
+            ),
+        )
+        for ((subject, reference, assignments) in cases) {
+            val subjectProblem = parseFourVar(subject).problem
+            val referenceProblem = parseFourVar(reference).problem
+
+            assertEquals(referenceProblem.numIntVars, subjectProblem.numIntVars, subject)
+            assertEquals(referenceProblem.numBoolVars, subjectProblem.numBoolVars, subject)
+            assertEquals(referenceProblem.factors.size, subjectProblem.factors.size, subject)
+            val baked = subjectProblem.bake()
+            for ((values, expectedSat) in assignments) {
+                val result = baked.solve(0 to values[0], 1 to values[1], 2 to values[2], 3 to values[3])
+                assertEquals(expectedSat, result is SolveResult.Sat, "$subject: $values")
+            }
+        }
+    }
+
+    private fun parseFourVar(expression: String): Xcsp3Problem = Xcsp3.parse(
+        """<instance><variables><var id="x">0..3</var><var id="y">0..3</var>
+            <var id="z">0..3</var><var id="t">0..3</var></variables>
+            <constraints><intension>$expression</intension></constraints></instance>""",
+        settings = ProblemSettings(),
+    )
 
     private fun assertMembers(constraint: String, expected: Set<Long>) {
         val problem = parse(constraint).problem

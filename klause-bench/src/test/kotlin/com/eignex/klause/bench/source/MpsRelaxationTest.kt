@@ -187,7 +187,7 @@ ENDATA
         val model = Mps.parse(relaxed)
         val byName = model.variables.associateBy { it.name }
 
-        assertEquals(0.0 to -2.0, byName.getValue("x_neg_ui").let { it.lower to it.upper })
+        assertEquals(null to -2.0, byName.getValue("x_neg_ui").let { it.lower to it.upper })
         assertEquals(0.0 to 5.0, byName.getValue("x_semi_d").let { it.lower to it.upper })
         assertEquals(0.0 to 8.0, byName.getValue("x_fx_d").let { it.lower to it.upper })
         assertEquals(relaxed, MpsRelaxation.transform(relaxed))

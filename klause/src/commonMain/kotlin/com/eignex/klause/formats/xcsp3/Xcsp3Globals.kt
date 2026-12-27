@@ -52,78 +52,135 @@ internal fun Compiler.Builder.element(e: XmlElement) {
     e.child("matrix")?.let { return elementMatrix(e, it) }
     val offset = selectionOffset(e)
     requireAnySelectionRank(e)
-    val idx = singleTermVar(
-        e.child("index")?.textContent
-            ?: throw UnsupportedXcsp3Exception("element: missing <index>"),
-    )
     // An all-constant `<list>` becomes a constant-array Element with incremental support counts; fixed variables
     // would take the variable-array path, which is quadratic when the result domain is wide.
-    val constArr = parseInts(requireNotNull(e.child("list")).textContent)?.widenToLong()
-    val vars = if (constArr == null) listVars(e) else null
+    val listText = requireNotNull(e.child("list")).textContent
+    val constArr = parseInts(listText)?.widenToLong()
+    val vars = if (constArr == null) refList(listText) else null
     val arr = constArr ?: requireNotNull(vars).widenToLong()
-    val arrIsVars = constArr == null
-    // The selected element arr[idx] is constrained either directly to a <value> (the eq form)
-    // or by a <condition> `(op, operand)` on a fresh var bound to it.
-    val selectionKey = ElementSelectionKey(idx, arrIsVars, offset, arr.toList())
+    val indexEl = e.child("index")
     val condEl = e.child("condition")
+    val valueText = if (condEl == null) {
+        e.child("value")?.textContent?.trim()
+            ?: throw UnsupportedXcsp3Exception("element: missing <value> or <condition>")
+    } else {
+        null
+    }
+    if (arr.isEmpty()) {
+        indexEl?.let { singleTermVar(it.textContent) }
+        valueText?.let { singleTermVar(it) }
+        factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        return
+    }
+    // Omitting `<index>` makes the position existential (XCSP3 element membership).
+    val idx = if (indexEl != null) singleTermVar(indexEl.textContent) else newAuxVar(0L, (arr.size - 1).toLong())
+    val effectiveOffset = if (indexEl != null) offset else 0
+    val selectionKey = indexEl?.let { ElementSelectionKey(idx, constArr == null, effectiveOffset, arr.toList()) }
     if (condEl != null) {
-        val selected = elementSelections.getOrPut(selectionKey) {
-            val lo: Long
-            val hi: Long
-            if (constArr != null) {
-                lo = constArr.min()
-                hi = constArr.max()
-            } else {
-                val v = requireNotNull(vars)
-                lo = domainMin(v)
-                hi = domainMin(v) + domainSpan(v) - 1
-            }
-            val fresh = newAuxVar(lo, hi)
-            definedVars.add(fresh)
-            factors.add(
-                Element(idx = idx, result = fresh, arr = arr, arrIsVars = arrIsVars, indexOffset = offset),
-            )
-            fresh
-        }
+        val selected = selectElementConditionVar(idx, effectiveOffset, constArr, vars, arr, selectionKey)
         postCondition(intArrayOf(1), intArrayOf(selected), condEl.textContent.trim())
-        return
+    } else {
+        val result = singleTermVar(requireNotNull(valueText))
+        postElementValue(idx, effectiveOffset, arr, constArr == null, result, selectionKey)
     }
-    val value = e.child("value")?.textContent?.trim()
-        ?: throw UnsupportedXcsp3Exception("element: missing <value> or <condition>")
-    val result = singleTermVar(value)
-    val existing = elementSelections[selectionKey]
-    if (existing != null) {
-        if (existing != result) {
-            factors.add(Linear(intArrayOf(1, -1), intArrayOf(result, existing), LinearOp.EQ, 0))
-        }
-        return
-    }
-    definedVars.add(result)
-    elementSelections[selectionKey] = result
-    factors.add(
-        Element(idx = idx, result = result, arr = arr, arrIsVars = arrIsVars, indexOffset = offset),
-    )
 }
 
-@Suppress("ThrowsCount") // one guard per unsupported shape (bad index, empty constant/variable matrix)
+private fun Compiler.Builder.postElementValue(
+    idx: Int,
+    offset: Int,
+    arr: LongArray,
+    arrIsVars: Boolean,
+    result: Int,
+    selectionKey: ElementSelectionKey?,
+) {
+    if (selectionKey != null) {
+        val existing = elementSelections[selectionKey]
+        if (existing != null) {
+            if (existing != result) {
+                factors.add(Linear(intArrayOf(1, -1), intArrayOf(result, existing), LinearOp.EQ, 0))
+            }
+            return
+        }
+        definedVars.add(result)
+        elementSelections[selectionKey] = result
+    }
+    factors.add(Element(idx = idx, result = result, arr = arr, arrIsVars = arrIsVars, indexOffset = offset))
+}
+
+private fun Compiler.Builder.selectElementConditionVar(
+    idx: Int,
+    offset: Int,
+    constArr: LongArray?,
+    vars: IntArray?,
+    arr: LongArray,
+    selectionKey: ElementSelectionKey?,
+): Int {
+    val create = {
+        val lo: Long
+        val hi: Long
+        if (constArr != null) {
+            lo = constArr.min()
+            hi = constArr.max()
+        } else {
+            val v = requireNotNull(vars)
+            lo = domainMin(v)
+            hi = domainMin(v) + domainSpan(v) - 1
+        }
+        val fresh = newAuxVar(lo, hi)
+        definedVars.add(fresh)
+        factors.add(
+            Element(idx = idx, result = fresh, arr = arr, arrIsVars = constArr == null, indexOffset = offset),
+        )
+        fresh
+    }
+    return if (selectionKey != null) elementSelections.getOrPut(selectionKey, create) else create()
+}
+
+private data class MatrixIndex(val row: Int, val col: Int, val rowOffset: Int, val colOffset: Int)
+
+private fun Compiler.Builder.matrixIndexVars(indexEl: XmlElement): Pair<Int, Int> {
+    val idxTokens = indexEl.textContent.splitWhitespace()
+    if (idxTokens.size != 2) throw UnsupportedXcsp3Exception("element: matrix needs a 2-D <index>")
+    return singleTermVar(idxTokens[0]) to singleTermVar(idxTokens[1])
+}
+
 internal fun Compiler.Builder.elementMatrix(e: XmlElement, matrix: XmlElement) {
     requireAnySelectionRank(e)
     val (rowOffset, colOffset) = matrixAxisOffsets(e, matrix)
-    val idxTokens = requireNotNull(e.child("index")).textContent.splitWhitespace()
-    if (idxTokens.size != 2) throw UnsupportedXcsp3Exception("element: matrix needs a 2-D <index>")
-    val i = singleTermVar(idxTokens[0])
-    val j = singleTermVar(idxTokens[1])
+    val indexEl = e.child("index")
     val v = singleTermVar(requireNotNull(e.child("value")).textContent)
+    val explicitIndex = indexEl != null
 
     val constRows = constMatrixRows(matrix.textContent)
     if (constRows != null) {
         if (constRows.isEmpty()) throw UnsupportedXcsp3Exception("element: empty <matrix>")
-        elementConstantMatrix(constRows, i, j, v, rowOffset, colOffset)
+        val index = if (indexEl != null) {
+            val (i, j) = matrixIndexVars(indexEl)
+            MatrixIndex(i, j, rowOffset, colOffset)
+        } else {
+            val maxCols = constRows.maxOf { it.size }
+            if (maxCols == 0) {
+                factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+                return
+            }
+            MatrixIndex(newAuxVar(0L, (constRows.size - 1).toLong()), newAuxVar(0L, (maxCols - 1).toLong()), 0, 0)
+        }
+        elementConstantMatrix(constRows, index.row, index.col, v, index.rowOffset, index.colOffset)
+        if (explicitIndex && constRows.any { it.isNotEmpty() }) definedVars.add(v)
         return
     }
     val rows = matrixRows(matrix.textContent)
     if (rows.isEmpty()) throw UnsupportedXcsp3Exception("element: empty <matrix>")
-    elementVarMatrix(rows, i, j, v, rowOffset, colOffset)
+    val index = if (indexEl != null) {
+        val (i, j) = matrixIndexVars(indexEl)
+        MatrixIndex(i, j, rowOffset, colOffset)
+    } else {
+        val nCols = rows[0].size
+        require(nCols > 0 && rows.all { it.size == nCols }) { "element: empty or ragged <matrix>" }
+        MatrixIndex(newAuxVar(0L, (rows.size - 1).toLong()), newAuxVar(0L, (nCols - 1).toLong()), 0, 0)
+    }
+    elementVarMatrix(rows, index.row, index.col, v, index.rowOffset, index.colOffset)
+    if (explicitIndex) definedVars.add(v)
 }
 
 // Null for an array reference or a matrix with variable entries.
@@ -155,7 +212,6 @@ internal fun Compiler.Builder.elementVarMatrix(
     }
     val index = newAuxVar(0L, cells - 1L)
     definedVars.add(index)
-    definedVars.add(v)
     factors.add(
         Linear(
             longArrayOf(nCols.toLong(), 1L, -1L), intArrayOf(i, j, index),
@@ -176,17 +232,23 @@ internal fun Compiler.Builder.channel(e: XmlElement) {
     val valueEl = e.child("value")
     if (valueEl != null) {
         require(lists.size == 1) { "channel: <value> needs exactly one <list>" }
-        val start = lists[0].attr("startIndex").ifBlank { "0" }.toInt()
+        val start = selectionOffset(e)
         return channelValue(refList(lists[0].textContent), singleTermVar(valueEl.textContent), start)
     }
-    when (lists.size) {
-        1 -> {
-            val f = refList(lists[0].textContent)
-            val start = lists[0].attr("startIndex").ifBlank { "0" }.toInt()
+    when {
+        lists.isEmpty() && e.children.isEmpty() && e.textContent.isNotBlank() -> {
+            val f = refList(e.textContent)
+            val start = selectionOffset(e)
             factors.add(Inverse(f = f, g = f, fOffset = start, gOffset = start))
         }
 
-        2 -> {
+        lists.size == 1 -> {
+            val f = refList(lists[0].textContent)
+            val start = selectionOffset(e)
+            factors.add(Inverse(f = f, g = f, fOffset = start, gOffset = start))
+        }
+
+        lists.size == 2 -> {
             val f = refList(lists[0].textContent)
             val g = refList(lists[1].textContent)
             val fStart = lists[0].attr("startIndex").ifBlank { "0" }.toInt()
@@ -249,42 +311,56 @@ internal fun Compiler.Builder.cumulative(e: XmlElement) {
     require(durations.size == starts.size && resources.size == starts.size) {
         "cumulative: <origins>/<lengths>/<heights> length mismatch"
     }
+    require(durations.all { it >= 0L }) { "cumulative: negative length" }
+    require(resources.all { it >= 0L }) { "cumulative: negative height" }
     val condEl = e.child("condition")
         ?: throw UnsupportedXcsp3Exception("cumulative: unsupported form (no single <condition>)")
     val (op, cap, capVar) = sumCondition(condEl.textContent.trim())
     if (op != LinearOp.LE) {
         throw UnsupportedXcsp3Exception("cumulative: only (le, capacity) and (lt, capacity) conditions supported")
     }
-    if (capVar != null && cap != 0L && domains[capVar].max <= 0L) {
-        // Strict `(lt, c)` requires `0 < c`, so a non-positive capacity domain is infeasible.
-        factors.add(Linear(longArrayOf(1L), intArrayOf(capVar), LinearOp.GE, 1L))
-    } else {
-        val (effectiveCap, effectiveCapVar) = when {
-            capVar == null -> cap to -1
-            cap == 0L -> domains[capVar].max to capVar
-            else -> {
-                val dom = domains[capVar]
-                val lo = if (dom.min > 0L) dom.min + cap else 0L
-                val hi = dom.max + cap
-                val adjusted = newAuxVar(lo, hi)
-                val coeffs = longArrayOf(1L, -1L)
-                val vars = intArrayOf(adjusted, capVar)
-                factors.add(Linear(coeffs, vars, LinearOp.EQ, cap))
-                defineLinear(adjusted, coeffs, vars, cap)
-                hi to adjusted
+    when {
+        capVar == null && cap < 0L ->
+            // Nonnegative heights keep usage >= 0 at every time point, so a negative upper bound is infeasible.
+            factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+
+        capVar != null && domains[capVar].max < -cap ->
+            // Effective capacity `capVar + cap` must stay >= 0, so a capacity domain below `-cap` is infeasible.
+            factors.add(Linear(longArrayOf(1L), intArrayOf(capVar), LinearOp.GE, -cap))
+
+        else -> {
+            val (effectiveCap, effectiveCapVar) = when {
+                capVar == null -> cap to -1
+                cap == 0L -> {
+                    if (domains[capVar].min < 0L) {
+                        factors.add(Linear(longArrayOf(1L), intArrayOf(capVar), LinearOp.GE, 0L))
+                    }
+                    domains[capVar].max to capVar
+                }
+                else -> {
+                    val dom = domains[capVar]
+                    val lo = if (dom.min > 0L) dom.min + cap else 0L
+                    val hi = dom.max + cap
+                    val adjusted = newAuxVar(lo, hi)
+                    val coeffs = longArrayOf(1L, -1L)
+                    val vars = intArrayOf(adjusted, capVar)
+                    factors.add(Linear(coeffs, vars, LinearOp.EQ, cap))
+                    defineLinear(adjusted, coeffs, vars, cap)
+                    hi to adjusted
+                }
             }
+            factors.add(
+                Cumulative(
+                    starts = starts,
+                    durations = durations,
+                    resources = resources,
+                    capacity = effectiveCap,
+                    durationVars = durationVars,
+                    resourceVars = resourceVars,
+                    capacityVar = effectiveCapVar,
+                ),
+            )
         }
-        factors.add(
-            Cumulative(
-                starts = starts,
-                durations = durations,
-                resources = resources,
-                capacity = effectiveCap,
-                durationVars = durationVars,
-                resourceVars = resourceVars,
-                capacityVar = effectiveCapVar,
-            ),
-        )
     }
     e.child("ends")?.let { endsEl ->
         val ends = refList(endsEl.textContent)
@@ -402,16 +478,16 @@ internal fun Compiler.Builder.matrixRows(text: String): List<IntArray> {
     require(specs.size == 2 && t.substring(i).isBlank()) {
         "<matrix> reference '$t' must be a single 2-D array reference"
     }
-    val dims = arrayDims[base]
-    val rowIdx = matrixAxis(base, specs[0], dims?.getOrNull(0))
-    val colIdx = matrixAxis(base, specs[1], dims?.getOrNull(1))
+    val shape = arrayShapes[base]
+    val rowIdx = matrixAxis(base, specs[0], shape?.dims?.getOrNull(0), shape?.startIndex ?: 0)
+    val colIdx = matrixAxis(base, specs[1], shape?.dims?.getOrNull(1), shape?.startIndex ?: 0)
     return rowIdx.map { r -> IntArray(colIdx.size) { j -> ref("$base[$r][${colIdx[j]}]") } }
 }
 
-private fun matrixAxis(base: String, spec: String, dimSize: Int?): IntArray = when {
+private fun matrixAxis(base: String, spec: String, dimSize: Int?, startIndex: Int): IntArray = when {
     spec.isEmpty() -> {
         val n = dimSize ?: throw UnsupportedXcsp3Exception("<matrix>: array '$base' has no declared shape")
-        IntArray(n) { it }
+        IntArray(n) { startIndex + it }
     }
 
     ".." in spec -> {
@@ -525,8 +601,8 @@ internal fun Compiler.Builder.cardinality(e: XmlElement) {
         parseInts(valuesEl.textContent)
             ?: throw UnsupportedXcsp3Exception("cardinality: non-constant <values>")
         ).widenToLong()
-    // closed="true" additionally forbids any variable taking a value outside <values>.
-    val closed = valuesEl.attr("closed").equals("true", ignoreCase = true)
+    // XCSP3 defaults `closed` to true, forbidding values outside <values> unless closed="false".
+    val closed = cardinalityClosed(e, valuesEl)
     val occursText = requireNotNull(e.child("occurs")).textContent.trim()
     val occTokens = occursText.splitWhitespace()
     val exact = parseInts(occursText)
@@ -713,6 +789,15 @@ internal fun Compiler.Builder.precedence(e: XmlElement) {
             factors.add(Clause(eqLast))
         }
     }
+}
+
+private fun cardinalityClosed(element: XmlElement, valuesEl: XmlElement): Boolean {
+    val standard = parseBooleanAttr(valuesEl.attr("closed"), "cardinality", "closed")
+    val legacy = parseBooleanAttr(element.attr("closed"), "cardinality", "closed")
+    if (standard != null && legacy != null && standard != legacy) {
+        throw UnsupportedXcsp3Exception("cardinality: conflicting closed attributes")
+    }
+    return standard ?: legacy ?: true
 }
 
 private fun precedenceCovered(element: XmlElement, valuesEl: XmlElement?): Boolean {

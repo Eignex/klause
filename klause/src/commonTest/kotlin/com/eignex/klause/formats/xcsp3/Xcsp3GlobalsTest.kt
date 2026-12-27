@@ -1208,6 +1208,90 @@ class Xcsp3GlobalsTest {
         assertContentEquals(longArrayOf(2L, 1L), mixedDiffn.widths)
     }
 
+    @Test
+    fun `cardinality should default to closed and honor explicit closed attributes`() {
+        val uncoveredVars = """<var id="x">0</var><var id="y">1</var>"""
+        val cases = listOf(
+            Triple("<cardinality><list>x y</list><values>1</values><occurs>1</occurs></cardinality>",
+                uncoveredVars, emptySet()),
+            Triple("""<cardinality><list>x y</list><values closed="true">1</values><occurs>1</occurs></cardinality>""",
+                uncoveredVars, emptySet()),
+            Triple("""<cardinality closed="true"><list>x y</list><values>1</values><occurs>1</occurs></cardinality>""",
+                uncoveredVars, emptySet()),
+            Triple("""<cardinality><list>x y</list><values closed="false">1</values><occurs>1</occurs></cardinality>""",
+                uncoveredVars, setOf(listOf(0L, 1L))),
+            Triple("""<cardinality closed="false"><list>x y</list><values>1</values><occurs>1</occurs></cardinality>""",
+                uncoveredVars, setOf(listOf(0L, 1L))),
+            Triple("<cardinality><list>x y</list><values>1</values><occurs>2</occurs></cardinality>",
+                """<var id="x">1</var><var id="y">1</var>""", setOf(listOf(1L, 1L))),
+        )
+        for ((constraint, vars, expected) in cases) {
+            val parsed = parse(constraint, vars)
+
+            assertEquals(expected, solutions(parsed, 2), constraint)
+        }
+    }
+
+    @Test
+    fun `cardinality with invalid or conflicting closed attributes should be rejected`() {
+        val malformed = listOf(
+            """<cardinality><list>x y</list><values closed="maybe">1</values><occurs>1</occurs></cardinality>""",
+            """<cardinality closed="true"><list>x y</list>""" +
+                """<values closed="false">1</values><occurs>1</occurs></cardinality>""",
+        )
+        for (constraint in malformed) {
+            assertFailsWith<UnsupportedXcsp3Exception>(constraint) {
+                parse(constraint, """<var id="x">0..1</var><var id="y">0..1</var>""")
+            }
+        }
+    }
+
+    @Test
+    fun `single list channel shorthand should match the explicit list form`() {
+        val cases = listOf(
+            Triple("<channel>x y</channel>", """<var id="x">0</var><var id="y">1</var>""",
+                setOf(listOf(0L, 1L))),
+            Triple("<channel>x y</channel>", """<var id="x">0..1</var><var id="y">0..1</var>""",
+                setOf(listOf(0L, 1L), listOf(1L, 0L))),
+            Triple("""<channel startIndex="1">x y</channel>""", """<var id="x">1..2</var><var id="y">1..2</var>""",
+                setOf(listOf(1L, 2L), listOf(2L, 1L))),
+        )
+        for ((constraint, vars, expected) in cases) {
+            val parsed = parse(constraint, vars)
+
+            assertEquals(expected, solutions(parsed, 2), constraint)
+        }
+        assertFailsWith<UnsupportedXcsp3Exception> {
+            parse("<channel></channel>", """<var id="x">0..1</var>""")
+        }
+    }
+
+    @Test
+    fun `cumulative with negative effective capacity should be unsatisfiable`() {
+        val taskVars = """<var id="s0">0</var><var id="s1">1</var>"""
+        for (condition in listOf("(lt,0)", "(le,-1)")) {
+            val parsed = parse(
+                """<cumulative><origins>s0 s1</origins><lengths>1 1</lengths><heights>1 1</heights>
+                    <condition>$condition</condition></cumulative>""",
+                taskVars,
+            )
+
+            assertEquals(emptySet(), solutions(parsed, 2), condition)
+        }
+        val negCapVar = parse(
+            unitCumulative("le"),
+            """<var id="s0">0</var><var id="s1">1</var><var id="c">-2..-1</var>""",
+        )
+        assertEquals(emptySet(), solutions(negCapVar, 3))
+
+        val zeroHeight = parse(
+            """<cumulative><origins>s0</origins><lengths>1</lengths><heights>0</heights>
+                <condition>(le,c)</condition></cumulative>""",
+            """<var id="s0">0</var><var id="c">-1..1</var>""",
+        )
+        assertEquals(setOf(listOf(0L, 0L), listOf(0L, 1L)), solutions(zeroHeight, 2))
+    }
+
     private fun unitCumulative(comparison: String): String = """
         <cumulative>
           <origins>s0 s1</origins>

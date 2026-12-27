@@ -823,4 +823,47 @@ class Xcsp3CompilerTest {
             )
         }
     }
+
+    @Test
+    fun `arrays with non-zero startIndex should preserve coordinates slices wildcards and aliases`() {
+        val oneBased = Xcsp3.parse(
+            """<instance type="CSP"><variables><array id="x" size="[2]" startIndex="1">1</array></variables>
+                <constraints><sum><list>x[1..2]</list><condition>(le,1)</condition></sum></constraints></instance>""",
+        )
+        assertEquals(setOf("x[1]", "x[2]"), oneBased.intVarNames.keys)
+        assertEquals(emptySet(), oneBased.problem.solutions(2))
+
+        val mixed = Xcsp3.parse(
+            """<instance type="CSP"><variables><array id="x" size="[2]" startIndex="1">
+                <domain for="x[1]">0</domain><domain for="x[2]">1</domain></array>
+                <array id="u" size="[2]" startIndex="1">2</array>
+                <array id="y" size="[2]" startIndex="1" as="u"/></variables>
+                <constraints><sum><list>x[]</list><condition>(eq,1)</condition></sum></constraints></instance>""",
+        )
+        assertEquals(setOf("x[1]", "x[2]", "u[1]", "u[2]", "y[1]", "y[2]"), mixed.intVarNames.keys)
+        assertEquals(setOf(listOf(0L, 1L, 2L, 2L, 2L, 2L)), mixed.problem.solutions(6))
+
+        val matrix = Xcsp3.parse(
+            """<instance type="CSP"><variables><array id="m" size="[2][2]" startIndex="1">0..1</array>
+                <var id="i">1</var><var id="j">2</var><var id="v">1</var></variables>
+                <constraints><element startRowIndex="1" startColIndex="1">
+                <matrix>m[][]</matrix><index>i j</index><value>v</value></element></constraints></instance>""",
+        )
+        assertEquals(setOf("m[1][1]", "m[1][2]", "m[2][1]", "m[2][2]", "i", "j", "v"), matrix.intVarNames.keys)
+        assertTrue(matrix.problem.solutions(7).all { it[1] == 1L })
+    }
+
+    @Test
+    fun `arrays should reject invalid startIndex and out of range slices`() {
+        val invalid = listOf(
+            """<instance><variables><array id="x" size="[2]" startIndex="bad">0..1</array></variables></instance>""",
+            """<instance><variables><array id="x" size="[2]" startIndex="1">1</array></variables>
+                <constraints><sum><list>x[0..1]</list><condition>(le,1)</condition></sum></constraints></instance>""",
+            """<instance><variables><array id="x" size="[2]">1</array></variables>
+                <constraints><sum><list>x[1..2]</list><condition>(le,1)</condition></sum></constraints></instance>""",
+        )
+        for (xml in invalid) {
+            assertFailsWith<UnsupportedXcsp3Exception>(xml) { Xcsp3.parse(xml) }
+        }
+    }
 }

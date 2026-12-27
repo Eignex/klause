@@ -177,14 +177,7 @@ internal object MpsRelaxation {
                 priorLower.add(bound.col)
             }
 
-            "UI" -> {
-                // MPS `UP` with a negative value clears the default lower bound 0, whereas `UI` keeps it.
-                if (sign < 0 && bound.col !in priorLower) {
-                    output.add(" LO$setPart ${bound.col} 0")
-                    priorLower.add(bound.col)
-                }
-                output.add(" UP$setPart ${bound.col} ${bound.value}")
-            }
+            "UI" -> output.add(" UP$setPart ${bound.col} ${bound.value}")
 
             "SC", "SI" -> {
                 if (bound.col !in priorLower) {
