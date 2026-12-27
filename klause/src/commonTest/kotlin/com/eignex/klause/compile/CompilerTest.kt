@@ -9,6 +9,7 @@ import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.model.BoolRef
 import com.eignex.klause.model.BoolSpec
+import com.eignex.klause.model.CardinalityExpr
 import com.eignex.klause.model.CostMddExpr
 import com.eignex.klause.model.CostRegularExpr
 import com.eignex.klause.model.FloatLinearConstraint
@@ -35,11 +36,15 @@ import com.eignex.klause.schema.CampaignSchema
 import com.eignex.klause.schema.VariableSchema
 import com.eignex.klause.schema.abs
 import com.eignex.klause.schema.allDifferentExcept
+import com.eignex.klause.schema.atLeast
+import com.eignex.klause.schema.atMost
 import com.eignex.klause.schema.eq
 import com.eignex.klause.schema.ge
+import com.eignex.klause.schema.iff
 import com.eignex.klause.schema.le
 import com.eignex.klause.schema.lexLeq
 import com.eignex.klause.schema.minus
+import com.eignex.klause.schema.nValueOpt
 import com.eignex.klause.schema.plus
 import com.eignex.klause.schema.times
 import com.eignex.klause.schema.valuePrecede
@@ -49,6 +54,7 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -365,5 +371,73 @@ class CompilerTest {
 
             assertEquals(expected, sample.boolValue(compiled.boolVarIdByName.getValue("flag")), label)
         }
+    }
+
+    @Test
+    fun `boolean cardinality should fold vacuous and impossible bounds`() {
+        class Vacuous : VariableSchema() {
+            val b by boolVar()
+            val c1 by constraint { atMost(2, b) }
+            val c2 by constraint { atLeast(-1, b) }
+        }
+
+        class ImpossibleAtLeast : VariableSchema() {
+            val b by boolVar()
+            val c by constraint { atLeast(2, b) }
+        }
+
+        class ImpossibleAtMost : VariableSchema() {
+            val b by boolVar()
+            val c by constraint { atMost(-1, b) }
+        }
+
+        class EmptyRange : VariableSchema() {
+            val b by boolVar()
+            val c by constraint { CardinalityExpr(listOf(b.toExpr()), min = 2, max = 1) }
+        }
+
+        class Reified : VariableSchema() {
+            val b by boolVar()
+            val ok by boolVar()
+            val bad by boolVar()
+            val c1 by constraint { ok iff atMost(2, b) }
+            val c2 by constraint { bad iff atLeast(2, b) }
+        }
+
+        assertIs<SolveResult.Sat>(
+            BacktrackSolver(Vacuous().compile().problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        assertIs<SolveResult.Unsat>(
+            BacktrackSolver(ImpossibleAtLeast().compile().problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        assertIs<SolveResult.Unsat>(
+            BacktrackSolver(ImpossibleAtMost().compile().problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+        assertIs<SolveResult.Unsat>(
+            BacktrackSolver(EmptyRange().compile().problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        )
+
+        val reified = Reified().compile()
+        val assignment = assertIs<SolveResult.Sat>(
+            BacktrackSolver(reified.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        ).assignment
+        assertTrue(assignment.boolValue(reified.boolVarIdByName.getValue("ok")))
+        assertFalse(assignment.boolValue(reified.boolVarIdByName.getValue("bad")))
+    }
+
+    @Test
+    fun `direct optional nValue should materialize a literal count`() {
+        class Direct : VariableSchema() {
+            val x by intVar(1, 1)
+            val b by boolVar()
+            val c by constraint { nValueOpt(IntLit(1), listOf(x), listOf(b)) }
+        }
+
+        val compiled = Direct().compile()
+        val assignment = assertIs<SolveResult.Sat>(
+            BacktrackSolver(compiled.problem.bake()).solve(BacktrackParams(randomSeed = 0L)),
+        ).assignment
+
+        assertTrue(assignment.boolValue(compiled.boolVarIdByName.getValue("b")))
     }
 }
