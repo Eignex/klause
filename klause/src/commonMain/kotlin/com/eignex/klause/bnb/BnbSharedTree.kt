@@ -14,7 +14,7 @@ internal data class BnbCutoffInfo(
 )
 
 internal sealed interface BnbClaimResult {
-    data class Node(val node: BnbNode, val stolen: Boolean) : BnbClaimResult
+    data class Node(val node: BnbNode, val stolen: Boolean, val fromPlunge: Boolean = false) : BnbClaimResult
     data object Wait : BnbClaimResult
     data object Exhausted : BnbClaimResult
     data class Terminated(val terminal: BnbTerminal) : BnbClaimResult
@@ -220,7 +220,7 @@ internal class BnbSharedTree(
             slot.plungeNode = null
             pendingPlungeCount--
             activateSlot(slot, localPlunge)
-            return@guarded BnbClaimResult.Node(localPlunge, stolen = false)
+            return@guarded BnbClaimResult.Node(localPlunge, stolen = false, fromPlunge = true)
         }
         if (!rootInitialized) {
             rootInitialized = true
@@ -242,13 +242,13 @@ internal class BnbSharedTree(
                 ownerSlotId = slot.id,
             )
             activateSlot(slot, root)
-            return@guarded BnbClaimResult.Node(root, stolen = false)
+            return@guarded BnbClaimResult.Node(root, stolen = false, fromPlunge = false)
         }
         val popped = tree.stealBestBound()
         if (popped != null) {
             activateSlot(slot, popped)
             val stolen = popped.ownerSlotId >= 0 && popped.ownerSlotId != slot.id
-            return@guarded BnbClaimResult.Node(popped, stolen = stolen)
+            return@guarded BnbClaimResult.Node(popped, stolen = stolen, fromPlunge = false)
         }
         if (pendingPlungeCount > 0) {
             for (other in slots) {
@@ -256,7 +256,7 @@ internal class BnbSharedTree(
                 other.plungeNode = null
                 pendingPlungeCount--
                 activateSlot(slot, stolenPlunge)
-                return@guarded BnbClaimResult.Node(stolenPlunge, stolen = other !== slot)
+                return@guarded BnbClaimResult.Node(stolenPlunge, stolen = other !== slot, fromPlunge = false)
             }
         }
         if (activeCount > 0) {

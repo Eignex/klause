@@ -237,8 +237,10 @@ internal class BnbEngine(
             }
 
             val node = claimed.node
-            if (claimed.stolen) {
+            if (!claimed.fromPlunge) {
                 plungeDepth = 0
+            }
+            if (claimed.stolen) {
                 stats.nodesStolen++
             } else if (node.depth == 0) {
                 stats.peakOpenNodes = maxOf(stats.peakOpenNodes, 1L)

@@ -15,6 +15,7 @@ internal class BnbCpTrail(
     private val applyNode: (BnbNode) -> Boolean?,
 ) {
     private val nodes = ArrayList<BnbNode>()
+    private val pendingSteps = ArrayList<BnbNode>()
     private val levels = IntArrayList()
 
     // Earliest 1-based path length carrying cutoff-relative reduced-cost pins, or Int.MAX_VALUE if none.
@@ -30,31 +31,30 @@ internal class BnbCpTrail(
     // Move the session to `target` via the lowest common ancestor. Returns false when a node on the way conflicts and
     // null when stopped or interrupted; the session then holds the path down to the last node that stands.
     fun syncTo(target: BnbNode, stop: ExecutionControl): Boolean? {
-        val targetPath = target.pathFromRoot()
-        var shared = 0
-        val maxShared = minOf(nodes.size, targetPath.size)
-        while (shared < maxShared && nodes[shared] === targetPath[shared]) {
-            shared++
-        }
-        sharedNodes = shared
-        while (nodes.size > shared) {
-            nodes.removeAt(nodes.lastIndex)
-        }
-        if (shared < cutoffPinDepth) cutoffPinDepth = Int.MAX_VALUE
-        levels.truncateTo(shared)
-        session.popToLevel(heldLevel())
-        for (i in shared until targetPath.size) {
-            if (stop()) return null
-            val step = targetPath[i]
-            val applied = applyNode(step)
-            if (applied != true) {
-                session.popToLevel(heldLevel())
-                return applied
+        val shared = computePathTransition(nodes, target, pendingSteps)
+        try {
+            sharedNodes = shared
+            while (nodes.size > shared) {
+                nodes.removeAt(nodes.lastIndex)
             }
-            nodes.add(step)
-            levels.add(session.decisionLevel)
+            if (shared < cutoffPinDepth) cutoffPinDepth = Int.MAX_VALUE
+            levels.truncateTo(shared)
+            session.popToLevel(heldLevel())
+            for (i in pendingSteps.lastIndex downTo 0) {
+                if (stop()) return null
+                val step = pendingSteps[i]
+                val applied = applyNode(step)
+                if (applied != true) {
+                    session.popToLevel(heldLevel())
+                    return applied
+                }
+                nodes.add(step)
+                levels.add(session.decisionLevel)
+            }
+            return true
+        } finally {
+            pendingSteps.clear()
         }
-        return true
     }
 
     // Keep the pins made since the last `syncTo` for the subtree of the node the session holds.
@@ -70,6 +70,7 @@ internal class BnbCpTrail(
     // Pop `session` back to `rootLevel`, undoing every branch decision and reduced-cost pin.
     fun popToRoot() {
         nodes.clear()
+        pendingSteps.clear()
         levels.clear()
         cutoffPinDepth = Int.MAX_VALUE
         sharedNodes = 0
@@ -78,6 +79,7 @@ internal class BnbCpTrail(
 
     fun clear() {
         nodes.clear()
+        pendingSteps.clear()
         levels.clear()
         cutoffPinDepth = Int.MAX_VALUE
     }

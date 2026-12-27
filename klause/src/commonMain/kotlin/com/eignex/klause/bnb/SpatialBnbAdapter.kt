@@ -730,9 +730,9 @@ internal class SpatialBnbAdapter(
             if (isColumnBounded(col)) continue
             if (graph.columns[col].kind == BnbColumnKind.INTEGER) {
                 val box = nodeBoxes[col]
-                val pivot = chooseOpenSplitPoint(box, result.primal.getOrElse(col) { 0.0 }) ?: continue
-                val below = integerSplit(box, pivot) ?: continue
-                return integerSplitBranch(node, col, pivot, below, BnbBranchSource.ADAPTER)
+                val p = result.primal.getOrElse(col) { 0.0 }
+                val below = openIntegerSplit(col, box, p) ?: continue
+                return integerSplitBranch(node, col, below + 0.5, below, BnbBranchSource.ADAPTER)
             }
             if (graph.columns[col].kind != BnbColumnKind.REAL) continue
             splitOpenRealColumn(node, col, result.primal)?.let { return it }
@@ -1427,13 +1427,13 @@ internal class SpatialBnbAdapter(
             val kind = graph.columns[col].kind
             if (kind == BnbColumnKind.REAL) continue
             val box = nodeBoxes[col]
+            val p = result.primal.getOrElse(col) { 0.0 }
             if (!box.isBounded) {
-                val pivot = chooseOpenSplitPoint(box, result.primal.getOrElse(col) { 0.0 }) ?: continue
-                val fl = integerSplit(box, pivot) ?: continue
-                return integerSplitBranch(node, col, pivot, fl, BnbBranchSource.FALLBACK)
+                val fl = openIntegerSplit(col, box, p) ?: continue
+                return integerSplitBranch(node, col, fl + 0.5, fl, BnbBranchSource.FALLBACK)
             }
             if (box.upper - box.lower >= 1.0 - config.integralityTolerance) {
-                val mid = integerSplit(box, box.midpoint()) ?: continue
+                val mid = boundedIntegerSplit(col, box, box.midpoint()) ?: continue
                 return integerSplitBranch(node, col, mid + 0.5, mid, BnbBranchSource.FALLBACK)
             }
         }
@@ -1859,10 +1859,10 @@ internal class SpatialBnbAdapter(
             val box = nodeBoxes[arg]
             if (!box.isBounded) return arg
             val w = box.width
-            if (w <= config.minBoxWidth(box.lower, box.upper)) continue
+            if (w.isFinite() && w <= config.minBoxWidth(box.lower, box.upper)) continue
+            val pivot = chooseBoundedSplitPoint(box, primal.getOrElse(arg) { box.midpoint() }) ?: continue
             val score = if (ps != null) {
-                val pivot = chooseBoundedSplitPoint(box, primal.getOrElse(arg) { box.midpoint() }) ?: box.midpoint()
-                val frac = ((pivot - box.lower) / w).coerceIn(0.1, 0.9)
+                val frac = boxFraction(box, pivot)
                 ps.score(ps.estimatedDownGain(arg, frac), ps.estimatedUpGain(arg, frac)) * w
             } else {
                 w
@@ -1926,11 +1926,10 @@ internal class SpatialBnbAdapter(
             val b = nodeBoxes[arg]
             val p = primal.getOrElse(arg) { 0.0 }
             if (!b.isBounded) {
-                val raw = chooseOpenSplitPoint(b, p) ?: continue
-                val fl = integerSplit(b, raw) ?: continue
+                val fl = openIntegerSplit(arg, b, p) ?: continue
                 return integerSplitBranch(node, arg, fl + 0.5, fl, BnbBranchSource.ADAPTER)
             }
-            val fl = boundedIntegerSplit(b, p) ?: continue
+            val fl = boundedIntegerSplit(arg, b, p) ?: continue
             val w = b.width
             if (w >= 1.0 - config.integralityTolerance && w > bestWidth) {
                 bestWidth = w
@@ -1942,27 +1941,126 @@ internal class SpatialBnbAdapter(
         return integerSplitBranch(node, bestCol, bestSplit + 0.5, bestSplit, BnbBranchSource.ADAPTER)
     }
 
-    private fun boundedIntegerSplit(box: RealBox, primalValue: Double): Long? {
-        val minLongD = Long.MIN_VALUE.toDouble()
-        val maxLongD = Long.MAX_VALUE.toDouble()
-        if (box.lower < minLongD || box.upper >= maxLongD) {
-            return integerSplit(box, primalValue)
-                ?: integerSplit(box, box.midpoint())
-                ?: integerSplit(box, 0.0)
+    private fun toIntegerBound(value: BigFraction, upper: Boolean, strict: Boolean): BigFraction {
+        if (strict && value.isInteger) {
+            return if (upper) value - BigFraction.ONE else value + BigFraction.ONE
         }
-        val loCeil = ceil(box.lower - config.integralityTolerance)
-        val hiFloor = floor(box.upper + config.integralityTolerance)
-        if (loCeil < minLongD || hiFloor >= maxLongD) return null
-        val lo = loCeil.toLong()
-        val hi = hiFloor.toLong()
-        if (lo >= hi) return null
-        val mid = (lo shr 1) + (hi shr 1) + (lo and hi and 1L)
-        val raw = if (primalValue.isFinite() && primalValue >= lo.toDouble() && primalValue < hi.toDouble()) {
-            floor(primalValue).toLong()
+        val snapped = if (!value.isInteger && numericalMode) {
+            val d = value.toDouble()
+            if (d.isFinite() && abs(d) < MAX_EXACT_INTEGER_DOUBLE) {
+                val rounded = if (upper) {
+                    floor(d + config.integralityTolerance)
+                } else {
+                    ceil(d - config.integralityTolerance)
+                }
+                BigFraction.ofDouble(rounded)
+            } else {
+                null
+            }
         } else {
-            mid
+            null
         }
-        return raw.coerceIn(lo, hi - 1L)
+        return snapped ?: if (upper) value.floor() else value.ceil()
+    }
+
+    @Suppress("CyclomaticComplexMethod")
+    private fun exactIntegerBounds(col: Int): Pair<BigFraction?, BigFraction?> {
+        val lpBounds = driver.solver.state.model.column(col).bounds
+        val exBox = nodeExactBoxes[col]
+        var lo: BigFraction? = null
+        var hi: BigFraction? = null
+        fun tightenLower(value: BigFraction, strict: Boolean = false) {
+            val bound = toIntegerBound(value, upper = false, strict = strict)
+            val prev = lo
+            if (prev == null || bound > prev) lo = bound
+        }
+        fun tightenUpper(value: BigFraction, strict: Boolean = false) {
+            val bound = toIntegerBound(value, upper = true, strict = strict)
+            val prev = hi
+            if (prev == null || bound < prev) hi = bound
+        }
+        exBox.lower?.let { tightenLower(it) }
+        exBox.upper?.let { tightenUpper(it) }
+        lpBounds.lower?.let { tightenLower(it.number.value, it.strict) }
+        lpBounds.upper?.let { tightenUpper(it.number.value, it.strict) }
+        if (numericalMode) {
+            val box = nodeBoxes[col]
+            if (box.lower.isFinite()) {
+                BigFraction.ofDouble(ceil(box.lower - config.integralityTolerance))?.let { tightenLower(it) }
+            }
+            if (box.upper.isFinite()) {
+                BigFraction.ofDouble(floor(box.upper + config.integralityTolerance))?.let { tightenUpper(it) }
+            }
+        }
+        if (graph.columns[col].kind == BnbColumnKind.BOOLEAN) {
+            val prevLo = lo
+            if (prevLo == null || prevLo < BigFraction.ZERO) lo = BigFraction.ZERO
+            val prevHi = hi
+            if (prevHi == null || prevHi > BigFraction.ONE) hi = BigFraction.ONE
+        }
+        return lo to hi
+    }
+
+    private fun boundedIntegerSplit(col: Int, box: RealBox, primalValue: Double): Long? {
+        val (loExact, hiExact) = exactIntegerBounds(col)
+        return boundedIntegerSplit(loExact, hiExact, box, primalValue)
+    }
+
+    @Suppress("ReturnCount")
+    private fun boundedIntegerSplit(
+        loExact: BigFraction?,
+        hiExact: BigFraction?,
+        box: RealBox,
+        primalValue: Double,
+    ): Long? {
+        if (loExact != null && hiExact != null && loExact >= hiExact) return null
+        val lo = loExact?.ceilLongOrNull()
+        val hi = hiExact?.floorLongOrNull()
+        if (lo != null && hi != null) {
+            if (lo >= hi) return null
+            val mid = (lo shr 1) + (hi shr 1) + (lo and hi and 1L)
+            val raw = if (primalValue.isFinite() &&
+                primalValue >= Long.MIN_VALUE.toDouble() &&
+                primalValue < Long.MAX_VALUE.toDouble()
+            ) {
+                val candidate = floor(primalValue).toLong()
+                if (candidate in lo until hi) candidate else mid
+            } else {
+                mid
+            }
+            return raw.coerceIn(lo, hi - 1L)
+        }
+        return integerSplit(box, primalValue)?.takeIf { fitsExactIntegerSplit(it, loExact, hiExact) }
+            ?: integerSplit(box, box.midpoint())?.takeIf { fitsExactIntegerSplit(it, loExact, hiExact) }
+            ?: integerSplit(box, 0.0)?.takeIf { fitsExactIntegerSplit(it, loExact, hiExact) }
+    }
+
+    @Suppress("ReturnCount")
+    private fun openIntegerSplit(col: Int, box: RealBox, primalValue: Double): Long? {
+        val (loExact, hiExact) = exactIntegerBounds(col)
+        if (loExact != null && hiExact != null) {
+            return boundedIntegerSplit(loExact, hiExact, box, primalValue)
+        }
+        val pivot = chooseOpenSplitPoint(box, primalValue)
+        if (pivot != null) {
+            integerSplit(box, pivot)?.takeIf { fitsExactIntegerSplit(it, loExact, hiExact) }?.let { return it }
+        }
+        if (fitsExactIntegerSplit(0L, loExact, hiExact)) return 0L
+        if (loExact != null && hiExact == null) {
+            val loLong = loExact.ceilLongOrNull() ?: return null
+            if (loLong < Long.MAX_VALUE) return loLong
+        }
+        if (hiExact != null && loExact == null) {
+            val hiLong = hiExact.floorLongOrNull() ?: return null
+            if (hiLong > Long.MIN_VALUE) return hiLong - 1L
+        }
+        return null
+    }
+
+    private fun fitsExactIntegerSplit(candidate: Long, loExact: BigFraction?, hiExact: BigFraction?): Boolean {
+        if (candidate == Long.MAX_VALUE) return false
+        val big = BigFraction.ofLong(candidate)
+        return (loExact == null || big >= loExact) && (hiExact == null || big < hiExact)
     }
 
     private fun findAnySplittableNonlinearBranch(node: BnbNode, primal: DoubleArray): BnbBranch? =
@@ -1984,10 +2082,10 @@ internal class SpatialBnbAdapter(
                 continue
             }
             val w = box.width
-            if (w <= config.minBoxWidth(box.lower, box.upper)) continue
+            if (w.isFinite() && w <= config.minBoxWidth(box.lower, box.upper)) continue
+            val pivot = chooseBoundedSplitPoint(box, primal.getOrElse(col) { box.midpoint() }) ?: continue
             val score = if (ps != null) {
-                val pivot = chooseBoundedSplitPoint(box, primal.getOrElse(col) { box.midpoint() }) ?: box.midpoint()
-                val frac = ((pivot - box.lower) / w).coerceIn(0.1, 0.9)
+                val frac = boxFraction(box, pivot)
                 ps.score(ps.estimatedDownGain(col, frac), ps.estimatedUpGain(col, frac)) * w
             } else {
                 w
@@ -2072,20 +2170,35 @@ internal class SpatialBnbAdapter(
         }
     }
 
+    private fun boxFraction(box: RealBox, pivot: Double): Double {
+        if (!box.isBounded || !pivot.isFinite()) return 0.5
+        val w = box.width
+        val raw = if (w.isFinite()) {
+            if (w > 0.0) (pivot - box.lower) / w else Double.NaN
+        } else {
+            val halfW = box.upper * 0.5 - box.lower * 0.5
+            if (halfW.isFinite() && halfW > 0.0) (pivot * 0.5 - box.lower * 0.5) / halfW else Double.NaN
+        }
+        return if (raw.isFinite()) raw.coerceIn(0.1, 0.9) else 0.5
+    }
+
+    @Suppress("ReturnCount")
     private fun chooseBoundedSplitPoint(box: RealBox, lpPoint: Double): Double? {
+        if (!box.isBounded) return null
         val lo = box.lower
         val hi = box.upper
         val w = hi - lo
-        if (!w.isFinite() || w <= config.minBoxWidth(lo, hi)) return null
+        if (w.isFinite() && w <= config.minBoxWidth(lo, hi)) return null
         val mid = box.midpoint()
         val split = if (lpPoint.isFinite() && lpPoint > lo && lpPoint < hi) {
-            val clamped = lpPoint.coerceIn(lo + 0.15 * w, hi - 0.15 * w)
+            val margin = if (w.isFinite()) 0.15 * w else 0.30 * (hi * 0.5 - lo * 0.5)
+            val clamped = lpPoint.coerceIn(lo + margin, hi - margin)
             0.5 * mid + 0.5 * clamped
         } else {
             mid
         }
-        val safe = if (split > lo && split < hi) split else mid
-        return if (safe > lo && safe < hi) safe else null
+        val safe = if (split.isFinite() && split > lo && split < hi) split else mid
+        return if (safe.isFinite() && safe > lo && safe < hi) safe else null
     }
 
     private fun chooseOpenSplitPoint(box: RealBox, lpPoint: Double): Double? {
@@ -2129,11 +2242,7 @@ internal class SpatialBnbAdapter(
         val boundNum = ExactLpNumber.of(exactPivot)
         val box = nodeBoxes[column]
         val pivotDouble = exactPivot.toDouble()
-        val fraction = if (box.isBounded && box.width > 0.0 && pivotDouble.isFinite()) {
-            ((pivotDouble - box.lower) / box.width).coerceIn(0.1, 0.9)
-        } else {
-            0.5
-        }
+        val fraction = boxFraction(box, pivotDouble)
         val ps = pseudocosts
         val baseBound = node.dualBound
         val downEst = if (ps != null && baseBound.isFinite()) {
@@ -2415,7 +2524,11 @@ internal class SpatialBnbAdapter(
     private fun isWellSpacedGlobalAnchor(opId: Int, argCol: Int, anchorVal: Double): Boolean {
         val prev = opGlobalTangentAnchors[opId] ?: return true
         val rootBox = rootBoxes[argCol]
-        val scale = if (rootBox.isBounded && rootBox.width > 0.0) rootBox.width else maxOf(1.0, abs(anchorVal))
+        val scale = if (rootBox.isBounded && rootBox.width.isFinite() && rootBox.width > 0.0) {
+            rootBox.width
+        } else {
+            maxOf(1.0, abs(anchorVal))
+        }
         val minGap = SPATIAL_GLOBAL_TANGENT_MIN_ANCHOR_GAP * scale
         for (i in prev.indices) {
             if (abs(anchorVal - prev[i]) < minGap) return false

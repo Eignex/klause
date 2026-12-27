@@ -1297,6 +1297,97 @@ class SpatialBnbTest {
             assertEquals(2L, session.intDomain(0).max)
         }
     }
+
+    @Test
+    fun `spatial integer branching above 2 to the 53 shrinks both children`() {
+        val base = 1L shl 53
+        val exactLo = BigFraction.ofLong(base + 1L)
+        val exactHi = BigFraction.ofLong(base + 2L)
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                SpatialColumnSpec(
+                    name = "x",
+                    kind = BnbColumnKind.INTEGER,
+                    lower = exactLo.toOutwardLowerDouble(),
+                    upper = exactHi.toOutwardUpperDouble(),
+                    exactLower = exactLo,
+                    exactUpper = exactHi,
+                ),
+                real("y", 0.0, 1e35),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 1)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 1.0)),
+        )
+        val root = rootNode(id = 0L)
+        val lpAtRoundedLower = relaxationOptimum(0.0, doubleArrayOf(base.toDouble(), 0.0))
+        openAdapter(graph, SpatialBnbConfig(numericalMode = true), rejecting).use { adapter ->
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+
+            val check = assertIs<BnbIncumbentCheck.NeedsBranching>(
+                adapter.checkPrimalPoint(root, lpAtRoundedLower, ExecutionControl.Never),
+            )
+            val branch = requireNotNull(check.branch)
+            assertEquals(2, branch.children.size)
+            val downBound = branch.children[0].boundChanges.single()
+            val upBound = branch.children[1].boundChanges.single()
+            assertTrue(downBound.upper)
+            assertFalse(upBound.upper)
+            assertEquals(exactLo, downBound.bound.value)
+            assertEquals(exactHi, upBound.bound.value)
+
+            val fallback = requireNotNull(adapter.fallbackBranch(root, lpAtRoundedLower, ExecutionControl.Never))
+            assertEquals(exactLo, fallback.children[0].boundChanges.single().bound.value)
+            assertEquals(exactHi, fallback.children[1].boundChanges.single().bound.value)
+
+            val fixedChild = BnbNode(
+                id = 1L, parent = root, depth = 1,
+                boundChanges = branch.children[0].boundChanges, localRows = emptyList(),
+                dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
+                branchColumn = 0, branchUpper = true, branchFraction = 0.5,
+                parentLpObjective = 0.0, estimate = 0.0,
+            )
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(fixedChild, ExecutionControl.Never))
+            assertNull(adapter.fallbackBranch(fixedChild, lpAtRoundedLower, ExecutionControl.Never))
+        }
+    }
+
+    @Test
+    fun `spatial branching splits finite box whose width overflows double`() {
+        val graph = SpatialExpressionGraph(
+            columns = listOf(
+                real("x", -1e308, 1e308),
+                real("z", 0.0, 10.0),
+                real("y", -1e308, 1e308),
+            ),
+            linearRows = emptyList(),
+            ops = listOf(SpatialOpNode(0, NonlinearOperator.Product, intArrayOf(0, 1), 2)),
+            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 1.0)),
+        )
+        val root = rootNode(id = 0L)
+        val lpPoint = relaxationOptimum(0.0, doubleArrayOf(0.0, 5.0, 1.0))
+        openAdapter(graph, SpatialBnbConfig(numericalMode = true), rejecting).use { adapter ->
+            adapter.attachPseudocosts(PseudocostStore())
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+
+            val check = assertIs<BnbIncumbentCheck.NeedsBranching>(
+                adapter.checkPrimalPoint(root, lpPoint, ExecutionControl.Never),
+            )
+            val branch = requireNotNull(check.branch)
+            assertEquals(0, branch.column)
+            assertEquals(2, branch.children.size)
+            val pivot = branch.children[0].boundChanges.single().bound.value.toDouble()
+            assertTrue(pivot.isFinite() && pivot > -1e308 && pivot < 1e308, "expected interior pivot, got $pivot")
+
+            val fallback = requireNotNull(adapter.fallbackBranch(root, lpPoint, ExecutionControl.Never))
+            assertEquals(0, fallback.column)
+            val fallbackPivot = fallback.children[0].boundChanges.single().bound.value.toDouble()
+            assertTrue(
+                fallbackPivot.isFinite() && fallbackPivot > -1e308 && fallbackPivot < 1e308,
+                "expected interior fallback pivot, got $fallbackPivot",
+            )
+        }
+    }
 }
 
 private class SingularRestartEngineFactory : LpEngineFactory by ProductionLpEngineFactory {

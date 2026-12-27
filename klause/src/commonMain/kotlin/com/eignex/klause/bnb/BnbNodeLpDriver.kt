@@ -56,6 +56,7 @@ internal class BnbNodeLpDriver(
 ) : AutoCloseable {
     private val compactRetiredRows = tuning.nodeLpCompactRetiredRows
     private var syncedPath: MutableList<BnbNode> = ArrayList()
+    private val pendingSteps = ArrayList<BnbNode>()
     private var witnessSeq = 1L
     private var nextLocalRowId = 1L
     private var lastSolvedNode: BnbNode? = null
@@ -82,6 +83,7 @@ internal class BnbNodeLpDriver(
 
     // Synchronize `solver` from its currently loaded node to `target` via their lowest common ancestor.
     // Returns `false` if a bound conflict made `target` infeasible, or null if stopped/declined.
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
     fun syncTo(
         target: BnbNode,
         extraBounds: List<BnbBoundChange> = emptyList(),
@@ -90,44 +92,49 @@ internal class BnbNodeLpDriver(
     ): Boolean? {
         if (hasPendingFloat(target) && extraBounds.isEmpty() && extraRows.isEmpty()) return true
         pendingFloatNode = null
-        val targetPath = target.pathFromRoot()
-        var lcaIdx = 0
-        val maxCommon = minOf(syncedPath.size, targetPath.size)
-        while (lcaIdx < maxCommon && syncedPath[lcaIdx] === targetPath[lcaIdx]) {
-            lcaIdx++
-        }
-        lastSharedNodes = lcaIdx
-        val lcaDepth = if (lcaIdx == 0) 0 else targetPath[lcaIdx - 1].depth
-        if (solver.state.depth > lcaDepth) {
-            if (!solver.pop(lcaDepth, stop)) return null
-            popOriginsAbove(lcaDepth)
-            lastSolvedNode = null
-            val retired = solver.state.rows.retiredCount
-            if (retired > 0 && (retired >= compactRetiredRows || retired * 2 >= solver.state.rows.size)) {
-                if (!solver.compact(stop)) return null
+        val lcaIdx = computePathTransition(syncedPath, target, pendingSteps)
+        try {
+            val lcaDepth = if (lcaIdx == 0) 0 else syncedPath[lcaIdx - 1].depth
+            val didPop = solver.state.depth > lcaDepth
+            if (didPop) {
+                if (!solver.pop(lcaDepth, stop)) {
+                    lastSharedNodes = syncedPath.size
+                    return null
+                }
+                popOriginsAbove(lcaDepth)
+                lastSolvedNode = null
             }
-        }
-        while (syncedPath.size > lcaIdx) {
-            syncedPath.removeAt(syncedPath.lastIndex)
-        }
-        for (i in lcaIdx until targetPath.size) {
-            val step = targetPath[i]
-            if (step.depth > solver.state.depth) {
-                if (!solver.push(stop)) return null
+            while (syncedPath.size > lcaIdx) {
+                syncedPath.removeAt(syncedPath.lastIndex)
             }
-            val applied = applyNodeEdits(step.boundChanges, step.localRows, stop) ?: return null
-            if (!applied) {
+            lastSharedNodes = lcaIdx
+            if (didPop) {
+                val retired = solver.state.rows.retiredCount
+                if (retired > 0 && (retired >= compactRetiredRows || retired * 2 >= solver.state.rows.size)) {
+                    if (!solver.compact(stop)) return null
+                }
+            }
+            for (i in pendingSteps.lastIndex downTo 0) {
+                val step = pendingSteps[i]
+                if (step.depth > solver.state.depth) {
+                    if (!solver.push(stop)) return null
+                }
+                val applied = applyNodeEdits(step.boundChanges, step.localRows, stop) ?: return null
+                if (!applied) {
+                    syncedPath.add(step)
+                    return false
+                }
                 syncedPath.add(step)
-                return false
             }
-            syncedPath.add(step)
+            if (extraBounds.isNotEmpty() || extraRows.isNotEmpty()) {
+                val applied = applyNodeEdits(extraBounds, extraRows, stop) ?: return null
+                if (!applied) return false
+            }
+            if (solver.state.conflict != null) return false
+            return true
+        } finally {
+            pendingSteps.clear()
         }
-        if (extraBounds.isNotEmpty() || extraRows.isNotEmpty()) {
-            val applied = applyNodeEdits(extraBounds, extraRows, stop) ?: return null
-            if (!applied) return false
-        }
-        if (solver.state.conflict != null) return false
-        return true
     }
 
     // Apply additional tightened bounds or local rows at the currently synced node's scope.
@@ -490,6 +497,7 @@ internal class BnbNodeLpDriver(
 
     override fun close() {
         syncedPath.clear()
+        pendingSteps.clear()
         lastSolvedNode = null
         pendingFloatNode = null
         localRowOrigins.clear()
