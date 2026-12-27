@@ -811,6 +811,7 @@ internal class BnbEngine(
         parentLpObjective = lpObjective,
         estimate = if (spec.estimatedBound.isFinite()) spec.estimatedBound else dualBound,
         adapterState = spec.adapterState,
+        decision = spec.decision,
         dualBoundCap = minOf(dualBoundCap, spec.dualBoundCap),
         ownerSlotId = workerSlot.id,
     )
