@@ -309,9 +309,7 @@ internal object PresolveMatrixCodec {
             else -> {
                 val singleRow = (factor.linearForm as? LinearForm.Conjunction)?.rows?.singleOrNull()
                 if (singleRow != null) {
-                    val realCount = (0 until singleRow.size).count { Term.isReal(singleRow.ref(it)) }
-                    val exactRow = !columns.semantics.relaxesRows(realCount)
-                    val row = rowFromLinearRowOrNull(singleRow, scan, exact = exactRow)
+                    val row = rowFromLinearRowOrNull(singleRow, scan, columns)
                     if (row != null) {
                         addSourceRow(row)
                     } else if ((scan as? PresolveScan)?.isCancelled() == true || scan()) {
@@ -497,16 +495,26 @@ internal object PresolveMatrixCodec {
         return rowFromConstantsOrNull(refs, row.constants, row.relation, row.strict, row.activator, exact)
     }
 
-    private fun rowFromLinearRowOrNull(row: LinearRow, control: ExecutionControl, exact: Boolean): MatrixRow? {
+    private fun rowFromLinearRowOrNull(
+        row: LinearRow,
+        control: ExecutionControl,
+        columns: MatrixColumns,
+    ): MatrixRow? {
         val n = row.size
         val refs = IntArray(n)
         val scan = control as? PresolveScan
+        var realCount = 0
         for (k in 0 until n) {
             if (k > 0 && (k and 63) == 0 && (scan?.isCancelled() ?: control())) return null
             control.charge(1L)
-            refs[k] = row.ref(k)
+            val ref = row.ref(k)
+            refs[k] = ref
+            if (Term.isReal(ref)) realCount++
         }
-        return rowFromConstantsOrNull(refs, row.constants, row.relation, row.strict, row.activator, exact)
+        return rowFromConstantsOrNull(
+            refs, row.constants, row.relation, row.strict, row.activator,
+            exact = !columns.semantics.relaxesRows(realCount),
+        )
     }
 
     @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
