@@ -84,7 +84,20 @@ private class NumericalSourcePoint(
             val result = coordinates[function.result]
             record(residual(result, evaluate(function)) ?: reject())
         }
-        val objective = source.objective?.let { affine(it.termValues, it.constant.measured) }
+        val objective = source.objective?.let { obj ->
+            val cols = obj.doubleColumns
+            val coeffs = obj.doubleCoeffs
+            if (cols != null && coeffs != null) {
+                val sum = MeasuredReal.Sum().add(obj.constant.measured)
+                for (i in cols.indices) {
+                    visit()
+                    sum.addProduct(coeffs[i], coordinates[cols[i]])
+                }
+                sum.total()
+            } else {
+                affine(obj.termValues, obj.constant.measured)
+            }
+        }
         if (stop() || objective?.isReportable() == false) decline()
         val missed = BigFraction.ofDouble(violation) ?: decline()
         return LinearSourceCheck.Accepted(LinearSourceWitness(
@@ -120,10 +133,22 @@ private class NumericalSourcePoint(
             if (row.indicator?.let(::isEnabled) == false) continue
             val activity = MeasuredReal.Sum()
             val magnitude = MeasuredReal.Sum()
-            for (term in row.termValues) {
-                visit()
-                activity.addProduct(term.coefficient.measured, coordinates[term.column])
-                if (readsRelative) magnitude.addProductMagnitude(term.coefficient.measured, coordinates[term.column])
+            val cols = row.doubleColumns
+            val coeffs = row.doubleCoeffs
+            if (cols != null && coeffs != null) {
+                for (i in cols.indices) {
+                    visit()
+                    val coord = coordinates[cols[i]]
+                    activity.addProduct(coeffs[i], coord)
+                    if (readsRelative) magnitude.addProductMagnitude(coeffs[i], coord)
+                }
+            } else {
+                for (term in row.termValues) {
+                    visit()
+                    val coord = coordinates[term.column]
+                    activity.addProduct(term.coefficient.measured, coord)
+                    if (readsRelative) magnitude.addProductMagnitude(term.coefficient.measured, coord)
+                }
             }
             val exponent = scale.exponent(id)
             val floor = if (exponent == 0) absolute else absolute.scaled(-exponent)

@@ -14,6 +14,7 @@ import com.eignex.klause.formats.MipPiecewiseLinear
 import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.formats.mipFunctionKind
 import com.eignex.klause.formats.mipFunctionalNorm
+import com.eignex.klause.formats.parseSignedDecimalDouble
 import com.eignex.klause.formats.parseUnsignedDecimal
 import com.eignex.klause.formats.validateMipFunctionBase
 import com.eignex.klause.formats.validateMipFunctionMode
@@ -22,6 +23,8 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.util.arrays.emptyDoubleArray
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BigFraction
 
 private enum class Section(vararg val headers: String) {
@@ -104,10 +107,13 @@ private class Column(val name: String, val index: Int) {
     )
 }
 
-private class Expression {
+private class Expression(private val numerical: Boolean) {
     val terms = ArrayList<LpRawTerm>()
+    private var termCols: IntArray = emptyIntArray()
+    private var termDoubles: DoubleArray = emptyDoubleArray()
+    private var termCount: Int = 0
     val products = ArrayList<LpRawQuadraticTerm>()
-    val hasColumns: Boolean get() = terms.isNotEmpty() || products.isNotEmpty()
+    val hasColumns: Boolean get() = termCount > 0 || terms.isNotEmpty() || products.isNotEmpty()
     var constant: SourceNumber = SourceNumber.ZERO
         private set
 
@@ -117,6 +123,30 @@ private class Expression {
         } else {
             terms.add(LpRawTerm(column.index, coefficient))
         }
+    }
+
+    fun addDouble(column: Column, coefficient: Double) {
+        val slot = termCount
+        if (slot == termCols.size) {
+            val nextCap = if (termCols.isEmpty()) 4 else termCols.size * 2
+            termCols = termCols.copyOf(nextCap)
+            termDoubles = termDoubles.copyOf(nextCap)
+        }
+        termCols[slot] = column.index
+        termDoubles[slot] = coefficient
+        termCount = slot + 1
+    }
+
+    fun doubleColumnsOrNull(): IntArray? = if (!numerical) null else when {
+        termCount == 0 -> emptyIntArray()
+        termCount == termCols.size -> termCols
+        else -> termCols.copyOf(termCount)
+    }
+
+    fun doubleCoeffsOrNull(): DoubleArray? = if (!numerical) null else when {
+        termCount == 0 -> emptyDoubleArray()
+        termCount == termDoubles.size -> termDoubles
+        else -> termDoubles.copyOf(termCount)
     }
 
     fun addProduct(first: Int, second: Int, coefficient: SourceNumber) {
@@ -221,10 +251,13 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         readLabel()
         val expression = if (moreInSection()) expression(halfQuadratics = true) else {
             emptyObjective = start
-            Expression()
+            Expression(semantics.relaxesFeasibility)
         }
         val sense = if (section == Section.MINIMIZE) ObjectiveSense.MINIMIZE else ObjectiveSense.MAXIMIZE
-        objective = LpParsedObjective(sense, expression.terms, expression.constant, expression.products)
+        objective = LpParsedObjective(
+            sense, expression.terms, expression.constant, expression.products,
+            expression.doubleColumnsOrNull(), expression.doubleCoeffsOrNull(),
+        )
         if (moreInSection()) unexpectedExpressionToken()
     }
 
@@ -255,7 +288,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         while (moreInSection()) {
             val label = readLabel()
             val indicator = readIndicator()
-            val left = if (tokens.peek().sense() != null) Expression() else expression()
+            val left = if (tokens.peek().sense() != null) Expression(semantics.relaxesFeasibility) else expression()
             val relation = readSense()
             val right = expression(wrapCoefficient = false)
             val second = tokens.peek()?.takeUnless { it.firstOnLine && !right.hasColumns }.sense()
@@ -265,10 +298,18 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
                 if (left.products.isNotEmpty() && indicator != null) {
                     tokens.error("a quadratic LP row cannot have an indicator")
                 }
+                val cols = left.doubleColumnsOrNull()
+                val coeffs = left.doubleCoeffsOrNull()
                 when (relation) {
-                    Sense.LE -> LpParsedRow(label, left.terms, left.products, lower = null, upper = bound, indicator)
-                    Sense.EQ -> LpParsedRow(label, left.terms, left.products, lower = bound, upper = bound, indicator)
-                    Sense.GE -> LpParsedRow(label, left.terms, left.products, lower = bound, upper = null, indicator)
+                    Sense.LE -> LpParsedRow(
+                        label, left.terms, left.products, lower = null, upper = bound, indicator, cols, coeffs,
+                    )
+                    Sense.EQ -> LpParsedRow(
+                        label, left.terms, left.products, lower = bound, upper = bound, indicator, cols, coeffs,
+                    )
+                    Sense.GE -> LpParsedRow(
+                        label, left.terms, left.products, lower = bound, upper = null, indicator, cols, coeffs,
+                    )
                 }
             } else {
                 tokens.take()
@@ -311,10 +352,12 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         val last = number()
         val firstSide = left.constant - middle.constant
         val lastSide = last - middle.constant
+        val cols = middle.doubleColumnsOrNull()
+        val coeffs = middle.doubleCoeffsOrNull()
         return if (first == Sense.LE) {
-            LpParsedRow(label, middle.terms, middle.products, firstSide, lastSide, indicator)
+            LpParsedRow(label, middle.terms, middle.products, firstSide, lastSide, indicator, cols, coeffs)
         } else {
-            LpParsedRow(label, middle.terms, middle.products, lastSide, firstSide, indicator)
+            LpParsedRow(label, middle.terms, middle.products, lastSide, firstSide, indicator, cols, coeffs)
         }
     }
 
@@ -331,7 +374,7 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         wrapCoefficient: Boolean = true,
         halfQuadratics: Boolean = false,
     ): Expression {
-        val result = Expression()
+        val result = Expression(semantics.relaxesFeasibility)
         addTerm(result, wrapCoefficient, halfQuadratics)
         while (tokens.peek()?.isTermSeparator(wrapCoefficient || result.hasColumns) == true) {
             addTerm(result, wrapCoefficient || result.hasColumns, halfQuadratics)
@@ -344,15 +387,27 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         if (!moreInSection()) tokens.error("expected an LP expression term")
         val token = tokens.peek() ?: tokens.error("expected an LP expression term")
         when (token.kind) {
-            LpTokenKind.NAME -> result.add(readColumn(), if (negative) SourceNumber.MINUS_ONE else SourceNumber.ONE)
+            LpTokenKind.NAME -> {
+                val column = readColumn()
+                if (semantics.relaxesFeasibility) {
+                    result.addDouble(column, if (negative) -1.0 else 1.0)
+                } else {
+                    result.add(column, if (negative) SourceNumber.MINUS_ONE else SourceNumber.ONE)
+                }
+            }
             LpTokenKind.NUMBER -> {
                 tokens.take()
                 val next = tokens.peek()
                 val column = if (next?.kind == LpTokenKind.NAME && header() == null &&
                     (wrapCoefficient || next.line == token.line)
                 ) readColumn() else null
-                val coefficient = numericValue(token)
-                result.add(column, if (negative) coefficient.negated() else coefficient)
+                if (semantics.relaxesFeasibility && column != null) {
+                    val value = parseDoubleToken(token)
+                    result.addDouble(column, if (negative) -value else value)
+                } else {
+                    val coefficient = numericValue(token)
+                    result.add(column, if (negative) coefficient.negated() else coefficient)
+                }
             }
 
             LpTokenKind.SYMBOL -> if (tokens.accept("[")) {
@@ -699,15 +754,19 @@ internal class LpReader(private val tokens: LpTokens, private val semantics: Eff
         return if (negative) value.negated() else value
     }
 
+    private fun parseDoubleToken(token: LpToken): Double {
+        val value = parseSignedDecimalDouble(token.text, 0, token.text.length)
+        if (value.isNaN()) token.error("nonfinite number '${token.text}'")
+        return value
+    }
+
     private fun numericValue(token: LpToken, exact: Boolean = !semantics.relaxesFeasibility): SourceNumber {
         if (token.kind != LpTokenKind.NUMBER) token.error("expected a number, found '${token.text}'")
         return if (exact) {
             val parsed = parseUnsignedDecimal(token.text) ?: token.error("unsupported decimal '${token.text}'")
             SourceNumber.of(parsed)
         } else {
-            val value = token.text.toDoubleOrNull()?.let(BigFraction::ofDouble)
-                ?: token.error("nonfinite number '${token.text}'")
-            SourceNumber.of(value)
+            SourceNumber.ofDouble(parseDoubleToken(token))
         }
     }
 

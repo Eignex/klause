@@ -31,8 +31,10 @@ data class LinearSourceIndicator(
 )
 
 /** Original rational row sides; separate terms retain their source tolerance magnitudes. */
-class LinearSourceRow(
-    terms: List<LinearSourceTerm>,
+class LinearSourceRow private constructor(
+    private var cachedTermValues: List<LinearSourceTerm>?,
+    internal val doubleColumns: IntArray?,
+    internal val doubleCoeffs: DoubleArray?,
     /** Original finite lower side, or null for an absent side. */
     val lower: SemanticRational? = null,
     /** Original finite upper side, or null for an absent side. */
@@ -40,24 +42,91 @@ class LinearSourceRow(
     /** Optional integer implication guard. */
     val indicator: LinearSourceIndicator? = null,
 ) {
-    internal val termValues: List<LinearSourceTerm> = terms.toList()
+    /** Construct a linear source row from explicit rational terms. */
+    constructor(
+        terms: List<LinearSourceTerm>,
+        lower: SemanticRational? = null,
+        upper: SemanticRational? = null,
+        indicator: LinearSourceIndicator? = null,
+    ) : this(terms.toList(), null, null, lower, upper, indicator)
+
+    internal val hasDoubleTerms: Boolean get() = doubleColumns != null
+
+    internal val termCount: Int get() = doubleColumns?.size ?: checkNotNull(cachedTermValues).size
+
+    // Fixed per row; concurrent readers materialize equal lists, so the last write wins harmlessly.
+    internal val termValues: List<LinearSourceTerm>
+        get() = cachedTermValues ?: List(checkNotNull(doubleColumns).size) { index ->
+            LinearSourceTerm(doubleColumns[index], SemanticRational.fromDouble(checkNotNull(doubleCoeffs)[index]))
+        }.also { cachedTermValues = it }
 
     /** Independent term container in original source order. */
     val terms: List<LinearSourceTerm> get() = termValues.toList()
+
+    internal fun withSides(lower: SemanticRational?, upper: SemanticRational?): LinearSourceRow =
+        if (doubleColumns != null && doubleCoeffs != null) {
+            LinearSourceRow(null, doubleColumns, doubleCoeffs, lower, upper, indicator)
+        } else {
+            LinearSourceRow(checkNotNull(cachedTermValues), null, null, lower, upper, indicator)
+        }
+
+    internal companion object {
+        // Takes ownership of fresh `columns` and finite `coeffs` arrays without boxing per nonzero.
+        fun ofOwnedDoubles(
+            columns: IntArray,
+            coeffs: DoubleArray,
+            lower: SemanticRational? = null,
+            upper: SemanticRational? = null,
+            indicator: LinearSourceIndicator? = null,
+        ): LinearSourceRow {
+            require(columns.size == coeffs.size) { "row columns and coefficients must have equal length" }
+            return LinearSourceRow(null, columns, coeffs, lower, upper, indicator)
+        }
+    }
 }
 
 /** Exact original affine objective, independent of a working scale or defining column. */
-class LinearSourceObjective(
-    terms: List<LinearSourceTerm>,
+class LinearSourceObjective private constructor(
+    private var cachedTermValues: List<LinearSourceTerm>?,
+    internal val doubleColumns: IntArray?,
+    internal val doubleCoeffs: DoubleArray?,
     /** Original constant term. */
     val constant: SemanticRational = SemanticRational.ZERO,
     /** Original source direction. */
     val sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
 ) {
-    internal val termValues: List<LinearSourceTerm> = terms.toList()
+    /** Construct a linear source objective from explicit rational terms. */
+    constructor(
+        terms: List<LinearSourceTerm>,
+        constant: SemanticRational = SemanticRational.ZERO,
+        sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
+    ) : this(terms.toList(), null, null, constant, sense)
+
+    internal val hasDoubleTerms: Boolean get() = doubleColumns != null
+
+    internal val termCount: Int get() = doubleColumns?.size ?: checkNotNull(cachedTermValues).size
+
+    // Fixed per objective; concurrent readers materialize equal lists, so the last write wins harmlessly.
+    internal val termValues: List<LinearSourceTerm>
+        get() = cachedTermValues ?: List(checkNotNull(doubleColumns).size) { index ->
+            LinearSourceTerm(doubleColumns[index], SemanticRational.fromDouble(checkNotNull(doubleCoeffs)[index]))
+        }.also { cachedTermValues = it }
 
     /** Independent objective term container in source order. */
     val terms: List<LinearSourceTerm> get() = termValues.toList()
+
+    internal companion object {
+        // Takes ownership of fresh `columns` and finite `coeffs` arrays without boxing per nonzero.
+        fun ofOwnedDoubles(
+            columns: IntArray,
+            coeffs: DoubleArray,
+            constant: SemanticRational = SemanticRational.ZERO,
+            sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
+        ): LinearSourceObjective {
+            require(columns.size == coeffs.size) { "objective columns and coefficients must have equal length" }
+            return LinearSourceObjective(null, columns, coeffs, constant, sense)
+        }
+    }
 }
 
 /**
@@ -90,20 +159,36 @@ class LinearSourceProblem internal constructor(
     internal val rowValues: List<LinearSourceRow> = rows.toList()
 
     init {
-        require(this.binaryColumns.all { it in variableValues.indices && variableValues[it].integer })
-        require(variableValues.map { it.name }.toSet().size == variableValues.size) {
-            "linear source declaration names must be unique"
+        val varCount = variableValues.size
+        require(this.binaryColumns.all { it in 0 until varCount && variableValues[it].integer })
+        val names = HashSet<String>(varCount)
+        for (variable in variableValues) {
+            require(names.add(variable.name)) { "linear source declaration names must be unique" }
         }
         for (row in rowValues) {
-            require(row.termValues.all { it.column in variableValues.indices }) { "invalid linear source column" }
+            val cols = row.doubleColumns
+            if (cols != null) {
+                for (column in cols) {
+                    require(column in 0 until varCount) { "invalid linear source column" }
+                }
+            } else {
+                require(row.termValues.all { it.column in 0 until varCount }) { "invalid linear source column" }
+            }
             row.indicator?.let {
-                require(it.column in variableValues.indices && variableValues[it.column].integer) {
+                require(it.column in 0 until varCount && variableValues[it.column].integer) {
                     "linear source indicator must name an integer declaration"
                 }
             }
         }
-        require(objective?.termValues.orEmpty().all { it.column in variableValues.indices }) {
-            "invalid linear source objective column"
+        val objCols = objective?.doubleColumns
+        if (objCols != null) {
+            for (column in objCols) {
+                require(column in 0 until varCount) { "invalid linear source objective column" }
+            }
+        } else {
+            require(objective?.termValues.orEmpty().all { it.column in 0 until varCount }) {
+                "invalid linear source objective column"
+            }
         }
     }
 

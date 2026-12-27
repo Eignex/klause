@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.lp.add
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
@@ -35,10 +36,9 @@ internal fun LinearSourceProblem.absoluteToleranceEnvelope(stop: ExecutionContro
             .withinBinaryDomain(index in binaryColumns)
     }
     val rows = rowValues.mapIndexed { index, row ->
-        if (stop.stoppedAfter(1L + row.termValues.size)) return null
+        if (stop.stoppedAfter(1L + row.termCount)) return null
         val slack = scale.absoluteSlack(absolute, scale.exponent(index))
-        LinearSourceRow(row.termValues, shifted(row.lower, false, slack), shifted(row.upper, true, slack),
-            row.indicator)
+        row.withSides(shifted(row.lower, false, slack), shifted(row.upper, true, slack))
     }
     if (stop()) return null
     // The widened sides already state the accepted set; a second feasibility band would enlarge it again.
@@ -59,11 +59,16 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
     val policy = requireNotNull(semantics.effective.feasibilityTolerance)
     require(policy.relative == SemanticRational.ZERO)
     val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
-    val scale = toleranceRowScale(stop) ?: return null
+    var cachedScale: ToleranceRowScale? = null
+    fun rowScale(): ToleranceRowScale? = cachedScale ?: toleranceRowScale(stop)?.also { cachedScale = it }
     var changed = false
+    var hasContinuous = false
     val variables = variableValues.mapIndexed { index, variable ->
         if (stop.stoppedAfter()) return null
-        if (!variable.integer) return@mapIndexed variable
+        if (!variable.integer) {
+            hasContinuous = true
+            return@mapIndexed variable
+        }
         val lower = variable.lower?.withDiscreteSlack(absolute, BIG_ONE, upper = false)
         val upper = variable.upper?.withDiscreteSlack(absolute, BIG_ONE, upper = true)
         if (lower == variable.lower && upper == variable.upper) return@mapIndexed variable
@@ -72,20 +77,33 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
         changed = true
         relaxed
     }
+    val realStamp = if (hasContinuous) IntArray(variableValues.size) else null
+    var stampMark = 0
     val rows = buildList {
         for ((index, row) in rowValues.withIndex()) {
             if (stop.stoppedAfter()) return null
+            if (realStamp != null && row.termCount > 0) {
+                stampMark = nextStampMark(realStamp, stampMark)
+                val nonCancelling = hasNonCancellingContinuous(row, variableValues, realStamp, stampMark, stop)
+                    ?: return null
+                // Any continuous column occurring once with a nonzero coefficient cannot cancel out.
+                if (nonCancelling) {
+                    add(row)
+                    continue
+                }
+            }
             val terms = mutableMapOf<Int, BigFraction>()
             for (term in row.termValues) {
                 if (stop.stoppedAfter()) return null
                 val coefficient = term.coefficient
-                if (coefficient == SemanticRational.ZERO) continue
+                if (coefficient.isZero) continue
                 terms.add(term.column, coefficient.fraction())
             }
             if (terms.keys.any { !variableValues[it].integer }) {
                 add(row)
                 continue
             }
+            val scale = rowScale() ?: return null
             val slack = scale.absoluteSlack(absolute, scale.exponent(index))
             if (terms.isEmpty()) {
                 val reduced = row.reduceConstant(slack)
@@ -102,11 +120,11 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
             }
             changed = true
             if (lower == upper) {
-                add(LinearSourceRow(row.termValues, lower, upper, row.indicator))
+                add(row.withSides(lower, upper))
             } else {
                 // Individual sides support symmetry colouring without remapping tagged variables.
-                lower?.let { add(LinearSourceRow(row.termValues, lower = it, indicator = row.indicator)) }
-                upper?.let { add(LinearSourceRow(row.termValues, upper = it, indicator = row.indicator)) }
+                lower?.let { add(row.withSides(lower = it, upper = null)) }
+                upper?.let { add(row.withSides(lower = null, upper = it)) }
             }
         }
     }
@@ -117,7 +135,8 @@ internal fun LinearSourceProblem.withAbsoluteToleranceOnIntegers(stop: Execution
 internal fun LinearSourceProblem.withRelativeToleranceOnConstantRows(stop: ExecutionControl): LinearSourceProblem? {
     val policy = requireNotNull(semantics.effective.feasibilityTolerance)
     val absolute = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
-    val scale = toleranceRowScale(stop) ?: return null
+    var cachedScale: ToleranceRowScale? = null
+    fun rowScale(): ToleranceRowScale? = cachedScale ?: toleranceRowScale(stop)?.also { cachedScale = it }
     // At zero activity and magnitude, relative slack covers a nonzero miss exactly when relative >= 1.
     val relativeCoversZero = policy.relative >= SemanticRational.ONE
     var changed = false
@@ -125,14 +144,31 @@ internal fun LinearSourceProblem.withRelativeToleranceOnConstantRows(stop: Execu
         for ((index, row) in rowValues.withIndex()) {
             if (stop.stoppedAfter()) return null
             // Nonzero terms can contribute to relative magnitude even when their coefficients cancel.
-            val constant = row.termValues.all {
-                if (stop.stoppedAfter()) return null
-                it.coefficient == SemanticRational.ZERO
+            val cols = row.doubleColumns
+            val coeffs = row.doubleCoeffs
+            val constant = if (cols != null && coeffs != null) {
+                if (cols.isNotEmpty() && stop.stoppedAfter(cols.size.toLong())) return null
+                var allZero = true
+                for (c in coeffs) {
+                    if (c != 0.0) {
+                        allZero = false
+                        break
+                    }
+                }
+                allZero
+            } else {
+                row.termValues.all {
+                    if (stop.stoppedAfter()) return null
+                    it.coefficient.isZero
+                }
             }
             val reduced = when {
                 !constant -> row
                 relativeCoversZero -> null
-                else -> row.reduceConstant(scale.absoluteSlack(absolute, scale.exponent(index)))
+                else -> {
+                    val scale = rowScale() ?: return null
+                    row.reduceConstant(scale.absoluteSlack(absolute, scale.exponent(index)))
+                }
             }
             if (reduced != null) add(reduced)
             if (reduced !== row) changed = true
@@ -169,4 +205,59 @@ internal fun LinearSourceVariable.withinBinaryDomain(binary: Boolean): LinearSou
         lower = maxOf(lower ?: SemanticRational.ZERO, SemanticRational.ZERO),
         upper = minOf(upper ?: SemanticRational.ONE, SemanticRational.ONE),
     )
+}
+
+private fun nextStampMark(stamp: IntArray, previous: Int): Int = if (previous == Int.MAX_VALUE) {
+    stamp.fill(0)
+    1
+} else {
+    previous + 1
+}
+
+private fun recordContinuousOccurrence(
+    column: Int,
+    variables: List<LinearSourceVariable>,
+    stamp: IntArray,
+    mark: Int,
+    uniqueCount: Int,
+): Int {
+    if (variables[column].integer) return uniqueCount
+    val state = stamp[column]
+    return when {
+        state != mark && state != -mark -> {
+            stamp[column] = mark
+            uniqueCount + 1
+        }
+        state == mark -> {
+            stamp[column] = -mark
+            uniqueCount - 1
+        }
+        else -> uniqueCount
+    }
+}
+
+private fun hasNonCancellingContinuous(
+    row: LinearSourceRow,
+    variables: List<LinearSourceVariable>,
+    stamp: IntArray,
+    mark: Int,
+    stop: ExecutionControl,
+): Boolean? {
+    var uniqueContinuous = 0
+    val cols = row.doubleColumns
+    val coeffs = row.doubleCoeffs
+    if (cols != null && coeffs != null) {
+        if (stop.stoppedAfter(cols.size.toLong())) return null
+        for (i in cols.indices) {
+            if (coeffs[i] == 0.0) continue
+            uniqueContinuous = recordContinuousOccurrence(cols[i], variables, stamp, mark, uniqueContinuous)
+        }
+    } else {
+        for (term in row.termValues) {
+            if (stop.stoppedAfter()) return null
+            if (term.coefficient.isZero) continue
+            uniqueContinuous = recordContinuousOccurrence(term.column, variables, stamp, mark, uniqueContinuous)
+        }
+    }
+    return uniqueContinuous > 0
 }

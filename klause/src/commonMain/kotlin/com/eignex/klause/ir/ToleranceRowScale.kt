@@ -125,7 +125,14 @@ internal fun absoluteRowSlack(absolute: BigFraction, exponent: Int): BigFraction
 // One group per source row, over declaration-order columns; null once `control` stops.
 internal fun LinearSourceProblem.equilibratedRowScale(control: ExecutionControl): ToleranceRowScale? =
     ToleranceRowScale.of(variableValues.size, rowValues.size, { 1 }, control) { group, _, entry ->
-        for (term in rowValues[group].termValues) entry(term.column, term.coefficient.toDouble())
+        val row = rowValues[group]
+        val cols = row.doubleColumns
+        val coeffs = row.doubleCoeffs
+        if (cols != null && coeffs != null) {
+            for (i in cols.indices) entry(cols[i], coeffs[i])
+        } else {
+            for (term in row.termValues) entry(term.column, term.coefficient.toDouble())
+        }
     }
 
 internal interface GuardedLinearRows {
