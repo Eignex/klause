@@ -54,7 +54,7 @@ internal class WeightedAlns(
     }
 
     fun openRepair(params: BacktrackParams): RepairSearch {
-        val search = repair.openRepair(relaxation.objective, params)
+        val search = repair.openRepair(relaxation.objective, params, ownsWorkDebt = false)
         return object : RepairSearch by search {
             override fun runSlice(cancellation: ExecutionControl, millis: Long, work: Long) =
                 search.runSlice(cancellation, millis, work).project(cancellation)
@@ -64,7 +64,8 @@ internal class WeightedAlns(
                 decisionBudget: Long,
                 cutoff: Double,
                 cancellation: ExecutionControl,
-            ) = search.repairStep(assumptions, decisionBudget, cutoff, cancellation).project(cancellation)
+                workBudget: Long,
+            ) = search.repairStep(assumptions, decisionBudget, cutoff, cancellation, workBudget).project(cancellation)
         }
     }
 

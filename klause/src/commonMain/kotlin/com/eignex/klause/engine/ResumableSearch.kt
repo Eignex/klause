@@ -207,8 +207,15 @@ internal interface RepairSearch : AutoCloseable {
         cancellation: ExecutionControl): Sample? = repairStep(assumptions, decisionBudget, cutoff, cancellation).sample
 
     fun repairStep(
-        assumptions: Assumptions, decisionBudget: Long, cutoff: Double, cancellation: ExecutionControl,
+        assumptions: Assumptions,
+        decisionBudget: Long,
+        cutoff: Double,
+        cancellation: ExecutionControl,
+        workBudget: Long = -1L,
     ): RepairSearchStep {
+        if (workBudget >= 0L) {
+            return runBoundedRepairStep(this, assumptions, decisionBudget, cutoff, cancellation, workBudget)
+        }
         begin(assumptions, decisionBudget, cutoff, cancellation)
         while (true) {
             val step = runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
@@ -217,6 +224,39 @@ internal interface RepairSearch : AutoCloseable {
     }
 
     override fun close() {}
+}
+
+private fun runBoundedRepairStep(
+    search: RepairSearch,
+    assumptions: Assumptions,
+    decisionBudget: Long,
+    cutoff: Double,
+    cancellation: ExecutionControl,
+    workBudget: Long,
+): RepairSearchStep {
+    if (workBudget == 0L) {
+        val reason = if (cancellation()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted
+        return RepairSearchStep(null, reason)
+    }
+    val workBefore = search.work
+    var workExhausted = false
+    val control = cancellation or ExecutionControl {
+        ((search.work - workBefore).coerceAtLeast(0L) >= workBudget).also { if (it) workExhausted = true }
+    }
+    search.begin(assumptions, decisionBudget, cutoff, control)
+    val remaining = (workBudget - (search.work - workBefore).coerceAtLeast(0L)).coerceAtLeast(0L)
+    if (remaining == 0L || control()) {
+        val reason = if (cancellation()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted
+        return RepairSearchStep(null, reason)
+    }
+    val step = search.runSlice(control, Long.MAX_VALUE, remaining)
+    val reason = when {
+        step.reason == null -> TerminationReason.BudgetExhausted
+        step.reason == TerminationReason.Cancelled && workExhausted && !cancellation() ->
+            TerminationReason.BudgetExhausted
+        else -> step.reason
+    }
+    return if (reason == step.reason) step else step.copy(reason = reason)
 }
 
 internal data class RepairSearchStep(val sample: Sample?, val reason: TerminationReason?)
