@@ -716,7 +716,11 @@ internal object NumericalConvexQpSolver {
             val d = g[j] - aTy[j]
             val termCount = gTerms[j] + aTyTerms[j] + 2
             val colMag = gMag[j] + aTyMag[j] + abs(g[j]) + abs(aTy[j])
-            val baseRoundErr = (termCount * UNIT_ROUNDOFF * colMag).nextUp()
+            val baseRoundErr = if (gTerms[j] == 1 && aTyTerms[j] == 0) {
+                0.0
+            } else {
+                (termCount * UNIT_ROUNDOFF * colMag).nextUp()
+            }
             val srcErr = cSrcErr?.get(j) ?: 0.0
             if (!srcErr.isFinite() || srcErr < 0.0) return null
             val roundErr = if (srcErr > 0.0) (baseRoundErr + srcErr).nextUp() else baseRoundErr

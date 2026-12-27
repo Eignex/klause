@@ -21,6 +21,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntDoubleMap
+import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -62,8 +63,11 @@ private class ObjectiveBinding(
 private fun exactFractionBox(value: BigFraction): RealBox =
     RealBox(value.toOutwardLowerDouble(), value.toOutwardUpperDouble())
 
+private fun boxCenter(box: RealBox): Double =
+    if (box.isPoint) box.lower else box.midpoint()
+
 private fun boxHalfWidth(box: RealBox, mid: Double): Double =
-    if (box.isPoint) 0.0 else max(box.upper - mid, mid - box.lower).nextUp()
+    if (box.isPoint && mid == box.lower) 0.0 else max(box.upper - mid, mid - box.lower).nextUp()
 
 private fun addErrorUpper(a: Double, b: Double): Double = when {
     a == 0.0 -> b
@@ -144,7 +148,7 @@ private fun extractObjectiveBinding(
                                 boxOk = false
                                 return@forEach
                             }
-                            val mid = prodBox.midpoint()
+                            val mid = boxCenter(prodBox)
                             if (!mid.isFinite()) {
                                 boxOk = false
                                 return@forEach
@@ -172,7 +176,7 @@ private fun extractObjectiveBinding(
                             else -> baseConstBox.plusOutward(rhsContrib)
                         }
                         if (constBox.isBounded) {
-                            val constMid = constBox.midpoint()
+                            val constMid = boxCenter(constBox)
                             val constErr = boxHalfWidth(constBox, constMid)
                             val slack = if (row.readsSlack) {
                                 val boxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
@@ -207,7 +211,7 @@ private fun extractObjectiveBinding(
             if (exact.isZero) continue
             val box = exactFractionBox(exact)
             if (!box.isBounded) return null
-            val mid = box.midpoint()
+            val mid = boxCenter(box)
             val err = boxHalfWidth(box, mid)
             eff.put(c, mid)
             if (err > 0.0) effErr.put(c, err)
@@ -216,7 +220,7 @@ private fun extractObjectiveBinding(
         }
     }
     val constBox = exactFractionBox(objective.exactConstant)
-    val constMid = if (constBox.isBounded) constBox.midpoint() else objective.constant
+    val constMid = if (constBox.isBounded) boxCenter(constBox) else objective.constant
     val constErr = if (constBox.isBounded) boxHalfWidth(constBox, constMid) else 0.0
     return ObjectiveBinding(-1, -1, 1.0, -1.0, eff, effErr, constMid, constErr)
 }
@@ -384,7 +388,7 @@ internal fun trySolveDirectNumericalConvexQp(
             if (q < 0) return null
             cols[k] = q
             val cBox = row.coeffBox(k)
-            val cMid = if (cBox.isPoint) row.coefficients[k] else cBox.midpoint()
+            val cMid = if (cBox.isPoint) row.coefficients[k] else boxCenter(cBox)
             coeffs[k] = cMid
             val cErr = boxHalfWidth(cBox, cMid)
             if (cErr > 0.0) {
@@ -1014,6 +1018,8 @@ internal fun reformulateNumericalQuadratics(
     // --- Part 2: One-sided convex quadratic constraint reformulation ---
     val origRowCount = graph.linearRows.size
     val rowSourceErr = MutableIntDoubleMap()
+    val localMap = MutableIntIntMap()
+    val localToGlobal = IntArrayList()
     for (rowIdx in 0 until origRowCount) {
         if (stop()) break
         if (binding != null && rowIdx == binding.objRowIdx) continue
@@ -1035,7 +1041,7 @@ internal fun reformulateNumericalQuadratics(
             val opIdx = producerOp[col]
             if (removedOps[opIdx]) continue
             val cBox = row.coeffBox(k)
-            val cMid = if (cBox.isPoint) row.coefficients[k] else cBox.midpoint()
+            val cMid = if (cBox.isPoint) row.coefficients[k] else boxCenter(cBox)
             val coeff = cMid * rowSign
             if (coeff != 0.0 && coeff.isFinite()) {
                 quadOpsInRow.add(opIdx)
@@ -1045,6 +1051,16 @@ internal fun reformulateNumericalQuadratics(
         }
         if (quadOpsInRow.size < 2) continue
         rowSourceErr.clear()
+        localMap.clear()
+        localToGlobal.clear()
+        fun localId(globalCol: Int): Int {
+            val existing = localMap.getOrDefault(globalCol, -1)
+            if (existing >= 0) return existing
+            val id = localToGlobal.size
+            localToGlobal.add(globalCol)
+            localMap.put(globalCol, id)
+            return id
+        }
         val hRows = IntArrayList(quadOpsInRow.size)
         val hCols = IntArrayList(quadOpsInRow.size)
         val hVals = ArrayList<Double>(quadOpsInRow.size)
@@ -1052,41 +1068,45 @@ internal fun reformulateNumericalQuadratics(
             val op = graph.ops[quadOpsInRow[k]]
             val coeff = quadWeights[k]
             val cErr = quadErrs[k]
-            val a = op.arguments[0]
-            val b = if (op.operator == NonlinearOperator.Square) a else op.arguments[1]
+            val ga = op.arguments[0]
+            val gb = if (op.operator == NonlinearOperator.Square) ga else op.arguments[1]
+            val a = localId(ga)
+            val b = if (ga == gb) a else localId(gb)
             if (a == b) {
                 hRows.add(a)
                 hCols.add(a)
                 hVals.add(2.0 * coeff)
                 if (cErr > 0.0) {
-                    rowSourceErr.put(a, addErrorUpper(rowSourceErr.getOrDefault(a, 0.0), (2.0 * cErr).nextUp()))
+                    rowSourceErr.put(ga, addErrorUpper(rowSourceErr.getOrDefault(ga, 0.0), (2.0 * cErr).nextUp()))
                 }
             } else {
                 hRows.add(minOf(a, b))
                 hCols.add(maxOf(a, b))
                 hVals.add(coeff)
                 if (cErr > 0.0) {
-                    rowSourceErr.put(a, addErrorUpper(rowSourceErr.getOrDefault(a, 0.0), cErr))
-                    rowSourceErr.put(b, addErrorUpper(rowSourceErr.getOrDefault(b, 0.0), cErr))
+                    rowSourceErr.put(ga, addErrorUpper(rowSourceErr.getOrDefault(ga, 0.0), cErr))
+                    rowSourceErr.put(gb, addErrorUpper(rowSourceErr.getOrDefault(gb, 0.0), cErr))
                 }
             }
         }
+        val localDim = localToGlobal.size
         val hessian = SparseSymmetricMatrix.fromUpperEntries(
-            graph.numColumns,
+            localDim,
             hRows.toIntArray(),
             hCols.toIntArray(),
             DoubleArray(hVals.size) { hVals[it] },
         )
         val components = hessian.connectedComponents(stop) ?: continue
-        val globalToLocal = IntArray(graph.numColumns) { -1 }
-        val colToComp = IntArray(graph.numColumns) { -1 }
+        val localScratch = IntArray(localDim) { -1 }
+        val localToComp = IntArray(localDim) { -1 }
         for (cIdx in components.indices) {
-            for (v in components[cIdx]) colToComp[v] = cIdx
+            for (v in components[cIdx]) localToComp[v] = cIdx
         }
         val compOpLists = Array(components.size) { IntArrayList() }
         for (k in 0 until quadOpsInRow.size) {
             val op = graph.ops[quadOpsInRow[k]]
-            val cIdx = colToComp[op.arguments[0]]
+            val localA = localMap.getOrDefault(op.arguments[0], -1)
+            val cIdx = if (localA >= 0) localToComp[localA] else -1
             if (cIdx >= 0) compOpLists[cIdx].add(quadOpsInRow[k])
         }
         val removedRowCols = IntHashSet()
@@ -1096,12 +1116,13 @@ internal fun reformulateNumericalQuadratics(
         var rowChanged = false
         for (cIdx in components.indices) {
             if (stop()) break
-            val nodes = components[cIdx]
-            if (nodes.size < 2 || nodes.size > QP_MAX_DENSE_COMPONENT_DIM) continue
+            val localNodes = components[cIdx]
+            if (localNodes.size < 2 || localNodes.size > QP_MAX_DENSE_COMPONENT_DIM) continue
+            val nodes = IntArray(localNodes.size) { localToGlobal[localNodes[it]] }
             if (nodes.all { isBinaryCol(it) }) continue
             val compOps = compOpLists[cIdx]
             if (compOps.isEmpty()) continue
-            val dense = hessian.extractDenseBlock(nodes, globalToLocal)
+            val dense = hessian.extractDenseBlock(localNodes, localScratch)
             val psd = pivotedLdltPsd(dense, stop, allowGershgorinShift = true)
             if (psd !is PsdBlockResult.PositiveSemidefinite) continue
             val combinedResid = DoubleArray(nodes.size) { local ->

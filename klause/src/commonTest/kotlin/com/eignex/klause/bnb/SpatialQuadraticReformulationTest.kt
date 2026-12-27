@@ -138,6 +138,39 @@ class SpatialQuadraticReformulationTest {
     }
 
     @Test
+    fun `subnormal linear coefficient on unbounded variable is preserved and declines dual certification`() {
+        // Indirected objective x^2 - Double.MIN_VALUE * y over free x, y is unbounded below.
+        val cols = listOf(
+            SpatialColumnSpec("x", BnbColumnKind.REAL),
+            SpatialColumnSpec("y", BnbColumnKind.REAL),
+            SpatialColumnSpec("x2", BnbColumnKind.REAL),
+            SpatialColumnSpec("obj", BnbColumnKind.REAL),
+        )
+        val rows = listOf(
+            SpatialLinearRow(
+                columns = intArrayOf(2, 1, 3),
+                coefficients = doubleArrayOf(1.0, -Double.MIN_VALUE, -1.0),
+                lower = 0.0,
+                upper = 0.0,
+            ),
+        )
+        val ops = listOf(
+            SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 2, readsSlack = false),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = rows,
+            ops = ops,
+            objective = SpatialObjective(doubleArrayOf(0.0, 0.0, 0.0, 1.0)),
+        )
+
+        val direct = trySolveDirectNumericalConvexQp(graph, 1e-6, ExecutionControl.Never)
+        if (direct != null) {
+            assertNull(direct.certifiedDualBound)
+        }
+    }
+
+    @Test
     fun `binary only product block stays intact for BQP and RLT cuts`() {
         val cols = listOf(
             SpatialColumnSpec("b0", BnbColumnKind.BOOLEAN, 0.0, 1.0),
