@@ -36,7 +36,6 @@ internal class KnapsackCoverSeparator : CutSeparator {
         val cuts = ArrayList<Cut>()
         val conflict by lazy(LazyThreadSafetyMode.NONE) { ConflictGraph(ctx.problem, work) }
         try {
-            work.checkpoint()
             for (factor in ctx.problem.factors) {
                 work.visit()
                 if (factor is Linear && factor.isPlainIntegerRow && factor.vars.size >= 2) {

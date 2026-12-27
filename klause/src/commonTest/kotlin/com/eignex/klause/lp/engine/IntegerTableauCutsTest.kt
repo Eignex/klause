@@ -311,21 +311,15 @@ class IntegerTableauCutsTest {
         }
     }
 
-    private fun thirtyTwoDivisorModel(): Triple<LpModel, Basis, DoubleArray> {
+    @Test
+    fun `tableau rounding should skip both families when extraction charge exhausts the budget`() {
         val n = 32
         val model = LpBuilder().apply {
             val cols = IntArray(n) { addVar(0L, 1L) }
-            val coeffs = LongArray(n) { (it + 2).toLong() }
-            addRow(cols, coeffs, Relation.LE, 1L)
+            addRow(cols, LongArray(n) { (it + 2).toLong() }, Relation.LE, 1L)
         }.build(Sense.MINIMIZE)
         val basis = Basis(intArrayOf(0), Array(model.numVars) { if (it == 0) VarStatus.BASIC else VarStatus.AT_LOWER })
         val primal = DoubleArray(n).also { it[0] = 0.5 }
-        return Triple(model, basis, primal)
-    }
-
-    @Test
-    fun `tableau rounding should skip both families when extraction charge exhausts the budget`() {
-        val (model, basis, primal) = thirtyTwoDivisorModel()
         var spent = 0L
 
         val cuts = integerTableauCuts(
@@ -346,7 +340,13 @@ class IntegerTableauCutsTest {
 
     @Test
     fun `tableau rounding should stop scanning divisors once rounding work exhausts the budget`() {
-        val (model, basis, primal) = thirtyTwoDivisorModel()
+        val n = 32
+        val model = LpBuilder().apply {
+            val cols = IntArray(n) { addVar(0L, 1L) }
+            addRow(cols, LongArray(n) { (it + 2).toLong() }, Relation.LE, 1L)
+        }.build(Sense.MINIMIZE)
+        val basis = Basis(intArrayOf(0), Array(model.numVars) { if (it == 0) VarStatus.BASIC else VarStatus.AT_LOWER })
+        val primal = DoubleArray(n).also { it[0] = 0.5 }
         var fullWork = 0L
         val full = integerTableauCuts(
             model,
