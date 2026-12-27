@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.SteppedIntInvariant
 import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
@@ -233,5 +234,53 @@ class MddInvariantTest {
         assertTrue(degree > 0)
         assertEquals(-degree, deltaToValid)
         assertEquals(0, deltaOnNoOp)
+    }
+
+    @Test
+    fun `weighted mdd stepped initialization and cost moves should yield cooperatively on exponential prefix sets`() {
+        val layers = 30
+        val starts = IntArray(layers + 1) { it * 8 }
+        val transitions = LongArray(layers * 8)
+        for (i in 0 until layers) {
+            val base = i * 8
+            transitions[base] = 0L
+            transitions[base + 1] = 0L
+            transitions[base + 2] = 0L
+            transitions[base + 3] = 0L
+            transitions[base + 4] = 0L
+            transitions[base + 5] = 0L
+            transitions[base + 6] = 0L
+            transitions[base + 7] = 1L shl i
+        }
+        val costVar = layers
+        val factor = Mdd(
+            seq = IntArray(layers) { it },
+            numStatesPerLayer = IntArray(layers + 1) { 1 },
+            layerStarts = starts,
+            transitions = transitions,
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 4,
+            cost = costVar,
+        )
+        val domains = Array(layers + 1) { i ->
+            if (i == costVar) IntDomain(0L, (1L shl layers) - 1L) else IntDomain(0L, 0L)
+        }
+        val problem = Problem(0, layers + 1, domains, arrayOf<Factor>(factor))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        for (i in 0 until layers) state.assignment.setInt(i, 0L)
+        state.assignment.setInt(costVar, 1L shl (layers - 1))
+        val invariant = state.factors[0] as SteppedIntInvariant
+
+        val initSteps = invariant.initializeSteps(state, 0).take(10).count()
+        assertEquals(10, initSteps)
+
+        state.assignment.setInt(costVar, 0L)
+        state.recompute()
+        assertEquals(0, invariant.violationDegree(state, 0))
+
+        state.assignment.setInt(costVar, 1L shl (layers - 1))
+        val moveSteps = invariant.applyIntSetSteps(state, 0, costVar, 0L).take(10).count()
+        assertEquals(10, moveSteps)
     }
 }

@@ -71,13 +71,38 @@ internal class MddInvariant(
         state.factorDegree[factorId] = violationDegree(state, factorId)
     }
 
+    override fun initializeSteps(state: LocalSearchState, factorId: Int): Sequence<Unit> = sequence {
+        val n = seq.size
+        fun unreached() = Array(n + 1) { layer -> IntArray(numStatesPerLayer[layer]) { n + 1 } }
+        val st = MddLsState(forward = unreached(), backward = unreached())
+        if (initial < st.forward[0].size) st.forward[0][initial] = 0
+        for (s in accepting) if (s < st.backward[n].size) st.backward[n][s] = 0
+        for (layer in 0 until n) {
+            for (step in updateLayerSteps(state, st, layer, forward = true)) if (step == null) yield(Unit)
+        }
+        for (layer in n - 1 downTo 0) {
+            for (step in updateLayerSteps(state, st, layer, forward = false)) if (step == null) yield(Unit)
+        }
+        var best = n + 1
+        for (position in accepting.indices) {
+            val q = accepting[position]
+            if (q < st.forward[n].size) best = minOf(best, st.forward[n][q])
+            if (position % LOCAL_SEARCH_OPERATION_BATCH == 0) yield(Unit)
+        }
+        st.distance = best
+        refreshCostRangeSteps(state, st)
+        refreshCostGapSteps(state, st)
+        state.refPayload[factorId] = st
+        state.factorDegree[factorId] = violationDegree(state, factorId)
+    }
+
     override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
         violationDegree(state, factorId) != 0
 
     override fun violationDegree(state: LocalSearchState, factorId: Int): Int {
         val st = state.refPayload[factorId] as? MddLsState ?: return fullDegree(state)
         return compressViolation(
-            saturatedAdd(st.distance.toLong(), cachedCostGap(state, st)),
+            saturatedAdd(st.distance.toLong(), st.costGap),
             state.violationSoftCap,
         )
     }
@@ -87,7 +112,11 @@ internal class MddInvariant(
         val newDist = if (positionsByVar[intVar] == null) st.distance else distanceWith(state, st, intVar, newValue)
         val gap = when {
             newDist != 0 -> 0L
-            positionsByVar[intVar] == null -> cachedCostGap(state, st, intVar, newValue)
+            positionsByVar[intVar] == null -> if (intVar == cost) {
+                cachedCostGap(state, st, intVar, newValue)
+            } else {
+                st.costGap
+            }
             else -> costGap(state, intVar, newValue)
         }
         val degree = saturatedAdd(newDist.toLong(), gap)
@@ -98,7 +127,8 @@ internal class MddInvariant(
         if (state.assignment.intValue(intVar) == oldValue) return 0
         val before = state.factorDegree[factorId]
         val st = state.refPayload[factorId] as MddLsState
-        positionsByVar[intVar]?.let { positions ->
+        val positions = positionsByVar[intVar]
+        if (positions != null) {
             val first = positions.first()
             val last = positions.last()
             for (layer in first until seq.size) {
@@ -111,6 +141,9 @@ internal class MddInvariant(
             }
             st.distance = acceptingDistance(st.forward[seq.size])
             st.costRange = currentCostRange(state, st.distance)
+            st.costGap = currentCostGap(state, st)
+        } else if (intVar == cost) {
+            st.costGap = currentCostGap(state, st)
         }
         return violationDegree(state, factorId) - before
     }
@@ -118,11 +151,16 @@ internal class MddInvariant(
     private fun currentCostRange(state: LocalSearchState, distance: Int): AcceptedCostRange? =
         if (cost < 0 || distance != 0) null else acceptedCostRange({}) { state.assignment.intValue(seq[it]) }
 
-    private fun cachedCostGap(state: LocalSearchState, st: MddLsState, intVar: Int = -1, newValue: Long = 0L): Long {
+    private fun currentCostGap(state: LocalSearchState, st: MddLsState): Long {
+        if (cost < 0 || st.distance != 0) return 0L
+        val range = st.costRange ?: return 0L
+        return costGapFromRange(range, state.assignment.intValue(cost), {}) { state.assignment.intValue(seq[it]) }
+    }
+
+    private fun cachedCostGap(state: LocalSearchState, st: MddLsState, intVar: Int, newValue: Long): Long {
         val range = st.costRange ?: return 0L
         val value = if (intVar == cost) newValue else state.assignment.intValue(cost)
-        val poll: () -> Unit = if (intVar >= 0) state::checkScoringWork else ({})
-        return costGapFromRange(range, value, poll) { state.assignment.intValue(seq[it]) }
+        return costGapFromRange(range, value, state::checkScoringWork) { state.assignment.intValue(seq[it]) }
     }
 
     private fun updateLayer(state: LocalSearchState, st: MddLsState, layer: Int, forward: Boolean): Boolean {
@@ -176,99 +214,422 @@ internal class MddInvariant(
         oldValue: Long,
     ): Sequence<Unit> = sequence {
         if (state.assignment.intValue(intVar) == oldValue) return@sequence
-        val positions = positionsByVar[intVar] ?: return@sequence
+        val positions = positionsByVar[intVar]
+        if (positions == null && intVar != cost) return@sequence
         val st = state.refPayload[factorId] as MddLsState
-        val first = positions.first()
-        val last = positions.last()
-        // Propagate to stability only after crossing every changed occurrence. A stable layer
-        // between two aliased positions cannot establish that the remaining layers are unchanged.
-        for (layer in first until seq.size) {
-            var changed = false
-            for (step in updateLayerSteps(state, st, layer, forward = true)) {
-                if (step == null) yield(Unit) else changed = step
+        if (positions != null) {
+            val first = positions.first()
+            val last = positions.last()
+            // Propagate to stability only after crossing every changed occurrence. A stable layer
+            // between two aliased positions cannot establish that the remaining layers are unchanged.
+            for (layer in first until seq.size) {
+                var changed = false
+                for (step in updateLayerSteps(state, st, layer, forward = true)) {
+                    if (step == null) yield(Unit) else changed = step
+                }
+                if (!changed && layer >= last) break
             }
-            if (!changed && layer >= last) break
-        }
-        for (layer in last downTo 0) {
-            var changed = false
-            for (step in updateLayerSteps(state, st, layer, forward = false)) {
-                if (step == null) yield(Unit) else changed = step
+            for (layer in last downTo 0) {
+                var changed = false
+                for (step in updateLayerSteps(state, st, layer, forward = false)) {
+                    if (step == null) yield(Unit) else changed = step
+                }
+                if (!changed && layer <= first) break
             }
-            if (!changed && layer <= first) break
+            var best = seq.size + 1
+            for (position in accepting.indices) {
+                val q = accepting[position]
+                if (q < st.forward[seq.size].size) best = minOf(best, st.forward[seq.size][q])
+                if (position % LOCAL_SEARCH_OPERATION_BATCH == 0) yield(Unit)
+            }
+            st.distance = best
+            refreshCostRangeSteps(state, st)
         }
-        var best = seq.size + 1
+        refreshCostGapSteps(state, st)
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+    private suspend fun SequenceScope<Unit>.refreshCostRangeSteps(state: LocalSearchState, st: MddLsState) {
+        st.costRange = null
+        if (cost < 0 || st.distance != 0) return
+        var work = 0
+        val reached = Array(seq.size + 1) { BooleanArray(numStatesPerLayer[it]) }
+        val minCost = Array(seq.size + 1) { LongArray(numStatesPerLayer[it]) }
+        val maxCost = Array(seq.size + 1) { LongArray(numStatesPerLayer[it]) }
+        var overflow = false
+        if (initial in 0 until numStatesPerLayer[0]) reached[0][initial] = true
+        for (layer in seq.indices) {
+            if (overflow) break
+            val sym = state.assignment.intValue(seq[layer])
+            val numN = numStatesPerLayer[layer + 1]
+            var record = layerStarts[layer]
+            val end = layerStarts[layer + 1]
+            while (record < end) {
+                if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
+                    yield(Unit)
+                    work = 0
+                }
+                val from = transitions[record].toInt()
+                val to = transitions[record + 2].toInt()
+                if (from in reached[layer].indices && reached[layer][from] && to in 0 until numN &&
+                    recordMatches(record, sym)
+                ) {
+                    val w = if (recordStride == 4) transitions[record + 3] else 0L
+                    val nm = addExactOrNull(minCost[layer][from], w)
+                    val nM = addExactOrNull(maxCost[layer][from], w)
+                    if (nm == null || nM == null) {
+                        overflow = true
+                        break
+                    }
+                    if (!reached[layer + 1][to]) {
+                        reached[layer + 1][to] = true
+                        minCost[layer + 1][to] = nm
+                        maxCost[layer + 1][to] = nM
+                    } else {
+                        if (nm < minCost[layer + 1][to]) minCost[layer + 1][to] = nm
+                        if (nM > maxCost[layer + 1][to]) maxCost[layer + 1][to] = nM
+                    }
+                }
+                record += recordStride
+            }
+        }
+        if (overflow) {
+            refreshCostRangeBigSteps(state, st)
+            return
+        }
+        var hasAccept = false
+        var lo = 0L
+        var hi = 0L
         for (position in accepting.indices) {
             val q = accepting[position]
-            if (q < st.forward[seq.size].size) best = minOf(best, st.forward[seq.size][q])
+            if (q in reached[seq.size].indices && reached[seq.size][q]) {
+                if (!hasAccept) {
+                    hasAccept = true
+                    lo = minCost[seq.size][q]
+                    hi = maxCost[seq.size][q]
+                } else {
+                    if (minCost[seq.size][q] < lo) lo = minCost[seq.size][q]
+                    if (maxCost[seq.size][q] > hi) hi = maxCost[seq.size][q]
+                }
+            }
             if (position % LOCAL_SEARCH_OPERATION_BATCH == 0) yield(Unit)
         }
-        st.distance = best
-        st.costRange = null
-        if (cost >= 0 && best == 0) {
-            var work = 0
-            val reached = Array(seq.size + 1) { BooleanArray(numStatesPerLayer[it]) }
-            val minCost = Array(seq.size + 1) { LongArray(numStatesPerLayer[it]) }
-            val maxCost = Array(seq.size + 1) { LongArray(numStatesPerLayer[it]) }
-            var overflow = false
-            if (initial in 0 until numStatesPerLayer[0]) reached[0][initial] = true
-            for (layer in seq.indices) {
-                if (overflow) break
-                val sym = state.assignment.intValue(seq[layer])
-                val numN = numStatesPerLayer[layer + 1]
-                var record = layerStarts[layer]
-                val end = layerStarts[layer + 1]
-                while (record < end) {
-                    if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
-                        yield(Unit)
-                        work = 0
-                    }
-                    val from = transitions[record].toInt()
-                    val to = transitions[record + 2].toInt()
-                    if (from in reached[layer].indices && reached[layer][from] && to in 0 until numN &&
-                        recordMatches(record, sym)
-                    ) {
-                        val w = if (recordStride == 4) transitions[record + 3] else 0L
-                        val nm = addExactOrNull(minCost[layer][from], w)
-                        val nM = addExactOrNull(maxCost[layer][from], w)
-                        if (nm == null || nM == null) {
-                            overflow = true
-                            break
-                        }
-                        if (!reached[layer + 1][to]) {
-                            reached[layer + 1][to] = true
-                            minCost[layer + 1][to] = nm
-                            maxCost[layer + 1][to] = nM
-                        } else {
-                            if (nm < minCost[layer + 1][to]) minCost[layer + 1][to] = nm
-                            if (nM > maxCost[layer + 1][to]) maxCost[layer + 1][to] = nM
-                        }
-                    }
-                    record += recordStride
+        if (hasAccept) st.costRange = AcceptedCostRange.LongRange(lo, hi)
+    }
+
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
+    private suspend fun SequenceScope<Unit>.refreshCostRangeBigSteps(state: LocalSearchState, st: MddLsState) {
+        val n = seq.size
+        var work = 0
+        val minCost = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
+        val maxCost = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
+        if (initial in 0 until numStatesPerLayer[0]) {
+            minCost[0][initial] = BIG_ZERO
+            maxCost[0][initial] = BIG_ZERO
+        }
+        for (layer in 0 until n) {
+            val sym = state.assignment.intValue(seq[layer])
+            val numN = numStatesPerLayer[layer + 1]
+            var record = layerStarts[layer]
+            val end = layerStarts[layer + 1]
+            while (record < end) {
+                if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
+                    yield(Unit)
+                    work = 0
                 }
-            }
-            if (overflow) {
-                st.costRange = acceptedCostRangeBig({}) { state.assignment.intValue(seq[it]) }
-            } else {
-                var hasAccept = false
-                var lo = 0L
-                var hi = 0L
-                for (position in accepting.indices) {
-                    val q = accepting[position]
-                    if (q in reached[seq.size].indices && reached[seq.size][q]) {
-                        if (!hasAccept) {
-                            hasAccept = true
-                            lo = minCost[seq.size][q]
-                            hi = maxCost[seq.size][q]
-                        } else {
-                            if (minCost[seq.size][q] < lo) lo = minCost[seq.size][q]
-                            if (maxCost[seq.size][q] > hi) hi = maxCost[seq.size][q]
-                        }
+                val from = transitions[record].toInt()
+                val to = transitions[record + 2].toInt()
+                if (from in minCost[layer].indices && to in 0 until numN && recordMatches(record, sym)) {
+                    val srcMin = minCost[layer][from]
+                    if (srcMin != null) {
+                        val srcMax = requireNotNull(maxCost[layer][from])
+                        val bw = bigIntOf(if (recordStride == 4) transitions[record + 3] else 0L)
+                        val nm = srcMin + bw
+                        val nM = srcMax + bw
+                        val prevMin = minCost[layer + 1][to]
+                        if (prevMin == null || nm < prevMin) minCost[layer + 1][to] = nm
+                        val prevMax = maxCost[layer + 1][to]
+                        if (prevMax == null || nM > prevMax) maxCost[layer + 1][to] = nM
                     }
-                    if (position % LOCAL_SEARCH_OPERATION_BATCH == 0) yield(Unit)
                 }
-                if (hasAccept) st.costRange = AcceptedCostRange.LongRange(lo, hi)
+                record += recordStride
             }
         }
+        var bestLo: BigInt? = null
+        var bestHi: BigInt? = null
+        for (position in accepting.indices) {
+            val q = accepting[position]
+            if (q in minCost[n].indices) {
+                val lo = minCost[n][q]
+                if (lo != null) {
+                    val hi = requireNotNull(maxCost[n][q])
+                    if (bestLo == null || lo < bestLo) bestLo = lo
+                    if (bestHi == null || hi > bestHi) bestHi = hi
+                }
+            }
+            if (position % LOCAL_SEARCH_OPERATION_BATCH == 0) yield(Unit)
+        }
+        if (bestLo != null && bestHi != null) st.costRange = AcceptedCostRange.BigRange(bestLo, bestHi)
+    }
+
+    private suspend fun SequenceScope<Unit>.refreshCostGapSteps(state: LocalSearchState, st: MddLsState) {
+        if (cost < 0 || st.distance != 0) {
+            st.costGap = 0L
+            return
+        }
+        val range = st.costRange
+        if (range == null) {
+            st.costGap = 0L
+            return
+        }
+        val value = state.assignment.intValue(cost)
+        when (range) {
+            is AcceptedCostRange.LongRange -> when {
+                range.min == range.max || value <= range.min -> st.costGap = saturatedDistance(value, range.min)
+                value >= range.max -> st.costGap = saturatedDistance(value, range.max)
+                else -> closestPathGapLongSteps(state, st, value, range.min, range.max)
+            }
+            is AcceptedCostRange.BigRange -> {
+                val cBig = bigIntOf(value)
+                when {
+                    range.min == range.max || cBig <= range.min -> st.costGap = bigDistanceSaturated(cBig, range.min)
+                    cBig >= range.max -> st.costGap = bigDistanceSaturated(cBig, range.max)
+                    else -> closestPathGapBigSteps(state, st, cBig, range.min, range.max)
+                }
+            }
+        }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    private suspend fun SequenceScope<Unit>.closestPathGapLongSteps(
+        state: LocalSearchState,
+        st: MddLsState,
+        target: Long,
+        minW: Long,
+        maxW: Long,
+    ) {
+        val n = seq.size
+        var work = 0
+        val bwdReached = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
+        val minTo = Array(n + 1) { LongArray(numStatesPerLayer[it]) }
+        val maxTo = Array(n + 1) { LongArray(numStatesPerLayer[it]) }
+        for (s in accepting) {
+            if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
+                yield(Unit)
+                work = 0
+            }
+            if (s in 0 until numStatesPerLayer[n]) bwdReached[n][s] = true
+        }
+        for (i in n - 1 downTo 0) {
+            val sym = state.assignment.intValue(seq[i])
+            val numN = numStatesPerLayer[i + 1]
+            var record = layerStarts[i]
+            val end = layerStarts[i + 1]
+            while (record < end) {
+                if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
+                    yield(Unit)
+                    work = 0
+                }
+                val from = transitions[record].toInt()
+                val to = transitions[record + 2].toInt()
+                if (from in bwdReached[i].indices && to in 0 until numN && bwdReached[i + 1][to] &&
+                    recordMatches(record, sym)
+                ) {
+                    val w = if (recordStride == 4) transitions[record + 3] else 0L
+                    val nm = addExactOrNull(minTo[i + 1][to], w)
+                    val nM = addExactOrNull(maxTo[i + 1][to], w)
+                    if (nm == null || nM == null) {
+                        closestPathGapBigSteps(state, st, bigIntOf(target), bigIntOf(minW), bigIntOf(maxW))
+                        return
+                    }
+                    if (!bwdReached[i][from]) {
+                        bwdReached[i][from] = true
+                        minTo[i][from] = nm
+                        maxTo[i][from] = nM
+                    } else {
+                        if (nm < minTo[i][from]) minTo[i][from] = nm
+                        if (nM > maxTo[i][from]) maxTo[i][from] = nM
+                    }
+                }
+                record += recordStride
+            }
+        }
+        var best = minOf(saturatedDistance(target, minW), saturatedDistance(target, maxW))
+        var current = arrayOfNulls<LongHashSet>(numStatesPerLayer[0])
+        if (initial in current.indices && bwdReached[0][initial]) {
+            current[initial] = LongHashSet().apply { add(0L) }
+        }
+        for (i in 0 until n) {
+            val sym = state.assignment.intValue(seq[i])
+            val numN = numStatesPerLayer[i + 1]
+            val next = arrayOfNulls<LongHashSet>(numN)
+            var record = layerStarts[i]
+            val end = layerStarts[i + 1]
+            while (record < end) {
+                if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
+                    yield(Unit)
+                    work = 0
+                }
+                val from = transitions[record].toInt()
+                val to = transitions[record + 2].toInt()
+                val weights = if (from in current.indices) current[from] else null
+                if (weights != null && to in 0 until numN && bwdReached[i + 1][to] && recordMatches(record, sym)) {
+                    val w = if (recordStride == 4) transitions[record + 3] else 0L
+                    val dstMin = minTo[i + 1][to]
+                    val dstMax = maxTo[i + 1][to]
+                    weights.forEach { prefix ->
+                        if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
+                            yield(Unit)
+                            work = 0
+                        }
+                        val nw = addExactOrNull(prefix, w)
+                        val lo = if (nw == null) null else addExactOrNull(nw, dstMin)
+                        val hi = if (nw == null) null else addExactOrNull(nw, dstMax)
+                        if (nw == null || lo == null || hi == null) {
+                            closestPathGapBigSteps(state, st, bigIntOf(target), bigIntOf(minW), bigIntOf(maxW))
+                            return
+                        }
+                        val minPossible = when {
+                            target < lo -> saturatedDistance(target, lo)
+                            target > hi -> saturatedDistance(target, hi)
+                            else -> 0L
+                        }
+                        if (minPossible < best) {
+                            val bucket = next[to] ?: LongHashSet().also { next[to] = it }
+                            bucket.add(nw)
+                        }
+                    }
+                }
+                record += recordStride
+            }
+            current = next
+        }
+        for (s in accepting) {
+            val weights = (if (s in current.indices) current[s] else null) ?: continue
+            weights.forEach { w ->
+                if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
+                    yield(Unit)
+                    work = 0
+                }
+                val d = saturatedDistance(target, w)
+                if (d < best) best = d
+            }
+        }
+        st.costGap = best
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+    private suspend fun SequenceScope<Unit>.closestPathGapBigSteps(
+        state: LocalSearchState,
+        st: MddLsState,
+        target: BigInt,
+        minW: BigInt,
+        maxW: BigInt,
+    ) {
+        val n = seq.size
+        var work = 0
+        val minTo = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
+        val maxTo = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
+        for (s in accepting) {
+            if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
+                yield(Unit)
+                work = 0
+            }
+            if (s in 0 until numStatesPerLayer[n]) {
+                minTo[n][s] = BIG_ZERO
+                maxTo[n][s] = BIG_ZERO
+            }
+        }
+        for (i in n - 1 downTo 0) {
+            val sym = state.assignment.intValue(seq[i])
+            val numN = numStatesPerLayer[i + 1]
+            var record = layerStarts[i]
+            val end = layerStarts[i + 1]
+            while (record < end) {
+                if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
+                    yield(Unit)
+                    work = 0
+                }
+                val from = transitions[record].toInt()
+                val to = transitions[record + 2].toInt()
+                if (from in minTo[i].indices && to in 0 until numN && recordMatches(record, sym)) {
+                    val dstMin = minTo[i + 1][to]
+                    if (dstMin != null) {
+                        val dstMax = requireNotNull(maxTo[i + 1][to])
+                        val bw = bigIntOf(if (recordStride == 4) transitions[record + 3] else 0L)
+                        val nm = dstMin + bw
+                        val nM = dstMax + bw
+                        val prevMin = minTo[i][from]
+                        if (prevMin == null || nm < prevMin) minTo[i][from] = nm
+                        val prevMax = maxTo[i][from]
+                        if (prevMax == null || nM > prevMax) maxTo[i][from] = nM
+                    }
+                }
+                record += recordStride
+            }
+        }
+        val dMin = (target - minW).abs()
+        val dMax = (target - maxW).abs()
+        var best = if (dMin < dMax) dMin else dMax
+        var current = arrayOfNulls<HashSet<BigInt>>(numStatesPerLayer[0])
+        if (initial in current.indices && minTo[0][initial] != null) {
+            current[initial] = hashSetOf(BIG_ZERO)
+        }
+        for (i in 0 until n) {
+            val sym = state.assignment.intValue(seq[i])
+            val numN = numStatesPerLayer[i + 1]
+            val next = arrayOfNulls<HashSet<BigInt>>(numN)
+            var record = layerStarts[i]
+            val end = layerStarts[i + 1]
+            while (record < end) {
+                if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
+                    yield(Unit)
+                    work = 0
+                }
+                val from = transitions[record].toInt()
+                val to = transitions[record + 2].toInt()
+                val weights = if (from in current.indices) current[from] else null
+                if (weights != null && to in 0 until numN && recordMatches(record, sym)) {
+                    val dstMin = minTo[i + 1][to]
+                    if (dstMin != null) {
+                        val dstMax = requireNotNull(maxTo[i + 1][to])
+                        val bw = bigIntOf(if (recordStride == 4) transitions[record + 3] else 0L)
+                        for (prefix in weights) {
+                            if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
+                                yield(Unit)
+                                work = 0
+                            }
+                            val nw = prefix + bw
+                            val lo = nw + dstMin
+                            val hi = nw + dstMax
+                            val minPossible = when {
+                                target < lo -> lo - target
+                                target > hi -> target - hi
+                                else -> BIG_ZERO
+                            }
+                            if (minPossible < best) {
+                                val bucket = next[to] ?: HashSet<BigInt>().also { next[to] = it }
+                                bucket.add(nw)
+                            }
+                        }
+                    }
+                }
+                record += recordStride
+            }
+            current = next
+        }
+        for (s in accepting) {
+            val weights = (if (s in current.indices) current[s] else null) ?: continue
+            for (w in weights) {
+                if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
+                    yield(Unit)
+                    work = 0
+                }
+                val d = (target - w).abs()
+                if (d < best) best = d
+            }
+        }
+        st.costGap = if (best.fitsLong()) best.toLongExact() else Long.MAX_VALUE
     }
 
     private fun updateLayerSteps(
@@ -632,6 +993,7 @@ internal class MddInvariant(
         for (layer in n - 1 downTo 0) updateLayer(state, st, layer, forward = false)
         st.distance = acceptingDistance(st.forward[n])
         st.costRange = currentCostRange(state, st.distance)
+        st.costGap = currentCostGap(state, st)
         return st
     }
 
@@ -891,4 +1253,5 @@ private class MddLsState(val forward: Array<IntArray>, val backward: Array<IntAr
     val scratch = IntArray(forward.maxOf { it.size })
     var distance = 0
     var costRange: AcceptedCostRange? = null
+    var costGap = 0L
 }
