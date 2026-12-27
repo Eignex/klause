@@ -27,9 +27,11 @@ internal data class BnbBoundChange(
 )
 
 // A local linear row active on a node and its subtree (e.g. spatial estimator, aggregate split, or local cut).
+// When `permanent` is true (requires `row.metadata.global == true`), the row survives backtracking pops.
 internal class BnbLocalRow(
     val row: LpScopedRow,
     val origin: Any? = null,
+    val permanent: Boolean = false,
 )
 
 internal enum class BnbBranchSource {
@@ -567,4 +569,8 @@ internal interface BnbNodeAdapter {
 
     // Reprocessed root LP dual bound computed during `onRestart`, or null when unchanged.
     fun consumeRestartDualBound(): Pair<Double, BigFraction?>? = null
+
+    // Attach the engine's pseudocost store so adapters performing custom splits (such as spatial
+    // continuous branching) can read learned pseudocosts alongside the engine's discrete brancher.
+    fun attachPseudocosts(store: PseudocostStore) {}
 }

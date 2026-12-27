@@ -46,6 +46,10 @@ internal class BnbEngine(
     private val brancher = ReliabilityBrancher(pseudocosts, config)
     private val workerSlot: BnbSharedTree.WorkerSlot = shared.registerWorker()
 
+    init {
+        adapter.attachPseudocosts(pseudocosts)
+    }
+
     private var plungeDepth = 0
     private var nodesSinceRestart = 0L
     private var autoInRootRestarts = 0
@@ -309,6 +313,7 @@ internal class BnbEngine(
         shouldPauseLp: (() -> Boolean)?,
     ): NodeOutcome {
         // 1. Synchronize domain propagator + LP state and run pluggable propagation.
+        var syncDualBoundCap = node.dualBoundCap
         when (val prop = adapter.syncToNode(node, sliceStop)) {
             is BnbPropagationOutcome.Infeasible -> {
                 noteCutoffDependency()
@@ -318,7 +323,11 @@ internal class BnbEngine(
             }
             BnbPropagationOutcome.Paused -> return pauseNode(node)
             is BnbPropagationOutcome.Indeterminate -> return interruptNode(node, prop.reason, stop, sliceStop)
-            is BnbPropagationOutcome.Consistent -> Unit
+            is BnbPropagationOutcome.Consistent -> {
+                if (prop.dualBoundCap.isFinite()) {
+                    syncDualBoundCap = minOf(syncDualBoundCap, prop.dualBoundCap)
+                }
+            }
         }
 
         // Allow adapter pre-LP branching (e.g. unassigned Booleans outside LP on open theories).
@@ -410,8 +419,8 @@ internal class BnbEngine(
                         config.boundPruningTolerance,
                     ),
                 )
-                val cappedByRc = node.dualBoundCap.isFinite() && rawBound > node.dualBoundCap
-                var nodeBound = if (cappedByRc) node.dualBoundCap else rawBound
+                val cappedByRc = syncDualBoundCap.isFinite() && rawBound > syncDualBoundCap
+                var nodeBound = if (cappedByRc) syncDualBoundCap else rawBound
                 var nodeExactBound = if (cappedByRc) {
                     null
                 } else {
@@ -450,7 +459,7 @@ internal class BnbEngine(
                 }
 
                 // 6. Reduced-cost fixing / domain tightening.
-                var nodeDualBoundCap = node.dualBoundCap
+                var nodeDualBoundCap = syncDualBoundCap
                 if (!lpResult.isFallback && cutoffInfo.cutoff.isFinite()) {
                     when (val fix = adapter.applyReducedCostFixing(node, lpResult, cutoffInfo.cutoff, sliceStop)) {
                         is BnbPropagationOutcome.Infeasible -> {

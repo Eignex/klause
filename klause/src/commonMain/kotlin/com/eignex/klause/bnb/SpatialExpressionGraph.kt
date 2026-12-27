@@ -159,6 +159,17 @@ internal class SpatialGuardedRow(
 )
 
 /**
+ * Linear definition `x[targetColumn] = constant + sum_k coefficients[k] * x[columns[k]]` eliminated
+ * during numerical spatial presolve, replayed in reverse order to reconstruct source coordinates.
+ */
+internal class EliminatedLinearDef(
+    val targetColumn: Int,
+    val columns: IntArray,
+    val coefficients: DoubleArray,
+    val constant: Double,
+)
+
+/**
  * Immutable expression graph for unified spatial branch-and-bound over Boolean, integer, and real
  * columns. Linear real columns that never participate in a [SpatialOpNode] remain LP-only and are
  * never spatially branched on.
@@ -170,6 +181,7 @@ internal class SpatialExpressionGraph(
     val objective: SpatialObjective?,
     val guardedRows: List<SpatialGuardedRow> = emptyList(),
     val eliminatedProducts: List<Triple<Int, Int, Int>> = emptyList(),
+    val eliminatedLinearDefs: List<EliminatedLinearDef> = emptyList(),
 ) {
     val numColumns: Int get() = columns.size
 
@@ -283,7 +295,29 @@ internal class SpatialExpressionGraph(
                 repaired[colW] = prod.coerceIn(colSpec.lower, colSpec.upper)
             }
         }
+        for (idx in eliminatedLinearDefs.indices.reversed()) {
+            if (stop()) break
+            val def = eliminatedLinearDefs[idx]
+            var v = def.constant
+            for (k in def.columns.indices) v += def.coefficients[k] * repaired[def.columns[k]]
+            if (v.isFinite()) {
+                repaired[def.targetColumn] = v
+            }
+        }
         return repaired
+    }
+
+    /** Reconstruct eliminated linear-alias coordinates on a homogeneous recession direction. */
+    fun reconstructDirection(direction: DoubleArray): DoubleArray {
+        if (eliminatedLinearDefs.isEmpty() || direction.size < numColumns) return direction
+        val out = direction.copyOf()
+        for (idx in eliminatedLinearDefs.indices.reversed()) {
+            val def = eliminatedLinearDefs[idx]
+            var d = 0.0
+            for (k in def.columns.indices) d += def.coefficients[k] * out[def.columns[k]]
+            if (d.isFinite()) out[def.targetColumn] = d
+        }
+        return out
     }
 
     /** The least value the objective can take over [boxes], rounded down; `-Infinity` without an objective. */

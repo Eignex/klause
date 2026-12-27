@@ -115,3 +115,23 @@ internal const val SPATIAL_MIN_EXACT_IMPROVEMENT: Double = 1e-4
 // Spatial point polish ends conjugate gradients early once relative gradient norm drops below this share
 // (fixed-node MINLP/QFNRA A/B over 1e-10..1e-6, 2 seeds, tied verdicts and objectives).
 internal const val POLISH_GRADIENT_DECREASE: Double = 1e-8
+
+// Minimum relative objective improvement required for a projected objective-descent step in spatial point
+// polish to be accepted (avoids accepting rounding-noise steps along flat manifolds).
+internal const val POLISH_OBJECTIVE_IMPROVE_TOL: Double = 1e-9
+
+// Relative safety padding for incumbent-cutoff FBBT in numerical spatial B&B: widens `c^T x + d <= cutoff`
+// outward by at least `max(feasibilityTolerance, SPATIAL_CUTOFF_FBBT_REL_MARGIN * max(1, |cutoff|))` so
+// binary64 objective evaluation and row-propagation rounding never prune an improving or tolerance-optimal point.
+internal const val SPATIAL_CUTOFF_FBBT_REL_MARGIN: Double = 1e-6
+
+// Coarser bound-tightening threshold for the virtual objective-cutoff row in numerical FBBT so smooth
+// optima where the cutoff hyperplane is tangent to a curve do not zig-zag in O(1/k) convergence loops.
+internal const val SPATIAL_CUTOFF_FBBT_MIN_IMPROVEMENT: Double = 1e-3
+
+// Minimum relative anchor separation between permanently promoted convex tangents on the same 1-argument
+// operator, preventing near-parallel global rows from accumulating and degrading simplex conditioning.
+internal const val SPATIAL_GLOBAL_TANGENT_MIN_ANCHOR_GAP: Double = 5e-2
+
+internal fun spatialCutoffFbbtMargin(cutoff: Double, feasibilityTolerance: Double): Double =
+    maxOf(feasibilityTolerance, SPATIAL_CUTOFF_FBBT_REL_MARGIN * maxOf(1.0, abs(cutoff)))

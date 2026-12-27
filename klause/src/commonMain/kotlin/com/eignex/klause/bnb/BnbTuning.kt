@@ -91,10 +91,41 @@ internal data class BnbTuning(
     // Spatial point polish: polishMaxRounds caps Newton rounds (returning the point reached so far or null if
     // no round improved, falling back to other repairs or branching); polishMaxIterations caps CG iterations
     // per round (using the accumulated step); a round leaving more than polishRequiredDecrease of the prior
-    // residual stops early.
+    // residual stops early; polishObjectiveSteps caps projected objective-descent steps after reaching
+    // feasibility, each trying up to polishObjectiveBacktracks step-size halvings and up to
+    // polishObjectiveReprojRounds Newton re-projection rounds per trial step (when exhausted, the trial is
+    // accepted only if its residual stays within max(feasLimit, current.error), else the step is halved).
     val polishMaxRounds: Int = 12,
     val polishMaxIterations: Int = 200,
     val polishRequiredDecrease: Double = 0.5,
+    val polishObjectiveSteps: Int = 6,
+    val polishObjectiveBacktracks: Int = 4,
+    val polishObjectiveReprojRounds: Int = 2,
+    // Incremental spatial estimator refresh: at non-root nodes, box-dependent estimators for an operator are
+    // re-emitted only when an operand box narrows by at least `spatialEstimatorRefreshMinShrink` (or changes
+    // boundedness/point/sign state) relative to the last synced snapshot on the active path, avoiding redundant
+    // `LpScopedSolver.append` calls and preserving live simplex LU factorizations across plunges.
+    val spatialEstimatorRefreshMinShrink: Double = 0.05,
+    // Cap on globally valid convex tangent cuts permanently promoted across backtracks in numerical spatial B&B,
+    // both globally and per operator; once full, additional tangent cuts are emitted node-scoped so the base LP
+    // stays compact and well-conditioned without accumulating near-parallel rows.
+    val spatialMaxGlobalTangents: Int = 256,
+    val spatialMaxGlobalTangentsPerOp: Int = 4,
+    // Root bounded OBBT budgets in numerical spatial B&B: caps the number of bounded nonlinear argument columns
+    // probed, cumulative simplex pivots spent across bounded probes, and consecutive non-tightening columns before
+    // stopping early; columns beyond these budgets keep their FBBT boxes and tighten via branching.
+    val spatialBoundedObbtMaxColumns: Int = 24,
+    val spatialBoundedObbtMaxTotalPivots: Int = 1000,
+    val spatialBoundedObbtMaxStallColumns: Int = 4,
+    // Maximum propagation steps after the virtual incumbent-cutoff row tightens a bound in numerical FBBT
+    // (floored at 2 * numColumns up to spatialMaxPropagationSteps); exceeding stops further cutoff-driven
+    // narrowing at that node and lets LP tangent cuts close the remaining gap on smooth tangent optima.
+    val spatialCutoffFbbtMaxSteps: Int = 64,
+    // Maximum linear equality row arity and target-column incident row count eligible for Pass-2 free real
+    // variable substitution in numerical spatial presolve; rows or columns exceeding these fill-in limits
+    // stay in the graph un-substituted.
+    val spatialPresolveMaxSubstitutionRowArity: Int = 4,
+    val spatialPresolveMaxSubstitutionRowUses: Int = 4,
     // A guard within the integrality tolerance of its value relaxes its row by the coefficient times that
     // tolerance; exceeding maxGuardCoefficient emits a dedicated slack column instead of big-M terms.
     val maxGuardCoefficient: Long = 10_000L,
@@ -162,6 +193,28 @@ internal data class BnbTuning(
         require(polishMaxIterations >= 0) { "polishMaxIterations must be >= 0" }
         require(polishRequiredDecrease.isFinite() && polishRequiredDecrease > 0.0 && polishRequiredDecrease <= 1.0) {
             "polishRequiredDecrease must be in (0, 1]"
+        }
+        require(polishObjectiveSteps >= 0) { "polishObjectiveSteps must be >= 0" }
+        require(polishObjectiveBacktracks >= 0) { "polishObjectiveBacktracks must be >= 0" }
+        require(polishObjectiveReprojRounds >= 0) { "polishObjectiveReprojRounds must be >= 0" }
+        require(
+            spatialEstimatorRefreshMinShrink.isFinite() &&
+                spatialEstimatorRefreshMinShrink >= 0.0 &&
+                spatialEstimatorRefreshMinShrink <= 1.0,
+        ) {
+            "spatialEstimatorRefreshMinShrink must be in [0, 1]"
+        }
+        require(spatialMaxGlobalTangents >= 0) { "spatialMaxGlobalTangents must be >= 0" }
+        require(spatialMaxGlobalTangentsPerOp >= 0) { "spatialMaxGlobalTangentsPerOp must be >= 0" }
+        require(spatialBoundedObbtMaxColumns >= 0) { "spatialBoundedObbtMaxColumns must be >= 0" }
+        require(spatialBoundedObbtMaxTotalPivots >= 0) { "spatialBoundedObbtMaxTotalPivots must be >= 0" }
+        require(spatialBoundedObbtMaxStallColumns >= 0) { "spatialBoundedObbtMaxStallColumns must be >= 0" }
+        require(spatialCutoffFbbtMaxSteps >= 0) { "spatialCutoffFbbtMaxSteps must be >= 0" }
+        require(spatialPresolveMaxSubstitutionRowArity >= 2) {
+            "spatialPresolveMaxSubstitutionRowArity must be >= 2"
+        }
+        require(spatialPresolveMaxSubstitutionRowUses >= 1) {
+            "spatialPresolveMaxSubstitutionRowUses must be >= 1"
         }
         require(maxGuardCoefficient > 0L) { "maxGuardCoefficient must be > 0" }
         require(spatialNodeBqpRltMaxDepth >= 0) { "spatialNodeBqpRltMaxDepth must be >= 0" }

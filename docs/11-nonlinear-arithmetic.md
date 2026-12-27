@@ -60,22 +60,33 @@ The search does not have to fix all integers before it looks at the reals, and a
 a real range can rule out a whole family of integer choices. Real variables that occur
 only linearly are never split, because the LP already handles them.
 
-In numerical mode, source presolve runs first to shrink the model before entering the box
-search. Range computations round outward, so that rounding widens a box and never cuts a
-solution from it. Envelopes and LPs are in floating point, filtered by operator monotonicity
-so one-sided terms emit only the bounding direction they need; large bilinear graphs separate
-violated envelopes lazily across cut rounds instead of adding all four planes for every
-product up front. At each node, rounds of violated tangent cuts tighten the relaxation; when
-a relaxation is unbounded, indicator guards are branched first and optimization-based bound
-tightening narrows open nonlinear variables before splitting them. Because floating-point
-rounding can make a box look empty when it is not, the LP's infeasibility claim is checked
-against the envelopes in floating point before the box is closed. If the check fails, the
-box stays open, keeps its inherited dual bound, tests its midpoint and is split.
+In numerical mode, source presolve and a nonlinear expression presolve — combining outward
+range propagation with zero-rounding linear-equality substitution — run first to shrink the
+model before entering the box search. Purely continuous models skip finite-domain propagation
+setup altogether. Range computations round outward, so that rounding widens a box and never
+cuts a solution from it; once an incumbent is known, non-root nodes also propagate the
+objective cutoff through the expression graph alongside reduced-cost fixing on discrete and
+bounded real columns. Envelopes and LPs are in floating point, filtered by operator
+monotonicity so one-sided terms emit only the bounding direction they need; large bilinear
+graphs separate violated envelopes lazily across cut rounds instead of adding all four planes
+for every product up front. Along the search tree, box-dependent envelopes are updated
+incrementally only for operators whose operand boxes meaningfully narrowed, keeping the live
+simplex basis across plunges, while globally valid convex tangents are retained permanently
+across backtracks. At the root, discrete models also separate mixed-integer cuts and
+optimization-based bound tightening narrows bounded nonlinear variables before branching;
+when a relaxation is unbounded, indicator guards are branched first and open nonlinear
+variables are tightened before splitting. Continuous splits record and consult pseudocosts
+alongside discrete variables. Because floating-point rounding can make a box look empty when
+it is not, the LP's infeasibility claim is checked against the envelopes in floating point
+before the box is closed. If the check fails, the box stays open, keeps its inherited dual
+bound, tests its midpoint and is split.
 
-The LP's point lies on the envelopes and only close to the curves. A few Newton steps move
-it onto all the equations and curves together, and the result counts as a solution when the
-source model accepts it within its tolerance. Without those steps the search would have to
-split until the envelopes are as tight as the tolerance, which a box may never reach.
+The LP's point lies on the envelopes and only close to the curves. A few Newton steps using
+analytic partial derivatives move it onto all the equations and curves together, followed by
+projected objective-descent steps along the active-constraint manifold when an objective is
+present, and the result counts as a solution when the source model accepts it within its
+tolerance. Without those steps the search would have to split until the envelopes are as
+tight as the tolerance, which a box may never reach.
 
 There are three situations where the search gets stuck. A box can become so small that
 splitting it means nothing at the given precision. It can lie past the largest number
