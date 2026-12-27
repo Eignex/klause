@@ -256,6 +256,7 @@ internal sealed interface PsdBlockResult {
         val rowResidualSums: DoubleArray,
         val residualInfNorm: Double,
         val gershgorinCertifiedPsd: Boolean,
+        val sourceErrorsAbsorbed: Boolean = true,
     ) : PsdBlockResult {
         val rank: Int get() = pivots.size
     }
@@ -274,6 +275,7 @@ internal fun pivotedLdltPsd(
     matrix: Array<DoubleArray>,
     stop: ExecutionControl = ExecutionControl.Never,
     allowGershgorinShift: Boolean = true,
+    extraRowErrors: DoubleArray? = null,
 ): PsdBlockResult {
     val k = matrix.size
     if (k == 0) {
@@ -292,27 +294,57 @@ internal fun pivotedLdltPsd(
         if (rowSum > infNorm) infNorm = rowSum
     }
     if (infNorm == 0.0) {
+        val hasExtra = extraRowErrors != null && extraRowErrors.any { !it.isFinite() || it > 0.0 }
         return PsdBlockResult.PositiveSemidefinite(
             emptyArray(), DoubleArray(0), IntArray(0), DoubleArray(k), 0.0, true,
+            sourceErrorsAbsorbed = !hasExtra,
         )
     }
     val raw = runRawPivotedLdlt(matrix, infNorm, stop)
     if (raw !is PsdBlockResult.PositiveSemidefinite) return raw
-    if (raw.gershgorinCertifiedPsd || !allowGershgorinShift) return raw
+    var maxExtraErr = 0.0
+    var extraValid = true
+    if (extraRowErrors != null) {
+        for (i in 0 until k) {
+            val e = extraRowErrors[i]
+            if (!e.isFinite() || e < 0.0) {
+                extraValid = false
+                break
+            }
+            if (e > maxExtraErr) maxExtraErr = e
+        }
+    }
+    val hasExtra = !extraValid || maxExtraErr > 0.0
+    if (raw.gershgorinCertifiedPsd && !hasExtra) return raw
+    if (!allowGershgorinShift || !extraValid) {
+        return if (!hasExtra) raw else PsdBlockResult.PositiveSemidefinite(
+            raw.factors, raw.pivots, raw.pivotIndices, raw.rowResidualSums, raw.residualInfNorm,
+            raw.gershgorinCertifiedPsd, sourceErrorsAbsorbed = false,
+        )
+    }
 
-    // Try certifying A = L~ D~ L~^T + (D_shift + E~) where each diagonal shift >= delta >= ||E~||_inf
-    // => D_shift + E~ is diagonally dominant with nonnegative diagonal, hence PSD everywhere by Gershgorin.
-    // Shifting previously exact rows can slightly raise ||E~||_inf, so retry up to QP_PSD_GERSHGORIN_MAX_ATTEMPTS
-    // using the observed shifted residual norm.
-    var delta = (QP_PSD_GERSHGORIN_SHIFT_FACTOR * raw.residualInfNorm).nextUp()
+    // Try certifying A_true = L~ D~ L~^T + (D_shift + E_src + E~) where each diagonal shift >= extra_i + delta
+    // and delta >= ||E~||_inf => D_shift + E_src + E~ is diagonally dominant with nonnegative diagonal, hence PSD
+    // everywhere by Gershgorin. Shifting previously exact rows can slightly raise ||E~||_inf, so retry up to
+    // QP_PSD_GERSHGORIN_MAX_ATTEMPTS using the observed shifted residual norm.
+    var delta = if (raw.residualInfNorm > 0.0) {
+        (QP_PSD_GERSHGORIN_SHIFT_FACTOR * raw.residualInfNorm).nextUp()
+    } else {
+        maxOf((QP_PSD_GERSHGORIN_SHIFT_FACTOR * maxExtraErr).nextUp(), (UNIT_ROUNDOFF * infNorm).nextUp())
+    }
     var attempt = 0
     while (attempt < QP_PSD_GERSHGORIN_MAX_ATTEMPTS) {
         attempt++
         if (!(delta > 0.0) || !delta.isFinite() || delta >= QP_PSD_MAX_SHIFT_RATIO * infNorm) break
+        val rowShifts = DoubleArray(k) { i ->
+            val e = extraRowErrors?.get(i) ?: 0.0
+            if (e > 0.0) (e + delta).nextUp() else delta
+        }
+        if (rowShifts.any { !it.isFinite() || it >= QP_PSD_MAX_SHIFT_RATIO * infNorm }) break
         val shifted = Array(k) { i ->
             // Round shifted diagonal downward so the true mathematical difference `matrix[i][i] - shifted[i][i]`
-            // is guaranteed >= delta even with binary64 subtraction rounding.
-            DoubleArray(k) { j -> if (i == j) (matrix[i][i] - delta).nextDown() else matrix[i][j] }
+            // is guaranteed >= rowShifts[i] even with binary64 subtraction rounding.
+            DoubleArray(k) { j -> if (i == j) (matrix[i][i] - rowShifts[i]).nextDown() else matrix[i][j] }
         }
         val shiftedRes = runRawPivotedLdlt(shifted, infNorm, stop)
         if (shiftedRes !is PsdBlockResult.PositiveSemidefinite) break
@@ -331,13 +363,17 @@ internal fun pivotedLdltPsd(
                 rowResidualSums = DoubleArray(k),
                 residualInfNorm = 0.0,
                 gershgorinCertifiedPsd = true,
+                sourceErrorsAbsorbed = true,
             )
         }
         val nextDelta = (QP_PSD_GERSHGORIN_SHIFT_FACTOR * maxOf(delta, shiftedRes.residualInfNorm)).nextUp()
         if (nextDelta <= delta) break
         delta = nextDelta
     }
-    return raw
+    return if (!hasExtra) raw else PsdBlockResult.PositiveSemidefinite(
+        raw.factors, raw.pivots, raw.pivotIndices, raw.rowResidualSums, raw.residualInfNorm,
+        raw.gershgorinCertifiedPsd, sourceErrorsAbsorbed = false,
+    )
 }
 
 @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
@@ -496,7 +532,7 @@ private fun isExactBinary64Sum(
     return sum == target
 }
 
-private fun exactProductCheck(a: Double, b: Double, p: Double): Boolean {
+internal fun exactProductCheck(a: Double, b: Double, p: Double): Boolean {
     if (!p.isFinite()) return false
     if (a == 0.0 || b == 0.0) return p == 0.0
     val aa = abs(a)

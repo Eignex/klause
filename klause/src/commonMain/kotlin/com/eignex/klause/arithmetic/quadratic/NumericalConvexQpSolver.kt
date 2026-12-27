@@ -1,6 +1,7 @@
 package com.eignex.klause.arithmetic.quadratic
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
@@ -10,6 +11,7 @@ import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.nextDown
 import kotlin.math.nextUp
+import kotlin.math.round
 
 internal class NumericalQpLinearRow(
     val columns: IntArray,
@@ -17,6 +19,7 @@ internal class NumericalQpLinearRow(
     val lower: Double,
     val upper: Double,
     val rowSlack: Double = 0.0,
+    val coeffSourceErr: DoubleArray? = null,
 )
 
 /**
@@ -66,27 +69,47 @@ internal class NumericalQpSolution(
  * binary64 via rank-1 supporting hyperplanes `0.5 * d_p (l_p^T x)^2 >= d_p alpha_p (l_p^T x) - 0.5 d_p alpha_p^2`
  * combined with outward-rounded Lagrangian duality.
  */
+@Suppress("TooManyFunctions", "LargeClass")
 internal object NumericalConvexQpSolver {
 
-    @Suppress("ReturnCount")
+    @Suppress("NestedBlockDepth", "ReturnCount")
     fun checkConvexity(
         hessian: SparseSymmetricMatrix,
         stop: ExecutionControl = ExecutionControl.Never,
         maxComponentDim: Int = QP_MAX_DENSE_COMPONENT_DIM,
+        hessianSourceErr: DoubleArray? = null,
     ): NumericalQpPsdCheck {
         val components = hessian.connectedComponents(stop) ?: return NumericalQpPsdCheck.Declined
         val blocks = ArrayList<PsdBlockResult.PositiveSemidefinite>(components.size)
         val globalToLocal = IntArray(hessian.dimension) { -1 }
+        val coalesceErr = hessian.coalesceRowErrors
         var allCertified = true
         for (comp in components) {
             if (stop()) return NumericalQpPsdCheck.Declined
             if (comp.size > maxComponentDim) return NumericalQpPsdCheck.Declined
             val dense = hessian.extractDenseBlock(comp, globalToLocal)
-            when (val psd = pivotedLdltPsd(dense, stop, allowGershgorinShift = true)) {
+            var extraErr: DoubleArray? = null
+            if (hessianSourceErr != null || coalesceErr != null) {
+                var anyErr = false
+                val arr = DoubleArray(comp.size) { local ->
+                    val col = comp[local]
+                    val sErr = hessianSourceErr?.get(col) ?: 0.0
+                    val cErr = coalesceErr?.get(col) ?: 0.0
+                    val sum = when {
+                        sErr == 0.0 -> cErr
+                        cErr == 0.0 -> sErr
+                        else -> (sErr + cErr).nextUp()
+                    }
+                    if (!sum.isFinite() || sum > 0.0) anyErr = true
+                    sum
+                }
+                if (anyErr) extraErr = arr
+            }
+            when (val psd = pivotedLdltPsd(dense, stop, allowGershgorinShift = true, extraRowErrors = extraErr)) {
                 PsdBlockResult.Indefinite -> return NumericalQpPsdCheck.Indefinite
                 PsdBlockResult.Stopped -> return NumericalQpPsdCheck.Declined
                 is PsdBlockResult.PositiveSemidefinite -> {
-                    if (!psd.gershgorinCertifiedPsd) allCertified = false
+                    if (!psd.gershgorinCertifiedPsd || !psd.sourceErrorsAbsorbed) allCertified = false
                     blocks.add(psd)
                 }
             }
@@ -94,13 +117,33 @@ internal object NumericalConvexQpSolver {
         return NumericalQpPsdCheck.Convex(NumericalQpPsdDecomposition(components, blocks, allCertified))
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    private class IpmRawSolution(
+        val primal: DoubleArray,
+        val rowDuals: DoubleArray,
+        val iterations: Int,
+        val converged: Boolean,
+    )
+
     fun solve(
         problem: NumericalQpProblem,
         psd: NumericalQpPsdDecomposition,
         feasibilityTolerance: Double = 1e-6,
         stop: ExecutionControl = ExecutionControl.Never,
     ): NumericalQpSolution? {
+        val (eqProblem, rowScales, _) = equilibrateRowsPowerOfTwo(problem, null)
+        val raw = solveIpm(eqProblem, feasibilityTolerance, stop) ?: return null
+        val obj = evaluateObjective(problem, raw.primal)
+        val dualBound = certifyDualBoundInternal(eqProblem, psd, raw.primal, raw.rowDuals, stop)
+        val unscaledDuals = DoubleArray(raw.rowDuals.size) { i -> raw.rowDuals[i] / rowScales[i] }
+        return NumericalQpSolution(raw.primal, unscaledDuals, obj, dualBound, raw.iterations, raw.converged)
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    private fun solveIpm(
+        problem: NumericalQpProblem,
+        feasibilityTolerance: Double,
+        stop: ExecutionControl,
+    ): IpmRawSolution? {
         val nOrig = problem.numVars
         if (nOrig <= 0) return null
         for (j in 0 until nOrig) {
@@ -120,9 +163,7 @@ internal object NumericalConvexQpSolver {
         // Handle all-fixed edge case directly.
         if (nFree == 0) {
             val fixedX = DoubleArray(nOrig) { problem.varLower[it] }
-            val obj = evaluateObjective(problem, fixedX)
-            val dual = certifyDualBound(problem, psd, fixedX, DoubleArray(problem.rows.size), feasibilityTolerance)
-            return NumericalQpSolution(fixedX, DoubleArray(problem.rows.size), obj, dual, 0, true)
+            return IpmRawSolution(fixedX, DoubleArray(problem.rows.size), 0, true)
         }
 
         // 2. Standardize rows: equalities stay equalities; inequality/ranged rows gain a bounded slack variable.
@@ -316,8 +357,6 @@ internal object NumericalConvexQpSolver {
             if (!ldl.solve(rhsVec, solVec)) return null
             val fullX = reconstructFullPrimal(nOrig, origToFree, problem.varLower, solVec)
             val fullY = reconstructFullRowDuals(problem.rows.size, activeRowIndices, solVec, nTotal)
-            val obj = evaluateObjective(problem, fullX)
-            val dualBound = certifyDualBound(problem, psd, fullX, fullY, feasibilityTolerance)
             val hx = DoubleArray(nTotal)
             multiplyReducedHessian(hRows, hCols, hVals, solVec, hx)
             val (pRes, dRes) = kktResiduals(
@@ -327,7 +366,7 @@ internal object NumericalConvexQpSolver {
             )
             val eqTol = max(QP_IPM_DEFAULT_TOL, feasibilityTolerance * QP_IPM_EQUALITY_STOP_RATIO)
             val converged = pRes <= eqTol && dRes <= eqTol
-            return NumericalQpSolution(fullX, fullY, obj, dualBound, iterations = 1, converged = converged)
+            return IpmRawSolution(fullX, fullY, iterations = 1, converged = converged)
         }
 
         // 6. General Mehrotra Predictor-Corrector Primal-Dual IPM.
@@ -563,9 +602,158 @@ internal object NumericalConvexQpSolver {
 
         val fullX = reconstructFullPrimal(nOrig, origToFree, problem.varLower, x)
         val fullY = reconstructFullRowDuals(problem.rows.size, activeRowIndices, y, offset = 0)
-        val obj = evaluateObjective(problem, fullX)
-        val dualBound = certifyDualBound(problem, psd, fullX, fullY, feasibilityTolerance)
-        return NumericalQpSolution(fullX, fullY, obj, dualBound, iters, converged || looselyConverged)
+        return IpmRawSolution(fullX, fullY, iters, converged || looselyConverged)
+    }
+
+    private class ColumnRowIndex(
+        val colPtr: IntArray,
+        val rowIndices: IntArray,
+        val entryIndices: IntArray,
+    )
+
+    private fun buildColumnRowIndex(problem: NumericalQpProblem): ColumnRowIndex {
+        val n = problem.numVars
+        val counts = IntArray(n + 1)
+        for (row in problem.rows) {
+            for (k in row.columns.indices) {
+                if (row.coefficients[k] != 0.0 || (row.coeffSourceErr?.get(k) ?: 0.0) > 0.0) {
+                    counts[row.columns[k] + 1]++
+                }
+            }
+        }
+        for (j in 0 until n) counts[j + 1] += counts[j]
+        val total = counts[n]
+        val rowIndices = IntArray(total)
+        val entryIndices = IntArray(total)
+        val cursor = counts.copyOf()
+        for (i in problem.rows.indices) {
+            val row = problem.rows[i]
+            for (k in row.columns.indices) {
+                if (row.coefficients[k] != 0.0 || (row.coeffSourceErr?.get(k) ?: 0.0) > 0.0) {
+                    val col = row.columns[k]
+                    val pos = cursor[col]++
+                    rowIndices[pos] = i
+                    entryIndices[pos] = k
+                }
+            }
+        }
+        return ColumnRowIndex(counts, rowIndices, entryIndices)
+    }
+
+    private class EquilibratedProblem(
+        val problem: NumericalQpProblem,
+        val rowScales: DoubleArray,
+        val scaledDuals: DoubleArray?,
+    ) {
+        operator fun component1(): NumericalQpProblem = problem
+        operator fun component2(): DoubleArray = rowScales
+        operator fun component3(): DoubleArray? = scaledDuals
+    }
+
+    // Exact power-of-two scale `2^e` matching the exponent of `maxCoeff`: dividing normal binary64 values
+    // by `2^e` shifts only the exponent bits and introduces zero rounding error.
+    private fun powerOfTwoScale(maxCoeff: Double): Double {
+        if (!(maxCoeff > 0.0) || !maxCoeff.isFinite()) return 1.0
+        val biasedExp = ((maxCoeff.toRawBits() ushr 52) and 0x7FFL).toInt()
+        if (biasedExp <= 0 || biasedExp >= 0x7FF) return 1.0
+        return Double.fromBits(biasedExp.toLong() shl 52)
+    }
+
+    @Suppress("CyclomaticComplexMethod", "NestedBlockDepth")
+    private fun equilibrateRowsPowerOfTwo(
+        problem: NumericalQpProblem,
+        rowDuals: DoubleArray?,
+    ): EquilibratedProblem {
+        val m = problem.rows.size
+        val rowScales = DoubleArray(m) { 1.0 }
+        val scaledDuals = rowDuals?.copyOf()
+        var anyScaled = false
+        val newRows = ArrayList<NumericalQpLinearRow>(m)
+        for (i in 0 until m) {
+            val row = problem.rows[i]
+            var maxCoeff = 0.0
+            for (c in row.coefficients) {
+                val a = abs(c)
+                if (a.isFinite() && a > maxCoeff) maxCoeff = a
+            }
+            val scale = powerOfTwoScale(maxCoeff)
+            val invScale = if (scale != 1.0) 1.0 / scale else 1.0
+            var canScale = scale != 1.0 && invScale.isFinite() && invScale > 0.0 && invScale * scale == 1.0
+            if (canScale && scaledDuals != null) {
+                val yi = scaledDuals[i]
+                if (yi != 0.0) {
+                    val sy = yi * scale
+                    if (!sy.isFinite() || abs(sy) < MIN_NORMAL) canScale = false
+                }
+            }
+            if (canScale) {
+                if (row.lower.isFinite() && row.lower != 0.0) {
+                    val sl = row.lower * invScale
+                    if (!sl.isFinite() || abs(sl) < MIN_NORMAL) canScale = false
+                }
+                if (canScale && row.upper.isFinite() && row.upper != 0.0) {
+                    val su = row.upper * invScale
+                    if (!su.isFinite() || abs(su) < MIN_NORMAL) canScale = false
+                }
+            }
+            if (canScale) {
+                for (c in row.coefficients) {
+                    if (c == 0.0) continue
+                    val sc = c * invScale
+                    if (!sc.isFinite() || abs(sc) < MIN_NORMAL) {
+                        canScale = false
+                        break
+                    }
+                }
+            }
+            if (!canScale) {
+                newRows.add(row)
+                continue
+            }
+            anyScaled = true
+            rowScales[i] = scale
+            if (scaledDuals != null) scaledDuals[i] = scaledDuals[i] * scale
+            val newCoeffs = DoubleArray(row.coefficients.size) { k -> row.coefficients[k] * invScale }
+            val newLo = if (row.lower.isFinite()) row.lower * invScale else row.lower
+            val newHi = if (row.upper.isFinite()) row.upper * invScale else row.upper
+            val newSlack = when {
+                row.rowSlack <= 0.0 || !row.rowSlack.isFinite() -> row.rowSlack
+                else -> {
+                    val v = row.rowSlack * invScale
+                    if (v < MIN_NORMAL) MIN_NORMAL else v
+                }
+            }
+            val newErrs = row.coeffSourceErr?.let { errs ->
+                DoubleArray(errs.size) { k ->
+                    val e = errs[k]
+                    when {
+                        e <= 0.0 || !e.isFinite() -> e
+                        else -> {
+                            val v = e * invScale
+                            if (v < MIN_NORMAL) MIN_NORMAL else v
+                        }
+                    }
+                }
+            }
+            newRows.add(NumericalQpLinearRow(row.columns, newCoeffs, newLo, newHi, newSlack, newErrs))
+        }
+        val outProblem = if (!anyScaled) {
+            problem
+        } else {
+            NumericalQpProblem(
+                numVars = problem.numVars,
+                hessian = problem.hessian,
+                linearCosts = problem.linearCosts,
+                constant = problem.constant,
+                varLower = problem.varLower,
+                varUpper = problem.varUpper,
+                rows = newRows,
+                hessianSourceErr = problem.hessianSourceErr,
+                linearCostSourceErr = problem.linearCostSourceErr,
+                constantSourceErr = problem.constantSourceErr,
+            )
+        }
+        return EquilibratedProblem(outProblem, rowScales, scaledDuals)
     }
 
     /**
@@ -575,22 +763,36 @@ internal object NumericalConvexQpSolver {
      * For any anchor `xHat` and any scalar `alpha_p`, convexity of `0.5 * d_p (l_p^T x)^2` gives
      * `0.5 * d_p (l_p^T x)^2 >= d_p alpha_p (l_p^T x) - 0.5 * d_p alpha_p^2` everywhere on `R^n`, so
      * rounding in `alpha_p` never weakens soundness; only the linear summation and residual `E` need
-     * outward binary64 error bounds.
+     * outward binary64 error bounds. Open-sided linear and singular-block columns repair dual feasibility
+     * via a small scaled auxiliary QP over valid row multipliers before final outward-rounded pricing.
      */
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     fun certifyDualBound(
         problem: NumericalQpProblem,
         psd: NumericalQpPsdDecomposition,
         xHat: DoubleArray,
         rowDuals: DoubleArray,
-        feasibilityTolerance: Double = 1e-6,
+        @Suppress("UNUSED_PARAMETER") feasibilityTolerance: Double = 1e-6,
+        stop: ExecutionControl = ExecutionControl.Never,
+    ): Double? {
+        if (rowDuals.size != problem.rows.size) return null
+        val (eqProblem, _, eqDuals) = equilibrateRowsPowerOfTwo(problem, rowDuals)
+        return certifyDualBoundInternal(eqProblem, psd, xHat, requireNotNull(eqDuals), stop)
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    private fun certifyDualBoundInternal(
+        problem: NumericalQpProblem,
+        psd: NumericalQpPsdDecomposition,
+        xHat: DoubleArray,
+        rowDuals: DoubleArray,
+        stop: ExecutionControl,
     ): Double? {
         val n = problem.numVars
         val m = problem.rows.size
         if (xHat.size != n || rowDuals.size != m) return null
         if (xHat.any { !it.isFinite() } || rowDuals.any { !it.isFinite() }) return null
 
-        // 1. Project row duals to valid signs for each row's finite sides and accumulate A^T * duals.
+        // 1. Project row duals to valid signs for each row's finite sides and zero rows with non-finite slack.
         var maxDual = 0.0
         for (y in rowDuals) maxDual = max(maxDual, abs(y))
         var gradScale = 0.0
@@ -608,6 +810,7 @@ internal object NumericalConvexQpSolver {
         val duals = DoubleArray(m)
         for (i in 0 until m) {
             val row = problem.rows[i]
+            if (!row.rowSlack.isFinite() || row.rowSlack < 0.0) continue
             var yi = rowDuals[i]
             var rowMaxCoeff = 1.0
             for (c in row.coefficients) {
@@ -619,26 +822,106 @@ internal object NumericalConvexQpSolver {
             if (yi < 0.0 && !row.upper.isFinite()) yi = 0.0
             duals[i] = yi
         }
-        val aTy = DoubleArray(n)
-        val aTyMag = DoubleArray(n)
-        val aTyTerms = IntArray(n)
-        for (i in 0 until m) {
-            val yi = duals[i]
-            if (yi == 0.0) continue
-            val row = problem.rows[i]
-            for (k in row.columns.indices) {
-                val col = row.columns[k]
-                val prod = row.coefficients[k] * yi
-                aTy[col] += prod
-                aTyMag[col] += abs(prod)
-                aTyTerms[col]++
+
+        val cSrcErr = problem.linearCostSourceErr
+        if (cSrcErr != null) {
+            for (j in 0 until n) {
+                val e = cSrcErr[j]
+                if (!e.isFinite() || e < 0.0) return null
             }
         }
 
-        // 2. Compute supporting linear objective g^T x + c0 - deltaE <= 0.5 x^T H x + c^T x + d.
-        //    Because `0.5 * d_p * (l_p^T x)^2 >= d_p * alpha_p * (l_p^T x) - 0.5 * d_p * alpha_p^2` holds
-        //    for every scalar `alpha_p`, we may adjust `alpha_p` within each PSD block's column space to
-        //    eliminate tiny IPM/regularization reduced-cost violations on open variable sides.
+        // 2. Initialize PSD block supporting-hyperplane scalars `alphas` from `xHat` and map variable ownership.
+        val blockOfVar = IntArray(n) { -1 }
+        val localOfVar = IntArray(n) { -1 }
+        val inFullRankPsdBlock = BooleanArray(n)
+        val absorbedSrcErr = BooleanArray(n)
+        val blockAlphas = Array(psd.components.size) { compIdx ->
+            val nodes = psd.components[compIdx]
+            val block = psd.blocks[compIdx]
+            val fullRank = block.rank == nodes.size && block.rank > 0
+            for (local in nodes.indices) {
+                val col = nodes[local]
+                blockOfVar[col] = compIdx
+                localOfVar[col] = local
+                if (fullRank) inFullRankPsdBlock[col] = true
+                if (block.sourceErrorsAbsorbed) absorbedSrcErr[col] = true
+            }
+            DoubleArray(block.rank) { p ->
+                val lp = block.factors[p]
+                var a = 0.0
+                for (local in nodes.indices) {
+                    val lv = lp[local]
+                    if (lv != 0.0) a += lv * xHat[nodes[local]]
+                }
+                a
+            }
+        }
+        for (alphas in blockAlphas) {
+            if (alphas.any { !it.isFinite() }) return null
+        }
+
+        // Compute initial supporting gradient g0 for open-sided linear and singular-block dual repair.
+        val g0 = problem.linearCosts.copyOf()
+        val g0Mag = DoubleArray(n) { abs(g0[it]) }
+        val g0Terms = IntArray(n) { 1 }
+        for (compIdx in psd.components.indices) {
+            val nodes = psd.components[compIdx]
+            val block = psd.blocks[compIdx]
+            val alphas = blockAlphas[compIdx]
+            for (p in 0 until block.rank) {
+                val scale = block.pivots[p] * alphas[p]
+                if (!scale.isFinite()) return null
+                val lp = block.factors[p]
+                for (local in nodes.indices) {
+                    val lv = lp[local]
+                    if (lv == 0.0) continue
+                    val col = nodes[local]
+                    val contrib = scale * lv
+                    if (!contrib.isFinite()) return null
+                    g0[col] += contrib
+                    g0Mag[col] += abs(contrib)
+                    g0Terms[col]++
+                }
+            }
+        }
+
+        val aTy = DoubleArray(n)
+        val aTyMag = DoubleArray(n)
+        val aTyTerms = IntArray(n)
+        val aTySrcErr = DoubleArray(n)
+        val aTyUnderflow = BooleanArray(n)
+        if (!accumulateATy(problem, duals, aTy, aTyMag, aTyTerms, aTySrcErr, aTyUnderflow)) return null
+
+        var colRowIndex: ColumnRowIndex? = null
+        fun ensureColRowIndex(): ColumnRowIndex = colRowIndex ?: buildColumnRowIndex(problem).also { colRowIndex = it }
+
+        // 2b. Repair dual feasibility on open-sided linear and singular-block columns before PSD alpha shifts.
+        val repaired = repairLinearOpenDuals(
+            problem = problem,
+            psd = psd,
+            duals = duals,
+            g0 = g0,
+            g0Mag = g0Mag,
+            g0Terms = g0Terms,
+            aTy = aTy,
+            aTyMag = aTyMag,
+            aTyTerms = aTyTerms,
+            aTySrcErr = aTySrcErr,
+            aTyUnderflow = aTyUnderflow,
+            inFullRankPsdBlock = inFullRankPsdBlock,
+            blockOfVar = blockOfVar,
+            localOfVar = localOfVar,
+            blockAlphas = blockAlphas,
+            xHat = xHat,
+            cSrcErr = cSrcErr,
+            dualScale = dualScale,
+            ensureColRowIndex = ::ensureColRowIndex,
+            stop = stop,
+        )
+        if (repaired && !accumulateATy(problem, duals, aTy, aTyMag, aTyTerms, aTySrcErr, aTyUnderflow)) return null
+
+        // 2c. Assemble supporting linear objective g^T x + c0 - deltaE <= 0.5 x^T H x + c^T x + d.
         val g = problem.linearCosts.copyOf()
         val gMag = DoubleArray(n) { abs(g[it]) }
         val gTerms = IntArray(n) { 1 }
@@ -648,11 +931,12 @@ internal object NumericalConvexQpSolver {
         var deltaE = problem.constantSourceErr
         if (!deltaE.isFinite() || deltaE < 0.0) return null
 
-        // Account for non-dyadic source-coefficient and Hessian coalescing rounding errors on each variable.
+        // Account for non-dyadic source-coefficient and Hessian coalescing rounding errors not absorbed by Gershgorin.
         val hSrcErr = problem.hessianSourceErr
         val hCoalErr = problem.hessian.coalesceRowErrors
         if (hSrcErr != null || hCoalErr != null) {
             for (j in 0 until n) {
+                if (absorbedSrcErr[j]) continue
                 val sErr = hSrcErr?.get(j) ?: 0.0
                 val cErr = hCoalErr?.get(j) ?: 0.0
                 val rSum = when {
@@ -672,7 +956,6 @@ internal object NumericalConvexQpSolver {
             }
         }
 
-        val cSrcErr = problem.linearCostSourceErr
         for (compIdx in psd.components.indices) {
             val nodes = psd.components[compIdx]
             val block = psd.blocks[compIdx]
@@ -691,16 +974,7 @@ internal object NumericalConvexQpSolver {
                     deltaE = (deltaE + term).nextUp()
                 }
             }
-            val alphas = DoubleArray(block.rank) { p ->
-                val lp = block.factors[p]
-                var a = 0.0
-                for (local in nodes.indices) {
-                    val lv = lp[local]
-                    if (lv != 0.0) a += lv * xHat[nodes[local]]
-                }
-                a
-            }
-            if (alphas.any { !it.isFinite() }) return null
+            val alphas = blockAlphas[compIdx]
 
             // Check if any variable in this block has an open-side reduced-cost violation that can be removed
             // by shifting `alphas` via unit lower-triangular forward substitution on `L`.
@@ -715,6 +989,7 @@ internal object NumericalConvexQpSolver {
             if (hasOpenSide && block.rank > 0) {
                 val deltaR = DoubleArray(nodes.size)
                 var needsShift = false
+                var beforeWorstViolation = 0.0
                 for (local in nodes.indices) {
                     val col = nodes[local]
                     val lo = problem.varLower[col]
@@ -732,19 +1007,22 @@ internal object NumericalConvexQpSolver {
                     val d = gLocal - aTy[col]
                     val colMag = gLocalMag + aTyMag[col] + abs(gLocal) + abs(aTy[col])
                     val estErr = ((block.rank + aTyTerms[col] + 4) * UNIT_ROUNDOFF * colMag).nextUp() +
-                        (cSrcErr?.get(col) ?: 0.0)
+                        (cSrcErr?.get(col) ?: 0.0) + aTySrcErr[col]
                     when {
                         !lo.isFinite() && !hi.isFinite() -> if (abs(d) > estErr) {
                             deltaR[local] = -d
                             needsShift = true
+                            beforeWorstViolation = max(beforeWorstViolation, abs(d))
                         }
                         !hi.isFinite() && d < 2.0 * estErr -> {
                             deltaR[local] = 2.0 * estErr - d
                             needsShift = true
+                            beforeWorstViolation = max(beforeWorstViolation, 2.0 * estErr - d)
                         }
                         !lo.isFinite() && d > -2.0 * estErr -> {
                             deltaR[local] = -2.0 * estErr - d
                             needsShift = true
+                            beforeWorstViolation = max(beforeWorstViolation, d + 2.0 * estErr)
                         }
                     }
                 }
@@ -765,7 +1043,42 @@ internal object NumericalConvexQpSolver {
                         shifted[p] += dAlpha
                     }
                     if (ok && shifted.all { it.isFinite() }) {
-                        for (p in 0 until block.rank) alphas[p] = shifted[p]
+                        val accept = if (block.rank == nodes.size) {
+                            true
+                        } else {
+                            // On a singular PSD block, only accept `shifted` if it improves the worst open-side
+                            // violation across all rows (including non-pivot rows not solved by forward substitution).
+                            var afterWorst = 0.0
+                            for (local in nodes.indices) {
+                                val col = nodes[local]
+                                val lo = problem.varLower[col]
+                                val hi = problem.varUpper[col]
+                                if (lo.isFinite() && hi.isFinite()) continue
+                                var gLocal = problem.linearCosts[col]
+                                var gLocalMag = abs(gLocal)
+                                for (p in 0 until block.rank) {
+                                    val lv = block.factors[p][local]
+                                    if (lv == 0.0) continue
+                                    val contrib = block.pivots[p] * shifted[p] * lv
+                                    gLocal += contrib
+                                    gLocalMag += abs(contrib)
+                                }
+                                val d = gLocal - aTy[col]
+                                val colMag = gLocalMag + aTyMag[col] + abs(gLocal) + abs(aTy[col])
+                                val estErr = ((block.rank + aTyTerms[col] + 4) * UNIT_ROUNDOFF * colMag).nextUp() +
+                                    (cSrcErr?.get(col) ?: 0.0) + aTySrcErr[col]
+                                val viol = when {
+                                    !lo.isFinite() && !hi.isFinite() -> if (abs(d) > estErr) abs(d) else 0.0
+                                    !hi.isFinite() -> max(0.0, 2.0 * estErr - d)
+                                    else -> max(0.0, d + 2.0 * estErr)
+                                }
+                                afterWorst = max(afterWorst, viol)
+                            }
+                            afterWorst < beforeWorstViolation
+                        }
+                        if (accept) {
+                            for (p in 0 until block.rank) alphas[p] = shifted[p]
+                        }
                     }
                 }
             }
@@ -823,43 +1136,1036 @@ internal object NumericalConvexQpSolver {
             }
         }
 
-        // 4. Price reduced costs g - A^T * duals against variable bounds.
+        // 4. Price reduced costs g - A^T * duals against variable bounds with strict open-side soundness.
         var margin = 0.0
+        val colReduced = DoubleArray(n)
+        val colRoundErr = DoubleArray(n)
+        val absorbedCols = IntArrayList()
+        val absorbedBoundMag = ArrayList<Double>()
+        var allAbsorbedInFullRankPd = true
+        fun recordAbsorption(j: Int, boundMag: Double): Boolean {
+            if (!boundMag.isFinite()) return false
+            if (!inFullRankPsdBlock[j]) allAbsorbedInFullRankPd = false
+            absorbedCols.add(j)
+            absorbedBoundMag.add(boundMag)
+            return true
+        }
         for (j in 0 until n) {
             val d = g[j] - aTy[j]
-            val termCount = gTerms[j] + aTyTerms[j] + 2
-            val colMag = gMag[j] + aTyMag[j] + abs(g[j]) + abs(aTy[j])
-            val baseRoundErr = if (gTerms[j] == 1 && aTyTerms[j] == 0) {
-                0.0
-            } else {
-                (termCount * UNIT_ROUNDOFF * colMag).nextUp()
-            }
+            if (!d.isFinite()) return null
             val srcErr = cSrcErr?.get(j) ?: 0.0
-            if (!srcErr.isFinite() || srcErr < 0.0) return null
-            val roundErr = if (srcErr > 0.0) (baseRoundErr + srcErr).nextUp() else baseRoundErr
+            val roundErr = computeColRoundErr(
+                gVal = g[j],
+                gMagVal = gMag[j],
+                gTermCount = gTerms[j],
+                aTyVal = aTy[j],
+                aTyMagVal = aTyMag[j],
+                aTyTermCount = aTyTerms[j],
+                aTyHadUnderflow = aTyUnderflow[j],
+                cSrcErrVal = srcErr,
+                aTySrcErrVal = aTySrcErr[j],
+            )
+            if (!roundErr.isFinite()) return null
+            colReduced[j] = d
+            colRoundErr[j] = roundErr
             val lo = problem.varLower[j]
             val hi = problem.varUpper[j]
-            if (srcErr > 0.0 && (!lo.isFinite() || !hi.isFinite())) return null
-            if (abs(d) > roundErr) {
-                val side = if (d > 0.0) lo else hi
-                if (!side.isFinite()) return null
-                val prod = d * side
-                value += prod
-                magnitude += abs(prod)
-                margin += roundErr * abs(side)
-            } else if (lo.isFinite() || hi.isFinite()) {
-                val maxSide = max(
-                    if (lo.isFinite()) abs(lo) else 0.0,
-                    if (hi.isFinite()) abs(hi) else 0.0,
-                )
-                margin += (abs(d) + roundErr) * maxSide
+            when {
+                lo.isFinite() && hi.isFinite() -> {
+                    if (abs(d) > roundErr) {
+                        val side = if (d > 0.0) lo else hi
+                        val prod = d * side
+                        value += prod
+                        magnitude += abs(prod)
+                        margin += roundErr * abs(side)
+                    } else {
+                        margin += (abs(d) + roundErr) * max(abs(lo), abs(hi))
+                    }
+                }
+                lo.isFinite() -> {
+                    when {
+                        d >= roundErr -> {
+                            val prod = d * lo
+                            value += prod
+                            magnitude += abs(prod)
+                            margin += roundErr * abs(lo)
+                        }
+                        srcErr == 0.0 && aTySrcErr[j] == 0.0 &&
+                            residualIsZeroWithoutRounding(
+                                problem, psd, duals, blockOfVar, localOfVar, blockAlphas, ensureColRowIndex(), j,
+                            ) -> Unit
+                        else -> if (!recordAbsorption(j, (abs(d) + roundErr).nextUp())) return null
+                    }
+                }
+                hi.isFinite() -> {
+                    when {
+                        d <= -roundErr -> {
+                            val prod = d * hi
+                            value += prod
+                            magnitude += abs(prod)
+                            margin += roundErr * abs(hi)
+                        }
+                        srcErr == 0.0 && aTySrcErr[j] == 0.0 &&
+                            residualIsZeroWithoutRounding(
+                                problem, psd, duals, blockOfVar, localOfVar, blockAlphas, ensureColRowIndex(), j,
+                            ) -> Unit
+                        else -> if (!recordAbsorption(j, (abs(d) + roundErr).nextUp())) return null
+                    }
+                }
+                else -> {
+                    when {
+                        d == 0.0 && roundErr == 0.0 -> Unit
+                        srcErr == 0.0 && aTySrcErr[j] == 0.0 &&
+                            residualIsZeroWithoutRounding(
+                                problem, psd, duals, blockOfVar, localOfVar, blockAlphas, ensureColRowIndex(), j,
+                            ) -> Unit
+                        else -> if (!recordAbsorption(j, (abs(d) + roundErr).nextUp())) return null
+                    }
+                }
             }
+        }
+
+        // Charge exact-real perturbation cost for any open residual that must be absorbed into PSD factors
+        // and/or equality multipliers.
+        if (absorbedCols.size > 0) {
+            val absorbPenalty = if (allAbsorbedInFullRankPd) {
+                certifyFullRankBlockAbsorption(psd, blockOfVar, localOfVar, blockAlphas, absorbedCols, absorbedBoundMag)
+            } else {
+                certifyGeneralOpenAbsorption(
+                    problem, psd, blockAlphas, absorbedCols, absorbedBoundMag, colReduced, colRoundErr,
+                )
+            } ?: return null
+            margin = (margin + absorbPenalty).nextUp()
+            if (!margin.isFinite()) return null
         }
 
         margin += (n + m + 4) * UNIT_ROUNDOFF * magnitude
         val bound = (value - margin).nextDown()
         val continuousBound = bound - 2.0 * UNIT_ROUNDOFF * abs(bound)
         return continuousBound.takeIf { it.isFinite() }
+    }
+
+    // Exact-real absorption fast path when every absorbed variable belongs to a full-rank PD block:
+    // solving L v = -delta in R^k sets beta_p = alpha_p + v_p / d_p without affecting other blocks.
+    @Suppress("LongParameterList", "NestedBlockDepth", "ReturnCount")
+    private fun certifyFullRankBlockAbsorption(
+        psd: NumericalQpPsdDecomposition,
+        blockOfVar: IntArray,
+        localOfVar: IntArray,
+        blockAlphas: Array<DoubleArray>,
+        absorbedCols: IntArrayList,
+        absorbedBoundMag: ArrayList<Double>,
+    ): Double? {
+        val byBlock = arrayOfNulls<DoubleArray>(psd.components.size)
+        for (idx in 0 until absorbedCols.size) {
+            val j = absorbedCols[idx]
+            val compIdx = blockOfVar[j]
+            val local = localOfVar[j]
+            val arr = byBlock[compIdx] ?: DoubleArray(psd.components[compIdx].size).also { byBlock[compIdx] = it }
+            arr[local] = max(arr[local], absorbedBoundMag[idx])
+        }
+        var totalPenalty = 0.0
+        for (compIdx in byBlock.indices) {
+            val deltaBound = byBlock[compIdx] ?: continue
+            val block = psd.blocks[compIdx]
+            val alphas = blockAlphas[compIdx]
+            val vBar = DoubleArray(block.rank)
+            for (p in 0 until block.rank) {
+                val pivRow = block.pivotIndices[p]
+                var bound = deltaBound[pivRow]
+                for (q in 0 until p) {
+                    val lv = abs(block.factors[q][pivRow])
+                    if (lv == 0.0 || vBar[q] == 0.0) continue
+                    val prod = (lv * vBar[q]).nextUp()
+                    bound = if (bound == 0.0) prod else (bound + prod).nextUp()
+                }
+                if (!bound.isFinite()) return null
+                vBar[p] = bound
+                if (bound > 0.0) {
+                    val denom = (2.0 * block.pivots[p]).nextDown()
+                    if (!(denom > 0.0) || !denom.isFinite()) return null
+                    val linTerm = (abs(alphas[p]) * bound).nextUp()
+                    val quadTerm = ((bound * bound).nextUp() / denom).nextUp()
+                    val term = (linTerm + quadTerm).nextUp()
+                    if (!term.isFinite()) return null
+                    totalPenalty = (totalPenalty + term).nextUp()
+                }
+            }
+        }
+        return totalPenalty.takeIf { it.isFinite() }
+    }
+
+    // General pure-binary64 Neumann-series absorption across PSD rank factors and equality rows (handles
+    // singular PSD blocks with free variables such as HS51/HS52). Selects s independent columns forming C
+    // (s x s), computes R ~= C^{-1}, verifies ||I - C R||_inf <= QP_DUAL_ABSORB_MAX_DEFECT < 1 to prove
+    // invertibility in R^s, and bounds the dual objective penalty of w = C^{-1}(-delta) outward.
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
+    private fun certifyGeneralOpenAbsorption(
+        problem: NumericalQpProblem,
+        psd: NumericalQpPsdDecomposition,
+        blockAlphas: Array<DoubleArray>,
+        absorbedCols: IntArrayList,
+        absorbedBoundMag: ArrayList<Double>,
+        colReduced: DoubleArray,
+        colRoundErr: DoubleArray,
+    ): Double? {
+        val s = absorbedCols.size
+        if (s <= 0 || s > QP_DUAL_ABSORB_MAX_DIM) return null
+        val n = problem.numVars
+        val absorbedPos = IntArray(n) { -1 }
+        for (a in 0 until s) absorbedPos[absorbedCols[a]] = a
+
+        // Candidate columns: type >= 0 encodes PSD factor (compIdx = candA, p = candB);
+        // type == -1 encodes equality row (rowIdx = candA).
+        val candCol = ArrayList<DoubleArray>()
+        val candErr = ArrayList<DoubleArray?>()
+        val candIsPsd = ArrayList<Boolean>()
+        val candA = IntArrayList()
+        val candB = IntArrayList()
+
+        for (compIdx in psd.components.indices) {
+            val nodes = psd.components[compIdx]
+            val block = psd.blocks[compIdx]
+            for (p in 0 until block.rank) {
+                val lp = block.factors[p]
+                var touchesAbsorbed = false
+                var touchesUnabsorbedFree = false
+                for (local in nodes.indices) {
+                    if (lp[local] == 0.0) continue
+                    val col = nodes[local]
+                    if (absorbedPos[col] >= 0) {
+                        touchesAbsorbed = true
+                    } else if (!problem.varLower[col].isFinite() && !problem.varUpper[col].isFinite()) {
+                        touchesUnabsorbedFree = true
+                    }
+                }
+                if (!touchesAbsorbed || touchesUnabsorbedFree) continue
+                val vec = DoubleArray(s)
+                for (local in nodes.indices) {
+                    val pos = absorbedPos[nodes[local]]
+                    if (pos >= 0) vec[pos] = lp[local]
+                }
+                candCol.add(vec)
+                candErr.add(null)
+                candIsPsd.add(true)
+                candA.add(compIdx)
+                candB.add(p)
+            }
+        }
+        for (i in problem.rows.indices) {
+            val row = problem.rows[i]
+            if (!row.lower.isFinite() || row.lower != row.upper) continue
+            if (!row.rowSlack.isFinite() || row.rowSlack < 0.0) continue
+            var touchesAbsorbed = false
+            var touchesUnabsorbedFree = false
+            for (k in row.columns.indices) {
+                if (row.coefficients[k] == 0.0) continue
+                val col = row.columns[k]
+                if (absorbedPos[col] >= 0) {
+                    touchesAbsorbed = true
+                } else if (!problem.varLower[col].isFinite() && !problem.varUpper[col].isFinite()) {
+                    touchesUnabsorbedFree = true
+                }
+            }
+            if (!touchesAbsorbed || touchesUnabsorbedFree) continue
+            val vec = DoubleArray(s)
+            var errVec: DoubleArray? = null
+            val cErrs = row.coeffSourceErr
+            for (k in row.columns.indices) {
+                val pos = absorbedPos[row.columns[k]]
+                if (pos >= 0) {
+                    vec[pos] -= row.coefficients[k]
+                    val ce = cErrs?.get(k) ?: 0.0
+                    if (ce > 0.0) {
+                        val ev = errVec ?: DoubleArray(s).also { errVec = it }
+                        ev[pos] = if (ev[pos] == 0.0) ce else (ev[pos] + ce).nextUp()
+                    }
+                }
+            }
+            candCol.add(vec)
+            candErr.add(errVec)
+            candIsPsd.add(false)
+            candA.add(i)
+            candB.add(-1)
+        }
+        val numCand = candCol.size
+        if (numCand < s) return null
+
+        // Select s linearly independent columns from the candidate pool via complete pivoting.
+        val work = Array(s) { a -> DoubleArray(numCand) { c -> candCol[c][a] } }
+        val colPerm = IntArray(numCand) { it }
+        for (k in 0 until s) {
+            var bestR = k
+            var bestC = k
+            var bestMag = 0.0
+            for (r in k until s) {
+                for (c in k until numCand) {
+                    val m = abs(work[r][c])
+                    if (m > bestMag) {
+                        bestMag = m
+                        bestR = r
+                        bestC = c
+                    }
+                }
+            }
+            if (!(bestMag > 0.0) || !bestMag.isFinite()) return null
+            if (bestR != k) {
+                val tmp = work[k]
+                work[k] = work[bestR]
+                work[bestR] = tmp
+            }
+            if (bestC != k) {
+                val tmpC = colPerm[k]
+                colPerm[k] = colPerm[bestC]
+                colPerm[bestC] = tmpC
+                for (r in 0 until s) {
+                    val v = work[r][k]
+                    work[r][k] = work[r][bestC]
+                    work[r][bestC] = v
+                }
+            }
+            val piv = work[k][k]
+            for (r in k + 1 until s) {
+                val factor = work[r][k] / piv
+                if (!factor.isFinite()) return null
+                for (c in k + 1 until numCand) {
+                    work[r][c] -= factor * work[k][c]
+                }
+            }
+        }
+
+        // Assemble chosen s x s matrix C and compute R ~= C^{-1} by Gauss-Jordan with partial pivoting.
+        val cMat = Array(s) { a -> DoubleArray(s) { k -> candCol[colPerm[k]][a] } }
+        val cErrMat = Array(s) { a -> DoubleArray(s) { k -> candErr[colPerm[k]]?.get(a) ?: 0.0 } }
+        val aug = Array(s) { a ->
+            DoubleArray(2 * s) { j ->
+                when {
+                    j < s -> cMat[a][j]
+                    j - s == a -> 1.0
+                    else -> 0.0
+                }
+            }
+        }
+        for (k in 0 until s) {
+            var pivRow = k
+            var bestMag = abs(aug[k][k])
+            for (r in k + 1 until s) {
+                val m = abs(aug[r][k])
+                if (m > bestMag) {
+                    bestMag = m
+                    pivRow = r
+                }
+            }
+            if (!(bestMag > 0.0) || !bestMag.isFinite()) return null
+            if (pivRow != k) {
+                val tmp = aug[k]
+                aug[k] = aug[pivRow]
+                aug[pivRow] = tmp
+            }
+            val invPiv = 1.0 / aug[k][k]
+            if (!invPiv.isFinite()) return null
+            for (j in k until 2 * s) aug[k][j] *= invPiv
+            for (r in 0 until s) {
+                if (r == k) continue
+                val f = aug[r][k]
+                if (f == 0.0) continue
+                for (j in k until 2 * s) aug[r][j] -= f * aug[k][j]
+            }
+        }
+        val rMat = Array(s) { k -> DoubleArray(s) { b -> aug[k][s + b] } }
+        for (k in 0 until s) {
+            if (rMat[k].any { !it.isFinite() }) return null
+        }
+
+        // Rigorously bound rho = ||I - C * R||_inf outward (including row coefficient source errors).
+        var rho = 0.0
+        for (a in 0 until s) {
+            var rowSum = 0.0
+            for (b in 0 until s) {
+                var dot = 0.0
+                var mag = if (a == b) 1.0 else 0.0
+                var srcBound = 0.0
+                var anyUnderflow = false
+                for (k in 0 until s) {
+                    val ck = cMat[a][k]
+                    val rk = rMat[k][b]
+                    val prod = ck * rk
+                    if (!prod.isFinite()) return null
+                    if (ck != 0.0 && rk != 0.0 && abs(prod) < MIN_NORMAL) anyUnderflow = true
+                    dot += prod
+                    mag += abs(prod)
+                    val ce = cErrMat[a][k]
+                    if (ce > 0.0 && rk != 0.0) {
+                        val se = (ce * abs(rk)).nextUp()
+                        srcBound = if (srcBound == 0.0) se else (srcBound + se).nextUp()
+                    }
+                }
+                val target = if (a == b) 1.0 else 0.0
+                var entryErr = (abs(target - dot) + ((s + 2) * UNIT_ROUNDOFF * mag).nextUp()).nextUp()
+                if (anyUnderflow) entryErr = (entryErr + MIN_NORMAL).nextUp()
+                if (srcBound > 0.0) entryErr = (entryErr + srcBound).nextUp()
+                if (!entryErr.isFinite()) return null
+                rowSum = if (rowSum == 0.0) entryErr else (rowSum + entryErr).nextUp()
+            }
+            if (rowSum > rho) rho = rowSum
+        }
+        if (!rho.isFinite() || rho > QP_DUAL_ABSORB_MAX_DEFECT) return null
+
+        // Neumann-series componentwise bound on |w| = |R (I - D)^{-1} (-delta)|.
+        var maxDelta = 0.0
+        for (a in 0 until s) {
+            if (absorbedBoundMag[a] > maxDelta) maxDelta = absorbedBoundMag[a]
+        }
+        val oneMinusRho = (1.0 - rho).nextDown()
+        if (!(oneMinusRho > 0.0)) return null
+        val defectExtra = if (rho == 0.0 || maxDelta == 0.0) 0.0 else ((rho * maxDelta).nextUp() / oneMinusRho).nextUp()
+        val zBound = DoubleArray(s) { b -> (absorbedBoundMag[b] + defectExtra).nextUp() }
+        val wBar = DoubleArray(s)
+        for (k in 0 until s) {
+            var sum = 0.0
+            for (b in 0 until s) {
+                val rk = abs(rMat[k][b])
+                val zb = zBound[b]
+                if (rk == 0.0 || zb == 0.0) continue
+                val prod = (rk * zb).nextUp()
+                sum = if (sum == 0.0) prod else (sum + prod).nextUp()
+            }
+            if (!sum.isFinite()) return null
+            wBar[k] = sum
+        }
+
+        // Charge exact-real perturbation cost on chosen PSD factors, chosen equality rows, and non-absorbed cols.
+        var totalPenalty = 0.0
+        val nonAbsorbedEta = DoubleArray(n)
+        for (k in 0 until s) {
+            val wk = wBar[k]
+            if (wk == 0.0) continue
+            val cid = colPerm[k]
+            if (candIsPsd[cid]) {
+                val compIdx = candA[cid]
+                val p = candB[cid]
+                val block = psd.blocks[compIdx]
+                val nodes = psd.components[compIdx]
+                val alpha = blockAlphas[compIdx][p]
+                val denom = (2.0 * block.pivots[p]).nextDown()
+                if (!(denom > 0.0) || !denom.isFinite()) return null
+                val linTerm = (abs(alpha) * wk).nextUp()
+                val quadTerm = ((wk * wk).nextUp() / denom).nextUp()
+                val term = (linTerm + quadTerm).nextUp()
+                if (!term.isFinite()) return null
+                totalPenalty = (totalPenalty + term).nextUp()
+                val lp = block.factors[p]
+                for (local in nodes.indices) {
+                    val col = nodes[local]
+                    if (absorbedPos[col] >= 0) continue
+                    val lv = abs(lp[local])
+                    if (lv == 0.0) continue
+                    val add = (lv * wk).nextUp()
+                    nonAbsorbedEta[col] = if (nonAbsorbedEta[col] == 0.0) add else (nonAbsorbedEta[col] + add).nextUp()
+                }
+            } else {
+                val rowIdx = candA[cid]
+                val row = problem.rows[rowIdx]
+                val rhsMag = (abs(row.lower) + row.rowSlack).nextUp()
+                val rowCost = (wk * rhsMag).nextUp()
+                if (!rowCost.isFinite()) return null
+                totalPenalty = (totalPenalty + rowCost).nextUp()
+                val cErrs = row.coeffSourceErr
+                for (pos in row.columns.indices) {
+                    val col = row.columns[pos]
+                    if (absorbedPos[col] >= 0) continue
+                    val aMag = abs(row.coefficients[pos])
+                    val ce = cErrs?.get(pos) ?: 0.0
+                    val coeffBound = if (ce > 0.0) (aMag + ce).nextUp() else aMag
+                    if (coeffBound == 0.0) continue
+                    val add = (coeffBound * wk).nextUp()
+                    nonAbsorbedEta[col] = if (nonAbsorbedEta[col] == 0.0) add else (nonAbsorbedEta[col] + add).nextUp()
+                }
+            }
+        }
+        for (j in 0 until n) {
+            val eta = nonAbsorbedEta[j]
+            if (eta <= 0.0) continue
+            if (!eta.isFinite()) return null
+            val lo = problem.varLower[j]
+            val hi = problem.varUpper[j]
+            when {
+                lo.isFinite() && hi.isFinite() -> {
+                    val cost = (eta * max(abs(lo), abs(hi))).nextUp()
+                    if (!cost.isFinite()) return null
+                    totalPenalty = (totalPenalty + cost).nextUp()
+                }
+                lo.isFinite() -> {
+                    if ((colReduced[j] - colRoundErr[j]).nextDown() < eta) return null
+                    val cost = (eta * abs(lo)).nextUp()
+                    if (!cost.isFinite()) return null
+                    totalPenalty = (totalPenalty + cost).nextUp()
+                }
+                hi.isFinite() -> {
+                    if ((-colReduced[j] - colRoundErr[j]).nextDown() < eta) return null
+                    val cost = (eta * abs(hi)).nextUp()
+                    if (!cost.isFinite()) return null
+                    totalPenalty = (totalPenalty + cost).nextUp()
+                }
+                else -> return null
+            }
+        }
+        return totalPenalty.takeIf { it.isFinite() }
+    }
+
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount", "LongParameterList")
+    private fun repairLinearOpenDuals(
+        problem: NumericalQpProblem,
+        psd: NumericalQpPsdDecomposition,
+        duals: DoubleArray,
+        g0: DoubleArray,
+        g0Mag: DoubleArray,
+        g0Terms: IntArray,
+        aTy: DoubleArray,
+        aTyMag: DoubleArray,
+        aTyTerms: IntArray,
+        aTySrcErr: DoubleArray,
+        aTyUnderflow: BooleanArray,
+        inFullRankPsdBlock: BooleanArray,
+        blockOfVar: IntArray,
+        localOfVar: IntArray,
+        blockAlphas: Array<DoubleArray>,
+        xHat: DoubleArray,
+        cSrcErr: DoubleArray?,
+        dualScale: Double,
+        ensureColRowIndex: () -> ColumnRowIndex,
+        stop: ExecutionControl,
+    ): Boolean {
+        val n = problem.numVars
+        val m = problem.rows.size
+        val targetCols = IntArrayList()
+        val isTargetCol = BooleanArray(n)
+        for (j in 0 until n) {
+            if (inFullRankPsdBlock[j]) continue
+            if (!problem.varLower[j].isFinite() || !problem.varUpper[j].isFinite()) {
+                targetCols.add(j)
+                isTargetCol[j] = true
+            }
+        }
+        if (targetCols.size == 0) return false
+
+        fun measureViolations(
+            candDuals: DoubleArray,
+            cATy: DoubleArray,
+            cATyMag: DoubleArray,
+            cATyTerms: IntArray,
+            cATySrcErr: DoubleArray,
+            cATyUnderflow: BooleanArray,
+            outDeficit: DoubleArray?,
+        ): Pair<Int, Double> {
+            var violated = 0
+            var maxDeficit = 0.0
+            for (t in 0 until targetCols.size) {
+                val j = targetCols[t]
+                val d = g0[j] - cATy[j]
+                val srcErr = cSrcErr?.get(j) ?: 0.0
+                val roundErr = computeColRoundErr(
+                    g0[j], g0Mag[j], g0Terms[j],
+                    cATy[j], cATyMag[j], cATyTerms[j], cATyUnderflow[j], srcErr, cATySrcErr[j],
+                )
+                val lo = problem.varLower[j]
+                val hi = problem.varUpper[j]
+                val deficit = when {
+                    lo.isFinite() -> when {
+                        d >= roundErr -> 0.0
+                        srcErr == 0.0 && cATySrcErr[j] == 0.0 &&
+                            residualIsZeroWithoutRounding(
+                                problem, psd, candDuals, blockOfVar, localOfVar, blockAlphas, ensureColRowIndex(), j,
+                            ) -> 0.0
+                        else -> max(MIN_NORMAL, roundErr - d)
+                    }
+                    hi.isFinite() -> when {
+                        d <= -roundErr -> 0.0
+                        srcErr == 0.0 && cATySrcErr[j] == 0.0 &&
+                            residualIsZeroWithoutRounding(
+                                problem, psd, candDuals, blockOfVar, localOfVar, blockAlphas, ensureColRowIndex(), j,
+                            ) -> 0.0
+                        else -> max(MIN_NORMAL, d + roundErr)
+                    }
+                    else -> when {
+                        d == 0.0 && roundErr == 0.0 -> 0.0
+                        srcErr == 0.0 && cATySrcErr[j] == 0.0 &&
+                            residualIsZeroWithoutRounding(
+                                problem, psd, candDuals, blockOfVar, localOfVar, blockAlphas, ensureColRowIndex(), j,
+                            ) -> 0.0
+                        else -> max(MIN_NORMAL, abs(d) + roundErr)
+                    }
+                }
+                if (outDeficit != null) outDeficit[t] = deficit
+                if (deficit > 0.0) {
+                    violated++
+                    if (deficit > maxDeficit) maxDeficit = deficit
+                }
+            }
+            return violated to maxDeficit
+        }
+
+        val deficits = DoubleArray(targetCols.size)
+        val (initViolated, initMaxDeficit) = measureViolations(
+            duals, aTy, aTyMag, aTyTerms, aTySrcErr, aTyUnderflow, deficits,
+        )
+        if (initViolated == 0) return false
+
+        // Identify repairable rows (finite rowSlack, at least one finite bound, touching at least one target column).
+        val repairRows = IntArrayList()
+        val colTouchCount = IntArray(n)
+        val colMaxRowCoeff = DoubleArray(n)
+        for (i in 0 until m) {
+            val row = problem.rows[i]
+            if (!row.rowSlack.isFinite() || row.rowSlack < 0.0) continue
+            if (!row.lower.isFinite() && !row.upper.isFinite()) continue
+            var touchesTarget = false
+            for (k in row.columns.indices) {
+                val col = row.columns[k]
+                val coeff = row.coefficients[k]
+                if (coeff != 0.0 && isTargetCol[col]) {
+                    touchesTarget = true
+                    colTouchCount[col]++
+                    val a = abs(coeff)
+                    if (a > colMaxRowCoeff[col]) colMaxRowCoeff[col] = a
+                }
+            }
+            if (touchesTarget) repairRows.add(i)
+        }
+        if (repairRows.size == 0) return false
+
+        // Abort immediately if any violated open column has no repairable row.
+        for (t in 0 until targetCols.size) {
+            if (deficits[t] > 0.0 && colTouchCount[targetCols[t]] == 0) return false
+        }
+
+        val constrainedCols = IntArrayList()
+        val origToConstrained = IntArray(n) { -1 }
+        var numIneqCols = 0
+        for (t in 0 until targetCols.size) {
+            val j = targetCols[t]
+            if (colTouchCount[j] > 0) {
+                origToConstrained[j] = constrainedCols.size
+                constrainedCols.add(j)
+                if (problem.varLower[j].isFinite() || problem.varUpper[j].isFinite()) numIneqCols++
+            }
+        }
+        val rVars = repairRows.size
+        val rRows = constrainedCols.size
+        if (rVars + rRows + numIneqCols > QP_IPM_MAX_KKT_DIM) return false
+
+        // Build transpose adjacency: for each constrained target column c, coalesced (repRowIdx, coeff) pairs.
+        val colRepRows = Array(rRows) { IntArrayList() }
+        val colRepVals = Array(rRows) { ArrayList<Double>() }
+        val rowWeights = DoubleArray(rVars)
+        for (p in 0 until rVars) {
+            val origRow = repairRows[p]
+            val row = problem.rows[origRow]
+            var ax = 0.0
+            for (k in row.columns.indices) {
+                val col = row.columns[k]
+                val coeff = row.coefficients[k]
+                ax += coeff * xHat[col]
+                if (coeff == 0.0) continue
+                val cIdx = origToConstrained[col]
+                if (cIdx >= 0) {
+                    val rList = colRepRows[cIdx]
+                    val vList = colRepVals[cIdx]
+                    if (rList.size > 0 && rList[rList.size - 1] == p) {
+                        vList[vList.size - 1] = vList[vList.size - 1] + coeff
+                    } else {
+                        rList.add(p)
+                        vList.add(coeff)
+                    }
+                }
+            }
+            val yi = duals[origRow]
+            val slack = when {
+                row.lower.isFinite() && row.lower == row.upper -> 0.0
+                row.lower.isFinite() && !row.upper.isFinite() -> max(0.0, ax - row.lower)
+                !row.lower.isFinite() && row.upper.isFinite() -> max(0.0, row.upper - ax)
+                yi > 0.0 -> max(0.0, ax - row.lower)
+                yi < 0.0 -> max(0.0, row.upper - ax)
+                else -> min(max(0.0, ax - row.lower), max(0.0, row.upper - ax))
+            }
+            val capped = min(slack, QP_DUAL_REPAIR_SLACK_WEIGHT_CAP)
+            rowWeights[p] = 1.0 + capped * capped
+        }
+
+        val workDuals = duals.copyOf()
+        val workATy = aTy.copyOf()
+        val workATyMag = aTyMag.copyOf()
+        val workATyTerms = aTyTerms.copyOf()
+        val workATySrcErr = aTySrcErr.copyOf()
+        val workATyUnderflow = aTyUnderflow.copyOf()
+        val candDuals = DoubleArray(m)
+        val candATy = DoubleArray(n)
+        val candATyMag = DoubleArray(n)
+        val candATyTerms = IntArray(n)
+        val candATySrcErr = DoubleArray(n)
+        val candATyUnderflow = BooleanArray(n)
+        val candDeficits = DoubleArray(targetCols.size)
+
+        fun applyCandidate(baseDuals: DoubleArray, u: DoubleArray, scale: Double): Boolean {
+            baseDuals.copyInto(candDuals)
+            for (p in 0 until rVars) {
+                val origRow = repairRows[p]
+                val row = problem.rows[origRow]
+                var yi = baseDuals[origRow] + scale * u[p]
+                if (!yi.isFinite()) return false
+                if (!row.lower.isFinite() && yi > 0.0) yi = 0.0
+                if (!row.upper.isFinite() && yi < 0.0) yi = 0.0
+                candDuals[origRow] = yi
+            }
+            return accumulateATy(
+                problem, candDuals, candATy, candATyMag, candATyTerms, candATySrcErr, candATyUnderflow,
+            )
+        }
+
+        fun buildAndSolveAux(
+            baseDuals: DoubleArray,
+            baseATy: DoubleArray,
+            baseATyMag: DoubleArray,
+            baseATyTerms: IntArray,
+            baseATySrcErr: DoubleArray,
+            baseATyUnderflow: BooleanArray,
+            elastic: Boolean,
+        ): Pair<DoubleArray, Double>? {
+            val taus = DoubleArray(rRows)
+            var maxNeed = 0.0
+            for (cIdx in 0 until rRows) {
+                val j = constrainedCols[cIdx]
+                val lo = problem.varLower[j]
+                val hi = problem.varUpper[j]
+                val d = g0[j] - baseATy[j]
+                val srcErr = cSrcErr?.get(j) ?: 0.0
+                val roundErr = computeColRoundErr(
+                    g0[j], g0Mag[j], g0Terms[j],
+                    baseATy[j], baseATyMag[j], baseATyTerms[j], baseATyUnderflow[j], srcErr, baseATySrcErr[j],
+                )
+                val colScale = max(1.0, g0Mag[j] + baseATyMag[j] + colMaxRowCoeff[j] * dualScale)
+                val tau = if (lo.isFinite() || hi.isFinite()) {
+                    max(QP_DUAL_REPAIR_ROUND_MULTIPLIER * roundErr, QP_DUAL_REPAIR_MARGIN * colScale)
+                } else {
+                    0.0
+                }
+                taus[cIdx] = tau
+                val need = when {
+                    lo.isFinite() -> max(0.0, tau - d)
+                    hi.isFinite() -> max(0.0, d + tau)
+                    else -> abs(d)
+                }
+                if (need > maxNeed) maxNeed = need
+            }
+            val scale = max(maxNeed, QP_DUAL_REPAIR_MARGIN)
+            if (!scale.isFinite() || !(scale > 0.0)) return null
+
+            val totalVars = if (elastic) rVars + numIneqCols else rVars
+            if (totalVars + rRows + numIneqCols > QP_IPM_MAX_KKT_DIM) return null
+
+            val varLo = DoubleArray(totalVars)
+            val varHi = DoubleArray(totalVars)
+            val linCost = DoubleArray(totalVars)
+            val diagH = DoubleArray(totalVars)
+            for (p in 0 until rVars) {
+                val origRow = repairRows[p]
+                val row = problem.rows[origRow]
+                val yi = baseDuals[origRow]
+                val shiftBound = -yi / scale
+                when {
+                    row.lower.isFinite() && row.lower == row.upper -> {
+                        varLo[p] = Double.NEGATIVE_INFINITY
+                        varHi[p] = Double.POSITIVE_INFINITY
+                    }
+                    row.lower.isFinite() && !row.upper.isFinite() -> {
+                        varLo[p] = max(shiftBound, -QP_DUAL_REPAIR_BOUND_CLAMP)
+                        varHi[p] = Double.POSITIVE_INFINITY
+                    }
+                    !row.lower.isFinite() && row.upper.isFinite() -> {
+                        varLo[p] = Double.NEGATIVE_INFINITY
+                        varHi[p] = min(shiftBound, QP_DUAL_REPAIR_BOUND_CLAMP)
+                    }
+                    yi > 0.0 -> {
+                        varLo[p] = max(shiftBound, -QP_DUAL_REPAIR_BOUND_CLAMP)
+                        varHi[p] = Double.POSITIVE_INFINITY
+                    }
+                    yi < 0.0 -> {
+                        varLo[p] = Double.NEGATIVE_INFINITY
+                        varHi[p] = min(shiftBound, QP_DUAL_REPAIR_BOUND_CLAMP)
+                    }
+                    else -> {
+                        varLo[p] = Double.NEGATIVE_INFINITY
+                        varHi[p] = Double.POSITIVE_INFINITY
+                    }
+                }
+                diagH[p] = rowWeights[p]
+            }
+
+            val auxRows = ArrayList<NumericalQpLinearRow>(rRows)
+            var elasticIdx = rVars
+            for (cIdx in 0 until rRows) {
+                val j = constrainedCols[cIdx]
+                val lo = problem.varLower[j]
+                val hi = problem.varUpper[j]
+                val r0 = g0[j] - baseATy[j]
+                val tau = taus[cIdx]
+                val rList = colRepRows[cIdx]
+                val vList = colRepVals[cIdx]
+                val baseLen = rList.size
+                val isOneSided = lo.isFinite() || hi.isFinite()
+                val cols = IntArray(if (elastic && isOneSided) baseLen + 1 else baseLen)
+                val vals = DoubleArray(cols.size)
+                for (k in 0 until baseLen) {
+                    cols[k] = rList[k]
+                    vals[k] = vList[k]
+                }
+                if (elastic && isOneSided) {
+                    val eCol = elasticIdx++
+                    varLo[eCol] = 0.0
+                    varHi[eCol] = min(max(tau / scale, QP_DUAL_REPAIR_MARGIN), QP_DUAL_REPAIR_BOUND_CLAMP)
+                    linCost[eCol] = QP_DUAL_REPAIR_ELASTIC_PENALTY
+                    diagH[eCol] = QP_DUAL_REPAIR_ELASTIC_PENALTY
+                    cols[baseLen] = eCol
+                    vals[baseLen] = if (lo.isFinite()) -1.0 else 1.0
+                }
+                val (rLo, rHi) = when {
+                    lo.isFinite() -> {
+                        val rhs = min((r0 - tau) / scale, QP_DUAL_REPAIR_BOUND_CLAMP)
+                        Double.NEGATIVE_INFINITY to rhs
+                    }
+                    hi.isFinite() -> {
+                        val rhs = max((r0 + tau) / scale, -QP_DUAL_REPAIR_BOUND_CLAMP)
+                        rhs to Double.POSITIVE_INFINITY
+                    }
+                    else -> {
+                        val rhs = r0 / scale
+                        rhs to rhs
+                    }
+                }
+                if (rLo.isNaN() || rHi.isNaN() || (!rLo.isFinite() && !rHi.isFinite()) ||
+                    (rLo == rHi && !rLo.isFinite())
+                ) {
+                    return null
+                }
+                auxRows.add(NumericalQpLinearRow(cols, vals, rLo, rHi))
+            }
+
+            val diagIdx = IntArray(totalVars) { it }
+            val auxProblem = NumericalQpProblem(
+                numVars = totalVars,
+                hessian = SparseSymmetricMatrix(totalVars, diagIdx, diagIdx, diagH),
+                linearCosts = linCost,
+                constant = 0.0,
+                varLower = varLo,
+                varUpper = varHi,
+                rows = auxRows,
+            )
+            val sol = solveIpm(auxProblem, QP_DUAL_REPAIR_IPM_TOL, stop) ?: return null
+            return sol.primal to scale
+        }
+
+        // Strict-margin passes: handles all bounded-ray open columns (e.g. QAFIRO) in 1-2 fast diagonal-QP solves.
+        var bestMaxDeficit = initMaxDeficit
+        var pass = 0
+        while (pass < QP_DUAL_REPAIR_MAX_PASSES) {
+            pass++
+            if (stop()) return false
+            val (u, scale) = buildAndSolveAux(
+                workDuals, workATy, workATyMag, workATyTerms, workATySrcErr, workATyUnderflow, elastic = false,
+            ) ?: break
+            if (!applyCandidate(workDuals, u, scale)) break
+            val (candViol, candMaxDef) = measureViolations(
+                candDuals, candATy, candATyMag, candATyTerms, candATySrcErr, candATyUnderflow, candDeficits,
+            )
+            if (candViol == 0) {
+                candDuals.copyInto(duals)
+                return true
+            }
+            if (candMaxDef < bestMaxDeficit * QP_DUAL_REPAIR_PROGRESS_RATIO) {
+                bestMaxDeficit = candMaxDef
+                candDuals.copyInto(workDuals)
+                candATy.copyInto(workATy)
+                candATyMag.copyInto(workATyMag)
+                candATyTerms.copyInto(workATyTerms)
+                candATySrcErr.copyInto(workATySrcErr)
+                candATyUnderflow.copyInto(workATyUnderflow)
+            } else {
+                break
+            }
+        }
+
+        // Elastic fallback: allows flat recession rays to settle at exact zero while bounded columns stay interior.
+        if (stop()) return false
+        val (uElastic, scaleElastic) = buildAndSolveAux(
+            workDuals, workATy, workATyMag, workATyTerms, workATySrcErr, workATyUnderflow, elastic = true,
+        ) ?: return false
+        if (!applyCandidate(workDuals, uElastic, scaleElastic)) return false
+        val (eViol, _) = measureViolations(
+            candDuals, candATy, candATyMag, candATyTerms, candATySrcErr, candATyUnderflow, null,
+        )
+        if (eViol == 0) {
+            candDuals.copyInto(duals)
+            return true
+        }
+        // Try snapping near-integer repaired multipliers for exact binary64 zero cancellation on flat rays.
+        var anySnapped = false
+        for (p in 0 until rVars) {
+            val origRow = repairRows[p]
+            val yi = candDuals[origRow]
+            val whole = round(yi)
+            if (whole.isFinite() && abs(yi - whole) <= QP_DUAL_REPAIR_WHOLE_SNAP_TOL * max(1.0, abs(yi))) {
+                val row = problem.rows[origRow]
+                val validSign = (!row.lower.isFinite() && whole <= 0.0) ||
+                    (!row.upper.isFinite() && whole >= 0.0) ||
+                    (row.lower.isFinite() && row.upper.isFinite())
+                if (validSign && whole != yi) {
+                    candDuals[origRow] = if (whole == 0.0) 0.0 else whole
+                    anySnapped = true
+                }
+            }
+        }
+        if (anySnapped &&
+            accumulateATy(problem, candDuals, candATy, candATyMag, candATyTerms, candATySrcErr, candATyUnderflow)
+        ) {
+            val (sViol, _) = measureViolations(
+                candDuals, candATy, candATyMag, candATyTerms, candATySrcErr, candATyUnderflow, null,
+            )
+            if (sViol == 0) {
+                candDuals.copyInto(duals)
+                return true
+            }
+        }
+        return false
+    }
+
+    @Suppress("NestedBlockDepth", "ReturnCount")
+    private fun accumulateATy(
+        problem: NumericalQpProblem,
+        duals: DoubleArray,
+        aTy: DoubleArray,
+        aTyMag: DoubleArray,
+        aTyTerms: IntArray,
+        aTySrcErr: DoubleArray,
+        aTyUnderflow: BooleanArray,
+    ): Boolean {
+        aTy.fill(0.0)
+        aTyMag.fill(0.0)
+        aTyTerms.fill(0)
+        aTySrcErr.fill(0.0)
+        aTyUnderflow.fill(false)
+        for (i in problem.rows.indices) {
+            val yi = duals[i]
+            if (yi == 0.0) continue
+            val absYi = abs(yi)
+            val row = problem.rows[i]
+            val cErrs = row.coeffSourceErr
+            for (k in row.columns.indices) {
+                val col = row.columns[k]
+                val coeff = row.coefficients[k]
+                val prod = coeff * yi
+                if (!prod.isFinite()) return false
+                if (coeff != 0.0 && abs(prod) < MIN_NORMAL) aTyUnderflow[col] = true
+                aTy[col] += prod
+                aTyMag[col] += abs(prod)
+                aTyTerms[col]++
+                if (cErrs != null) {
+                    val ce = cErrs[k]
+                    if (ce > 0.0) {
+                        if (!ce.isFinite()) return false
+                        val termErr = (ce * absYi).nextUp()
+                        if (!termErr.isFinite()) return false
+                        val prev = aTySrcErr[col]
+                        aTySrcErr[col] = if (prev == 0.0) termErr else (prev + termErr).nextUp()
+                        if (!aTySrcErr[col].isFinite()) return false
+                    }
+                }
+            }
+        }
+        return true
+    }
+
+    @Suppress("LongParameterList")
+    private fun computeColRoundErr(
+        gVal: Double,
+        gMagVal: Double,
+        gTermCount: Int,
+        aTyVal: Double,
+        aTyMagVal: Double,
+        aTyTermCount: Int,
+        aTyHadUnderflow: Boolean,
+        cSrcErrVal: Double,
+        aTySrcErrVal: Double,
+    ): Double {
+        val termCount = gTermCount + aTyTermCount + 2
+        val colMag = gMagVal + aTyMagVal + abs(gVal) + abs(aTyVal)
+        val base = if (gTermCount == 1 && aTyTermCount == 0 && !aTyHadUnderflow) {
+            0.0
+        } else {
+            val scaled = (termCount * UNIT_ROUNDOFF * colMag).nextUp()
+            if (aTyHadUnderflow) (scaled + MIN_NORMAL).nextUp() else scaled
+        }
+        var err = base
+        if (cSrcErrVal > 0.0) err = if (err == 0.0) cSrcErrVal else (err + cSrcErrVal).nextUp()
+        if (aTySrcErrVal > 0.0) err = if (err == 0.0) aTySrcErrVal else (err + aTySrcErrVal).nextUp()
+        return err
+    }
+
+    @Suppress("LongParameterList", "ReturnCount")
+    private fun residualIsZeroWithoutRounding(
+        problem: NumericalQpProblem,
+        psd: NumericalQpPsdDecomposition,
+        duals: DoubleArray,
+        blockOfVar: IntArray,
+        localOfVar: IntArray,
+        blockAlphas: Array<DoubleArray>,
+        colRowIndex: ColumnRowIndex,
+        col: Int,
+    ): Boolean {
+        if ((problem.linearCostSourceErr?.get(col) ?: 0.0) > 0.0) return false
+        var acc = problem.linearCosts[col]
+        if (!acc.isFinite()) return false
+        val compIdx = blockOfVar[col]
+        if (compIdx >= 0) {
+            val block = psd.blocks[compIdx]
+            val local = localOfVar[col]
+            val alphas = blockAlphas[compIdx]
+            for (p in 0 until block.rank) {
+                val lv = block.factors[p][local]
+                if (lv == 0.0) continue
+                val dp = block.pivots[p]
+                val alpha = alphas[p]
+                val scale = dp * alpha
+                if (!exactProductCheck(dp, alpha, scale)) return false
+                val contrib = scale * lv
+                if (!exactProductCheck(scale, lv, contrib)) return false
+                val next = acc + contrib
+                if (!twoSumExact(acc, contrib, next)) return false
+                acc = next
+            }
+        }
+        for (pos in colRowIndex.colPtr[col] until colRowIndex.colPtr[col + 1]) {
+            val rowIdx = colRowIndex.rowIndices[pos]
+            val yi = duals[rowIdx]
+            if (yi == 0.0) continue
+            val entryIdx = colRowIndex.entryIndices[pos]
+            val row = problem.rows[rowIdx]
+            if ((row.coeffSourceErr?.get(entryIdx) ?: 0.0) > 0.0) return false
+            val coeff = row.coefficients[entryIdx]
+            if (coeff == 0.0) continue
+            val prod = coeff * yi
+            if (!exactProductCheck(coeff, yi, prod)) return false
+            val negProd = -prod
+            val next = acc + negProd
+            if (!twoSumExact(acc, negProd, next)) return false
+            acc = next
+        }
+        return acc == 0.0
+    }
+
+    private fun twoSumExact(a: Double, b: Double, sum: Double): Boolean {
+        if (!sum.isFinite()) return false
+        val v = sum - a
+        return (a - (sum - v)) + (b - v) == 0.0
     }
 
     private fun maxStepLength(

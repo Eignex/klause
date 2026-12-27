@@ -67,3 +67,27 @@ internal const val QP_IPM_EQUALITY_STOP_RATIO: Double = 0.1
 // Negligible dual multiplier noise floor relative to max(||y||_inf, gradient scale) in pure-binary64 QP
 // dual certification (matches FloatEvidence NEGLIGIBLE_DUAL = 1e-13).
 internal const val QP_DUAL_NEGLIGIBLE_MULTIPLIER: Double = 1e-13
+
+// Dual-feasibility repair margins for open-sided linear and singular-block columns in pure-binary64 QP
+// certification: targets max(QP_DUAL_REPAIR_ROUND_MULTIPLIER * roundErr, QP_DUAL_REPAIR_MARGIN * colScale)
+// so repaired reduced costs clear rounding error after A^T y growth while keeping objective loss far below
+// the 1e-7 optimality gap. Auxiliary scaled coordinates u = deltaY / scale clamp far-inactive bounds at
+// QP_DUAL_REPAIR_BOUND_CLAMP so bNorm stays controlled while retaining 1e6 conditioning headroom, cap row
+// primal slack weights at QP_DUAL_REPAIR_SLACK_WEIGHT_CAP to favor active rows without ill-conditioning,
+// and solve the diagonal-Hessian repair QP at QP_DUAL_REPAIR_IPM_TOL (targeting 1e-11 scaled residual).
+// When strict positive margins are infeasible (flat recession rays), the elastic fallback penalizes margin
+// shortfall by QP_DUAL_REPAIR_ELASTIC_PENALTY and snaps multipliers within QP_DUAL_REPAIR_WHOLE_SNAP_TOL
+// of an integer so zero-rounding cancellation can certify flat-ray columns.
+internal const val QP_DUAL_REPAIR_ROUND_MULTIPLIER: Double = 8.0
+internal const val QP_DUAL_REPAIR_MARGIN: Double = 1e-11
+internal const val QP_DUAL_REPAIR_BOUND_CLAMP: Double = 1e6
+internal const val QP_DUAL_REPAIR_SLACK_WEIGHT_CAP: Double = 1e3
+internal const val QP_DUAL_REPAIR_IPM_TOL: Double = 1e-9
+internal const val QP_DUAL_REPAIR_ELASTIC_PENALTY: Double = 1e4
+internal const val QP_DUAL_REPAIR_WHOLE_SNAP_TOL: Double = 1e-10
+internal const val QP_DUAL_REPAIR_PROGRESS_RATIO: Double = 0.5
+
+// Maximum Neumann-series operator defect ||I - C R||_inf accepted when certifying exact-real open-residual
+// absorption across singular PSD factors and equality rows; values below 1 prove C invertible in R^s and
+// 0.5 keeps the amplification factor 1 / (1 - rho) <= 2.
+internal const val QP_DUAL_ABSORB_MAX_DEFECT: Double = 0.5

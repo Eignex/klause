@@ -478,4 +478,68 @@ class SpatialQuadraticReformulationTest {
         val reformulated = reformulateNumericalQuadratics(graph, ExecutionControl.Never)
         assertEquals(graph, reformulated)
     }
+
+    @Test
+    fun `direct convex QP certifies open-sided linear columns with non-dyadic rational coefficients`() {
+        // min 0.2 * x0^2 - 0.4 * x2 s.t. 0.301 * x0 + 0.109 * x1 + 1.06 * x2 <= 2.12, x1 - 0.3 * x2 = 0, x_i >= 0.
+        // Non-dyadic rational coefficients in Hessian, linear cost, and linear rows on x >= 0 must still certify.
+        val c02 = BigFraction.of(bigIntOf(1L), bigIntOf(5L))
+        val cNeg04 = BigFraction.of(bigIntOf(-2L), bigIntOf(5L))
+        val c0301 = BigFraction.of(bigIntOf(301L), bigIntOf(1000L))
+        val c0109 = BigFraction.of(bigIntOf(109L), bigIntOf(1000L))
+        val c106 = BigFraction.of(bigIntOf(106L), bigIntOf(100L))
+        val cNeg03 = BigFraction.of(bigIntOf(-3L), bigIntOf(10L))
+        val rhs = BigFraction.of(bigIntOf(212L), bigIntOf(100L))
+        val cols = listOf(
+            SpatialColumnSpec("x0", BnbColumnKind.REAL, 0.0, Double.POSITIVE_INFINITY),
+            SpatialColumnSpec("x1", BnbColumnKind.REAL, 0.0, Double.POSITIVE_INFINITY),
+            SpatialColumnSpec("x2", BnbColumnKind.REAL, 0.0, Double.POSITIVE_INFINITY),
+            SpatialColumnSpec("x0sq", BnbColumnKind.REAL),
+        )
+        val rows = listOf(
+            SpatialLinearRow(
+                columns = intArrayOf(0, 1, 2),
+                coefficients = doubleArrayOf(c0301.toDouble(), c0109.toDouble(), c106.toDouble()),
+                exactCoefficients = listOf(c0301, c0109, c106),
+                lower = Double.NEGATIVE_INFINITY,
+                upper = rhs.toDouble(),
+                exactLower = null,
+                exactUpper = rhs,
+                readsSlack = true,
+                exactRowAbsTol = BigFraction.of(bigIntOf(1L), bigIntOf(10_000_000L)),
+            ),
+            SpatialLinearRow(
+                columns = intArrayOf(1, 2),
+                coefficients = doubleArrayOf(1.0, cNeg03.toDouble()),
+                exactCoefficients = listOf(BigFraction.ONE, cNeg03),
+                lower = 0.0,
+                upper = 0.0,
+                exactLower = BigFraction.ZERO,
+                exactUpper = BigFraction.ZERO,
+                readsSlack = true,
+                exactRowAbsTol = BigFraction.of(bigIntOf(1L), bigIntOf(10_000_000L)),
+            ),
+        )
+        val ops = listOf(
+            SpatialOpNode(0, NonlinearOperator.Square, intArrayOf(0), 3, readsSlack = false),
+        )
+        val graph = SpatialExpressionGraph(
+            columns = cols,
+            linearRows = rows,
+            ops = ops,
+            objective = SpatialObjective(
+                coefficients = doubleArrayOf(0.0, 0.0, cNeg04.toDouble(), c02.toDouble()),
+                exactCoefficients = listOf(BigFraction.ZERO, BigFraction.ZERO, cNeg04, c02),
+            ),
+        )
+
+        val direct = assertNotNull(trySolveDirectNumericalConvexQp(graph, 1e-7, ExecutionControl.Never))
+        // Optimum: x0 = 0, x1 = 0.3 * x2, (0.109 * 0.3 + 1.06) * x2 = 2.12 => x2 = 2.12 / 1.0927, f* = -0.4 * x2.
+        val expectedOpt = -0.4 * (2.12 / 1.0927)
+        assertTrue(direct.converged)
+        assertTrue(abs(direct.primalObjective - expectedOpt) <= 1e-6)
+        val dual = assertNotNull(direct.certifiedDualBound)
+        assertTrue(dual <= expectedOpt + 1e-6)
+        assertTrue(direct.primalObjective - dual <= 1e-5)
+    }
 }
