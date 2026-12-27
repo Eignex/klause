@@ -1,5 +1,7 @@
 package com.eignex.klause.formats.lp
 
+import com.eignex.klause.formats.scanUnsignedDecimalEnd
+
 internal enum class LpTokenKind { NAME, NUMBER, SYMBOL }
 
 internal data class LpToken(val text: String, val kind: LpTokenKind, val line: Int, val firstOnLine: Boolean) {
@@ -40,25 +42,44 @@ internal class LpTokens(lines: Sequence<String>) {
     fun error(message: String): Nothing = throw LpFormatException("line ${peek()?.line ?: line}: $message")
 }
 
-private val DECIMAL = Regex("(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
-private val DOUBLE_SYMBOLS = setOf("<=", ">=", "=<", "=>", "->", "::")
-private const val SYMBOLS = "+-<>=:*^/[],()"
+private fun isLpSymbol(c: Char): Boolean = when (c) {
+    '+', '-', '<', '>', '=', ':', '*', '^', '/', '[', ']', ',', '(', ')' -> true
+    else -> false
+}
+
+private fun isDoubleSymbol(first: Char, second: Char): Boolean = when (first) {
+    '<' -> second == '='
+    '>' -> second == '='
+    '=' -> second == '<' || second == '>'
+    '-' -> second == '>'
+    ':' -> second == ':'
+    else -> false
+}
 
 private fun tokenize(line: String, number: Int, output: ArrayDeque<LpToken>) {
+    val n = line.length
     var start = 0
     var first = true
-    while (start < line.length) {
-        if (line[start].isWhitespace()) {
+    while (start < n) {
+        val c = line[start]
+        if (c.isWhitespace()) {
             start++
             continue
         }
-        val decimal = DECIMAL.matchAt(line, start)
-        val pair = line.substring(start, minOf(start + 2, line.length))
-        val (kind, end) = when {
-            decimal != null -> LpTokenKind.NUMBER to (decimal.range.last + 1)
-            pair in DOUBLE_SYMBOLS -> LpTokenKind.SYMBOL to (start + 2)
-            line[start] in SYMBOLS -> LpTokenKind.SYMBOL to (start + 1)
-            else -> LpTokenKind.NAME to nameEnd(line, start)
+        val kind: LpTokenKind
+        val end: Int
+        if (c in '0'..'9' || (c == '.' && start + 1 < n && line[start + 1] in '0'..'9')) {
+            kind = LpTokenKind.NUMBER
+            end = scanUnsignedDecimalEnd(line, start)
+        } else if (start + 1 < n && isDoubleSymbol(c, line[start + 1])) {
+            kind = LpTokenKind.SYMBOL
+            end = start + 2
+        } else if (isLpSymbol(c)) {
+            kind = LpTokenKind.SYMBOL
+            end = start + 1
+        } else {
+            kind = LpTokenKind.NAME
+            end = nameEnd(line, start)
         }
         output.addLast(LpToken(line.substring(start, end), kind, number, first))
         first = false
@@ -77,12 +98,20 @@ private fun nameEnd(line: String, start: Int): Int {
         }
         if (close != null) {
             val closing = line.indexOf(close, end + 1)
-            if (closing < 0 || !line.substring(end + 1, closing).all { it.isLetterOrDigit() || it in "_.,$" }) break
+            if (closing < 0 || !allSubscriptChars(line, end + 1, closing)) break
             end = closing + 1
         } else {
-            if (line[end] in SYMBOLS) break
+            if (isLpSymbol(line[end])) break
             end++
         }
     }
     return end
+}
+
+private fun allSubscriptChars(line: String, start: Int, end: Int): Boolean {
+    for (i in start until end) {
+        val c = line[i]
+        if (!c.isLetterOrDigit() && c != '_' && c != '.' && c != ',' && c != '$') return false
+    }
+    return true
 }

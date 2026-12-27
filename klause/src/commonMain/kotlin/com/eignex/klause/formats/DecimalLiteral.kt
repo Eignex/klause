@@ -1,6 +1,9 @@
 package com.eignex.klause.formats
 
+import com.eignex.klause.util.EXACT_DECIMAL_POWERS_OF_TEN
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MAX_EXACT_DECIMAL_DIGITS
+import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.powerBySquaring
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BIG_ONE
@@ -82,6 +85,7 @@ internal sealed interface SourceNumber {
     fun toFraction(checkpoint: (Long) -> Unit = {}): BigFraction
     fun smallIntOrNull(): Long? = null
     fun compareToSmallInt(target: Long): Int = toFraction().compareTo(BigFraction.ofLong(target))
+    fun exactBinary64OrNull(): Double? = null
 
     operator fun plus(other: SourceNumber): SourceNumber = when {
         this.isZero -> other
@@ -102,6 +106,38 @@ internal sealed interface SourceNumber {
         override fun negated(): SourceNumber = if (isZero) this else Exact(value.negated())
         override fun toFraction(checkpoint: (Long) -> Unit): BigFraction = value
         override fun smallIntOrNull(): Long? = value.toLongExactOrNull()
+        override fun exactBinary64OrNull(): Double? = when {
+            value === BigFraction.ZERO -> 0.0
+            value === BigFraction.ONE -> 1.0
+            value === BigFraction.MINUS_ONE -> -1.0
+            else -> null
+        }
+    }
+
+    data class Binary64(val value: Double) : SourceNumber {
+        init {
+            require(value.isFinite()) { "binary64 source number must be finite: $value" }
+        }
+
+        override val isZero: Boolean get() = value == 0.0
+        override val sign: Int get() = when {
+            value < 0.0 -> -1
+            value > 0.0 -> 1
+            else -> 0
+        }
+        override val isInteger: Boolean get() = toFraction().isInteger
+        override fun negated(): SourceNumber = if (isZero) this else Binary64(-value)
+        override fun toFraction(checkpoint: (Long) -> Unit): BigFraction = checkNotNull(BigFraction.ofDouble(value))
+        override fun smallIntOrNull(): Long? {
+            if (value == 0.0) return 0L
+            if (value >= -MAX_EXACT_INTEGER_DOUBLE && value <= MAX_EXACT_INTEGER_DOUBLE) {
+                val truncated = value.toLong()
+                return if (truncated.toDouble() == value) truncated else null
+            }
+            return toFraction().toLongExactOrNull()
+        }
+        override fun compareToSmallInt(target: Long): Int = value.compareTo(target.toDouble())
+        override fun exactBinary64OrNull(): Double = value
     }
 
     data class Decimal(val value: ParsedDecimal) : SourceNumber {
@@ -174,6 +210,16 @@ internal sealed interface SourceNumber {
 
         fun of(value: BigFraction): SourceNumber = Exact(value)
         fun of(value: ParsedDecimal): SourceNumber = if (value.isZero) ZERO else Decimal(value)
+
+        fun ofDouble(value: Double): SourceNumber {
+            require(value.isFinite()) { "binary64 source number must be finite: $value" }
+            return when {
+                value == 0.0 -> ZERO
+                value == 1.0 -> ONE
+                value == -1.0 -> MINUS_ONE
+                else -> Binary64(value)
+            }
+        }
     }
 }
 
@@ -214,19 +260,210 @@ private fun SourceNumber.nonNegativeDecimalIntegerParts(): Pair<String, Int>? = 
 }
 
 // Removing trailing zeros avoids expanding exact integral decimals and keeps syntax parsing O(token.length).
-internal fun isUnsignedDecimalLiteral(token: String): Boolean {
-    if (!UNSIGNED_DECIMAL.matches(token)) return false
-    val exponentAt = token.indexOfFirst { it == 'e' || it == 'E' }
-    return exponentAt < 0 || token.substring(exponentAt + 1).toLongOrNull() != null
+internal fun isUnsignedDecimalLiteral(token: String): Boolean =
+    isUnsignedDecimalLiteral(token, 0, token.length)
+
+internal fun isUnsignedDecimalLiteral(
+    text: CharSequence,
+    start: Int,
+    end: Int,
+    allowDExponent: Boolean = false,
+): Boolean {
+    if (start >= end) return false
+    var i = start
+    while (i < end && text[i] in '0'..'9') i++
+    val intDigits = i - start
+    var fracDigits = 0
+    if (i < end && text[i] == '.') {
+        i++
+        val fracStart = i
+        while (i < end && text[i] in '0'..'9') i++
+        fracDigits = i - fracStart
+    }
+    if (intDigits == 0 && fracDigits == 0) return false
+    if (i == end) return true
+    val expMarker = text[i]
+    val validExpMarker = expMarker == 'e' || expMarker == 'E' ||
+        (allowDExponent && (expMarker == 'd' || expMarker == 'D'))
+    if (!validExpMarker) return false
+    return parseAsciiLongOrNull(text, i + 1, end) != null
+}
+
+// Scans the longest prefix at `start` matching `(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?`, or -1.
+internal fun scanUnsignedDecimalEnd(text: CharSequence, start: Int): Int {
+    val n = text.length
+    if (start >= n) return -1
+    var i = start
+    while (i < n && text[i] in '0'..'9') i++
+    val intDigits = i - start
+    var fracDigits = 0
+    if (i < n && text[i] == '.') {
+        i++
+        val fracStart = i
+        while (i < n && text[i] in '0'..'9') i++
+        fracDigits = i - fracStart
+    }
+    if (intDigits == 0 && fracDigits == 0) return -1
+    val mantissaEnd = i
+    if (i < n && (text[i] == 'e' || text[i] == 'E')) {
+        i++
+        if (i < n && (text[i] == '+' || text[i] == '-')) i++
+        val expDigitsStart = i
+        while (i < n && text[i] in '0'..'9') i++
+        if (i > expDigitsStart) return i
+    }
+    return mantissaEnd
+}
+
+// Parses a signed decimal literal into its exact nearest binary64 value, or NaN if invalid (or non-finite when
+// `!allowInfinite`). Uses IEEE-754 single-rounding multiplication/division when both significand and power of ten
+// are exact in binary64, falling back to `String.toDoubleOrNull` for wider inputs.
+@Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+internal fun parseSignedDecimalDouble(
+    text: CharSequence,
+    start: Int,
+    end: Int,
+    allowDExponent: Boolean = false,
+    allowInfinite: Boolean = false,
+): Double {
+    if (start >= end) return Double.NaN
+    var i = start
+    var negative = false
+    when (text[i]) {
+        '-' -> {
+            negative = true
+            i++
+        }
+        '+' -> i++
+    }
+    if (i >= end) return Double.NaN
+    var sig = 0L
+    var sigDigits = 0
+    var trailingZeros = 0
+    var fracDigits = 0
+    var anyDigit = false
+    var seenDot = false
+    var fastExact = true
+    while (i < end) {
+        val c = text[i]
+        if (c in '0'..'9') {
+            anyDigit = true
+            if (seenDot) fracDigits++
+            if (c == '0') {
+                if (sigDigits > 0) trailingZeros++
+            } else {
+                if (trailingZeros > 0) {
+                    if (fastExact && sigDigits + trailingZeros + 1 <= MAX_EXACT_DECIMAL_DIGITS) {
+                        repeat(trailingZeros) { sig *= 10L }
+                        sigDigits += trailingZeros
+                    } else {
+                        fastExact = false
+                    }
+                    trailingZeros = 0
+                }
+                if (fastExact && sigDigits < MAX_EXACT_DECIMAL_DIGITS) {
+                    sig = sig * 10L + (c - '0')
+                    sigDigits++
+                } else {
+                    fastExact = false
+                }
+            }
+            i++
+        } else if (c == '.' && !seenDot) {
+            seenDot = true
+            i++
+        } else {
+            break
+        }
+    }
+    if (!anyDigit) return Double.NaN
+    var exp = 0L
+    var hasD = false
+    if (i < end) {
+        val c = text[i]
+        when {
+            c == 'e' || c == 'E' -> i++
+            allowDExponent && (c == 'd' || c == 'D') -> {
+                hasD = true
+                i++
+            }
+            else -> return Double.NaN
+        }
+        exp = parseAsciiLongOrNull(text, i, end) ?: return Double.NaN
+    }
+    if (sig == 0L) return if (negative) -0.0 else 0.0
+    if (fastExact && exp in -1_000_000L..1_000_000L) {
+        val scale = exp - fracDigits.toLong() + trailingZeros.toLong()
+        val maxPow = EXACT_DECIMAL_POWERS_OF_TEN.size - 1
+        if (scale in -maxPow.toLong()..maxPow.toLong()) {
+            val mag = when {
+                scale == 0L -> sig.toDouble()
+                scale > 0L -> sig.toDouble() * EXACT_DECIMAL_POWERS_OF_TEN[scale.toInt()]
+                else -> sig.toDouble() / EXACT_DECIMAL_POWERS_OF_TEN[(-scale).toInt()]
+            }
+            return if (negative) -mag else mag
+        }
+    }
+    val raw = text.substring(start, end)
+    val normalized = if (hasD) raw.replace('D', 'E').replace('d', 'E') else raw
+    val parsed = normalized.toDoubleOrNull() ?: return Double.NaN
+    return if (parsed.isFinite() || (allowInfinite && !parsed.isNaN())) parsed else Double.NaN
+}
+
+private fun parseAsciiLongOrNull(text: CharSequence, start: Int, end: Int): Long? {
+    if (start >= end) return null
+    var i = start
+    var negative = false
+    when (text[i]) {
+        '-' -> {
+            negative = true
+            i++
+        }
+        '+' -> i++
+    }
+    if (i >= end) return null
+    val limit = if (negative) Long.MIN_VALUE else -Long.MAX_VALUE
+    val multmin = limit / 10L
+    var acc = 0L
+    while (i < end) {
+        val c = text[i]
+        if (c !in '0'..'9') return null
+        val digit = c - '0'
+        if (acc < multmin) return null
+        acc *= 10L
+        if (acc < limit + digit) return null
+        acc -= digit
+        i++
+    }
+    return if (negative) acc else -acc
 }
 
 internal fun parseUnsignedDecimal(token: String): ParsedDecimal? {
-    if (!UNSIGNED_DECIMAL.matches(token)) return null
-    val exponentAt = token.indexOfFirst { it == 'e' || it == 'E' }
-    val mantissa = if (exponentAt < 0) token else token.substring(0, exponentAt)
-    val exponent = if (exponentAt < 0) 0L else token.substring(exponentAt + 1).toLongOrNull() ?: return null
-    val dot = mantissa.indexOf('.')
-    val places = if (dot < 0) 0 else mantissa.length - dot - 1
+    val n = token.length
+    if (n == 0) return null
+    var i = 0
+    while (i < n && token[i] in '0'..'9') i++
+    val intDigits = i
+    var dot = -1
+    var fracDigits = 0
+    if (i < n && token[i] == '.') {
+        dot = i
+        i++
+        val fracStart = i
+        while (i < n && token[i] in '0'..'9') i++
+        fracDigits = i - fracStart
+    }
+    if (intDigits == 0 && fracDigits == 0) return null
+    val mantissaEnd = i
+    val exponent = if (i == n) {
+        0L
+    } else {
+        val c = token[i]
+        if (c != 'e' && c != 'E') return null
+        parseAsciiLongOrNull(token, i + 1, n) ?: return null
+    }
+    val mantissa = if (mantissaEnd == n) token else token.substring(0, mantissaEnd)
+    val places = if (dot < 0) 0 else fracDigits
     val digits = mantissa.replace(".", "").trimStart('0')
     if (digits.isEmpty()) return ParsedDecimal(BIG_ZERO, 0)
     val significand = digits.trimEnd('0')
@@ -264,8 +501,6 @@ internal fun decimalFraction(
         BigFraction.of(value, BIG_ONE)
     }
 }
-
-private val UNSIGNED_DECIMAL = Regex("(?:[0-9]+(?:\\.[0-9]*)?|\\.[0-9]+)(?:[eE][+-]?[0-9]+)?")
 
 private val smallDecimalPowers: Array<BigInt> = Array(19) { index -> bigIntOf(decimalLongPower(index)) }
 

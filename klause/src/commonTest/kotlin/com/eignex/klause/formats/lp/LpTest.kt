@@ -662,4 +662,26 @@ class LpTest {
         val outcome = assertIs<DeferredSourceOutcome.Declined>(huge.prepare(ProblemSettings(), tight))
         assertEquals(TerminationReason.Cancelled, outcome.reason)
     }
+
+    @Test
+    fun `numerical LP parsing should coalesce duplicate objective terms and tokenize variable named e`() {
+        val source = Lp.parse(
+            """
+            Minimize
+                2e + 1e308 x + 1e308 x - 1e308 x + 3 y - 3 y
+            Subject To
+                c1: 1e + 0 x + 2e+1 x <= 5
+            End
+            """.trimIndent(),
+        ).preparedLinear()
+
+        val objective = assertNotNull(source.objective)
+        assertEquals(listOf(0, 1), objective.terms.map { it.column })
+        assertEquals(SemanticRational.ofLong(2L), objective.terms[0].coefficient)
+        assertEquals(SemanticRational.fromFraction(assertNotNull(BigFraction.ofDouble(1e308))),
+            objective.terms[1].coefficient)
+        assertEquals(listOf(0, 1), source.rows.single().terms.map { it.column })
+        assertEquals(listOf(SemanticRational.ONE, SemanticRational.ofLong(20L)),
+            source.rows.single().terms.map { it.coefficient })
+    }
 }

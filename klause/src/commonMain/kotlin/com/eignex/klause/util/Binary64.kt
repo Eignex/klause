@@ -21,3 +21,12 @@ internal const val VELTKAMP_SPLIT: Double = 134_217_729.0
 // `2⁶³`: smallest positive double that overflows signed 64-bit `Long`; every double with `|x| < TWO_POW_63`
 // converts to `Long` without saturation or hitting `Long.MIN_VALUE`.
 internal const val TWO_POW_63: Double = 9_223_372_036_854_775_808.0
+
+// Every integer of at most 15 decimal digits fits below `2⁵³` and converts to binary64 without rounding.
+internal const val MAX_EXACT_DECIMAL_DIGITS: Int = 15
+
+// `10⁰..10²²`: every power of ten exact in binary64 (`5²² < 2⁵³ < 5²³`), enabling single-rounding decimal conversion.
+internal val EXACT_DECIMAL_POWERS_OF_TEN: DoubleArray = doubleArrayOf(
+    1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
+    1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
+)

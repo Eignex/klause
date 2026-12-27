@@ -40,6 +40,9 @@ import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.arrays.emptyDoubleArray
+import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.lineSequence
@@ -84,6 +87,8 @@ internal class LpParsedRow(
     val lower: SourceNumber?,
     val upper: SourceNumber?,
     val indicator: LinearSourceIndicator?,
+    val doubleColumns: IntArray? = null,
+    val doubleCoeffs: DoubleArray? = null,
 )
 
 internal class LpParsedObjective(
@@ -91,6 +96,8 @@ internal class LpParsedObjective(
     val terms: List<LpRawTerm>,
     val constant: SourceNumber,
     val quadraticTerms: List<LpRawQuadraticTerm>,
+    val doubleColumns: IntArray? = null,
+    val doubleCoeffs: DoubleArray? = null,
 )
 
 private class CapturedLpSource(
@@ -202,11 +209,16 @@ class LpModel internal constructor(
         val quadraticRows = HashMap<Int, List<QuadraticSourceTerm>>()
         for ((rowIndex, row) in rows.withIndex()) {
             if (cancellation.stoppedAfter()) return null
-            val terms = captureRowTerms(row.terms, cancellation, checkpoint) ?: return null
-            linearRows += LinearSourceRow(
-                terms, row.lower?.let { project(it.toFraction(checkpoint)).semantic() },
-                row.upper?.let { project(it.toFraction(checkpoint)).semantic() }, row.indicator,
-            )
+            val lower = row.lower?.let { projectSemantic(it, checkpoint) }
+            val upper = if (row.upper === row.lower) lower else row.upper?.let { projectSemantic(it, checkpoint) }
+            val doubleCols = row.doubleColumns
+            val doubleCoeffs = row.doubleCoeffs
+            linearRows += if (doubleCols != null && doubleCoeffs != null) {
+                captureDoubleRow(doubleCols, doubleCoeffs, lower, upper, row.indicator, cancellation) ?: return null
+            } else {
+                val terms = captureRowTerms(row.terms, cancellation, checkpoint) ?: return null
+                LinearSourceRow(terms, lower, upper, row.indicator)
+            }
             if (row.quadraticTerms.isNotEmpty()) {
                 val quadTerms = coalesceQuadraticTerms(row.quadraticTerms, cancellation, checkpoint) ?: return null
                 if (quadTerms.isNotEmpty()) quadraticRows[rowIndex] = quadTerms
@@ -216,8 +228,15 @@ class LpModel internal constructor(
             LpParsedObjective(ObjectiveSense.MINIMIZE, emptyList(), SourceNumber.ZERO, emptyList())
         } else null
         val linearObjective = capturedObjective?.let { parsed ->
-            val terms = coalesceLinearTerms(parsed.terms, cancellation, checkpoint) ?: return null
-            LinearSourceObjective(terms, project(parsed.constant.toFraction(checkpoint)).semantic(), parsed.sense)
+            val constant = projectSemantic(parsed.constant, checkpoint)
+            val doubleCols = parsed.doubleColumns
+            val doubleCoeffs = parsed.doubleCoeffs
+            if (doubleCols != null && doubleCoeffs != null) {
+                coalesceDoubleObjective(doubleCols, doubleCoeffs, constant, parsed.sense, cancellation) ?: return null
+            } else {
+                val terms = coalesceLinearTerms(parsed.terms, cancellation, checkpoint) ?: return null
+                LinearSourceObjective(terms, constant, parsed.sense)
+            }
         }
         val quadraticObjective = if (capturedObjective != null && capturedObjective.quadraticTerms.isNotEmpty()) {
             coalesceQuadraticTerms(capturedObjective.quadraticTerms, cancellation, checkpoint) ?: return null
@@ -249,8 +268,8 @@ class LpModel internal constructor(
         val integerDeclaration = if (column.general && !column.declaredBinary) {
             nonbinaryDeclaration(column, checkpoint)
         } else null
-        val lower = integerDeclaration?.lower ?: column.lower?.toFraction(checkpoint)?.semantic()
-        val upper = integerDeclaration?.upper ?: column.upper?.toFraction(checkpoint)?.semantic()
+        val lower = integerDeclaration?.lower ?: column.lower?.let { boundSemantic(it, checkpoint) }
+        val upper = integerDeclaration?.upper ?: column.upper?.let { boundSemantic(it, checkpoint) }
         return LinearSourceVariable(
             column.name,
             true,
@@ -268,8 +287,8 @@ class LpModel internal constructor(
             return LinearSourceVariable(
                 column.name,
                 integer,
-                column.lower?.toFraction(checkpoint)?.semantic(),
-                column.upper?.toFraction(checkpoint)?.semantic(),
+                column.lower?.let { boundSemantic(it, checkpoint) },
+                column.upper?.let { boundSemantic(it, checkpoint) },
             )
         }
         val policy = semantics.effective
@@ -284,6 +303,122 @@ class LpModel internal constructor(
             val range = requireNotNull(policy.undeclaredReals)
             LinearSourceVariable(column.name, false, range.lower, range.upper)
         }
+    }
+
+    // Keep repeated row terms separate so relative tolerance and equilibration see the authored activities.
+    private fun captureDoubleRow(
+        rawCols: IntArray,
+        rawCoeffs: DoubleArray,
+        lower: SemanticRational?,
+        upper: SemanticRational?,
+        indicator: LinearSourceIndicator?,
+        cancellation: ExecutionControl,
+    ): LinearSourceRow? {
+        val n = rawCols.size
+        if (n == 0) return LinearSourceRow.ofOwnedDoubles(emptyIntArray(), emptyDoubleArray(), lower, upper, indicator)
+        var compactedCols: IntArray? = null
+        var compactedCoeffs: DoubleArray? = null
+        var kept = 0
+        for (i in 0 until n) {
+            if (cancellation.stoppedAfter()) return null
+            val coeff = rawCoeffs[i]
+            if (coeff == 0.0) {
+                if (compactedCols == null) {
+                    compactedCols = IntArray(n)
+                    compactedCoeffs = DoubleArray(n)
+                    rawCols.copyInto(compactedCols, 0, 0, i)
+                    rawCoeffs.copyInto(compactedCoeffs, 0, 0, i)
+                    kept = i
+                }
+            } else if (compactedCols != null) {
+                compactedCols[kept] = rawCols[i]
+                checkNotNull(compactedCoeffs)[kept] = coeff
+                kept++
+            }
+        }
+        val finalCols = if (compactedCols == null) rawCols.copyOf() else compactedCols.copyOf(kept)
+        val finalCoeffs = if (compactedCoeffs == null) rawCoeffs.copyOf() else compactedCoeffs.copyOf(kept)
+        return LinearSourceRow.ofOwnedDoubles(finalCols, finalCoeffs, lower, upper, indicator)
+    }
+
+    private fun coalesceDoubleObjective(
+        rawCols: IntArray,
+        rawCoeffs: DoubleArray,
+        constant: SemanticRational,
+        sense: ObjectiveSense,
+        cancellation: ExecutionControl,
+    ): LinearSourceObjective? {
+        val n = rawCols.size
+        if (n == 0) {
+            return LinearSourceObjective.ofOwnedDoubles(emptyIntArray(), emptyDoubleArray(), constant, sense)
+        }
+        val outCols = IntArray(n)
+        val outCoeffs = DoubleArray(n)
+        var size = 0
+        var maxCol = -1
+        var slotByCol: MutableIntIntMap? = null
+        var duplicateSums: HashMap<Int, BigFraction>? = null
+        for (i in 0 until n) {
+            if (cancellation.stoppedAfter()) return null
+            val col = rawCols[i]
+            val coeff = rawCoeffs[i]
+            val existing = when {
+                col > maxCol -> -1
+                size > 0 && outCols[size - 1] == col -> size - 1
+                else -> {
+                    val map = slotByCol ?: MutableIntIntMap(maxOf(8, size * 2)).also { built ->
+                        for (k in 0 until size) built.put(outCols[k], k)
+                        slotByCol = built
+                    }
+                    map.getOrDefault(col, -1)
+                }
+            }
+            if (existing >= 0) {
+                val sums = duplicateSums ?: HashMap<Int, BigFraction>().also { duplicateSums = it }
+                val previous = sums[existing] ?: checkNotNull(BigFraction.ofDouble(outCoeffs[existing]))
+                val next = previous + checkNotNull(BigFraction.ofDouble(coeff))
+                sums[existing] = next
+            } else {
+                outCols[size] = col
+                outCoeffs[size] = coeff
+                slotByCol?.put(col, size)
+                if (col > maxCol) maxCol = col
+                size++
+            }
+        }
+        var kept = 0
+        for (k in 0 until size) {
+            if (cancellation.stoppedAfter()) return null
+            val sum = duplicateSums?.get(k)
+            val coeff = if (sum != null) {
+                val projected = sum.toDouble()
+                if (!projected.isFinite()) lpError("a sum of LP terms exceeds the finite numerical range")
+                projected
+            } else {
+                outCoeffs[k]
+            }
+            if (coeff != 0.0) {
+                outCols[kept] = outCols[k]
+                outCoeffs[kept] = coeff
+                kept++
+            }
+        }
+        return LinearSourceObjective.ofOwnedDoubles(outCols.copyOf(kept), outCoeffs.copyOf(kept), constant, sense)
+    }
+
+    private fun boundSemantic(source: SourceNumber, checkpoint: (Long) -> Unit): SemanticRational {
+        if (semantics.relaxesFeasibility) {
+            source.exactBinary64OrNull()?.let { return SemanticRational.fromDouble(it) }
+        }
+        return source.toFraction(checkpoint).semantic()
+    }
+
+    private fun projectSemantic(source: SourceNumber, checkpoint: (Long) -> Unit): SemanticRational {
+        if (!semantics.relaxesFeasibility) return source.toFraction(checkpoint).semantic()
+        source.exactBinary64OrNull()?.let { return SemanticRational.fromDouble(it) }
+        val projected = source.toFraction(checkpoint).toDouble()
+        if (!projected.isFinite()) lpError("a sum of LP terms exceeds the finite numerical range")
+        return SemanticRational.fromDouble(projected)
     }
 
     // Keep repeated row terms separate so relative tolerance and equilibration see the authored activities.
