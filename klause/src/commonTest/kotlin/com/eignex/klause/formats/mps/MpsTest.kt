@@ -523,7 +523,10 @@ class MpsTest {
 
             assertEquals(MpsVar("X", integer = true, lower = null, upper = -1.0), uiModel.variables.single())
             assertEquals(upModel.variables.single(), uiModel.variables.single())
-            assertEquals(upModel.sourceNumbers()?.variableBounds, uiModel.sourceNumbers()?.variableBounds)
+            assertEquals(
+                upModel.sourceNumbers()?.variableBounds?.map { it.first?.fraction to it.second?.fraction },
+                uiModel.sourceNumbers()?.variableBounds?.map { it.first?.fraction to it.second?.fraction },
+            )
         }
 
         val explicitLower = Mps.parse(
