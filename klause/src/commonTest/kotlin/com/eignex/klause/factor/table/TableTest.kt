@@ -23,6 +23,8 @@ import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TableTest {
@@ -251,5 +253,39 @@ class TableTest {
         val remapped = wildcardPointTable.remapValues(swap13) as Table
         assertContentEquals(longArrayOf(3L, 0L, Long.MIN_VALUE, 5L), remapped.tuples)
         assertContentEquals(longArrayOf(3L, 0L, Long.MAX_VALUE, 5L), remapped.hi)
+    }
+
+    @Test
+    fun `affine table substitution should compute exact inverse images near 64-bit limits`() {
+        val cases = listOf(
+            Triple(Long.MAX_VALUE, 2 to -1, 4_611_686_018_427_387_904L),
+            Triple(Long.MIN_VALUE, -2 to 2, 4_611_686_018_427_387_905L),
+            Triple(Long.MIN_VALUE, -1 to -1, Long.MAX_VALUE),
+        )
+        for ((cell, transform, expected) in cases) {
+            val (scale, offset) = transform
+            val table = Table(intArrayOf(0), longArrayOf(cell))
+
+            assertTrue(table.canSubstituteAffine(x = 0, scale = scale, offset = offset, replacement = 1))
+            val rewritten = assertIs<Table>(
+                table.substituteAffine(x = 0, scale = scale, offset = offset, replacement = 1),
+            )
+            assertContentEquals(intArrayOf(1), rewritten.xs)
+            assertContentEquals(longArrayOf(expected), rewritten.tuples)
+        }
+    }
+
+    @Test
+    fun `affine table substitution should decline unit rewrites whose inverse overflows 64-bit signed range`() {
+        val cases = listOf(
+            Triple(longArrayOf(0L, Long.MAX_VALUE), 1, -1),
+            Triple(longArrayOf(Long.MIN_VALUE), -1, 0),
+        )
+        for ((tuples, scale, offset) in cases) {
+            val table = Table(intArrayOf(0), tuples)
+
+            assertFalse(table.canSubstituteAffine(x = 0, scale = scale, offset = offset, replacement = 1))
+            assertNull(table.substituteAffine(x = 0, scale = scale, offset = offset, replacement = 1))
+        }
     }
 }

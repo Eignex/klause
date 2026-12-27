@@ -162,7 +162,7 @@ internal object CompactFactorExpansion {
         return BuildStatus.READY
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
+    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
     private fun buildConflictTable(
         matrix: PresolveMatrix,
         factor: ConflictTable,
@@ -170,68 +170,129 @@ internal object CompactFactorExpansion {
         visit: () -> Boolean,
     ): BuildStatus {
         val tableCap = matrix.tuning.compactExpansionTableCap
+        if (tableCap <= 0L) return BuildStatus.SKIPPED
+        val cellCap = minOf(tableCap, Int.MAX_VALUE.toLong())
         val arity = factor.arity
-        val doms = arrayOfNulls<LongArray>(arity)
+        val fixedValues = LongArray(arity)
+        val isFixed = BooleanArray(arity)
+        val varyingCols = IntArrayList()
+        val varyingDoms = ArrayList<LongArray>()
         var product = 1L
         for (c in 0 until arity) {
             if (!visit()) return BuildStatus.INTERRUPTED
             val dom = matrix.columns.closedIntDomainOrNull(factor.xs[c]) ?: return BuildStatus.SKIPPED
-            val span = dom.spanOrNull(tableCap / product) ?: return BuildStatus.SKIPPED
+            if (dom.min == dom.max) {
+                isFixed[c] = true
+                fixedValues[c] = dom.min
+                continue
+            }
+            val nextVarying = varyingCols.size + 1
+            val maxSpan = (cellCap / nextVarying) / product
+            val span = dom.spanOrNull(maxSpan) ?: return BuildStatus.SKIPPED
             val values = LongArray(span.size)
             for (k in 0 until span.size) {
                 if (!visit()) return BuildStatus.INTERRUPTED
                 values[k] = span.valueAt(k)
             }
-            doms[c] = values
+            varyingCols.add(c)
+            varyingDoms.add(values)
             product *= values.size
         }
 
-        val stride = LongArray(arity)
+        val varyingCount = varyingCols.size
+        val nRows = factor.numTuples
+        val hi = factor.hi
+
+        if (varyingCount == 0) {
+            for (r in 0 until nRows) {
+                val base = r * arity
+                var matches = true
+                for (c in 0 until arity) {
+                    if (!visit()) return BuildStatus.INTERRUPTED
+                    val fv = fixedValues[c]
+                    val loVal = factor.tuples[base + c]
+                    val hiVal = hi?.get(base + c) ?: loVal
+                    if (fv < loVal || fv > hiVal) {
+                        matches = false
+                        break
+                    }
+                }
+                if (matches) return BuildStatus.INFEASIBLE
+            }
+            return BuildStatus.READY
+        }
+
+        val stride = LongArray(varyingCount)
         var acc = 1L
-        for (c in 0 until arity) {
-            stride[c] = acc
-            acc *= checkNotNull(doms[c]).size
+        for (vc in varyingCount - 1 downTo 0) {
+            stride[vc] = acc
+            acc *= varyingDoms[vc].size
         }
 
         val forbiddenPoints = LongHashSet()
         val intervalRows = IntArrayList()
-        val nRows = factor.numTuples
         for (r in 0 until nRows) {
             if (!visit()) return BuildStatus.INTERRUPTED
             val base = r * arity
-            var point = true
-            if (factor.hi != null) {
-                for (c in 0 until arity) {
-                    if (factor.tuples[base + c] != factor.hi[base + c]) {
-                        point = false
-                        break
-                    }
+            var matchesFixed = true
+            for (c in 0 until arity) {
+                if (!isFixed[c]) continue
+                if (!visit()) return BuildStatus.INTERRUPTED
+                val fv = fixedValues[c]
+                val loVal = factor.tuples[base + c]
+                val hiVal = hi?.get(base + c) ?: loVal
+                if (fv < loVal || fv > hiVal) {
+                    matchesFixed = false
+                    break
                 }
             }
+            if (!matchesFixed) continue
+
+            var point = true
+            var feasible = true
+            for (vc in 0 until varyingCount) {
+                if (!visit()) return BuildStatus.INTERRUPTED
+                val c = varyingCols[vc]
+                val loVal = factor.tuples[base + c]
+                val hiVal = hi?.get(base + c) ?: loVal
+                val dom = varyingDoms[vc]
+                if (hiVal < dom[0] || loVal > dom[dom.lastIndex]) {
+                    feasible = false
+                    break
+                }
+                if (loVal != hiVal) point = false
+            }
+            if (!feasible) continue
             if (!point) {
                 intervalRows.add(r)
                 continue
             }
             var code = 0L
             var inDomain = true
-            for (c in 0 until arity) {
-                val idx = checkNotNull(doms[c]).binarySearchLong(factor.tuples[base + c])
+            for (vc in 0 until varyingCount) {
+                val c = varyingCols[vc]
+                val idx = varyingDoms[vc].binarySearchLong(factor.tuples[base + c])
                 if (idx < 0) {
                     inDomain = false
                     break
                 }
-                code += idx * stride[c]
+                code += idx * stride[vc]
             }
             if (inDomain) forbiddenPoints.add(code)
         }
 
-        val allowed = LongArrayList()
-        var allowedCount = 0
-        val combo = LongArray(arity)
+        if (forbiddenPoints.isEmpty() && intervalRows.isEmpty()) return BuildStatus.READY
+        if (intervalRows.isEmpty() && forbiddenPoints.size.toLong() == product) return BuildStatus.INFEASIBLE
+
+        val maxAllowedRows = (product - forbiddenPoints.size).toInt()
+        val buffer = LongArray(maxAllowedRows * varyingCount)
+        var writePos = 0
+        val indices = IntArray(varyingCount)
+        val combo = LongArray(varyingCount) { varyingDoms[it][0] }
         var interrupted = false
 
         fun matchesInterval(): Boolean {
-            val hi = factor.hi ?: return false
+            val upper = hi ?: return false
             for (ii in 0 until intervalRows.size) {
                 if (!visit()) {
                     interrupted = true
@@ -239,9 +300,10 @@ internal object CompactFactorExpansion {
                 }
                 val base = intervalRows[ii] * arity
                 var all = true
-                for (c in 0 until arity) {
-                    val v = combo[c]
-                    if (v < factor.tuples[base + c] || v > hi[base + c]) {
+                for (vc in 0 until varyingCount) {
+                    val c = varyingCols[vc]
+                    val v = combo[vc]
+                    if (v < factor.tuples[base + c] || v > upper[base + c]) {
                         all = false
                         break
                     }
@@ -251,32 +313,32 @@ internal object CompactFactorExpansion {
             return false
         }
 
-        fun rec(p: Int, code: Long) {
-            if (interrupted) return
-            if (p == arity) {
-                if (!visit()) {
-                    interrupted = true
-                    return
-                }
-                if (code !in forbiddenPoints && !matchesInterval() && !interrupted) {
-                    for (c in 0 until arity) allowed.add(combo[c])
-                    allowedCount++
-                }
-                return
+        for (code in 0L until product) {
+            if (!visit()) return BuildStatus.INTERRUPTED
+            if (code !in forbiddenPoints && !matchesInterval()) {
+                if (interrupted) return BuildStatus.INTERRUPTED
+                for (vc in 0 until varyingCount) buffer[writePos++] = combo[vc]
+            } else if (interrupted) {
+                return BuildStatus.INTERRUPTED
             }
-            val dom = checkNotNull(doms[p])
-            val s = stride[p]
-            for (idx in dom.indices) {
-                if (interrupted) return
-                combo[p] = dom[idx]
-                rec(p + 1, code + idx * s)
+            var p = varyingCount - 1
+            while (p >= 0) {
+                val nextIdx = indices[p] + 1
+                if (nextIdx < varyingDoms[p].size) {
+                    indices[p] = nextIdx
+                    combo[p] = varyingDoms[p][nextIdx]
+                    break
+                }
+                indices[p] = 0
+                combo[p] = varyingDoms[p][0]
+                p--
             }
         }
 
-        rec(0, 0L)
-        if (interrupted) return BuildStatus.INTERRUPTED
-        if (allowedCount == 0) return BuildStatus.INFEASIBLE
-        emitted.add(Table(xs = factor.xs, tuples = allowed.toLongArray()))
+        if (writePos == 0) return BuildStatus.INFEASIBLE
+        val tuples = if (writePos == buffer.size) buffer else buffer.copyOf(writePos)
+        val varyingXs = IntArray(varyingCount) { factor.xs[varyingCols[it]] }
+        emitted.add(Table(xs = varyingXs, tuples = tuples))
         return BuildStatus.READY
     }
 

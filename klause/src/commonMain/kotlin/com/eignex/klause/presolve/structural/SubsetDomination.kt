@@ -34,7 +34,7 @@ import com.eignex.util.numbers.mulExact
 
 internal class SubsetDomination {
     private class Normal(val signature: SparseLongRow, val droppable: Boolean, val canDominate: Boolean)
-    private class Row(val factor: Int, val normal: Normal) {
+    private class Row(val factor: Int, val normal: Normal, val addedVersion: Long = 0L) {
         val signature get() = normal.signature
         val droppable get() = normal.droppable
         val width get() = signature.size
@@ -46,13 +46,14 @@ internal class SubsetDomination {
     private data class Activity(val row: SparseLongRow, val endpoints: List<Long?>)
     private class Progress {
         var version = -1L
+        var completedVersion = 0L
         var variable = 0
         var row = 0
         var complete = false
-        val tested = HashSet<SparseLongRow>()
     }
 
     private var previous = emptySet<SparseLongRow>()
+    private val dominatorVersion = HashMap<SparseLongRow, Long>()
     private val anchorVersions = HashMap<Int, MutableMap<Int, Long>>()
     private var version = 0L
     private val progress = HashMap<Activity, Progress>()
@@ -164,16 +165,26 @@ internal class SubsetDomination {
         val columns = matrix.columns
         val byAnchor = HashMap<Int, MutableList<Row>>()
         val current = dominators.mapTo(HashSet()) { it.signature }
-        val changed = (current - previous) + (previous - current)
-        version++
-        for (signature in changed) {
-            if (!scan.track()) return false
-            anchorVersions.getOrPut(signature.columnAt(0)) { HashMap() }[signature.size] = version
+        val added = current - previous
+        val removed = previous - current
+        if (added.isNotEmpty() || removed.isNotEmpty()) {
+            version++
+            for (signature in added) {
+                if (!scan.track()) return false
+                anchorVersions.getOrPut(signature.columnAt(0)) { HashMap() }[signature.size] = version
+            }
+            for (signature in removed) {
+                if (!scan.track()) return false
+                anchorVersions.getOrPut(signature.columnAt(0)) { HashMap() }[signature.size] = version
+            }
+            for (signature in removed) dominatorVersion.remove(signature)
+            for (signature in added) dominatorVersion[signature] = version
+            previous = current
         }
-        previous = current
         for (row in dominators.sortedBy { it.width }) {
             if (!scan.track()) return false
-            byAnchor.getOrPut(row.anchor) { ArrayList() }.add(row)
+            val stamped = Row(row.factor, row.normal, dominatorVersion.getValue(row.signature))
+            byAnchor.getOrPut(row.anchor) { ArrayList() }.add(stamped)
         }
         val active = HashSet<Activity>()
         val activities = ArrayList<Pair<Row, Activity>>(candidates.size)
@@ -327,7 +338,7 @@ internal class SubsetDomination {
                 if (!scan.visit()) return
                 if (dominator.width >= candidate.width) break
                 if (!scan.visit(dominator.width)) return
-                if (dominator.factor == candidate.factor || dominator.signature in state.tested) {
+                if (dominator.factor == candidate.factor || dominator.addedVersion <= state.completedVersion) {
                     state.row++
                     continue
                 }
@@ -336,15 +347,16 @@ internal class SubsetDomination {
                 if (dominates(columns, dominator, candidate)) {
                     dropped.add(candidate.factor)
                     state.complete = true
+                    state.completedVersion = version
                     return
                 }
-                state.tested.add(dominator.signature)
                 state.row++
             }
             state.variable++
             state.row = 0
         }
         state.complete = true
+        state.completedVersion = version
     }
 
     private fun normalized(row: LinearRow, columns: MatrixColumns, droppable: Boolean): Normal? {
