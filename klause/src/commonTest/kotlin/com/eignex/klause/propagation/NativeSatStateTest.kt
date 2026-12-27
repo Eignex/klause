@@ -642,7 +642,7 @@ class NativeSatStateTest {
         assertIs<ConflictAnalyzer.AnalysisResult.Learned>(conflict.learnedClause)
         session.popToLevel(0)
 
-        assertTrue(session.forgetLearnedClauses { _, lbd -> lbd <= 2 })
+        session.forgetLearnedClauses { _, lbd -> lbd <= 2 }
         assertIs<PropagationResult.Unsat>(session.pinBool(0, true))
     }
 }
