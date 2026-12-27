@@ -31,8 +31,15 @@ class WeightedClauseScoringTest {
 
     @Test
     fun `incremental satCount scoring should match exact evaluation across flips and compounds`() {
+        val wcnf = """
+            11 1 2 0
+            7 -1 3 0
+            3 -2 -3 0
+            5 1 -3 4 0
+            2 -4 0
+        """.trimIndent() + "\n"
         val ready = assertIs<DeferredSourceOutcome.Ready>(
-            Dimacs.parseWcnf("11 1 2 0\n7 -1 3 0\n3 -2 -3 0\n5 1 -3 4 0\n2 -4 0\n")
+            Dimacs.parseWcnf(wcnf)
                 .prepare(KlauseConfig.current.problemSettings()),
         )
         val source = assertNotNull(ready.attachment.weightedClauses)

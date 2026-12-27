@@ -159,13 +159,16 @@ class DestroyOperatorTest {
         val problem = Problem(count, 0, emptyArray(), arrayOf(Clause(IntArray(count) { Lit.make(it, true) }))).bake()
         val incumbent = Sample(BooleanArray(count) { true }, LongArray(0))
         val cache = AdjacencyCache()
+        var firstVisits = 0L
+        val firstMeter = ExecutionControl(Cancellation { false }, WorkMeter { firstVisits += it })
 
         val first = DestroyOperator.AdjacencyRelated.destroy(
-            DestroyRequest(Random(17), problem, incumbent, LinearObjective(), 0.25, adjacencyCache = cache),
+            DestroyRequest(Random(17), problem, incumbent, LinearObjective(), 0.25, cancellation = firstMeter,
+                adjacencyCache = cache),
         )
         var secondVisits = 0L
         val tightBudget = ExecutionControl(
-            Cancellation { secondVisits >= count * 3L },
+            Cancellation { secondVisits >= firstVisits - 1L },
             WorkMeter { secondVisits += it },
         )
         val second = DestroyOperator.AdjacencyRelated.destroy(
@@ -174,7 +177,10 @@ class DestroyOperatorTest {
         )
 
         assertContentEquals(first.bools, second.bools)
-        assertTrue(secondVisits < count * 3L)
+        assertTrue(
+            secondVisits < firstVisits / 2L,
+            "expected cached reuse ($secondVisits) well below build ($firstVisits)",
+        )
     }
 
     private fun assertStoppedDestroyDiscards(operator: DestroyOperator, count: Int, fraction: Double, allowance: Long) {

@@ -279,6 +279,7 @@ class AlnsWorkerConfigTest {
         val worker = AlnsWorkerConfig(AlnsProfile("wide", 0.5, 1.0))
             .withConnectedRepairLp(LpConfig.AGGRESSIVE)
             .withNumericalLp()
+            .withToleranceCheck { sample -> sample.ints[0] + sample.ints[1] + sample.reals[0] >= 2.0 - 1e-6 }
             .materialize(
                 WorkerSite(problem, index = 0, armId = 0, seed = 1L, lsLambda = 1.0, pools = pools),
                 objective,
