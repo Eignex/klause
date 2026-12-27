@@ -11,7 +11,7 @@ import com.eignex.klause.bnb.BnbNode
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.BnbTuning
-import com.eignex.klause.bnb.integerBranchChildren
+import com.eignex.klause.bnb.BranchSelection
 import com.eignex.klause.evidence.SourceBoundImport
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
@@ -598,32 +598,20 @@ internal class LinearAuthorityTraversal(
 
     override fun createIntegerChildren(
         node: BnbNode,
-        column: Int,
-        value: Double,
-        floorValue: Long,
-        result: BnbNodeLpResult.Optimal,
-        downEstimate: Double,
-        upEstimate: Double,
-        preferUpper: Boolean,
+        split: BranchSelection.Split,
+        objective: Double,
     ): List<BnbBranchChild> {
+        val column = split.column
+        val floorValue = split.floorValue
         val condition = conditionOf(node)
         val threshold = BigFraction.ofLong(floorValue)
         val next = BigFraction.ofLong(floorValue + 1L)
-        fun integerChildren(below: Any, above: Any) = integerBranchChildren(
-            column = column,
-            floorValue = floorValue,
-            fraction = value - floor(value),
-            preferUpper = preferUpper,
-            downState = below,
-            upState = above,
-            downEstimate = downEstimate,
-            upEstimate = upEstimate,
-        )
 
         numerical?.let { search ->
             val coord = search.coordinateForColumn(column)
             observe("numericalFractionalSplits")
-            return integerChildren(
+            return split.children(
+                objective,
                 activeCondition.bound(coord, threshold, upper = true),
                 activeCondition.bound(coord, next, upper = false),
             )
@@ -636,7 +624,7 @@ internal class LinearAuthorityTraversal(
             ProofNode(condition.bound(coord, threshold, upper = true), splitCoord = coord, splitThreshold = threshold)
         val aboveProof =
             ProofNode(condition.bound(coord, next, upper = false), splitCoord = coord, splitThreshold = threshold)
-        return integerChildren(belowProof, aboveProof)
+        return split.children(objective, belowProof, aboveProof)
     }
 
     override fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {

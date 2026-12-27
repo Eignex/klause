@@ -1443,14 +1443,9 @@ internal class SpatialBnbAdapter(
 
     override fun createIntegerChildren(
         node: BnbNode,
-        column: Int,
-        value: Double,
-        floorValue: Long,
-        result: BnbNodeLpResult.Optimal,
-        downEstimate: Double,
-        upEstimate: Double,
-        preferUpper: Boolean,
-    ): List<BnbBranchChild> = splitInteger(node, column, value, floorValue, downEstimate, upEstimate, preferUpper)
+        split: BranchSelection.Split,
+        objective: Double,
+    ): List<BnbBranchChild> = split.children(objective, node.adapterState, node.adapterState, node.dualBoundCap)
 
     private fun splitInteger(
         node: BnbNode,

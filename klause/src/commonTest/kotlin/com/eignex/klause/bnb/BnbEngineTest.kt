@@ -63,7 +63,6 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
-import kotlin.math.floor
 import kotlin.math.round
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -1386,13 +1385,8 @@ class BnbEngineTest {
 
         override fun createIntegerChildren(
             node: BnbNode,
-            column: Int,
-            value: Double,
-            floorValue: Long,
-            result: BnbNodeLpResult.Optimal,
-            downEstimate: Double,
-            upEstimate: Double,
-            preferUpper: Boolean,
+            split: BranchSelection.Split,
+            objective: Double,
         ): List<BnbBranchChild> = children(node)
     }
 
@@ -1461,36 +1455,6 @@ class BnbEngineTest {
                 BigFraction.ofDouble(result.objective),
                 result.primal.copyOf(),
             )
-        }
-
-        override fun createIntegerChildren(
-            node: BnbNode,
-            column: Int,
-            value: Double,
-            floorValue: Long,
-            result: BnbNodeLpResult.Optimal,
-            downEstimate: Double,
-            upEstimate: Double,
-            preferUpper: Boolean,
-        ): List<BnbBranchChild> {
-            val frac = value - floor(value)
-            val down = BnbBranchChild(
-                boundChanges = listOf(BnbBoundChange(column, upper = true, ExactLpNumber.of(floorValue))),
-                preferred = !preferUpper,
-                branchColumn = column,
-                branchUpper = true,
-                branchFraction = frac,
-                estimatedBound = downEstimate,
-            )
-            val up = BnbBranchChild(
-                boundChanges = listOf(BnbBoundChange(column, upper = false, ExactLpNumber.of(floorValue + 1L))),
-                preferred = preferUpper,
-                branchColumn = column,
-                branchUpper = false,
-                branchFraction = frac,
-                estimatedBound = upEstimate,
-            )
-            return listOf(down, up)
         }
     }
 

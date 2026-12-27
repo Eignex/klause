@@ -587,10 +587,10 @@ class SpatialBnbTest {
             objective = SpatialObjective(doubleArrayOf(1.0)),
         )
         val root = rootNode(bound = 0.0, id = 0L, parentLpObjective = Double.NaN)
-        val lpResult = relaxationOptimum(objective = 2.25, primal = doubleArrayOf(2.25), iterations = 0)
+        val split = BranchSelection.Split(0, 2L, 0.25, 0.0, 0.0, BnbBranchSource.PSEUDOCOST)
 
         val children = openAdapter(graph, SpatialBnbConfig(numericalMode = true), rejecting).use {
-            it.createIntegerChildren(root, 0, 2.25, 2L, lpResult, 0.0, 0.0, false)
+            it.createIntegerChildren(root, split, objective = 2.25)
         }
         val store = PseudocostStore()
         for (child in children) {
