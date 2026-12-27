@@ -127,6 +127,11 @@ internal class SmtLibIncrementalBackend(
         ) : LowerWork
     }
 
+    private sealed interface RootAssertWork {
+        class Visit(val expr: SExpr) : RootAssertWork
+        class PopLocals(val names: List<String>) : RootAssertWork
+    }
+
     private sealed interface ConstWork {
         class Visit(val expr: SExpr) : ConstWork
         data object Neg : ConstWork
@@ -336,9 +341,13 @@ internal class SmtLibIncrementalBackend(
                 }
 
                 "assert" -> {
-                    val lowered = lowerExpr(command.items[1], expectedSort = SmtTermSort.Bool)
-                    if (lowered.sort != SmtTermSort.Bool) bail()
-                    termSession.assertFormula(lowered, name = assertionName)
+                    if (assertionName == null && logicalDepth == 0) {
+                        assertRootExpr(command.items[1])
+                    } else {
+                        val lowered = lowerExpr(command.items[1], expectedSort = SmtTermSort.Bool)
+                        if (lowered.sort != SmtTermSort.Bool) bail()
+                        termSession.assertFormula(lowered, name = assertionName)
+                    }
                 }
 
                 else -> bail()
@@ -658,12 +667,88 @@ internal class SmtLibIncrementalBackend(
         }
     }
 
+    // Unpacks top-level root conjunctions and let wrappers so binary bitvector equalities assert
+    // directly as level-0 bit units and binary clauses before subsequent arithmetic is bit-blasted.
+    private fun assertRootExpr(root: SExpr) {
+        val locals = HashMap<String, ArrayDeque<SmtTerm>>()
+        val work = ArrayDeque<RootAssertWork>()
+        work.addLast(RootAssertWork.Visit(root))
+        while (work.isNotEmpty()) {
+            pollLowering(ExecutionControl.Never)
+            when (val step = work.removeLast()) {
+                is RootAssertWork.PopLocals -> {
+                    for (i in step.names.indices.reversed()) {
+                        val stack = locals[step.names[i]] ?: continue
+                        stack.removeLast()
+                        if (stack.isEmpty()) locals.remove(step.names[i])
+                    }
+                }
+
+                is RootAssertWork.Visit -> {
+                    val expr = step.expr
+                    val list = expr as? SExpr.SList
+                    val rawHead = (list?.items?.firstOrNull() as? SExpr.Atom)?.text
+                    when {
+                        rawHead == "!" && list.items.size >= 2 -> work.addLast(RootAssertWork.Visit(list.items[1]))
+
+                        rawHead == "let" && list.items.size == 3 -> {
+                            val bindings = (list.items[1] as? SExpr.SList)?.items ?: bail()
+                            val names = ArrayList<String>(bindings.size)
+                            val values = ArrayList<SmtTerm>(bindings.size)
+                            for (binding in bindings) {
+                                pollLowering(ExecutionControl.Never)
+                                val pair = binding as? SExpr.SList ?: bail()
+                                if (pair.items.size != 2) bail()
+                                names.add(smtSessionSymbol((pair.items[0] as? SExpr.Atom)?.text ?: bail()))
+                                values.add(lowerExpr(pair.items[1], initialLocals = locals))
+                            }
+                            work.addLast(RootAssertWork.PopLocals(names))
+                            for (i in names.indices) {
+                                locals.getOrPut(names[i]) { ArrayDeque() }.addLast(values[i])
+                            }
+                            work.addLast(RootAssertWork.Visit(list.items[2]))
+                        }
+
+                        rawHead == "and" && findDefinition("and") == null && findFunction("and") == null -> {
+                            for (i in list.items.lastIndex downTo 1) {
+                                work.addLast(RootAssertWork.Visit(list.items[i]))
+                            }
+                        }
+
+                        rawHead == "=" && list.items.size == 3 &&
+                            findDefinition("=") == null && findFunction("=") == null -> {
+                            val left = lowerExpr(list.items[1], initialLocals = locals)
+                            val right = lowerExpr(list.items[2], initialLocals = locals)
+                            if (left.sort is SmtTermSort.BitVector && left.sort == right.sort) {
+                                termSession.assertRootBitVectorEqual(left, right)
+                            } else {
+                                val (cl, cr) = alignArithmeticPair(left, right)
+                                termSession.assertFormula(termSession.eq(cl, cr))
+                            }
+                        }
+
+                        else -> {
+                            val lowered = lowerExpr(
+                                expr,
+                                expectedSort = SmtTermSort.Bool,
+                                initialLocals = locals,
+                            )
+                            if (lowered.sort != SmtTermSort.Bool) bail()
+                            termSession.assertFormula(lowered)
+                        }
+                    }
+                }
+            }
+        }
+    }
+
     private fun lowerExpr(
         root: SExpr,
         expectedSort: SmtTermSort? = null,
         queryStop: ExecutionControl = ExecutionControl.Never,
+        initialLocals: HashMap<String, ArrayDeque<SmtTerm>>? = null,
     ): SmtTerm {
-        var currentLocals = HashMap<String, ArrayDeque<SmtTerm>>()
+        var currentLocals = initialLocals ?: HashMap()
         val work = ArrayDeque<LowerWork>()
         val results = ArrayDeque<SmtTerm>()
         work.addLast(LowerWork.Eval(root, expectedSort))
@@ -1197,7 +1282,12 @@ internal class SmtLibIncrementalBackend(
                     val t = results.removeLast()
                     val cond = results.removeLast()
                     val (ct, ce) = alignArithmeticPair(t, e)
-                    results.addLast(termSession.ite(cond, ct, ce))
+                    val term = if (ct.sort is SmtTermSort.BitVector) {
+                        bitVectors.ite(cond, ct, ce)
+                    } else {
+                        termSession.ite(cond, ct, ce)
+                    }
+                    results.addLast(term)
                 }
 
                 is LowerWork.FinishEq -> {

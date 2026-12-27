@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
@@ -26,11 +27,11 @@ internal class SmtGroundFunctionDomains(commands: List<SExpr>, identities: Map<S
             }
         }
         for (domain in representatives.values) {
-            step()
+            poll()
             covered.addAll(domain)
         }
         for (membership in memberships) {
-            step()
+            poll()
             noteMembership(membership)
         }
     }
@@ -97,7 +98,7 @@ internal class SmtGroundFunctionDomains(commands: List<SExpr>, identities: Map<S
             val head = (conjunct.items.firstOrNull() as? SExpr.Atom)?.text ?: continue
             if (head == "and") {
                 for (index in conjunct.items.lastIndex downTo 1) {
-                    step()
+                    poll()
                     pending.addLast(conjunct.items[index])
                 }
             } else visit(head, conjunct)
@@ -105,6 +106,10 @@ internal class SmtGroundFunctionDomains(commands: List<SExpr>, identities: Map<S
     }
 
     private fun step() = cancellation.polynomialSourceCheckpoint(1)
+
+    private fun poll() {
+        if (cancellation()) throw PolynomialSourceInterrupted()
+    }
 }
 
 internal class SmtGroundFunctionTable private constructor(private val parameters: List<Set<String>>,
@@ -137,7 +142,7 @@ internal class SmtGroundFunctionTable private constructor(private val parameters
             // Coverage makes the final representative the remaining case.
             var value: SExpr = branch(representatives.last())
             for (representative in representatives.dropLast(1).asReversed()) {
-                step()
+                poll()
                 val guard = form("=", SExpr.Atom(arguments[index]), SExpr.Atom(representative))
                 value = form("ite", guard, branch(representative), value)
             }
@@ -147,12 +152,16 @@ internal class SmtGroundFunctionTable private constructor(private val parameters
             return result
         }
         for (arguments in entries.keys) {
-            step()
+            poll()
             lookup(arguments)
         }
     }
 
     private fun step() = cancellation.polynomialSourceCheckpoint(1)
+
+    private fun poll() {
+        if (cancellation()) throw PolynomialSourceInterrupted()
+    }
 
     companion object {
         fun create(parameters: List<Set<String>>, entries: Map<List<String>, String>,

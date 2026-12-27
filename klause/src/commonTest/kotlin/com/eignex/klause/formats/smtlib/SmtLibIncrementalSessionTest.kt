@@ -613,6 +613,37 @@ class SmtLibIncrementalSessionTest {
     }
 
     @Test
+    fun `incremental session should fold root bitvector equalities across let and push pop`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_AUFBV)
+            (declare-const c (_ BitVec 8))
+            (declare-const x (_ BitVec 8))
+            (declare-const y (_ BitVec 8))
+            (declare-const flag Bool)
+            (assert (let ((z (bvmul x c)))
+              (and (= c #x05)
+                   (= y (ite flag z (bvadd x c))))))
+            (push 1)
+            (assert flag)
+            (assert (= x #x03))
+            (check-sat)
+            (get-value (y))
+            (pop 1)
+            (push 1)
+            (assert (not flag))
+            (assert (= x #x03))
+            (check-sat)
+            (get-value (y))
+            (pop 1)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("sat", "((y #x0f))", "sat", "((y #x08))"), replies)
+    }
+
+    @Test
     fun `incremental session should allow declaring array function names outside array logics`() {
         val replies = nativeReplies(
             """

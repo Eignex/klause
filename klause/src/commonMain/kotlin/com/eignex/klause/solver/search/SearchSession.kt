@@ -108,14 +108,8 @@ class SearchSession(
         checkBindingCurrent()
         if (cancelled()) return ComponentResult.Indeterminate
         val raw = lemma.literals
-        val seen = IntHashSet(raw.size)
-        val normalized = IntArrayList(raw.size)
-        for (literal in raw) {
-            if (!acceptsLiteral(literal)) return ComponentResult.Indeterminate
-            if (seen.contains(literal xor 1)) return ComponentResult.Consistent
-            if (seen.add(literal)) normalized.add(literal)
-        }
-        val clause = normalized.toIntArray()
+        val clause = normalizeLemmaLiterals(raw) ?: return ComponentResult.Indeterminate
+        if (clause === TAUTOLOGY_CLAUSE) return ComponentResult.Consistent
         if (clause.isEmpty()) return ComponentResult.Conflict(SearchExplanation(IntArray(0)))
         val previous = activeComponent
         activeComponent = null
@@ -128,6 +122,45 @@ class SearchSession(
             leafStateChanged = true
         }
         return result
+    }
+
+    // Fast path for 1..3 literal Tseitin and theory clauses avoids temporary hash-set allocations.
+    private fun normalizeLemmaLiterals(raw: IntArray): IntArray? = when (raw.size) {
+        0 -> raw
+        1 -> if (acceptsLiteral(raw[0])) raw else null
+        2 -> {
+            val l0 = raw[0]
+            val l1 = raw[1]
+            when {
+                !acceptsLiteral(l0) || !acceptsLiteral(l1) -> null
+                l0 == (l1 xor 1) -> TAUTOLOGY_CLAUSE
+                l0 == l1 -> intArrayOf(l0)
+                else -> raw
+            }
+        }
+        3 -> {
+            val l0 = raw[0]
+            val l1 = raw[1]
+            val l2 = raw[2]
+            when {
+                !acceptsLiteral(l0) || !acceptsLiteral(l1) || !acceptsLiteral(l2) -> null
+                l0 == (l1 xor 1) || l0 == (l2 xor 1) || l1 == (l2 xor 1) -> TAUTOLOGY_CLAUSE
+                l0 == l1 && l1 == l2 -> intArrayOf(l0)
+                l0 == l1 || l0 == l2 -> intArrayOf(l1, l2)
+                l1 == l2 -> intArrayOf(l0, l1)
+                else -> raw
+            }
+        }
+        else -> {
+            val seen = IntHashSet(raw.size)
+            val normalized = IntArrayList(raw.size)
+            for (literal in raw) {
+                if (!acceptsLiteral(literal)) return null
+                if (seen.contains(literal xor 1)) return TAUTOLOGY_CLAUSE
+                if (seen.add(literal)) normalized.add(literal)
+            }
+            if (normalized.size == raw.size) raw else normalized.toIntArray()
+        }
     }
 
     override fun requestPropagation() {
@@ -1318,5 +1351,6 @@ class SearchSession(
         const val UNASSIGNED = -1
         const val FALSE = 0
         const val TRUE = 1
+        val TAUTOLOGY_CLAUSE = intArrayOf(-1)
     }
 }

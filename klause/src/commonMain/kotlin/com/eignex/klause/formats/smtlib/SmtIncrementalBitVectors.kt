@@ -31,14 +31,23 @@ internal class SmtIncrementalBitVectors(
 ) {
     private data class IteKey(val condition: Int, val whenTrue: Int, val whenFalse: Int)
     private data class WordOpKey(val operator: String, val operands: List<List<Int>>)
+    private data class WordIteKey(val condition: Int, val whenTrue: List<Int>, val whenFalse: List<Int>)
 
     private val andCache = MutableLongIntMap()
     private val orCache = MutableLongIntMap()
     private val xorCache = MutableLongIntMap()
     private val iteCache = HashMap<IteKey, Int>()
     private val wordOpCache = HashMap<WordOpKey, SmtTerm>()
+    private val wordIteCache = HashMap<WordIteKey, SmtTerm>()
     private val divRemCache = HashMap<Pair<List<Int>, List<Int>>, Pair<List<Int>, List<Int>>>()
     private val bitToIntCache = MutableIntObjectMap<SmtTerm>()
+
+    private fun resolve(lit: Int): Int = termSession.resolveRootLiteral(lit)
+
+    private fun resolvedBits(term: SmtTerm): List<Int> {
+        val raw = termSession.bvLiterals(term)
+        return List(raw.size) { resolve(raw[it]) }
+    }
 
     private val gates = object : BitVectorGates<Int> {
         override val zero: Int get() = termSession.falseLiteral
@@ -50,48 +59,57 @@ internal class SmtIncrementalBitVectors(
 
         override fun not(value: Int): Int {
             poll()
-            return value xor 1
+            return resolve(value) xor 1
         }
 
         override fun and(left: Int, right: Int): Int {
             poll()
+            if (termSession.isRootUnsat()) return zero
+            val l = resolve(left)
+            val r = resolve(right)
             val z = zero
             val o = one
             return when {
-                left == z || right == z || left == (right xor 1) -> z
-                left == o -> right
-                right == o || left == right -> left
-                else -> cachedBinary(andCache, left, right, termSession::gateAndLit)
+                l == z || r == z || l == (r xor 1) -> z
+                l == o -> r
+                r == o || l == r -> l
+                else -> cachedBinary(andCache, l, r, termSession::gateAndLit)
             }
         }
 
         override fun or(left: Int, right: Int): Int {
             poll()
+            if (termSession.isRootUnsat()) return zero
+            val l = resolve(left)
+            val r = resolve(right)
             val z = zero
             val o = one
             return when {
-                left == o || right == o || left == (right xor 1) -> o
-                left == z -> right
-                right == z || left == right -> left
-                else -> cachedBinary(orCache, left, right, termSession::gateOrLit)
+                l == o || r == o || l == (r xor 1) -> o
+                l == z -> r
+                r == z || l == r -> l
+                else -> cachedBinary(orCache, l, r, termSession::gateOrLit)
             }
         }
 
         override fun xor(left: Int, right: Int): Int {
             poll()
+            if (termSession.isRootUnsat()) return zero
+            val l = resolve(left)
+            val r = resolve(right)
             val z = zero
             val o = one
             return when {
-                left == right -> z
-                left == (right xor 1) -> o
-                left == z -> right
-                right == z -> left
-                left == o -> right xor 1
-                right == o -> left xor 1
+                l == r -> z
+                l == (r xor 1) -> o
+                l == z -> r
+                r == z -> l
+                l == o -> r xor 1
+                r == o -> l xor 1
                 else -> {
-                    val posA = left and 1.inv()
-                    val posB = right and 1.inv()
-                    val flip = (left xor right) and 1
+                    val posA = l and 1.inv()
+                    val posB = r and 1.inv()
+                    val flip = (l xor r) and 1
                     cachedBinary(xorCache, posA, posB, termSession::gateXorLit) xor flip
                 }
             }
@@ -99,23 +117,27 @@ internal class SmtIncrementalBitVectors(
 
         override fun ite(condition: Int, yes: Int, no: Int): Int {
             poll()
+            if (termSession.isRootUnsat()) return zero
+            val c = resolve(condition)
+            val y = resolve(yes)
+            val n = resolve(no)
             val z = zero
             val o = one
             return when {
-                condition == o -> yes
-                condition == z -> no
-                yes == no -> yes
-                yes == o && no == z -> condition
-                yes == z && no == o -> condition xor 1
-                yes == o -> or(condition, no)
-                yes == z -> and(condition xor 1, no)
-                no == o -> or(condition xor 1, yes)
-                no == z -> and(condition, yes)
+                c == o -> y
+                c == z -> n
+                y == n -> y
+                y == o && n == z -> c
+                y == z && n == o -> c xor 1
+                y == o -> or(c, n)
+                y == z -> and(c xor 1, n)
+                n == o -> or(c xor 1, y)
+                n == z -> and(c, y)
                 else -> {
-                    val key = if ((condition and 1) == 1) {
-                        IteKey(condition xor 1, no, yes)
+                    val key = if ((c and 1) == 1) {
+                        IteKey(c xor 1, n, y)
                     } else {
-                        IteKey(condition, yes, no)
+                        IteKey(c, y, n)
                     }
                     iteCache[key]?.let { return it }
                     val gate = termSession.gateIteLit(key.condition, key.whenTrue, key.whenFalse)
@@ -134,8 +156,26 @@ internal class SmtIncrementalBitVectors(
         xorCache.clear()
         iteCache.clear()
         wordOpCache.clear()
+        wordIteCache.clear()
         divRemCache.clear()
         bitToIntCache.clear()
+    }
+
+    fun ite(condition: SmtTerm, whenTrue: SmtTerm, whenFalse: SmtTerm): SmtTerm {
+        if (whenTrue.id == whenFalse.id) return whenTrue
+        val c = resolve(termSession.boolLiteralOf(condition))
+        if (c == gates.one) return whenTrue
+        if (c == gates.zero) return whenFalse
+        val tBits = resolvedBits(whenTrue)
+        val eBits = resolvedBits(whenFalse)
+        val key = if ((c and 1) == 1) WordIteKey(c xor 1, eBits, tBits) else WordIteKey(c, tBits, eBits)
+        wordIteCache[key]?.let { cached ->
+            poll()
+            return cached
+        }
+        val result = bvTerm(circuit.ite(key.condition, key.whenTrue, key.whenFalse))
+        if (wordIteCache.size < MAX_BV_GATE_CACHE_ENTRIES) wordIteCache[key] = result
+        return result
     }
 
     fun parseBinaryLiteral(text: String): SmtTerm {
@@ -201,7 +241,7 @@ internal class SmtIncrementalBitVectors(
             associative -> if (args.size < 2) bail()
             else -> if (args.size != 2) bail()
         }
-        val operands = args.map { termSession.bvLiterals(it).toList() }
+        val operands = args.map(::resolvedBits)
         val left = operands[0]
         val right = operands.getOrNull(1) ?: left
         if (operator != "concat" && operands.any { it.size != left.size }) bail()
@@ -288,7 +328,7 @@ internal class SmtIncrementalBitVectors(
             return bv
         }
         val bvSort = args[0].sort as? SmtTermSort.BitVector ?: bail()
-        val bits = termSession.bvLiterals(args[0]).toList()
+        val bits = resolvedBits(args[0])
         return when (operator) {
             "extract" -> {
                 if (rawIndices.size != 2) bail()
@@ -328,7 +368,7 @@ internal class SmtIncrementalBitVectors(
         val summands = ArrayList<SmtTerm>()
         for (i in bits.indices) {
             poll()
-            val bit = bits[i]
+            val bit = resolve(bits[i])
             if (bit == zeroLit) continue
             val weight = if (signed && i == bits.lastIndex) -(BIG_ONE shl i) else (BIG_ONE shl i)
             if (bit == oneLit) {

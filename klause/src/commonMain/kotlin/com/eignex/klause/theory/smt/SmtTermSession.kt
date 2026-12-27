@@ -391,6 +391,14 @@ class SmtTermSession(
 
     internal val trueLiteral: Int get() = trueLit
     internal val falseLiteral: Int get() = trueLit xor 1
+    internal fun isRootUnsat(): Boolean = rootUnsat
+
+    internal fun resolveRootLiteral(literal: Int): Int {
+        if (literal == trueLit || literal == (trueLit xor 1) || search.decisionLevel != 0) return literal
+        val assigned = search.boolValue(literal ushr 1) ?: return literal
+        val truth = if ((literal and 1) == 0) assigned else !assigned
+        return if (truth) trueLit else (trueLit xor 1)
+    }
 
     internal fun boolLiteralOf(term: SmtTerm): Int {
         checkOpen()
@@ -463,6 +471,45 @@ class SmtTermSession(
         checkOpen()
         require(formula.sort == SmtTermSort.Bool) { "assertPermanent expects Bool, got ${formula.sort}" }
         addPermanentClause(intArrayOf(termBoolLit[formula.id]))
+    }
+
+    // Emits root-level bitwise equality directly without an auxiliary conjunction gate so
+    // constant bit assignments take effect immediately on the level-0 trail for later bit-blasting.
+    internal fun assertRootBitVectorEqual(lhs: SmtTerm, rhs: SmtTerm) {
+        checkOpen()
+        require(lhs.sort is SmtTermSort.BitVector && lhs.sort == rhs.sort) {
+            "assertRootBitVectorEqual expects matching BitVector sorts"
+        }
+        require(scopeDepth == 0) { "assertRootBitVectorEqual requires root scope" }
+        if (lhs.id == rhs.id || rootUnsat) return
+        val ccA = termCcNode[lhs.id]
+        val ccB = termCcNode[rhs.id]
+        if (ccA >= 0 && ccB >= 0) {
+            assertFormula(eq(lhs, rhs))
+        }
+        val bitsA = requireNotNull(termBits[lhs.id])
+        val bitsB = requireNotNull(termBits[rhs.id])
+        val falseLit = trueLit xor 1
+        for (i in bitsA.indices) {
+            if (rootUnsat) return
+            val a = resolveRootLiteral(bitsA[i])
+            val b = resolveRootLiteral(bitsB[i])
+            if (a == b) continue
+            if (a == (b xor 1)) {
+                rootUnsat = true
+                return
+            }
+            when {
+                a == trueLit -> addPermanentClause(intArrayOf(b))
+                a == falseLit -> addPermanentClause(intArrayOf(b xor 1))
+                b == trueLit -> addPermanentClause(intArrayOf(a))
+                b == falseLit -> addPermanentClause(intArrayOf(a xor 1))
+                ccA < 0 || ccB < 0 -> {
+                    addPermanentClause(intArrayOf(a xor 1, b))
+                    addPermanentClause(intArrayOf(a, b xor 1))
+                }
+            }
+        }
     }
 
     /** Apply uninterpreted function [symbol] to [args]. */
@@ -561,23 +608,24 @@ class SmtTermSession(
             return boolTerm(gate)
         }
         if (thenBranch.sort is SmtTermSort.BitVector) {
-            if (c == trueLit) return thenBranch
-            if (c == (trueLit xor 1)) return elseBranch
+            val resolvedC = resolveRootLiteral(c)
+            if (resolvedC == trueLit) return thenBranch
+            if (resolvedC == (trueLit xor 1)) return elseBranch
             val tBits = requireNotNull(termBits[thenBranch.id])
             val eBits = requireNotNull(termBits[elseBranch.id])
             val falseLit = trueLit xor 1
             val outBits = IntArray(tBits.size) { i ->
-                val t = tBits[i]
-                val e = eBits[i]
+                val t = resolveRootLiteral(tBits[i])
+                val e = resolveRootLiteral(eBits[i])
                 when {
                     t == e -> t
-                    t == trueLit && e == falseLit -> c
-                    t == falseLit && e == trueLit -> c xor 1
-                    t == trueLit -> gateOrLit(c, e)
-                    t == falseLit -> gateAndLit(c xor 1, e)
-                    e == trueLit -> gateOrLit(c xor 1, t)
-                    e == falseLit -> gateAndLit(c, t)
-                    else -> gateIteLit(c, t, e)
+                    t == trueLit && e == falseLit -> resolvedC
+                    t == falseLit && e == trueLit -> resolvedC xor 1
+                    t == trueLit -> gateOrLit(resolvedC, e)
+                    t == falseLit -> gateAndLit(resolvedC xor 1, e)
+                    e == trueLit -> gateOrLit(resolvedC xor 1, t)
+                    e == falseLit -> gateAndLit(resolvedC, t)
+                    else -> gateIteLit(resolvedC, t, e)
                 }
             }
             return registerTerm(thenBranch.sort, boolLit = -1, ccNode = -1, affine = null, bits = outBits)
@@ -1172,8 +1220,8 @@ class SmtTermSession(
         val falseLit = trueLit xor 1
         val eqLits = IntArrayList(bitsA.size)
         for (i in bitsA.indices) {
-            val a = bitsA[i]
-            val b = bitsB[i]
+            val a = resolveRootLiteral(bitsA[i])
+            val b = resolveRootLiteral(bitsB[i])
             if (a == b) continue
             if (a == (b xor 1)) return boolConst(false)
             val bitEq = when {

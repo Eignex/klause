@@ -218,12 +218,7 @@ internal class SearchLearning(
     fun learn(literals: IntArray, host: ClauseWatchHost): Int {
         lifecycle.note(LearnedKind.Clause, LearnedStage.Constructed)
         if (literals.isEmpty()) return -1
-        val levels = IntHashSet(literals.size)
-        for (literal in literals) {
-            chargeOrdinary(1L)
-            levels.add(host.levelOf(literal))
-        }
-        val lbd = levels.size
+        val lbd = computeClauseLbd(literals, host)
         val encoded = store.addOrFind(literals, lbd)
         if (encoded == -1) return -1
         val id = store.decodeClauseId(encoded)
@@ -245,12 +240,7 @@ internal class SearchLearning(
     fun addLemma(literals: IntArray, host: ClauseWatchHost): ComponentResult {
         lifecycle.note(LearnedKind.Clause, LearnedStage.Constructed)
         if (literals.isEmpty()) return ComponentResult.Conflict(SearchExplanation(IntArray(0)))
-        val levels = IntHashSet(literals.size)
-        for (literal in literals) {
-            chargeOrdinary(1L)
-            levels.add(host.levelOf(literal))
-        }
-        val lbd = levels.size
+        val lbd = computeClauseLbd(literals, host)
         val encoded = store.addPermanent(literals, lbd)
         if (encoded == -1) return ComponentResult.Conflict(SearchExplanation(IntArray(0)))
         val id = store.decodeClauseId(encoded)
@@ -273,6 +263,28 @@ internal class SearchLearning(
             deferredRecheckClauses.add(id)
         }
         return result
+    }
+
+    private fun computeClauseLbd(literals: IntArray, host: ClauseWatchHost): Int {
+        chargeOrdinary(literals.size.toLong())
+        return when (literals.size) {
+            1 -> 1
+            2 -> if (host.levelOf(literals[0]) == host.levelOf(literals[1])) 1 else 2
+            3 -> {
+                val l0 = host.levelOf(literals[0])
+                val l1 = host.levelOf(literals[1])
+                val l2 = host.levelOf(literals[2])
+                var distinct = 1
+                if (l1 != l0) distinct++
+                if (l2 != l0 && l2 != l1) distinct++
+                distinct
+            }
+            else -> {
+                val levels = IntHashSet(literals.size)
+                for (literal in literals) levels.add(host.levelOf(literal))
+                levels.size
+            }
+        }
     }
 
     fun unassignedPermanentLiteral(host: ClauseWatchHost): Int =
