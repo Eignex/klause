@@ -142,12 +142,12 @@ internal class ExactCutRow(private var rhs: BigFraction, private val primal: Dou
         return true
     }
 
-    // Columns ascend in the cut unless `sorted` is false, which keeps the order they were added in.
-    fun finish(minEfficacy: Double, global: Boolean, sorted: Boolean = true): ModelCut? {
+    // Columns ascend in the cut, which row comparison and row insertion rely on.
+    fun finish(minEfficacy: Double, global: Boolean): ModelCut? {
         if (columns.isEmpty()) return null
         val roundedRhs = rhs.toDouble()
         val efficacy = cutEfficacy(lhs, roundedRhs, normSquared, minEfficacy) ?: return null
-        val order = if (sorted) argsortByIntKey(columns.size) { columns[it] } else IntArray(columns.size) { it }
+        val order = argsortByIntKey(columns.size) { columns[it] }
         return ModelCut(
             columns = IntArray(order.size) { columns[order[it]] },
             coefficients = DoubleArray(order.size) { coefficients[order[it]] },
