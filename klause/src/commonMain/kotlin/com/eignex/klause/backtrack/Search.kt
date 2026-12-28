@@ -171,20 +171,9 @@ internal class CpSatisfactionTraversal(
     private var valueOrderingBase: ValueOrderingStats = ValueOrderingStats()
     private var rootInitializationInterrupted = false
     private val cp = CpSearchComponent(
-        (preparedSession ?: PropagationSession(
-            projection,
-            propagationCancellation,
-            params.propagationCancelFloor,
-            nativeSat = params.nativeSat ?: true,
-            pbLearning = params.pbLearning ?: (problem.numIntVars == 0),
-            costAware = params.costAwarePropagation,
-            cumulativeUnarySubsets = problem.numRealVars == 0 && params.useCumulativeUnarySubsets,
-            retainedRootClauses = retainedRootClauses,
-        )).also {
-            if (params.effectiveIntegerRowLearning(problem)) it.enableIntegerRowLearning()
-            it.configureArithmeticLearning(params.arithmeticLearningWork, params.arithmeticLearningAllocationBytes)
-            it.configureScheduling(params.costAwarePropagation)
-        },
+        (preparedSession ?: params.propagationSession(
+            problem, projection, propagationCancellation, retainedRootClauses,
+        )).also { it.configureLearning(params, problem) },
         branching = CpBranching.None,
     ).also {
         resources.own(AutoCloseable { it.releaseRetainedState() })
