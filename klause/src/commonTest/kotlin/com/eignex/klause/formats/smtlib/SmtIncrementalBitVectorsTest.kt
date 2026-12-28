@@ -10,7 +10,7 @@ import kotlin.test.assertTrue
 
 class SmtIncrementalBitVectorsTest {
     @Test
-    fun `rolling gate cache reuses repeated subcircuits after cache limit is reached`() {
+    fun `rolling gate cache reuses repeated bit gates across distinct words after cache limit is reached`() {
         SmtTermSession().use { s ->
             val bv = SmtIncrementalBitVectors(
                 termSession = s,
@@ -20,21 +20,29 @@ class SmtIncrementalBitVectorsTest {
                 eagerClauseBudget = 100_000L,
             )
             val sort = SmtTermSort.BitVector(8)
-            val a = s.declareConst("a", sort)
-            val b = s.declareConst("b", sort)
-
-            var cur = a
-            repeat(8) {
-                cur = bv.applyOperator("bvadd", listOf(cur, b))
+            val mask = s.declareConst("mask", sort)
+            repeat(3) { i ->
+                val filler = s.declareConst("filler_$i", sort)
+                bv.applyOperator("bvand", listOf(filler, mask))
             }
 
-            val first = bv.applyOperator("bvadd", listOf(cur, b))
+            val u = s.declareConst("u", sort)
+            val v = s.declareConst("v", sort)
+            val first = bv.applyOperator("bvand", listOf(u, v))
             val clausesAfterFirst = s.permanentClauseCount
-            val second = bv.applyOperator("bvadd", listOf(cur, b))
+
+            // Rotate both operands so wordOpCache misses while every bit pair hits the rolling AND gate cache.
+            val uRot = bv.applyIndexedOperator("rotate_left", listOf("1"), listOf(u))
+            val vRot = bv.applyIndexedOperator("rotate_left", listOf("1"), listOf(v))
+            val second = bv.applyOperator("bvand", listOf(uRot, vRot))
             val clausesAfterSecond = s.permanentClauseCount
 
-            assertEquals(first.id, second.id)
             assertEquals(clausesAfterFirst, clausesAfterSecond)
+            val firstBits = s.bvLiterals(first)
+            val secondBits = s.bvLiterals(second)
+            for (i in firstBits.indices) {
+                assertEquals(firstBits[(i + 7) % 8], secondBits[i])
+            }
         }
     }
 
