@@ -7,17 +7,15 @@ import com.eignex.klause.ir.FactorReduction.Rewrite
 import com.eignex.klause.ir.FactorReduction.Unchanged
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.MixedVars
 import com.eignex.klause.ir.RealVars
 import com.eignex.klause.ir.SpanIntVars
-import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.hashRemappedKey
-import com.eignex.klause.ir.materializeKey
 import com.eignex.klause.util.partitionPoint
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -31,7 +29,7 @@ class Product private constructor(
     internal val bRef: Int,
     internal val resultRef: Int,
     internal val finiteChoices: ProductChoices?,
-) : Factor {
+) : KeyedFactor(FactorKind.PRODUCT) {
     /** Numeric namespaces of a [Product] factor. */
     enum class Kind {
         /** `int * int = int`. */
@@ -149,17 +147,13 @@ class Product private constructor(
         else -> Rewrite(listOf(Linear(longArrayOf(1L, -c), intArrayOf(result, other), LinearOp.EQ, 0L)))
     }
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.PRODUCT, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.PRODUCT, mapping, ::buildKey)
-
     override val structuralKeyWeight: Int
         get() = when (kind) {
             Kind.REAL -> 3 + (finiteChoices?.let { 3 + it.size * (if (it.hasGuards) 2 else 1) } ?: 0)
             else -> super.structuralKeyWeight
         }
 
-    private fun buildKey(sink: KeySink) {
+    internal override fun buildKey(sink: KeySink) {
         sink.termVar(resultRef)
         sink.sortedTermVars(aRef, bRef)
         finiteChoices?.let { choices ->

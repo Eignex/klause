@@ -3,12 +3,10 @@ package com.eignex.klause.factor.table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.SpanIntVars
-import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.hashRemappedKey
-import com.eignex.klause.ir.materializeKey
 import com.eignex.util.arrays.argsortBy
 
 /**
@@ -36,7 +34,7 @@ class SparseRegular private constructor(
     /** Accepting state ids (`1..numStates`). */
     val accepting: IntArray,
     validated: Boolean,
-) : Factor {
+) : KeyedFactor(FactorKind.SPARSE_REGULAR) {
 
     /** Construct a deterministic sparse automaton constraint over [seq]. */
     constructor(
@@ -94,12 +92,7 @@ class SparseRegular private constructor(
     override fun remap(mapping: VarRemap): Factor =
         SparseRegular(mapping.ints(seq), numStates, srcStates, symbols, dstStates, q0, accepting, validated = true)
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.SPARSE_REGULAR, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int =
-        hashRemappedKey(FactorKind.SPARSE_REGULAR, mapping, ::buildKey)
-
-    private fun buildKey(sink: KeySink) {
+    internal override fun buildKey(sink: KeySink) {
         sink.int(numStates)
         sink.int(q0)
         sink.constInts(accepting)

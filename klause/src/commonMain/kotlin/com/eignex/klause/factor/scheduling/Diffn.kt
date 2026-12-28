@@ -3,12 +3,10 @@ package com.eignex.klause.factor.scheduling
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.SpanIntVars
-import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.hashRemappedKey
-import com.eignex.klause.ir.materializeKey
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
@@ -38,7 +36,7 @@ class Diffn(
     val widthVars: IntArray? = null,
     val heightVars: IntArray? = null,
     val nonStrict: Boolean = false,
-) : Factor {
+) : KeyedFactor(FactorKind.DIFFN) {
 
     /** Number of rectangles. */
     val n: Int = xs.size
@@ -61,12 +59,8 @@ class Diffn(
         nonStrict,
     )
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.DIFFN, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.DIFFN, mapping, ::buildKey)
-
     // Position-faithful: rectangle i is identified by index, so every array keeps its order.
-    private fun buildKey(sink: KeySink) {
+    internal override fun buildKey(sink: KeySink) {
         sink.bool(nonStrict)
         sink.constLongs(widths)
         sink.constLongs(heights)
