@@ -219,9 +219,8 @@ internal class TablePropagator(
                 groundSupport != null -> groundSupport.add(cellLo(row, col))
 
                 keptLo != null && keptHi != null -> {
-                    val d = snapshot.domains[col]
-                    keptLo.add(maxOf(cellLo(row, col), d.min))
-                    keptHi.add(minOf(cellHi(row, col), d.max))
+                    keptLo.add(maxOf(cellLo(row, col), snapshot.minima[col]))
+                    keptHi.add(minOf(cellHi(row, col), snapshot.maxima[col]))
                 }
 
                 // The table cannot fail with a tuple standing, so a conflict found elsewhere rests on every domain.
@@ -241,8 +240,10 @@ internal class TablePropagator(
                 val supported = if (groundSupport != null) {
                     cellLo(row, col) in groundSupport
                 } else {
-                    val d = snapshot.domains[col]
-                    requireNotNull(support).covers(maxOf(cellLo(row, col), d.min), minOf(cellHi(row, col), d.max))
+                    requireNotNull(support).covers(
+                        maxOf(cellLo(row, col), snapshot.minima[col]),
+                        minOf(cellHi(row, col), snapshot.maxima[col]),
+                    )
                 }
                 if (supported) continue
             }
@@ -285,17 +286,19 @@ internal class TablePropagator(
         state.checkFiniteWork()
         val lo = cellLo(row, c)
         val hiC = hi?.get(row * arity + c) ?: lo
-        val d = snapshot.domains[c]
-        if (hiC < d.min || lo > d.max) {
+        val min = snapshot.minima[c]
+        val max = snapshot.maxima[c]
+        if (hiC < min || lo > max) {
             if (into != null) {
                 val root = state.rootDomains[xs[c]]
-                if (hiC < d.min && hiC >= root.min) into.add(snapshot.lowerLiteral(c))
-                if (lo > d.max && lo <= root.max) into.add(snapshot.upperLiteral(c))
+                if (hiC < min && hiC >= root.min) into.add(snapshot.lowerLiteral(c))
+                if (lo > max && lo <= root.max) into.add(snapshot.upperLiteral(c))
             }
             return Cell.KILLED
         }
         // A cell covering either endpoint has a witness even in a sparse domain.
-        if (lo <= d.min || hiC >= d.max) return Cell.LIVE
+        if (lo <= min || hiC >= max) return Cell.LIVE
+        val d = snapshot.domains[c]
         if (lo == hiC) {
             if (lo in d) return Cell.LIVE
             val hole = snapshot.hole(c, lo, into != null)
@@ -337,9 +340,14 @@ internal class TablePropagator(
         private val xs: IntArray,
         private val atTrail: Int,
     ) {
-        val domains = Array(xs.size) {
+        val minima = LongArray(xs.size)
+        val maxima = LongArray(xs.size)
+        val domains = Array(xs.size) { col ->
             state.checkFiniteWork()
-            state.domainAt(xs[it], atTrail)
+            val domain = state.domainAt(xs[col], atTrail)
+            minima[col] = domain.min
+            maxima[col] = domain.max
+            domain
         }
         private val firstKey = LongArray(xs.size)
         private val firstHole = IntArray(xs.size) { UNKNOWN }
@@ -348,12 +356,12 @@ internal class TablePropagator(
         private val upper = IntArray(xs.size) { -1 }
 
         fun lowerLiteral(col: Int): Int {
-            if (lower[col] < 0) lower[col] = Lit.make(state.atomVarGe(xs[col], domains[col].min), false)
+            if (lower[col] < 0) lower[col] = Lit.make(state.atomVarGe(xs[col], minima[col]), false)
             return lower[col]
         }
 
         fun upperLiteral(col: Int): Int {
-            if (upper[col] < 0) upper[col] = Lit.make(state.atomVarLe(xs[col], domains[col].max), false)
+            if (upper[col] < 0) upper[col] = Lit.make(state.atomVarLe(xs[col], maxima[col]), false)
             return upper[col]
         }
 
