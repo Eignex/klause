@@ -131,7 +131,7 @@ internal class TableInvariant(
             posting.forEachRow(old, old, ::row, state::checkScoringWork)
             posting.forEachRow(newValue, newValue, ::row, state::checkScoringWork)
         }
-        return s.probeMinimum() - before
+        return s.probeMinimum(state::checkScoringWork) - before
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {

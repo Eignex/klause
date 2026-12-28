@@ -15,6 +15,7 @@ import com.eignex.klause.localsearch.assignAndRecompute
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Move
+import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -24,6 +25,40 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class TableInvariantTest {
+    @Test
+    fun `a wide tuple seed should fit a linear scoring allowance`() {
+        val width = 128
+        val table = Table(IntArray(width) { it }, LongArray(width) { 1L })
+        val problem = intProblem(table, *Array(width) { IntDomain(0, 1) })
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignAndRecompute(*LongArray(width))
+        var polls = 0
+
+        val seeded = state.probe.scoringUnder(ExecutionControl { ++polls > 8 }) {
+            state.factors[0].seedFeasible(state, 0)
+        }
+
+        assertEquals(true, seeded)
+        assertTrue(table.xs.all { state.assignment.intValue(it) == 1L })
+    }
+
+    @Test
+    fun `probing every column of a distant tuple should fit a linear scoring allowance`() {
+        val width = 128
+        val table = Table(IntArray(width) { it }, LongArray(width))
+        val problem = intProblem(table, *Array(width) { IntDomain(0, 1) })
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        state.assignAndRecompute(*LongArray(width) { 1L })
+        val invariant = state.factors[0]
+        var polls = 0
+
+        val deltas = state.probe.scoringUnder(ExecutionControl { ++polls > 8 }) {
+            table.xs.map { invariant.deltaIfIntSet(state, 0, it, 0L) }
+        }
+
+        assertEquals(List(width) { -1 }, deltas)
+        assertEquals(width, invariant.violationDegree(state, 0))
+    }
 
     @Test
     fun `a probe between dense and sparse supports should preserve the original distances`() {

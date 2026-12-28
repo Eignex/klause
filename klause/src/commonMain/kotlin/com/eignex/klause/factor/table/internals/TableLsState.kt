@@ -62,7 +62,10 @@ internal class TableLsState(val dist: IntArray, arity: Int) {
         probeCounts[dist[row] + delta]++
     }
 
-    fun probeMinimum(): Int = probeCounts.indexOfFirst { it != 0 }
+    fun probeMinimum(poll: () -> Unit): Int = probeCounts.indexOfFirst {
+        poll()
+        it != 0
+    }
 
     fun closestRows(poll: () -> Unit = {}): IntArray {
         val result = IntArray(minOf(2, dist.size))
