@@ -2,9 +2,9 @@ package com.eignex.klause.cli.driver
 
 import com.eignex.klause.cli.output.ArithmeticPublication
 import com.eignex.klause.cli.output.Verdict
+import com.eignex.klause.cli.output.boundDirection
 import com.eignex.klause.cli.output.formatNumber
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
@@ -247,7 +247,7 @@ private fun LinearSourceOutcome.counters(numerical: Boolean): List<Pair<String, 
         listOf(
             "nativeObjectiveBound" to
                 if (numerical) formatNumber(bound.value, numerical = true) else bound.value.toString(),
-            "nativeObjectiveBoundDirection" to if (bound.sense == ObjectiveSense.MINIMIZE) "lower" else "upper",
+            "nativeObjectiveBoundDirection" to bound.sense.boundDirection,
             "nativeObjectiveBoundStrict" to bound.strict.toString(),
             "nativeObjectiveBoundScope" to if (bound.toleranceEnvelope) "absolute-tolerance-envelope" else "source",
         )

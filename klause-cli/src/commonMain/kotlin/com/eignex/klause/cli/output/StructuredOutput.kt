@@ -82,25 +82,23 @@ internal class StructuredOutput(
     override fun onQuadraticResult(rendered: String?, result: QuadraticOptimizationResult) {
         rendered?.let { recordSolution(it, null) }
         if (result is QuadraticOptimizationResult.UnattainedLimit) {
-            val direction = if (result.sense == ObjectiveSense.MINIMIZE) "lower" else "upper"
             val value = arithmeticObjectiveText(SourceValue.Algebraic(result.bound.value))
-            bound = ObjectiveBoundInfo(direction, value, result.bound.strict)
+            bound = ObjectiveBoundInfo(result.sense.boundDirection, value, result.bound.strict)
         }
     }
 
     override fun onLinearResult(result: LinearOptimizationResult) {
         val claim = result.terminal?.claim as? SourceClaim.Limit ?: return
         val sense = result.scope.objective?.sense ?: return
-        val direction = if (sense == ObjectiveSense.MINIMIZE) "lower" else "upper"
-        bound = ObjectiveBoundInfo(direction, arithmeticObjectiveText(claim.value), strict = true)
+        bound = ObjectiveBoundInfo(sense.boundDirection, arithmeticObjectiveText(claim.value), strict = true)
     }
 
     override fun onLinearSourceResult(result: SourceExecutionResult) {
         val source = result.linearSource ?: return
         if (source.conclusion == LinearSourceConclusion.OPTIMAL) {
             source.gapBound?.let { gap ->
-                val direction = if (source.source.objective?.sense == ObjectiveSense.MAXIMIZE) "upper" else "lower"
-                bound = ObjectiveBoundInfo(direction, formatNumber(gap, numerical), strict = false)
+                val sense = source.source.objective?.sense ?: ObjectiveSense.MINIMIZE
+                bound = ObjectiveBoundInfo(sense.boundDirection, formatNumber(gap, numerical), strict = false)
             }
         }
     }
@@ -163,7 +161,7 @@ internal class StructuredOutput(
         val multi = enumerate && !optimize && recorded.size > 1
         val suffix = if (multi) " (${recorded.size} solutions)" else ""
         appendOutcome(finalVerdict, suffix)
-        if (finalVerdict in FEASIBLE_VERDICTS && recorded.isNotEmpty()) {
+        if (finalVerdict.hasWitness && recorded.isNotEmpty()) {
             if (multi) {
                 for ((index, sol) in recorded.withIndex()) {
                     appendLine()
@@ -222,7 +220,7 @@ internal class StructuredOutput(
         sourcePolicy?.let { policy ->
             fields += "sourceSemantics" to jsonObject(policy.map { (k, v) -> k to jsonScalar(v) }, indent = 2)
         }
-        if (finalVerdict in FEASIBLE_VERDICTS && recorded.isNotEmpty()) {
+        if (finalVerdict.hasWitness && recorded.isNotEmpty()) {
             if (enumerate && !optimize) {
                 val items = recorded.map { sol ->
                     val parsed = parseWitness(sol.rendered)
@@ -247,11 +245,6 @@ internal class StructuredOutput(
             fields += "statistics" to jsonObject(statFields, indent = 2)
         }
         return jsonObject(fields, indent = 0)
-    }
-
-    private companion object {
-        val FEASIBLE_VERDICTS =
-            setOf(Verdict.SATISFIABLE, Verdict.OPTIMAL, Verdict.BEST_FOUND, Verdict.UNBOUNDED)
     }
 }
 
@@ -335,7 +328,7 @@ private fun jsonBlock(entries: List<String>, indent: Int, open: Char, close: Cha
 
 private fun jsonScalar(raw: String): String = when {
     raw == "true" || raw == "false" -> raw
-    JSON_NUMBER.matches(raw) -> raw
+    NUMERIC_LITERAL.matches(raw) -> raw
     else -> jsonString(raw)
 }
 
@@ -359,5 +352,3 @@ internal fun jsonString(value: String): String = buildString(value.length + 2) {
     }
     append('"')
 }
-
-private val JSON_NUMBER = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
