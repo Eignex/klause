@@ -20,7 +20,7 @@ import kotlin.math.min
 // across restarts, incumbents, and cut rounds. Every strong-branching probe counts as an observation.
 // Unseen columns fall back to the global average across all observed columns (never declaration order).
 internal class PseudocostStore(
-    val reliabilityThreshold: Int = 8,
+    val reliabilityThreshold: Int = 4,
     private val integralityTolerance: Double = lpIntegralityTolerance(),
     private val lock: Mutex = Mutex(false),
 ) {
@@ -172,8 +172,10 @@ internal class ReliabilityBrancher(
         val hasHist = BooleanArray(count)
         val probed = BooleanArray(count)
 
+        // Scale dynamic probing against non-root node LP iterations so an expensive root LP + cut
+        // separation pass does not inflate early-tree strong-branching budgets.
         val allowedProbeIters = config.initialProbeIterations +
-            (config.probeIterationRatio * stats.totalLpIterations).toLong()
+            (config.probeIterationRatio * stats.nonRootLpIterations).toLong()
         val remainingBudget = (allowedProbeIters - stats.probeLpIterations).coerceAtLeast(0L)
         val effectiveReliability = effectiveReliabilityThreshold(allowedProbeIters, remainingBudget)
 

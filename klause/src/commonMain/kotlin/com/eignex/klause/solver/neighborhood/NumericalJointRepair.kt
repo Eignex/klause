@@ -102,6 +102,7 @@ internal class NumericalJointRepair(
     private var bandsUnavailable = false
     private val frontier = ArrayDeque<SourceCondition>()
     private var declined = false
+    private var preIncumbentFailedProposals = 0
     private var guidedIntegers = 0L
     private var proposals = 0L
     private var sourceChecks = 0L
@@ -318,6 +319,7 @@ internal class NumericalJointRepair(
         proposalNodes++
         if (step is NumericalRepairStep.Witness) {
             accepted++
+            preIncumbentFailedProposals = 0
             frontier.clear()
             return ExactNeighborhoodResult.Witness(step.sample)
         }
@@ -341,7 +343,21 @@ internal class NumericalJointRepair(
             }
         }
         // Local numerical closures only advance the private neighborhood.
-        return if (frontier.isEmpty()) ExactNeighborhoodResult.Undecided else ExactNeighborhoodResult.Paused
+        if (frontier.isEmpty()) {
+            if (!isDiveProposal) {
+                if (accepted == 0L && external() == null) {
+                    preIncumbentFailedProposals++
+                    val divesDone = !rootHasFractional || nextDiveIndex >= FirstWitnessDive.entries.size
+                    if (divesDone && preIncumbentFailedProposals >= REPAIR_PRE_INCUMBENT_MAX_FAILED_PROPOSALS) {
+                        declined = true
+                    }
+                } else {
+                    preIncumbentFailedProposals = 0
+                }
+            }
+            return ExactNeighborhoodResult.Undecided
+        }
+        return ExactNeighborhoodResult.Paused
     }
 
     private fun nextFirstWitnessDive(bools: BooleanArray): ExactNeighborhoodCondition? {

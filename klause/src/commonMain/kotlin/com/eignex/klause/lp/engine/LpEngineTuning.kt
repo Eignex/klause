@@ -57,8 +57,11 @@ internal const val FLOAT_DUAL_REPAIR_POLL_BATCH: Int = 256
 // `FloatLpMargins.kt` so they can be read beside the engine tolerances.
 @Suppress("LongParameterList")
 internal data class LpEngineTuning(
-    // Updates folded into the basis before it is rebuilt; bounds fill and rounding drift.
-    val defaultRefactorUpdateLimit: Int = 64,
+    // Updates folded into the basis before a routine UPDATE_LIMIT rebuild. A 200-update ceiling keeps
+    // Forrest-Tomlin transform chains bounded while avoiding unnecessary sparse Markowitz LU rebuilds on large
+    // bases; residual sampling, fill-growth (5x), and solve-work-growth (2x) triggers still rebuild earlier
+    // whenever accuracy or sparsity degrades.
+    val defaultRefactorUpdateLimit: Int = 200,
     // Relative residual tolerance and adaptive backoff ceiling for basis refactorization (`FloatLpMargins.kt`).
     val refactorRelativeResidualTolerance: Double = DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE,
     val refactorMaxRelativeResidualTolerance: Double = DEFAULT_REFACTOR_MAX_RELATIVE_RESIDUAL_TOLERANCE,

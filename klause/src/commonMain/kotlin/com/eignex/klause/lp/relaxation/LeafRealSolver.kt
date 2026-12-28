@@ -243,6 +243,7 @@ internal class LeafRealSolver(
             acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
             refinementLimits = refinementLimits,
             continuationLimits = continuationLimits,
+            citeFloatInfeasibility = false,
         )
         if (certified.verdict == LpVerdict.INFEASIBLE) {
             val remaining = if (workLimit == 0L) null else (workLimit - solvers.lastSolveWork).coerceAtLeast(0L)
@@ -291,6 +292,7 @@ internal class LeafRealSolver(
                 acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
                 refinementLimits = refinementLimits,
                 continuationLimits = continuationLimits,
+                citeFloatInfeasibility = false,
             ))
             if (certified.verdict == LpVerdict.INFEASIBLE) {
                 val retry = openToleranceRetry(sample, cancellation, toleranceCheck, workLimit = null)

@@ -308,6 +308,7 @@ internal class NumericalLinearLp(
                     working, duals, feasibilityTolerance = budget.context.feasibilityTolerance,
                     cancellation = cancellation,
                     onWork = { repairWork -> meter.reserve(repairWork, 0L, matrix = false) },
+                    retainCitations = false,
                 )?.let { working to it }
             }
         } catch (_: LpProjectionStop) {

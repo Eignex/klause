@@ -215,4 +215,21 @@ class NumericalJointRepairTest {
 
         assertIs<MinimizeResult.Unknown>(result)
     }
+
+    @Test
+    fun `pre incumbent repair retires after repeated failed proposals without an incumbent`() {
+        val model = joinedColumns(LinearOp.GE, integerUpper = 1, realLower = 0.0, realUpper = 1.0)
+        val repair = NumericalJointRepair(
+            model,
+            LinearObjective(realCoefficients = doubleArrayOf(1.0)),
+            TheoryParams(maxFlips = 500),
+            accept = { _, _ -> false },
+            external = { null },
+        )
+
+        val result = repair.neighborhood(adaptive = false).minimizeToEnd(500_000)
+
+        assertIs<MinimizeResult.Unknown>(result)
+        assertEquals(true, repair.exhausted)
+    }
 }

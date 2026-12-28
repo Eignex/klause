@@ -240,6 +240,9 @@ internal class FiniteBnbAdapter(
         hasReals && problem.factors.any { it is Product && it.isReal && !it.hasCompleteLpCompletion() }
     private var createdLeafRealSolver: LeafRealSolver? = null
     private var pendingCompactions: ArrayList<LpLayoutRemap>? = null
+    private var lastNodeCertModel: LpModel? = null
+    private var lastNodeCertDuals: DoubleArray? = null
+    private var lastNodeCert: FloatDeductionCertificate? = null
     val objectiveConstant: Double = relaxation.objectiveConstant.toDouble()
 
     init {
@@ -619,8 +622,16 @@ internal class FiniteBnbAdapter(
         val observer = sink.lp.certificationObserver(LpRoute.NODE)
         if (numericalMode) {
             val cert = FloatDeductionCertificate.of(
-                workingModel, res.duals, observer, feasibilityTolerance = feasibilityTolerance, cancellation = stop,
+                workingModel,
+                res.duals,
+                observer,
+                feasibilityTolerance = feasibilityTolerance,
+                cancellation = stop,
+                retainCitations = false,
             )
+            lastNodeCertModel = workingModel
+            lastNodeCertDuals = res.duals
+            lastNodeCert = cert
             if (cert != null) {
                 val full = sumDown(cert.roundedLowerBound, relaxation.objectiveConstant)
                 if (full.isFinite()) return full to null
@@ -1666,9 +1677,17 @@ internal class FiniteBnbAdapter(
             return BnbPropagationOutcome.Consistent()
         }
         val workingModel = driver.solver.state.ownerWorkingModel() ?: return BnbPropagationOutcome.Consistent()
-        val cert = FloatDeductionCertificate.of(
-            workingModel, result.duals, feasibilityTolerance = feasibilityTolerance, cancellation = stop,
-        ) ?: return BnbPropagationOutcome.Consistent()
+        val cert = if (lastNodeCertModel === workingModel && lastNodeCertDuals === result.duals) {
+            lastNodeCert
+        } else {
+            FloatDeductionCertificate.of(
+                workingModel,
+                result.duals,
+                feasibilityTolerance = feasibilityTolerance,
+                cancellation = stop,
+                retainCitations = false,
+            )
+        } ?: return BnbPropagationOutcome.Consistent()
         val fixing = ReducedCostFixing.of(workingModel, cert, cutoff, feasibilityTolerance, objectiveConstant)
             ?: return BnbPropagationOutcome.Consistent()
         if (fixing.infeasible) return BnbPropagationOutcome.Infeasible()
@@ -2515,6 +2534,9 @@ internal class FiniteBnbAdapter(
 
     override fun close() {
         driver.onCompacted = null
+        lastNodeCertModel = null
+        lastNodeCertDuals = null
+        lastNodeCert = null
         if (clauseExchangeStarted) {
             params.clauseExchange?.onSearchClose(session)
         }

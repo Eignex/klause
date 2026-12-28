@@ -71,7 +71,7 @@ internal data class BnbTuning(
     // is probed at a node, further candidates stop once node probe iterations reach
     // max(2 * adaptiveSideLimit, remainingBudget / probeNodeBudgetDivisor) so early nodes do not exhaust the
     // initial probe budget in one cliff. Exceeding any cap stops probing and falls back to pseudocost scores.
-    val probeSideNodeIterationFactor: Int = 2,
+    val probeSideNodeIterationFactor: Int = 1,
     val probeMinIterationsPerSide: Int = 10,
     val probeNodeBudgetDivisor: Int = 4,
     // Per-query yielding simplex allowance for numerical spatial-B&B node LPs and OBBT probes:
