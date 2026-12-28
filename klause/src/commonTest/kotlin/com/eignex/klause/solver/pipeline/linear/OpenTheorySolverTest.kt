@@ -29,6 +29,7 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.open.lift
 import com.eignex.klause.solver.plan.IntVariableOwner
 import com.eignex.klause.solver.plan.ProblemPipeline
@@ -99,8 +100,8 @@ class OpenTheorySolverTest {
 
         val witness = result.assignment
         assertEquals(false, witness.boolValue(0))
-        assertEquals(BigFraction.ZERO, TheoryCompletion.parseRational(witness.realValue(0)))
-        assertEquals(BigFraction.ZERO, TheoryCompletion.parseRational(witness.realValue(1)))
+        assertEquals(BigFraction.ZERO, exactRational(witness.realValue(0)))
+        assertEquals(BigFraction.ZERO, exactRational(witness.realValue(1)))
         assertTrue((result.stats.smt.completeSearchStages?.get("PARTIAL_LINEAR_DEDUCTION") ?: 0L) > 0L)
     }
 
@@ -427,8 +428,8 @@ class OpenTheorySolverTest {
         val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA).solve()
 
         val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
-        val x = TheoryCompletion.parseRational(assignment.intValue(0))
-        val y = TheoryCompletion.parseRational(assignment.intValue(1))
+        val x = exactRational(assignment.intValue(0))
+        val y = exactRational(assignment.intValue(1))
         assertTrue(x >= BigFraction.ZERO && y >= BigFraction.ZERO)
         assertTrue(x * BigFraction.ofLong(2) + y <= BigFraction.ofLong(3))
         assertTrue(x + y >= BigFraction.ONE)
@@ -447,7 +448,7 @@ class OpenTheorySolverTest {
         val result = OpenTheoryEngine(model, ProblemPipeline.EXACT_LRA).solve()
 
         val sat = assertIs<OpenTheoryResult.Sat>(result)
-        val y = TheoryCompletion.parseRational(sat.assignment.realValue(0))
+        val y = exactRational(sat.assignment.realValue(0))
         assertTrue(y >= BigFraction.ZERO && y <= BigFraction.ofLong(3))
         assertEquals(y <= BigFraction.ofLong(2), sat.assignment.boolValue(0))
     }
@@ -467,8 +468,8 @@ class OpenTheorySolverTest {
 
         assertEquals(ProblemPipeline.EXACT_LIRA, sourceRoute(parsed.model))
         val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
-        val x = TheoryCompletion.parseRational(assignment.intValue(0))
-        val y = TheoryCompletion.parseRational(assignment.realValue(0))
+        val x = exactRational(assignment.intValue(0))
+        val y = exactRational(assignment.realValue(0))
         assertEquals(x + BigFraction.ofLong(3).reciprocal(), y)
     }
 

@@ -17,6 +17,7 @@ import com.eignex.klause.solver.open.SourceCoordinateWitness
 import com.eignex.klause.solver.open.SourceRealCoordinate
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.open.symbolicRealValue
 import com.eignex.klause.solver.plan.IndependentSourceProjection
@@ -118,7 +119,7 @@ internal fun joinIndependentWitnesses(
                 coveredReals[id] = true
                 reals[id] = assignment.symbolicRealValue(local)?.let { SourceRealCoordinate.Expression(it) }
                     ?: assignment.algebraicRealValue(local)?.let { SourceRealCoordinate.Algebraic(it) }
-                    ?: SourceRealCoordinate.Rational(TheoryCompletion.parseRational(assignment.realValue(local)))
+                    ?: SourceRealCoordinate.Rational(exactRational(assignment.realValue(local)))
             }
         }
         if (!coveredFactors.all { it } || !scan.check()) return null

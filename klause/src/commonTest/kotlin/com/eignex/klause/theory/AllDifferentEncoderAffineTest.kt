@@ -18,8 +18,8 @@ import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.linear.TheoryCompletion
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.prepareExecutionPlan
@@ -60,7 +60,7 @@ class AllDifferentEncoderAffineTest {
 
             if (truth) assertIs<OpenTheoryResult.Unsat>(result) else {
                 val witness = assertIs<OpenTheoryResult.Sat>(result).assignment
-                val exact = (0..1).map { TheoryCompletion.parseRational(witness.realValue(it)) }
+                val exact = (0..1).map { exactRational(witness.realValue(it)) }
                 val point = Sample(booleanArrayOf(witness.boolValue(0)), longArrayOf(),
                     DoubleArray(2) { exact[it].toDouble() }, exactReals = exact)
                 assertIs<Verification.Accepted<*, *>>(verifyRealCoordinates(source, point))

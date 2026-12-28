@@ -9,6 +9,7 @@ import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.open.OpenTheoryAssignment
+import com.eignex.klause.solver.open.exactRational
 import com.eignex.util.numbers.parseBigInt
 
 internal fun OpenTheoryAssignment.toSample(model: Problem, invocation: EngineInvocation? = null): Sample {
@@ -17,7 +18,7 @@ internal fun OpenTheoryAssignment.toSample(model: Problem, invocation: EngineInv
         "theory witness invocation has a different source"
     }
     val ints = List(model.numIntVars) { parseBigInt(intValue(it)) }
-    val reals = List(model.numRealVars) { TheoryCompletion.parseRational(realValue(it)) }
+    val reals = List(model.numRealVars) { exactRational(realValue(it)) }
     return rationalSample(BooleanArray(model.numBoolVars) { boolValue(it) }, ints, reals).also { sample ->
         sample.witnessCertificate = invocation?.let { binding ->
             EvidenceCertificate.published(CompletedEnginePublication.Witness(binding, sample,

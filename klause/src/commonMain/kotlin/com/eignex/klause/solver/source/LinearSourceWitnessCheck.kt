@@ -5,6 +5,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.algebraicRealValue
+import com.eignex.klause.solver.open.exactRational
 import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.solver.validation.checkNonlinearSourceWitness
@@ -71,7 +72,7 @@ internal fun PreparedLinearSource.check(assignment: OpenTheoryAssignment, stop: 
                 if (parts.size !in 1..2 || parts.any { !it.matches(Regex("-?[0-9]+")) }) {
                     return LinearSourceCheck.Declined
                 }
-                BigFraction.of(parseBigInt(parts[0]), if (parts.size == 1) BIG_ONE else parseBigInt(parts[1]))
+                exactRational(text)
             }
         }
     }
