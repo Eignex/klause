@@ -20,9 +20,7 @@ import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.MutableIntIntMap
 
 internal class ElementPropagator(
     val intVars: IntArray,
@@ -273,41 +271,9 @@ internal class ElementPropagator(
                 ?: ElementConstState(state, idx, result, arr, indexOffset).also { state.refPayload[factorId] = it }
             return st.propagate(state)
         }
-        val cache = (state.refPayload[factorId] as? ElementCache) ?: run {
-            val firstPos = MutableIntIntMap(intVars.size)
-            for (k in intVars.indices) {
-                val vid = intVars[k]
-                if (!firstPos.containsKey(vid)) firstPos.put(vid, k)
-            }
-            val keys = IntArrayList(firstPos.size)
-            val values = IntArrayList(firstPos.size)
-            firstPos.forEach { key, pos ->
-                keys.add(key)
-                values.add(pos)
-            }
-            val cellHead = MutableIntIntMap(len)
-            val cellNext = IntArray(len) { -1 }
-            for (pos in len - 1 downTo 0) {
-                val vid = arr[pos].toInt()
-                cellNext[pos] = cellHead.getOrDefault(vid, -1)
-                cellHead.put(vid, pos)
-            }
-            val cellKeys = IntArrayList(cellHead.size)
-            val cellHeads = IntArrayList(cellHead.size)
-            cellHead.forEach { key, head ->
-                cellKeys.add(key)
-                cellHeads.add(head)
-            }
-            val fresh = ElementCache(
-                arrayOfNulls(intVars.size),
-                IntIntMap.build(keys.toIntArray(), values.toIntArray(), absent = -1),
-                IntIntMap.build(cellKeys.toIntArray(), cellHeads.toIntArray(), absent = -1),
-                cellNext,
-            )
-            state.refPayload[factorId] = fresh
-            fresh
-        }
-        val changed = if (cache.cachedDoms[0] == null) {
+        val cache = (state.refPayload[factorId] as? ElementCache)
+            ?: ElementCache(arr).also { state.refPayload[factorId] = it }
+        val changed = if (cache.indexDomain == null) {
             state.clearIntEventDirtyVars(factorId)
             true
         } else {
@@ -316,7 +282,9 @@ internal class ElementPropagator(
         }
         if (!changed) return true
         if (!elementPropagateVarArray(state, cache)) return false
-        for (k in intVars.indices) cache.cachedDoms[k] = state.intDomains[intVars[k]]
+        cache.indexDomain = state.intDomains[idx]
+        cache.resultDomain = state.intDomains[result]
+        for (pos in arr.indices) cache.cellDomains[pos] = state.intDomains[arr[pos].toInt()]
         return true
     }
 
@@ -326,10 +294,10 @@ internal class ElementPropagator(
         idxDom: IntDomain,
         vid: Int,
     ): Boolean {
-        val k = cache.posOf[vid]
-        if (k < 0 || cache.cachedDoms[k] === state.intDomains[vid]) return false
-        if (vid == idx || vid == result) return true
-        var pos = cache.cellFirstPos[vid]
+        if (vid == idx) return cache.indexDomain !== idxDom
+        if (vid == result) return cache.resultDomain !== state.intDomains[vid]
+        var pos = cache.firstPosition(vid)
+        if (pos < 0 || cache.cellDomains[pos] === state.intDomains[vid]) return false
         while (pos >= 0) {
             if (indexOffset + pos.toLong() in idxDom) return true
             pos = cache.cellNextPos[pos]
@@ -415,7 +383,7 @@ internal class ElementPropagator(
                     return false
                 }
             }
-            if (cache.cellFirstPos[idx] >= 0 || idx == result) {
+            if (cache.firstPosition(idx) >= 0 || idx == result) {
                 minCellMin = Long.MAX_VALUE
                 maxCellMax = Long.MIN_VALUE
                 for (k in 0 until positions.size) {
