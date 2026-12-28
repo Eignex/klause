@@ -178,7 +178,6 @@ internal class CoreGuidedSearch(
     private var query: ResumableSolve? = null
     private var queryRebindable = false
     private var queryNeedsRebind = false
-    private var handleQueryCount = 0L
     private var queryStartNodes = 0.0
     private var queryStartPropWork = 0L
     private var queryModel: BakedProblem? = null
@@ -397,7 +396,7 @@ internal class CoreGuidedSearch(
                 flushPreparation = null
             }
             if (allowance >= 0L && work - start >= allowance) {
-                return if (allowanceExhausted) finish(stopped(TerminationReason.BudgetExhausted)) else null
+                return stopIfExhausted()
             }
             if (queryPins == null || queryPreparation != null) {
                 val builder = queryPreparation ?: prepareQuery().also { queryPreparation = it }
@@ -410,7 +409,7 @@ internal class CoreGuidedSearch(
             val handle = query ?: try {
                 openQuery(preparation.withLifetime(lifetime)).also { query = it }
             } catch (_: SearchInitializationCancelled) {
-                return if (allowanceExhausted) finish(stopped(TerminationReason.BudgetExhausted)) else null
+                return stopIfExhausted()
             }
             val remaining = if (allowance < 0L) -1L else (allowance - (work - start)).coerceAtLeast(0L)
             val millis = deadline?.let { (it - TimeSource.Monotonic.markNow()).inWholeMilliseconds.coerceAtLeast(0L) }
@@ -422,7 +421,6 @@ internal class CoreGuidedSearch(
                 queryStartPropWork = rebindable.propagationWork
                 rebindable.rebind(requireNotNull(queryPins), traversalToken.withLifetime(lifetime))
                 queryNeedsRebind = false
-                handleQueryCount = saturatedAdd(handleQueryCount, 1L)
                 queryCount = saturatedAdd(queryCount, 1L)
             }
             val result = try {
@@ -431,16 +429,12 @@ internal class CoreGuidedSearch(
                 handle.close()
                 recordPreparation(1L)
                 settleQuery(failure.stats, failure.work)
-                query = null
-                queryRebindable = false
-                queryNeedsRebind = false
-                handleQueryCount = 0L
                 resumableOpening = true
                 queryPreparation = prepareQueryConstruction()
-                return if (allowanceExhausted) finish(stopped(TerminationReason.BudgetExhausted)) else null
+                return stopIfExhausted()
             }
             if (result == null) {
-                return if (allowanceExhausted) finish(stopped(TerminationReason.BudgetExhausted)) else null
+                return stopIfExhausted()
             }
             val decisionLimit = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
             val decisions = saturatedAdd(
@@ -470,7 +464,7 @@ internal class CoreGuidedSearch(
                 } else {
                     finishQuery(keepModel = true)
                 }
-                return if (allowanceExhausted) finish(stopped(TerminationReason.BudgetExhausted)) else null
+                return stopIfExhausted()
             }
             val keepRebindable = queryRebindable && result !is SolveResult.Unknown
             if (!keepRebindable) finishQuery(keepModel = false)
@@ -497,7 +491,7 @@ internal class CoreGuidedSearch(
                 }
             }
         }
-        return if (allowanceExhausted) finish(stopped(TerminationReason.BudgetExhausted)) else null
+        return stopIfExhausted()
     }
 
     private fun publishCandidate(onIncumbent: (MinimizeResult.WithSample) -> Unit): MinimizeResult? {
@@ -995,7 +989,6 @@ internal class CoreGuidedSearch(
                 (baked.projectionProviders == null || baked.projectionProviders === FactorProjectionProviders.Default)
             queryRebindable = rebind
             queryNeedsRebind = rebind
-            handleQueryCount = 0L
             queryStartNodes = 0.0
             queryStartPropWork = 0L
             if (useNative) {
@@ -1013,9 +1006,6 @@ internal class CoreGuidedSearch(
             }.also { if (!rebind) queryCount = saturatedAdd(queryCount, 1L) }
         } catch (failure: SearchInitializationCancelled) {
             settleQuery(failure.stats, failure.work)
-            queryRebindable = false
-            queryNeedsRebind = false
-            handleQueryCount = 0L
             // A native opening is atomic; after a stop the retained general preparer guarantees progress.
             resumableOpening = true
             queryPreparation = prepareQueryConstruction()
@@ -1058,10 +1048,6 @@ internal class CoreGuidedSearch(
         handle.close()
         recordPreparation(1L)
         settleQuery(handle.stats, handle.work)
-        query = null
-        queryRebindable = false
-        queryNeedsRebind = false
-        handleQueryCount = 0L
         queryStartNodes = 0.0
         queryStartPropWork = 0L
         if (!keepModel) {
@@ -1074,6 +1060,9 @@ internal class CoreGuidedSearch(
     }
 
     private fun settleQuery(queryStats: SolveStats, queryWork: Long) {
+        query = null
+        queryRebindable = false
+        queryNeedsRebind = false
         completedStats = completedStats.mergedWith(queryStats)
         val visits = queryStats.search.propagationWork.sum.toLong()
         val carried = (completedPropagation % PROPAGATION_WORK_PER_NODE + visits % PROPAGATION_WORK_PER_NODE) /
@@ -1085,6 +1074,9 @@ internal class CoreGuidedSearch(
     private fun stopped(reason: TerminationReason): MinimizeResult = best?.let {
         MinimizeResult.BestFound(it, requireNotNull(bestValue).toDouble(), reason, stats)
     } ?: MinimizeResult.Unknown(reason, stats)
+
+    private fun stopIfExhausted(): MinimizeResult? =
+        if (allowanceExhausted) finish(stopped(TerminationReason.BudgetExhausted)) else null
 
     private fun finish(result: MinimizeResult): MinimizeResult {
         val qualified = result.withSourceSemantics(base.semantics)
