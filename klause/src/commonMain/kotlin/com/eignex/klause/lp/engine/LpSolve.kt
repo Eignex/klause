@@ -386,6 +386,7 @@ internal fun certifyLpResult(
     allowBoundReconstruction: Boolean = true,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     strictEndpointBasisBackoff: ExponentialAttemptBackoff? = null,
+    allowContinuation: Boolean = true,
 ): CertifiedLpResult {
     require(certificationGrant == null ||
         (observer != null && (claim == LpClaim.ATTAINED_OPTIMUM || claim == LpClaim.FEASIBLE_COMPLETION)))
@@ -402,7 +403,7 @@ internal fun certifyLpResult(
             model, solver, result, cancellation, observation, policy, counterResults, continuationCache,
             continuationLimits.fundedFor(certWork, cache = continuationCache), fullContinuation, refinement,
             sparsePointRecovery, claim, pairing, effectiveLimits, basisLimits.fundedFor(certWork), certificationGrant,
-            boundTarget, allowBoundReconstruction, tuning, strictEndpointBasisBackoff,
+            boundTarget, allowBoundReconstruction, tuning, strictEndpointBasisBackoff, allowContinuation,
         )
         completed = true
         if (observer !is LpClaimObservation) observation?.finish(certified, certified.certificationReused)
@@ -432,10 +433,11 @@ private fun certifyLpResultWithin(
     allowBoundReconstruction: Boolean = true,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     strictEndpointBasisBackoff: ExponentialAttemptBackoff? = null,
+    allowContinuation: Boolean = true,
 ): CertifiedLpResult {
     val meteredProofs = certificationGrant != null
     val feasibleOnly = claim == LpClaim.FEASIBLE_COMPLETION || claim == LpClaim.CONTRADICTION
-    val continueFeasibility = !meteredProofs || claim == LpClaim.FEASIBLE_COMPLETION
+    val continueFeasibility = allowContinuation && (!meteredProofs || claim == LpClaim.FEASIBLE_COMPLETION)
     var capturedTarget: LpContinuationTarget? = null
     var settledTarget = false
 

@@ -904,6 +904,53 @@ class LpScopedSolverTest {
     }
 
     @Test
+    fun `partial conflict check should defer exact continuation until a complete solve`() {
+        val source = exactModel(
+            listOf(
+                exactColumn(integral = false),
+                exactColumn(integral = false),
+                exactColumn(0L, integral = false),
+                exactColumn(0L, integral = false),
+            ),
+            matrix = listOf(exactEntries(1L, -1L), exactEntries(1L, -1L)),
+            rhs = longArrayOf(1L, -2L),
+        )
+        for (injectZeroRay in listOf(false, true)) {
+            val factory = persistentEngineFactory { request ->
+                val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
+                object : PersistentLpSolver by delegate {
+                    override val solvedExactState: LpExactState?
+                        get() = if (injectZeroRay) request.model.exactState else null
+                    override val infeasibleRay: DoubleArray?
+                        get() = if (injectZeroRay) DoubleArray(request.model.m) else null
+                    override val infeasibleBasis: Basis? get() = null
+                    override fun solve(warm: Basis?): FloatLpResult? = null
+                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
+                    override fun continuationBasis(model: LpModel): Basis? =
+                        if (model.m == 2 && model.n == 2) {
+                            Basis(
+                                intArrayOf(2, 3),
+                                arrayOf(VarStatus.FREE, VarStatus.FREE, VarStatus.BASIC, VarStatus.BASIC),
+                            )
+                        } else {
+                            delegate.continuationBasis(model)
+                        }
+                }
+            }
+            LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { owner ->
+                val partial = assertNotNull(owner.solvePartialConflict())
+                assertEquals(LpVerdict.INDETERMINATE, partial.verdict)
+                assertNull(partial.continuation)
+                assertNull(partial.refinement)
+
+                val complete = assertNotNull(owner.solve(claim = LpClaim.FEASIBLE_COMPLETION))
+                assertEquals(LpVerdict.INFEASIBLE, complete.verdict)
+                assertNotNull(complete.conflictSupport)
+            }
+        }
+    }
+
+    @Test
     fun `scoped solve should certify a model above 4096 coordinates without declining on dimension`() {
         val columns = 4097
         val zero = ExactLpNumber.of(0L)
