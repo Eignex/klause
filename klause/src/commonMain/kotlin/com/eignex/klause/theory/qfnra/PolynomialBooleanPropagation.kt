@@ -159,7 +159,7 @@ internal class PolynomialBooleanPropagation(
 
     fun witnessed(index: Int): Boolean = checkNotNull(witnesses).witnessed(index)
 
-    fun initialize(): Boolean {
+    fun initialize(): Boolean = arithmetic.execution.operation {
         if (trackWitnesses) buildWitnessTracker()
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()
@@ -172,9 +172,9 @@ internal class PolynomialBooleanPropagation(
         }
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()
-            if (!encodeNode(index, node)) return false
+            if (!encodeNode(index, node)) return@operation false
         }
-        return assign(root, TRUE)
+        assign(root, TRUE)
     }
 
     // Constant predicates have the same truth at every point.
