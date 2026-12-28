@@ -9,6 +9,7 @@ import com.eignex.klause.factor.global.internals.ReginReachability
 import com.eignex.klause.factor.global.internals.hallReason
 import com.eignex.klause.factor.global.internals.reginMaximumMatching
 import com.eignex.klause.factor.global.internals.reginTarjanScc
+import com.eignex.klause.factor.global.internals.retainMatchingRows
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.IntEvent
@@ -39,6 +40,8 @@ internal class NValuePropagator(
     }
 
     private class MatchingScratch(n: Int) {
+        var rows: Array<IntArray>? = null
+        val varToVal = IntArray(n)
         val distance = IntArray(n)
         val queue = IntArray(n)
         val iter = IntArray(n)
@@ -188,14 +191,21 @@ internal class NValuePropagator(
     )
 
     private fun buildMatching(state: PropagationState, gate: NValueGate): Matching {
+        val scratch = gate.scratch ?: MatchingScratch(xs.size).also {
+            if (xs.size <= REGIN_RETAINED_MATCHING_NODES) gate.scratch = it
+        }
         val valueId = MutableLongIntMap()
         val values = LongArrayList()
-        val varToVal = IntArray(xs.size) { -1 }
+        val varToVal = scratch.varToVal
         val holders = IntArrayList()
-        val adj = Array(xs.size) { i ->
+        // Value ids depend on enumeration order. Refill every row and retain only a complete, bounded graph.
+        val adj = scratch.rows ?: Array(xs.size) { emptyIntArray() }
+        scratch.rows = null
+        for (i in xs.indices) {
             state.checkFiniteWork()
+            varToVal[i] = -1
             val domain = state.intDomains[xs[i]].values
-            val ids = IntArray(domain.size)
+            val ids = if (adj[i].size == domain.size) adj[i] else IntArray(domain.size).also { adj[i] = it }
             var filled = 0
             domain.forEachValue { v ->
                 state.checkFiniteWork()
@@ -213,12 +223,9 @@ internal class NValuePropagator(
                 }
                 ids[filled++] = id
             }
-            ids
         }
+        if (retainMatchingRows(xs.size) { adj[it].size }) scratch.rows = adj
         val valToVar = holders.toIntArray()
-        val scratch = gate.scratch ?: MatchingScratch(xs.size).also {
-            if (xs.size <= REGIN_RETAINED_MATCHING_NODES) gate.scratch = it
-        }
         val matched = reginMaximumMatching(
             xs.size, adj, varToVal, valToVar, scratch.distance, scratch.queue, state, scratch.iter,
         )
