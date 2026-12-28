@@ -10,26 +10,20 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Term
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.mergeReasons
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.floorDiv
 import com.eignex.util.numbers.maxOf
 import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
-import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
-
-private val LONG_MAX = bigIntOf(Long.MAX_VALUE)
-private val LONG_MIN = bigIntOf(Long.MIN_VALUE)
 
 internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
     private class RowTerms(
@@ -112,108 +106,14 @@ internal class AffineAbsPropagator(private val factor: Abs) : Propagator {
         val (sumLo, _) = wideSumRange(state, row.vars, row.coeffs)
         val hasUpper = row.op == LinearOp.LE || row.op == LinearOp.EQ
         val useLo = hasUpper && sumLo > row.bound
-        val side = wideSideReason(state, row.vars, row.coeffs, useLo, excludeIdx = -1, auxLit = null)
-        return mergeReasons(premises, side) ?: emptyIntArray()
+        return wideSideReason(state, row.vars, row.coeffs, useLo, excludeIdx = -1, auxLit = null, premises)
+            ?: emptyIntArray()
     }
 
     private fun enforce(row: RowTerms, state: PropagationState, premises: IntArray?): Boolean {
-        if (premises == null || premises.size <= 1) {
-            val ok = wideEnforceRow(
-                state, row.vars, row.coeffs, row.op, row.bound,
-                auxLit = premises?.firstOrNull(),
-                explained = true,
-            )
-            if (!ok) state.propagatorFailures[this] = rowConflictReason(state, row, premises)
-            return ok
-        }
-        return enforceWithPremises(row, state, premises)
-    }
-
-    @Suppress("ReturnCount")
-    private fun enforceWithPremises(row: RowTerms, state: PropagationState, premises: IntArray): Boolean {
-        val hasLower = row.op == LinearOp.GE || row.op == LinearOp.EQ
-        val hasUpper = row.op == LinearOp.LE || row.op == LinearOp.EQ
-        val n = row.vars.size
-        val termLo = Array(n) { BIG_ZERO }
-        val termHi = Array(n) { BIG_ZERO }
-        var sumLo = BIG_ZERO
-        var sumHi = BIG_ZERO
-        for (i in 0 until n) {
-            val d = state.intDomains[row.vars[i]]
-            val c = row.coeffs[i]
-            val a = c * bigIntOf(d.min)
-            val b = c * bigIntOf(d.max)
-            val lo = if (a <= b) a else b
-            val hi = if (a <= b) b else a
-            termLo[i] = lo
-            termHi[i] = hi
-            sumLo += lo
-            sumHi += hi
-        }
-        if ((hasUpper && sumLo > row.bound) || (hasLower && sumHi < row.bound)) {
-            state.propagatorFailures[this] = rowConflictReason(state, row, premises)
-            return false
-        }
-        for (i in 0 until n) {
-            val c = row.coeffs[i]
-            if (c == BIG_ZERO) continue
-            val v = row.vars[i]
-            if (hasUpper) {
-                val slack = row.bound - (sumLo - termLo[i])
-                val ok = tightenFromSlack(state, row, i, v, c, slack, useLo = true, premises)
-                if (!ok) {
-                    state.propagatorFailures[this] = rowConflictReason(state, row, premises)
-                    return false
-                }
-            }
-            if (hasLower) {
-                val needed = row.bound - (sumHi - termHi[i])
-                val ok = tightenFromSlack(state, row, i, v, c, needed, useLo = false, premises)
-                if (!ok) {
-                    state.propagatorFailures[this] = rowConflictReason(state, row, premises)
-                    return false
-                }
-            }
-        }
-        return true
-    }
-
-    @Suppress("LongParameterList")
-    private fun tightenFromSlack(
-        state: PropagationState,
-        row: RowTerms,
-        index: Int,
-        variable: Int,
-        coeff: BigInt,
-        rhs: BigInt,
-        useLo: Boolean,
-        premises: IntArray,
-    ): Boolean {
-        val upper = useLo == (coeff > BIG_ZERO)
-        val target = if (upper) floorDiv(rhs, coeff) else ceilDiv(rhs, coeff)
-        if (upper) {
-            if (target >= LONG_MAX) return true
-            val bound = target.toLongExact()
-            if (bound >= state.intDomains[variable].max) return true
-            val ant = mergeReasons(premises, wideSideReason(state, row.vars, row.coeffs, useLo, index, auxLit = null))
-            return state.tightenIntMax(variable, bound, ant)
-        }
-        if (target <= LONG_MIN) return true
-        val bound = target.toLongExact()
-        if (bound <= state.intDomains[variable].min) return true
-        val ant = mergeReasons(premises, wideSideReason(state, row.vars, row.coeffs, useLo, index, auxLit = null))
-        return state.tightenIntMin(variable, bound, ant)
-    }
-
-    private fun mergeReasons(first: IntArray?, second: IntArray?): IntArray? = when {
-        first == null || first.isEmpty() -> second?.takeIf { it.isNotEmpty() }
-        second == null || second.isEmpty() -> first
-        else -> {
-            val out = IntArrayList(first.size + second.size)
-            for (lit in first) out.add(lit)
-            for (lit in second) if (!out.contains(lit)) out.add(lit)
-            out.toIntArray()
-        }
+        val ok = wideEnforceRow(state, row.vars, row.coeffs, row.op, row.bound, auxLit = null, premises)
+        if (!ok) state.propagatorFailures[this] = rowConflictReason(state, row, premises)
+        return ok
     }
 
     private fun toRowTerms(row: LinearRow): RowTerms {

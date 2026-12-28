@@ -21,3 +21,17 @@ internal open class ReasonLiterals {
 
     fun literalsOrNull(): IntArray? = if (cited.size == 0) null else cited.toIntArray()
 }
+
+// Null when neither reason cites anything.
+internal fun mergeReasons(first: IntArray?, second: IntArray?): IntArray? = when {
+    first == null || first.isEmpty() -> second?.takeIf { it.isNotEmpty() }
+
+    second == null || second.isEmpty() -> first
+
+    else -> {
+        val out = IntArrayList(first.size + second.size)
+        for (lit in first) out.add(lit)
+        for (lit in second) if (!out.contains(lit)) out.add(lit)
+        out.toIntArray()
+    }
+}

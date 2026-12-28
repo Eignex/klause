@@ -8,8 +8,8 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.absenceLiteral
 import com.eignex.klause.propagation.antecedentsAcrossHoles
+import com.eignex.klause.propagation.mergeReasons
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
 
 internal class AbsPropagator(private val operand: Int, private val result: Int) : Propagator {
@@ -174,27 +174,11 @@ internal class AbsPropagator(private val operand: Int, private val result: Int) 
         else -> null
     }
 
-    private fun fail(state: PropagationState, premises: IntArray?, extraLit: Int): Boolean {
-        state.propagatorFailures[this] = when {
-            extraLit == Lit.NONE -> premises ?: emptyIntArray()
-            premises == null || premises.isEmpty() -> intArrayOf(extraLit)
-            premises.contains(extraLit) -> premises
-            else -> premises + extraLit
-        }
-        return false
-    }
+    private fun fail(state: PropagationState, premises: IntArray?, extraLit: Int): Boolean =
+        fail(state, premises, if (extraLit == Lit.NONE) null else intArrayOf(extraLit))
 
     private fun fail(state: PropagationState, premises: IntArray?, extra: IntArray?): Boolean {
-        state.propagatorFailures[this] = when {
-            extra == null || extra.isEmpty() -> premises ?: emptyIntArray()
-            premises == null || premises.isEmpty() -> extra
-            else -> {
-                val out = IntArrayList(premises.size + extra.size)
-                for (lit in premises) out.add(lit)
-                for (lit in extra) if (!out.contains(lit)) out.add(lit)
-                out.toIntArray()
-            }
-        }
+        state.propagatorFailures[this] = mergeReasons(premises, extra) ?: emptyIntArray()
         return false
     }
 }
