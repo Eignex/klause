@@ -5,6 +5,7 @@ import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.SparseCoefficients
+import com.eignex.klause.util.evaluate
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import kotlinx.serialization.json.Json
@@ -24,171 +25,94 @@ import kotlinx.serialization.json.put
  * isolating intervals have no identity or decoding authority.
  */
 object ExactRealJson {
-    private sealed interface DecodeFrame {
-        class Visit(val element: JsonElement) : DecodeFrame
-        class Function(val function: ExactRealFunction) : DecodeFrame
-        class Sum(val count: Int) : DecodeFrame
-        class Product(val count: Int) : DecodeFrame
-        class Power(val exponent: Int) : DecodeFrame
-    }
-
-    private sealed interface EncodeFrame {
-        class Visit(val node: ExactRealExpression) : EncodeFrame
-        class Function(val name: String) : EncodeFrame
-        class Aggregate(val key: String, val count: Int) : EncodeFrame
-        class Power(val exponent: Int) : EncodeFrame
-    }
-
     /** Encode the exact expression without numerical projection. */
-    fun encodeToJsonElement(value: ExactRealValue): JsonElement {
-        val frames = ArrayDeque<EncodeFrame>()
-        val results = ArrayList<JsonElement>()
-        frames.addLast(EncodeFrame.Visit(value.expression))
-        while (frames.isNotEmpty()) {
-            when (val frame = frames.removeLast()) {
-                is EncodeFrame.Visit -> when (val node = frame.node) {
-                    is ExactRealExpression.Algebraic -> results.add(
-                        node.value.rational?.let { JsonPrimitive(it.toString()) }
-                            ?: encodeRoot(node.value.definingPolynomial, node.value.rootIndex),
-                    )
+    fun encodeToJsonElement(value: ExactRealValue): JsonElement = value.expression.evaluate({}) { node, operands ->
+        when (node) {
+            is ExactRealExpression.Algebraic -> node.value.rational?.let { JsonPrimitive(it.toString()) }
+                ?: encodeRoot(node.value.definingPolynomial, node.value.rootIndex)
 
-                    is ExactRealExpression.Root -> results.add(
-                        encodeRoot(node.definingPolynomial, node.rootIndex),
-                    )
+            is ExactRealExpression.Root -> encodeRoot(node.definingPolynomial, node.rootIndex)
 
-                    ExactRealExpression.Pi -> results.add(buildJsonObject { put("pi", JsonObject(emptyMap())) })
+            ExactRealExpression.Pi -> operator("pi", JsonObject(emptyMap()))
 
-                    is ExactRealExpression.Function -> {
-                        frames.addLast(EncodeFrame.Function(node.function.name.lowercase()))
-                        frames.addLast(EncodeFrame.Visit(node.argument))
-                    }
+            is ExactRealExpression.Function -> operator(node.function.name.lowercase(), operands.single())
 
-                    is ExactRealExpression.Sum -> {
-                        val operands = node.operands
-                        frames.addLast(EncodeFrame.Aggregate("add", operands.size))
-                        for (index in operands.lastIndex downTo 0) {
-                            frames.addLast(EncodeFrame.Visit(operands[index]))
-                        }
-                    }
+            is ExactRealExpression.Sum -> operator("add", JsonArray(operands))
 
-                    is ExactRealExpression.Product -> {
-                        val operands = node.operands
-                        frames.addLast(EncodeFrame.Aggregate("multiply", operands.size))
-                        for (index in operands.lastIndex downTo 0) {
-                            frames.addLast(EncodeFrame.Visit(operands[index]))
-                        }
-                    }
+            is ExactRealExpression.Product -> operator("multiply", JsonArray(operands))
 
-                    is ExactRealExpression.Power -> {
-                        frames.addLast(EncodeFrame.Power(node.exponent))
-                        frames.addLast(EncodeFrame.Visit(node.base))
-                    }
-                }
-
-                is EncodeFrame.Function -> {
-                    val argument = results.removeAt(results.lastIndex)
-                    results.add(buildJsonObject { put(frame.name, argument) })
-                }
-
-                is EncodeFrame.Aggregate -> {
-                    val operands = results.popLast(frame.count)
-                    results.add(buildJsonObject { put(frame.key, JsonArray(operands)) })
-                }
-
-                is EncodeFrame.Power -> {
-                    val base = results.removeAt(results.lastIndex)
-                    results.add(buildJsonObject {
-                        put("power", JsonArray(listOf(base, JsonPrimitive(frame.exponent))))
-                    })
-                }
-            }
+            is ExactRealExpression.Power ->
+                operator("power", JsonArray(listOf(operands.single(), JsonPrimitive(node.exponent))))
         }
-        return results.single()
     }
+
+    private fun operator(key: String, payload: JsonElement): JsonElement = JsonObject(mapOf(key to payload))
 
     /** Encode the exact expression as JSON text. */
     fun encodeToString(value: ExactRealValue): String = encodeToJsonElement(value).toString()
 
     /** Decode the exact expression structurally without isolating roots or checking analytic domains. */
     fun decodeFromJsonElement(element: JsonElement): ExactRealValue {
-        val frames = ArrayDeque<DecodeFrame>()
-        val results = ArrayList<ExactRealExpression>()
-        frames.addLast(DecodeFrame.Visit(element))
-        while (frames.isNotEmpty()) {
-            when (val frame = frames.removeLast()) {
-                is DecodeFrame.Visit -> {
-                    val node = frame.element
-                    if (node is JsonPrimitive) {
-                        require(node.isString) { "an exact rational must be a fraction string" }
-                        results.add(decodedRational(Json.decodeFromJsonElement(BigFractionSerializer, node)))
-                        continue
-                    }
-                    require(node is JsonObject && node.size == 1) { "expected one exact real operator" }
-                    val (key, payload) = node.entries.single()
-                    when (key) {
-                        "root" -> {
-                            require(payload is JsonObject) { "root requires a polynomial and index" }
-                            val coefficients = rootCoefficients(payload)
-                            val index = (payload["index"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
-                                ?: invalidExactReal("root index must be an integer")
-                            results.add(decodedRoot(coefficients, index))
-                        }
-
-                        "pi" -> {
-                            require(payload is JsonObject && payload.isEmpty()) { "pi requires an empty object" }
-                            results.add(ExactRealExpression.Pi)
-                        }
-
-                        "exp", "log", "sin", "cos", "atan", "asin", "acos", "logistic" -> {
-                            frames.addLast(DecodeFrame.Function(ExactRealFunction.valueOf(key.uppercase())))
-                            frames.addLast(DecodeFrame.Visit(payload))
-                        }
-
-                        "add" -> {
-                            require(payload is JsonArray) { "add requires an operand array" }
-                            frames.addLast(DecodeFrame.Sum(payload.size))
-                            for (index in payload.lastIndex downTo 0) {
-                                frames.addLast(DecodeFrame.Visit(payload[index]))
-                            }
-                        }
-
-                        "multiply" -> {
-                            require(payload is JsonArray) { "multiply requires an operand array" }
-                            frames.addLast(DecodeFrame.Product(payload.size))
-                            for (index in payload.lastIndex downTo 0) {
-                                frames.addLast(DecodeFrame.Visit(payload[index]))
-                            }
-                        }
-
-                        "power" -> {
-                            require(payload is JsonArray && payload.size == 2) { "power requires a base and exponent" }
-                            val exponent = (payload[1] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
-                                ?: invalidExactReal("power exponent must be an integer")
-                            require(exponent >= 0) { "power exponent must be nonnegative" }
-                            frames.addLast(DecodeFrame.Power(exponent))
-                            frames.addLast(DecodeFrame.Visit(payload[0]))
-                        }
-
-                        else -> invalidExactReal("unknown exact real operator '$key'")
-                    }
+        val decoder = ExactRealDecoder()
+        // Elements still to read, above the operators that wait for them as operands.
+        val pending = ArrayDeque<Any>()
+        fun await(node: ExactRealNode, operands: List<JsonElement>) {
+            pending.addLast(node)
+            for (operand in operands.asReversed()) pending.addLast(operand)
+        }
+        pending.addLast(element)
+        while (pending.isNotEmpty()) {
+            val node = pending.removeLast()
+            if (node is ExactRealNode) {
+                decoder.add(node)
+                continue
+            }
+            if (node is JsonPrimitive) {
+                require(node.isString) { "an exact rational must be a fraction string" }
+                decoder.add(ExactRealNode.Rational(Json.decodeFromJsonElement(BigFractionSerializer, node)))
+                continue
+            }
+            require(node is JsonObject && node.size == 1) { "expected one exact real operator" }
+            val (key, payload) = node.entries.single()
+            when (key) {
+                "root" -> {
+                    require(payload is JsonObject) { "root requires a polynomial and index" }
+                    val coefficients = rootCoefficients(payload)
+                    val index = (payload["index"] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+                        ?: invalidExactReal("root index must be an integer")
+                    decoder.add(ExactRealNode.DenseRoot(coefficients, index))
                 }
 
-                is DecodeFrame.Function -> {
-                    val argument = results.removeAt(results.lastIndex)
-                    results.add(ExactRealExpression.Function(frame.function, argument))
+                "pi" -> {
+                    require(payload is JsonObject && payload.isEmpty()) { "pi requires an empty object" }
+                    decoder.add(ExactRealNode.Pi)
                 }
 
-                is DecodeFrame.Sum -> results.add(ExactRealExpression.Sum(results.popLast(frame.count)))
+                "exp", "log", "sin", "cos", "atan", "asin", "acos", "logistic" ->
+                    await(ExactRealNode.Function(ExactRealFunction.valueOf(key.uppercase())), listOf(payload))
 
-                is DecodeFrame.Product -> results.add(ExactRealExpression.Product(results.popLast(frame.count)))
-
-                is DecodeFrame.Power -> {
-                    val base = results.removeAt(results.lastIndex)
-                    results.add(ExactRealExpression.Power(base, frame.exponent))
+                "add" -> {
+                    require(payload is JsonArray) { "add requires an operand array" }
+                    await(ExactRealNode.Sum(payload.size), payload)
                 }
+
+                "multiply" -> {
+                    require(payload is JsonArray) { "multiply requires an operand array" }
+                    await(ExactRealNode.Product(payload.size), payload)
+                }
+
+                "power" -> {
+                    require(payload is JsonArray && payload.size == 2) { "power requires a base and exponent" }
+                    val exponent = (payload[1] as? JsonPrimitive)?.takeUnless { it.isString }?.intOrNull
+                        ?: invalidExactReal("power exponent must be an integer")
+                    require(exponent >= 0) { "power exponent must be nonnegative" }
+                    await(ExactRealNode.Power(exponent), listOf(payload[0]))
+                }
+
+                else -> invalidExactReal("unknown exact real operator '$key'")
             }
         }
-        return decodedExactReal(results.single())
+        return decoder.value()
     }
 
     /** Decode JSON text using the same structural expression contract. */
@@ -248,12 +172,6 @@ object ExactRealJson {
                 put("index", rootIndex)
             },
         )
-    }
-
-    private fun <T> MutableList<T>.popLast(count: Int): List<T> {
-        if (count == 0) return emptyList()
-        val slice = subList(size - count, size)
-        return slice.toList().also { slice.clear() }
     }
 
     private const val DENSE_JSON_COEFFICIENTS = 1024

@@ -4,6 +4,8 @@ import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.RationalPolynomial
+import com.eignex.klause.util.children
+import com.eignex.klause.util.foldTree
 import com.eignex.util.numbers.BigFraction
 import kotlinx.serialization.KSerializer
 import kotlinx.serialization.SerialName
@@ -15,7 +17,7 @@ import kotlinx.serialization.encoding.Encoder
 private class ExactRealDocument(val expression: List<ExactRealNode>)
 
 @Serializable
-private sealed interface ExactRealNode {
+internal sealed interface ExactRealNode {
     @Serializable
     @SerialName("rational")
     class Rational(@Serializable(with = BigFractionSerializer::class) val value: BigFraction) : ExactRealNode
@@ -56,7 +58,7 @@ private sealed interface ExactRealNode {
 }
 
 @Serializable
-private class RootTerm(
+internal class RootTerm(
     val exponent: Int,
     @Serializable(with = BigFractionSerializer::class) val coefficient: BigFraction,
 )
@@ -68,61 +70,34 @@ internal object ExactRealBinarySerializer : KSerializer<ExactRealValue> {
     override fun serialize(encoder: Encoder, value: ExactRealValue) =
         encoder.encodeSerializableValue(serializer, ExactRealDocument(value.expression.toNodes()))
 
-    override fun deserialize(decoder: Decoder): ExactRealValue =
-        decoder.decodeSerializableValue(serializer).expression.toValue()
+    override fun deserialize(decoder: Decoder): ExactRealValue {
+        val nodes = decoder.decodeSerializableValue(serializer).expression
+        return ExactRealDecoder().apply { nodes.forEach(::add) }.value()
+    }
 }
 
 // Postorder keeps codec stack usage independent of expression depth.
 private fun ExactRealExpression.toNodes(): List<ExactRealNode> {
     val result = ArrayList<ExactRealNode>()
-    val pending = ArrayDeque<Pair<ExactRealExpression, Boolean>>()
-    pending.addLast(this to false)
-    while (pending.isNotEmpty()) {
-        val (node, emit) = pending.removeLast()
-        if (!emit) {
+    foldTree(this, {}, { it.children() }) { node, _ ->
+        result.add(
             when (node) {
-                is ExactRealExpression.Algebraic -> result.add(
-                    node.value.rational?.let(ExactRealNode::Rational)
-                        ?: polynomialRootNode(node.value.definingPolynomial, node.value.rootIndex),
-                )
+                is ExactRealExpression.Algebraic -> node.value.rational?.let(ExactRealNode::Rational)
+                    ?: polynomialRootNode(node.value.definingPolynomial, node.value.rootIndex)
 
-                is ExactRealExpression.Root -> result.add(
-                    polynomialRootNode(node.definingPolynomial, node.rootIndex),
-                )
+                is ExactRealExpression.Root -> polynomialRootNode(node.definingPolynomial, node.rootIndex)
 
-                ExactRealExpression.Pi -> result.add(ExactRealNode.Pi)
+                ExactRealExpression.Pi -> ExactRealNode.Pi
 
-                is ExactRealExpression.Function -> {
-                    pending.addLast(node to true)
-                    pending.addLast(node.argument to false)
-                }
+                is ExactRealExpression.Function -> ExactRealNode.Function(node.function)
 
-                is ExactRealExpression.Sum -> {
-                    pending.addLast(node to true)
-                    for (operand in node.operands.asReversed()) pending.addLast(operand to false)
-                }
+                is ExactRealExpression.Sum -> ExactRealNode.Sum(node.operands.size)
 
-                is ExactRealExpression.Product -> {
-                    pending.addLast(node to true)
-                    for (operand in node.operands.asReversed()) pending.addLast(operand to false)
-                }
+                is ExactRealExpression.Product -> ExactRealNode.Product(node.operands.size)
 
-                is ExactRealExpression.Power -> {
-                    pending.addLast(node to true)
-                    pending.addLast(node.base to false)
-                }
-            }
-        } else {
-            result.add(
-                when (node) {
-                    is ExactRealExpression.Function -> ExactRealNode.Function(node.function)
-                    is ExactRealExpression.Sum -> ExactRealNode.Sum(node.operands.size)
-                    is ExactRealExpression.Product -> ExactRealNode.Product(node.operands.size)
-                    is ExactRealExpression.Power -> ExactRealNode.Power(node.exponent)
-                    else -> error("unexpected postorder exact real node")
-                },
-            )
-        }
+                is ExactRealExpression.Power -> ExactRealNode.Power(node.exponent)
+            },
+        )
     }
     return result
 }
@@ -137,9 +112,11 @@ private fun polynomialRootNode(polynomial: RationalPolynomial, rootIndex: Int): 
     return ExactRealNode.SparseRoot(terms, rootIndex)
 }
 
-private fun List<ExactRealNode>.toValue(): ExactRealValue {
-    val stack = ArrayList<ExactRealExpression>()
-    for (node in this) {
+// Rebuilds an expression from its nodes in postorder.
+internal class ExactRealDecoder {
+    private val stack = ArrayList<ExactRealExpression>()
+
+    fun add(node: ExactRealNode) {
         val operands = stack.popOperands(node.arity())
         val expression = when (node) {
             is ExactRealNode.Rational -> decodedRational(node.value)
@@ -160,8 +137,11 @@ private fun List<ExactRealNode>.toValue(): ExactRealValue {
         }
         stack.add(expression)
     }
-    require(stack.size == 1) { "expected one exact real expression" }
-    return decodedExactReal(stack.single())
+
+    fun value(): ExactRealValue {
+        require(stack.size == 1) { "expected one exact real expression" }
+        return decodedExactReal(stack.single())
+    }
 }
 
 private fun ExactRealNode.arity(): Int = when (this) {
