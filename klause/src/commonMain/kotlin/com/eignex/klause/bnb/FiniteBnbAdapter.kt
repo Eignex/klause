@@ -70,6 +70,7 @@ import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.solveCertificationWork
 import com.eignex.klause.lp.hasCompleteLpCompletion
+import com.eignex.klause.lp.primal.LpPrimalScope
 import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.lp.primal.LpRoundingMode
 import com.eignex.klause.lp.primal.PumpPinOutcome
@@ -2100,20 +2101,8 @@ internal class FiniteBnbAdapter(
         primal: DoubleArray,
         guide: Sample,
         stop: ExecutionControl,
-    ): BnbIncumbentCheck.Feasible? {
-        val savedLevel = session.decisionLevel
-        return try {
-            session.withProbeInvocation(stop) {
-                val leaf = pinGuidedCrossover(problem, session, relaxation, primal, guide, stop)
-                if (leaf == null || stop() || session.fixpointCancelled || session.probeCancelled) {
-                    null
-                } else {
-                    (completeAndScoreSample(stop) as? LeafOutcome.Feasible)?.check
-                }
-            }
-        } finally {
-            session.popToLevel(savedLevel)
-        }
+    ): BnbIncumbentCheck.Feasible? = completePinnedLeaf(stop) {
+        pinGuidedCrossover(problem, session, relaxation, primal, guide, stop)
     }
 
     private fun trySingleRounding(
@@ -2121,26 +2110,55 @@ internal class FiniteBnbAdapter(
         mode: LpRoundingMode,
         guide: Sample?,
         stop: ExecutionControl,
-    ): BnbIncumbentCheck.Feasible? {
+    ): BnbIncumbentCheck.Feasible? = completePinnedLeaf(stop) {
+        pinTowardLp(problem, session, relaxation, mode, guide, integralityTolerance) { col ->
+            primal.getOrNull(col)?.takeIf { it.isFinite() }
+        }
+    }
+
+    private fun completePinnedLeaf(stop: ExecutionControl, pin: () -> Sample?): BnbIncumbentCheck.Feasible? =
+        inPoppedProbe(stop) {
+            val leaf = pin()
+            if (leaf == null || stop() || session.fixpointCancelled || session.probeCancelled) {
+                null
+            } else {
+                completeLeaf(stop)
+            }
+        }
+
+    private fun completeLeaf(stop: ExecutionControl): BnbIncumbentCheck.Feasible? =
+        (completeAndScoreSample(stop) as? LeafOutcome.Feasible)?.check
+
+    private fun <T> inPoppedProbe(stop: ExecutionControl, probe: () -> T): T {
         val savedLevel = session.decisionLevel
         return try {
-            session.withProbeInvocation(stop) {
-                val leaf = pinTowardLp(
-                    problem = problem,
-                    session = session,
-                    relaxation = relaxation,
-                    rounding = mode,
-                    guide = guide,
-                    integralityTolerance = integralityTolerance,
-                ) { col -> primal.getOrNull(col)?.takeIf { it.isFinite() } }
-                if (leaf == null || stop() || session.fixpointCancelled || session.probeCancelled) {
-                    null
-                } else {
-                    (completeAndScoreSample(stop) as? LeafOutcome.Feasible)?.check
-                }
-            }
+            session.withProbeInvocation(stop, probe)
         } finally {
             session.popToLevel(savedLevel)
+        }
+    }
+
+    // Runs `search` with the CP session and the node LP both scoped, so every pin and row it adds is undone.
+    private fun inPrimalScope(
+        result: BnbNodeLpResult.Optimal,
+        stop: ExecutionControl,
+        search: LpPrimalScope<BnbIncumbentCheck.Feasible>.(BnbPrimalLpScope) -> BnbIncumbentCheck.Feasible?,
+    ): BnbIncumbentCheck.Feasible? = inPoppedProbe(stop) {
+        driver.withPrimalScope(result.basis, stop) { lpScope ->
+            LpPrimalScope<BnbIncumbentCheck.Feasible>(
+                problem = problem,
+                session = session,
+                relaxation = relaxation,
+                objectiveConstant = objectiveConstant,
+                objectiveClosureTolerance = objectiveClosureTolerance,
+                integralityTolerance = integralityTolerance,
+                tuning = primalTuning,
+                stop = stop,
+                resolveLp = { iterLimit, stepStop ->
+                    lpScope.assertBoundsAndSolve(collectTightenedCpBounds(), probeSideWorkLimit, iterLimit, stepStop)
+                },
+                completeLeaf = ::completeLeaf,
+            ).search(lpScope)
         }
     }
 
@@ -2150,37 +2168,7 @@ internal class FiniteBnbAdapter(
         stop: ExecutionControl,
     ): BnbIncumbentCheck.Feasible? {
         if (stop() || primalTuning.divingMaxSteps <= 0) return null
-        val savedLevel = session.decisionLevel
-        return try {
-            session.withProbeInvocation(stop) {
-                driver.withPrimalScope(result.basis, stop) { lpScope ->
-                    runLpDiving(
-                        problem = problem,
-                        session = session,
-                        relaxation = relaxation,
-                        initialPrimal = result.primal,
-                        guide = guide,
-                        integralityTolerance = integralityTolerance,
-                        maxSteps = primalTuning.divingMaxSteps,
-                        stepIterations = primalTuning.divingStepIterations,
-                        stop = stop,
-                        resolveLp = { iterLimit, stepStop ->
-                            lpScope.assertBoundsAndSolve(
-                                collectTightenedCpBounds(),
-                                probeSideWorkLimit,
-                                iterLimit,
-                                stepStop,
-                            )
-                        },
-                        completeLeaf = { leafStop ->
-                            (completeAndScoreSample(leafStop) as? LeafOutcome.Feasible)?.check
-                        },
-                    )
-                }
-            }
-        } finally {
-            session.popToLevel(savedLevel)
-        }
+        return inPrimalScope(result, stop) { runLpDiving(result.primal, guide, primalTuning.divingMaxSteps) }
     }
 
     private fun tryLpRins(
@@ -2190,40 +2178,7 @@ internal class FiniteBnbAdapter(
         stop: ExecutionControl,
     ): BnbIncumbentCheck.Feasible? {
         if (stop()) return null
-        val savedLevel = session.decisionLevel
-        return try {
-            session.withProbeInvocation(stop) {
-                driver.withPrimalScope(result.basis, stop) { lpScope ->
-                    runLpRins(
-                        problem = problem,
-                        session = session,
-                        relaxation = relaxation,
-                        primal = result.primal,
-                        guide = guide,
-                        cutoff = cutoff,
-                        objectiveConstant = objectiveConstant,
-                        objectiveClosureTolerance = objectiveClosureTolerance,
-                        agreementTolerance = rinsTolerance,
-                        integralityTolerance = integralityTolerance,
-                        tuning = primalTuning,
-                        stop = stop,
-                        resolveLp = { iterLimit, stepStop ->
-                            lpScope.assertBoundsAndSolve(
-                                collectTightenedCpBounds(),
-                                probeSideWorkLimit,
-                                iterLimit,
-                                stepStop,
-                            )
-                        },
-                        completeLeaf = { leafStop ->
-                            (completeAndScoreSample(leafStop) as? LeafOutcome.Feasible)?.check
-                        },
-                    )
-                }
-            }
-        } finally {
-            session.popToLevel(savedLevel)
-        }
+        return inPrimalScope(result, stop) { runLpRins(result.primal, guide, cutoff, rinsTolerance) }
     }
 
     private fun tryLpRens(
@@ -2233,39 +2188,7 @@ internal class FiniteBnbAdapter(
         stop: ExecutionControl,
     ): BnbIncumbentCheck.Feasible? {
         if (stop()) return null
-        val savedLevel = session.decisionLevel
-        return try {
-            session.withProbeInvocation(stop) {
-                driver.withPrimalScope(result.basis, stop) { lpScope ->
-                    runLpRens(
-                        problem = problem,
-                        session = session,
-                        relaxation = relaxation,
-                        primal = result.primal,
-                        guide = guide,
-                        cutoff = cutoff,
-                        objectiveConstant = objectiveConstant,
-                        objectiveClosureTolerance = objectiveClosureTolerance,
-                        integralityTolerance = integralityTolerance,
-                        tuning = primalTuning,
-                        stop = stop,
-                        resolveLp = { iterLimit, stepStop ->
-                            lpScope.assertBoundsAndSolve(
-                                collectTightenedCpBounds(),
-                                probeSideWorkLimit,
-                                iterLimit,
-                                stepStop,
-                            )
-                        },
-                        completeLeaf = { leafStop ->
-                            (completeAndScoreSample(leafStop) as? LeafOutcome.Feasible)?.check
-                        },
-                    )
-                }
-            }
-        } finally {
-            session.popToLevel(savedLevel)
-        }
+        return inPrimalScope(result, stop) { runLpRens(result.primal, guide, cutoff) }
     }
 
     private fun tryLocalBranching(
@@ -2275,47 +2198,10 @@ internal class FiniteBnbAdapter(
         stop: ExecutionControl,
     ): BnbIncumbentCheck.Feasible? {
         if (stop()) return null
-        val savedLevel = session.decisionLevel
-        return try {
-            session.withProbeInvocation(stop) {
-                driver.withPrimalScope(result.basis, stop) { lpScope ->
-                    runLocalBranching(
-                        problem = problem,
-                        session = session,
-                        relaxation = relaxation,
-                        guide = guide,
-                        cutoff = cutoff,
-                        objectiveConstant = objectiveConstant,
-                        objectiveClosureTolerance = objectiveClosureTolerance,
-                        integralityTolerance = integralityTolerance,
-                        tuning = primalTuning,
-                        rowId = takeCutRowId(),
-                        stop = stop,
-                        resolveWithRow = { row, iterLimit, stepStop ->
-                            lpScope.appendRowAndSolve(
-                                row,
-                                collectTightenedCpBounds(),
-                                probeSideWorkLimit,
-                                iterLimit,
-                                stepStop,
-                            )
-                        },
-                        resolveLp = { iterLimit, stepStop ->
-                            lpScope.assertBoundsAndSolve(
-                                collectTightenedCpBounds(),
-                                probeSideWorkLimit,
-                                iterLimit,
-                                stepStop,
-                            )
-                        },
-                        completeLeaf = { leafStop ->
-                            (completeAndScoreSample(leafStop) as? LeafOutcome.Feasible)?.check
-                        },
-                    )
-                }
+        return inPrimalScope(result, stop) { lpScope ->
+            runLocalBranching(guide, cutoff, takeCutRowId()) { row, iterLimit, stepStop ->
+                lpScope.appendRowAndSolve(row, collectTightenedCpBounds(), probeSideWorkLimit, iterLimit, stepStop)
             }
-        } finally {
-            session.popToLevel(savedLevel)
         }
     }
 
@@ -2343,31 +2229,19 @@ internal class FiniteBnbAdapter(
                 solvePumpDistanceLp(baseModel, cols, distance, stepStop)
             },
             tryPinAndAccept = { rel, intTarget, boolTarget, stepStop ->
-                val savedLevel = session.decisionLevel
-                try {
-                    session.withProbeInvocation(stepStop) {
-                        val leaf = pinTowardLp(
-                            problem = problem,
-                            session = session,
-                            relaxation = rel,
-                            rounding = LpRoundingMode.NEAREST,
-                            integralityTolerance = integralityTolerance,
-                        ) { col -> pumpColTarget(rel, intTarget, boolTarget, col) }
-                        when {
-                            session.probeCancelled || session.fixpointCancelled || stepStop() -> PumpPinOutcome.Stop
-                            leaf == null -> PumpPinOutcome.Continue
-                            else -> {
-                                val feasible = (completeAndScoreSample(stepStop) as? LeafOutcome.Feasible)?.check
-                                if (feasible != null) {
-                                    PumpPinOutcome.Accepted(feasible)
-                                } else {
-                                    PumpPinOutcome.Continue
-                                }
-                            }
-                        }
+                inPoppedProbe(stepStop) {
+                    val leaf = pinTowardLp(
+                        problem = problem,
+                        session = session,
+                        relaxation = rel,
+                        rounding = LpRoundingMode.NEAREST,
+                        integralityTolerance = integralityTolerance,
+                    ) { col -> pumpColTarget(rel, intTarget, boolTarget, col) }
+                    when {
+                        session.probeCancelled || session.fixpointCancelled || stepStop() -> PumpPinOutcome.Stop
+                        leaf == null -> PumpPinOutcome.Continue
+                        else -> completeLeaf(stepStop)?.let { PumpPinOutcome.Accepted(it) } ?: PumpPinOutcome.Continue
                     }
-                } finally {
-                    session.popToLevel(savedLevel)
                 }
             },
         )

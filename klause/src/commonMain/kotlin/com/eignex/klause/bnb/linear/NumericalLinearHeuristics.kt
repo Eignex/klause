@@ -1,14 +1,9 @@
 package com.eignex.klause.bnb.linear
 
 import com.eignex.klause.evidence.SourceCondition
-import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
-import com.eignex.klause.lp.engine.ExactLpRow
-import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundAssertion
-import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.optimization.NumericalLinearLp
 import com.eignex.klause.lp.optimization.NumericalLinearLpResult
@@ -16,6 +11,8 @@ import com.eignex.klause.lp.optimization.NumericalPrimalLpScope
 import com.eignex.klause.lp.primal.LpDiveStep
 import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.lp.primal.LpRoundingMode
+import com.eignex.klause.lp.primal.hammingBallRow
+import com.eignex.klause.lp.primal.resultBelow
 import com.eignex.klause.lp.primal.rinsAgreementTolerance
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solution.Sample
@@ -215,12 +212,8 @@ internal class NumericalLinearHeuristics(
         val basis = (ctx.solved as? NumericalLinearLpResult.Optimal)?.basis
         return lp.withPrimalScope(ctx.rows, basis, stop) { scope ->
             val bounds = buildPinAssertions(scope, nReal, fixIds, fixVals)
-            val sub = (scope.assertBoundsAndSolve(bounds, tuning.rensMaxSubLpIterations, stop) as? LpDiveStep.Optimal)
-                ?.result ?: return@withPrimalScope null
-            val subObj = sub.objective + ctx.offset.toDouble()
-            if (cutoff.isFinite() && subObj.isFinite() && subObj >= cutoff - feasibilityTolerance) {
-                return@withPrimalScope null
-            }
+            val sub = scope.assertBoundsAndSolve(bounds, tuning.rensMaxSubLpIterations, stop)
+                .resultBelow(cutoff, ctx.offset.toDouble(), feasibilityTolerance) ?: return@withPrimalScope null
             diveInScope(scope, condition, ctx, sub.primal, guide, tuning.divingMaxSteps, stop, tryAccept)
         }
     }
@@ -261,12 +254,8 @@ internal class NumericalLinearHeuristics(
         val basis = (ctx.solved as? NumericalLinearLpResult.Optimal)?.basis
         return lp.withPrimalScope(ctx.rows, basis, stop) { scope ->
             val bounds = buildPinAssertions(scope, nReal, fixIds, fixVals)
-            val sub = (scope.assertBoundsAndSolve(bounds, tuning.rinsMaxSubLpIterations, stop) as? LpDiveStep.Optimal)
-                ?.result ?: return@withPrimalScope null
-            val subObj = sub.objective + ctx.offset.toDouble()
-            if (cutoff.isFinite() && subObj.isFinite() && subObj >= cutoff - feasibilityTolerance) {
-                return@withPrimalScope null
-            }
+            val sub = scope.assertBoundsAndSolve(bounds, tuning.rinsMaxSubLpIterations, stop)
+                .resultBelow(cutoff, ctx.offset.toDouble(), feasibilityTolerance) ?: return@withPrimalScope null
             diveInScope(scope, condition, ctx, sub.primal, guide, tuning.divingMaxSteps, stop, tryAccept)
         }
     }
@@ -305,19 +294,10 @@ internal class NumericalLinearHeuristics(
         if (cols.size < tuning.localBranchingMinBinaryCount) return null
         val basis = (ctx.solved as? NumericalLinearLpResult.Optimal)?.basis
         return lp.withPrimalScope(ctx.rows, basis, stop) { scope ->
-            val colArr = cols.toIntArray()
-            val terms = ExactLpRowTerms.fromColumns(colArr) { idx -> ExactLpNumber.of(coeffs[idx].toLong()) }
-            val rhs = ExactLpNumber.of(tuning.localBranchingRadius.toLong() - onesCount)
-            val slack = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false)
-            val row = LpScopedRow(scope.takeRowId(), terms, rhs, slack, ExactLpRow(global = false))
-            val sub = (
-                scope.appendRowAndSolve(row, emptyList(), tuning.localBranchingMaxSubLpIterations, stop)
-                    as? LpDiveStep.Optimal
-                )?.result ?: return@withPrimalScope null
-            val subObj = sub.objective + ctx.offset.toDouble()
-            if (cutoff.isFinite() && subObj.isFinite() && subObj >= cutoff - feasibilityTolerance) {
-                return@withPrimalScope null
-            }
+            val rhs = tuning.localBranchingRadius.toLong() - onesCount
+            val row = hammingBallRow(scope.takeRowId(), cols, coeffs, rhs)
+            val sub = scope.appendRowAndSolve(row, emptyList(), tuning.localBranchingMaxSubLpIterations, stop)
+                .resultBelow(cutoff, ctx.offset.toDouble(), feasibilityTolerance) ?: return@withPrimalScope null
             diveInScope(scope, condition, ctx, sub.primal, guide, tuning.localBranchingMaxDiveSteps, stop, tryAccept)
         }
     }

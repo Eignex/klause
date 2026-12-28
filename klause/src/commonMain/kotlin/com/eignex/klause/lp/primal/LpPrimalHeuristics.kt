@@ -489,24 +489,26 @@ internal sealed interface LpDiveStep {
     data object Stopped : LpDiveStep
 }
 
+// The CP session and restricted LP one scoped primal heuristic tightens, how it re-solves that LP and how it
+// completes a discrete leaf. The caller owns pushing/popping `session` and the scoped LP around it.
+internal class LpPrimalScope<T>(
+    val problem: Problem,
+    val session: PropagationSession,
+    val relaxation: LpRelaxation,
+    val objectiveConstant: Double,
+    val objectiveClosureTolerance: Double,
+    val integralityTolerance: Double,
+    val tuning: LpPrimalTuning,
+    val stop: ExecutionControl,
+    val resolveLp: (iterationLimit: Int, stop: ExecutionControl) -> LpDiveStep,
+    val completeLeaf: (stop: ExecutionControl) -> T?,
+)
+
 // Fractionality-guided LP diving: iteratively fixes the most-confident fractional discrete column in `session`,
 // forwards all CP-propagated bounds to the caller's scoped LP via `resolveLp`, and re-solves warm-started for a
 // bounded number of steps before finishing any remaining discrete columns with `pinTowardLp`.
-// Caller owns pushing/popping `session` and the scoped LP around this call.
-@Suppress("LongParameterList", "ReturnCount")
-internal fun <T> runLpDiving(
-    problem: Problem,
-    session: PropagationSession,
-    relaxation: LpRelaxation,
-    initialPrimal: DoubleArray,
-    guide: Sample?,
-    integralityTolerance: Double,
-    maxSteps: Int,
-    stepIterations: Int,
-    stop: ExecutionControl,
-    resolveLp: (iterationLimit: Int, stop: ExecutionControl) -> LpDiveStep,
-    completeLeaf: (stop: ExecutionControl) -> T?,
-): T? {
+@Suppress("ReturnCount")
+internal fun <T> LpPrimalScope<T>.runLpDiving(initialPrimal: DoubleArray, guide: Sample?, maxSteps: Int): T? {
     if (stop() || maxSteps <= 0) return null
     var curPrimal = initialPrimal
     var steps = 0
@@ -520,7 +522,7 @@ internal fun <T> runLpDiving(
         if (allDiscreteFixed(problem, session)) {
             return if (pinnedDiscreteLeaf(session) != null) completeLeaf(stop) else null
         }
-        when (val next = resolveLp(stepIterations, stop)) {
+        when (val next = resolveLp(tuning.divingStepIterations, stop)) {
             is LpDiveStep.Optimal -> {
                 if (next.result.primal.isEmpty()) break
                 curPrimal = next.result.primal
@@ -556,26 +558,29 @@ private fun pinColumnForDive(
     }
 }
 
+// The restricted LP's result while its bound can still beat `cutoff`; null when it cannot or the LP stopped short.
+internal fun LpDiveStep.resultBelow(cutoff: Double, objectiveConstant: Double, tolerance: Double): FloatLpResult? {
+    val result = (this as? LpDiveStep.Optimal)?.result ?: return null
+    val objective = result.objective + objectiveConstant
+    val pruned = cutoff.isFinite() && objective.isFinite() && objective >= cutoff - tolerance
+    return if (pruned) null else result
+}
+
+private fun <T> LpPrimalScope<T>.diveBelow(cutoff: Double, step: LpDiveStep, guide: Sample?, maxSteps: Int): T? {
+    val restricted = step.resultBelow(cutoff, objectiveConstant, objectiveClosureTolerance) ?: return null
+    return runLpDiving(restricted.primal, guide, maxSteps)
+}
+
 // Relaxation Induced Neighborhood Search (Danna, Rothberg and Le Pape, Math. Program. 102, 2005):
 // fixes unfixed discrete LP columns whose relaxation coordinate agrees with `guide`, re-solves the restricted
 // sub-LP, prunes immediately if the restricted bound cannot beat `cutoff`, and dives on the remaining
-// disagreeing neighborhood. Caller owns pushing/popping `session` and the scoped LP around this call.
-@Suppress("LongParameterList", "ReturnCount")
-internal fun <T> runLpRins(
-    problem: Problem,
-    session: PropagationSession,
-    relaxation: LpRelaxation,
+// disagreeing neighborhood.
+@Suppress("ReturnCount")
+internal fun <T> LpPrimalScope<T>.runLpRins(
     primal: DoubleArray,
     guide: Sample,
     cutoff: Double,
-    objectiveConstant: Double,
-    objectiveClosureTolerance: Double,
     agreementTolerance: Double,
-    integralityTolerance: Double,
-    tuning: LpPrimalTuning,
-    stop: ExecutionControl,
-    resolveLp: (iterationLimit: Int, stop: ExecutionControl) -> LpDiveStep,
-    completeLeaf: (stop: ExecutionControl) -> T?,
 ): T? {
     if (stop() || session.fixpointCancelled || session.probeCancelled) return null
     val agreeCols = collectRinsAgreeingColumns(
@@ -585,47 +590,15 @@ internal fun <T> runLpRins(
     if (allDiscreteFixed(problem, session)) {
         return if (pinnedDiscreteLeaf(session) != null) completeLeaf(stop) else null
     }
-    val subLp = (resolveLp(tuning.rinsMaxSubLpIterations, stop) as? LpDiveStep.Optimal)?.result ?: return null
-    val subObj = subLp.objective + objectiveConstant
-    if (cutoff.isFinite() && subObj.isFinite() && subObj >= cutoff - objectiveClosureTolerance) {
-        return null
-    }
-    return runLpDiving(
-        problem = problem,
-        session = session,
-        relaxation = relaxation,
-        initialPrimal = subLp.primal,
-        guide = guide,
-        integralityTolerance = integralityTolerance,
-        maxSteps = tuning.divingMaxSteps,
-        stepIterations = tuning.divingStepIterations,
-        stop = stop,
-        resolveLp = resolveLp,
-        completeLeaf = completeLeaf,
-    )
+    return diveBelow(cutoff, resolveLp(tuning.rinsMaxSubLpIterations, stop), guide, tuning.divingMaxSteps)
 }
 
 // Relaxation Enforced Neighborhood Search (Berthold, Math. Program. Comput. 6, 2014):
 // fixes unfixed discrete LP columns already integral in the node LP relaxation when at least
 // `tuning.rensMinIntegralFraction` qualify, re-solves the restricted sub-LP, prunes if the restricted
 // bound cannot beat `cutoff`, and dives on the remaining fractional columns.
-// Caller owns pushing/popping `session` and the scoped LP around this call.
-@Suppress("LongParameterList", "ReturnCount")
-internal fun <T> runLpRens(
-    problem: Problem,
-    session: PropagationSession,
-    relaxation: LpRelaxation,
-    primal: DoubleArray,
-    guide: Sample?,
-    cutoff: Double,
-    objectiveConstant: Double,
-    objectiveClosureTolerance: Double,
-    integralityTolerance: Double,
-    tuning: LpPrimalTuning,
-    stop: ExecutionControl,
-    resolveLp: (iterationLimit: Int, stop: ExecutionControl) -> LpDiveStep,
-    completeLeaf: (stop: ExecutionControl) -> T?,
-): T? {
+@Suppress("ReturnCount")
+internal fun <T> LpPrimalScope<T>.runLpRens(primal: DoubleArray, guide: Sample?, cutoff: Double): T? {
     if (stop() || session.fixpointCancelled || session.probeCancelled) return null
     val integralCols = collectRensIntegralColumns(
         session, relaxation, primal, integralityTolerance, tuning.rensMinIntegralFraction,
@@ -634,70 +607,24 @@ internal fun <T> runLpRens(
     if (allDiscreteFixed(problem, session)) {
         return if (pinnedDiscreteLeaf(session) != null) completeLeaf(stop) else null
     }
-    val subLp = (resolveLp(tuning.rensMaxSubLpIterations, stop) as? LpDiveStep.Optimal)?.result ?: return null
-    val subObj = subLp.objective + objectiveConstant
-    if (cutoff.isFinite() && subObj.isFinite() && subObj >= cutoff - objectiveClosureTolerance) {
-        return null
-    }
-    return runLpDiving(
-        problem = problem,
-        session = session,
-        relaxation = relaxation,
-        initialPrimal = subLp.primal,
-        guide = guide,
-        integralityTolerance = integralityTolerance,
-        maxSteps = tuning.divingMaxSteps,
-        stepIterations = tuning.divingStepIterations,
-        stop = stop,
-        resolveLp = resolveLp,
-        completeLeaf = completeLeaf,
-    )
+    return diveBelow(cutoff, resolveLp(tuning.rensMaxSubLpIterations, stop), guide, tuning.divingMaxSteps)
 }
 
 // Local Branching (Fischetti and Lodi, Math. Program. 98, 2003): appends a scoped Hamming-distance constraint
 // `Σ_{g_j=0} x_j + Σ_{g_j=1} (1 - x_j) <= radius` around `guide` over unfixed binary discrete columns,
 // re-solves the restricted LP, prunes on `cutoff`, and dives inside the neighborhood.
-// Caller owns pushing/popping `session` and the scoped LP around this call.
-@Suppress("LongParameterList", "ReturnCount")
-internal fun <T> runLocalBranching(
-    problem: Problem,
-    session: PropagationSession,
-    relaxation: LpRelaxation,
+internal fun <T> LpPrimalScope<T>.runLocalBranching(
     guide: Sample,
     cutoff: Double,
-    objectiveConstant: Double,
-    objectiveClosureTolerance: Double,
-    integralityTolerance: Double,
-    tuning: LpPrimalTuning,
     rowId: Long,
-    stop: ExecutionControl,
     resolveWithRow: (row: LpScopedRow, iterationLimit: Int, stop: ExecutionControl) -> LpDiveStep,
-    resolveLp: (iterationLimit: Int, stop: ExecutionControl) -> LpDiveStep,
-    completeLeaf: (stop: ExecutionControl) -> T?,
 ): T? {
     if (stop() || session.fixpointCancelled || session.probeCancelled || tuning.localBranchingMaxDiveSteps <= 0) {
         return null
     }
     val row = buildLocalBranchingRow(session, relaxation, guide, tuning, rowId) ?: return null
-    val subLp = (resolveWithRow(row, tuning.localBranchingMaxSubLpIterations, stop) as? LpDiveStep.Optimal)?.result
-        ?: return null
-    val subObj = subLp.objective + objectiveConstant
-    if (cutoff.isFinite() && subObj.isFinite() && subObj >= cutoff - objectiveClosureTolerance) {
-        return null
-    }
-    return runLpDiving(
-        problem = problem,
-        session = session,
-        relaxation = relaxation,
-        initialPrimal = subLp.primal,
-        guide = guide,
-        integralityTolerance = integralityTolerance,
-        maxSteps = tuning.localBranchingMaxDiveSteps,
-        stepIterations = tuning.divingStepIterations,
-        stop = stop,
-        resolveLp = resolveLp,
-        completeLeaf = completeLeaf,
-    )
+    val step = resolveWithRow(row, tuning.localBranchingMaxSubLpIterations, stop)
+    return diveBelow(cutoff, step, guide, tuning.localBranchingMaxDiveSteps)
 }
 
 private fun buildLocalBranchingRow(
@@ -733,11 +660,13 @@ private fun buildLocalBranchingRow(
         }
     }
     if (cols.size < tuning.localBranchingMinBinaryCount) return null
-    val colArr = cols.toIntArray()
-    val terms = ExactLpRowTerms.fromColumns(colArr) { idx -> ExactLpNumber.of(coeffs[idx].toLong()) }
-    val rhs = ExactLpNumber.of(tuning.localBranchingRadius.toLong() - onesCount)
+    return hammingBallRow(rowId, cols, coeffs, tuning.localBranchingRadius.toLong() - onesCount)
+}
+
+internal fun hammingBallRow(rowId: Long, cols: IntArrayList, coeffs: IntArrayList, rhs: Long): LpScopedRow {
+    val terms = ExactLpRowTerms.fromColumns(cols.toIntArray()) { idx -> ExactLpNumber.of(coeffs[idx].toLong()) }
     val slack = ExactLpColumn(ExactLpBounds(lower = ExactLpSide(ExactLpNumber.of(0L))), integral = false)
-    return LpScopedRow(rowId, terms, rhs, slack, ExactLpRow(global = false))
+    return LpScopedRow(rowId, terms, ExactLpNumber.of(rhs), slack, ExactLpRow(global = false))
 }
 
 private fun collectRensIntegralColumns(
