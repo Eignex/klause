@@ -91,7 +91,7 @@ internal class ParityInprocessingPass(
         var ranElimination = false
         if (table.hasCompleteCube || (wideTable?.hasCompleteCube == true)) {
             if (!extractAndEliminate(
-                    session, params, table, wideTable, rowsBuilder, derivedPins, derivedBinaries, zeroGates,
+                    session, params, table, null, wideTable, rowsBuilder, derivedPins, derivedBinaries, zeroGates,
                     scratchLimit, budget,
                 )
             ) {
@@ -131,13 +131,16 @@ internal class ParityInprocessingPass(
         val buffer = ParityClauseBuffer()
         if (!fillGateBuffer(session, maxWidth, widePosCount, wideNegCount, buffer, budget)) return null
         if (!buffer.hasWideClauses) return false
+        // Folded clauses always carry a virtual gate column (>= numBoolVars), so they are disjoint from
+        // source cubes and use a work-budgeted table that grows past tight parityMaxBytes caps.
+        val foldedTable = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, 1 shl 29)
         val gateFolder = ParityGateFolder(buffer = buffer, tuning = tuning, scratchLimit = scratchLimit)
-        if (!gateFolder.foldPriority(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) return null
+        if (!gateFolder.foldPriority(foldedTable, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) return null
         var ran = false
         if (gateFolder.foldedPriority || derivedPins.size > 0) {
             if (!extractAndEliminate(
-                    session, params, table, wideTable, rowsBuilder, derivedPins, derivedBinaries, zeroGates,
-                    scratchLimit, budget,
+                    session, params, table, foldedTable, wideTable, rowsBuilder, derivedPins, derivedBinaries,
+                    zeroGates, scratchLimit, budget,
                 )
             ) {
                 return null
@@ -145,11 +148,13 @@ internal class ParityInprocessingPass(
             ran = true
         }
         if (gateFolder.hasRemainingWideClauses) {
-            if (!gateFolder.foldRemaining(table, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) return null
+            if (!gateFolder.foldRemaining(foldedTable, wideTable, rowsBuilder, derivedPins, zeroGates, budget)) {
+                return null
+            }
             if (gateFolder.addedRemainingGates || derivedPins.size > 0) {
                 if (!extractAndEliminate(
-                        session, params, table, wideTable, rowsBuilder, derivedPins, derivedBinaries, zeroGates,
-                        scratchLimit, budget,
+                        session, params, table, foldedTable, wideTable, rowsBuilder, derivedPins, derivedBinaries,
+                        zeroGates, scratchLimit, budget,
                     )
                 ) {
                     return null
@@ -278,6 +283,7 @@ internal class ParityInprocessingPass(
         session: PropagationSession,
         params: BacktrackParams,
         table: ParityCubeTable,
+        foldedTable: ParityCubeTable?,
         wideTable: WideParityCubeTable?,
         rowsBuilder: ExtractedRowsBuilder,
         derivedPins: IntArrayList,
@@ -288,6 +294,7 @@ internal class ParityInprocessingPass(
     ): Boolean {
         rowsBuilder.clearRows()
         if (!table.extractInto(rowsBuilder, budget)) return false
+        if (foldedTable != null && !foldedTable.extractInto(rowsBuilder, budget)) return false
         if (wideTable != null && !wideTable.extractInto(rowsBuilder, budget)) return false
         for (i in 0 until zeroGates.size) {
             if (!budget.visit(1)) return false
