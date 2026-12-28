@@ -83,14 +83,12 @@ internal class LpSolveCursor<T>(
         if (closed) return
         check(!advancing) { "LP solve cursor is already advancing" }
         closed = true
-        val pending = continuation
+        val pending = continuation ?: return
         continuation = null
         val stop = CursorClosed()
-        pending?.resumeWithException(stop)
-        if (pending != null) {
-            outcome?.exceptionOrNull()?.takeUnless { it === stop }?.let { throw it }
-            stop.suppressedExceptions.firstOrNull()?.let { throw it }
-        }
+        pending.resumeWithException(stop)
+        outcome?.exceptionOrNull()?.takeUnless { it === stop }?.let { throw it }
+        stop.suppressedExceptions.firstOrNull()?.let { throw it }
     }
 
     private class CursorClosed : RuntimeException()
