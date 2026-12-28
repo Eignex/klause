@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.theory.smt.SmtArraySelectEntry
 import com.eignex.klause.theory.smt.SmtArrayStoreEntry
 import com.eignex.klause.theory.smt.SmtDatatypeConstructor
@@ -7,12 +8,14 @@ import com.eignex.klause.theory.smt.SmtDatatypeDeclaration
 import com.eignex.klause.theory.smt.SmtDatatypeField
 import com.eignex.klause.theory.smt.SmtFunctionSymbol
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
+import com.eignex.klause.theory.smt.SmtProbeLimits
 import com.eignex.klause.theory.smt.SmtTerm
 import com.eignex.klause.theory.smt.SmtTermCheckResult
 import com.eignex.klause.theory.smt.SmtTermModel
 import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
 import com.eignex.klause.theory.smt.SmtTermValue
+import com.eignex.klause.theory.smt.SmtTuning
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
@@ -58,6 +61,7 @@ internal class SmtLibIncrementalBackend(
     private var nextDatatypeEpoch = 0
     private val termSortToSmtSort = HashMap<SmtTermSort.Datatype, SmtSort.Uninterpreted>()
     private val frames = arrayListOf(Frame())
+    private var declaredLogic: String? = null
     private var logicalDepth = 0
     private var disabledAtDepth = Int.MAX_VALUE
 
@@ -187,8 +191,10 @@ internal class SmtLibIncrementalBackend(
     }
 
     fun onSetLogic(logicName: String) {
+        val symbol = smtSessionSymbol(logicName)
+        declaredLogic = symbol
         if (!isActive()) return
-        if (smtSessionSymbol(logicName) !in SUPPORTED_LOGICS) {
+        if (symbol !in SUPPORTED_LOGICS) {
             disableCurrentScope()
         }
     }
@@ -249,6 +255,7 @@ internal class SmtLibIncrementalBackend(
         termSortToSmtSort.clear()
         frames.clear()
         frames.add(Frame())
+        declaredLogic = null
         logicalDepth = 0
         disabledAtDepth = Int.MAX_VALUE
     }
@@ -440,14 +447,28 @@ internal class SmtLibIncrementalBackend(
         } else {
             controls.maxDecisions
         }
-        val verdict = termSession.checkSat(
-            assumptions = assumptionTerms,
-            queryCancellation = controls.cancellation,
+        val allowNonlinearProbeFallback = reproducibleResourceLimit == 0L &&
+            controls.workLimit == 0L &&
+            (declaredLogic in NONLINEAR_FALLBACK_LOGICS || termSession.hasNonlinearProducts())
+        val effectiveControls = SmtIncrementalQueryControls(
+            cancellation = controls.cancellation,
+            nodeBudget = controls.nodeBudget,
             maxDecisions = maxDecisions,
             workLimit = workLimit,
-            minimizeCore = minimizeCore,
-            nodeBudget = controls.nodeBudget,
         )
+        val probe = if (allowNonlinearProbeFallback) NONLINEAR_PROBE_LIMITS else SmtProbeLimits.None
+        val verdict = termSession.checkSatWithProbe(
+            assumptions = assumptionTerms,
+            controls = effectiveControls,
+            minimizeCore = minimizeCore,
+            probe = probe,
+        )
+        if (verdict is SmtTermCheckResult.Unknown && allowNonlinearProbeFallback &&
+            termSession.lastCheckProbeExhausted
+        ) {
+            rollbackExtraDefinitions()
+            return null
+        }
         val stats = buildCheckStatistics()
         return when (verdict) {
             is SmtTermCheckResult.Satisfiable -> {
@@ -731,9 +752,25 @@ internal class SmtLibIncrementalBackend(
                                 termSession.assertRootBitVectorEqual(left, right)
                             } else {
                                 val (cl, cr) = alignArithmeticPair(left, right)
-                                termSession.assertFormula(termSession.eq(cl, cr))
+                                if ((cl.sort == SmtTermSort.Int || cl.sort == SmtTermSort.Real) &&
+                                    !termSession.bothHaveCcNodes(cl, cr)
+                                ) {
+                                    termSession.assertPermanentLinearRelation(cl, LinearOp.EQ, cr)
+                                } else {
+                                    termSession.assertFormula(termSession.eq(cl, cr))
+                                }
                                 arithmetic.recordRootEquality(cl, cr)
                             }
+                        }
+
+                        (rawHead == "<" || rawHead == "<=" || rawHead == ">" || rawHead == ">=") &&
+                            list.items.size == 3 &&
+                            findDefinition(rawHead) == null && findFunction(rawHead) == null -> {
+                            assertRootLinearComparison(
+                                rawHead,
+                                lowerExpr(list.items[1], initialLocals = locals),
+                                lowerExpr(list.items[2], initialLocals = locals),
+                            )
                         }
 
                         else -> {
@@ -748,6 +785,17 @@ internal class SmtLibIncrementalBackend(
                     }
                 }
             }
+        }
+    }
+
+    private fun assertRootLinearComparison(op: String, left: SmtTerm, right: SmtTerm) {
+        val (cl, cr) = alignArithmeticPair(left, right)
+        if (cl.sort != SmtTermSort.Int && cl.sort != SmtTermSort.Real) bail()
+        when (op) {
+            "<" -> termSession.assertPermanentLinearRelation(cl, LinearOp.LE, cr, strict = true)
+            "<=" -> termSession.assertPermanentLinearRelation(cl, LinearOp.LE, cr, strict = false)
+            ">" -> termSession.assertPermanentLinearRelation(cr, LinearOp.LE, cl, strict = true)
+            else -> termSession.assertPermanentLinearRelation(cr, LinearOp.LE, cl, strict = false)
         }
     }
 
@@ -1954,6 +2002,58 @@ internal class SmtLibIncrementalBackend(
             "QF_UFLIRA",
             "QF_UFIDL",
             "QF_UFRDL",
+            "QF_NIA",
+            "QF_NIRA",
+            "QF_ANIA",
+            "QF_ANRA",
+            "QF_ANIRA",
+            "QF_DTNIA",
+            "QF_DTNRA",
+            "QF_DTNIRA",
+            "QF_ADTNIA",
+            "QF_ADTNRA",
+            "QF_ADTNIRA",
+            "QF_UFNIA",
+            "QF_UFNRA",
+            "QF_UFNIRA",
+            "QF_AUFNIA",
+            "QF_AUFNRA",
+            "QF_AUFNIRA",
+            "QF_UFDTNIA",
+            "QF_UFDTNRA",
+            "QF_UFDTNIRA",
+            "QF_AUFDTNIA",
+            "QF_AUFDTNRA",
+            "QF_AUFDTNIRA",
+            "QF_BVNIA",
+            "QF_BVNIRA",
+            "QF_ABVNIA",
+            "QF_ABVNIRA",
+            "QF_UFBVNIA",
+            "QF_UFBVNIRA",
+            "QF_AUFBVNIA",
+            "QF_AUFBVNIRA",
+            "QF_BVDTNIA",
+            "QF_DTBVNIA",
+            "QF_BVDTNIRA",
+            "QF_DTBVNIRA",
+            "QF_UFBVDTNIA",
+            "QF_UFDTBVNIA",
+            "QF_UFBVDTNIRA",
+            "QF_UFDTBVNIRA",
+            "QF_AUFBVDTNIA",
+            "QF_AUFDTBVNIA",
+            "QF_AUFBVDTNIRA",
+            "QF_AUFDTBVNIRA",
+        )
+
+        val NONLINEAR_PROBE_LIMITS = SmtProbeLimits(
+            maxDecisions = SmtTuning.NONLINEAR_FALLBACK_DECISION_LIMIT,
+            workLimit = SmtTuning.NONLINEAR_FALLBACK_WORK_LIMIT,
+            maxRefinements = SmtTuning.NONLINEAR_FALLBACK_REFINEMENT_LIMIT,
+        )
+
+        val NONLINEAR_FALLBACK_LOGICS = setOf(
             "QF_NIA",
             "QF_NIRA",
             "QF_ANIA",

@@ -805,6 +805,29 @@ class SmtLibIncrementalSessionTest {
         assertEquals(listOf("unsat", "unsat", "sat"), replies)
     }
 
+    @Test
+    fun `incremental session should fall back to snapshot solver when nonlinear linearization stalls`() {
+        val (fallbackCalls, replies) = repliesWithSatFallback(
+            """
+            (set-logic QF_UFNRA)
+            (declare-fun f (Real) Real)
+            (declare-const x Real)
+            (push 1)
+            (assert (= (* x x) 2.0))
+            (assert (>= x 0.0))
+            (assert (= (f x) 1.0))
+            (check-sat)
+            (pop 1)
+            (assert (= x 3.0))
+            (assert (= (* x x) 9.0))
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(1, fallbackCalls)
+        assertEquals(listOf("sat", "sat"), replies)
+    }
+
     private fun nativeReplies(script: String): List<String> {
         val (fallbackCalls, replies) = runSession(script) { error("snapshot fallback must not run for this script") }
         assertEquals(0, fallbackCalls)

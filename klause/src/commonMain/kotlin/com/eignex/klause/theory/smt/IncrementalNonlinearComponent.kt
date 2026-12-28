@@ -51,8 +51,25 @@ internal class IncrementalNonlinearComponent(
     private val pendingClauses = ArrayDeque<IntArray>()
     private var pendingSplit: List<SearchDecision.Bool>? = null
     private var context: SearchContext? = null
+    private var queryRefinements = 0
+    private var refinementLimit = Int.MAX_VALUE
+
+    var stalled: Boolean = false
+        private set
+
+    val hasProducts: Boolean get() = products.isNotEmpty()
 
     fun hasPendingClauses(): Boolean = pendingClauses.isNotEmpty()
+
+    fun beginQuery(maxRefinements: Int = Int.MAX_VALUE) {
+        queryRefinements = 0
+        refinementLimit = maxRefinements
+        stalled = false
+    }
+
+    fun endQuery() {
+        refinementLimit = Int.MAX_VALUE
+    }
 
     fun registerProduct(varA: Int, varB: Int, isReal: Boolean): Int {
         val a = minOf(varA, varB)
@@ -159,7 +176,12 @@ internal class IncrementalNonlinearComponent(
             if (evaluated.vp != evaluated.expected) violated.add(evaluated)
         }
         if (violated.isEmpty()) return ComponentCheck.Feasible
+        if (queryRefinements >= refinementLimit) {
+            stalled = true
+            return ComponentCheck.Indeterminate
+        }
         if (!context.consumeCheck()) return ComponentCheck.Indeterminate
+        queryRefinements++
 
         val phaseA = emitBasicLemmas(context, active, violated)
         if (phaseA != null) return phaseA
