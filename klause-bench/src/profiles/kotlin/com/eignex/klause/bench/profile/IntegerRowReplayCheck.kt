@@ -473,29 +473,20 @@ internal class ModelRows(model: JsonObject) {
         if (literals.size != coefficients.size || literals.isEmpty()) return emptyList()
         val (terms, negShift) = booleanTerms(literals, coefficients, boolCount) ?: return emptyList()
         val rhs = bound - negShift
-        return pbOpRows(terms, op, rhs, guard)
+        val held = pbOpRows(terms, op, rhs, guard)
+        if (guard == NO_GUARD) return held
+        val failed = when (op) {
+            "LE" -> pbOpRows(terms, "GE", rhs + ONE, guard xor 1)
+            "GE" -> pbOpRows(terms, "LE", rhs - ONE, guard xor 1)
+            else -> emptyList()
+        }
+        return held + failed
     }
 
     private fun reifiedPseudoBooleanRows(payload: JsonObject, boolCount: Int): List<ReplayRow> {
         val aux = payload["reified"]?.jsonPrimitive?.int ?: return emptyList()
         if (aux !in 0 until boolCount) return emptyList()
-        val literals = payload["literals"]?.jsonArray?.map { it.jsonPrimitive.int } ?: return emptyList()
-        val coefficients = (payload["coefficients"] ?: payload["wideCoefficients"])?.jsonArray?.map(::bigInteger)
-            ?: return emptyList()
-        val op = payload.string("op") ?: return emptyList()
-        val bound = (payload["bound"] ?: payload["wideBound"])?.let(::bigInteger) ?: return emptyList()
-        if (literals.size != coefficients.size || literals.isEmpty()) return emptyList()
-        val (terms, negShift) = booleanTerms(literals, coefficients, boolCount) ?: return emptyList()
-        val rhs = bound - negShift
-        val posGuard = aux shl 1
-        val negGuard = posGuard or 1
-        val held = pbOpRows(terms, op, rhs, posGuard)
-        val failed = when (op) {
-            "LE" -> pbOpRows(terms, "GE", rhs + ONE, negGuard)
-            "GE" -> pbOpRows(terms, "LE", rhs - ONE, negGuard)
-            else -> emptyList()
-        }
-        return held + failed
+        return pseudoBooleanRows(payload, boolCount, guard = aux shl 1)
     }
 
     private fun cardinalityRows(payload: JsonObject, boolCount: Int): List<ReplayRow> {
