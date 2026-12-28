@@ -132,12 +132,6 @@ internal fun integerTableauCuts(
     val gomory = ArrayList<Cut>()
     val mir = ArrayList<Cut>()
     val tableauRow = DoubleArray(m)
-    var reader: TableauRowReader? = null
-    var liveOpened = false
-    var fresh: FreshTableauRows? = null
-    var freshDeclined = false
-    var liveRows = 0
-    var freshRows = 0
     var extractionWork = 0L
     var gomoryWork = 0L
     var mirWork = 0L
@@ -156,6 +150,7 @@ internal fun integerTableauCuts(
         mirWork = saturatedAdd(mirWork, work)
         request.charge(work)
     }
+    val feed = TableauRowFeed(model, basis, live, cancellation, ::charge)
     try {
         for (i in 0 until m) {
             if (gomory.size >= request.gomoryCuts && mir.size >= request.mirCuts) break
@@ -165,44 +160,7 @@ internal fun integerTableauCuts(
             if (cancellation()) break
 
             val extraction = TimeSource.Monotonic.markNow()
-            var read = false
-            if (!liveOpened) {
-                liveOpened = true
-                reader = live?.open(::charge)
-                if (cancellation()) {
-                    extractionNanos += extraction.elapsedNow().inWholeNanoseconds
-                    break
-                }
-            }
-            reader?.let {
-                charge(it.rowWork)
-                if (cancellation()) {
-                    extractionNanos += extraction.elapsedNow().inWholeNanoseconds
-                    break
-                }
-                read = it.read(i, tableauRow)
-                if (read) liveRows++ else reader = null
-            }
-            if (!read) {
-                if (fresh == null && !freshDeclined) {
-                    fresh = FreshTableauRows.create(model, basis, ::charge)
-                    freshDeclined = fresh == null
-                    if (cancellation()) {
-                        extractionNanos += extraction.elapsedNow().inWholeNanoseconds
-                        break
-                    }
-                }
-                read = fresh?.let { rows ->
-                    charge(rows.rowWork)
-                    if (cancellation()) {
-                        extractionNanos += extraction.elapsedNow().inWholeNanoseconds
-                        break
-                    }
-                    rows.read(i, tableauRow)
-                } == true
-                if (read) freshRows++
-            }
-            if (!read) {
+            if (feed.read(i, tableauRow) == null) {
                 extractionNanos += extraction.elapsedNow().inWholeNanoseconds
                 break
             }
@@ -232,11 +190,65 @@ internal fun integerTableauCuts(
             }
         }
     } finally {
-        fresh?.close()
+        feed.close()
     }
-    val metrics = TableauCutMetrics(liveRows, freshRows, if (fresh != null) 1 else 0, if (freshDeclined) 1 else 0,
+    val metrics = TableauCutMetrics(feed.liveRows, feed.freshRows, feed.factorizations, feed.declinedFactorizations,
         extractionWork, extractionNanos, gomoryNanos, mirNanos, gomoryWork, mirWork)
     return TableauCuts(gomory, mir, metrics)
+}
+
+// Serves rows from `live` until it fails on one, then from a single fresh factorization of `basis`. Both open on the
+// first row that needs them.
+private class TableauRowFeed(
+    private val model: LpModel,
+    private val basis: Basis,
+    private val live: TableauRowSource?,
+    private val cancellation: ExecutionControl,
+    private val charge: (Long) -> Unit,
+) : AutoCloseable {
+    private var reader: TableauRowReader? = null
+    private var liveOpened = false
+    private var fresh: FreshTableauRows? = null
+    private var freshDeclined = false
+    var liveRows = 0
+        private set
+    var freshRows = 0
+        private set
+    val factorizations: Int get() = if (fresh != null) 1 else 0
+    val declinedFactorizations: Int get() = if (freshDeclined) 1 else 0
+
+    // The factorization that gave the row, or null when neither does or the read was cancelled.
+    @Suppress("ReturnCount")
+    fun read(slot: Int, row: DoubleArray): TableauRowReader? {
+        if (!liveOpened) {
+            liveOpened = true
+            reader = live?.open(charge)
+            if (cancellation()) return null
+        }
+        reader?.let {
+            charge(it.rowWork)
+            if (cancellation()) return null
+            if (it.read(slot, row)) {
+                liveRows++
+                return it
+            }
+            reader = null
+        }
+        if (fresh == null && !freshDeclined) {
+            fresh = FreshTableauRows.create(model, basis, charge)
+            freshDeclined = fresh == null
+            if (cancellation()) return null
+        }
+        val rows = fresh ?: return null
+        charge(rows.rowWork)
+        if (cancellation() || !rows.read(slot, row)) return null
+        freshRows++
+        return rows
+    }
+
+    override fun close() {
+        fresh?.close()
+    }
 }
 
 // Column t of the float basis B is basicVars(t), possibly a slack.
@@ -677,8 +689,6 @@ internal fun mixedIntegerTableauCuts(
     var extractionWork = 0L
     var extractionNanos = 0L
     var gomoryNanos = 0L
-    var liveRows = 0
-    var freshRows = 0
     fun noteWork(w: Long) {
         extractionWork = saturatedAdd(extractionWork, w)
         charge(w)
@@ -688,10 +698,7 @@ internal fun mixedIntegerTableauCuts(
 
     val out = ArrayList<ModelCut>(minOf(maxCuts, fracSlots.size))
     val tableauRow = DoubleArray(m)
-    var reader: TableauRowReader? = null
-    var liveOpened = false
-    var fresh: FreshTableauRows? = null
-    var freshDeclined = false
+    val feed = TableauRowFeed(model, basis, live, ExecutionControl.Never, ::noteWork)
     val scratch = if (numericalMode) MixedNumericalScratch(n, m) else null
     val basicSlotOf = if (numericalMode) {
         IntArray(n) { -1 }.also { slots ->
@@ -708,47 +715,12 @@ internal fun mixedIntegerTableauCuts(
             val bvar = basis.basicVars[slot]
 
             val extraction = TimeSource.Monotonic.markNow()
-            var read = false
-            var activeReader: TableauRowReader? = null
-            if (!liveOpened) {
-                liveOpened = true
-                reader = live?.open(::noteWork)
-            }
-            reader?.let {
-                noteWork(it.rowWork)
-                read = it.read(slot, tableauRow)
-                if (read) {
-                    liveRows++
-                    activeReader = it
-                } else {
-                    reader = null
-                }
-            }
-            if (!read) {
-                if (fresh == null && !freshDeclined) {
-                    fresh = FreshTableauRows.create(model, basis, ::noteWork)
-                    freshDeclined = fresh == null
-                }
-                read = fresh?.let { rows ->
-                    noteWork(rows.rowWork)
-                    rows.read(slot, tableauRow)
-                } == true
-                if (read) {
-                    freshRows++
-                    activeReader = fresh
-                }
-            }
+            val reader = feed.read(slot, tableauRow)
             extractionNanos += extraction.elapsedNow().inWholeNanoseconds
-            if (!read || cancellation()) break
+            if (reader == null || cancellation()) break
 
             val rounding = TimeSource.Monotonic.markNow()
             val cut = if (numericalMode) {
-                val solveDelta: ((IntArray, DoubleArray, Int, DoubleArray) -> Boolean)? = activeReader?.let { r ->
-                    { slots, values, count, deltaOut ->
-                        noteWork(r.rowWork)
-                        !cancellation() && r.solveTranspose(slots, values, count, deltaOut)
-                    }
-                }
                 deriveNumericalGmiCut(
                     model = model,
                     basis = basis,
@@ -761,7 +733,10 @@ internal fun mixedIntegerTableauCuts(
                     globalBoundsOnly = globalBoundsOnly,
                     minEfficacy = effectiveMinEfficacy,
                     charge = ::noteWork,
-                    solveDelta = solveDelta,
+                    solveDelta = { slots, values, count, delta ->
+                        noteWork(reader.rowWork)
+                        !cancellation() && reader.solveTranspose(slots, values, count, delta)
+                    },
                 )
             } else {
                 deriveExactGmiCut(
@@ -782,13 +757,13 @@ internal fun mixedIntegerTableauCuts(
             if (cut != null) out.add(cut)
         }
     } finally {
-        fresh?.close()
+        feed.close()
     }
     val metrics = TableauCutMetrics(
-        liveRows = liveRows,
-        freshRows = freshRows,
-        factorizations = if (fresh != null) 1 else 0,
-        declinedFactorizations = if (freshDeclined) 1 else 0,
+        liveRows = feed.liveRows,
+        freshRows = feed.freshRows,
+        factorizations = feed.factorizations,
+        declinedFactorizations = feed.declinedFactorizations,
         extractionWork = extractionWork,
         extractionNanos = extractionNanos,
         gomoryNanos = gomoryNanos,
