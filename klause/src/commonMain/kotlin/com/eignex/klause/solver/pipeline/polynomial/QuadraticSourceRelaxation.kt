@@ -56,22 +56,11 @@ internal class QuadraticSourceRelaxation(
 ) {
     private val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
     private var operation: ExecutionControl = ExecutionControl.Never
-    private fun token(
-        parent: ExecutionControl,
-        stop: () -> ExecutionControl = { operation },
-    ): ExecutionControl = object : ExecutionControl() {
-        override val admission get() = parent.admission
-        override fun isCancelled(): Boolean = parent() || stop()()
-        override val accounting get() = parent.accounting
-        override fun deadline() = parent.deadline()?.let { outer ->
-            stop().deadline()?.let { inner -> minOf(outer, inner) } ?: outer
-        } ?: stop().deadline()
-    }
-    private val polynomial = token(native.polynomial)
-    private val numerical = token(native.numerical)
+    private val polynomial = JoinedStop(native.polynomial) { operation }
+    private val numerical = JoinedStop(native.numerical) { operation }
     val arithmetic = PolynomialArithmetic(polynomial, limits)
     val algebraic = AlgebraicArithmetic(arithmetic)
-    private var fixedPoints: Map<Int, BigFraction>? = null
+    private val pointFixings = PolynomialPointFixings(formula)
 
     fun integerRecession(
         condition: PolynomialCondition,
@@ -100,17 +89,30 @@ internal class QuadraticSourceRelaxation(
         cancellation: ExecutionControl,
     ): RetainedArithmeticCursor<QuadraticRelaxationResult> = boundQuadraticCondition(
         formula, objective, boolCount, numericCount, proposed, limits, native,
-        token(native.polynomial) { cancellation }, token(native.numerical) { cancellation },
-        { step ->
-            if (proposed.bools.isEmpty()) {
-                fixedPoints ?: polynomialPointFixings(formula, step).also { fixedPoints = it }
-            } else {
-                polynomialPointFixings(PolynomialBooleanCondition.apply(formula, proposed.bools, step), step)
-            }
-        },
+        JoinedStop(native.polynomial) { cancellation }, JoinedStop(native.numerical) { cancellation }, pointFixings,
         bnbTuning = bnbTuning,
         lpEngineTuning = lpEngineTuning,
     ) { result, _, _ -> result }
+}
+
+// Work of [parent] that also stops with the control [joined] names at each poll.
+internal class JoinedStop(
+    private val parent: ExecutionControl,
+    private val joined: () -> ExecutionControl,
+) : ExecutionControl(parent) {
+    override fun isCancelled(): Boolean = parent() || joined()()
+    override fun deadline() = parent.deadline()?.let { outer ->
+        joined().deadline()?.let { inner -> minOf(outer, inner) } ?: outer
+    } ?: joined().deadline()
+}
+
+// The coordinates that [formula] fixes to one point under a Boolean condition. The unconditioned answer is kept.
+internal class PolynomialPointFixings(private val formula: PolynomialRealFormula) {
+    private var unconditioned: Map<Int, BigFraction>? = null
+
+    fun under(bools: Map<Int, Boolean>, step: () -> Unit): Map<Int, BigFraction> =
+        if (bools.isEmpty()) unconditioned ?: polynomialPointFixings(formula, step).also { unconditioned = it }
+        else polynomialPointFixings(PolynomialBooleanCondition.apply(formula, bools, step), step)
 }
 
 // Bounds the objective under one condition. `conclude` learns whether the objective image was searched, and runs
@@ -125,7 +127,7 @@ internal fun <R : Any> boundQuadraticCondition(
     native: QuadraticNativeScope,
     polynomial: ExecutionControl,
     numerical: ExecutionControl,
-    pointFixings: (step: () -> Unit) -> Map<Int, BigFraction>,
+    pointFixings: PolynomialPointFixings,
     bnbTuning: BnbTuning = BnbTuning.DEFAULT,
     lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     conclude: (result: QuadraticRelaxationResult, searched: Boolean, AlgebraicArithmetic) -> R,
@@ -137,7 +139,7 @@ internal fun <R : Any> boundQuadraticCondition(
             arithmetic.step()
             val lower = proposed.lower.toMutableMap()
             val upper = proposed.upper.toMutableMap()
-            for ((id, value) in pointFixings(arithmetic::step)) {
+            for ((id, value) in pointFixings.under(proposed.bools, arithmetic::step)) {
                 arithmetic.step()
                 lower[id] = lower[id]?.let { if (it > value) it else value } ?: value
                 upper[id] = upper[id]?.let { if (it < value) it else value } ?: value
