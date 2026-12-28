@@ -20,6 +20,7 @@ import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.NO_SCALING_MIN_MAGNITUDE
 import com.eignex.klause.util.UNIT_ROUNDOFF
+import com.eignex.klause.util.isExactDouble
 import com.eignex.klause.util.isPowerOfTwo
 import com.eignex.klause.util.powerOfTwo
 import com.eignex.klause.util.productTail
@@ -325,9 +326,6 @@ internal object FloatDependentEqualities {
         val extraRhsErr: Double = 0.0,
     )
 
-    private fun isExactLongDouble(value: Long): Boolean =
-        value != Long.MAX_VALUE && value.toDouble().toLong() == value
-
     private fun extractMatrixRow(
         row: MatrixRow,
         origin: Factor?,
@@ -369,10 +367,10 @@ internal object FloatDependentEqualities {
                 val bound = if (unitDiv) row.lower.toDouble() else row.lower.toDouble() / div
                 if (!bound.isFinite()) return null
                 var roundedCoeffs = !unitDiv
-                val roundedBound = !unitDiv || !isExactLongDouble(row.lower)
+                val roundedBound = !unitDiv || !row.lower.isExactDouble()
                 val vals = DoubleArray(n) { k ->
                     val raw = row.coeffs[k]
-                    if (unitDiv && !isExactLongDouble(raw)) roundedCoeffs = true
+                    if (unitDiv && !raw.isExactDouble()) roundedCoeffs = true
                     val v = if (unitDiv) raw.toDouble() else raw.toDouble() / div
                     if (!v.isFinite()) return null
                     v

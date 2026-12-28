@@ -51,6 +51,12 @@ internal fun Double.isAtMost(bound: Long): Boolean = this < TWO_POW_63 && ceil(t
 // Whether `this >= bound`, where converting [bound] to binary64 could round it past this value.
 internal fun Double.isAtLeast(bound: Long): Boolean = this >= -TWO_POW_63 && floor(this).toLong() >= bound
 
+// Whether binary64 holds this integer. The saturating `Double.toLong` would hide `2⁶³ − 1` rounding up.
+internal fun Long.isExactDouble(): Boolean = toDouble().let { it < TWO_POW_63 && it.toLong() == this }
+
+// This value truncated toward zero, or null past `Long`.
+internal fun Double.toLongOrNull(): Long? = if (this >= -TWO_POW_63 && this < TWO_POW_63) toLong() else null
+
 // The integer `value` holds, or null when it holds none strictly between `-2⁶³` and `2⁶³`.
 internal fun exactLongOrNull(value: Double): Long? =
     if (!value.isFinite() || value != floor(value) || abs(value) >= TWO_POW_63) null else value.toLong()

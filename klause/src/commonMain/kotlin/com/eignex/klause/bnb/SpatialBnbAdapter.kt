@@ -55,6 +55,7 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.toInwardLowerDouble
 import com.eignex.klause.util.toInwardUpperDouble
+import com.eignex.klause.util.toLongOrNull
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.arrays.argsortBy
@@ -2144,16 +2145,7 @@ internal class SpatialBnbAdapter(
         if (lo != null && hi != null) {
             if (lo >= hi) return null
             val mid = (lo shr 1) + (hi shr 1) + (lo and hi and 1L)
-            val raw = if (primalValue.isFinite() &&
-                primalValue >= Long.MIN_VALUE.toDouble() &&
-                primalValue < Long.MAX_VALUE.toDouble()
-            ) {
-                val candidate = floor(primalValue).toLong()
-                if (candidate in lo until hi) candidate else mid
-            } else {
-                mid
-            }
-            return raw.coerceIn(lo, hi - 1L)
+            return floor(primalValue).toLongOrNull()?.takeIf { it in lo until hi } ?: mid
         }
         return integerSplit(box, primalValue)?.takeIf { fitsExactIntegerSplit(it, loExact, hiExact) }
             ?: integerSplit(box, box.midpoint())?.takeIf { fitsExactIntegerSplit(it, loExact, hiExact) }

@@ -80,6 +80,7 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.runAll
+import com.eignex.klause.util.toLongOrNull
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -1298,12 +1299,7 @@ internal class ResumableMinimize(
             if (exact.den != BIG_ONE || !exact.num.fitsLong()) return false
             exact.num.toLongExact()
         } else {
-            if (!bestObj.isFinite() || bestObj < Long.MIN_VALUE.toDouble() || bestObj >= 9223372036854775808.0) {
-                return false
-            }
-            val candidate = bestObj.toLong()
-            if (candidate.toDouble() != bestObj) return false
-            candidate
+            bestObj.toLongOrNull()?.takeIf { it.toDouble() == bestObj } ?: return false
         }
         val last = lastOpenCutoff
         if (last != null && value >= last) return false

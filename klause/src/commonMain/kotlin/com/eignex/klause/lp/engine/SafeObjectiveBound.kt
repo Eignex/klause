@@ -1,6 +1,7 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.lowerBoundDouble
+import com.eignex.klause.util.toLongOrNull
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -87,13 +88,8 @@ internal fun LpModel.numericalVariableBound(
     return orientedVariableBound(cert.lowerBound - slackMargin, maximize)
 }
 
-private fun orientedVariableBound(objMin: Double, maximize: Boolean): Long? {
-    val ceilMin = ceil(objMin)
-    if (!ceilMin.isFinite() || ceilMin < Long.MIN_VALUE.toDouble() || ceilMin >= Long.MAX_VALUE.toDouble()) {
-        return null
-    }
-    return orientedVariableBound(ceilMin.toLong(), maximize)
-}
+private fun orientedVariableBound(objMin: Double, maximize: Boolean): Long? =
+    ceil(objMin).toLongOrNull()?.let { orientedVariableBound(it, maximize) }
 
 // The source objective must have an integer lattice. Null on unsupported scaling, overflow or missing finite support.
 internal fun LpModel.exactVariableBound(

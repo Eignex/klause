@@ -35,6 +35,7 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.toLongOrNull
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
@@ -574,9 +575,7 @@ internal fun enclosingCutoff(bound: Double): BigFraction? {
 internal fun enclosingIntegralCutoff(bound: Double): Long? {
     if (!bound.isFinite()) return null
     val enclosed = if (abs(bound) >= MAX_EXACT_INTEGER_DOUBLE) bound.nextUp() else bound
-    val ceiling = ceil(enclosed)
-    if (!ceiling.isFinite() || ceiling < Long.MIN_VALUE.toDouble() || ceiling >= Long.MAX_VALUE.toDouble()) return null
-    return ceiling.toLong()
+    return ceil(enclosed).toLongOrNull()
 }
 
 internal fun LpEngine.sourceObjectiveCutoff(
