@@ -50,6 +50,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.incompleteReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.SourceFiniteControls
 import com.eignex.klause.solver.neighborhood.JointRepairObservation
@@ -810,7 +811,7 @@ private fun completeOptimize(
     elapsedMs = start.elapsedNow().inWholeMilliseconds,
     unboundedDirection = (result as? MinimizeResult.Unbounded)?.direction,
     nativeSourceMinimum = nativeSource,
-    terminationReason = result.incompleteReason(),
+    terminationReason = result.incompleteReason,
     gapBound = (result as? MinimizeResult.Optimal)?.gapBound,
 ).also { it.bestScore = result.objectiveValue }
 
@@ -826,12 +827,6 @@ internal fun MinimizeResult.finitePortfolioVerdict(): FiniteExecutionVerdict = w
     is MinimizeResult.BestFound -> FiniteExecutionVerdict.BEST_FOUND
     is MinimizeResult.Infeasible -> FiniteExecutionVerdict.UNSAT
     is MinimizeResult.Unknown -> FiniteExecutionVerdict.UNKNOWN
-}
-
-private fun MinimizeResult.incompleteReason(): TerminationReason? = when (this) {
-    is MinimizeResult.Unknown -> reason
-    is MinimizeResult.BestFound -> reason
-    else -> null
 }
 
 private fun localSearchDryRun(pool: List<() -> LocalSearchRecipe>?): FiniteExecutionResult.DryRun {

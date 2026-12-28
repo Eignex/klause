@@ -12,19 +12,16 @@ import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.neighborhood.exactNeighborhoodWorker
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
-import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.incompleteOpenExecution
-import com.eignex.klause.solver.open.preparationStopReason
-import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.open.startRefusal
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 
@@ -42,8 +39,7 @@ internal fun linearNeighborhoodInvocation(
     val count = cores.coerceAtLeast(1)
     val stop = params.cancellation or params.timeout
     val prepared = preparedSource ?: model.prepareExecutionPlan(objective, cancellation = stop)
-    if (stop() || prepared.decline == PreparedPlanDecline.RESOURCE) return incompleteOpenExecution(objective,
-        if (stop()) params.preparationStopReason(stop) else TerminationReason.BudgetExhausted)
+    params.startRefusal(prepared, stop)?.let { return incompleteOpenExecution(objective, it) }
     val source = prepared.originalSource as? Problem ?: model
     val identity = ModelIdentity.of(source, objective)
     val context = sourceObjective?.context
@@ -52,12 +48,7 @@ internal fun linearNeighborhoodInvocation(
     val factories = List(count) { index ->
         PortfolioArmFactory(prepared, index, if (adaptive) ArmFamily.Lns else ArmFamily.LocalSearch,
             binding = { SourceWorkerBinding(binding, provesResults = it.permitsSourceProofs) }) { slot ->
-            val local = params.copy(openWorkLimit = slot.nativeAllowance(params.openWorkLimit),
-                maxLeaves = slot.nativeAllowance(params.maxLeaves),
-                maxDecisions = slot.nativeAllowance(params.maxDecisions),
-                maxFlips = slot.heuristicAllowance(params.maxFlips),
-                maxInstructions = params.maxInstructions?.let(slot::heuristicAllowance),
-                nodeBudget = slot.nodeBudget)
+            val local = params.within(slot)
             lateinit var worker: PortfolioWorker
             val adapter = slot.own(OpenExactNeighborhood(source, local, objective, prepared, lpTuning,
                 invocation = { worker.evidenceInvocation }))
@@ -82,13 +73,8 @@ internal fun linearNeighborhoodInvocation(
     return portfolio.use {
         if (objective == null) {
             val result = it.solve(stop)
-            return@use OpenTheoryExecution.Satisfy(when (result) {
-                is SolveResult.Sat -> OpenTheoryResult.Sat(
-                    OpenTheoryAssignment.Sampled(result.assignment), result.stats,
-                )
-                is SolveResult.Unsat -> error("a heuristic neighborhood cannot refute the source")
-                is SolveResult.Unknown -> OpenTheoryResult.Unknown(result.reason, result.stats)
-            })
+            check(result !is SolveResult.Unsat) { "a heuristic neighborhood cannot refute the source" }
+            return@use OpenTheoryExecution.Satisfy(result.openResult())
         }
         val values = sourceObjective ?: OpenSourceObjective(objective)
         val incumbents = values.incumbents()

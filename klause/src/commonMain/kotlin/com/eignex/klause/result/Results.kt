@@ -205,3 +205,11 @@ internal fun MinimizeResult.withStats(stats: SolveStats): MinimizeResult = when 
     is MinimizeResult.Infeasible -> copy(stats = stats)
     is MinimizeResult.Unknown -> copy(stats = stats)
 }
+
+// Why a verdict that settles nothing stopped, or null for one that settles the search.
+internal val MinimizeResult.incompleteReason: TerminationReason?
+    get() = when (this) {
+        is MinimizeResult.BestFound -> reason
+        is MinimizeResult.Unknown -> reason
+        is MinimizeResult.Optimal, is MinimizeResult.Unbounded, is MinimizeResult.Infeasible -> null
+    }

@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.linear
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.incompleteReason
 import com.eignex.klause.util.ExecutionControl
 
 internal class OpenLinearPortfolioSearch(val native: LinearPortfolioSearch) : ResumableSearch by native {
@@ -23,11 +24,7 @@ internal class OpenLinearPortfolioSearch(val native: LinearPortfolioSearch) : Re
     }
 
     private fun incompleteReason(result: MinimizeResult): TerminationReason {
-        val reason = when (result) {
-            is MinimizeResult.BestFound -> result.reason
-            is MinimizeResult.Unknown -> result.reason
-            else -> TerminationReason.Unsupported
-        }
+        val reason = result.incompleteReason ?: TerminationReason.Unsupported
         return if (reason == TerminationReason.SearchExhausted) TerminationReason.Unsupported else reason
     }
 }

@@ -10,7 +10,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -58,11 +58,7 @@ internal fun solveIndependentFinite(
         return OpenTheoryExecution.Satisfy(
             OpenTheoryResult.Unknown(params.preparationStopReason(stop), SolveStats.EMPTY))
     }
-    return OpenTheoryExecution.Satisfy(when (result) {
-        is SolveResult.Sat -> OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(result.assignment), result.stats)
-        is SolveResult.Unsat -> OpenTheoryResult.Unsat(result.stats)
-        is SolveResult.Unknown -> OpenTheoryResult.Unknown(result.reason, result.stats)
-    })
+    return OpenTheoryExecution.Satisfy(result.openResult())
 }
 
 internal fun joinIndependentWitnesses(
