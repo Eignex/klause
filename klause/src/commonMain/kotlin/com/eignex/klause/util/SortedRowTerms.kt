@@ -3,6 +3,8 @@ package com.eignex.klause.util
 import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntLongMap
+import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.numbers.BigFraction
 
 internal inline fun <reified T> sortedRowTerms(
     coefficients: Map<Int, T>,
@@ -45,6 +47,12 @@ internal fun sortedRowTerms(coefficients: MutableIntLongMap): Pair<IntArray, Lon
     }
     val columns = nonzero.toIntArray().apply { sort() }
     return columns to LongArray(columns.size) { coefficients.getOrDefault(columns[it], 0L) }
+}
+
+// A column whose coefficients cancel leaves the map.
+internal fun MutableIntObjectMap<BigFraction>.addTerm(column: Int, coefficient: BigFraction) {
+    val sum = get(column)?.plus(coefficient) ?: coefficient
+    if (sum.isZero) remove(column) else put(column, sum)
 }
 
 // Null when the columns already ascend strictly.

@@ -1,6 +1,7 @@
 package com.eignex.klause.util
 
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.sortedKeys
 
 // The polynomial's logical length need not fit a dense allocation. Ownership of entries is transferred.
 internal class SparseCoefficients<T : Any>(
@@ -8,11 +9,7 @@ internal class SparseCoefficients<T : Any>(
     private val zero: T,
     private val entries: MutableIntObjectMap<T>,
 ) : AbstractList<T>(), RandomAccess {
-    private val degrees = IntArray(entries.size).also { keys ->
-        var index = 0
-        entries.forEach { degree, _ -> keys[index++] = degree }
-        keys.sort()
-    }
+    private val degrees = entries.sortedKeys()
     val storedCount: Int get() = degrees.size
     val storedDegree: Int get() = degrees.lastOrNull() ?: -1
 

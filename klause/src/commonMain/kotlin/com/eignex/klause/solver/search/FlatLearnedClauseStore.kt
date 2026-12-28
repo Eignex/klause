@@ -707,9 +707,7 @@ internal class FlatLearnedClauseStore(
             reclaimDenseLimit = denseWatches.size
             reclaimWatchIdx = 0
             reclaimWatchListCursor = -1
-            reclaimSparseKeys = sparseWatches?.let { map ->
-                IntArrayList(map.size).also { keys -> map.forEach { k, _ -> keys.add(k) } }.toIntArray()
-            }
+            reclaimSparseKeys = sparseWatches?.keysToIntArray()
             reclaimSparseIdx = 0
             reclaimUnitsSwept = false
         }

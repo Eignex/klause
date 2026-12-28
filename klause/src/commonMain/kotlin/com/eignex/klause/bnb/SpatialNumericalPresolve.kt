@@ -10,6 +10,7 @@ import com.eignex.klause.util.isExactProduct
 import com.eignex.klause.util.isExactSum
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
+import com.eignex.util.collections.sortedKeys
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 
@@ -219,10 +220,7 @@ internal object SpatialNumericalPresolve {
                 if (row.exactLower != null && !isExactly(row.lower, row.exactLower)) return null
                 if (row.exactUpper != null && !isExactly(row.upper, row.exactUpper)) return null
             }
-            val outCols = IntArray(merged.size)
-            var pos = 0
-            merged.forEach { c, _ -> outCols[pos++] = c }
-            outCols.sort()
+            val outCols = merged.sortedKeys()
             val outCoeffs = DoubleArray(outCols.size) { merged.getOrDefault(outCols[it], 0.0) }
             val nextExactLo = if (constShift == 0.0) {
                 row.exactLower

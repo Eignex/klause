@@ -151,10 +151,7 @@ internal class BinPackingInvariant(
                 if (s > 0L) aggregated.put(bins[i], aggregated.getOrDefault(bins[i], 0L) + s)
             }
             varSizes = aggregated
-            val vars = IntArray(aggregated.size)
-            var idx = 0
-            aggregated.forEach { v, _ -> vars[idx++] = v }
-            uniqueVars = vars
+            uniqueVars = aggregated.keysToIntArray()
         } else {
             varSizes = MutableIntLongMap()
             uniqueVars = bins.distinct().toIntArray()

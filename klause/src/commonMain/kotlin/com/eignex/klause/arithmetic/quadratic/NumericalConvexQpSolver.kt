@@ -8,6 +8,7 @@ import com.eignex.klause.util.isExactSum
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
+import com.eignex.util.collections.sortedKeys
 import kotlin.math.abs
 import kotlin.math.max
 import kotlin.math.min
@@ -304,10 +305,7 @@ internal object NumericalConvexQpSolver {
                 val r = rs[k]
                 colAccum.put(r, colAccum.getOrDefault(r, 0.0) + vs[k])
             }
-            val sortedR = IntArray(colAccum.size)
-            var out = 0
-            colAccum.forEach { r, _ -> sortedR[out++] = r }
-            sortedR.sort()
+            val sortedR = colAccum.sortedKeys()
             val sortedV = DoubleArray(sortedR.size) { colAccum.getOrDefault(sortedR[it], 0.0) }
             coalescedRows[c] = sortedR
             coalescedVals[c] = sortedV
