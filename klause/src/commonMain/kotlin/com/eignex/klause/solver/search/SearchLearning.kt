@@ -59,6 +59,14 @@ internal class SearchLearning(
 
     fun explanationOf(index: Int): SearchExplanation = store.explanationOf(index)
 
+    fun chargeExplanation(index: Int) = store.chargeExplanation(index)
+
+    // An active reason pins its clause against retirement until the assignment is retracted.
+    fun copyReason(variable: Int): SearchExplanation? {
+        val id = reasonClauseOf(variable)
+        return if (id < 0) null else store.copyExplanation(id)
+    }
+
     fun onConflict(asserting: Boolean) {
         if (asserting) assertingConflicts++ else nonAssertingConflicts++
     }

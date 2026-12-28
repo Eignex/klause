@@ -153,9 +153,17 @@ internal class FlatLearnedClauseStore(
     }
 
     fun explanationOf(id: Int): SearchExplanation {
+        chargeExplanation(id)
+        return copyExplanation(id)
+    }
+
+    fun chargeExplanation(id: Int) {
+        activeMeter()?.charge(clauseLength[id].toLong() + 4L)
+    }
+
+    fun copyExplanation(id: Int): SearchExplanation {
         val start = clauseStart[id]
         val len = clauseLength[id]
-        activeMeter()?.charge(len.toLong() + 4L)
         return SearchExplanation(literalPool.copyOfRange(start, start + len))
     }
 

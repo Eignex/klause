@@ -205,12 +205,17 @@ class SearchSession(
     override fun intUpperBoundPremise(variable: Int): SearchAtomPremise = trail.upperPremise(variable)
 
     /** Clause-form reason for the current assignment of [variable], or null when it is a decision. */
-    fun reasonFor(variable: Int): SearchExplanation? = trail.reasonFor(variable)
+    fun reasonFor(variable: Int): SearchExplanation? {
+        trail.reasonFor(variable)?.let { return it }
+        val reason = namedExplanation(learning.copyReason(variable)) ?: return null
+        trail.retainReason(variable, reason)
+        return reason
+    }
 
     internal fun supportsNativeBooleanAnalysis(variable: Int, owner: SearchComponent, booleanCount: Int): Boolean {
         val publisher = trail.publisherOf(variable)
         if (publisher != null && publisher !== owner) return false
-        return trail.reasonFor(variable)?.literals?.all { (it ushr 1) < booleanCount } != false
+        return reasonFor(variable)?.literals?.all { (it ushr 1) < booleanCount } != false
     }
 
     override fun imply(literal: Int, explanation: SearchExplanation): ComponentResult =
@@ -709,7 +714,7 @@ class SearchSession(
 
     // A component-supplied reason is retained so a second resolution through the literal does not rebuild it.
     private fun reasonOf(variable: Int, implied: Int): SearchExplanation? {
-        trail.reasonFor(variable)?.let {
+        reasonFor(variable)?.let {
             learning.onReasonUsed(variable, this)
             return it
         }
@@ -1333,7 +1338,13 @@ class SearchSession(
     override fun levelOf(literal: Int): Int = trail.levelOf(literal)
 
     override fun implied(clause: Int, literal: Int): ComponentResult {
-        val result = imply(literal, learning.explanationOf(clause))
+        val result = if (activeComponent == null && trail.rawBoolValue(literal ushr 1) == UNASSIGNED) {
+            // Charge at propagation so the work budget is independent of when a reason is read.
+            learning.chargeExplanation(clause)
+            assignImplied(literal, null)
+        } else {
+            imply(literal, learning.explanationOf(clause))
+        }
         if (result !is ComponentResult.Indeterminate) learning.implied(clause, literal)
         return result
     }
