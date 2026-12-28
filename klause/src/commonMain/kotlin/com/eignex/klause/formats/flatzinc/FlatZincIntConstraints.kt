@@ -22,12 +22,13 @@ internal fun intComparison(name: String): Pair<LinearOp, Int>? =
 private fun FlatZincCompiler.comparisonOf(c: FznConstraint): Pair<LinearOp, Int> =
     intComparison(c.name) ?: failHere("unhandled int comparison `${c.name}`")
 
-internal fun FlatZincCompiler.emitIntCmp(c: FznConstraint) {
-    expectArity(c, 2)
+internal fun FlatZincCompiler.emitIntCmp(c: FznConstraint, reified: Boolean) {
+    expectArity(c, if (reified) 3 else 2)
     val a = resolveIntVar(c.args[0])
     val b = resolveIntVar(c.args[1])
+    val reifyLit = if (reified) resolveBoolLit(c.args[2]) else null
     val (op, bound) = comparisonOf(c)
-    factors.add(Linear(intArrayOf(1, -1), intArrayOf(a, b), op, bound))
+    postLinear(longArrayOf(1L, -1L), intArrayOf(a, b), op, bound.toLong(), reifyLit)
 }
 
 // A non-null reifyLit's variable channels the relation's truth.
@@ -158,17 +159,6 @@ internal fun FlatZincCompiler.emitArrayIntElement(c: FznConstraint, varArray: Bo
         return
     }
     factors.add(Element(idx = idx, result = result, arr = arr, arrIsVars = varArray, indexOffset = 1))
-}
-
-internal fun FlatZincCompiler.emitIntCmpReif(c: FznConstraint) {
-    expectArity(c, 3)
-    val a = resolveIntVar(c.args[0])
-    val b = resolveIntVar(c.args[1])
-    val r = Lit.variable(resolveBoolLit(c.args[2]))
-    val coeffs = intArrayOf(1, -1)
-    val vars = intArrayOf(a, b)
-    val (op, bound) = comparisonOf(c)
-    factors.add(Linear.reified(Lit.make(r, true), coeffs, vars, op, bound))
 }
 
 internal fun FlatZincCompiler.emitIntCmpImp(c: FznConstraint) {

@@ -8,7 +8,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.SetLayout
 import com.eignex.klause.lowering.addClause
-import com.eignex.klause.lowering.channelBoolTo01
 import com.eignex.klause.lowering.forEachMember
 import com.eignex.klause.lowering.literal
 import com.eignex.klause.model.PbOp
@@ -83,30 +82,16 @@ internal fun FlatZincCompiler.emitSetPartitionInto(c: FznConstraint) {
 internal fun FlatZincCompiler.emitSetCard(c: FznConstraint) {
     expectArity(c, 2)
     val s = resolveSetVar(c.args[0])
+    val lits = IntArray(s.indicatorBoolIds.size) { Lit.make(s.indicatorBoolIds[it], true) }
     when (val nExpr = c.args[1]) {
-        is FznExpr.IntLit -> {
-            val coeffs = LongArray(s.indicatorBoolIds.size) { 1L }
-            val lits = IntArray(s.indicatorBoolIds.size) { Lit.make(s.indicatorBoolIds[it], true) }
-            factors.add(
-                PseudoBoolean(
-                    coeffs,
-                    lits,
-                    PbOp.EQ,
-                    nExpr.value,
-                ),
-            )
-        }
+        is FznExpr.IntLit ->
+            factors.add(PseudoBoolean(LongArray(lits.size) { 1L }, lits, PbOp.EQ, nExpr.value))
 
         is FznExpr.Ident -> {
             val nVar = resolveIntVar(nExpr)
-            val channels = IntArray(s.indicatorBoolIds.size) { i ->
-                val ch = newInt(0L, 1L)
-                channelBoolTo01(factors, s.indicatorBoolIds[i], ch)
-                ch
-            }
+            val channels = channelBoolsToInts(lits)
             val coefs = IntArray(channels.size + 1) { if (it < channels.size) 1 else -1 }
-            val vars = IntArray(channels.size + 1) { if (it < channels.size) channels[it] else nVar }
-            factors.add(Linear(coefs, vars, LinearOp.EQ, 0))
+            factors.add(Linear(coefs, channels + nVar, LinearOp.EQ, 0))
         }
 
         else -> failHere("set_card: second arg must be int var or constant, got ${nExpr::class.simpleName}")

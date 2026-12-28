@@ -21,6 +21,8 @@ private class InternedTransitions(
 
     // Numbers a state that no transition names after the others.
     fun stateId(name: String): Int = states.intern(name) + 1
+
+    fun touchedBy(ids: IntArray): BooleanArray = BooleanArray(numStates + 1).also { for (id in ids) it[id] = true }
 }
 
 private fun trimStart(s: String, from: Int, to: Int): Int {
@@ -158,12 +160,8 @@ private fun mddRoot(numStates: Int, isSrc: BooleanArray, isDst: BooleanArray): I
 // Flattened-DFA fallback: a sparse automaton over the mdd's states (the sinks are the accepting set).
 private fun buildMddAutomaton(trs: InternedTransitions): SparseAutomaton {
     val q = trs.numStates
-    val isSrc = BooleanArray(q + 1)
-    val isDst = BooleanArray(q + 1)
-    for (k in trs.srcIds.indices) {
-        isSrc[trs.srcIds[k]] = true
-        isDst[trs.dstIds[k]] = true
-    }
+    val isSrc = trs.touchedBy(trs.srcIds)
+    val isDst = trs.touchedBy(trs.dstIds)
     val q0 = mddRoot(q, isSrc, isDst)
     if (q0 == -1) throw UnsupportedXcsp3Exception("mdd: no root node")
     val accepting = IntArrayList()
@@ -175,13 +173,7 @@ private fun buildMddAutomaton(trs: InternedTransitions): SparseAutomaton {
 private fun layerMdd(trs: InternedTransitions): LayeredMddData? {
     val q = trs.numStates
     val nEdges = trs.srcIds.size
-    val isSrc = BooleanArray(q + 1)
-    val isDst = BooleanArray(q + 1)
-    for (k in 0 until nEdges) {
-        isSrc[trs.srcIds[k]] = true
-        isDst[trs.dstIds[k]] = true
-    }
-    val root = mddRoot(q, isSrc, isDst)
+    val root = mddRoot(q, trs.touchedBy(trs.srcIds), trs.touchedBy(trs.dstIds))
     if (root == -1) return null
 
     // CSR adjacency (dst per src) for the layering BFS.

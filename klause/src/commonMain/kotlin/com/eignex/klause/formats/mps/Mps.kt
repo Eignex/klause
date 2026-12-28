@@ -100,12 +100,6 @@ object Mps {
             val len = ends[index] - start
             return len == expected.length && line.regionMatches(start, expected, 0, len, ignoreCase = false)
         }
-
-        fun equalsIgnoreCase(line: String, index: Int, expected: String): Boolean {
-            val start = starts[index]
-            val len = ends[index] - start
-            return len == expected.length && line.regionMatches(start, expected, 0, len, ignoreCase = true)
-        }
     }
 
     private class NameTable<T : Any> {
@@ -367,26 +361,10 @@ object Mps {
             .withExtensions(extensions).withQuadratics(quadratics?.capture())
     }
 
-    private fun openSection(fields: List<String>): Section = when (fields[0].uppercase()) {
-        "NAME" -> Section.NAME
-        "OBJSENSE" -> Section.OBJSENSE
-        "ROWS" -> Section.ROWS
-        "LAZYCONS" -> Section.LAZYCONS
-        "USERCUTS" -> Section.USERCUTS
-        "COLUMNS" -> Section.COLUMNS
-        "RHS" -> Section.RHS
-        "RANGES" -> Section.RANGES
-        "BOUNDS" -> Section.BOUNDS
-        "INDICATORS" -> Section.INDICATORS
-        "SOS" -> Section.SOS
-        "GENCONS" -> Section.GENCONS
-        "QUADOBJ" -> Section.QUADOBJ
-        "QMATRIX" -> Section.QMATRIX
-        "QCMATRIX" -> Section.QCMATRIX
-        "NLOBJ" -> Section.NLOBJ
-        "NLCONS" -> Section.NLCONS
-        "ENDATA" -> Section.ENDATA
-        else -> throw MpsFormatException("unknown section header '${fields[0]}'")
+    private fun openSection(fields: List<String>): Section {
+        val header = fields[0].uppercase()
+        return Section.entries.firstOrNull { it != Section.NONE && it.name == header }
+            ?: throw MpsFormatException("unknown section header '${fields[0]}'")
     }
 
     private fun matrixRow(fields: List<String>, rows: NameTable<Row>): String {
@@ -399,19 +377,18 @@ object Mps {
         return name
     }
 
-    private fun isSenseValue(line: String, fields: LineFields): Boolean = fields.count == 1 && (
-        fields.equalsIgnoreCase(line, 0, "MIN") ||
-            fields.equalsIgnoreCase(line, 0, "MINIMIZE") ||
-            fields.equalsIgnoreCase(line, 0, "MAX") ||
-            fields.equalsIgnoreCase(line, 0, "MAXIMIZE")
-        )
+    private fun isSenseValue(line: String, fields: LineFields): Boolean =
+        fields.count == 1 && senseNamed(fields.text(line, 0)) != null
+
+    private fun senseNamed(value: String): ObjectiveSense? = when (value.uppercase()) {
+        "MIN", "MINIMIZE" -> ObjectiveSense.MINIMIZE
+        "MAX", "MAXIMIZE" -> ObjectiveSense.MAXIMIZE
+        else -> null
+    }
 
     private fun readSense(fields: List<String>, declared: ObjectiveSense?): ObjectiveSense {
-        val sense = when (fields.singleOrNull()?.uppercase()) {
-            "MIN", "MINIMIZE" -> ObjectiveSense.MINIMIZE
-            "MAX", "MAXIMIZE" -> ObjectiveSense.MAXIMIZE
-            else -> mpsError("unknown OBJSENSE value '${fields.joinToString(" ")}'")
-        }
+        val sense = fields.singleOrNull()?.let(::senseNamed)
+            ?: mpsError("unknown OBJSENSE value '${fields.joinToString(" ")}'")
         if (declared != null && declared != sense) mpsError("contradictory OBJSENSE values")
         return sense
     }

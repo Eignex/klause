@@ -358,20 +358,12 @@ internal object AmplNlWitnessChecker {
                     val zeroVal = DirectVal(RealBox.ZERO, BigFraction.ZERO)
                     val actNonneg = compareLe(zeroVal, activity, absTol)
                     val actNonpos = compareLe(activity, zeroVal, absTol)
-                    val actZero = kleeneAnd(actNonneg, actNonpos)
-                    val compTruth = when {
-                        rb.lower && rb.upper -> kleeneOr(
-                            kleeneOr(
-                                if (atLower) actNonneg else CondTruth.FALSE,
-                                if (atUpper) actNonpos else CondTruth.FALSE,
-                            ),
-                            actZero,
-                        )
-                        rb.lower -> kleeneOr(if (atLower) actNonneg else CondTruth.FALSE, actZero)
-                        rb.upper -> kleeneOr(if (atUpper) actNonpos else CondTruth.FALSE, actZero)
-                        else -> actZero
-                    }
-                    when (compTruth) {
+                    val actZero = kleeneNot(kleeneOr(kleeneNot(actNonneg), kleeneNot(actNonpos)))
+                    val atEnd = kleeneOr(
+                        if (atLower) actNonneg else CondTruth.FALSE,
+                        if (atUpper) actNonpos else CondTruth.FALSE,
+                    )
+                    when (kleeneOr(atEnd, actZero)) {
                         CondTruth.TRUE -> Unit
                         CondTruth.FALSE, CondTruth.UNDEFINED -> return AmplNlWitnessCheck.Rejected(
                             "complementarity row $i violated",
@@ -1198,117 +1190,92 @@ internal object AmplNlWitnessChecker {
             } else if (res != null) {
                 exprResult = null
                 if (frames.isEmpty()) return res
+                val value = (res as? EvalResult.Value)?.value
+                if (value == null) {
+                    when (val failed = frames.removeLast()) {
+                        is EvalFrame.CommonBody -> finishCommon(failed.index, res)
+                        is EvalFrame.CommonLinear -> finishCommon(failed.index, res)
+                        is EvalFrame.Piecewise, is EvalFrame.EagerOp, is EvalFrame.CountEq -> exprResult = res
+                        else ->
+                            condResult =
+                                if (res == EvalResult.Undefined) CondTruth.UNDEFINED else CondTruth.INDETERMINATE
+                    }
+                    continue
+                }
                 when (val frame = frames.last()) {
                     is EvalFrame.CommonBody -> {
                         frames.removeLast()
-                        val base = (res as? EvalResult.Value)?.value
-                        if (base == null) {
-                            finishCommon(frame.index, res)
-                        } else if (frame.def.linear.isEmpty()) {
-                            finishCommonValue(frame.index, base)
+                        val next = nextNonZeroTerm(frame.def.linear, 0)
+                        if (next >= 0) {
+                            frames.addLast(
+                                EvalFrame.CommonLinear(frame.index, frame.def.linear, next, value.box, value.exact),
+                            )
+                            currentExpr = DirectExpr.Var(frame.def.linear[next].first)
                         } else {
-                            val next = nextNonZeroTerm(frame.def.linear, 0)
-                            if (next < 0) {
-                                finishCommonValue(frame.index, sumValue(base.box, base.exact))
-                            } else {
-                                frames.addLast(
-                                    EvalFrame.CommonLinear(frame.index, frame.def.linear, next, base.box, base.exact),
-                                )
-                                currentExpr = DirectExpr.Var(frame.def.linear[next].first)
-                            }
+                            val sum = if (frame.def.linear.isEmpty()) value else sumValue(value.box, value.exact)
+                            finishCommonValue(frame.index, sum)
                         }
                     }
                     is EvalFrame.CommonLinear -> {
-                        val termVal = (res as? EvalResult.Value)?.value
-                        if (termVal == null) {
-                            frames.removeLast()
-                            finishCommon(frame.index, res)
+                        val coeff = frame.linear[frame.cursor].second
+                        frame.box = frame.box.plusOutward(enclosure(coeff).timesOutward(value.box))
+                        frame.exact = point.exactAdd(frame.exact, point.exactMul(coeff, value.exact))
+                        val next = nextNonZeroTerm(frame.linear, frame.cursor + 1)
+                        if (next >= 0) {
+                            frame.cursor = next
+                            currentExpr = DirectExpr.Var(frame.linear[next].first)
                         } else {
-                            val coeff = frame.linear[frame.cursor].second
-                            frame.box = frame.box.plusOutward(enclosure(coeff).timesOutward(termVal.box))
-                            frame.exact = point.exactAdd(frame.exact, point.exactMul(coeff, termVal.exact))
-                            val next = nextNonZeroTerm(frame.linear, frame.cursor + 1)
-                            if (next >= 0) {
-                                frame.cursor = next
-                                currentExpr = DirectExpr.Var(frame.linear[next].first)
-                            } else {
-                                frames.removeLast()
-                                finishCommonValue(frame.index, sumValue(frame.box, frame.exact))
-                            }
+                            frames.removeLast()
+                            finishCommonValue(frame.index, sumValue(frame.box, frame.exact))
                         }
                     }
                     is EvalFrame.Piecewise -> {
                         frames.removeLast()
-                        val xVal = (res as? EvalResult.Value)?.value
-                        exprResult = if (xVal == null) res else evalPiecewiseValue(frame.expr, xVal, point)
+                        exprResult = evalPiecewiseValue(frame.expr, value, point)
                     }
                     is EvalFrame.EagerOp -> {
-                        val value = (res as? EvalResult.Value)?.value
-                        if (value == null) {
-                            frames.removeLast()
-                            exprResult = res
+                        frame.values.add(value)
+                        if (frame.nextIndex < frame.args.size) {
+                            currentExpr = frame.args[frame.nextIndex++]
                         } else {
-                            frame.values.add(value)
-                            if (frame.nextIndex < frame.args.size) {
-                                currentExpr = frame.args[frame.nextIndex++]
-                            } else {
-                                frames.removeLast()
-                                exprResult = applyEagerOp(frame.opcode, frame.values, point)
-                            }
+                            frames.removeLast()
+                            exprResult = applyEagerOp(frame.opcode, frame.values, point)
                         }
                     }
                     is EvalFrame.CountEq -> {
-                        val value = (res as? EvalResult.Value)?.value
                         val target = frame.target
-                        if (value == null) {
-                            frames.removeLast()
-                            exprResult = res
-                        } else if (target == null) {
-                            frame.target = value
-                            currentExpr = tally(frame, CondTruth.FALSE)
-                        } else {
-                            currentExpr = tally(frame, compareEq(value, target))
-                        }
+                        if (target == null) frame.target = value
+                        currentExpr = tally(frame, if (target == null) CondTruth.FALSE else compareEq(value, target))
                     }
                     is EvalFrame.Compare -> {
-                        val value = (res as? EvalResult.Value)?.value
                         val a = frame.left
-                        if (value == null) {
-                            frames.removeLast()
-                            condResult = res.truth(::truthOfValue)
-                        } else if (a == null) {
+                        if (a == null) {
                             frame.left = value
                             currentExpr = frame.right
                         } else {
                             frames.removeLast()
                             condResult = when (frame.opcode) {
-                                22 -> compareLt(a, value)
+                                22 -> kleeneNot(compareLe(value, a))
                                 23 -> compareLe(a, value)
                                 24 -> compareEq(a, value)
                                 28 -> compareLe(value, a)
-                                29 -> compareLt(value, a)
+                                29 -> kleeneNot(compareLe(a, value))
                                 else -> compareNe(a, value)
                             }
                         }
                     }
                     is EvalFrame.AllDiff -> {
-                        val value = (res as? EvalResult.Value)?.value
-                        if (value == null) {
-                            frames.removeLast()
-                            condResult = res.truth(::truthOfValue)
+                        frame.values.add(value)
+                        if (frame.nextIndex < frame.args.size) {
+                            currentExpr = frame.args[frame.nextIndex++]
                         } else {
-                            frame.values.add(value)
-                            if (frame.nextIndex < frame.args.size) {
-                                currentExpr = frame.args[frame.nextIndex++]
-                            } else {
-                                frames.removeLast()
-                                condResult = checkAllDifferent(frame.values, point)
-                            }
+                            frames.removeLast()
+                            condResult = checkAllDifferent(frame.values, point)
                         }
                     }
                     EvalFrame.TruthOfExpr -> {
                         frames.removeLast()
-                        condResult = res.truth(::truthOfValue)
+                        condResult = truthOfValue(value)
                     }
                     else -> error("unexpected expression frame $frame")
                 }
@@ -1628,40 +1595,31 @@ internal object AmplNlWitnessChecker {
         }
     }
 
-    @Suppress("CyclomaticComplexMethod", "ReturnCount")
-    private fun checkUnaryDomain(op: NonlinearOperator, v: DirectVal): EvalResult? {
-        val ex = v.exact
-        return when (op) {
-            NonlinearOperator.Sqrt -> when {
-                ex != null -> if (ex.signum() < 0) EvalResult.Undefined else null
-                v.box.upper < 0.0 -> EvalResult.Undefined
-                v.box.lower < 0.0 -> EvalResult.Indeterminate
-                else -> null
-            }
-            NonlinearOperator.Log, is NonlinearOperator.LogBase -> when {
-                ex != null -> if (ex.signum() <= 0) EvalResult.Undefined else null
-                v.box.upper <= 0.0 -> EvalResult.Undefined
-                v.box.lower <= 0.0 -> EvalResult.Indeterminate
-                else -> null
-            }
-            NonlinearOperator.Asin, NonlinearOperator.Acos -> when {
-                ex != null -> if (ex < BigFraction.MINUS_ONE || ex > BigFraction.ONE) EvalResult.Undefined else null
-                v.box.upper < -1.0 || v.box.lower > 1.0 -> EvalResult.Undefined
-                v.box.lower < -1.0 || v.box.upper > 1.0 -> EvalResult.Indeterminate
-                else -> null
-            }
-            NonlinearOperator.Acosh -> when {
-                ex != null -> if (ex < BigFraction.ONE) EvalResult.Undefined else null
-                v.box.upper < 1.0 -> EvalResult.Undefined
-                v.box.lower < 1.0 -> EvalResult.Indeterminate
-                else -> null
-            }
-            NonlinearOperator.Atanh -> when {
-                ex != null -> if (ex <= BigFraction.MINUS_ONE || ex >= BigFraction.ONE) EvalResult.Undefined else null
-                v.box.upper <= -1.0 || v.box.lower >= 1.0 -> EvalResult.Undefined
-                v.box.lower <= -1.0 || v.box.upper >= 1.0 -> EvalResult.Indeterminate
-                else -> null
-            }
+    private fun checkUnaryDomain(op: NonlinearOperator, v: DirectVal): EvalResult? = when (op) {
+        NonlinearOperator.Sqrt -> domainError(v, BigFraction.ZERO, null, open = false)
+        NonlinearOperator.Log, is NonlinearOperator.LogBase -> domainError(v, BigFraction.ZERO, null, open = true)
+        NonlinearOperator.Asin, NonlinearOperator.Acos ->
+            domainError(v, BigFraction.MINUS_ONE, BigFraction.ONE, open = false)
+        NonlinearOperator.Acosh -> domainError(v, BigFraction.ONE, null, open = false)
+        NonlinearOperator.Atanh -> domainError(v, BigFraction.MINUS_ONE, BigFraction.ONE, open = true)
+        else -> null
+    }
+
+    // How [v] leaves the domain between the ends, which an [open] domain excludes. Null when it stays inside.
+    private fun domainError(v: DirectVal, least: BigFraction, greatest: BigFraction?, open: Boolean): EvalResult? {
+        val exact = v.exact
+        if (exact != null) {
+            val outside = exact < least || (greatest != null && exact > greatest) ||
+                (open && (exact == least || exact == greatest))
+            return if (outside) EvalResult.Undefined else null
+        }
+        val low = least.toDouble()
+        val high = greatest?.toDouble()
+        fun below(end: Double) = end < low || (open && end == low)
+        fun above(end: Double) = high != null && (end > high || (open && end == high))
+        return when {
+            below(v.box.upper) || above(v.box.lower) -> EvalResult.Undefined
+            below(v.box.lower) || above(v.box.upper) -> EvalResult.Indeterminate
             else -> null
         }
     }
@@ -1671,17 +1629,6 @@ internal object AmplNlWitnessChecker {
         return when {
             v.box.lower > 0.0 || v.box.upper < 0.0 -> CondTruth.TRUE
             v.box.isPoint && v.box.lower == 0.0 -> CondTruth.FALSE
-            else -> CondTruth.INDETERMINATE
-        }
-    }
-
-    private fun compareLt(a: DirectVal, b: DirectVal): CondTruth {
-        if (a.exact != null && b.exact != null) {
-            return if (a.exact < b.exact) CondTruth.TRUE else CondTruth.FALSE
-        }
-        return when {
-            a.box.upper < b.box.lower -> CondTruth.TRUE
-            a.box.lower >= b.box.upper -> CondTruth.FALSE
             else -> CondTruth.INDETERMINATE
         }
     }
@@ -1719,13 +1666,6 @@ internal object AmplNlWitnessChecker {
             a.box.isPoint && b.box.isPoint && a.box.lower == b.box.lower -> CondTruth.FALSE
             else -> CondTruth.INDETERMINATE
         }
-    }
-
-    private fun kleeneAnd(a: CondTruth, b: CondTruth): CondTruth = when {
-        a == CondTruth.UNDEFINED || b == CondTruth.UNDEFINED -> CondTruth.UNDEFINED
-        a == CondTruth.FALSE || b == CondTruth.FALSE -> CondTruth.FALSE
-        a == CondTruth.INDETERMINATE || b == CondTruth.INDETERMINATE -> CondTruth.INDETERMINATE
-        else -> CondTruth.TRUE
     }
 
     private fun kleeneOr(a: CondTruth, b: CondTruth): CondTruth = when {
@@ -1796,12 +1736,6 @@ internal object AmplNlWitnessChecker {
             }
         }
         return CondTruth.TRUE
-    }
-
-    private inline fun EvalResult.truth(of: (DirectVal) -> CondTruth): CondTruth = when (this) {
-        is EvalResult.Value -> of(value)
-        EvalResult.Indeterminate -> CondTruth.INDETERMINATE
-        EvalResult.Undefined -> CondTruth.UNDEFINED
     }
 
     private const val POSITIVE_DIFFERENCE = 6
