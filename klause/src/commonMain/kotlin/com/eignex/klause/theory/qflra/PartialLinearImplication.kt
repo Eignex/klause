@@ -1,6 +1,7 @@
 package com.eignex.klause.theory.qflra
 
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.holds
 import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.util.ExecutionControl
@@ -40,44 +41,24 @@ internal fun partialLinearActivityImplication(
     val lower by lazy { activity(false) }
     fun implied(truth: Boolean, vararg sides: ExplainedLinearBound): PartialLinearImplication? =
         if (stop()) null else PartialLinearImplication(truth, SearchAtomPremise.All(sides.map { it.premise }))
-    return when (comparison.op) {
-        LinearOp.LE -> when {
-            upper?.let {
-                it.value < comparison.bound ||
-                    (it.value == comparison.bound && (!comparison.strict || it.strict))
-            } == true ->
-                implied(true, requireNotNull(upper))
-            lower?.let {
-                it.value > comparison.bound ||
-                    (it.value == comparison.bound && (comparison.strict || it.strict))
-            } == true ->
-                implied(false, requireNotNull(lower))
-            else -> null
-        }
-        LinearOp.GE -> when {
-            lower?.let {
-                it.value > comparison.bound ||
-                    (it.value == comparison.bound && (!comparison.strict || it.strict))
-            } == true ->
-                implied(true, requireNotNull(lower))
-            upper?.let {
-                it.value < comparison.bound ||
-                    (it.value == comparison.bound && (comparison.strict || it.strict))
-            } == true ->
-                implied(false, requireNotNull(upper))
-            else -> null
-        }
-        LinearOp.EQ, LinearOp.NE -> when {
-            upper?.let { it.value < comparison.bound || (it.value == comparison.bound && it.strict) } == true ->
-                implied(comparison.op == LinearOp.NE, requireNotNull(upper))
-            lower?.let { it.value > comparison.bound || (it.value == comparison.bound && it.strict) } == true ->
-                implied(comparison.op == LinearOp.NE, requireNotNull(lower))
-            lower?.let { it.value == comparison.bound && !it.strict } == true &&
-                upper?.let { it.value == comparison.bound && !it.strict } == true ->
-                implied(comparison.op == LinearOp.EQ, requireNotNull(lower), requireNotNull(upper))
-            else -> null
-        }
+
+    // The upper activity when it lies below the comparison's bound, or the lower activity when it lies above.
+    // An activity that can equal the bound counts only when [closed].
+    fun separated(ofUpper: Boolean, closed: Boolean): ExplainedLinearBound? = (if (ofUpper) upper else lower)?.takeIf {
+        (if (ofUpper) LinearOp.LE else LinearOp.GE)
+            .holds(it.value.compareTo(comparison.bound), strict = !closed && !it.strict)
     }
+    if (comparison.op == LinearOp.LE || comparison.op == LinearOp.GE) {
+        val ofUpper = comparison.op == LinearOp.LE
+        separated(ofUpper, closed = !comparison.strict)?.let { return implied(true, it) }
+        return separated(!ofUpper, closed = comparison.strict)?.let { implied(false, it) }
+    }
+    (separated(ofUpper = true, closed = false) ?: separated(ofUpper = false, closed = false))?.let {
+        return implied(comparison.op == LinearOp.NE, it)
+    }
+    val from = lower?.takeIf { it.value == comparison.bound && !it.strict } ?: return null
+    val to = upper?.takeIf { it.value == comparison.bound && !it.strict } ?: return null
+    return implied(comparison.op == LinearOp.EQ, from, to)
 }
 
 internal class PartialImplicationArithmetic(private val stop: ExecutionControl) {
