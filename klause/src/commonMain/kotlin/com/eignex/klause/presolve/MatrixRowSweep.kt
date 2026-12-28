@@ -663,12 +663,7 @@ internal object MatrixRowSweep {
         override fun compare(a: BigFraction, b: BigFraction): Int = a.compareTo(b)
         override fun integerQuotient(rem: BigFraction, c: BigFraction, floor: Boolean, strict: Boolean): BigInt {
             val ratio = rem * c.reciprocal()
-            val excludesEnd = strict && ratio.isInteger
-            return if (floor) {
-                ratio.floorInteger().let { if (excludesEnd) it - BIG_ONE else it }
-            } else {
-                ratio.ceilInteger().let { if (excludesEnd) it + BIG_ONE else it }
-            }
+            return if (floor) exactIntUpper(ratio, strict) else exactIntLower(ratio, strict)
         }
     }
 
