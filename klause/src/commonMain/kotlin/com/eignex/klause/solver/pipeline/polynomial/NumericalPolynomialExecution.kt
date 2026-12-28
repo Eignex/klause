@@ -105,7 +105,9 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex
+import com.eignex.util.concurrent.executionScope
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -138,9 +140,8 @@ internal fun executeNumericalPolynomial(
         FiniteEngine.LOCAL_SEARCH -> params.strategy.localSearch.nodeBudget ?: backtrack.nodeBudget
         else -> backtrack.nodeBudget ?: params.strategy.localSearch.nodeBudget
     }
-    val usesPortfolio = engine == FiniteEngine.MIXED || engine == FiniteEngine.LOCAL_SEARCH
-    val effectiveCores = if (usesPortfolio) maxOf(1, cores) else 1
-    val concurrent = usesPortfolio && effectiveCores > 1
+    val effectiveCores = if (engine == FiniteEngine.FIXED) 1 else maxOf(1, cores)
+    val concurrent = effectiveCores > 1
     val native = QuadraticNativeScope(params, concurrent = concurrent)
     val engineCancellation = when (engine) {
         FiniteEngine.LOCAL_SEARCH -> params.strategy.localSearch.cancellation
@@ -155,7 +156,10 @@ internal fun executeNumericalPolynomial(
     )
     return publication.execute {
         val spent = try {
-            numerical.traverse(backtrack.copy(nodeBudget = budget, cancellation = stop))
+            val search = backtrack.copy(nodeBudget = budget, cancellation = stop)
+            if (concurrent && engine != FiniteEngine.LOCAL_SEARCH) {
+                executionScope(effectiveCores) { numerical.traverse(search, it) }
+            } else numerical.traverse(search, null)
         } catch (_: PolynomialInterrupted) {
             false
         } catch (failure: PolynomialResourceLimit) {
@@ -232,7 +236,7 @@ private class NumericalPolynomialExecution(
         }
     }
 
-    fun traverse(backtrack: BacktrackParams): Boolean {
+    fun traverse(backtrack: BacktrackParams, scope: ExecutionScope?): Boolean {
         if (stop() || budget?.exhausted() == true || costs.any { !it.isFinite() }) return false
         val originalSelected = invocation.preparedPlan?.finiteFactorProjections?.forEngineView(model.finite)
         val relaxesDiscreteRows = quadraticSource != null && model.source.semantics.relaxesRows(0)
@@ -405,6 +409,7 @@ private class NumericalPolynomialExecution(
                 if (engine == FiniteEngine.LOCAL_SEARCH) {
                     val lsChecker = makeChecker(presolvedBuild, presolvedCols, lsAssumptions)
                     return runPortfolio(
+                        scope = scope,
                         presolvedBuild = presolvedBuild,
                         bnbBuild = null,
                         bakedFinite = null,
@@ -499,6 +504,7 @@ private class NumericalPolynomialExecution(
                 if (engine == FiniteEngine.MIXED && hasDiscreteDecisions) {
                     val lsChecker = makeChecker(presolvedBuild, presolvedCols, lsAssumptions)
                     return runPortfolio(
+                        scope = scope,
                         presolvedBuild = presolvedBuild,
                         bnbBuild = build,
                         bakedFinite = baked,
@@ -510,6 +516,7 @@ private class NumericalPolynomialExecution(
                     )
                 }
                 val terminal = NumericalSpatialBnbSearch(
+                    scope = scope,
                     build = build,
                     bakedFinite = baked,
                     backtrack = backtrack,
@@ -521,7 +528,9 @@ private class NumericalPolynomialExecution(
                     lifetimeStop = stop,
                     externalCutoff = ::currentCutoff,
                     externalExactCutoff = ::currentExactCutoff,
-                ).use { it.runToEnd() }
+                ).use { search ->
+                    search.runToEnd().also { if (scope != null) portfolioStats = search.stats }
+                }
                 return recordBnbTerminal(terminal)
             }
             SpatialBnbGraphResult.Unsupported -> return false
@@ -567,6 +576,7 @@ private class NumericalPolynomialExecution(
 
     @Suppress("LongParameterList", "LongMethod")
     private fun runPortfolio(
+        scope: ExecutionScope?,
         presolvedBuild: SpatialBnbGraphBuild,
         bnbBuild: SpatialBnbGraphBuild?,
         bakedFinite: BakedProblem?,
@@ -638,6 +648,7 @@ private class NumericalPolynomialExecution(
             ) { _ ->
                 val workerSink = SolveStatsSink(bnbLabel, LpRoute.STANDALONE)
                 fun openHandle(): NumericalSpatialBnbSearch = NumericalSpatialBnbSearch(
+                    scope = scope,
                     build = bnbBuild,
                     bakedFinite = bakedFinite,
                     backtrack = backtrack.copy(cancellation = stop),
@@ -765,6 +776,7 @@ private class NumericalPolynomialExecution(
 
         val controls = PortfolioInvocationControls(
             parallelism = cores,
+            executionScope = scope,
             seed = baseSeed,
             cancellation = stop,
             nodeBudget = budget,

@@ -60,6 +60,11 @@ The search does not have to fix all integers before it looks at the reals, and a
 a real range can rule out a whole family of integer choices. Real variables that occur
 only linearly are never split, because the LP already handles them.
 
+On several cores, numerical search can give distinct branches to idle workers from the
+same solve. Each worker rebuilds the path in its own relaxation and propagation session.
+The workers share the open branches and the best checked point. The coordinator counts
+the work of the entire group before it starts another round.
+
 In numerical mode, source presolve and a nonlinear expression presolve — combining outward
 range propagation with zero-rounding linear-equality substitution — run first to shrink the
 model before entering the box search. Purely continuous models skip finite-domain propagation
