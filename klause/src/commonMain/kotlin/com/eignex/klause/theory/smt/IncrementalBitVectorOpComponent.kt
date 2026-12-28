@@ -83,7 +83,7 @@ internal class IncrementalBitVectorOpComponent(
     private var trueLit = -1
     private val entries = ArrayList<LazyOpEntry>()
     private val entryByKey = HashMap<OpKey, LazyOpEntry>()
-    private val pendingClauses = ArrayDeque<IntArray>()
+    private val pendingClauses = PendingLemmaQueue()
     private var pendingBlast: PendingBlast? = null
     private var pendingSplit: List<SearchDecision.Bool>? = null
     private var totalBlastedClauses = 0L
@@ -125,7 +125,7 @@ internal class IncrementalBitVectorOpComponent(
         entryByKey[key] = entry
         if (kind == LazyBvOpKind.MUL && canonLhs.isNotEmpty()) {
             // Bit 0 of a product is simply `lhs[0] & rhs[0]`; emitting 3 clauses propagates parity immediately.
-            emitAndEquivalence(result[0], canonLhs[0], canonRhs[0], pendingClauses::addLast)
+            emitAndEquivalence(result[0], canonLhs[0], canonRhs[0], pendingClauses::add)
         }
         context?.requestPropagation()
         return result
@@ -138,18 +138,7 @@ internal class IncrementalBitVectorOpComponent(
                 BlastOutcome.CANCELLED -> return ComponentResult.Indeterminate
             }
         }
-        while (pendingClauses.isNotEmpty()) {
-            val clause = pendingClauses.first()
-            when (val res = ctx.addLemma(SearchExplanation(clause))) {
-                ComponentResult.Consistent -> pendingClauses.removeFirst()
-                is ComponentResult.Conflict -> {
-                    pendingClauses.removeFirst()
-                    return res
-                }
-                ComponentResult.Indeterminate -> return ComponentResult.Indeterminate
-            }
-        }
-        return ComponentResult.Consistent
+        return pendingClauses.flush(ctx)
     }
 
     override fun initialize(context: SearchContext): ComponentResult {
@@ -182,11 +171,8 @@ internal class IncrementalBitVectorOpComponent(
         this.context = context
         if (entries.isEmpty() && pendingBlast == null && pendingClauses.isEmpty()) return ComponentCheck.Feasible
         if (context.cancelled()) return ComponentCheck.Indeterminate
-        when (val flushed = flushPendingClauses(context)) {
-            ComponentResult.Consistent -> Unit
-            is ComponentResult.Conflict -> return ComponentCheck.Infeasible(flushed.explanation)
-            ComponentResult.Indeterminate -> return ComponentCheck.Indeterminate
-        }
+        val flushed = flushPendingClauses(context)
+        if (flushed !is ComponentResult.Consistent) return flushed.toCheck()
         if (entries.isEmpty()) return ComponentCheck.Feasible
 
         for (i in entries.indices) {
@@ -647,7 +633,7 @@ internal class IncrementalBitVectorOpComponent(
                 // Atom registry exhausted without cancellation: fix already-allocated gates to false
                 // so they cannot become unconstrained decision variables.
                 for (i in 0 until pending.allocatedCount) {
-                    pendingClauses.addLast(intArrayOf(pending.mappedLits[i] xor 1))
+                    pendingClauses.add(intArrayOf(pending.mappedLits[i] xor 1))
                 }
                 pendingBlast = null
                 return BlastOutcome.SKIPPED
@@ -665,7 +651,7 @@ internal class IncrementalBitVectorOpComponent(
                     clause[i] = mapped[idx] or (lit and 1)
                 }
             }
-            pendingClauses.addLast(clause)
+            pendingClauses.add(clause)
         }
         pending.entry.blasted = true
         pending.pairedEntry?.blasted = true

@@ -159,7 +159,7 @@ class SmtTermSession(
     private val pendingBvCcNodes = IntArrayList()
 
     // Permanent clauses deferred because SearchSession.addLemma returned Indeterminate.
-    private val pendingPermanentClauses = ArrayList<IntArray>()
+    private val pendingPermanentClauses = PendingLemmaQueue()
 
     /** Current assertion scope depth (`0` at root). */
     val scopeDepth: Int get() = scopes.size - 1
@@ -1323,23 +1323,7 @@ class SmtTermSession(
             if (!flushPendingPermanentClauses()) {
                 return unknownWithProbeStatus(controls, probe)
             }
-            when (bvDomain.flushPendingClauses(search)) {
-                ComponentResult.Consistent -> Unit
-                is ComponentResult.Conflict -> {
-                    rootUnsat = true
-                    return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
-                }
-                ComponentResult.Indeterminate -> return unknownWithProbeStatus(controls, probe)
-            }
-            when (nonlinear.flushPendingClauses(search)) {
-                ComponentResult.Consistent -> Unit
-                is ComponentResult.Conflict -> {
-                    rootUnsat = true
-                    return SmtTermCheckResult.Unsatisfiable(emptyList(), emptyList())
-                }
-                ComponentResult.Indeterminate -> return unknownWithProbeStatus(controls, probe)
-            }
-            when (lazyBv.flushPendingClauses(search)) {
+            when (flushComponentClauses()) {
                 ComponentResult.Consistent -> Unit
                 is ComponentResult.Conflict -> {
                     rootUnsat = true
@@ -1689,33 +1673,20 @@ class SmtTermSession(
         if (variable + 1 > allocatedBoolCount) allocatedBoolCount = variable + 1
     }
 
+    private fun flushComponentClauses(): ComponentResult {
+        val bitVectors = bvDomain.flushPendingClauses(search)
+        if (bitVectors !is ComponentResult.Consistent) return bitVectors
+        val products = nonlinear.flushPendingClauses(search)
+        if (products !is ComponentResult.Consistent) return products
+        return lazyBv.flushPendingClauses(search)
+    }
+
     private fun flushPendingPermanentClauses(): Boolean {
-        if (pendingPermanentClauses.isEmpty()) return true
-        var i = 0
-        while (i < pendingPermanentClauses.size) {
-            if (rootUnsat) {
-                pendingPermanentClauses.clear()
-                return true
-            }
-            when (search.addLemma(SearchExplanation(pendingPermanentClauses[i]))) {
-                ComponentResult.Consistent -> i++
-                is ComponentResult.Conflict -> {
-                    rootUnsat = true
-                    pendingPermanentClauses.clear()
-                    return true
-                }
-                ComponentResult.Indeterminate -> {
-                    if (i > 0) {
-                        val remaining = pendingPermanentClauses.size - i
-                        for (j in 0 until remaining) {
-                            pendingPermanentClauses[j] = pendingPermanentClauses[i + j]
-                        }
-                        while (pendingPermanentClauses.size > remaining) {
-                            pendingPermanentClauses.removeAt(pendingPermanentClauses.lastIndex)
-                        }
-                    }
-                    return false
-                }
+        if (!rootUnsat) {
+            when (pendingPermanentClauses.flush(search)) {
+                ComponentResult.Consistent -> return true
+                is ComponentResult.Conflict -> rootUnsat = true
+                ComponentResult.Indeterminate -> return false
             }
         }
         pendingPermanentClauses.clear()

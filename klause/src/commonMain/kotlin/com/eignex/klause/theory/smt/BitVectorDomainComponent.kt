@@ -32,7 +32,7 @@ internal class BitVectorDomainComponent(
     private val repUndoStack = ArrayList<RepUndo>()
     private val lateNodes = ArrayList<LateBvNode>()
     private val sharedEqLiterals = MutableLongIntMap()
-    private val pendingClauses = ArrayDeque<IntArray>()
+    private val pendingClauses = PendingLemmaQueue()
     private val pendingMerges = ArrayList<PendingBvMerge>()
     private val checkByRep = MutableIntObjectMap<Pair<BvEntry, BvKey>>()
     private val checkByValue = HashMap<BvKey, BvEntry>()
@@ -73,20 +73,7 @@ internal class BitVectorDomainComponent(
 
     fun hasPendingClauses(): Boolean = pendingClauses.isNotEmpty()
 
-    fun flushPendingClauses(ctx: SearchContext): ComponentResult {
-        while (pendingClauses.isNotEmpty()) {
-            val clause = pendingClauses.first()
-            when (val res = ctx.addLemma(SearchExplanation(clause))) {
-                ComponentResult.Consistent -> pendingClauses.removeFirst()
-                is ComponentResult.Conflict -> {
-                    pendingClauses.removeFirst()
-                    return res
-                }
-                ComponentResult.Indeterminate -> return ComponentResult.Indeterminate
-            }
-        }
-        return ComponentResult.Consistent
-    }
+    fun flushPendingClauses(ctx: SearchContext): ComponentResult = pendingClauses.flush(ctx)
 
     fun equalityLiteral(ctx: SearchContext, termA: Int, termB: Int): Int? {
         if (termA == termB) return trueLit
@@ -145,22 +132,22 @@ internal class BitVectorDomainComponent(
         newClauses: List<IntArray>,
     ) {
         if (alwaysFalse) {
-            pendingClauses.addLast(intArrayOf(eqLit xor 1))
+            pendingClauses.add(intArrayOf(eqLit xor 1))
             return
         }
         if (diffLits.size == 0) {
-            pendingClauses.addLast(intArrayOf(eqLit))
+            pendingClauses.add(intArrayOf(eqLit))
             return
         }
-        for (clause in newClauses) pendingClauses.addLast(clause)
+        for (clause in newClauses) pendingClauses.add(clause)
         val conj = IntArray(diffLits.size + 1)
         for (i in 0 until diffLits.size) {
             val d = diffLits[i]
-            pendingClauses.addLast(intArrayOf(eqLit xor 1, d))
+            pendingClauses.add(intArrayOf(eqLit xor 1, d))
             conj[i] = d xor 1
         }
         conj[diffLits.size] = eqLit
-        pendingClauses.addLast(conj)
+        pendingClauses.add(conj)
     }
 
     override fun initialize(context: SearchContext): ComponentResult {
@@ -199,23 +186,14 @@ internal class BitVectorDomainComponent(
         this.context = context
         if (entries.isEmpty() && pendingClauses.isEmpty() && pendingMerges.isEmpty()) return ComponentCheck.Feasible
         if (context.cancelled()) return ComponentCheck.Indeterminate
-        when (val flushed = flushPendingClauses(context)) {
-            ComponentResult.Consistent -> Unit
-            is ComponentResult.Conflict -> return ComponentCheck.Infeasible(flushed.explanation)
-            ComponentResult.Indeterminate -> return ComponentCheck.Indeterminate
-        }
+        val flushed = flushPendingClauses(context)
+        if (flushed !is ComponentResult.Consistent) return flushed.toCheck()
         val ccCheck = cc.check(context)
         if (ccCheck !is ComponentCheck.Feasible) return ccCheck
-        when (val merged = drainPendingMerges(context)) {
-            ComponentResult.Consistent -> Unit
-            is ComponentResult.Conflict -> return ComponentCheck.Infeasible(merged.explanation)
-            ComponentResult.Indeterminate -> return ComponentCheck.Indeterminate
-        }
-        when (val flushed = flushPendingClauses(context)) {
-            ComponentResult.Consistent -> Unit
-            is ComponentResult.Conflict -> return ComponentCheck.Infeasible(flushed.explanation)
-            ComponentResult.Indeterminate -> return ComponentCheck.Indeterminate
-        }
+        val merged = drainPendingMerges(context)
+        if (merged !is ComponentResult.Consistent) return merged.toCheck()
+        val linked = flushPendingClauses(context)
+        if (linked !is ComponentResult.Consistent) return linked.toCheck()
         if (entries.isEmpty()) return ComponentCheck.Feasible
         if (findUnassignedBit(context)) return ComponentCheck.Feasible
         if (entries.size < 2) return ComponentCheck.Feasible
