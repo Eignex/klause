@@ -12,8 +12,7 @@ internal fun PropagationState.sweepRetiredGeneralWatches(budget: ReclamationPrep
         ) {
             return
         }
-        budget.visit(8L)
-        budget.visit(0L)
+        budget.fund(8L)
         learned.sweepingRetirements = learned.retiredCount
         learned.deferredWatchTrimWork = 0L
         learned.deferredWatchTrimScratch = 0L
@@ -21,15 +20,13 @@ internal fun PropagationState.sweepRetiredGeneralWatches(budget: ReclamationPrep
     val boolCount = problem.numBoolVars * 2
     val index = initializedWatches
     if (index == null && learned.watchCleanupLiteral < boolCount) {
-        budget.visit(4L)
-        budget.visit(0L)
+        budget.fund(4L)
         learned.watchCleanupLiteral = boolCount
         learned.watchCleanupIndex = 0
         budget.advanced()
     }
     while (learned.watchCleanupLiteral < boolCount + atoms.watchersByLit.size) {
-        budget.visit(4L)
-        budget.visit(0L)
+        budget.fund(4L)
         val literal = learned.watchCleanupLiteral
         if (literal < boolCount && index?.staged == true) {
             if (!sweepStagedBooleanPosting(index, literal, budget)) return
@@ -50,8 +47,7 @@ internal fun PropagationState.sweepRetiredGeneralWatches(budget: ReclamationPrep
         } else learned.watchCleanupIndex++
         budget.advanced()
     }
-    budget.visit(4L)
-    budget.visit(0L)
+    budget.fund(4L)
     learned.sweptRetirements = learned.sweepingRetirements
     learned.sweepingRetirements = -1
     learned.watchCleanupLiteral = 0
@@ -137,14 +133,12 @@ private fun PropagationState.trimPostingArray(posting: IntArrayList, budget: Rec
 private fun PropagationState.fundPostingTrim(budget: ReclamationPreparation, work: Long, scratch: Long): Boolean {
     if (!budget.supports(work, scratch)) {
         if (learned.deferredWatchTrimWork == 0L || work < learned.deferredWatchTrimWork) {
-            budget.visit(4L)
-            budget.visit(0L)
+            budget.fund(4L)
             learned.deferredWatchTrimWork = work
             learned.deferredWatchTrimScratch = scratch
         }
         return false
     }
-    budget.visit(work, scratch)
-    budget.visit(0L)
+    budget.fund(work, scratch)
     return true
 }

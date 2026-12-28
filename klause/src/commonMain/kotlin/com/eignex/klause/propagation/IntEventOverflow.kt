@@ -79,22 +79,19 @@ internal class IntEventOverflow {
     fun sweep(retired: Int, budget: ReclamationPreparation, isRetired: (Int) -> Boolean) {
         if (sweeping < 0) {
             if (swept == retired && (deferredWork == 0L || !budget.supports(deferredWork, deferredScratch))) return
-            budget.visit(8L)
-            budget.visit(0L)
+            budget.fund(8L)
             sweeping = retired
             deferredWork = 0L
             deferredScratch = 0L
         }
         while (true) {
             val slot = pending ?: entries.firstAtOrAfter(event) { budget.visit(it) }?.also {
-                budget.visit(2L)
-                budget.visit(0L)
+                budget.fund(2L)
                 pending = it
                 budget.advanced()
             }
             if (slot == null) {
-                budget.visit(4L)
-                budget.visit(0L)
+                budget.fund(4L)
                 swept = sweeping
                 sweeping = -1
                 event = 0L
@@ -106,8 +103,7 @@ internal class IntEventOverflow {
             if (position < posting.size) {
                 budget.visit(4L)
                 if (isRetired(posting.factor(position))) {
-                    budget.visit(8L)
-                    budget.visit(0L)
+                    budget.fund(8L)
                     posting.removeAtSwap(position)
                 } else position++
                 budget.advanced()
@@ -127,21 +123,18 @@ internal class IntEventOverflow {
             val work = 7L + count * 2L * columns
             val scratch = count * Int.SIZE_BYTES * columns
             if (budget.supports(work, scratch)) {
-                budget.visit(work, scratch)
-                budget.visit(0L)
+                budget.fund(work, scratch)
                 posting.trim()
             } else {
                 val record = deferredWork == 0L || work < deferredWork
-                budget.visit(if (record) 8L else 4L)
-                budget.visit(0L)
+                budget.fund(if (record) 8L else 4L)
                 if (record) {
                     deferredWork = work
                     deferredScratch = scratch
                 }
             }
         } else {
-            budget.visit(4L)
-            budget.visit(0L)
+            budget.fund(4L)
         }
         advance(key, budget)
     }

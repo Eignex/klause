@@ -96,8 +96,7 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
                             idleLimit = idleRows - (idleRows.toLong() * idleRetiredPerMille / PER_MILLE).toInt()
                             continue
                         }
-                        budget.visit(8L)
-                        budget.visit(0L)
+                        budget.fund(8L)
                         candidates.truncateTo(write)
                         reset()
                         passes++
@@ -108,8 +107,7 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
                 Stage.Up -> siftUp(budget, policy)
                 Stage.Down -> siftDown(budget, policy)
                 Stage.Retire -> {
-                    budget.visit(if (pending == prepared) 0L else 8L)
-                    budget.visit(0L)
+                    budget.fund(if (pending == prepared) 0L else 8L)
                     if (policy.alive(pending) && !policy.retire(pending)) {
                         candidates[write++] = pending
                         floor++
@@ -125,8 +123,7 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
 
     private fun collect(budget: ReclamationPreparation, policy: LearnedCapPolicy): Boolean {
         val index = candidates[read]
-        budget.visit(CAP_ROW_INSPECTION_WORK)
-        budget.visit(0L)
+        budget.fund(CAP_ROW_INSPECTION_WORK)
         val alive = policy.alive(index)
         budget.visit(0L)
         if (!alive) {
@@ -181,8 +178,7 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
             stage = afterSift
             return
         }
-        budget.visit(8L)
-        budget.visit(0L)
+        budget.fund(8L)
         val parent = (sift - 1) / 2
         val move = better(candidates[parent], candidates[sift], policy)
         budget.visit(0L)
@@ -194,8 +190,7 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
     }
 
     private fun siftDown(budget: ReclamationPreparation, policy: LearnedCapPolicy) {
-        budget.visit(12L)
-        budget.visit(0L)
+        budget.fund(12L)
         var child = sift * 2 + 1
         if (child >= heapSize) {
             stage = afterSift
@@ -215,8 +210,7 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
             stage = Stage.Collect
             return
         }
-        budget.visit(12L)
-        budget.visit(0L)
+        budget.fund(12L)
         pending = candidates[0]
         heapSize--
         if (heapSize > 0) candidates[0] = candidates[heapSize]
@@ -237,8 +231,7 @@ internal class LearnedCapRanking(private val candidates: IntArrayList) {
             stage = afterCleanup
             return
         }
-        budget.visit(16L)
-        budget.visit(0L)
+        budget.fund(16L)
         val alive = policy.alive(candidates[cleanupRead])
         budget.visit(0L)
         if (alive) {

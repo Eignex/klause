@@ -39,66 +39,43 @@ internal fun PropagationState.factorVarsConflictLevels(fid: Int): IntArray {
 private fun PropagationState.levelForConflict(v: Int, reasons: BooleanReasons): Int =
     if (v < numBoolVars) reasons.levelAt(v) else atomLevelForConflict(v - numBoolVars)
 
-internal fun PropagationState.maxLevelForVars(boolVars: IntArray, intVars: IntArray): Int {
+private inline fun PropagationState.maxConflictLevel(count: Int, levelAt: (Int) -> Int): Int {
     // No live level can exceed the number of decisions pushed so far; a stored level
     // above that is a stale advisory left by a pop and must be clamped, or it poisons
     // currentLevel and every pin stamped from it.
     val cap = levelToDecisionVar.size
     var max = 0
-    // With no decisions pushed (root bake, presolve) the result is pinned to `cap`: skip the O(arity) scan.
-    if (max >= cap) return cap
+    for (index in 0 until count) {
+        // With no decisions pushed (root bake, presolve) this skips the O(arity) scan.
+        if (max >= cap) return cap
+        work++
+        val level = levelAt(index)
+        if (level > max) max = level
+    }
+    return minOf(max, cap)
+}
+
+internal fun PropagationState.maxLevelForVars(boolVars: IntArray, intVars: IntArray): Int {
     val reasons = booleanReasons
-    for (v in boolVars) {
-        work++
-        val l = levelForConflict(v, reasons)
-        if (l > max) {
-            max = l
-            if (max >= cap) return cap
-        }
+    val bools = boolVars.size
+    return maxConflictLevel(bools + intVars.size) { index ->
+        if (index < bools) levelForConflict(boolVars[index], reasons) else intLevel[intVars[index - bools]]
     }
-    for (v in intVars) {
-        work++
-        val l = intLevel[v]
-        if (l > max) {
-            max = l
-            if (max >= cap) return cap
-        }
-    }
-    return max
 }
 
 internal fun PropagationState.maxLevelForClause(literals: IntArray): Int {
-    // Clamped to the live decision count for the same reason as `maxLevelForVars`.
-    val cap = levelToDecisionVar.size
-    var max = 0
-    if (max >= cap) return cap
     val reasons = booleanReasons
-    for (lit in literals) {
-        work++
-        val l = levelForConflict(Lit.variable(lit), reasons)
-        if (l > max) {
-            max = l
-            if (max >= cap) return cap
-        }
-    }
-    return max
+    return maxConflictLevel(literals.size) { levelForConflict(Lit.variable(literals[it]), reasons) }
 }
 
 // Used when a factor fails without setting conflictLevels.
 internal fun PropagationState.collectLevelsForVars(boolVars: IntArray, intVars: IntArray): IntArray {
-    levelScratch.clear()
     val reasons = booleanReasons
-    for (v in boolVars) {
+    val bools = boolVars.size
+    return distinctLevels(bools + intVars.size) { index ->
         work++
-        val l = levelForConflict(v, reasons)
-        if (l > 0) levelScratch.add(l)
+        if (index < bools) levelForConflict(boolVars[index], reasons) else intLevel[intVars[index - bools]]
     }
-    for (v in intVars) {
-        work++
-        val l = intLevel[v]
-        if (l > 0) levelScratch.add(l)
-    }
-    return levelScratch.toIntArray()
 }
 
 // Distinct levels above the root that `levelAt` gives for `count` premises.

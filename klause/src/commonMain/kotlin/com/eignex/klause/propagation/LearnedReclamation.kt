@@ -31,6 +31,12 @@ internal class ReclamationPreparation(
         if (!tryVisit(units, scratchBytes)) throw Deferred
     }
 
+    // Polls again after the charge, so the step it pays for never starts on a cancelled budget.
+    fun fund(units: Long = 1L, scratchBytes: Long = 0L) {
+        visit(units, scratchBytes)
+        visit(0L)
+    }
+
     fun tryVisit(units: Long, scratchBytes: Long = 0L): Boolean {
         if (cancelled() || units > maxWork - work || scratchBytes > maxScratchBytes - scratch) return false
         charge(units)
@@ -170,8 +176,7 @@ internal fun trimLearnedCandidates(candidates: IntArrayList, budget: Reclamation
     val work = candidates.learnedTrimmingWork
     val scratch = count * Int.SIZE_BYTES
     if (work == 0L || !budget.supports(work, scratch)) return
-    budget.visit(work, scratch)
-    budget.visit(0L)
+    budget.fund(work, scratch)
     candidates.trim()
     budget.advanced()
 }
