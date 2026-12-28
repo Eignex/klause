@@ -36,8 +36,6 @@ internal class CongruenceClosure {
     private val pendingA = IntArrayList()
     private val pendingB = IntArrayList()
     private val pendingLit = IntArrayList()
-    private val pendingP = IntArrayList()
-    private val pendingQ = IntArrayList()
     private var pendingHead = 0
 
     private val undoLevel = IntArrayList()
@@ -103,15 +101,13 @@ internal class CongruenceClosure {
 
     fun enqueueEquality(a: Int, b: Int, literal: Int) {
         if (rep[a] == rep[b]) return
-        enqueueMerge(a, b, literal, -1, -1)
+        enqueueMerge(a, b, literal)
     }
 
-    private fun enqueueMerge(a: Int, b: Int, literal: Int, p: Int, q: Int) {
+    private fun enqueueMerge(a: Int, b: Int, literal: Int) {
         pendingA.add(a)
         pendingB.add(b)
         pendingLit.add(literal)
-        pendingP.add(p)
-        pendingQ.add(q)
     }
 
     fun setLevel(level: Int) {
@@ -142,8 +138,6 @@ internal class CongruenceClosure {
                 val a = pendingA[pendingHead]
                 val b = pendingB[pendingHead]
                 val lit = pendingLit[pendingHead]
-                val p = pendingP[pendingHead]
-                val q = pendingQ[pendingHead]
                 var repA = rep[a]
                 var repB = rep[b]
                 if (repA == repB) {
@@ -170,7 +164,8 @@ internal class CongruenceClosure {
                 }
                 pendingHead++
                 val proofStart = trailProofNodes.size
-                addProofEdge(u, v, lit, p, q)
+                // Congruence explanations need the applications in queue order, independent of union by size.
+                addProofEdge(u, v, lit, a, b)
                 val membersB = classMembers[repB]
                 for (i in 0 until membersA.size) {
                     val member = membersA[i]
@@ -187,7 +182,7 @@ internal class CongruenceClosure {
                     val existing = signatureTable.getOrDefault(newSig, -1)
                     if (existing >= 0) {
                         if (rep[app] != rep[existing]) {
-                            enqueueMerge(app, existing, CONGRUENCE_REASON, app, existing)
+                            enqueueMerge(app, existing, CONGRUENCE_REASON)
                         }
                     } else {
                         signatureTable.put(newSig, app)
@@ -272,7 +267,7 @@ internal class CongruenceClosure {
         val insertedStart = trailInsertedSigKeys.size
         if (existing >= 0) {
             if (rep[id] != rep[existing]) {
-                enqueueMerge(id, existing, CONGRUENCE_REASON, id, existing)
+                enqueueMerge(id, existing, CONGRUENCE_REASON)
             }
         } else {
             signatureTable.put(sig, id)
@@ -426,8 +421,6 @@ internal class CongruenceClosure {
         pendingA.clear()
         pendingB.clear()
         pendingLit.clear()
-        pendingP.clear()
-        pendingQ.clear()
         pendingHead = 0
     }
 
