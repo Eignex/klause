@@ -7,15 +7,13 @@ import com.eignex.klause.ir.FactorReduction.Rewrite
 import com.eignex.klause.ir.FactorReduction.Unchanged
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.RealVars
 import com.eignex.klause.ir.SpanIntVars
-import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.hashRemappedKey
-import com.eignex.klause.ir.materializeKey
 
 /**
  * `result = max(xs)` or `result = min(xs)` over integer or real coordinates.
@@ -36,7 +34,7 @@ class ArrayMinMax private constructor(
     internal val leafEnforced: Boolean = false,
     // A literal is fixed even when a declared singleton coordinate has feasibility slack.
     internal val realConstant: Double? = null,
-) : Factor {
+) : KeyedFactor(FactorKind.ARRAY_MIN_MAX) {
     /** Integer extremum `result = max(xs)` or `result = min(xs)`. */
     constructor(result: Int, xs: IntArray, max: Boolean) : this(result, xs, max, isReal = false)
 
@@ -87,18 +85,13 @@ class ArrayMinMax private constructor(
         Unchanged
     }
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.ARRAY_MIN_MAX, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int =
-        hashRemappedKey(FactorKind.ARRAY_MIN_MAX, mapping, ::buildKey)
-
     override val structuralKeyWeight: Int get() = if (isReal) {
         (xs.size.toLong() + if (realConstant == null) 2 else 3).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
     } else {
         super.structuralKeyWeight
     }
 
-    private fun buildKey(sink: KeySink) {
+    internal override fun buildKey(sink: KeySink) {
         sink.bool(isReal)
         if (isReal) {
             sink.realVar(result)

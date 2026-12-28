@@ -9,13 +9,11 @@ import com.eignex.klause.ir.FactorReduction.Rewrite
 import com.eignex.klause.ir.FactorReduction.Unchanged
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.MixedVars
-import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.hashRemappedKey
-import com.eignex.klause.ir.materializeKey
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntHashSet
@@ -68,7 +66,7 @@ class Cumulative(
     val resourceVars: IntArray = emptyIntArray(),
     /** Capacity variable id; -1 = use [capacity] as a constant. */
     val capacityVar: Int = -1,
-) : Factor,
+) : KeyedFactor(FactorKind.CUMULATIVE),
     OptionalFactor {
 
     init {
@@ -125,13 +123,8 @@ class Cumulative(
         return Rewrite(listOf(unary(starts, durations, presents)))
     }
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.CUMULATIVE, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int =
-        hashRemappedKey(FactorKind.CUMULATIVE, mapping, ::buildKey)
-
     // Position-faithful: task i is identified by index, so every array keeps its order.
-    private fun buildKey(sink: KeySink) {
+    internal override fun buildKey(sink: KeySink) {
         sink.long(capacity)
         sink.intVarOrSelf(capacityVar)
         sink.constLongs(durations)

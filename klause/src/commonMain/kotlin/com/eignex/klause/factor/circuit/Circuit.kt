@@ -3,12 +3,10 @@ package com.eignex.klause.factor.circuit
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.SpanIntVars
-import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.hashRemappedKey
-import com.eignex.klause.ir.materializeKey
 
 /**
  * Successor-array single-cycle constraint over `n` nodes: `succ(i)` holds the index of node `i`'s
@@ -29,7 +27,7 @@ class Circuit(
     val succ: IntArray,
     /** When true, `succ(i) = i` excludes node `i` and only the included nodes must form the cycle. */
     val subcircuit: Boolean = false,
-) : Factor {
+) : KeyedFactor(FactorKind.CIRCUIT) {
 
     /** Number of nodes; equal to `succ.size`. */
     val n: Int = succ.size
@@ -42,12 +40,8 @@ class Circuit(
 
     override fun remap(mapping: VarRemap): Factor = Circuit(mapping.ints(succ), subcircuit)
 
-    /** Position-faithful over `succ`, and keyed by [subcircuit]. */
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.CIRCUIT, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.CIRCUIT, mapping, ::buildKey)
-
-    private fun buildKey(sink: KeySink) {
+    // Position-faithful over `succ`, and keyed by `subcircuit`.
+    internal override fun buildKey(sink: KeySink) {
         sink.bool(subcircuit)
         sink.intVars(succ)
     }

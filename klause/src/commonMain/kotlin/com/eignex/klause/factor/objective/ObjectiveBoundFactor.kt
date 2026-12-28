@@ -5,12 +5,10 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.MixedVars
-import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.hashRemappedKey
-import com.eignex.klause.ir.materializeKey
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
@@ -63,7 +61,7 @@ internal class ObjectiveBoundFactor(
     internal val bound: MutableObjectiveBound,
     internal val realVars: IntArray = emptyIntArray(),
     internal val realCoeffs: DoubleArray = emptyDoubleArray(),
-) : Factor {
+) : KeyedFactor(FactorKind.OBJECTIVE_BOUND) {
 
     override val variables: VarList =
         MixedVars(spanInts = objectiveIntVars, boolVars = objectiveBoolVars, reals = realVars)
@@ -78,12 +76,7 @@ internal class ObjectiveBoundFactor(
         realCoeffs,
     )
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.OBJECTIVE_BOUND, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int =
-        hashRemappedKey(FactorKind.OBJECTIVE_BOUND, mapping, ::buildKey)
-
-    private fun buildKey(sink: KeySink) {
+    internal override fun buildKey(sink: KeySink) {
         sink.sortedBoolVars(boolVars)
         sink.sortedIntVars(intVars)
     }

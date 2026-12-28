@@ -3,12 +3,10 @@ package com.eignex.klause.factor.table
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.SpanIntVars
-import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.hashRemappedKey
-import com.eignex.klause.ir.materializeKey
 
 /**
  * [seq] is accepted by the DFA with transition table [transitions], indexed by `(q-1) * S + (s-1)` over 1-based
@@ -33,7 +31,7 @@ class Regular(
     val q0: Int,
     /** Accepting states. */
     val accepting: IntArray,
-) : Factor {
+) : KeyedFactor(FactorKind.REGULAR) {
 
     init {
         require(seq.isNotEmpty()) { "regular: empty seq" }
@@ -48,11 +46,7 @@ class Regular(
     override fun remap(mapping: VarRemap): Factor =
         Regular(mapping.ints(seq), numStates, alphabetSize, transitions, q0, accepting)
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.REGULAR, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.REGULAR, mapping, ::buildKey)
-
-    private fun buildKey(sink: KeySink) {
+    internal override fun buildKey(sink: KeySink) {
         sink.int(numStates)
         sink.int(alphabetSize)
         sink.int(q0)
