@@ -1,12 +1,14 @@
 package com.eignex.klause.backtrack.lp
 
 import com.eignex.klause.lp.bounding.LpEngine
-import com.eignex.klause.lp.bounding.LpRounding
 import com.eignex.klause.lp.bounding.RootComponentRounding
 import com.eignex.klause.lp.bounding.RootPrimalTargets
 import com.eignex.klause.lp.bounding.RootRoundingWarmStart
 import com.eignex.klause.lp.engine.LpProjectionMeter
 import com.eignex.klause.lp.engine.LpProjectionStop
+import com.eignex.klause.lp.primal.LpRoundingMode
+import com.eignex.klause.lp.primal.pinIntTowardLp
+import com.eignex.klause.lp.primal.pinnedDiscreteLeaf
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
@@ -136,7 +138,7 @@ internal fun LpEngine.pinRootComponents(
                 true -> {
                     pending.group++
                     pending.level = session.decisionLevel
-                    pending.rounding = LpRounding.NEAREST
+                    pending.rounding = LpRoundingMode.NEAREST
                     pending.repair?.reset()
                     sink.lp.observePrimalPhase("PRIMAL_COMPONENT_ROUNDING", "GROUP_COMPLETED", 0L)
                     continue
@@ -168,7 +170,7 @@ internal fun LpEngine.pinRootComponents(
         if (session.fixpointCancelled || session.probeCancelled || cancellation()) return null
         if (!complete) {
             session.popToLevel(pending.level)
-            if (pending.rounding == LpRounding.DOWN) {
+            if (pending.rounding == LpRoundingMode.DOWN) {
                 val targets = rootPrimalTargets?.takeIf { it.components === order }
                 val repair = targets?.let { prepareRootComponentRepair(it, pending, cancellation) }
                 if (repair != null) continue
@@ -177,16 +179,17 @@ internal fun LpEngine.pinRootComponents(
                 retainCompletedRoundingComponents(pending, session, cancellation, charge)
                 return null
             }
-            pending.rounding = if (pending.rounding == LpRounding.NEAREST) LpRounding.UP else LpRounding.DOWN
+            pending.rounding =
+                if (pending.rounding == LpRoundingMode.NEAREST) LpRoundingMode.UP else LpRoundingMode.DOWN
             sink.lp.observePrimalPhase("PRIMAL_COMPONENT_ROUNDING", "DIRECTION_RETRIED", 0L)
         } else {
             pending.group++
             pending.level = session.decisionLevel
-            pending.rounding = LpRounding.NEAREST
+            pending.rounding = LpRoundingMode.NEAREST
             sink.lp.observePrimalPhase("PRIMAL_COMPONENT_ROUNDING", "GROUP_COMPLETED", 0L)
         }
     }
-    return pinnedLeaf(session)
+    return pinnedDiscreteLeaf(session)
 }
 
 private fun LpEngine.retainCompletedRoundingComponents(
