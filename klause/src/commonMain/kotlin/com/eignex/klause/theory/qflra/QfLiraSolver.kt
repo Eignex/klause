@@ -184,6 +184,7 @@ class ExactLiraSearchComponent internal constructor(
     private var smtStats: SmtStatsSink? = null
     private var primaryLpObserver: LpCertificationObserver? = null
     private val bools = IntArray(model.numBoolVars) { LIRA_UNASSIGNED }
+    private val isTrue: (Int) -> Boolean = { bools[it] == LIRA_TRUE }
     private var unassignedBooleans = model.numBoolVars
     private var completeTraversalObserved = false
     private var mixedPointCompletion = false
@@ -1147,7 +1148,7 @@ class ExactLiraSearchComponent internal constructor(
                 continue
             }
             val truth = node.rowTruth(prepared, bools) ?: continue
-            val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
+            val comparison = prepared.form.comparison(truth, isTrue)
             val leaves = prepared.booleans.map { variable ->
                 SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(variable, bools[variable] == LIRA_TRUE)))
             }.toMutableList<SearchAtomPremise>()
@@ -1196,7 +1197,7 @@ class ExactLiraSearchComponent internal constructor(
                     if (guarded.value != lo || rowIndex.sourceAssertionLevels[guarded.preparedIndex] >= 0) continue
                     if (lpStop.poll()) return false
                     val prepared = preparedRows[guarded.preparedIndex]
-                    val comparison = prepared.form.comparison(true) { bools[it] == LIRA_TRUE }
+                    val comparison = prepared.form.comparison(true, isTrue)
                     val item = PremisedSmtComparison(
                         comparison,
                         SearchAtomPremise.All(listOf(lowerPremise, upperPremise)),
@@ -1750,7 +1751,7 @@ class ExactLiraSearchComponent internal constructor(
                 continue
             }
             val truth = node.rowTruth(prepared, bools) ?: continue
-            val comparison = prepared.form.comparison(truth) { bools[it] == LIRA_TRUE }
+            val comparison = prepared.form.comparison(truth, isTrue)
             val direction = node.disequalityDirections[prepared.address]
             if (comparison.op == LinearOp.NE && direction == null) return false
             if (!system.checkedPointSatisfies(comparison, direction, lpStop)) {
@@ -1810,7 +1811,7 @@ class ExactLiraSearchComponent internal constructor(
             ) {
                 true
             } else {
-                preparedRows[guarded.preparedIndex].form.floatAccepts(true, point, { bools[it] == LIRA_TRUE })
+                preparedRows[guarded.preparedIndex].form.floatAccepts(true, point, isTrue)
             }
         }
     }
@@ -1832,7 +1833,7 @@ class ExactLiraSearchComponent internal constructor(
             }
             val truth = node.rowTruth(prepared, bools) ?: continue
             val direction = node.disequalityDirections[prepared.address]
-            if (!prepared.form.floatAccepts(truth, point, { bools[it] == LIRA_TRUE }, direction)) {
+            if (!prepared.form.floatAccepts(truth, point, isTrue, direction)) {
                 accepted = false
                 break
             }
@@ -1875,7 +1876,7 @@ class ExactLiraSearchComponent internal constructor(
             }
             val truth = node.rowTruth(prepared, bools) ?: continue
             val direction = node.disequalityDirections[prepared.address]
-            if (!prepared.form.floatAccepts(truth, point, { bools[it] == LIRA_TRUE }, direction)) {
+            if (!prepared.form.floatAccepts(truth, point, isTrue, direction)) {
                 return false
             }
         }
@@ -1925,9 +1926,7 @@ class ExactLiraSearchComponent internal constructor(
             observeCompleteStage("DISEQUALITY_BRANCH")
             val row = model.factors[address.factor].linearRows[address.row]
             val truth = checkNotNull(node.rowTruth(address, row, bools))
-            val comparison = exactForms[address.factor][address.row].comparison(truth) {
-                bools[it] == LIRA_TRUE
-            }
+            val comparison = exactForms[address.factor][address.row].comparison(truth, isTrue)
             if (comparison.ordered.columns.any { it in sourceRealCount until model.numRealVars }) {
                 observeCompleteStage("DISEQUALITY_PRIVATE_BRANCH")
                 val split = context.registerAtom(
