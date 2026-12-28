@@ -93,12 +93,13 @@ internal abstract class IndicatedLinearPropagator(
         if (pairImpossible) return cause?.let { intArrayOf(it) }
         val compact = compactCoeffs
         if (demand != null && compact != null) {
-            val range = linearSumRange(state, compact, vars)
-            compactSide(range, holds = !demand)?.let { useLo ->
-                return collectLinearLiftedAntecedents(
-                    state, compact, vars, useLo, compactSlack(range, useLo, holds = !demand),
-                    extraLit = indicatorCause(demand), includeExtraLit = true,
-                )
+            linearSumRange(state, compact, vars) { lo, hi ->
+                compactSide(lo, hi, holds = !demand)?.let { useLo ->
+                    return collectLinearLiftedAntecedents(
+                        state, compact, vars, useLo, compactSlack(lo, hi, useLo, holds = !demand),
+                        extraLit = indicatorCause(demand), includeExtraLit = true,
+                    )
+                }
             }
         } else if (demand != null) {
             val wide = checkNotNull(wideCoeffsOrNull)
@@ -139,9 +140,9 @@ internal abstract class IndicatedLinearPropagator(
         }
     }
 
-    private fun compactSide(range: LongArray, holds: Boolean): Boolean? =
-        if (range[0] == Long.MIN_VALUE && range[1] == Long.MAX_VALUE) null // an overflowed range settles nothing
-        else settlingSide(range[0].compareTo(compactBound), range[1].compareTo(compactBound), holds)
+    private fun compactSide(lo: Long, hi: Long, holds: Boolean): Boolean? =
+        if (lo == Long.MIN_VALUE && hi == Long.MAX_VALUE) null // an overflowed range settles nothing
+        else settlingSide(lo.compareTo(compactBound), hi.compareTo(compactBound), holds)
 
     private fun wideSide(sumLo: BigInt, sumHi: BigInt, holds: Boolean): Boolean? {
         val bound = checkNotNull(wideBound)
@@ -149,8 +150,8 @@ internal abstract class IndicatedLinearPropagator(
     }
 
     // How far the settling end may move back and still settle the row; an overflowed gap grants nothing.
-    private fun compactSlack(range: LongArray, useLo: Boolean, holds: Boolean): Long {
-        val gap = (if (useLo) subExactOrNull(range[0], compactBound) else subExactOrNull(compactBound, range[1]))
+    private fun compactSlack(lo: Long, hi: Long, useLo: Boolean, holds: Boolean): Long {
+        val gap = (if (useLo) subExactOrNull(lo, compactBound) else subExactOrNull(compactBound, hi))
             ?: return 0L
         val reachesBound = holds && (op == LinearOp.LE || op == LinearOp.GE)
         return if (reachesBound) gap else gap - 1L
@@ -209,19 +210,9 @@ internal abstract class IndicatedLinearPropagator(
     private fun propagateCompact(state: PropagationState, factorId: Int, compact: LongArray): Boolean {
         propagateBinaryEquality(state)?.let { return it }
         if (pairImpossible) settle(state, holds = op == LinearOp.NE) { null }?.let { return it }
-        val range = linearSumRange(state, compact, vars)
-        rowTruth(range[0].compareTo(compactBound), range[1].compareTo(compactBound))?.let { holds ->
-            settle(state, holds) {
-                compactSide(range, holds)?.let { useLo ->
-                    val slack = compactSlack(range, useLo, holds)
-                    if (state.undoLogging && factorId >= 0 && state.currentLevel > 0) {
-                        linearLazyReason(state, factorId, -1, useLo, slack, 0, false)
-                    } else {
-                        collectLinearLiftedAntecedents(state, compact, vars, useLo, slack)
-                    }
-                } ?: state.composeIntVarAtomAntecedents(vars)
-            }?.let { return it }
-        }
+        linearSumRange(state, compact, vars) { lo, hi ->
+            settleCompact(state, factorId, compact, lo, hi)
+        }?.let { return it }
         settleByTarget(state)?.let { return it }
         settlePair(state, factorId)?.let { return it }
         val demand = demand(state) ?: return true
@@ -244,6 +235,26 @@ internal abstract class IndicatedLinearPropagator(
             return pairEquality.mirrorHoles(state, factorId, cause)
         }
         return true
+    }
+
+    private fun settleCompact(
+        state: PropagationState,
+        factorId: Int,
+        compact: LongArray,
+        lo: Long,
+        hi: Long,
+    ): Boolean? {
+        val holds = rowTruth(lo.compareTo(compactBound), hi.compareTo(compactBound)) ?: return null
+        return settle(state, holds) {
+            compactSide(lo, hi, holds)?.let { useLo ->
+                val slack = compactSlack(lo, hi, useLo, holds)
+                if (state.undoLogging && factorId >= 0 && state.currentLevel > 0) {
+                    linearLazyReason(state, factorId, -1, useLo, slack, 0, false)
+                } else {
+                    collectLinearLiftedAntecedents(state, compact, vars, useLo, slack)
+                }
+            } ?: state.composeIntVarAtomAntecedents(vars)
+        }
     }
 
     private fun propagateWide(state: PropagationState, factorId: Int): Boolean {
