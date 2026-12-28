@@ -1,6 +1,5 @@
 package com.eignex.klause.theory.qfnra
 
-import com.eignex.klause.arithmetic.polynomial.Monomial
 import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.ir.PolynomialRelation
@@ -68,7 +67,7 @@ internal fun preparePolynomialAffineConsequences(
                 if (support < maxOf(a.support, b.support)) {
                     val atom = PolynomialAtom(polynomial,
                         if (a.strict || b.strict) PolynomialRelation.GT else PolynomialRelation.GE)
-                    val tautology = support == 0 && atom.holds(polynomial.coefficient(Monomial.ONE).signum())
+                    val tautology = support == 0 && atom.constantTruth()
                     if (!tautology && seen.add(atom)) consequences.add(AffineConsequence(atom, support))
                 }
                 yield(null)

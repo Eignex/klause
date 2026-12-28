@@ -615,12 +615,11 @@ internal class QfNraQuery(
                 for ((id, truth) in region.atoms) {
                     arithmetic.step()
                     regionAtomIds[pos++] = id
-                    val signedAtom = reducedFormula.atoms[id].let { if (truth) it else it.complemented() }
+                    val signedAtom = reducedFormula.atoms[id].asserted(truth)
                     regionalAtoms.add(signedAtom)
-                    if (failedConstant < 0 && signedAtom.polynomial.variables.isEmpty()) {
-                        val sign = signedAtom.polynomial.terms.firstOrNull()?.coefficient?.signum() ?: 0
-                        if (!signedAtom.holds(sign)) failedConstant = id
-                    }
+                    if (failedConstant < 0 && signedAtom.polynomial.variables.isEmpty() &&
+                        !signedAtom.constantTruth()
+                    ) failedConstant = id
                 }
                 if (failedConstant >= 0) {
                     work.booleanTheoryConstantRefutations = countOne(work.booleanTheoryConstantRefutations)

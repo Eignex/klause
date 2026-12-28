@@ -35,6 +35,9 @@ internal data class PolynomialAtom(val polynomial: Polynomial, val relation: Pol
     })
 
     fun holds(sign: Int): Boolean = relation.holds(sign)
+
+    // The truth of an atom without variables.
+    fun constantTruth(): Boolean = holds(polynomial.coefficient(Monomial.ONE).signum())
 }
 
 internal class PolynomialFormula private constructor(
