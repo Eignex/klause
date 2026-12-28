@@ -553,11 +553,10 @@ internal class LpScopeMarks private constructor(
     private val prev: LpScopeMarks?,
     private val jump: LpScopeMarks?,
 ) {
-    val lastMark: Int
-        get() {
-            if (size == 0) throw NoSuchElementException("Empty scope marks")
-            return value
-        }
+    fun lastMark(): Int {
+        if (size == 0) throw NoSuchElementException("Empty scope marks")
+        return value
+    }
 
     fun push(mark: Int): LpScopeMarks {
         check(size < Int.MAX_VALUE)

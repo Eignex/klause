@@ -173,7 +173,7 @@ internal class LpExactState private constructor(
 
     internal fun scopeMark(depth: Int): Int = scopeMarks[depth]
 
-    internal val scopeTrail: LpScopeMarks get() = scopeMarks
+    internal fun scopeTrail(): LpScopeMarks = scopeMarks
 
     internal fun derive(
         baseModel: ExactLpModel = this.baseModel,
