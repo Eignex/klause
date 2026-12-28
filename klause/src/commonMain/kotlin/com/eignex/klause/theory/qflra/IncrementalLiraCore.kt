@@ -24,6 +24,7 @@ import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpRowTerms
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.ExactLpWitness
+import com.eignex.klause.lp.engine.ExponentialAttemptBackoff
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
@@ -198,7 +199,14 @@ internal class IncrementalLiraCore(
     var mixedPointCompletionEnabled: Boolean = false
         private set
     private var gmiTrialGate: LpSeparatorGate? = null
-    private val strictMarginBoundBackoff = StrictMarginBoundBackoff()
+
+    // Backs off exact bound reconstruction on a zero margin while the reconstructed dual keeps being rejected;
+    // direct bound checks stay active.
+    private val strictMarginBoundBackoff = ExponentialAttemptBackoff(
+        STRICT_MARGIN_BOUND_BACKOFF_THRESHOLD,
+        STRICT_MARGIN_BOUND_BACKOFF_INITIAL,
+        STRICT_MARGIN_BOUND_BACKOFF_MAX,
+    )
     private var retainedGmiBasis: SmtGmiBasis? = null
     private var gmiAttempted: Boolean = false
     private var floatCandidate: DoubleArray? = null
@@ -970,7 +978,7 @@ internal class IncrementalLiraCore(
         if (hasPendingColumns && !flushPendingColumns(stop)) return RelaxationSolveOutcome.Indeterminate()
         val enforceMargin = usesStrictMargin && requirePositiveMargin && activeStrictCount > 0
         val marginCol = if (enforceMargin) marginColumnIndex else -1
-        val allowBoundReconstruction = enforceMargin && strictMarginBoundBackoff.shouldReconstruct()
+        val allowBoundReconstruction = enforceMargin && strictMarginBoundBackoff.shouldAttempt()
         var result = if (partialConflictOnly) {
             lp.solvePartialConflict(
                 strictMarginColumn = marginCol,
@@ -1021,7 +1029,7 @@ internal class IncrementalLiraCore(
                 onQueryComplete?.invoke()
                 if (escalated != null) {
                     if (escalated.reconstruction != null) {
-                        strictMarginBoundBackoff.recordReconstructionResult(escalated)
+                        recordMarginReconstruction(escalated)
                     }
                     result = escalated
                     marginAccepted = hasPositiveMargin(result.exactPrimal)
@@ -1055,10 +1063,18 @@ internal class IncrementalLiraCore(
             return false
         }
         if (result.reconstruction != null) {
-            strictMarginBoundBackoff.recordReconstructionResult(result)
+            recordMarginReconstruction(result)
             return true
         }
         return certifiedConflict || result.exactPrimal == null
+    }
+
+    private fun recordMarginReconstruction(result: CertifiedLpResult) {
+        if (result.lowerBound?.let { it >= BigFraction.ZERO } == true) {
+            strictMarginBoundBackoff.recordAccepted()
+        } else if (result.bound == null && result.reconstruction?.dualRejection != null) {
+            strictMarginBoundBackoff.recordDeclined()
+        }
     }
 
     private fun isZeroFloatMargin(result: CertifiedLpResult): Boolean {
@@ -2026,43 +2042,6 @@ internal class IncrementalLiraCore(
     }
 
     private class PendingPointProof(val point: List<BigFraction>, val state: LpExactState)
-
-    // Tracks repeated MISSING_BOUND_SIDE rejections on zero-margin bound reconstruction and backs off
-    // exact reconstruction exponentially with periodic re-probing while keeping direct bound checks active.
-    private class StrictMarginBoundBackoff {
-        private var consecutiveRejections: Int = 0
-        private var skipDelay: Int = 0
-        private var skipped: Int = 0
-
-        fun shouldReconstruct(): Boolean = skipDelay == 0 || skipped >= skipDelay
-
-        fun recordSkipped() {
-            if (skipDelay > 0 && skipped < Int.MAX_VALUE) skipped++
-        }
-
-        fun recordReconstructionResult(result: CertifiedLpResult) {
-            if (result.lowerBound?.let { it >= BigFraction.ZERO } == true) {
-                consecutiveRejections = 0
-                skipDelay = 0
-                skipped = 0
-            } else if (result.bound == null && result.reconstruction?.dualRejection != null) {
-                if (skipDelay > 0) {
-                    skipDelay = if (skipDelay >= STRICT_MARGIN_BOUND_BACKOFF_MAX / 2) {
-                        STRICT_MARGIN_BOUND_BACKOFF_MAX
-                    } else {
-                        skipDelay * 2
-                    }
-                    skipped = 0
-                } else {
-                    consecutiveRejections++
-                    if (consecutiveRejections >= STRICT_MARGIN_BOUND_BACKOFF_THRESHOLD) {
-                        skipDelay = STRICT_MARGIN_BOUND_BACKOFF_INITIAL
-                        skipped = 0
-                    }
-                }
-            }
-        }
-    }
 
     private class UnconditionalRow(val relation: NormalizedLinearRelation, var assertedDepth: Int)
 
