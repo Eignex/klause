@@ -124,6 +124,11 @@ internal data class LpSolveMetrics(
     val dualTerminalColumnEntries: Long = 0L,
     val dualPivotRowEntries: Long = 0L,
 ) {
+    val refactorizations: Int
+        get() = initialRefactorizations + warmStartRefactorizations + singularRecoveryRefactorizations +
+            updateLimitRefactorizations + backendRequestedRefactorizations + reconcileRecoveryRefactorizations +
+            numericalRecoveryRefactorizations + primalRefactorizations
+
     operator fun minus(previous: LpSolveMetrics) =
         combine(previous, preparationOps - previous.preparationOps, { a, b -> a - b }, { a, b -> a - b })
 
