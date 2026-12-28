@@ -350,8 +350,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val variable = row.variables[index]
         val lower = row.coefficients[index] > BIG_ZERO
         val recorded = if (lower) state.intMinAntecedents[variable] else state.intMaxAntecedents[variable]
-        if (isLazyReason(recorded) && recorded.size == LAZY_PAYLOAD + 6) return recorded
         if (recorded == null) return endpointDecline(IntegerEndpointDecline.History)
+        if (isLazyReason(recorded) && recorded.size == LAZY_PAYLOAD + 6) return recorded
         val key = packMarkerKey(variable, lower)
         val cached = eagerMarkers?.get(key)
         if (cached != null) {
