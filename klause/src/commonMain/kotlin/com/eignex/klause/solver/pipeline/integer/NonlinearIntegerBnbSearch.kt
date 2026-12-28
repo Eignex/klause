@@ -23,14 +23,12 @@ import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.BnbStats
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.BnbTheoryAdapter
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.BnbWorkers
 import com.eignex.klause.bnb.BranchSelection
 import com.eignex.klause.bnb.integerBranchChildren
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.requireVariableCounts
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -39,6 +37,7 @@ import com.eignex.klause.solver.open.PolynomialTheoryResource
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.theoryResource
 import com.eignex.klause.solver.resources.NodeAllowance
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.qfnia.CONGRUENCE_INITIAL_QUANTUM
@@ -109,8 +108,7 @@ internal class NonlinearIntegerBnbSearch(
     private val nodeAllowance: NodeAllowance?,
     private val buildSample: (QfNraAssignment, List<BigInt>) -> Sample,
     private val onProgress: (QfNraStats, PolynomialTheoryResource?, SolveStats) -> Unit,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
     private val initialCadWorkBudget: Long = NONLINEAR_NODE_CAD_INITIAL_WORK,
     private val initialCadProjectionBudget: Long = NONLINEAR_NODE_CAD_INITIAL_PROJECTIONS,
     private val scope: ExecutionScope? = null,
@@ -130,7 +128,7 @@ internal class NonlinearIntegerBnbSearch(
         rootCutRounds = false,
         boundPruningTolerance = 0.0,
         preemptOnSliceDeadline = false,
-        tuning = bnbTuning,
+        tuning = tuning.bnb,
     )
     private val admission = Mutex(scope != null)
     private var startedNodes = 0L
@@ -146,7 +144,7 @@ internal class NonlinearIntegerBnbSearch(
         NonlinearIntegerBnbAdapter(
             source, pins, lifetime, if (scope == null) polynomial.maximumWork else null,
             PolynomialLimits(polynomial.maximumDenseCoefficients, polynomial.maximumMatrixCells),
-            ::startNode, ::stopReason, bnbTuning, lpEngineTuning,
+            ::startNode, ::stopReason, tuning,
             CadBudget(initialCadWorkBudget, initialCadProjectionBudget),
             root?.rootForPeer(),
         )
@@ -367,8 +365,7 @@ private class NonlinearIntegerBnbAdapter(
     private val limits: PolynomialLimits,
     private val startNode: () -> Boolean,
     private val stopReason: () -> TerminationReason,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
     private val initialCadBudget: CadBudget,
     root: PreparedPolynomialRoot? = null,
 ) : BnbTheoryAdapter, BnbBranchColumns, AutoCloseable {
@@ -712,7 +709,7 @@ private class NonlinearIntegerBnbAdapter(
             val tightenWork = QfNraWork(
                 QfNraParams(
                     cancellation = work, maximumWork = null, polynomialLimits = limits,
-                    bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
+                    bnbTuning = tuning.bnb, lpEngineTuning = tuning.lpEngine,
                 ),
             )
             val tightenArith = PolynomialArithmetic(tightenWork, limits).also { tightenWork.execution = it.execution }
@@ -728,8 +725,8 @@ private class NonlinearIntegerBnbAdapter(
                 arithmetic = tightenArith,
                 work = tightenWork,
                 maxProbeWork = maxProbeWork,
-                bnbTuning = bnbTuning,
-                lpEngineTuning = lpEngineTuning,
+                bnbTuning = tuning.bnb,
+                lpEngineTuning = tuning.lpEngine,
             ).also {
                 state.pendingEnvelope = it
                 activeEnvelopes.put(node.id, it)
@@ -777,7 +774,7 @@ private class NonlinearIntegerBnbAdapter(
         source.numericCount,
         QfNraParams(
             cancellation = work, maximumWork = null, polynomialLimits = limits,
-            bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
+            bnbTuning = tuning.bnb, lpEngineTuning = tuning.lpEngine,
         ),
         state.condition,
         sharedSubresultantCache = sharedSubresultantCache,

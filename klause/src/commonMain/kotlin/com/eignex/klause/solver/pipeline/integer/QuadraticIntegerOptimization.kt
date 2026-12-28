@@ -6,14 +6,12 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.arithmetic.polynomial.ceilInteger
 import com.eignex.klause.arithmetic.polynomial.exactInteger
 import com.eignex.klause.backtrack.searchWork
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.QuadraticObjectiveSpec
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.labelPrefix
@@ -57,6 +55,7 @@ import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.search.BooleanBranching
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchRunEvent
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.qfnia.QuadraticIntegerComponent
@@ -88,8 +87,7 @@ internal fun OpenTheoryPipeline.minimize(
     sense: ObjectiveSense = ObjectiveSense.MINIMIZE,
     cores: Int = 1,
     onAccepted: ((QuadraticIncumbentPublication) -> Unit)? = null,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): QuadraticOptimizationExecution {
     require(cores > 0)
     val factorProjection = (request.preparedPlan.execution as? PreparedExecution.NonlinearInteger)?.projection
@@ -110,7 +108,7 @@ internal fun OpenTheoryPipeline.minimize(
             val assumptions = quadraticAssumptions(controls, engine)
             if (engine == FiniteEngine.FIXED || (engine != FiniteEngine.MIXED && cores == 1)) {
                 result = QuadraticIntegerOptimization(request.problem, objective, params, engine, sense, native,
-                    request.preparedPlan, bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning).also { worker ->
+                    request.preparedPlan, tuning = tuning).also { worker ->
                     worker.onAccepted = { point -> publication.accepted(point) }
                 }.execute()
             } else {
@@ -138,7 +136,7 @@ internal fun OpenTheoryPipeline.minimize(
                                     localSearch = slot.localSearch(controls.strategy.localSearch))))
                         val worker = slot.own(QuadraticIntegerOptimization(request.problem, objective, local,
                             strategy.engine, sense, scope, request.preparedPlan,
-                            slot.nativeAllowance(QUADRATIC_NEIGHBORHOOD_DECISIONS), bnbTuning, lpEngineTuning))
+                            slot.nativeAllowance(QUADRATIC_NEIGHBORHOOD_DECISIONS), tuning))
                         worker.readIncumbent = read
                         worker.worker(strategy, operation)
                     }
@@ -162,8 +160,7 @@ internal class QuadraticIntegerOptimization(
     private val native: QuadraticNativeScope,
     private val plan: PreparedSourcePlan,
     private val neighborhoodDecisions: Long = QUADRATIC_NEIGHBORHOOD_DECISIONS,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) : AutoCloseable {
     private val controls = params.polynomial
     private val budget = params.nodeBudget ?: controls.strategy.backtrack.nodeBudget
@@ -223,7 +220,7 @@ internal class QuadraticIntegerOptimization(
         )
         relaxation = QuadraticSourceRelaxation(
             expression.formula, canonical, source.boolCount, expression.numericCount, controls, native,
-            bnbTuning, lpEngineTuning,
+            tuning,
         )
         val invocation = assumptions()
         root = source.integerBounds(invocation, relaxation.arithmetic)

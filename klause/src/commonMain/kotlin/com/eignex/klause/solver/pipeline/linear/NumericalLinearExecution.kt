@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.bnb.linear.NumericalLinearModel
 import com.eignex.klause.bnb.linear.NumericalLinearSearch
@@ -12,7 +11,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.LinearSourceView
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
@@ -39,6 +37,7 @@ import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.objective
 import com.eignex.klause.solver.plan.projectBlocks
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.source.workingGapTolerance
@@ -57,8 +56,7 @@ internal fun executeNumericalOpenLinear(
     request: OpenTheoryRequest,
     params: TheoryParams,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): OpenTheoryExecution {
     val linear = invocation.linearSource
     val model = linear?.view?.model ?: request.preparedPlan.sourceModel ?: request.model
@@ -119,7 +117,7 @@ internal fun executeNumericalOpenLinear(
             val composed = publication.execute {
                 composeOpenBlocks(request, layout, retained, blocks, values, publication) { index, controls ->
                     numericalLinearSearch(
-                        invocation, request, controls, null, blocks[index], null, bnbTuning, lpTuning,
+                        invocation, request, controls, null, blocks[index], null, tuning,
                     )
                 }.withSourceSemantics(invocation.source.semantics)
             }.mapComponentStats {
@@ -141,7 +139,7 @@ internal fun executeNumericalOpenLinear(
         }
     }
     return numericalLinearSearch(
-        invocation, request, retained, onAccepted, null, prepared, bnbTuning, lpTuning,
+        invocation, request, retained, onAccepted, null, prepared, tuning,
     ).mapComponentStats {
         it.copy(presolve = presolveStats)
     }
@@ -154,8 +152,7 @@ private fun numericalLinearSearch(
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     block: IndependentSourceProjection?,
     prepared: PreparedSource?,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): OpenTheoryExecution {
     val semantics = invocation.source.semantics
     val policy = checkNotNull(semantics.effective.feasibilityTolerance)
@@ -257,14 +254,14 @@ private fun numericalLinearSearch(
     val numericalContext = LpSolveContext.finite(
         numerical = true,
         feasibilityTolerance = policy.simplexFeasibilityTolerance(),
-        tuning = lpTuning.engine,
+        tuning = tuning.lp.engine,
     )
     return publication.execute {
         LinearAuthorityInvocation(source.context, params, funding = funding,
             gapTolerance = tolerance, useSourceGap = false, solveContext = { numericalContext },
             numerical = { budget, publish ->
-                NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish, bnbTuning)
-            }, bnbTuning = bnbTuning, lpTuning = lpTuning).use { search ->
+                NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish, tuning.bnb)
+            }, bnbTuning = tuning.bnb, lpTuning = tuning.lp).use { search ->
             val result = search.run { sample, workingValue ->
                 if (request.objective != null) {
                     val value = if (request.maximize) workingValue.negated() else workingValue

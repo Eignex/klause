@@ -2,16 +2,12 @@ package com.eignex.klause.solver.pipeline.transcendental
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.localsearch.LocalSearchTuning
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.family
@@ -48,6 +44,7 @@ import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRun
 import com.eignex.klause.solver.search.SearchRunEvent
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
@@ -74,10 +71,7 @@ internal class TranscendentalWorkerAdapter(
     private val engine: FiniteEngine,
     private val binding: EngineInvocation? = null,
     private val composition: SharedTranscendentalModel? = null,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) : AutoCloseable, ExactNeighborhoodCompletion {
     private val started = TimeSource.Monotonic.markNow()
     private val external = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -90,7 +84,7 @@ internal class TranscendentalWorkerAdapter(
         return nativeService ?: TranscendentalTheoryService(
             source, external, params.maximumWork, params.maximumBits,
             PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells),
-            bnbTuning, lpEngineTuning,
+            tuning.bnb, tuning.lpEngine,
         ).also {
             nativeService = it
         }
@@ -104,7 +98,7 @@ internal class TranscendentalWorkerAdapter(
     private val finiteCompletion: FiniteTranscendentalWorker? by lazy {
         composition?.let {
             FiniteTranscendentalWorker(
-                it, service, params, root, stop, ::capture, localSearchTuning, backtrackTuning, lpEngineTuning,
+                it, service, params, root, stop, ::capture, tuning,
             )
         }
     }

@@ -69,7 +69,7 @@ internal fun executeNonlinearIntegerWithBlocks(
         }
     }
     val whole = OpenTheoryPipeline.execute(
-        request, params, engine, cores, arithmetic, tuning.bnb, tuning.backtrack, tuning.lp,
+        request, params, engine, cores, arithmetic, tuning,
     )
     if (layoutStats == null) return whole
     return whole.copy(result = whole.result.withStats(whole.result.stats.withComponents(layoutStats)))
@@ -128,8 +128,7 @@ private fun solveNonlinearIntegerBlock(
         val plan = blockModel.preparePolynomialExecutionPlan(projections = block.selection, cancellation = blockStop)
         if (plan.execution is PreparedExecution.Polynomial) {
             return OpenTheoryPipeline.execute(
-                plan.polynomialRequest(), blockPoly, engine, cores, tuning.bnb, tuning.localSearch, tuning.backtrack,
-                tuning.lpEngine,
+                plan.polynomialRequest(), blockPoly, engine, cores, tuning,
             )
         }
     }
@@ -149,9 +148,7 @@ private fun solveNonlinearIntegerBlock(
             engine,
             cores,
             SourceArithmetic.EXACT,
-            tuning.bnb,
-            tuning.backtrack,
-            tuning.lp,
+            tuning,
         )
 
         is PreparedExecution.Polynomial -> OpenTheoryPipeline.execute(
@@ -159,10 +156,7 @@ private fun solveNonlinearIntegerBlock(
             blockPoly,
             engine,
             cores,
-            tuning.bnb,
-            tuning.localSearch,
-            tuning.backtrack,
-            tuning.lpEngine,
+            tuning,
         )
 
         is PreparedExecution.FiniteLinear -> solveLinearBlock(
