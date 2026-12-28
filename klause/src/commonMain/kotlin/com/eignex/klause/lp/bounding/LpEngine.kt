@@ -1806,14 +1806,11 @@ internal class LpEngine(
         queryWorkAllowance = {
             nodeQueryWorkBudget() ?: nodeWorkBudget().takeIf { separateNodePreparation }
         },
-        onPreparation = if (separateNodePreparation) ::observeNodePreparation else null,
+        onPreparation = if (separateNodePreparation) {
+            { metrics -> observeNodeCost(sink, metrics) }
+        } else null,
         structuralPreparationAllowance = if (scopedSearch) ::scopedNodeAllowance else null,
     )
-
-    private fun observeNodePreparation(metrics: LpSolveMetrics) {
-        sink.lp.observeEngineCost(LpRoute.NODE, metrics)
-        noteSolveOps(metrics.workOps)
-    }
 
     internal fun nodeRelaxation(
         relaxer: CpToLpRelaxation,
