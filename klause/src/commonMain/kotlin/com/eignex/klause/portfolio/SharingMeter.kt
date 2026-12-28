@@ -77,6 +77,11 @@ internal class SharingMeter {
     }
 }
 
+// Times the block on a metered arm and only runs it on an unmetered one.
+internal inline fun SharingMeter?.metered(channel: SharingChannel, crossinline block: () -> Unit) {
+    if (this == null) block() else timed(channel) { block() }
+}
+
 internal fun <A, V> IncumbentSource<A, V>.metered(meter: SharingMeter): IncumbentSource<A, V> =
     IncumbentSource {
         meter.timed(SharingChannel.Incumbents) {

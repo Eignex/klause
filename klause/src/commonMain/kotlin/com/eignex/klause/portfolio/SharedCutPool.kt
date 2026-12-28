@@ -62,12 +62,7 @@ internal class PoolCutExchange(
     private var cursor = 0
     private val seen = HashSet<SourceCutKey>()
 
-    override fun exchange(sharing: CutSharing) {
-        val m = meter
-        if (m == null) exchangeWith(sharing) else m.timed(SharingChannel.Cuts) { exchangeWith(sharing) }
-    }
-
-    private fun exchangeWith(sharing: CutSharing) {
+    override fun exchange(sharing: CutSharing) = meter.metered(SharingChannel.Cuts) {
         val drained = pool.drainSince(cursor)
         cursor = drained.cursor
         val fresh = drained.cuts.indices.filter { seen.add(drained.cuts[it].key) }
