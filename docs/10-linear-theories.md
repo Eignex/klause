@@ -133,12 +133,17 @@ add up to `0 <= -1`. The arrows on the cycle are the reason for the conflict. If
 no negative cycle, distances in the graph give a solution directly.
 
 For pure integer and pure real problems of this shape, Klause uses the difference graph
-directly. As the search adds arrows, the graph also tells which undecided constraints
-cannot hold, namely those whose arrow would close a negative cycle. On pure real
-difference problems, strict inequalities carry an infinitesimal shift so zero-length
-cycles containing a strict arrow are rejected, active disequalities are resolved by
-perturbing potentials, and conflicts, guard implications and exact rational witnesses are
-handled without building a simplex tableau. Mixtures with general rows go through the LP.
+directly, without building a simplex tableau. One engine serves both. It keeps a solution
+of the arrows in force, and when the search adds an arrow that the solution breaks, it
+shifts only the variables the arrow pushes. A shift that comes back around to where it
+started has found a negative cycle. The solution also tells which undecided constraints
+cannot hold, namely those whose arrow would close such a cycle.
+
+The two kinds of number differ in what surrounds the engine. Over the integers `x - y < c`
+is `x - y <= c - 1`, so every arrow is an ordinary one and every solution is integral. Over
+the reals a strict inequality carries an infinitesimal shift, which rejects a zero-length
+cycle with a strict arrow in it, and disequalities are resolved by moving the solution
+slightly. Mixtures with general rows go through the LP.
 
 ## Mixed problems
 

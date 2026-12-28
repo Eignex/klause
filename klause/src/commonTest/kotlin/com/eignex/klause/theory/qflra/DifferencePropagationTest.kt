@@ -40,7 +40,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
-class RealDifferencePropagationTest {
+class DifferencePropagationTest {
     private fun exactReifiedDiff(
         activator: Int,
         a: Int,
@@ -425,7 +425,7 @@ class RealDifferencePropagationTest {
             ),
         )
         val prop = assertNotNull(
-            RealDifferencePropagation.prepare(fragment, multiModel.numBoolVars, ExecutionControl.Never),
+            DifferencePropagation.prepare(fragment, multiModel.numBoolVars, ExecutionControl.Never),
         )
         val session = startedSession(multiModel.numBoolVars)
         val trail = IntArrayList()

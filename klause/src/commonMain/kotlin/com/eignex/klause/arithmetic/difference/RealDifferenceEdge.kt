@@ -4,13 +4,13 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.util.numbers.BigFraction
 
 internal class RealDifferenceEdge(
-    val source: Int,
-    val target: Int,
+    source: Int,
+    target: Int,
     val bound: BigFraction,
-    val strict: Boolean = false,
-    val guard: Int = ALWAYS,
-    val domainBound: Boolean = false,
-) {
+    strict: Boolean = false,
+    guard: Int = ALWAYS,
+    domainBound: Boolean = false,
+) : DifferenceConstraint(source, target, strict, guard, domainBound) {
     internal companion object {
         const val ALWAYS: Int = DifferenceEdge.ALWAYS
     }

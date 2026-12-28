@@ -241,7 +241,7 @@ class ExactLiraSearchComponent internal constructor(
     private var useIntegerDifference = false
     private var integerDifference: IntegerDifferencePropagation? = null
     private var useRealDifference = false
-    private var realDifference: RealDifferencePropagation? = null
+    private var realDifference: DifferencePropagation? = null
     private var publishedIntegerBoundLevel: Int? = null
     private var sourceInstalled = false
     private var solveContext = LpSolveContext.Production
@@ -503,7 +503,7 @@ class ExactLiraSearchComponent internal constructor(
                 )
             } else null
             realDifference = realDifferenceFragment?.let {
-                RealDifferencePropagation.prepare(it, model.numBoolVars, lpStop)
+                DifferencePropagation.prepare(it, model.numBoolVars, lpStop)
             }
             if ((integerDifference != null || realDifference != null) && pointHints.hasRows) {
                 pointHints.retireDefault(smtStats)
@@ -1576,7 +1576,7 @@ class ExactLiraSearchComponent internal constructor(
                 acceptDifferenceImplication(literal, explanation, context)
             }
         } else null
-        val result = difference.propagate(context, lpStop, imply) ?: return null
+        val result = difference.propagate(boolTrail, bools, boolLevels, context, lpStop, imply)
         if (result is ComponentResult.Conflict) {
             smtStats?.observeConflict(result.explanation?.literals?.size)
             observeCompleteStage("INTEGER_DIFFERENCE_CONFLICT")
@@ -1608,7 +1608,7 @@ class ExactLiraSearchComponent internal constructor(
                 acceptDifferenceImplication(literal, explanation, context)
             }
         } else null
-        val result = difference.propagate(boolTrail, bools, boolLevels, context, lpStop, imply) ?: return null
+        val result = difference.propagate(boolTrail, bools, boolLevels, context, lpStop, imply)
         if (result is ComponentResult.Conflict) {
             smtStats?.observeConflict(result.explanation?.literals?.size)
             outcome = ComponentCheck.Infeasible(result.explanation)
@@ -1621,7 +1621,12 @@ class ExactLiraSearchComponent internal constructor(
             observeCompleteStage("REAL_DIFFERENCE_PARTIAL")
             return result
         }
-        val point = difference.sourcePoint(model, lpStop) ?: return null
+        val point = difference.sourcePoint(
+            model.numRealVars,
+            lower = { BigFraction.ofDouble(model.realLower[it]) },
+            upper = { BigFraction.ofDouble(model.realUpper[it]) },
+            lpStop,
+        ) ?: return null
         val witness = checkedCompleteWitness(point, allowUndirectedDisequalities = true) ?: return null
         if (!context.consumeCheck() || operationStop()) return ComponentResult.Indeterminate
         candidate = point
@@ -2206,7 +2211,6 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun retractSource(decisionLevel: Int) {
-        integerDifference?.retract()
         publishedIntegerBoundLevel = publishedIntegerBoundLevel?.takeUnless { it > decisionLevel }
         val invalidated = rowIndex.retractAssertions(decisionLevel, incrementalSourceRows)
         if (completeTraversalObserved && incrementalSourceRows) {
@@ -2222,6 +2226,7 @@ class ExactLiraSearchComponent internal constructor(
             bools[variable] = LIRA_UNASSIGNED
             boolLevels[variable] = -1
         }
+        integerDifference?.retract(decisionLevel, boolTrail.size)
         realDifference?.retract(decisionLevel, boolTrail.size)
         if (sourceCheckedTrailPrefix > boolTrail.size) sourceCheckedTrailPrefix = boolTrail.size
         if (floatSourceCheckedTrailPrefix > boolTrail.size) floatSourceCheckedTrailPrefix = boolTrail.size
