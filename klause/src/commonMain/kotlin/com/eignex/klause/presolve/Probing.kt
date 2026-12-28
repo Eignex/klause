@@ -1206,12 +1206,7 @@ private class MatrixIntervalProbe(
         val n = fCols.size
         val gamma = (n + 2).toDouble() * HIGHAM_U
         if (gamma >= 0.01) return
-        var minSum = 0.0
-        var magSum = 0.0
-        var infCount = 0
-        var infIdx = -1
-        val termMin = DoubleArray(n)
-        val termAbs = DoubleArray(n)
+        val least = RowActivityEnd(n)
         for (k in 0 until n) {
             if (!visit()) return
             val a = sign * fCoeffs[k]
@@ -1231,23 +1226,12 @@ private class MatrixIntervalProbe(
             } else {
                 if (!cHi.isFinite()) Double.NEGATIVE_INFINITY else a * cHi
             }
-            if (!contrib.isFinite()) {
-                infCount++
-                infIdx = k
-                if (infCount > 1) return
-            } else {
-                termMin[k] = contrib
-                val ap = abs(contrib)
-                termAbs[k] = ap
-                minSum += contrib
-                magSum += ap
-            }
+            least.add(k, contrib, boundSlack = 0.0)
+            if (least.isOpen) return
         }
-        if (!minSum.isFinite() || !magSum.isFinite()) return
-        val minErr = if (infCount == 0) gamma * magSum + 1e-300 else 0.0
         val baseSlack = if (relaxed) maxOf(absTol * effScale, relTol * abs(rhs)) else 0.0
-        val totalSlack = if (relaxed) baseSlack + relTol * magSum else 0.0
-        if (infCount == 0 && minSum - minErr > rhs + totalSlack) {
+        val totalSlack = if (relaxed) baseSlack + relTol * least.magnitude else 0.0
+        if (least.outward(gamma, sign = -1.0) > rhs + totalSlack) {
             if (guardFree) {
                 if (floatGuardValue[h] == 1L) setHi(guard, 0L) else setLo(guard, 1L)
             } else {
@@ -1256,16 +1240,16 @@ private class MatrixIntervalProbe(
             return
         }
         if (!guardActive) return
-        val start = if (infCount == 1) infIdx else 0
-        val end = if (infCount == 1) infIdx + 1 else n
-        for (k in start until end) {
+        val remainder = DoubleArray(4)
+        for (k in least.tightenable) {
             if (conflict) return
             val a = sign * fCoeffs[k]
             if (a == 0.0) continue
-            val otherMin = if (infCount == 1) minSum else minSum - termMin[k]
+            least.remainderWithout(k, remainder)
+            val otherMin = remainder[0]
+            val otherAbs = remainder[1]
             if (!otherMin.isFinite()) continue
-            val otherAbs = if (infCount == 1) magSum else (magSum - termAbs[k]).coerceAtLeast(0.0)
-            val remErr = gamma * (otherAbs + abs(rhs)) + 1e-300
+            val remErr = gamma * (remainder[3] + abs(rhs)) + RELAXED_ROUNDING_ERROR_FLOOR
             val rhsRaw = ((rhs + baseSlack) - otherMin + relTol * otherAbs + remErr).nextUp()
             if (!rhsRaw.isFinite()) continue
             val rem = adjustForRelTol(rhsRaw, relTol)
