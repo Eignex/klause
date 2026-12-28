@@ -6,25 +6,19 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.holds
 import com.eignex.util.numbers.BigFraction
 
-internal fun LinearSourceExtension.Logical.holds(
+internal fun LinearSourceExtension.Logical.holdsAlong(
     values: List<BigFraction>,
-    direction: List<BigFraction>? = null,
+    direction: List<BigFraction>,
     stopped: () -> Boolean,
-): Boolean = predicateValue(values, direction, stopped) == true
-
-internal fun LinearSourceExtension.Logical.predicateValue(
-    values: List<BigFraction>,
-    direction: List<BigFraction>? = null,
-    stopped: () -> Boolean,
-): Boolean? = predicateValue(
+): Boolean = predicateValue(
     stopped,
     comparison = { node, stop ->
         val atBase = node.difference.activity(values, slope = false, stop)
-        val slope = if (direction == null) BigFraction.ZERO else node.difference.activity(direction, slope = true, stop)
+        val slope = node.difference.activity(direction, slope = true, stop)
         if (atBase == null || slope == null) null else node.relation.constantTruth(atBase.signum(), slope.signum())
     },
     distinct = { node, stop -> node.distinctTruth(values, direction, stop) },
-)
+) == true
 
 internal fun LinearSourceExtension.Logical.predicateValue(
     stopped: () -> Boolean,
@@ -90,11 +84,10 @@ private fun PolynomialRelation.constantTruth(atBase: Int, slope: Int): Boolean? 
 
 private fun LinearSourcePredicate.Distinct.distinctTruth(
     values: List<BigFraction>,
-    direction: List<BigFraction>?,
+    direction: List<BigFraction>,
     stopped: () -> Boolean,
 ): Boolean? {
     val positions = operands.map { it.activity(values, slope = false, stopped) ?: return null }
-    if (direction == null) return positions.toSet().size == positions.size
     val slopes = operands.map { it.activity(direction, slope = true, stopped) ?: return null }
     var truth: Boolean? = true
     for (first in positions.indices) {

@@ -122,24 +122,26 @@ internal enum class SourceElementaryFunction {
 internal sealed interface QuadraticSourceDefinition {
     val result: Int
 
+    // A definition whose value can leave the rationals.
+    sealed interface Irrational : QuadraticSourceDefinition
+
     data class Product(val left: Int, val right: Int, override val result: Int) : QuadraticSourceDefinition
 
-    data class PrincipalRoot(val radicand: Int, override val result: Int) : QuadraticSourceDefinition
+    data class PrincipalRoot(val radicand: Int, override val result: Int) : Irrational
 
     data class Reciprocal(val argument: Int, override val result: Int) : QuadraticSourceDefinition
 
-    data class Exponential(val argument: Int, override val result: Int) : QuadraticSourceDefinition
+    data class Exponential(val argument: Int, override val result: Int) : Irrational
 
-    data class Logarithm(val argument: Int, override val result: Int) : QuadraticSourceDefinition
+    data class Logarithm(val argument: Int, override val result: Int) : Irrational
 
-    data class Circular(val function: CircularFunction, val argument: Int, override val result: Int) :
-        QuadraticSourceDefinition
+    data class Circular(val function: CircularFunction, val argument: Int, override val result: Int) : Irrational
 
     data class Elementary(
         val function: SourceElementaryFunction,
         val argument: Int,
         override val result: Int,
-    ) : QuadraticSourceDefinition
+    ) : Irrational
 
     data class Atan2(
         val ordinate: Int,
@@ -147,7 +149,7 @@ internal sealed interface QuadraticSourceDefinition {
         val negativeZeroOrdinate: Int?,
         val negativeZeroAbscissa: Int?,
         override val result: Int,
-    ) : QuadraticSourceDefinition
+    ) : Irrational
 
     data class Selection(
         val condition: LinearSourceExtension.Logical,
