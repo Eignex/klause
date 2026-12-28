@@ -133,14 +133,6 @@ private fun LpScopedSolver.applyEdit(event: LpExactReplayEvent): Boolean = when 
 }
 
 private fun requireValidExactWarm(basis: Basis, model: ExactLpModel) {
-    val statuses = basis.status.map {
-        when (it) {
-            VarStatus.BASIC -> ExactLpStatus.BASIC
-            VarStatus.AT_LOWER -> ExactLpStatus.AT_LOWER
-            VarStatus.AT_UPPER -> ExactLpStatus.AT_UPPER
-            VarStatus.FIXED -> ExactLpStatus.FIXED
-            VarStatus.FREE -> ExactLpStatus.FREE
-        }
-    }
-    require(ExactLpBasis(basis.basicVars.toList(), statuses).validFor(model)) { "invalid exact replay warm basis" }
+    val owned = ExactLpBasis(basis.basicVars.toList(), basis.status.toList())
+    require(owned.validFor(model)) { "invalid exact replay warm basis" }
 }

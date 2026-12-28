@@ -1334,12 +1334,7 @@ internal class RevisedSimplex(
 
     override fun retainedBasis(): Basis? {
         if (activeSolve != null) return null
-        if (!basisLifecycle.kept || !basisLifecycle.factorized || basicVar.distinct().size != m ||
-            status.count { it == VarStatus.BASIC } != m ||
-            basicVar.any { it !in status.indices || status[it] != VarStatus.BASIC }
-        ) {
-            return null
-        }
+        if (!basisLifecycle.kept || !basisLifecycle.factorized || !headingsMatchStatuses(basicVar, status)) return null
         return captureBasis(captureEligible = false)
     }
 
@@ -1455,9 +1450,7 @@ internal class RevisedSimplex(
         get() = basisLifecycle.operationWork
 
     private fun trackedHeadingsConsistent(): Boolean {
-        if (basisLifecycle.columns.size != m || basisLifecycle.unitRows.size != m || basicVar.distinct().size != m) {
-            return false
-        }
+        if (basisLifecycle.columns.size != m || basisLifecycle.unitRows.size != m) return false
         if (!basisStatusConsistent(model, basicVar, status)) return false
         return basicVar.indices.all { slot ->
             val column = basisLifecycle.columns[slot]
@@ -1467,22 +1460,13 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun basisStatusConsistent(source: LpModel, headings: IntArray, seats: Array<VarStatus>): Boolean {
-        if (headings.size != source.m || seats.size != source.numVars || headings.distinct().size != source.m) {
-            return false
-        }
-        if (headings.any { it !in seats.indices || seats[it] != VarStatus.BASIC }) return false
-        if (seats.count { it == VarStatus.BASIC } != source.m) return false
-        return seats.indices.all { column ->
-            when (seats[column]) {
-                VarStatus.BASIC -> true
-                VarStatus.AT_LOWER -> source.hasFiniteLower(column)
-                VarStatus.AT_UPPER -> source.hasFiniteUpper(column)
-                VarStatus.FIXED -> source.fixed(column)
-                VarStatus.FREE -> !source.hasFiniteLower(column) && !source.hasFiniteUpper(column)
+    private fun basisStatusConsistent(source: LpModel, headings: IntArray, seats: Array<VarStatus>): Boolean =
+        headings.size == source.m && seats.size == source.numVars && headingsMatchStatuses(headings, seats) &&
+            seats.indices.all { column ->
+                seats[column].fits(source.hasFiniteLower(column), source.hasFiniteUpper(column)) {
+                    source.fixed(column)
+                }
             }
-        }
-    }
 
     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
         withFloatAllowance(allowance) {
@@ -2800,22 +2784,7 @@ internal class RevisedSimplex(
     private fun tryWarmStart(warm: Basis, installDualWeights: Boolean = true): Boolean {
         if (rejectedExactBasis?.contentEquals(warm.basicVars) == true) return false
         basisCaptureEligible = basisCaptureEligible && warm.captureEligible
-        if (warm.basicVars.size != m || warm.status.size != numVars) return false
-        for (t in 0 until m) if (warm.basicVars[t] !in 0 until numVars) return false
-        if (warm.basicVars.distinct().size != m || warm.status.count { it == VarStatus.BASIC } != m) return false
-        if (warm.basicVars.any { warm.status[it] != VarStatus.BASIC }) return false
-        if (warm.status.indices.any { j ->
-                when (warm.status[j]) {
-                    VarStatus.BASIC -> false
-                    VarStatus.AT_LOWER -> !model.hasFiniteLower(j)
-                    VarStatus.AT_UPPER -> !model.hasFiniteUpper(j)
-                    VarStatus.FIXED -> !model.fixed(j)
-                    VarStatus.FREE -> model.hasFiniteLower(j) || model.hasFiniteUpper(j)
-                }
-            }
-        ) {
-            return false
-        }
+        if (!basisStatusConsistent(model, warm.basicVars, warm.status)) return false
         warm.basicVars.copyInto(basicVar)
         warm.status.copyInto(status)
         refactorPolicy.importResidualBackoff(warm.residualBackoff)
