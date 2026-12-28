@@ -35,6 +35,7 @@ internal class DivModSupports(relation: DivMod, state: PropagationState, availab
         val constantWord = constant?.takeIf { it.fitsLong() }?.toLongExact()
         dividendOffsets = if (retained) IntArray(dividends.size + 1) else IntArray(0)
         var end = 0
+
         // Each operand pair contributes at most one row. An inconsistent alias leaves its slot free.
         fun append(av: Long, quotient: Long, remainder: Long) {
             tuples[end] = av
