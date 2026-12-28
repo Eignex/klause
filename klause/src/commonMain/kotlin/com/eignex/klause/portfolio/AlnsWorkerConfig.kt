@@ -32,6 +32,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.util.ExecutionControl
@@ -104,22 +105,11 @@ internal data class AlnsWorkerConfig(
                 completion = completion,
             ).withTuning(localSearchTuning).apply {
                 engine.sharedRootLpPoint = matchedPools?.rootLpPoint
-                matchedPools?.localSearchProjection?.takeIf { it.matchesDomains(engine.model.domains) }?.let {
-                    engine.projection = it
-                }
-                matchedPools?.localSearchInvariants?.let { engine.invariantNetwork = it }
+                reuse(matchedPools?.localSearchProjection, matchedPools?.localSearchInvariants)
             },
             destroyOperators = destroyOperators,
             repairOperators = BacktrackRepair.Defaults,
-            backtrack = BacktrackSolver(
-                problem,
-                LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine),
-                matchedPools?.nativeProjection,
-                backtrackTuning,
-                lpTuning,
-            ).apply {
-                sharedPropagationIndexes = matchedPools?.propagationIndexes
-            },
+            backtrack = repairSolver(problem, matchedPools),
             backtrackParams = repairParams(
                 seed,
                 meter,
@@ -159,9 +149,7 @@ internal data class AlnsWorkerConfig(
         val pools = site.pools
         val seed = site.seed + site.index
         val meter = SharingMeter()
-        val local = LocalSearchSolver(site.problem).withTuning(localSearchTuning).apply {
-            if (projection.matchesDomains(engine.model.domains)) engine.projection = projection
-        }
+        val local = LocalSearchSolver(site.problem).withTuning(localSearchTuning).apply { reuse(projection) }
         val repair = BacktrackSolver(
             relaxation.problem,
             LpSolveContext.finite(false, tuning = lpTuning.engine),
@@ -202,27 +190,13 @@ internal data class AlnsWorkerConfig(
             problem,
             definitionalSweep = definitionalSweep,
             perMoveInvariants = definitionalSweep != null,
-        ).withTuning(localSearchTuning).apply {
-            pools?.localSearchProjection?.takeIf { it.matchesDomains(engine.model.domains) }?.let {
-                engine.projection = it
-            }
-            pools?.localSearchInvariants?.let { engine.invariantNetwork = it }
-        }
-        val repair = BacktrackSolver(
-            problem,
-            LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine),
-            pools?.nativeProjection,
-            backtrackTuning,
-            lpTuning,
-        ).apply {
-            sharedPropagationIndexes = pools?.propagationIndexes
-        }
+        ).withTuning(localSearchTuning).apply { reuse(pools?.localSearchProjection, pools?.localSearchInvariants) }
         val scored = ScoredAlns(scorer, problem, definitionalSweep)
         val alns = Alns(
             inner = local,
             destroyOperators = scored.destroyOperators,
             repairOperators = BacktrackRepair.Defaults,
-            backtrack = repair,
+            backtrack = repairSolver(problem, pools),
             backtrackParams = BacktrackParams(
                 randomSeed = seed, nodeBudget = nodeBudget, toleranceCheck = toleranceCheck,
             ),
@@ -233,14 +207,7 @@ internal data class AlnsWorkerConfig(
             rng = Random(seed),
             scored = scored,
         )
-        return localSearchWorker(
-            workerLabel,
-            site.armId,
-            alns.session(),
-            searchParams(site, null),
-            scorer,
-        ).bindEvidence(ModelIdentity.of(problem, scorer.objective)).also {
-            it.family = ArmFamily.Lns
+        return worker(alns, site, scorer, null).bindEvidence(ModelIdentity.of(problem, scorer.objective)).also {
             it.nativeProjection = pools?.nativeProjection
             it.sharedPropagationIndexes = pools?.propagationIndexes
         }
@@ -272,6 +239,16 @@ internal data class AlnsWorkerConfig(
         return hasLinear
     }
 
+    private fun repairSolver(problem: BakedProblem, pools: SharedPools?): BacktrackSolver = BacktrackSolver(
+        problem,
+        LpSolveContext.forProblem(problem, numericalLp, tuning = lpTuning.engine),
+        pools?.nativeProjection,
+        backtrackTuning,
+        lpTuning,
+    ).apply {
+        sharedPropagationIndexes = pools?.propagationIndexes
+    }
+
     private fun repairParams(
         seed: Long,
         meter: SharingMeter,
@@ -298,7 +275,7 @@ internal data class AlnsWorkerConfig(
     private fun worker(
         alns: Alns,
         site: WorkerSite,
-        objective: LinearObjective?,
+        objective: Objective?,
         lsObjective: IncrementalObjective?,
     ): PortfolioWorker = localSearchWorker(
         workerLabel,
