@@ -721,7 +721,15 @@ private fun tightenLinearTerms(
     return true
 }
 
-internal fun linearSumRange(state: PropagationState, coeffs: LongArray, vars: IntArray): LongArray = linearRowExtrema(
+internal fun linearSumRange(state: PropagationState, coeffs: LongArray, vars: IntArray): LongArray =
+    linearSumRange(state, coeffs, vars) { minimum, maximum -> longArrayOf(minimum, maximum) }
+
+internal inline fun <T> linearSumRange(
+    state: PropagationState,
+    coeffs: LongArray,
+    vars: IntArray,
+    finish: (Long, Long) -> T,
+): T = linearRowExtrema(
     size = vars.size,
     initial = 0L,
     coefficient = { coeffs[it] },
@@ -733,12 +741,12 @@ internal fun linearSumRange(state: PropagationState, coeffs: LongArray, vars: In
     endpoint = { domain, upper -> if (upper) domain.max else domain.min },
     addProduct = { sum, coefficient, bound ->
         // A partial range could wrongly establish an entailment after an overflow.
-        if (mulOverflows(coefficient, bound)) return longArrayOf(Long.MIN_VALUE, Long.MAX_VALUE)
+        if (mulOverflows(coefficient, bound)) return finish(Long.MIN_VALUE, Long.MAX_VALUE)
         val term = coefficient * bound
-        if (addOverflows(sum, term)) return longArrayOf(Long.MIN_VALUE, Long.MAX_VALUE)
+        if (addOverflows(sum, term)) return finish(Long.MIN_VALUE, Long.MAX_VALUE)
         sum + term
     },
-    finish = { minimum, maximum -> longArrayOf(minimum, maximum) },
+    finish = finish,
 )
 
 private inline fun tightenLinearMin(state: PropagationState, v: Int, newMin: Long, reason: () -> IntArray?): Boolean =
