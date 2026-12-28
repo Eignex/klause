@@ -179,17 +179,8 @@ private fun SymmetryHandling.symmetryPropagator(): Propagator {
     val strong = PermutationGroup.strongGenerators(unified, nInt + nBool, 64, order)
     return SymmetryPropagator(
         strong.map { permutation ->
-            val moved = order.filter { permutation[it] != it }
-            val left = IntArray(moved.size)
-            val right = IntArray(left.size)
-            val isBool = BooleanArray(left.size)
-            moved.forEachIndexed { i, v ->
-                val offset = if (v >= nInt) nInt else 0
-                left[i] = v - offset
-                right[i] = permutation[v] - offset
-                isBool[i] = v >= nInt
-            }
-            SymmetryPropagator.Generator(left, right, isBool)
+            val moved = order.filter { permutation[it] != it }.toIntArray()
+            SymmetryPropagator.Generator(moved, IntArray(moved.size) { permutation[moved[it]] })
         },
         strong,
         nInt,
