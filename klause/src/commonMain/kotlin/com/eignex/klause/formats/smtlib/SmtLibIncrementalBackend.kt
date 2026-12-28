@@ -187,7 +187,17 @@ internal class SmtLibIncrementalBackend(
     internal fun isActive(): Boolean = logicalDepth < disabledAtDepth
 
     private fun disableCurrentScope() {
-        if (logicalDepth < disabledAtDepth) disabledAtDepth = logicalDepth
+        if (logicalDepth < disabledAtDepth) {
+            disabledAtDepth = logicalDepth
+            if (disabledAtDepth == 0) releaseRootState()
+        }
+    }
+
+    // Once disabled at depth 0, no pop can re-enable incremental mode before reset, so release clauses now.
+    private fun releaseRootState() {
+        termSession.reset()
+        bitVectors.reset()
+        arithmetic.reset()
     }
 
     fun onSetLogic(logicName: String) {
@@ -217,6 +227,7 @@ internal class SmtLibIncrementalBackend(
                 if (globalDeclarations) {
                     // Declarations added while disabled at deeper scopes may be global; stay disabled until reset.
                     disabledAtDepth = 0
+                    releaseRootState()
                     return
                 }
                 val termPop = termSession.scopeDepth - logicalDepth
@@ -242,6 +253,7 @@ internal class SmtLibIncrementalBackend(
         if (globalDeclarations) {
             logicalDepth = 0
             disabledAtDepth = 0
+            releaseRootState()
         } else {
             onReset()
         }
@@ -1422,7 +1434,12 @@ internal class SmtLibIncrementalBackend(
                         acc = if (ctor == null) {
                             aligned[i]
                         } else {
-                            termSession.ite(termSession.isConstructor(step.scrutinee, ctor), aligned[i], acc)
+                            val cond = termSession.isConstructor(step.scrutinee, ctor)
+                            if (aligned[i].sort is SmtTermSort.BitVector) {
+                                bitVectors.ite(cond, aligned[i], acc)
+                            } else {
+                                termSession.ite(cond, aligned[i], acc)
+                            }
                         }
                     }
                     results.addLast(coerceIfNeeded(acc, step.expectedSort))

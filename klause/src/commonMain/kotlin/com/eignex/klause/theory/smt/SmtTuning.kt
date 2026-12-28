@@ -49,13 +49,28 @@ internal object SmtTuning {
     /**
      * Maximum product of non-zero input bit counts (`nonZero(lhs) * nonZero(rhs)`) for eagerly
      * bit-blasting nonlinear bitvector operations (`bvmul`, `bvudiv`, `bvurem`, `bvsdiv`,
-     * `bvsrem`, `bvsmod`, and overflow predicates at 4x weight) during incremental lowering.
-     * Covers widths up to 16x16 and sparse constant multipliers eagerly for unit propagation,
-     * while deferring quadratic wide circuits (64-bit MBA, 256-bit arithmetic) to
-     * [IncrementalBitVectorOpComponent]. Exceeding this threshold defers bit-blasting to
-     * on-demand exact checking without losing soundness or completeness.
+     * `bvsrem`, `bvsmod`, overflow predicates at 4x weight) and variable-distance barrel shifts
+     * (`bvshl`, `bvlshr`, `bvashr`, where the product is `activeBits * shiftStages`) during
+     * incremental lowering. Covers widths up to 16x16, sparse constant multipliers, and narrow
+     * variable shifts eagerly for unit propagation, while deferring quadratic wide circuits and
+     * wide variable shifts (64-bit MBA, 256-bit arithmetic) to [IncrementalBitVectorOpComponent].
+     * Exceeding this threshold defers bit-blasting to on-demand exact checking without losing
+     * soundness or completeness.
      */
     const val EAGER_BV_NONLINEAR_BIT_PRODUCT_LIMIT: Int = 256
+
+    /**
+     * Maximum cumulative permanent clauses eagerly bit-blasted for bitvector word operations during
+     * incremental lowering in one [SmtTermSession]. Measured across `QF_UFBV` / `QF_AUFBV` /
+     * `QF_UFDTBV` benchmarks so typical circuits (150k-170k clauses) stay fully eagerly bit-blasted
+     * while large circuits (586k-906k+ clauses and multi-million-clause MBA expressions that would
+     * exhaust heap inside `FlatLearnedClauseStore`) stay around ~60 MiB of permanent clause storage.
+     * Exceeding this threshold does not terminate the solve or lose deductions: zero-clause wire
+     * operations and constant folds continue eagerly, while remaining gate-emitting bitvector word
+     * operations route to [IncrementalBitVectorOpComponent] for exact on-demand checking and
+     * conflict-funded bit-blasting ([LAZY_BV_BLAST_CLAUSES_PER_CONFLICT]).
+     */
+    const val EAGER_BV_CLAUSE_BUDGET: Long = 262_144L
 
     /**
      * Number of leaf-model point conflicts on one deferred bitvector operation before

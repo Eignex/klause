@@ -123,6 +123,7 @@ class SmtTermSession(
     private var ccFalse = -1
     private var trueLit = -1
     private var allocatedBoolCount = 0
+    private var emittedPermanentClauses = 0L
     private var rootUnsat = false
 
     private val sortIds = LinkedHashMap<SmtTermSort, Int>()
@@ -167,6 +168,8 @@ class SmtTermSession(
 
     /** Number of learned clauses currently retained in the underlying [SearchSession]. */
     val learnedClauseCount: Int get() = search.learnedClauseCount
+
+    internal val permanentClauseCount: Long get() = emittedPermanentClauses + lazyBv.blastedClauseCount
 
     internal var lastCheckDecisions: Long = 0L
         private set
@@ -236,6 +239,7 @@ class SmtTermSession(
         }
 
         allocatedBoolCount = 0
+        emittedPermanentClauses = 0L
         pendingBoolCcNodes.clear()
         pendingBvCcNodes.clear()
         pendingPermanentClauses.clear()
@@ -466,10 +470,25 @@ class SmtTermSession(
         )
     }
 
-    internal fun registerLazyBvOp(kind: LazyBvOpKind, lhs: IntArray, rhs: IntArray): IntArray {
+    internal fun registerLazyBvOp(
+        kind: LazyBvOpKind,
+        lhs: IntArray,
+        rhs: IntArray = IncrementalBitVectorOpComponent.EMPTY_INT_ARRAY,
+        condLit: Int = -1,
+    ): IntArray {
         checkOpen()
-        require(lhs.size == rhs.size && lhs.isNotEmpty()) { "lazy bitvector op expects matching non-empty widths" }
-        return lazyBv.registerOp(kind, lhs, rhs, ::allocateBoolLit)
+        when {
+            kind.unary -> require(lhs.isNotEmpty() && rhs.isEmpty() && condLit < 0) {
+                "unary lazy bitvector op expects non-empty lhs, empty rhs, and no condition"
+            }
+            kind.ternary -> require(lhs.size == rhs.size && lhs.isNotEmpty() && condLit >= 0) {
+                "ternary lazy bitvector op expects matching non-empty widths and condition literal"
+            }
+            else -> require(lhs.size == rhs.size && lhs.isNotEmpty() && condLit < 0) {
+                "binary lazy bitvector op expects matching non-empty widths"
+            }
+        }
+        return lazyBv.registerOp(kind, lhs, rhs, condLit, ::allocateBoolLit)
     }
 
     internal fun gateAndLit(a: Int, b: Int): Int {
@@ -848,9 +867,25 @@ class SmtTermSession(
             val tBits = requireNotNull(termBits[thenBranch.id])
             val eBits = requireNotNull(termBits[elseBranch.id])
             val falseLit = trueLit xor 1
-            val outBits = IntArray(tBits.size) { i ->
-                val t = resolveRootLiteral(tBits[i])
-                val e = resolveRootLiteral(eBits[i])
+            val resolvedT = IntArray(tBits.size) { resolveRootLiteral(tBits[it]) }
+            val resolvedE = IntArray(eBits.size) { resolveRootLiteral(eBits[it]) }
+            var diffBits = 0
+            for (i in resolvedT.indices) {
+                val t = resolvedT[i]
+                val e = resolvedE[i]
+                if (t != e && !(t == trueLit && e == falseLit) && !(t == falseLit && e == trueLit)) {
+                    diffBits++
+                }
+            }
+            if (diffBits > 0 && permanentClauseCount + diffBits.toLong() * ITE_GATE_CLAUSES >
+                SmtTuning.EAGER_BV_CLAUSE_BUDGET
+            ) {
+                val outBits = registerLazyBvOp(LazyBvOpKind.ITE, resolvedT, resolvedE, condLit = resolvedC)
+                return registerTerm(thenBranch.sort, boolLit = -1, ccNode = -1, affine = null, bits = outBits)
+            }
+            val outBits = IntArray(resolvedT.size) { i ->
+                val t = resolvedT[i]
+                val e = resolvedE[i]
                 when {
                     t == e -> t
                     t == trueLit && e == falseLit -> resolvedC
@@ -1533,12 +1568,28 @@ class SmtTermSession(
 
     private fun bvBitsEqualTerm(bitsA: IntArray, bitsB: IntArray): SmtTerm {
         val falseLit = trueLit xor 1
-        val eqLits = IntArrayList(bitsA.size)
-        for (i in bitsA.indices) {
-            val a = resolveRootLiteral(bitsA[i])
-            val b = resolveRootLiteral(bitsB[i])
+        val resolvedA = IntArray(bitsA.size) { resolveRootLiteral(bitsA[it]) }
+        val resolvedB = IntArray(bitsB.size) { resolveRootLiteral(bitsB[it]) }
+        var nonTrivial = 0
+        var diffCount = 0
+        for (i in resolvedA.indices) {
+            val a = resolvedA[i]
+            val b = resolvedB[i]
             if (a == b) continue
             if (a == (b xor 1)) return boolConst(false)
+            diffCount++
+            if (a != trueLit && a != falseLit && b != trueLit && b != falseLit) nonTrivial++
+        }
+        val estimatedClauses = nonTrivial.toLong() * XOR_GATE_CLAUSES +
+            if (diffCount > 1) diffCount.toLong() + 1L else 0L
+        if (estimatedClauses > 0L && permanentClauseCount + estimatedClauses > SmtTuning.EAGER_BV_CLAUSE_BUDGET) {
+            return boolTerm(registerLazyBvOp(LazyBvOpKind.COMP, resolvedA, resolvedB)[0])
+        }
+        val eqLits = IntArrayList(resolvedA.size)
+        for (i in resolvedA.indices) {
+            val a = resolvedA[i]
+            val b = resolvedB[i]
+            if (a == b) continue
             val bitEq = when {
                 a == trueLit -> b
                 a == falseLit -> b xor 1
@@ -1675,6 +1726,7 @@ class SmtTermSession(
 
     private fun addPermanentClause(literals: IntArray) {
         if (rootUnsat) return
+        emittedPermanentClauses++
         if (pendingPermanentClauses.isNotEmpty()) {
             pendingPermanentClauses.add(literals.copyOf())
             return
@@ -2748,5 +2800,7 @@ class SmtTermSession(
     private companion object {
         const val BOOL_DISTINCT_GROUP = 0
         const val BV_DISTINCT_GROUP = 1
+        const val ITE_GATE_CLAUSES = 4L
+        const val XOR_GATE_CLAUSES = 4L
     }
 }
