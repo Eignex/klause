@@ -702,7 +702,7 @@ class SearchLearningTest {
             accounting = WorkMeter { charged += it },
         )
         val session = SearchSession(emptyList(), cancellation = control)
-        val lemmaCount = 256
+        val lemmaCount = CANCELLATION_POLL_MAX_INTERVAL * 2
         assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
         for (i in 1..lemmaCount) {
             assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0, i * 2))))
