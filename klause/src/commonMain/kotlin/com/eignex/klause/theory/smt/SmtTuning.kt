@@ -45,6 +45,33 @@ internal object SmtTuning {
      * Exceeding this limit hands off to the snapshot solver rather than terminating the solve.
      */
     const val NONLINEAR_FALLBACK_WORK_LIMIT: Long = 50_000_000L
+
+    /**
+     * Maximum product of non-zero input bit counts (`nonZero(lhs) * nonZero(rhs)`) for eagerly
+     * bit-blasting nonlinear bitvector operations (`bvmul`, `bvudiv`, `bvurem`, `bvsdiv`,
+     * `bvsrem`, `bvsmod`, and overflow predicates at 4x weight) during incremental lowering.
+     * Covers widths up to 16x16 and sparse constant multipliers eagerly for unit propagation,
+     * while deferring quadratic wide circuits (64-bit MBA, 256-bit arithmetic) to
+     * [IncrementalBitVectorOpComponent]. Exceeding this threshold defers bit-blasting to
+     * on-demand exact checking without losing soundness or completeness.
+     */
+    const val EAGER_BV_NONLINEAR_BIT_PRODUCT_LIMIT: Int = 256
+
+    /**
+     * Number of leaf-model point conflicts on one deferred bitvector operation before
+     * [IncrementalBitVectorOpComponent] bit-blasts that operation on demand. Lets unused or
+     * EUF-refuted wide operations emit zero permanent clauses while promoting genuinely
+     * constrained operations to full bit-level propagation.
+     */
+    const val LAZY_BV_BLAST_THRESHOLD: Int = 8
+
+    /**
+     * Cumulative permanent-clause cap for on-demand lazy bit-blasting inside one
+     * [SmtTermSession]. Prevents wide nonlinear bitvector scripts from emitting millions of
+     * permanent clauses; once reached, remaining deferred operations continue enforcing exact
+     * arbitrary-precision semantics through CDCL leaf conflict explanations.
+     */
+    const val MAX_LAZY_BV_BLAST_CLAUSES: Int = 500_000
 }
 
 internal data class SmtProbeLimits(

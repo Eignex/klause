@@ -828,6 +828,44 @@ class SmtLibIncrementalSessionTest {
         assertEquals(listOf("sat", "sat"), replies)
     }
 
+    @Test
+    fun `incremental session should defer wide 256-bit bvmul and bvudiv without eager clause explosion`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_UFDTBV)
+            (declare-datatype Box ((box (val (_ BitVec 256)))))
+            (declare-fun f ((_ BitVec 256)) (_ BitVec 256))
+            (declare-const x (_ BitVec 256))
+            (declare-const y (_ BitVec 256))
+            (declare-const b Box)
+            (assert (= (val b) (bvmul x y)))
+            (assert (= (f (bvudiv x y)) (bvurem x y)))
+            (assert (= x (_ bv23 256)))
+            (assert (= y (_ bv5 256)))
+            (check-sat)
+            (get-value ((val b) (bvudiv x y) (bvurem x y)))
+            (push 1)
+            (assert (distinct (val b) (_ bv115 256)))
+            (check-sat)
+            (pop 1)
+            (push 1)
+            (assert (= (bvmul x #x${"f".repeat(64)}) (bvneg x)))
+            (check-sat)
+            (pop 1)
+            (push 1)
+            (assert (= (bvmul x (_ bv18446744073709551615 256)) (bvneg x)))
+            (check-sat)
+            (pop 1)
+            """.trimIndent(),
+        )
+
+        assertEquals("sat", replies[0])
+        assertEquals("unsat", replies[2])
+        assertEquals("sat", replies[3])
+        assertEquals("unsat", replies[4])
+    }
+
     private fun nativeReplies(script: String): List<String> {
         val (fallbackCalls, replies) = runSession(script) { error("snapshot fallback must not run for this script") }
         assertEquals(0, fallbackCalls)

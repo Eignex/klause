@@ -76,6 +76,12 @@ class SmtLibModeRoutingTest {
             (check-sat)
             """,
             """
+            (set-logic QF_ABV)
+            (declare-const a (Array (_ BitVec 8) (_ BitVec 8)))
+            (assert (= (select a #x00) #x01))
+            (check-sat)
+            """,
+            """
             (set-logic QF_NIA)
             (declare-const x Int)
             (assert (= (* x x) 4))
@@ -149,6 +155,14 @@ class SmtLibModeRoutingTest {
             (declare-const a (Array (_ BitVec 8) (_ BitVec 8)))
             (assert (= (f (select a #x00)) #x03))
             (check-sat)
+            """,
+            """
+            (set-logic QF_ABV)
+            (declare-const a (Array (_ BitVec 8) (_ BitVec 8)))
+            (push 1)
+            (assert (= (select a #x00) #x01))
+            (check-sat)
+            (pop 1)
             """,
             """
             (set-logic QF_UFDTBV)
