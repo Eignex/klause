@@ -331,26 +331,10 @@ internal class ReginIncrementalState(state: PropagationState, val vars: IntArray
 // Reusable DFS stacks and O(1)-reset visit stamps for `reginTryAugment`.
 internal class ReginAugmentScratch(numVars: Int, numVals: Int) {
     // At most numVars + 1 frames sit on the stack simultaneously (start plus at most one frame per variable).
-    var varStack = IntArray(numVars + 1)
-        private set
-    var iterStack = IntArray(numVars + 1)
-        private set
-    var visitedStamp = IntArray(numVals)
-        private set
-    var stamp: Int = 0
-        private set
-
-    fun ensureCapacity(numVars: Int, numVals: Int) {
-        val needStack = numVars + 1
-        if (varStack.size < needStack) {
-            varStack = IntArray(needStack)
-            iterStack = IntArray(needStack)
-        }
-        if (visitedStamp.size < numVals) {
-            visitedStamp = IntArray(numVals)
-            stamp = 0
-        }
-    }
+    val varStack = IntArray(numVars + 1)
+    val iterStack = IntArray(numVars + 1)
+    val visitedStamp = IntArray(numVals)
+    private var stamp = 0
 
     fun nextStamp(): Int {
         var next = stamp + 1
@@ -365,10 +349,7 @@ internal class ReginAugmentScratch(numVars: Int, numVals: Int) {
     fun isVisited(vid: Int): Boolean = visitedStamp[vid] == stamp
 }
 
-// Completes a partial seed to a maximum matching in place, O(|E|·√n). True iff every variable is matched;
-// on false the caller runs reginTryAugment from a free variable to recover the Hall violator.
-// Hopcroft, Karp, "An n^5/2 algorithm for maximum matchings in bipartite graphs", SIAM J. Comput. 2(4),
-// 1973, https://doi.org/10.1137/0202019
+// All-different needs every variable matched. On failure it recovers a Hall violator from a free variable.
 @Suppress("LongParameterList")
 internal fun reginHopcroftKarp(
     n: Int,
@@ -378,9 +359,25 @@ internal fun reginHopcroftKarp(
     distScratch: IntArray,
     queueScratch: IntArray,
     state: PropagationState? = null,
-): Boolean {
+): Boolean = reginMaximumMatching(n, valuesPerVar, matchVar, matchVal, distScratch, queueScratch, state) == n
+
+// Completes a partial seed in place and returns its maximum cardinality. The final BFS leaves finite
+// distances exactly on variables reachable from free variables by alternating paths, Int.MAX_VALUE elsewhere.
+// Hopcroft, Karp, "An n^5/2 algorithm for maximum matchings in bipartite graphs", SIAM J. Comput. 2(4),
+// 1973, https://doi.org/10.1137/0202019
+@Suppress("LongParameterList")
+internal fun reginMaximumMatching(
+    n: Int,
+    valuesPerVar: Array<IntArray>,
+    matchVar: IntArray,
+    matchVal: IntArray,
+    distScratch: IntArray,
+    queueScratch: IntArray,
+    state: PropagationState? = null,
+    iterScratch: IntArray? = null,
+): Int {
     val unmatchedLayer = Int.MAX_VALUE
-    var iterStack: IntArray? = null
+    var iterStack = iterScratch
     while (true) {
         // Layer variables by BFS distance from the free variables over alternating edges; a free
         // value reached in the sweep means an augmenting path of the current shortest length exists.
@@ -394,6 +391,7 @@ internal fun reginHopcroftKarp(
                 distScratch[i] = unmatchedLayer
             }
         }
+        val unmatched = qTail
         var augmentingPathExists = false
         while (qHead < qTail) {
             val u = queueScratch[qHead++]
@@ -409,7 +407,7 @@ internal fun reginHopcroftKarp(
                 }
             }
         }
-        if (!augmentingPathExists) break
+        if (!augmentingPathExists) return n - unmatched
         val iter = iterStack ?: IntArray(n).also { iterStack = it }
         for (i in 0 until n) {
             if (matchVar[i] == -1) {
@@ -417,8 +415,6 @@ internal fun reginHopcroftKarp(
             }
         }
     }
-    for (i in 0 until n) if (matchVar[i] == -1) return false
-    return true
 }
 
 // After a failed `reginHopcroftKarp`, the first unmatched variable and the occupants of every value its search visits:
