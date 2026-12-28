@@ -56,9 +56,24 @@ class FixedWorkSatMeasurementTest {
 
     @Test
     fun `a deadline during search reports interrupted partial work`() {
+        var pollsToMidSearch = 0
+        val partial = measure(
+            FixedWorkUnit.WORK,
+            DEADLINE_WORK_TARGET,
+            deadline = ExecutionControl {
+                pollsToMidSearch++
+                false
+            },
+        )
+        assertEquals("limit", partial.text("stop"))
+        assertTrue(partial.path("trajectory").number("conflicts") > 0)
+
         var polls = 0
-        val record = measure(FixedWorkUnit.CONFLICTS, 1_000_000, deadline =
-            ExecutionControl { ++polls > DEADLINE_POLLS })
+        val record = measure(
+            FixedWorkUnit.WORK,
+            1_000_000,
+            deadline = ExecutionControl { ++polls >= pollsToMidSearch },
+        )
 
         assertEquals("deadline", record.text("stop"))
         assertTrue(record.flag("interrupted"))
@@ -112,7 +127,7 @@ class FixedWorkSatMeasurementTest {
     private fun JsonObject.number(key: String): Long = getValue(key).jsonPrimitive.long
 
     private companion object {
-        const val DEADLINE_POLLS = 200
+        const val DEADLINE_WORK_TARGET = 100L
 
         fun pigeonhole(pigeons: Int, holes: Int): ByteArray = buildString {
             fun variable(pigeon: Int, hole: Int) = pigeon * holes + hole + 1
