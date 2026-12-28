@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.reasonOf
+import com.eignex.klause.util.mergeIntervals
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet

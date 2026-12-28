@@ -1,18 +1,7 @@
-package com.eignex.klause.factor.table.internals
+package com.eignex.klause.util
 
 import com.eignex.util.arrays.argsortBy
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.MutableIntObjectMap
-
-// The positions each variable of a sequence occupies, ascending.
-internal fun positionsByVariable(seq: IntArray): MutableIntObjectMap<IntArray> {
-    val positions = MutableIntObjectMap<IntArrayList>()
-    for (i in seq.indices) positions.getOrPut(seq[i]) { IntArrayList() }.add(i)
-    val out = MutableIntObjectMap<IntArray>()
-    positions.forEach { v, at -> out.put(v, at.toIntArray()) }
-    return out
-}
 
 // Disjoint, non-adjacent inclusive intervals in ascending order.
 internal class IntervalUnion(val lo: LongArrayList, val hi: LongArrayList) {
