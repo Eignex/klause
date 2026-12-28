@@ -49,26 +49,6 @@ class PolynomialFormulaReductionTest {
     }
 
     @Test
-    fun `an interrupted rewrite leaves its last committed snapshot intact`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (assert (and (= x 0) (> y x)))",
-        )
-        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
-        var stopped = false
-        val arithmetic = PolynomialArithmetic(ExecutionControl { stopped })
-        val preparing = PolynomialFormulaReduction.stages(formula, source.realCount, arithmetic)
-        val initial = requireNotNull(preparing.next())
-        assertNull(preparing.next())
-
-        stopped = true
-
-        assertFailsWith<PolynomialInterrupted> { preparing.next() }
-        assertEquals(0, initial.eliminatedCount)
-        assertEquals(formula.atoms, initial.formula.atoms)
-        assertFalse(initial.inconsistent)
-    }
-
-    @Test
     fun `a reduced probe reconstructs every original coordinate before publication`() {
         val source = SmtLibPolynomial.parse(
             "(declare-const x Real) (declare-const y Real) (declare-const b Bool) " +

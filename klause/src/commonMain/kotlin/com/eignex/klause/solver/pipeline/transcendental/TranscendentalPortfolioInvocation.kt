@@ -1,9 +1,5 @@
 package com.eignex.klause.solver.pipeline.transcendental
 
-import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.bnb.BnbTuning
-import com.eignex.klause.localsearch.LocalSearchTuning
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
@@ -29,12 +25,12 @@ import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.plan.portfolioArms
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PooledWorkSource
 import com.eignex.klause.util.WorkCreditPool
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.WorkReservation
-import com.eignex.klause.util.reserveWork
 import com.eignex.kumulant.core.Concurrency
 
 internal class TranscendentalPortfolioInvocation(
@@ -42,10 +38,7 @@ internal class TranscendentalPortfolioInvocation(
     params: TranscendentalTheoryParams,
     private val engine: FiniteEngine,
     private val cores: Int,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
     private val params = params.copy(
         realLower = params.realLower.toMap(),
@@ -88,8 +81,7 @@ internal class TranscendentalPortfolioInvocation(
                 )
                 val adapter = slot.own(TranscendentalWorkerAdapter(
                     completion?.problem ?: request.problem,
-                    controls, strategy.engine, binding, completion, bnbTuning, localSearchTuning,
-                    backtrackTuning, lpEngineTuning,
+                    controls, strategy.engine, binding, completion, tuning,
                 ))
                 workers += adapter
                 adapter.worker(strategy, slot)
@@ -143,6 +135,7 @@ internal class TranscendentalPortfolioInvocation(
 
 private class TranscendentalNativeScope(private val params: TranscendentalTheoryParams, cores: Int) {
     private val pool = WorkCreditPool(params.maximumWork, if (cores > 1) Concurrency.Relaxed else Concurrency.None)
+    private val pools = listOf(pool)
     private val external = params.timeout.withAccounting(params.cancellation) or params.cancellation
     val work: Long get() = pool.spent
     private val meter = WorkMeter { units ->
@@ -154,20 +147,8 @@ private class TranscendentalNativeScope(private val params: TranscendentalTheory
         override fun isCancelled(): Boolean = external() || params.maximumWork?.let { work >= it } == true
         override fun deadline() = external.deadline()
         override val accounting: WorkMeter get() = meter
-        override val admission: ArithmeticWorkSource get() {
-            val parentAccounting = external.admission
-            val parentMeter = external.accounting
-            return object : ArithmeticWorkSource {
-                override val quotaOwner get() = parentAccounting?.quotaOwner
-                override val quotaRemaining get() = parentAccounting?.quotaRemaining
-                override val quotaAvailable get() = parentAccounting?.quotaAvailable
-                override val exhausted get() = pool.exhausted || parentAccounting?.exhausted == true
-                override fun reserve(maximum: Int): WorkReservation? = reserveWork(
-                    maximum,
-                    listOf(pool),
-                    parentAccounting,
-                ) { if (parentAccounting?.metered != true) parentMeter?.charge(it.toLong()) }
-            }
+        override val admission: ArithmeticWorkSource get() = object : PooledWorkSource(external, pools) {
+            override val drained get() = pool.exhausted
         }
     }
 }

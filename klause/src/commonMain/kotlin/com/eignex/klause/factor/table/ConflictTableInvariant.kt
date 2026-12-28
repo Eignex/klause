@@ -2,9 +2,9 @@ package com.eignex.klause.factor.table
 
 import com.eignex.klause.factor.CountedInvariant
 import com.eignex.klause.factor.violationChange
+import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.localsearch.forEachCandidate
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 
@@ -59,20 +59,14 @@ internal class ConflictTableInvariant(
         return state.violationChange(before = prev.toLong(), after = (prev + delta).toLong())
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val newValue = state.assignment.intValue(intVar)
-        if (oldValue == newValue) return 0
-        val rows = rowsByVar[intVar] ?: return 0
-        var delta = 0
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        if (oldValue == state.assignment.intValue(intVar)) return
+        val rows = rowsByVar[intVar] ?: return
         for (r in rows) {
             val before = rowMatches(state, r, overrideVar = intVar, overrideValue = oldValue)
             val after = rowMatches(state, r)
-            if (before != after) delta += if (after) 1 else -1
+            if (before != after) state.intPayload[factorId] += if (after) 1 else -1
         }
-        val prev = state.intPayload[factorId]
-        val next = prev + delta
-        state.intPayload[factorId] = next
-        return state.violationChange(before = prev.toLong(), after = next.toLong())
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
@@ -82,13 +76,16 @@ internal class ConflictTableInvariant(
             if (!rowMatches(state, r)) continue
             val base = r * arity
             for (c in 0 until arity) {
+                state.checkScoringWork()
                 val lo = tuples[base + c]
                 val hiC = hi?.get(base + c) ?: lo
                 if (lo == Long.MIN_VALUE && hiC == Long.MAX_VALUE) continue
                 val v = xs[c]
-                var pick: Long? = null
-                state.rootDomains[v].forEachCandidate(state.rng, state.tuning.wideDomainDraws) { candidate ->
-                    if (pick == null && (candidate < lo || candidate > hiC)) pick = candidate
+                val d = state.rootDomains[v]
+                val pick = when {
+                    d.min < lo -> d.min
+                    d.max > hiC -> d.ceilingOrNull(hiC + 1L)
+                    else -> null
                 }
                 pick?.let { sink.addChannelingIntSet(state, v, it) }
             }

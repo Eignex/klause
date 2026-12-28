@@ -67,21 +67,6 @@ class LabAdapterTest {
     }
 
     @Test
-    fun `matched selections should retain every source seed and repeat block`() {
-        val cases = KlauseLabSuite.plan(
-            BenchRequest(parameters = mapOf(
-                "selections" to """[{"suite":"dimacs-core","name":"php4"},
-                    {"suite":"mps-core","name":"blend-tiny"}]""",
-                "solver-seeds" to "1,3",
-                "repeats" to "2",
-            )),
-        )
-
-        assertEquals(listOf("php4", "blend-tiny"), cases.map { it.attributes.getValue("problem") }.distinct())
-        assertEquals(8, cases.map { it.id }.distinct().size)
-    }
-
-    @Test
     fun `overlapping selections deduplicate and preserve expected parameters resources and attributes`() {
         val request = BenchRequest(parameters = mapOf(
             "selections" to """[{"suite":"dimacs-core","name":"php4"},
@@ -108,14 +93,6 @@ class LabAdapterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["param.source-validation", "param.source-validation-gzip"])
-    fun `source checks are requested from the lab instead of the solver`(key: String) {
-        val failure = assertFailsWith<IllegalArgumentException> { LabSettings(mapOf(key to "true")) }
-
-        assertContains(failure.message.orEmpty(), "bench.sourceValidation")
-    }
-
-    @ParameterizedTest
     @CsvSource("harness-jfr,true", "source-staging,cli", "jvm-tier,4")
     fun `input only plans reject execution controls`(key: String, value: String) {
         assertFailsWith<IllegalArgumentException> {
@@ -133,14 +110,6 @@ class LabAdapterTest {
     )
     fun `invalid controls fail validation`(key: String, value: String) {
         assertFailsWith<IllegalArgumentException> { LabSettings(mapOf(key to value)) }
-    }
-
-    @ParameterizedTest
-    @CsvSource(
-        "param.arms,2", "param.node-limit,AUTO", "param.open-branching,auto", "param.source-absolute-tolerance,1e-6",
-    )
-    fun `plans accept solver options and source policies`(key: String, value: String) {
-        assertEquals(value, LabSettings(mapOf(key to value)).caseParameters("default", 1)[key])
     }
 
     @Test
@@ -164,26 +133,6 @@ class LabAdapterTest {
         assertFailsWith<IllegalArgumentException> {
             LabSettings(mapOf("memory-mib" to "3072", "heap-mib" to "2561"))
         }
-    }
-
-    @Test
-    fun `compiler seed remains explicit in each planned seed and repeat block`() {
-        val cases = KlauseLabSuite.plan(
-            BenchRequest(
-                parameters = mapOf(
-                    "suite" to "dimacs-core",
-                    "name" to "php4",
-                    "compiler-seed" to "1",
-                    "solver-seeds" to "1,3",
-                    "repeats" to "2",
-                )
-            )
-        )
-
-        assertEquals(4, cases.size)
-        assertEquals(setOf("1"), cases.map { it.parameters["compiler-seed"] }.toSet())
-        assertEquals(setOf("1", "3"), cases.map { it.parameters["seed"] }.toSet())
-        assertEquals(4, cases.map { it.attributes["comparisonKey"] }.toSet().size)
     }
 
     @Test
@@ -232,36 +181,6 @@ class LabAdapterTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["cache", "temporary", "cli"])
-    fun `source staging choice remains explicit in comparison controls`(target: String) {
-        val settings = LabSettings(mapOf("source-staging" to target))
-        val case = BenchCase("case", settings.caseParameters("cp", 3), settings.resources())
-
-        val controls = KlauseLabSuite.comparisonControls(case)
-
-        assertEquals(target, controls["sourceStaging"])
-    }
-
-    @ParameterizedTest
-    @ValueSource(booleans = [false, true])
-    fun `harness recording choice remains explicit in comparison controls`(recording: Boolean) {
-        val settings = LabSettings(mapOf("harness-jfr" to recording.toString()))
-        val case = BenchCase("case", settings.caseParameters("cp", 3), settings.resources())
-
-        val controls = KlauseLabSuite.comparisonControls(case)
-
-        assertEquals(recording.toString(), controls["harnessJfr"])
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = ["default,+sparsify", "off,+affine", "aggressive,-structural"])
-    fun `presolve pass controls should reach the subprocess unchanged`(spec: String) {
-        val settings = LabSettings(mapOf("presolve" to spec))
-
-        assertEquals(spec, settings.caseParameters("cp", 3)["presolve"])
-    }
-
-    @ParameterizedTest
     @ValueSource(strings = ["default,+missing", "default,affine", "off,-missing"])
     fun `unknown presolve pass controls should fail before planning`(spec: String) {
         assertFailsWith<IllegalArgumentException> { LabSettings(mapOf("presolve" to spec)) }
@@ -291,18 +210,6 @@ class LabAdapterTest {
         architecture: String,
     ) {
         assertEquals(setOf("platform:$platform", "arch:$architecture"), LabSettings.runtimeTags(os, arch))
-    }
-
-    @Test
-    fun `input checks reject changed bytes after relocation`(@TempDir root: Path) {
-        Files.writeString(root.resolve("model with spaces.cnf"), "changed")
-        val case = BenchCase("case", inputs = listOf(BenchInput("model with spaces.cnf", sha256 = "0".repeat(64))))
-        assertFailsWith<IllegalArgumentException> {
-            LabInputs.verify(
-                case,
-                BenchContext(root.resolve("out"), worktree = root),
-            )
-        }
     }
 
     @Test

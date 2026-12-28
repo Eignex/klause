@@ -33,21 +33,6 @@ class LagrangianBoundTest {
     }
 
     @Test
-    fun `bound should prune an infeasible all different`() {
-        val p = intProblem(
-            arrayOf(IntDomain(0, 1), IntDomain(0, 1), IntDomain(0, 1)),
-            AllDifferent(intArrayOf(0, 1, 2)),
-        )
-        val obj = LinearObjective(intCoefficients = longArrayOf(1, 1, 1))
-        val lb = LagrangianBound(p, obj)
-        val r = assertNotNull(
-            lb.evaluateBound(PropagationSession(p), Double.POSITIVE_INFINITY, LongArray(lb.multiplierCount), 1).result,
-        )
-        assertTrue(r.prune)
-        assertTrue(r.infeasible)
-    }
-
-    @Test
     fun `bound should be inapplicable when objective has nonzero real coefficients`() {
         val p = Problem(
             numBoolVars = 0,

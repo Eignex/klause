@@ -1,7 +1,5 @@
 package com.eignex.klause.solver.pipeline.integer
 
-import com.eignex.klause.bnb.BnbTuning
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
@@ -25,22 +23,27 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.engine
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.concurrent.ExecutionScope
 
 internal class NonlinearIntegerPortfolio(
     private val request: NonlinearIntegerTheoryRequest,
     private val params: NonlinearIntegerTheoryParams,
     private val cores: Int,
     private val engine: FiniteEngine = FiniteEngine.MIXED,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
-    fun execute(): PolynomialTheoryExecution {
+    fun execute(execution: ExecutionScope? = null): PolynomialTheoryExecution {
         val plan = request.preparedPlan
         if (!plan.capabilities.admission(engine).runnable) return PolynomialTheoryExecution(
             OpenTheoryResult.Unknown(TerminationReason.Unsupported, SolveStats.EMPTY), PolynomialTheoryStats())
         val polynomial = params.polynomial
-        val scope = QuadraticNativeScope(polynomial, concurrent = cores > 1)
+        val lifetime = if (execution == null) polynomial else polynomial.copy(
+            cancellation = polynomial.cancellation or ExecutionControl { execution.isCancelled },
+        )
+        val scope = QuadraticNativeScope(lifetime, concurrent = cores > 1)
         val identity = ModelIdentity.of(request.problem)
         val binding = EngineInvocation(plan, identity, sourceAssumptions = polynomial.strategy.assumptions)
         val workers = ArrayList<NonlinearIntegerInvocation>()
@@ -59,7 +62,7 @@ internal class NonlinearIntegerPortfolio(
                     maximumMoves = slot.heuristicAllowance(params.maximumMoves), nodeBudget = slot.nodeBudget,
                 )
                 val worker = NonlinearIntegerInvocation(
-                    request, controls, strategy.engine, binding, bnbTuning, lpEngineTuning,
+                    request, controls, strategy.engine, binding, tuning, execution,
                 )
                 workers += worker
                 slot.own(AutoCloseable { native.observe(worker.nativeStats) })
@@ -74,7 +77,10 @@ internal class NonlinearIntegerPortfolio(
             else -> strategy.backtrack.nodeBudget ?: strategy.localSearch.nodeBudget
         }
         val invocation = PortfolioInvocation(plan, factories,
-            PortfolioInvocationControls(parallelism = cores,
+            // The complete arm splits its own frontier. Extra seats would repeat its root.
+            PortfolioInvocationControls(
+                parallelism = if (execution == null) cores else minOf(cores, factories.size),
+                executionScope = execution,
                 seed = seed ?: 1L, cancellation = scope.polynomial,
                 nodeBudget = budget, reseedStaleThreshold = 0),
             PortfolioEvidence(identity, polynomialWitnessVerifier(binding, scope.polynomial))

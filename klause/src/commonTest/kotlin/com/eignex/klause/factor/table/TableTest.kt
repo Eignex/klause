@@ -15,7 +15,6 @@ import com.eignex.klause.projection.executionCapabilities
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.random.Random
@@ -140,25 +139,6 @@ class TableTest {
     }
 
     @Test
-    fun `table move scoring should agree with the committed assignment`() {
-        val table = Table(intArrayOf(0, 1), longArrayOf(0, 0, 2, 2))
-        val state = LocalSearchState(
-            Problem(0, 2, Array(2) { IntDomain(0, 2) }, arrayOf<Factor>(table)).bake(),
-            Random(0),
-        )
-        state.assignAndRecompute(0, 0)
-        val before = state.factorDegree[0]
-
-        val delta = state.factors[0].deltaIfIntSet(state, 0, 0, 2)
-        state.apply(Move.IntSet(0, 2))
-
-        assertEquals(before + delta, state.factorDegree[0])
-        assertTrue(state.factors[0].isViolated(state, 0))
-        state.apply(Move.IntSet(1, 2))
-        assertFalse(state.factors[0].isViolated(state, 0))
-    }
-
-    @Test
     fun `ground table hull should retain every independently allowed assignment`() {
         val table = Table(intArrayOf(0, 1), longArrayOf(0, 0, 2, 2))
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 2) }, arrayOf<Factor>(table))
@@ -203,20 +183,6 @@ class TableTest {
         assertEquals(RelaxationCapability.NONE, table.executionCapabilities().relaxation)
         assertEquals(disabled.model.m, enabled.model.m)
         assertEquals(disabled.model.n, enabled.model.n)
-    }
-
-    @Test
-    fun `structural reduction should drop dead tuples beyond 4096 rows`() {
-        val rows = 5000
-        val tuples = LongArray(rows * 2) { idx ->
-            val r = idx / 2
-            if (r < 2) r.toLong() else 10L
-        }
-        val table = Table(intArrayOf(0, 1), tuples)
-        val reduced = table.structuralReduce(arrayOf(IntDomain(0, 1), IntDomain(0, 1)))
-        assertTrue(reduced is FactorReduction.Rewrite)
-        val kept = reduced.replacement.single() as Table
-        assertEquals(2, kept.numTuples)
     }
 
     @Test

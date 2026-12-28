@@ -39,12 +39,7 @@ internal class LinearIntervalPropagator private constructor(
 
     fun exactCoefficient(index: Int): BigInt = coefficientStorage.exactCoeff(index)
 
-    override val initialIntEventWatches: IntArray = IntArray(vars.size * 2).also { watches ->
-        for (index in vars.indices) {
-            watches[2 * index] = IntEvent.pack(vars[index], IntEvent.LB_RAISED)
-            watches[2 * index + 1] = IntEvent.pack(vars[index], IntEvent.UB_LOWERED)
-        }
-    }
+    override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(vars)
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean = if (compact != null) {
         propagateLinearInterval(

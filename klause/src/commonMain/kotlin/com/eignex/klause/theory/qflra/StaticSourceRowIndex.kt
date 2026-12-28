@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.holds
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
 
@@ -29,6 +30,20 @@ internal class PendingIndices(capacity: Int, var all: Boolean) {
         all = false
         for (i in 0 until indices.size) marks[indices[i]] = false
         indices.clear()
+    }
+
+    fun retain(predicate: (Int) -> Boolean) {
+        if (all || indices.isEmpty()) return
+        var write = 0
+        for (i in 0 until indices.size) {
+            val index = indices[i]
+            if (predicate(index)) {
+                indices[write++] = index
+            } else {
+                marks[index] = false
+            }
+        }
+        indices.truncateTo(write)
     }
 }
 
@@ -132,7 +147,17 @@ internal class StaticSourceRowIndex(
         assertedAsDisequality[rowIndex] = disequality
     }
 
-    fun retractAssertions(decisionLevel: Int, incrementalSourceRows: Boolean): Long {
+    fun retractAssertions(
+        decisionLevel: Int,
+        incrementalSourceRows: Boolean,
+        node: SearchNode,
+        bools: IntArray,
+    ): Long {
+        if (incrementalSourceRows && !pendingSourceRows.all && pendingSourceRows.size > 0) {
+            pendingSourceRows.retain { row ->
+                sourceAssertionLevels[row] < 0 && isRowStillActive(row, node, bools)
+            }
+        }
         var invalidated = 0L
         while (!scopedSourceAssertions.isEmpty()) {
             val index = scopedSourceAssertions.last()
@@ -141,7 +166,7 @@ internal class StaticSourceRowIndex(
             sourceAssertionLevels[index] = -1
             val wasDisequality = assertedAsDisequality[index]
             assertedAsDisequality[index] = false
-            if (incrementalSourceRows) {
+            if (incrementalSourceRows && isRowStillActive(index, node, bools)) {
                 pendingSourceRows.mark(index)
                 if (wasDisequality) markPendingDisequality(index)
                 invalidated++
@@ -151,6 +176,17 @@ internal class StaticSourceRowIndex(
             changedIntVars.all = true
         }
         return invalidated
+    }
+
+    private fun isRowStillActive(index: Int, node: SearchNode, bools: IntArray): Boolean {
+        val prepared = preparedRows[index]
+        val boolGuard = boolGuardedByFactor[prepared.address.factor]
+        if (boolGuard != null) {
+            if (index != boolGuard.payloadPreparedIndex || !boolGuard.isActive(bools)) return false
+        } else if (prepared.disjunction && prepared.address !in node.rowAssertions) {
+            return false
+        }
+        return node.rowTruth(prepared, bools) != null
     }
 
     fun releaseRecheckBuffers() {
@@ -165,42 +201,26 @@ internal class StaticSourceRowIndex(
         if (sourceRowBoolStarts != null) return true
         val numBools = model.numBoolVars
         val counts = IntArray(numBools)
+        val seen = if (boolGuardedByFactor.isEmpty()) null else GenerationMarks(numBools)
+        val work = IndexWorkPoll(operationAccounting, lpStop)
         var totalRefs = 0
         var recurringCount = 0
         for (index in preparedRows.indices) {
             val prepared = preparedRows[index]
-            operationAccounting?.charge(2L + prepared.booleans.size)
-            if (lpStop.poll()) return false
-            val boolGuarded = boolGuardedByFactor[prepared.address.factor]
-            if (boolGuarded != null) {
-                if (index == boolGuarded.payloadPreparedIndex) {
-                    for (variable in prepared.booleans) counts[variable]++
-                    totalRefs += prepared.booleans.size
-                    for (litIdx in boolGuarded.activeLits.indices) {
-                        val variable = Lit.variable(boolGuarded.activeLits[litIdx])
-                        if (variable !in prepared.booleans && !isDuplicateGuardVar(boolGuarded.activeLits, litIdx)) {
-                            counts[variable]++
-                            totalRefs++
-                        }
-                    }
-                }
-                continue
+            if (!work.visit(2L)) return false
+            val counted = forEachReference(index, seen, work) { variable ->
+                counts[variable]++
+                totalRefs++
             }
-            for (variable in prepared.booleans) counts[variable]++
-            totalRefs += prepared.booleans.size
-            val indexGuarded = prepared.address.factor in indexGuardedByFactor
-            if (prepared.disjunction && !indexGuarded) {
-                recurringCount++
-            }
+            if (!counted) return false
+            if (isRecurring(prepared)) recurringCount++
         }
         val starts = IntArray(numBools + 1)
-        var nonEmptyBools = 0
         var offset = 0
         for (variable in 0 until numBools) {
+            if (!work.visit()) return false
             starts[variable] = offset
-            val count = counts[variable]
-            if (count > 0) nonEmptyBools++
-            offset += count
+            offset += counts[variable]
             counts[variable] = starts[variable]
         }
         starts[numBools] = offset
@@ -209,33 +229,86 @@ internal class StaticSourceRowIndex(
         var recurringWrite = 0
         for (index in preparedRows.indices) {
             val prepared = preparedRows[index]
-            val boolGuarded = boolGuardedByFactor[prepared.address.factor]
-            if (boolGuarded != null) {
-                if (index == boolGuarded.payloadPreparedIndex) {
-                    for (variable in prepared.booleans) rows[counts[variable]++] = index
-                    for (litIdx in boolGuarded.activeLits.indices) {
-                        val variable = Lit.variable(boolGuarded.activeLits[litIdx])
-                        if (variable !in prepared.booleans && !isDuplicateGuardVar(boolGuarded.activeLits, litIdx)) {
-                            rows[counts[variable]++] = index
-                        }
-                    }
-                }
-                continue
+            if (!work.visit()) return false
+            val written = forEachReference(index, seen, work) { variable ->
+                rows[counts[variable]++] = index
             }
-            for (variable in prepared.booleans) rows[counts[variable]++] = index
-            val indexGuarded = prepared.address.factor in indexGuardedByFactor
-            if (prepared.disjunction && !indexGuarded) {
-                recurring[recurringWrite++] = index
-            }
+            if (!written) return false
+            if (isRecurring(prepared)) recurring[recurringWrite++] = index
         }
-        operationAccounting?.charge(preparedRows.size.toLong() + nonEmptyBools + recurringCount + 1L)
-        if (lpStop.poll()) return false
+        if (!work.visit(recurringCount.toLong() + 1L)) return false
+        work.flush()
         sourceRowBoolStarts = starts
         sourceRowBoolRows = rows
         recurringSourceRows = recurring
         pendingSourceRows.all = true
         return true
     }
+
+    // The Booleans whose assignment can change row [index], in first-seen order without duplicates.
+    // A Boolean-guarded factor is read through its payload row. Returns false when cancelled.
+    private inline fun forEachReference(
+        index: Int,
+        seen: GenerationMarks?,
+        work: IndexWorkPoll,
+        action: (Int) -> Unit,
+    ): Boolean {
+        val prepared = preparedRows[index]
+        val lits = if (boolGuardedByFactor.isNotEmpty()) {
+            boolGuardedByFactor[prepared.address.factor]?.let {
+                if (index != it.payloadPreparedIndex) return true
+                it.activeLits
+            }
+        } else {
+            null
+        }
+        val booleans = prepared.booleans
+        if (lits == null) {
+            for (variable in booleans) {
+                if (!work.visit()) return false
+                action(variable)
+            }
+            return true
+        }
+        val marks = requireNotNull(seen)
+        marks.clear()
+        for (variable in booleans) {
+            if (!work.visit()) return false
+            if (marks.add(variable)) action(variable)
+        }
+        for (lit in lits) {
+            if (!work.visit()) return false
+            val variable = Lit.variable(lit)
+            if (marks.add(variable)) action(variable)
+        }
+        return true
+    }
+
+    // Batches accounting between cancellation checkpoints and flushes before each stop check so work budgets observe
+    // visits made inside wide guard scans.
+    private class IndexWorkPoll(
+        private val accounting: WorkMeter?,
+        private val lpStop: LinearOperationCancellation,
+    ) {
+        private var pending = 0L
+
+        fun visit(units: Long = 1L): Boolean {
+            pending += units
+            if (--lpStop.polling.remaining > 0) return true
+            flush()
+            return !lpStop.isCancelled()
+        }
+
+        fun flush() {
+            if (pending > 0L) {
+                accounting?.charge(pending)
+                pending = 0L
+            }
+        }
+    }
+
+    private fun isRecurring(prepared: PreparedSourceRow): Boolean = prepared.disjunction &&
+        prepared.address.factor !in boolGuardedByFactor && prepared.address.factor !in indexGuardedByFactor
 
     fun sourceRowsToAssert(
         refreshRoot: Boolean,
@@ -250,8 +323,9 @@ internal class StaticSourceRowIndex(
         var index = 0
         while (index < changedSourceBooleans.size) {
             val variable = changedSourceBooleans[index++]
-            val from = starts[variable]
-            val to = starts[variable + 1]
+            val unassigned = bools[variable] == LIRA_UNASSIGNED
+            val from = if (unassigned) 0 else starts[variable]
+            val to = if (unassigned) 0 else starts[variable + 1]
             val rowCount = to - from
             operationAccounting?.charge(rowCount.toLong() + 1L)
             if (lpStop.poll()) {
@@ -264,13 +338,19 @@ internal class StaticSourceRowIndex(
                 return null
             }
             changedSourceBooleanMarks[variable] = false
-            if (!pendingSourceRows.all) {
-                for (pos in from until to) pendingSourceRows.mark(rows[pos])
+            if (!unassigned && !pendingSourceRows.all) {
+                for (pos in from until to) {
+                    val row = rows[pos]
+                    if (sourceAssertionLevels[row] < 0) pendingSourceRows.mark(row)
+                }
             }
         }
         changedSourceBooleans.clear()
         // Disjunction choices and active disequalities can change without assigning a source Boolean.
-        operationAccounting?.charge(recurringSourceRows.size.toLong() + pendingDisequalityRows.size + 1L)
+        val hasRowAssertions = node.rowAssertions.isNotEmpty()
+        operationAccounting?.charge(
+            (if (hasRowAssertions) recurringSourceRows.size.toLong() else 0L) + pendingDisequalityRows.size + 1L,
+        )
         if (lpStop.poll()) return null
         if (refreshRoot || pendingSourceRows.all) {
             val count = preparedRows.size
@@ -278,7 +358,13 @@ internal class StaticSourceRowIndex(
             if (lpStop.poll()) return null
             return ALL_SOURCE_ROWS_SENTINEL
         }
-        for (row in recurringSourceRows) pendingSourceRows.mark(row)
+        if (hasRowAssertions) {
+            for (row in recurringSourceRows) {
+                if (sourceAssertionLevels[row] < 0 && preparedRows[row].address in node.rowAssertions) {
+                    pendingSourceRows.mark(row)
+                }
+            }
+        }
         if (!pendingDisequalityRows.isEmpty()) {
             var write = 0
             for (i in 0 until pendingDisequalityRows.size) {
@@ -317,6 +403,7 @@ internal class StaticSourceRowIndex(
         starts: IntArray,
         operationAccounting: WorkMeter?,
         lpStop: LinearOperationCancellation,
+        includeRecurring: Boolean = true,
     ): IntArrayList? {
         val rows = sourceRowBoolRows
         var stamps = recheckRowStamps
@@ -347,7 +434,9 @@ internal class StaticSourceRowIndex(
             if (lpStop.poll()) return null
             for (entry in from until to) add(rows[entry])
         }
-        for (row in recurringSourceRows) add(row)
+        if (includeRecurring) {
+            for (row in recurringSourceRows) add(row)
+        }
         for (i in 0 until pendingDisequalityRows.size) add(pendingDisequalityRows[i])
         return recheckRows
     }
@@ -450,14 +539,6 @@ internal class StaticSourceRowIndex(
             !holdsTrue && holdsFalse -> lit
             else -> null
         }
-    }
-
-    private fun isDuplicateGuardVar(lits: IntArray, index: Int): Boolean {
-        val variable = Lit.variable(lits[index])
-        for (prev in 0 until index) {
-            if (Lit.variable(lits[prev]) == variable) return true
-        }
-        return false
     }
 
     companion object {

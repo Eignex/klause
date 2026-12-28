@@ -68,16 +68,10 @@ private class DistinctInvariant(private val factor: AllDifferent) : Invariant {
     override fun violationDegree(state: LocalSearchState, factorId: Int): Int = score(state)
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int =
         score(state, changedInteger = intVar, integer = newValue) - score(state)
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int =
-        score(state) - score(state, changedInteger = intVar, integer = oldValue)
     override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int =
         score(state, changedReal = realVar, real = newValue) - score(state)
-    override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double): Int =
-        score(state) - score(state, changedReal = realVar, real = oldValue)
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
         score(state, flippedBoolean = boolVar) - score(state)
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
-        score(state) - score(state, flippedBoolean = boolVar)
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (factor.activator != LinearRow.ALWAYS && score(state) != 0) sink.addBoolFlip(factor.activator)
     }

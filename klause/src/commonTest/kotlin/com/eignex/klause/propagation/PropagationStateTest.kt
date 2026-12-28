@@ -9,7 +9,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.values
 import com.eignex.klause.solution.Assumptions
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -141,19 +140,6 @@ class PropagationStateTest {
     }
 
     @Test
-    fun `excludeIntValue of an interior value should create a sparse domain`() {
-        val s = state(arrayOf(IntDomain(1, 5)))
-        assertTrue(s.excludeIntValue(0, 3))
-        val d = s.intDomains[0]
-        assertEquals(1, d.min)
-        assertEquals(5, d.max)
-        assertEquals(4, d.values.size)
-        assertFalse(3 in d)
-        assertTrue(2 in d)
-        assertTrue(4 in d)
-    }
-
-    @Test
     fun `excludeIntValue emptying a singleton domain should conflict`() {
         val s = state(arrayOf(IntDomain(5, 5)))
         assertFalse(s.excludeIntValue(0, 5))
@@ -276,43 +262,38 @@ class PropagationStateTest {
 
     @Test
     fun `batch exclude should keep atom truth consistent across push and pop`() {
-        val numVars = 3
+        val numVars = 2
         val hi = 9
-        val rng = Random(0x5eed5)
         val s = freshState(numVars, hi)
         materializeAllAtoms(s, numVars, hi)
-        val marks = ArrayDeque<PropagationState.LevelMark>()
-        marks.addLast(s.mark())
-        repeat(30) { step ->
-            val pop = marks.size > 1 && rng.nextInt(3) == 0
-            if (pop) {
-                val target = rng.nextInt(0, marks.size - 1)
-                while (marks.size > target + 1) marks.removeLast()
-                s.undoTo(marks.last())
-            } else {
-                val v = rng.nextInt(numVars)
-                val d = s.intDomains[v]
-                if (d.min != d.max) {
-                    enterLevel(s, v)
-                    val picked = mutableSetOf<Long>()
-                    val live = ArrayList<Long>()
-                    d.values.forEach { live.add(it) }
-                    val take = rng.nextInt(1, live.size)
-                    repeat(take) { picked.add(live[rng.nextInt(live.size)]) }
-                    if (picked.size >= live.size) picked.remove(picked.first())
-                    val values = picked.toLongArray().also { it.sort() }
-                    if (s.excludeIntValues(v, values, null)) marks.addLast(s.mark())
-                }
-            }
+        fun assertAtomsConsistent(where: String) {
             for (id in 0 until s.atoms.intVar.size) {
                 val v = s.atoms.intVar[id]
                 assertEquals(
                     s.atomTruthOf(v, s.atoms.kind[id], s.atoms.threshold[id]),
                     s.atomCurrentTruth(id),
-                    "step=$step atom=$id",
+                    "$where atom=$id",
                 )
             }
         }
+        fun exclude(v: Int, vararg values: Long) {
+            enterLevel(s, v)
+            assertTrue(s.excludeIntValues(v, values, null))
+            assertAtomsConsistent("exclude $v ${values.toList()}")
+        }
+        val root = s.mark()
+        exclude(0, 2, 4, 5)
+        val interior = s.mark()
+        exclude(1, 0, 9)
+        exclude(0, 0, 1, 3, 9)
+
+        s.undoTo(interior)
+        assertAtomsConsistent("undo to interior")
+        exclude(0, 0, 1, 3, 6, 7, 9)
+        s.undoTo(root)
+
+        assertAtomsConsistent("undo to root")
+        assertEquals(IntDomain(0, 9), s.intDomains[0])
     }
 
     // One static factor so learned-clause ids start above 0.

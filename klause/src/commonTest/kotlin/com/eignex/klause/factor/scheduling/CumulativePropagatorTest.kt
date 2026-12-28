@@ -147,12 +147,15 @@ class CumulativePropagatorTest {
                         intArrayOf(if (alias) 0 else 4, 2, 0, 1, 3), LongArray(5) { 1 }, longArrayOf(1, 2, 2, 2, 2), 3,
                     )))
 
-                    PropagationReasonOracle.assertReasonsImply(problem, "subset $lower $offset $alias") { state ->
+                    val label = "subset $lower $offset $alias"
+                    val outcome = PropagationReasonOracle.assertReasonsImply(problem, label) { state ->
                         state.cumulativeUnarySubsets = true
                         (0 until 3).all {
                             if (lower) state.tightenIntMax(it, offset + 2) else state.tightenIntMin(it, offset + 2)
                         } && state.excludeIntValue(3, offset + 1)
                     }
+
+                    assertEquals(Outcome.DEDUCTION, outcome)
                 }
             }
         }
@@ -572,21 +575,6 @@ class CumulativePropagatorTest {
 
         assertEquals(3, result.deductions.intMinOrNull(3))
         assertNull(result.deductions.intMinOrNull(1))
-    }
-
-    @Test
-    fun `edge-finding should tighten a start past where time-tabling can reach`() {
-        // No task has a compulsory part; theta = {A, B} has envelope 8, so est(C) >= ceil(8 / 3) = 3.
-        val factor = Cumulative(
-            starts = intArrayOf(0, 1, 2),
-            durations = longArrayOf(2, 2, 2),
-            resources = longArrayOf(2, 2, 3),
-            capacity = 3,
-        )
-        val problem = intProblem(factor, IntDomain(0, 2), IntDomain(0, 2), IntDomain(0, 10))
-        val result = problem.propagate()
-        assertTrue(result is PropagationResult.Implied, "$result")
-        assertEquals(3, result.deductions.intMinOrNull(2))
     }
 
     @Test

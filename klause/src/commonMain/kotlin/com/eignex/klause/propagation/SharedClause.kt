@@ -49,9 +49,11 @@ class SharedClause internal constructor(
         fun atomToken(variable: Long, kind: Long, threshold: Long, sign: Long): Long =
             (variable shl 40) xor (kind shl 36) xor (threshold shl 4) xor sign
 
-        fun contentKey(tokens: LongArray, size: Int = tokens.size): Long {
+        fun contentKey(tokens: LongArray, size: Int = tokens.size): Long = foldSorted(tokens, size, SEED)
+
+        private fun foldSorted(tokens: LongArray, size: Int, seed: Long): Long {
             tokens.sort(0, size)
-            var hash = SEED
+            var hash = seed
             for (i in 0 until size) hash = hash * MULT + tokens[i]
             return hash
         }
@@ -62,19 +64,11 @@ class SharedClause internal constructor(
         fun pbTermToken(lit: Int, weight: BigInt): Long =
             mix64(lit.toLong() * MIX_GAMMA xor mix64(bigIntScalarHash(weight)))
 
-        fun pbContentKey(tokens: LongArray, size: Int, degree: Long): Long {
-            tokens.sort(0, size)
-            var hash = PB_SEED * MULT + degree
-            for (i in 0 until size) hash = hash * MULT + tokens[i]
-            return hash
-        }
+        fun pbContentKey(tokens: LongArray, size: Int, degree: Long): Long =
+            foldSorted(tokens, size, PB_SEED * MULT + degree)
 
-        fun pbContentKey(tokens: LongArray, size: Int, degree: BigInt): Long {
-            tokens.sort(0, size)
-            var hash = PB_SEED * MULT + bigIntScalarHash(degree)
-            for (i in 0 until size) hash = hash * MULT + tokens[i]
-            return hash
-        }
+        fun pbContentKey(tokens: LongArray, size: Int, degree: BigInt): Long =
+            pbContentKey(tokens, size, bigIntScalarHash(degree))
 
         fun compactPb(
             literals: IntArray,

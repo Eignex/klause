@@ -2,6 +2,9 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
+import com.eignex.klause.solver.search.BooleanRegionChecks
+import com.eignex.klause.solver.search.BooleanRegionResult
+import com.eignex.klause.solver.search.BooleanRegionSearch
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
 import com.eignex.klause.util.awaitResult
@@ -61,47 +64,38 @@ internal class PolynomialBooleanRegions(
             }
             if (ready == null) yield(null)
         }
-        var checkedChanges = state.numericChanges
+        val search = BooleanRegionSearch(state, checks = SignChecks())
         while (true) {
-            arithmetic.step()
-            val conflict = state.propagateConflict()
-            if (conflict != PolynomialBooleanPropagation.NO_CONFLICT) {
-                if (!state.analyzeAndBackjump(conflict)) {
+            when (search.drive()) {
+                null -> yield(null)
+                BooleanRegionResult.Refuted -> {
                     exhaustedAtRoot = true
                     return@sequence
                 }
-                yield(null)
-                continue
-            }
-            if (partialAvailable && state.numericChanges != checkedChanges) {
-                val consistent = awaitResult(checkPartial())
-                checkedChanges = state.numericChanges
-                if (!consistent) {
-                    val coreLits = pendingSignConflict
-                    pendingSignConflict = null
-                    if (coreLits == null || !state.addExternalConflict(coreLits)) {
-                        exhaustedAtRoot = true
-                        return@sequence
-                    }
-                    yield(null)
-                    continue
-                }
-            }
-            if (state.currentLevel >= assumptions.size && state.witnessed(root)) {
-                if (!emitAndExcludeRegion()) return@sequence
-                yield(null)
-                continue
-            }
-            when (state.decideNext()) {
-                BooleanDecideOutcome.DECIDED, BooleanDecideOutcome.RESTARTED -> yield(null)
-                BooleanDecideOutcome.ASSUMPTION_CONFLICT -> return@sequence
-                BooleanDecideOutcome.COMPLETE -> {
+                BooleanRegionResult.AssumptionConflict -> return@sequence
+                BooleanRegionResult.Witness -> {
                     if (!emitAndExcludeRegion()) return@sequence
                     yield(null)
                 }
             }
         }
     }.iterator()
+
+    private inner class SignChecks : BooleanRegionChecks {
+        private var checkedChanges = state.numericChanges
+
+        override fun checkPrefix(): Iterator<Boolean?>? {
+            if (!partialAvailable || state.numericChanges == checkedChanges) return null
+            checkedChanges = state.numericChanges
+            return checkPartial()
+        }
+
+        override fun learnRefutation(): Boolean {
+            val core = pendingSignConflict ?: return false
+            pendingSignConflict = null
+            return state.addExternalConflict(core)
+        }
+    }
 
     private suspend fun SequenceScope<PolynomialBooleanRegion?>.emitAndExcludeRegion(): Boolean {
         val proof = capture()
@@ -199,8 +193,7 @@ internal class PolynomialBooleanRegions(
             if (state.decisionLevel(nodeIndex) != chunkLevel) break
             val node = nodes[nodeIndex]
             if (node is FormulaNode.Atom) {
-                val atom = atoms[node.atom]
-                added.add(if (state.value(nodeIndex) == TRUE) atom else atom.complemented())
+                added.add(atoms[node.atom].asserted(state.value(nodeIndex) == TRUE))
                 addedNodes.add(nodeIndex)
             }
             cursor++
@@ -218,8 +211,7 @@ internal class PolynomialBooleanRegions(
             blockingLits[i] = PolynomialBooleanPropagation.lit(nodeIndex, value xor 1)
             if (required != null) {
                 val node = nodes[nodeIndex] as FormulaNode.Atom
-                val atom = atoms[node.atom]
-                required.add(if (value == TRUE) atom else atom.complemented())
+                required.add(atoms[node.atom].asserted(value == TRUE))
             }
         }
         pendingSignConflict = blockingLits

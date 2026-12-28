@@ -15,8 +15,8 @@ internal class SmtPolymorphicModel(
 
     fun bindings(bindings: List<SmtSourceBinding>): List<SmtSourceBinding> = if (!constructive) bindings
     else bindings.map { binding ->
-        val archetype = transports[polynomialSymbol(binding.key)]
-        if (archetype == null || polynomialSymbol(archetype) == polynomialSymbol(binding.key)) binding
+        val archetype = transports[smtSymbol(binding.key)]
+        if (archetype == null || smtSymbol(archetype) == smtSymbol(binding.key)) binding
         else binding.copy(reconstruction = SmtPolymorphicTransport(archetype, binding.declaration))
     }
 
@@ -26,7 +26,7 @@ internal class SmtPolymorphicModel(
         for (sort in parameters + result) sort.checkpointStructure { values.checkpoint() }
         val symbol = source.symbols.firstOrNull {
             values.checkpoint()
-            polynomialSymbol(it.declaration.name) == polynomialSymbol(name) && it.definition == null
+            smtSymbol(it.declaration.name) == smtSymbol(name) && it.definition == null
         } ?: return null
         val rank = instantiateSmtRank(symbol.declaration.parameters, symbol.declaration.result,
             source.sortParameters, parameters, result, values.cancellation) ?: return null
@@ -52,7 +52,7 @@ internal class SmtPolymorphicModel(
                 values.checkpoint()
                 val command = it as? SExpr.SList
                 command?.polynomialHead() == "declare-sort" &&
-                    command.polynomialName(1) == polynomialSymbol(leaf.name)
+                    command.polynomialName(1) == smtSymbol(leaf.name)
             }) externalPoint?.invoke(leaf, second)
         else smtPolymorphicPoint(leaf, second, values)
     }

@@ -10,14 +10,19 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactBasisLimits
+import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveStep
+import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.engine.PersistentLpSolver
 import com.eignex.klause.lp.engine.ReconstructionLimits
+import com.eignex.klause.lp.engine.generalEngineFactory
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.realProblem
@@ -522,5 +527,158 @@ class LeafRealSolverTest {
             assertEquals(1.0, second.reals.single(), 1e-6)
             assertEquals(LpVerdict.INFEASIBLE, third.verdict)
         }
+    }
+
+    @Test
+    fun `refused numerical leaf optima should recover across leaf entry points`() {
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(-117.04), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            intDomains = arrayOf(IntDomain(0, 1)),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
+        val factory = generalEngineFactory(
+            others = persistentEngineFactory { request ->
+                val delegate = request.production()
+                object : PersistentLpSolver by delegate {
+                    override fun solve(warm: Basis?): FloatLpResult? {
+                        val solved = delegate.solve(warm) ?: return null
+                        val primal = solved.primal.copyOf()
+                        primal[0] = 1.021410599634374e-7
+                        return FloatLpResult(
+                            solved.basis, solved.objective, solved.duals, primal, optimal = solved.optimal,
+                        )
+                    }
+                }
+            },
+        ) { _, create ->
+            val delegate = create()
+            object : LpSolver by delegate {
+                override fun solve(warm: Basis?): FloatLpResult? {
+                    val solved = delegate.solve(warm) ?: return null
+                    if (solved.primal.size <= 1) return solved
+                    val primal = solved.primal.copyOf()
+                    primal[0] = 1.021410599634374e-7
+                    return FloatLpResult(
+                        solved.basis, solved.objective, solved.duals, primal, optimal = solved.optimal,
+                    )
+                }
+            }
+        }
+        val context = LpSolveContext(
+            engineFactory = factory,
+            numericalDeductions = true,
+            feasibilityTolerance = 1e-7,
+        )
+        val leaf = Sample(booleanArrayOf(), longArrayOf(0L))
+        val accept = FiniteSourceAcceptance(
+            accepts = { sample -> sample.approximateRealValue(0) <= 1e-7 },
+            permitsToleranceOptimum = true,
+        )
+        val entryPoints = listOf<Pair<String, () -> LeafRealResult>>(
+            "fresh" to { leafRealFeasibility(problem, objective, leaf, context = context, toleranceCheck = accept) },
+            "retained" to {
+                LeafRealSolver(problem, objective, context = context).use {
+                    it.solve(leaf, toleranceCheck = accept)
+                }
+            },
+            "opened" to {
+                LeafRealSolver(problem, objective, context = context).use { owner ->
+                    owner.openSolve(leaf, toleranceCheck = accept).use {
+                        assertIs<LpSolveStep.Completed<LeafRealResult>>(it.advance()).value
+                    }
+                }
+            },
+        )
+
+        for ((entryPoint, run) in entryPoints) {
+            val result = run()
+
+            assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict, entryPoint)
+            assertEquals(0.0, result.reals.single(), 1e-9, entryPoint)
+        }
+    }
+
+    @Test
+    fun `scaled numerical leaf optima should polish to unscaled feasibility`() {
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(-117.04), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            intDomains = arrayOf(IntDomain(0, 1)),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
+        val context = LpSolveContext(
+            engineFactory = persistentEngineFactory { request ->
+                val delegate = request.production()
+                object : PersistentLpSolver by delegate {
+                    override fun solve(warm: Basis?): FloatLpResult? {
+                        val solved = delegate.solve(warm) ?: return null
+                        val primal = solved.primal.copyOf()
+                        primal[0] = 1.021410599634374e-7
+                        return FloatLpResult(
+                            solved.basis, solved.objective, solved.duals, primal, optimal = solved.optimal,
+                        )
+                    }
+                }
+            },
+            numericalDeductions = true,
+            feasibilityTolerance = 1e-7,
+        )
+        val leaf = Sample(booleanArrayOf(), longArrayOf(0L))
+        val polishOnly = FiniteSourceAcceptance(
+            accepts = { sample -> sample.approximateRealValue(0) <= 1.28e-5 },
+            permitsToleranceOptimum = true,
+            unscaledAccept = { sample -> sample.approximateRealValue(0) <= 1e-7 },
+        )
+
+        val result = LeafRealSolver(problem, objective, context = context).use {
+            it.solve(leaf, toleranceCheck = polishOnly)
+        }
+
+        assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
+        assertEquals(0.0, result.reals.single(), 1e-9)
+    }
+
+    @Test
+    fun `scaled numerical leaf optima should stand when no unscaled point exists`() {
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(-117.04), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            intDomains = arrayOf(IntDomain(0, 1)),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
+        val context = LpSolveContext(
+            engineFactory = persistentEngineFactory { request ->
+                val delegate = request.production()
+                object : PersistentLpSolver by delegate {
+                    override fun solve(warm: Basis?): FloatLpResult? {
+                        val solved = delegate.solve(warm) ?: return null
+                        val primal = solved.primal.copyOf()
+                        primal[0] = 1.021410599634374e-7
+                        return FloatLpResult(
+                            solved.basis, solved.objective, solved.duals, primal, optimal = solved.optimal,
+                        )
+                    }
+                }
+            },
+            numericalDeductions = true,
+            feasibilityTolerance = 1e-7,
+        )
+        val leaf = Sample(booleanArrayOf(), longArrayOf(0L))
+        val fallbackScaled = FiniteSourceAcceptance(
+            accepts = { sample -> sample.approximateRealValue(0) <= 1.28e-5 },
+            permitsToleranceOptimum = true,
+            unscaledAccept = { false },
+        )
+
+        val result = LeafRealSolver(problem, objective, context = context).use {
+            it.solve(leaf, toleranceCheck = fallbackScaled)
+        }
+
+        assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
+        assertEquals(1.021410599634374e-7, result.reals.single(), 1e-12)
     }
 }

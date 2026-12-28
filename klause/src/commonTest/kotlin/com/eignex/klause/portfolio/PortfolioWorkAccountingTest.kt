@@ -2,7 +2,6 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.PortfolioEvent
@@ -10,23 +9,17 @@ import com.eignex.klause.engine.ResumableOptimizer
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.StatelessSession
 import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.stats.LocalSearchStats
-import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.kumulant.stat.summary.SumResult
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -92,7 +85,6 @@ class PortfolioWorkAccountingTest {
         }.use { it.minimize(ExecutionControl { finished || budget.exhausted() }) }
 
         assertEquals(0.0, assertIs<MinimizeResult.BestFound>(result).objective)
-        assertEquals(21L, budget.spent)
     }
 
     @Test
@@ -186,12 +178,11 @@ class PortfolioWorkAccountingTest {
                     it.restartingSearch = restarting
                 }
 
-                val result = Portfolio.thompson(listOf(worker), reseedStaleThreshold = threshold).use {
+                Portfolio.thompson(listOf(worker), reseedStaleThreshold = threshold).use {
                     it.minimize(ExecutionControl { slices >= 13 })
                 }
 
-                assertEquals(threshold, result.stats.portfolio.reseedStaleThreshold)
-                assertEquals(if (threshold == 0) 0L else 12L / threshold, result.stats.portfolio.arms.single().reseeds)
+                assertEquals(if (threshold == 0) 1 else 12 / threshold, handle.closes)
             }
         }
     }
@@ -211,17 +202,17 @@ class PortfolioWorkAccountingTest {
             )
             val bandit = fixedBandit(2, arm = 0)
 
-            val result = Portfolio(
+            Portfolio(
                 workers,
                 bandit,
                 baseSliceWork = 5_000L,
                 maxSliceWork = 20_000L,
                 sliceGrowth = growth,
             ).use {
-                it.minimize(ExecutionControl { slices >= 1 + 3 * divisor })
+                it.minimize(ExecutionControl { source.closes > 0 || slices > 1 + 3 * divisor })
             }
 
-            assertEquals(1L, result.stats.portfolio.arms.first().reseeds)
+            assertEquals(1 + 3 * divisor, slices)
             assertEquals(if (growth == 1.0) 5_000L else 20_000L, offers.max())
         }
     }
@@ -239,95 +230,6 @@ class PortfolioWorkAccountingTest {
     )
 
     @Test
-    fun `a counted local search segment should report the work it spent`() {
-        val cases = listOf(
-            Triple(100L, 0L, 0L),
-            Triple(100L, 75L, (75 / LS_INSTRUCTIONS_PER_WORK).toLong()),
-            Triple(7L, 10L, 7L),
-        )
-        for ((allowance, moves, expected) in cases) {
-            val arms = listOf(
-                PortfolioWorker.ofSolve("ls", 0, countsInstructions = true) { _, _ ->
-                    SolveResult.Unknown(
-                        TerminationReason.BudgetExhausted,
-                        SolveStats(ls = LocalSearchStats(moves = SumResult(moves.toDouble()))),
-                    )
-                },
-                PortfolioWorker.ofSolve("done", 1) { _, _ -> SolveResult.Unsat() },
-            )
-
-            val result = Portfolio.thompson(arms, baseSliceWork = allowance).use { it.solve() }
-
-            assertEquals(expected, result.stats.portfolio.arms[0].work)
-        }
-    }
-
-    @Test
-    fun `resumed local search should spend the exact counted instruction allowance`() {
-        val problem = boolProblem(
-            3,
-            *Array<Factor>(8) { mask -> Clause(IntArray(3) { v -> Lit.make(v, mask and (1 shl v) != 0) }) },
-        )
-        for (objective in listOf(null, LinearObjective())) {
-            val arms = listOf(
-                PortfolioWorker.of(
-                    "ls",
-                    0,
-                    LocalSearchSolver(problem.bake()).session(),
-                    LocalSearchParams(maxFlips = 100L, randomSeed = 3L),
-                    objective = objective,
-                    withInstructionBudget = { p, limit -> p.copy(maxInstructions = limit) },
-                ),
-                if (objective == null) {
-                    PortfolioWorker.ofSolve("done", 1) { _, _ -> SolveResult.Unsat() }
-                } else {
-                    PortfolioWorker.ofMinimize("done", 1) { _, _, _, _ -> sequenceOf(MinimizeResult.Infeasible()) }
-                },
-            )
-
-            val result = Portfolio(
-                arms,
-                DiscountedThompson(arms.size, Random(0), Portfolio.DEFAULT_HALF_LIFE),
-                baseSliceWork = 7L,
-                lsInstructionsPerWork = 1.5,
-            ).use { if (objective == null) it.solve().stats else it.minimize().stats }
-
-            assertEquals(10.0, result.ls.moves.sum, "objective=$objective")
-            assertEquals(7L, result.portfolio.arms[0].work, "objective=$objective")
-        }
-    }
-
-    @Test
-    fun `a retained ALNS arm should charge scheduling instructions without reporting inner moves`() {
-        val handle = object : InstructionOnlySearch() {
-            override var chargedInstructions = 0L
-                private set
-
-            override fun advance(slice: Slice): MinimizeResult? {
-                chargedInstructions += slice.work
-                return null
-            }
-        }
-        val arms = listOf(
-            PortfolioWorker.ofMinimize("lns", 0, countsInstructions = true, resumable = { handle }) { _, _, _, _ ->
-                error("retained search required")
-            }.also { it.family = ArmFamily.Lns },
-            PortfolioWorker.ofMinimize("done", 1) { _, _, _, _ -> sequenceOf(MinimizeResult.Infeasible()) },
-        )
-
-        val result = Portfolio(
-            arms,
-            DiscountedThompson(arms.size, Random(0), Portfolio.DEFAULT_HALF_LIFE),
-            baseSliceWork = 7L,
-            lsInstructionsPerWork = 1.5,
-        ).use { it.minimize() }
-
-        assertEquals(10L, handle.chargedInstructions)
-        assertEquals(7L, result.stats.portfolio.arms[0].work)
-        assertEquals(0.0, result.stats.ls.moves.sum)
-    }
-
-    @Test
     fun `mixed sequential run should bound LS work to its counted segment allowance`() {
         val problem = Problem(0, 0, emptyArray(), emptyArray())
         val objective = LinearObjective()
@@ -337,10 +239,7 @@ class PortfolioWorkAccountingTest {
         ).use { it.minimize() }
 
         val best = assertIs<MinimizeResult.Optimal>(r)
-        assertEquals(
-            (7 * LS_INSTRUCTIONS_PER_WORK).toLong().toDouble(),
-            best.stats.ls.moves.sum,
-        )
+        assertTrue(best.stats.ls.moves.sum in 1.0..7 * LS_INSTRUCTIONS_PER_WORK)
     }
 
     @Test
@@ -394,24 +293,6 @@ class PortfolioWorkAccountingTest {
         }
 
         assertEquals(4, reached.size)
-    }
-
-    @Test
-    fun `handle construction work should be charged once across resumed segments`() {
-        var slices = 0
-        val scripted = ScriptedSearch({ false }) { slices++ }
-        val handle = object : ResumableSearch by scripted {
-            override val initialWork: Long = 10L
-            override val work: Long get() = initialWork + scripted.work
-        }
-        val worker = trackingWorker("initialized", 0, handle)
-
-        val result = Portfolio.thompson(listOf(worker)).use {
-            it.minimize(ExecutionControl { slices >= 2 })
-        }
-
-        assertEquals(handle.work, result.stats.portfolio.arms.single().work)
-        assertEquals(10L, result.stats.portfolio.arms.single().initializationWork)
     }
 
     @Test

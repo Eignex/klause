@@ -61,7 +61,7 @@ internal class MddExplainer(
                     check(!cut.fwd[pos][src] || !cut.bwd[pos + 1][dst]) {
                         "a removed mdd value must have no historical support"
                     }
-                    if (!cut.fwd[pos][src]) cut.unreachable(pos, src) else cut.dead(pos + 1, dst)
+                    cut.disconnected(pos, src, dst)
                 }
             }
             if (symbols == null) {
@@ -86,7 +86,7 @@ internal class MddExplainer(
             }
             cut.forEachRecord(pos) { src, lo, _, dst, _ ->
                 if (!cut.contains(pos, lo, lo) || lo in supported) return@forEachRecord
-                if (!cut.fwd[pos][src]) cut.unreachable(pos, src) else cut.dead(pos + 1, dst)
+                cut.disconnected(pos, src, dst)
             }
             return cut.literals()
         }
@@ -105,7 +105,7 @@ internal class MddExplainer(
             val clippedLo = maxOf(lo, domain.min)
             val clippedHi = minOf(hi, domain.max)
             if (survivors.covers(clippedLo, clippedHi)) return@forEachRecord
-            if (!cut.fwd[pos][src]) cut.unreachable(pos, src) else cut.dead(pos + 1, dst)
+            cut.disconnected(pos, src, dst)
         }
         return cut.literals()
     }
@@ -114,25 +114,15 @@ internal class MddExplainer(
     fun pruneBound(state: PropagationState, pos: Int, lower: Boolean, bound: Long, atTrail: Int): IntArray {
         val cut = Cut(state, atTrail)
         val root = state.rootDomains[seq[pos]]
-        if (lower) {
-            if (bound <= root.min) return IntArray(0)
-            cut.forEachRecord(pos) { src, lo, hi, dst, _ ->
-                if (lo >= bound || hi < root.min) return@forEachRecord
-                when {
-                    !cut.fwd[pos][src] -> cut.unreachable(pos, src)
-                    !cut.bwd[pos + 1][dst] -> cut.dead(pos + 1, dst)
-                    else -> cut.citeRange(pos, lo, minOf(hi, bound - 1L))
-                }
-            }
-        } else {
-            if (bound >= root.max) return IntArray(0)
-            cut.forEachRecord(pos) { src, lo, hi, dst, _ ->
-                if (hi <= bound || lo > root.max) return@forEachRecord
-                when {
-                    !cut.fwd[pos][src] -> cut.unreachable(pos, src)
-                    !cut.bwd[pos + 1][dst] -> cut.dead(pos + 1, dst)
-                    else -> cut.citeRange(pos, maxOf(lo, bound + 1L), hi)
-                }
+        if (if (lower) bound <= root.min else bound >= root.max) return IntArray(0)
+        val from = if (lower) root.min else bound + 1L
+        val to = if (lower) bound - 1L else root.max
+        cut.forEachRecord(pos) { src, lo, hi, dst, _ ->
+            when {
+                lo > to || hi < from -> Unit
+                !cut.fwd[pos][src] || !cut.bwd[pos + 1][dst] -> cut.disconnected(pos, src, dst)
+                lower -> cut.citeRange(pos, lo, minOf(hi, to))
+                else -> cut.citeRange(pos, maxOf(lo, from), hi)
             }
         }
         return cut.literals()
@@ -240,6 +230,9 @@ internal class MddExplainer(
                 }
             }
         }
+
+        fun disconnected(pos: Int, src: Int, dst: Int) =
+            if (!fwd[pos][src]) unreachable(pos, src) else dead(pos + 1, dst)
 
         fun unreachable(layer: Int, q: Int) {
             val stack = IntArrayList()

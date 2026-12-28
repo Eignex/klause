@@ -14,6 +14,7 @@ import kotlin.random.Random
  * priority clears when that variable commits or on restart.
  */
 class LastConflict(private val base: VariableSelector) : VariableSelector {
+    private val primitiveUnassign = base.primitiveUnassignOrNull()
 
     internal fun needsConflictFactors(): Boolean = base.needsConflictFactors()
 
@@ -28,11 +29,7 @@ class LastConflict(private val base: VariableSelector) : VariableSelector {
     override fun pick(session: PropagationSession, rng: Random): VarRef? {
         val candidate = pending
         if (candidate != null) {
-            val stillFree = when (candidate) {
-                is VarRef.Bool -> session.needsBoolDecision(candidate.varId)
-                is VarRef.IntVar -> session.needsIntDecision(candidate.varId)
-            }
-            if (stillFree) return candidate
+            if (session.isOpen(candidate)) return candidate
             pending = null
         }
         return base.pick(session, rng)
@@ -73,4 +70,12 @@ class LastConflict(private val base: VariableSelector) : VariableSelector {
 
     override val tracksUnassign: Boolean get() = base.tracksUnassign
     override fun onUnassign(varRef: VarRef) = base.onUnassign(varRef)
+    internal fun onUnassignBool(varId: Int) {
+        val primitive = primitiveUnassign
+        if (primitive != null) primitive.onUnassignBool(varId) else base.onUnassign(VarRef.Bool(varId))
+    }
+    internal fun onUnassignInt(varId: Int) {
+        val primitive = primitiveUnassign
+        if (primitive != null) primitive.onUnassignInt(varId) else base.onUnassign(VarRef.IntVar(varId))
+    }
 }

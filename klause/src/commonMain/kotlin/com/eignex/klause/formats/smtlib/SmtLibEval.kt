@@ -32,12 +32,7 @@ private fun narrowRes(lin: LinComb): Res.I = Res.I(IntComb.Narrow(lin))
 
 private fun Res.asReal(): RealComb = when (this) {
     is Res.R -> comb
-
-    is Res.I -> when (val t = term) {
-        is IntComb.Narrow -> t.lin.toRealComb()
-        is IntComb.Wide -> t.lin.toRealComb()
-    }
-
+    is Res.I -> term.toRealComb()
     is Res.B -> smtUnsupported("boolean term used as Real")
 }
 
@@ -116,7 +111,7 @@ internal fun Compiler.Builder.evalTerm(root: SExpr, sort: Sort): Res = withScope
                     }
 
                     is SExpr.SList -> {
-                        val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+                        val head = node.headText
                         when {
                             head == "let" -> scheduleLet(node, fr.sort, work)
 
@@ -197,7 +192,7 @@ private fun Compiler.Builder.scheduleMacro(
 }
 
 private fun Compiler.Builder.childTasks(node: SExpr.SList, sort: Sort): List<Pair<SExpr, Sort>> {
-    val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+    val head = node.headText
         ?: smtUnsupported("malformed operator")
     val args = node.items.drop(1)
     val kids = when (sort) {
@@ -350,7 +345,7 @@ private fun Compiler.Builder.combineReal(head: String, args: List<Res>): Res = w
 
     "abs" -> Res.R(realAbs(args[0].asReal()))
 
-    "ite" -> Res.R(realIte(args[0].asLit(), args[1].asReal(), args[2].asReal()))
+    "ite" -> Res.R(realSelection(args[0].asLit(), args[1].asReal(), args[2].asReal()))
 
     else -> smtUnsupported("unsupported real op '$head'")
 }
@@ -435,17 +430,14 @@ private fun Compiler.Builder.combineInt(head: String, args: List<Res>): Res = wh
         is IntComb.Wide -> Res.I(wideAbsTerm(x.lin))
     }
 
-    "div" -> divModRes(args[0].asIntComb(), args[1].asIntComb(), quotient = true)
+    "div" -> Res.I(retainedEuclideanDivMod(args[0].asIntComb(), args[1].asIntComb(), quotient = true))
 
-    "mod" -> divModRes(args[0].asIntComb(), args[1].asIntComb(), quotient = false)
+    "mod" -> Res.I(retainedEuclideanDivMod(args[0].asIntComb(), args[1].asIntComb(), quotient = false))
 
     "ite" -> iteRes(args[0].asLit(), args[1].asIntComb(), args[2].asIntComb())
 
     else -> smtUnsupported("unsupported int op '$head'")
 }
-
-private fun Compiler.Builder.divModRes(a: IntComb, b: IntComb, quotient: Boolean): Res =
-    Res.I(wideDivModTerm(a, b, quotient))
 
 // On the 64-bit path the fresh quantity's domain is the union of the branch ranges, so an unbounded default
 // never enters the reified equality. Past 64 bits it is digit columns wide enough for either branch.
@@ -498,9 +490,7 @@ internal fun Compiler.Builder.postLinearRel(a: LinComb, b: LinComb, op: LinearOp
 
 private fun Compiler.Builder.absTerm(x: LinComb): LinComb {
     val (xLo, xHi) = linCombRange(x)
-    val operand = x.asSimpleVar() ?: newInt(xLo, xHi).also { id ->
-        postLinearRel(LinComb(mapOf(id to 1L), 0L), x, LinearOp.EQ)
-    }
+    val operand = integerColumn(x, xLo, xHi)
     val result = newInt(0L, absHi(xLo, xHi))
     factors.add(com.eignex.klause.factor.arithmetic.Abs(operand, result))
     return LinComb(mapOf(result to 1L), 0L)
@@ -593,10 +583,7 @@ private fun Compiler.Builder.evalRealAtom(node: SExpr.Atom): Res {
                 binding.real ?: smtUnsupported("'${node.text}' has no compiled Real value"),
             )
 
-            else -> when (val ic = intBinding(node.text, binding)) {
-                is IntComb.Narrow -> Res.R(ic.lin.toRealComb())
-                is IntComb.Wide -> Res.R(ic.lin.toRealComb())
-            }
+            else -> Res.R(intBinding(node.text, binding).toRealComb())
         }
     }
     val rv = realNames[node.text]

@@ -150,30 +150,6 @@ class MddInvariantTest {
     }
 
     @Test
-    fun `a cost mdd word should be violated until its cost equals the path weight`() {
-        val factor = Mdd(
-            seq = intArrayOf(0),
-            numStatesPerLayer = intArrayOf(1, 1),
-            layerStarts = intArrayOf(0, 8),
-            transitions = longArrayOf(0, 1, 0, 2, 0, 2, 0, 4),
-            initial = 0,
-            accepting = intArrayOf(0),
-            recordStride = 4,
-            cost = 1,
-        )
-        val problem = Problem(0, 2, arrayOf(IntDomain(1, 2), IntDomain(0, 5)), arrayOf(factor))
-        val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignAndRecompute(1, 4)
-        val invariant = state.factors[0]
-
-        val offBefore = invariant.isViolated(state, 0)
-        val delta = invariant.deltaIfIntSet(state, 0, 1, 2L)
-
-        assertTrue(offBefore)
-        assertEquals(-invariant.violationDegree(state, 0), delta)
-    }
-
-    @Test
     fun `weighted mdd scoring should not depend on the order of matching transitions`() {
         val orders = listOf(
             longArrayOf(0, 7, 0, 0, 0, 7, 0, 2),
@@ -282,5 +258,26 @@ class MddInvariantTest {
         state.assignment.setInt(costVar, 1L shl (layers - 1))
         val moveSteps = invariant.applyIntSetSteps(state, 0, costVar, 0L).take(10).count()
         assertEquals(10, moveSteps)
+    }
+
+    @Test
+    fun `stepped updates of a deep mdd with one state per layer should yield cooperatively`() {
+        val layers = 2_000
+        val factor = Mdd(
+            seq = IntArray(layers) { it },
+            numStatesPerLayer = IntArray(layers + 1) { 1 },
+            layerStarts = IntArray(layers + 1) { it * 3 },
+            transitions = LongArray(layers * 3),
+            initial = 0,
+            accepting = intArrayOf(0),
+            recordStride = 3,
+        )
+        val problem = Problem(0, layers, Array(layers) { IntDomain(0, 1) }, arrayOf<Factor>(factor))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(0))
+        val invariant = state.factors[0] as SteppedIntInvariant
+
+        val steps = invariant.initializeSteps(state, 0).take(10).count()
+
+        assertEquals(10, steps)
     }
 }

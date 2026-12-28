@@ -15,7 +15,8 @@ import com.eignex.klause.ir.requireVariableCounts
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.RetainedArithmeticCursor
-import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.klause.util.awaitNext
+import com.eignex.klause.util.awaitResult
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 
@@ -89,9 +90,7 @@ internal fun preparePolynomialObjectiveImage(
             PolynomialRealFormula.Atom(objective, PolynomialRelation.EQ, objective)
                 .requireVariableCounts(boolCount, realCount, arithmetic::step)
             conditioned.requireVariableCounts(boolCount, realCount, arithmetic::step)
-            val originalObjective = PolynomialFormula.normalize(PolynomialRealFormula.Atom(
-                objective, PolynomialRelation.EQ, PolynomialExpression.Constant.of(BIG_ZERO),
-            ), arithmetic).atoms.single().polynomial
+            val originalObjective = expandedPolynomial(objective, arithmetic)
             val remap = VarRemap(
                 IntArray(boolCount) {
                     arithmetic.step()
@@ -110,25 +109,16 @@ internal fun preparePolynomialObjectiveImage(
             ))
             arithmetic.step()
             val normalized = PolynomialFormula.normalize(image, arithmetic, fixed)
-            val projecting = PolynomialProjection.prepare(
+            val projection = awaitResult(PolynomialProjection.prepare(
                 normalized.atoms.map { it.polynomial }, realCount + 1, arithmetic,
-            )
-            var projection = projecting.next()
-            while (projection == null) {
-                yield(null)
-                projection = projecting.next()
-            }
+            ))
             work.projected = projection.polynomialCount
             val roots = distinctRoots(projection, 0, 0, emptyMap(), algebraic, arithmetic)
             var result: PolynomialObjectiveResult? = null
-            for (cell in 0..2L * roots.size) {
+            for (cell in 0..2 * roots.size) {
                 arithmetic.step()
-                val root = (cell / 2).toInt()
-                val value = if (cell and 1L != 0L)
-                    roots[root] else
-                    algebraic.rational(
-                        algebraic.sampleBetween(roots.getOrNull(root - 1), roots.getOrNull(root)),
-                    )
+                val root = cell / 2
+                val value = algebraic.cellSample(roots, cell)
                 val query = PolynomialRealFormula.And(listOf(
                     image, algebraicFixing(imageVariable, value, arithmetic::step),
                 ))
@@ -139,11 +129,7 @@ internal fun preparePolynomialObjectiveImage(
                     cancellation = work, maximumWork = null,
                 ), fixing)
                 own(fibre)
-                var checked = fibre.next()
-                while (checked == null) {
-                    yield(null)
-                    checked = fibre.next()
-                }
+                val checked = awaitNext { fibre.next() }
                 own(null)
                 work.projected = saturatedAdd(work.projected, checked.stats.projectedPolynomials)
                 when (checked) {
@@ -185,10 +171,10 @@ internal fun preparePolynomialObjectiveImage(
                         )
                         arithmetic.step()
                         result = when {
-                            cell and 1L != 0L -> PolynomialObjectiveResult.Optimum(
+                            cell and 1 != 0 -> PolynomialObjectiveResult.Optimum(
                                 checked.assignment.realValue(0), assignment, evidence, work.snapshot(),
                             )
-                            cell == 0L -> PolynomialObjectiveResult.Unbounded(assignment, evidence, work.snapshot())
+                            cell == 0 -> PolynomialObjectiveResult.Unbounded(assignment, evidence, work.snapshot())
                             else -> PolynomialObjectiveResult.Infimum(
                                 roots[root - 1], assignment, evidence, work.snapshot(),
                             )

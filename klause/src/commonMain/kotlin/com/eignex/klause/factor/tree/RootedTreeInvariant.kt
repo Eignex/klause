@@ -21,13 +21,14 @@ internal class RootedTreeInvariant(private val tree: RootedTree) : Invariant {
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int =
         score(state, factorId, root = newValue) - state.intPayload[factorId]
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int = refresh(state, factorId)
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Unit = refresh(state, factorId)
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int =
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Unit =
         refresh(state, factorId)
 
-    private fun refresh(state: LocalSearchState, factorId: Int): Int =
-        score(state, factorId).also { state.intPayload[factorId] = it }
+    private fun refresh(state: LocalSearchState, factorId: Int) {
+        state.intPayload[factorId] = score(state, factorId)
+    }
 
     private fun score(
         state: LocalSearchState,

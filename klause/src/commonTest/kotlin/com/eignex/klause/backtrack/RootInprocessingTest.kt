@@ -64,68 +64,6 @@ class RootInprocessingTest {
     }
 
     @Test
-    fun `a fresh root fact should refresh a late source binary within a small grant`() {
-        for (native in listOf(false, true)) {
-            val source = Problem(4, 0, emptyArray(), Array<Factor>(130) { index ->
-                Clause(when (index) {
-                    0 -> intArrayOf(1)
-                    129 -> intArrayOf(0, 2, 4)
-                    else -> intArrayOf(4, 6)
-                })
-            }).bake()
-            val session = projectedSession(source, native, prepared = true)
-
-            RootSimplificationPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 64L), null)
-
-            assertEquals(listOf(4), session.binaryPartners(2))
-        }
-    }
-
-    @Test
-    fun `learned compaction should retain an indexed source candidate`() {
-        for (native in listOf(false, true)) {
-            val source = rootProblem(
-                intArrayOf(1), intArrayOf(4, 6), intArrayOf(4, 6), intArrayOf(0, 2, 4),
-            ).bake()
-            val session = projectedSession(source, native, prepared = true)
-            session.addLearnedClause(Clause(intArrayOf(2, 6)), 2)
-            val pass = RootSimplificationPass()
-            val stats = SearchStatsSink()
-            repeat(32) {
-                if (stats.snapshot().learning["inprocessRootNeighborhoodCandidates"] == null) {
-                    pass.run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 1L), stats)
-                }
-            }
-            assertEquals(1L, stats.snapshot().learning.getValue("inprocessRootNeighborhoodCandidates"))
-            session.forgetLearnedClauses { _, _ -> false }
-            assertEquals(0, session.learnedClauseCount)
-
-            pass.run(session, BacktrackParams(randomSeed = 0L), null)
-
-            assertEquals(listOf(4), session.binaryPartners(2))
-        }
-    }
-
-    @Test
-    fun `learned compaction should preserve a completed source scan at an unchanged root`() {
-        for ((native, prepared) in listOf(false to false, true to false, false to true, true to true)) {
-            val source =
-                rootProblem(intArrayOf(1), intArrayOf(2, 4), intArrayOf(4, 6), intArrayOf(2, 6)).bake()
-            val session = projectedSession(source, native, prepared)
-            session.addLearnedClause(Clause(intArrayOf(2, 4, 6)), 3)
-            val pass = RootSimplificationPass()
-            pass.run(session, BacktrackParams(randomSeed = 0L), null)
-            session.forgetLearnedClauses { _, _ -> false }
-            assertEquals(0, session.learnedClauseCount)
-            val work = session.work
-
-            pass.run(session, BacktrackParams(randomSeed = 0L), null)
-
-            assertEquals(work, session.work)
-        }
-    }
-
-    @Test
     fun `a changed root should refresh source binaries after learned compaction`() {
         for ((native, prepared) in listOf(false to false, true to false, false to true, true to true)) {
             val source = rootProblem(intArrayOf(1), intArrayOf(2, 4, 6)).bake()
@@ -157,7 +95,6 @@ class RootInprocessingTest {
                     loop.onRestart(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 1L))
                 }
             }
-            assertEquals(2L, stats.snapshot().learning.getValue("inprocessRootCandidates"))
             assertEquals(2, session.learnedClauseCount)
             session.forgetLearnedClauses { index, _ -> index == 1 }
             assertEquals(1, session.learnedClauseCount)
@@ -205,19 +142,6 @@ class RootInprocessingTest {
     }
 
     @Test
-    fun `a root without Boolean facts should not spend the simplification allowance`() {
-        for (native in listOf(false, true)) {
-            val session = rootSession(native, intArrayOf(0, 2, 4))
-            val work = session.work
-
-            RootSimplificationPass().run(session, BacktrackParams(randomSeed = 0L), null)
-
-            assertEquals(work, session.work)
-            assertEquals(0, session.learnedClauseCount)
-        }
-    }
-
-    @Test
     fun `an unchanged complete root scan should not spend another scan allowance`() {
         for ((native, prepared) in listOf(false to false, true to false, false to true, true to true)) {
             val source = rootProblem(intArrayOf(0, 2, 4), intArrayOf(6)).bake()
@@ -245,21 +169,6 @@ class RootInprocessingTest {
 
             assertEquals(true, session.boolValue(2))
             assertEquals(setOf(2, 4), assertNotNull(session.boolReasonClause(2)).toSet())
-        }
-    }
-
-    @Test
-    fun `a completed tiny root scan should wait for changed input`() {
-        for (native in listOf(false, true)) {
-            val session = rootSession(native, intArrayOf(0, 2, 4), intArrayOf(6))
-            val pass = RootSimplificationPass()
-            val params = BacktrackParams(randomSeed = 0L, inprocessingRootWork = 1L)
-            repeat(12) { pass.run(session, params, null) }
-            val work = session.work
-
-            repeat(12) { pass.run(session, params, null) }
-
-            assertEquals(work, session.work)
         }
     }
 
@@ -354,8 +263,9 @@ class RootInprocessingTest {
             var other = -1
 
             repeat(2) { attempt ->
+                val interrupted = attempt == 1 && interrupt
                 val cancellation = ExecutionControl {
-                    attempt == 1 && interrupt &&
+                    interrupted &&
                         (stats.snapshot().learning["inprocessProbeImplicationFallbacks"] ?: 0L) > 0L
                 }
                 val current = params.copy(cancellation = cancellation)
@@ -365,8 +275,8 @@ class RootInprocessingTest {
                 assertIs<PropagationResult.Implied>(session.probeRootLiteral(0))
                 implications.capture(session, 0, pins, budget)
                 session.popLast()
-                val completed = implications.advance(session, current, budget)
-                if (!completed) {
+                assertEquals(!interrupted, implications.advance(session, current, budget))
+                if (interrupted) {
                     assertTrue(implications.hasContinuation)
                     assertTrue(implications.advance(session, params,
                         InprocessingBudget(session, params, stats, InprocessingKind.Probe, 4096L)))

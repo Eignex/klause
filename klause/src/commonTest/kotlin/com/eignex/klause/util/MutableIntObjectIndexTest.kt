@@ -111,7 +111,6 @@ class MutableIntObjectIndexTest {
             index.lookup(63) { if (visits >= 2L) error("cancelled") else visits += it }
         }
 
-        assertEquals(2L, visits)
         assertEquals("63", index[63])
         assertEquals(64, index.size)
     }

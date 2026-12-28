@@ -4,11 +4,9 @@ import com.eignex.klause.arithmetic.ArithmeticResourceLimit
 import com.eignex.klause.arithmetic.nonlinear.toNonlinearOperator
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.real.ExactRealArithmetic
-import com.eignex.klause.bnb.BnbConfig
-import com.eignex.klause.bnb.BnbEngine
 import com.eignex.klause.bnb.BnbTerminal
 import com.eignex.klause.bnb.BnbTuning
-import com.eignex.klause.bnb.SpatialBnbAdapter
+import com.eignex.klause.bnb.ExactSpatialSearch
 import com.eignex.klause.bnb.SpatialBnbConfig
 import com.eignex.klause.bnb.SpatialExpressionGraph
 import com.eignex.klause.bnb.SpatialOpNode
@@ -19,7 +17,6 @@ import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.lp.engine.LpEngineTuning
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.theory.qfnra.ExactPolynomialGraphBuild
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialBooleanRegion
@@ -28,11 +25,7 @@ import com.eignex.klause.theory.qfnra.buildExactPolynomialGraph
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
-/**
- * Cooperative exact spatial B&B driver for [TranscendentalTheoryService] built on the shared
- * [BnbEngine] + exact [SpatialBnbAdapter] + [com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable],
- * interleaved one node per turn with exact polynomial CAD completion per Boolean region.
- */
+// Alternate spatial search and exact polynomial completion within each Boolean region.
 internal class TranscendentalLpSearch(
     private val source: TranscendentalProblem,
     private val condition: TranscendentalCondition,
@@ -71,8 +64,7 @@ internal class TranscendentalLpSearch(
     private val pendingExact = ArrayDeque<Region>()
     private var exactTurn = false
     private var enumerationFinished = false
-    private var adapter: SpatialBnbAdapter? = null
-    private var engine: BnbEngine? = null
+    private var spatial: ExactSpatialSearch? = null
     private var acceptedWitness: TranscendentalWitness? = null
     private var regionOpened = false
     private var regionNodes = 0
@@ -115,10 +107,10 @@ internal class TranscendentalLpSearch(
                 RegionOpenOutcome.UNAVAILABLE -> return abandonLp(region)
             }
         }
-        val currentEngine = engine
-        if (currentEngine != null) {
+        val current = spatial
+        if (current != null) {
             acceptedWitness = null
-            val term = currentEngine.runSlice(control, Long.MAX_VALUE, 1L)
+            val term = current.advance()
             regionNodes++
             acceptedWitness?.let { return TranscendentalCheckResult.Witness(it) }
             when {
@@ -214,7 +206,7 @@ internal class TranscendentalLpSearch(
             }
             SpatialWitnessOutcome.Rejected
         }
-        val opened = SpatialBnbAdapter.open(
+        spatial = ExactSpatialSearch.open(
             graph = graph,
             config = SpatialBnbConfig(
                 numericalMode = false,
@@ -226,12 +218,10 @@ internal class TranscendentalLpSearch(
                 lpEngineTuning = lpEngineTuning,
             ),
             witnessChecker = checker,
-            solveContext = LpSolveContext.Production.copy(tuning = lpEngineTuning),
-            exactArithmetic = arithmetic,
+            arithmetic = arithmetic,
             stop = control,
         ) ?: return RegionOpenOutcome.UNAVAILABLE
-        adapter = opened
-        engine = BnbEngine(opened, BnbConfig(boundPruningTolerance = 0.0, tuning = bnbTuning))
+
         return RegionOpenOutcome.READY
     }
 
@@ -241,7 +231,7 @@ internal class TranscendentalLpSearch(
         val atoms = polynomial.execution.operation {
             region.atoms.map { (id, truth) ->
                 polynomial.step()
-                formula.atoms[id].let { if (truth) it else it.complemented() }
+                formula.atoms[id].asserted(truth)
             }
         }
         return Region(atoms, bools)
@@ -321,9 +311,9 @@ internal class TranscendentalLpSearch(
     }
 
     private fun retire() {
-        adapter?.close()
-        adapter = null
-        engine = null
+        val current = spatial
+        spatial = null
+        current?.close()
     }
 
     override fun close() {

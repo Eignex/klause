@@ -17,62 +17,34 @@ internal class CorpusMirror(private val root: URI, private val downloads: Corpus
         require(root.scheme == "https" && root.userInfo == null && root.rawQuery == null)
     }
 
-    fun restore(id: String, destination: File): Boolean {
-        val archive = Files.createTempFile(destination.parentFile.toPath(), ".mirror-", ".tar")
-        try {
-            try {
-                downloads.fetch(address(id), archive.toFile())
-            } catch (missing: CorpusDownload.HttpFailure) {
-                if (missing.status == HttpURLConnection.HTTP_NOT_FOUND) return false
-                throw missing
-            }
-            extract(id, archive.toFile(), destination)
-            return true
-        } finally {
-            Files.deleteIfExists(archive)
+    fun restore(id: String, destination: File): Boolean =
+        withArchive(destination.parentFile, ".mirror-") { archive ->
+            fetched(id, archive).also { if (it) extract(id, archive.toFile(), destination) }
         }
-    }
 
     // False when a pack was already there, whose bytes may differ (a different upstream fetch).
-    fun publish(id: String, collection: File): Boolean {
-        val archive = Files.createTempFile(collection.parentFile.toPath(), ".mirror-", ".tar")
-        try {
+    fun publish(id: String, collection: File): Boolean =
+        withArchive(collection.parentFile, ".mirror-") { archive ->
             pack(id, collection, archive.toFile())
-            return upload(id, archive)
-        } finally {
-            Files.deleteIfExists(archive)
+            upload(id, archive)
         }
-    }
 
     // Stored as `<id>.index.tar` (a tar holding one `index.json`) so it shares the pack key space the signer already
     // grants, and is read without the pack.
-    fun index(id: String, scratch: File): CorpusIndex? {
-        val archive = Files.createTempFile(scratch.toPath(), ".mirror-index-", ".tar")
-        try {
-            try {
-                downloads.fetch(address(indexId(id)), archive.toFile())
-            } catch (missing: CorpusDownload.HttpFailure) {
-                if (missing.status == HttpURLConnection.HTTP_NOT_FOUND) return null
-                throw missing
-            }
-            TarArchiveInputStream(Files.newInputStream(archive)).use { tar ->
-                val entry = requireNotNull(tar.nextEntry) { "empty corpus index pack" }
-                require(entry.isFile && entry.name == INDEX_ENTRY && entry.size in 0..MAX_INDEX_BYTES)
-                val text = String(tar.readNBytes(entry.size.toInt()))
-                require(tar.nextEntry == null) { "corpus index pack holds more than its index" }
-                return CorpusIndex.decode(
-                    text,
-                ).also { require(it.collection == id) { "corpus index names another collection" } }
-            }
-        } finally {
-            Files.deleteIfExists(archive)
+    fun index(id: String, scratch: File): CorpusIndex? = withArchive(scratch, ".mirror-index-") { archive ->
+        if (!fetched(indexId(id), archive)) return null
+        TarArchiveInputStream(Files.newInputStream(archive)).use { tar ->
+            val entry = requireNotNull(tar.nextEntry) { "empty corpus index pack" }
+            require(entry.isFile && entry.name == INDEX_ENTRY && entry.size in 0..MAX_INDEX_BYTES)
+            val text = String(tar.readNBytes(entry.size.toInt()))
+            require(tar.nextEntry == null) { "corpus index pack holds more than its index" }
+            CorpusIndex.decode(text).also { require(it.collection == id) { "corpus index names another collection" } }
         }
     }
 
     // The index must describe the pack stored for its collection.
-    fun publishIndex(index: CorpusIndex, scratch: File): Boolean {
-        val archive = Files.createTempFile(scratch.toPath(), ".mirror-index-", ".tar")
-        try {
+    fun publishIndex(index: CorpusIndex, scratch: File): Boolean =
+        withArchive(scratch, ".mirror-index-") { archive ->
             val bytes = CorpusIndex.encode(index).toByteArray()
             TarArchiveOutputStream(Files.newOutputStream(archive)).use { tar ->
                 val entry = TarArchiveEntry(INDEX_ENTRY)
@@ -81,10 +53,25 @@ internal class CorpusMirror(private val root: URI, private val downloads: Corpus
                 tar.write(bytes)
                 tar.closeArchiveEntry()
             }
-            return upload(indexId(index.collection), archive)
+            upload(indexId(index.collection), archive)
+        }
+
+    private inline fun <T> withArchive(directory: File, prefix: String, block: (Path) -> T): T {
+        val archive = Files.createTempFile(directory.toPath(), prefix, ".tar")
+        try {
+            return block(archive)
         } finally {
             Files.deleteIfExists(archive)
         }
+    }
+
+    // False when the mirror holds no such pack.
+    private fun fetched(name: String, archive: Path): Boolean = try {
+        downloads.fetch(address(name), archive.toFile())
+        true
+    } catch (missing: CorpusDownload.HttpFailure) {
+        if (missing.status != HttpURLConnection.HTTP_NOT_FOUND) throw missing
+        false
     }
 
     private fun indexId(id: String) = "$id.index"

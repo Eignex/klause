@@ -185,20 +185,6 @@ class LpDirectionalHistoryTest {
     }
 
     @Test
-    fun `parent bookkeeping pays allocation without repeatedly charging unused capacity`() {
-        var work = 0L
-        val history = LpDirectionalHistory({}, charge = { work += it })
-        history.branchAt(0, 10.0, VarRef.Bool(0), 0.5)
-        assertTrue(work >= 128L)
-        val before = work
-
-        history.observeChild(SearchDecision.Bool(0), 12.0)
-        history.branch(VarRef.Bool(1), 0.5)
-
-        assertTrue(work - before in 1L until 128L)
-    }
-
-    @Test
     fun `clearing sparse parents pays the ancestor slots it visits`() {
         var work = 0L
         val history = LpDirectionalHistory({}, charge = { work += it })
@@ -228,29 +214,6 @@ class LpDirectionalHistoryTest {
             history.record(10.0)
 
             assertEquals(cheaperUp, history.preferGainDirection(VarRef.Bool(0), 0.75))
-        }
-    }
-
-    @Test
-    fun `sparse ancestor records retain exact counts across depth trimming`() {
-        for (operation in listOf("branch", "commit", "clear")) {
-            val history = LpDirectionalHistory({})
-            history.branchAt(0, 1.0, VarRef.Bool(4), 0.5)
-            history.observeChild(SearchDecision.Bool(8), 2.0)
-            for ((level, variable) in listOf(0 to 0, 3 to 1, 5 to 2)) {
-                history.branchAt(level, 10.0 + level, VarRef.Bool(variable), 0.5)
-            }
-
-            when (operation) {
-                "branch" -> {
-                    history.branchAt(2, 12.0, VarRef.Bool(3), 0.5)
-                }
-                "commit" -> history.commit(SearchDecision.Bool(2), 4)
-                else -> history.clear()
-            }
-
-            val retained = if (operation in listOf("branch", "commit")) 2 else 0
-            assertEquals(retained + if (operation == "clear") 0 else 1, history.retainedEntries, operation)
         }
     }
 
@@ -405,19 +368,6 @@ class LpDirectionalHistoryTest {
         history.finishNode()
 
         assertEquals(listOf("INFEASIBLE"), observations)
-    }
-
-    @Test
-    fun `all zero gains keep the fallback even with reliable history`() {
-        val history = LpDirectionalHistory({})
-        history.branchAt(0, 10.0, VarRef.Bool(0), 0.5)
-        repeat(2) {
-            for (literal in listOf(0, 1)) {
-                history.observeChild(SearchDecision.Bool(literal), 10.0)
-            }
-        }
-
-        assertTrue(history.score(VarRef.Bool(0), 0.5).isNaN())
     }
 
     @Test

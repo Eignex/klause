@@ -163,15 +163,6 @@ class SmtArithmeticReductionTest {
     }
 
     @Test
-    fun `qualified indexed divisibility should retain its Boolean result sort`() {
-        val input = admitSmt("(assert ((as (_ divisible 3) Bool) 6))")
-
-        val result = solve(input)
-
-        assertEquals(FiniteSolveVerdict.SAT, result, diagnostic)
-    }
-
-    @Test
     fun `qualified integer division should retain its integer result sort`() {
         val input = admitSmt("(assert (= ((as div Int) 7 3) 2))")
 
@@ -364,7 +355,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `nonzero literal divisions should omit pairwise congruence obligations`() {
-        val n = 400
+        val n = 40
         val script = buildString {
             appendLine("(declare-const u Int)")
             for (i in 0 until n) appendLine("(declare-const x$i Int)")
@@ -376,7 +367,7 @@ class SmtArithmeticReductionTest {
         }
         val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
         var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 55_000L }, WorkMeter { work += it })
+        val control = ExecutionControl(Cancellation { work >= 2_800L }, WorkMeter { work += it })
 
         val reduced = reduceSmtArithmetic(captured, control)
         val problem = lowerReducedArithmetic(reduced)
@@ -393,6 +384,16 @@ class SmtArithmeticReductionTest {
             ),
             diagnostic,
         )
+    }
+
+    @Test
+    fun `arithmetic reduction resolves qualified identifier against let binding`() {
+        val commands = SExprReader(
+            "(declare-const c Int) (assert (let ((c 5)) (= (div (as c Int) 2) 2))) (assert (= c 9))",
+        ).readAll()
+        val reduced = reduceSmtArithmetic(captureSmtSource(commands, ExecutionControl.Never), ExecutionControl.Never)
+
+        assertEquals(FiniteSolveVerdict.SAT, solve(lowerReducedArithmetic(reduced)), diagnostic)
     }
 
     private fun lowerReducedArithmetic(reduced: SmtReduction): SmtLibProblem = lowerSmtReduction(

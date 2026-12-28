@@ -71,7 +71,7 @@ internal fun mipFunctionSource(
                 val lower = affineSource.variableValues[declarationIndices.getValue(name)].lower ?: continue
                 val index = if (Term.isReal(reference)) factors.numIntVars + Term.realVar(reference)
                 else Term.intVar(reference)
-                put(index, BigFraction.of(lower.numerator, lower.denominator))
+                put(index, lower.fraction())
             }
         }
     }

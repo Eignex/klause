@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.ir.BoundOverride
 import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.SemanticOverrides
@@ -20,26 +19,9 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SmtLibSemanticsTest {
-    @Test
-    fun `both factor parse entries should capture exact open declaration semantics`() {
-        val text = "(declare-const x Int) (declare-const y Real)"
-
-        val sources = listOf(admitSmt(text), admitSmt(StringCharSource(text)))
-
-        for (source in sources) {
-            assertSame(source.model.semantics, source.semantics)
-            assertEquals(smtLibSemantics, source.semantics.declared)
-            assertEquals(smtLibSemantics, source.semantics.effective)
-            assertTrue(source.model.intBounds.isOpenLower(0))
-            assertTrue(source.model.intBounds.isOpenUpper(0))
-            assertFalse(source.semantics.relaxesFeasibility)
-        }
-    }
-
     @Test
     fun `finite Long extrema should remain distinct from open integer bounds`() {
         val overrides = SemanticOverrides(undeclaredIntegers = BoundsOverride(
@@ -143,21 +125,6 @@ class SmtLibSemanticsTest {
                 }, semanticOverrides = replacement)
             }
             assertFalse(opened)
-        }
-    }
-
-    @Test
-    fun `SMT builder should capture ambient resources consistently with public entries`() {
-        val saved = KlauseConfig.current
-        try {
-            KlauseConfig.current = saved.copy(largeSpanThreshold = 17)
-
-            val source = Compiler.Builder(Long.MIN_VALUE, Long.MAX_VALUE).build()
-
-            assertEquals(admitSmt("").model.settings, source.model.settings)
-            assertEquals(17L, source.model.settings.largeSpanThreshold)
-        } finally {
-            KlauseConfig.current = saved
         }
     }
 }

@@ -13,6 +13,8 @@ import com.eignex.klause.ir.children
 import com.eignex.klause.ir.holds
 import com.eignex.klause.lowering.polynomialDistinctEncoding
 import com.eignex.klause.lowering.polynomialSelectionEncoding
+import com.eignex.klause.solver.search.BooleanRegionResult
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.foldGraph
 import com.eignex.klause.util.postOrder
 import com.eignex.util.collections.IntArrayDeque
@@ -20,6 +22,9 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 
 internal data class PolynomialAtom(val polynomial: Polynomial, val relation: PolynomialRelation) {
+    // The atom that holds when this one is [truth].
+    fun asserted(truth: Boolean): PolynomialAtom = if (truth) this else complemented()
+
     fun complemented(): PolynomialAtom = copy(relation = when (relation) {
         PolynomialRelation.EQ -> PolynomialRelation.NE
         PolynomialRelation.NE -> PolynomialRelation.EQ
@@ -133,6 +138,7 @@ internal class PolynomialFormula private constructor(
         realCount: Int,
         arithmetic: PolynomialArithmetic,
         fixed: Map<Int, BigFraction> = emptyMap(),
+        booleanDefinitions: Map<Int, PolynomialBooleanDefinition> = emptyMap(),
         substitute: ((Polynomial) -> Polynomial)? = null,
     ): PolynomialFormula {
         val polyCache = if (fixed.isEmpty()) null else HashMap<Polynomial, Polynomial>()
@@ -168,6 +174,17 @@ internal class PolynomialFormula private constructor(
         for ((id, value) in condition.bools) {
             arithmetic.step()
             require(id in 0 until boolCount) { "conditioned Boolean id out of range" }
+            val definition = booleanDefinitions[id]
+            if (definition != null) {
+                val defined = definition.atom.asserted(value == definition.sameTruth)
+                var polynomial = defined.polynomial
+                if (substitute != null) polynomial = substitute(polynomial)
+                polynomial = specialize(polynomial)
+                nextAtoms.add(PolynomialAtom(polynomial, defined.relation))
+                nextNodes.add(FormulaNode.Atom(nextAtoms.lastIndex))
+                conjuncts.add(nextNodes.lastIndex)
+                continue
+            }
             booleans.add(id)
             var nodeIndex = existingBoolNodes[id] ?: run {
                 nextNodes.add(FormulaNode.BooleanVariable(id))
@@ -184,7 +201,7 @@ internal class PolynomialFormula private constructor(
             require(id in 0 until realCount) { "conditioned real id out of range" }
             var polynomial = Polynomial.of(
                 listOf(
-                    PolynomialTerm(Monomial.of(mapOf(id to 1)), BigFraction.ONE),
+                    PolynomialTerm(Monomial.variable(id), BigFraction.ONE),
                     PolynomialTerm(Monomial.ONE, value.negated()),
                 ),
             )
@@ -219,12 +236,17 @@ internal class PolynomialFormula private constructor(
         return PolynomialFormula(nextNodes, newRoot, nextAtoms, sortedBooleans).sharePredicates(arithmetic)
     }
 
-    fun reduceBooleanDefinitions(arithmetic: PolynomialArithmetic): PolynomialFormula? {
+    fun reduceBooleanDefinitions(arithmetic: PolynomialArithmetic): PolynomialFormula? =
+        reduceBooleanDefinitionsWithMap(arithmetic)?.first
+
+    fun reduceBooleanDefinitionsWithMap(
+        arithmetic: PolynomialArithmetic,
+    ): Pair<PolynomialFormula, Map<Int, PolynomialBooleanDefinition>>? {
         arithmetic.step()
         if (booleanVariables.isEmpty() || atoms.isEmpty()) return null
         val definitions = polynomialBooleanDefinitions(nodes, root, atoms, arithmetic)
         if (definitions.isEmpty()) return null
-        return sharePredicates(arithmetic, definitions)
+        return sharePredicates(arithmetic, definitions) to definitions
     }
 
     private fun sharePredicates(
@@ -237,12 +259,40 @@ internal class PolynomialFormula private constructor(
         PolynomialFormula(sharing.nodes, sharedRoot, sharing.atoms, sharing.booleanVariables())
     }
 
-    fun forcedAtoms(arithmetic: PolynomialArithmetic): List<PolynomialAtom>? {
-        val state = PolynomialBooleanPropagation(nodes, root, arithmetic)
-        if (!state.initialize()) return null
-        if (!state.assignConstantAtoms(atoms)) return null
-        if (!state.propagate()) return null
-        return state.assignedAtoms(atoms)
+    fun forcedAtoms(arithmetic: PolynomialArithmetic): List<PolynomialAtom>? =
+        propagated(arithmetic)?.assignedAtoms(atoms)
+
+    private fun propagated(arithmetic: PolynomialArithmetic): PolynomialBooleanPropagation? =
+        PolynomialBooleanPropagation(nodes, root, arithmetic).takeIf { it.initialize(atoms) && it.propagate() }
+
+    // Returns the highest-impact unassigned Boolean variable id after unit propagation,
+    // `NO_BOOLEAN_DECISION` when none remain, or `BOOLEAN_DECISION_CONFLICT` on conflict.
+    @Suppress("ReturnCount")
+    fun unassignedBooleanDecision(arithmetic: PolynomialArithmetic): Int {
+        if (booleanVariables.isEmpty()) return NO_BOOLEAN_DECISION
+        val state = propagated(arithmetic) ?: return BOOLEAN_DECISION_CONFLICT
+        val refCounts = IntArray(nodes.size)
+        for (node in nodes) {
+            arithmetic.step()
+            when (node) {
+                is FormulaNode.Not -> refCounts[node.child]++
+                is FormulaNode.Junction -> for (c in node.children) refCounts[c]++
+                else -> Unit
+            }
+        }
+        var bestVar = NO_BOOLEAN_DECISION
+        var bestCount = -1
+        for (i in nodes.indices) {
+            arithmetic.step()
+            val node = nodes[i] as? FormulaNode.BooleanVariable ?: continue
+            if (state.value(i) != UNASSIGNED) continue
+            val count = refCounts[i]
+            if (count > bestCount || (count == bestCount && (bestVar < 0 || node.variable < bestVar))) {
+                bestCount = count
+                bestVar = node.variable
+            }
+        }
+        return bestVar
     }
 
     fun refuteBooleans(
@@ -298,7 +348,7 @@ internal class PolynomialFormula private constructor(
                         arithmetic.step()
                         indices.add(atom.atom)
                     }
-                    result.add(if (atom === node) atoms[atom.atom] else atoms[atom.atom].complemented())
+                    result.add(atoms[atom.atom].asserted(atom === node))
                 }
                 node is FormulaNode.Junction && node.conjunction -> {
                     for (child in node.children.indices.reversed()) {
@@ -404,51 +454,18 @@ internal class PolynomialFormula private constructor(
     private fun extractResidual(initial: IntArray, arithmetic: PolynomialArithmetic): ResidualFormula {
         val needed = markUnassigned(initial, arithmetic)
         val remap = IntArray(nodes.size)
-        val residualNodes = ArrayList<FormulaNode>()
+        val builder = ResidualBuilder(nodes.size)
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()
             if (!needed[index]) continue
             remap[index] = when (node) {
-                is FormulaNode.BooleanVariable -> {
-                    residualNodes.add(node)
-                    residualNodes.lastIndex
-                }
-                is FormulaNode.Not -> {
-                    residualNodes.add(FormulaNode.Not(remap[node.child]))
-                    residualNodes.lastIndex
-                }
-                is FormulaNode.Junction -> compactJunction(node, initial, remap, residualNodes, arithmetic)
+                is FormulaNode.BooleanVariable -> builder.add(node)
+                is FormulaNode.Not -> builder.add(FormulaNode.Not(remap[node.child]))
+                is FormulaNode.Junction -> builder.compactJunction(node, initial, remap, arithmetic)
                 is FormulaNode.Constant, is FormulaNode.Atom -> error("decided node cannot remain unassigned")
             }
         }
-        return ResidualFormula(residualNodes, remap[root])
-    }
-
-    private fun compactJunction(
-        node: FormulaNode.Junction,
-        initial: IntArray,
-        remap: IntArray,
-        residualNodes: MutableList<FormulaNode>,
-        arithmetic: PolynomialArithmetic,
-    ): Int {
-        var count = 0
-        var single = -1
-        for (child in node.children) {
-            arithmetic.step()
-            if (initial[child] == UNASSIGNED) {
-                count++
-                single = child
-            }
-        }
-        if (count == 1) return remap[single]
-        val children = IntArray(count)
-        var write = 0
-        for (child in node.children) {
-            arithmetic.step()
-            if (initial[child] == UNASSIGNED) children[write++] = remap[child]
-        }
-        residualNodes.add(FormulaNode.Junction(children, node.conjunction))
-        return residualNodes.lastIndex
+        return ResidualFormula(builder.nodes, remap[root])
     }
 
     private fun solveResidualBooleans(
@@ -470,6 +487,35 @@ internal class PolynomialFormula private constructor(
         return result
     }
 
+    private class ResidualBuilder(nodeCount: Int) {
+        val nodes = ArrayList<FormulaNode>()
+        private val seen = GenerationMarks(nodeCount)
+        private val scratch = IntArrayList()
+
+        fun add(node: FormulaNode): Int {
+            nodes.add(node)
+            return nodes.lastIndex
+        }
+
+        fun compactJunction(
+            node: FormulaNode.Junction,
+            initial: IntArray,
+            remap: IntArray,
+            arithmetic: PolynomialArithmetic,
+        ): Int {
+            seen.clear()
+            scratch.clear()
+            for (child in node.children) {
+                arithmetic.step()
+                if (initial[child] != UNASSIGNED) continue
+                val remapped = remap[child]
+                if (seen.add(remapped)) scratch.add(remapped)
+            }
+            if (scratch.size == 1) return scratch[0]
+            return add(FormulaNode.Junction(scratch.toIntArray(), node.conjunction))
+        }
+    }
+
     private class ResidualFormula(val nodes: List<FormulaNode>, val root: Int)
 
     companion object {
@@ -479,6 +525,8 @@ internal class PolynomialFormula private constructor(
         const val ASSUMPTION_BOOL: Int = 0
         const val ASSUMPTION_LOWER: Int = 1
         const val ASSUMPTION_UPPER: Int = 2
+        const val NO_BOOLEAN_DECISION: Int = -1
+        const val BOOLEAN_DECISION_CONFLICT: Int = -2
         private val EMPTY_INT_ARRAY = IntArray(0)
 
         fun conjunction(atoms: List<PolynomialAtom>, arithmetic: PolynomialArithmetic): PolynomialFormula {
@@ -498,7 +546,7 @@ internal class PolynomialFormula private constructor(
             arithmetic: PolynomialArithmetic,
             fixed: Map<Int, BigFraction> = emptyMap(),
             sharePredicates: Boolean = true,
-        ): PolynomialFormula {
+        ): PolynomialFormula = arithmetic.execution.operation {
             val expressions = PolynomialNormalizer(arithmetic, fixed)
             val nodes = mutableListOf<FormulaNode>()
             val atoms = mutableListOf<PolynomialAtom>()
@@ -546,7 +594,7 @@ internal class PolynomialFormula private constructor(
                 left.compareTo(right)
             })
             val normalized = PolynomialFormula(nodes, root, atoms, variables)
-            return if (sharePredicates) normalized.sharePredicates(arithmetic) else normalized
+            if (sharePredicates) normalized.sharePredicates(arithmetic) else normalized
         }
     }
 }
@@ -577,8 +625,18 @@ private class PolynomialNormalizer(
                     ?: Polynomial.variable(node.id.index)
                 is PolynomialExpression.Power ->
                     if (node.exponent == 0) Polynomial.ONE else arithmetic.power(operands.single(), node.exponent)
-                is PolynomialExpression.Sum -> operands.fold(Polynomial.ZERO, arithmetic::add)
-                is PolynomialExpression.Product -> operands.fold(Polynomial.ONE, arithmetic::multiply)
+                is PolynomialExpression.Sum -> arithmetic.sum(operands)
+                is PolynomialExpression.Product -> when (operands.size) {
+                    0 -> Polynomial.ONE
+                    1 -> operands[0]
+                    else -> {
+                        var product = operands[0]
+                        for (index in 1 until operands.size) {
+                            product = arithmetic.multiply(product, operands[index])
+                        }
+                        product
+                    }
+                }
             }
         }
 }
@@ -658,66 +716,23 @@ internal class ConditionedPolynomialAssumptions(
     )
 
     fun forcedAtomsWithAssumptions(arithmetic: PolynomialArithmetic): ForcedAssumptionState {
-        val state = PolynomialBooleanPropagation(
-            nodes = nodes,
-            root = root,
-            arithmetic = arithmetic,
-            assumptions = assumptionLits,
-        )
-        if (!state.initialize() || !state.assignConstantAtoms(atoms)) {
-            return ForcedAssumptionState.Conflict(PolynomialConflictCore.EMPTY)
-        }
-        while (true) {
-            arithmetic.step()
-            val conflict = state.propagateConflict()
-            if (conflict != PolynomialBooleanPropagation.NO_CONFLICT) {
-                if (!state.analyzeAndBackjump(conflict)) {
-                    return ForcedAssumptionState.Conflict(PolynomialConflictCore.EMPTY)
-                }
-                continue
-            }
-            if (state.currentLevel >= assumptionLits.size) break
-            when (state.assumeNext()) {
-                BooleanDecideOutcome.DECIDED, BooleanDecideOutcome.RESTARTED -> Unit
-                BooleanDecideOutcome.ASSUMPTION_CONFLICT ->
-                    return ForcedAssumptionState.Conflict(coreFromIndices(state.conflictAssumptionIndices))
-                BooleanDecideOutcome.COMPLETE -> break
-            }
-        }
-        val forcedAtoms = ArrayList<PolynomialAtom>()
+        val state = assumedState(arithmetic)
+        conflictOf(state, assumptionsOnly = true)?.let { return ForcedAssumptionState.Conflict(it) }
         val forcedNodes = IntArrayList()
-        for ((index, node) in nodes.withIndex()) {
-            arithmetic.step()
-            if (node !is FormulaNode.Atom) continue
-            val value = state.value(index)
-            if (value == PolynomialFormula.UNASSIGNED) continue
-            val atom = atoms[node.atom]
-            forcedAtoms.add(if (value == PolynomialFormula.TRUE) atom else atom.complemented())
-            forcedNodes.add(index)
-        }
+        val forcedAtoms = state.assignedAtoms(atoms, forcedNodes)
         return ForcedAssumptionState.Consistent(state, forcedAtoms, forcedNodes.toIntArray())
     }
 
-    fun refuteBooleanWithCore(arithmetic: PolynomialArithmetic): PolynomialConflictCore? {
-        val state = PolynomialBooleanPropagation(
-            nodes = nodes,
-            root = root,
-            arithmetic = arithmetic,
-            assumptions = assumptionLits,
-        )
-        if (!state.initialize() || !state.assignConstantAtoms(atoms)) return PolynomialConflictCore.EMPTY
-        while (true) {
-            arithmetic.step()
-            val conflict = state.propagateConflict()
-            if (conflict != PolynomialBooleanPropagation.NO_CONFLICT) {
-                if (!state.analyzeAndBackjump(conflict)) return PolynomialConflictCore.EMPTY
-                continue
-            }
-            when (state.decideNext()) {
-                BooleanDecideOutcome.DECIDED, BooleanDecideOutcome.RESTARTED -> Unit
-                BooleanDecideOutcome.COMPLETE -> return null
-                BooleanDecideOutcome.ASSUMPTION_CONFLICT -> return coreFromIndices(state.conflictAssumptionIndices)
-            }
+    fun refuteBooleanWithCore(arithmetic: PolynomialArithmetic): PolynomialConflictCore? =
+        conflictOf(assumedState(arithmetic), assumptionsOnly = false)
+
+    private fun assumedState(arithmetic: PolynomialArithmetic) =
+        PolynomialBooleanPropagation(nodes, root, arithmetic, assumptions = assumptionLits)
+
+    private fun conflictOf(state: PolynomialBooleanPropagation, assumptionsOnly: Boolean): PolynomialConflictCore? =
+        if (!state.initialize(atoms)) PolynomialConflictCore.EMPTY else when (state.search(assumptionsOnly)) {
+            BooleanRegionResult.Witness -> null
+            BooleanRegionResult.Refuted -> PolynomialConflictCore.EMPTY
+            BooleanRegionResult.AssumptionConflict -> coreFromIndices(state.conflictAssumptionIndices)
         }
-    }
 }

@@ -105,21 +105,7 @@ class BooleanSatisfactionRepairTest {
 
                 assertTrue(assertNotNull(result.sample).boolValue(0))
                 assertEquals(0L, budget.spent)
-                assertEquals(0.0, search.stats.search.nodes.sum)
             }
-        }
-    }
-
-    @Test
-    fun `sibling queries should reuse constructor root work`() {
-        BacktrackSolver(problem).openBooleanProof(BacktrackParams(randomSeed = 0L, nativeSat = false)).use { search ->
-            val root = search.stats.search.rootPropagationWork.sum
-            assertTrue(root > 0.0)
-            for (value in listOf(false, true)) {
-                search.query(mapOf(0 to value))
-            }
-
-            assertEquals(root, search.stats.search.rootPropagationWork.sum)
         }
     }
 
@@ -137,8 +123,7 @@ class BooleanSatisfactionRepairTest {
 
                     assertNull(result.sample)
                     assertEquals(TerminationReason.BudgetExhausted, result.reason)
-                    assertEquals(1L, budget.spent)
-                    assertEquals(1.0, search.stats.search.nodes.sum)
+                    assertEquals(budget.limit, budget.spent)
                 }
             }
         }

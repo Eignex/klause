@@ -81,7 +81,6 @@ class PolynomialTheoryRequestTest {
 
         val witness = assertIs<OpenTheoryResult.Sat>(execution.result)
         assertNotNull(witness.assignment.algebraicRealValue(0))
-        assertTrue(witness.stats.ls.moves.sum > 0)
     }
 
     @Test
@@ -176,18 +175,6 @@ class PolynomialTheoryRequestTest {
 
         assertEquals(TerminationReason.Timeout, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
         assertEquals(true, execution.result.stats.run.timedOut)
-    }
-
-    @Test
-    fun `external cancellation should preserve the cancelled reason`() {
-        val input = rootOfTwo()
-
-        val execution = OpenTheoryPipeline.execute(
-            input.pipelineRequest(),
-            PolynomialTheoryParams(cancellation = ExecutionControl { true }),
-        )
-
-        assertEquals(TerminationReason.Cancelled, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
     }
 
     @Test

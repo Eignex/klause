@@ -2,8 +2,11 @@ package com.eignex.klause.cli.mode
 
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.arithmeticObjectiveText
+import com.eignex.klause.cli.output.objectiveBoundFields
+import com.eignex.klause.cli.output.unattainedStatus
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.formats.smtlib.smtAlgebraicTerm
 import com.eignex.klause.formats.smtlib.smtSymbolicTerm
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.LinearOptimizationResult
@@ -16,7 +19,7 @@ internal fun smtStatus(verdict: Verdict): String = when (verdict) {
 }
 
 internal fun smtObjective(objective: SourceValue): String = when (objective) {
-    is SourceValue.Algebraic -> smtAlgebraicValue(objective.value)
+    is SourceValue.Algebraic -> smtAlgebraicTerm(objective.value)
     is SourceValue.Symbolic -> smtSymbolicTerm(objective.value)
     else -> arithmeticObjectiveText(objective)
 }
@@ -31,9 +34,9 @@ internal class SmtOptimizationOutput(private val comment: (String) -> Unit) {
     }
 
     fun quadratic(result: QuadraticOptimizationResult, witnessed: Boolean) {
-        quadraticLimit = if (result is QuadraticOptimizationResult.UnattainedLimit) limit(result.sense) else null
+        quadraticLimit = (result as? QuadraticOptimizationResult.UnattainedLimit)?.sense?.unattainedStatus
         if (witnessed && result is QuadraticOptimizationResult.WithIncumbent) {
-            comment("objective=${smtAlgebraicValue(result.incumbent.value)}")
+            comment("objective=${smtAlgebraicTerm(result.incumbent.value)}")
         }
         val bound = when (result) {
             is QuadraticOptimizationResult.Optimal -> result.bound
@@ -42,13 +45,13 @@ internal class SmtOptimizationOutput(private val comment: (String) -> Unit) {
             is QuadraticOptimizationResult.Unknown -> result.bound
             else -> null
         }
-        bound?.let { emitBound(result.sense, smtAlgebraicValue(it.value), it.strict) }
+        bound?.let { emitBound(result.sense, smtAlgebraicTerm(it.value), it.strict) }
     }
 
     fun linear(result: LinearOptimizationResult) {
         val sense = result.scope.objective?.sense
         val claim = result.terminal?.claim
-        linearLimit = if (claim is SourceClaim.Limit) limit(sense) else null
+        linearLimit = if (claim is SourceClaim.Limit) sense.unattainedStatus else null
         val bound = when (claim) {
             is SourceClaim.Optimal -> SourceClaim.Bound(claim.value)
             is SourceClaim.Limit -> SourceClaim.Bound(claim.value, strict = true)
@@ -62,13 +65,6 @@ internal class SmtOptimizationOutput(private val comment: (String) -> Unit) {
         return "optimizationStatus=$status"
     }
 
-    private fun limit(sense: ObjectiveSense?): String =
-        if (sense == ObjectiveSense.MINIMIZE) "unattained-infimum" else "unattained-supremum"
-
-    private fun emitBound(sense: ObjectiveSense?, value: String, strict: Boolean) {
-        val direction = if (sense == ObjectiveSense.MINIMIZE) "lower" else "upper"
-        comment("objectiveBoundDirection=$direction")
-        comment("objectiveBound=$value")
-        comment("objectiveBoundStrict=$strict")
-    }
+    private fun emitBound(sense: ObjectiveSense?, value: String, strict: Boolean) =
+        objectiveBoundFields(sense, value, strict).forEach(comment)
 }

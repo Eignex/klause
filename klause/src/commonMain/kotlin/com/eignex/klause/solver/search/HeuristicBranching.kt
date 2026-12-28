@@ -84,7 +84,7 @@ class HeuristicBooleanBranching internal constructor(
                 return listOf(SearchDecision.Theory(primary), SearchDecision.Theory(secondary))
             }
         }
-        return listOf(SearchDecision.Bool(first), SearchDecision.Bool(first xor 1))
+        return BooleanAlternatives(first)
     }
 
     override fun onConflict(decision: SearchDecision?) {
@@ -107,7 +107,9 @@ class HeuristicBooleanBranching internal constructor(
     }
 
     override fun onUnassign(variable: Int) {
-        if (heuristic.tracksUnassign) heuristic.onUnassign(VarRef.Bool(variable))
+        if (!heuristic.tracksUnassign) return
+        val vsids = heuristic as? Vsids
+        if (vsids != null) vsids.onUnassignBool(variable) else heuristic.onUnassign(VarRef.Bool(variable))
     }
 
     internal fun onUnassignValue(variable: Int, value: Boolean) {
@@ -157,6 +159,7 @@ internal class LubySearchRestart(private val base: Long) : SearchRestartPolicy {
     private var perRunBudget = Long.MAX_VALUE
 
     override fun beginRun() {
+        // Saturate instead of overflowing on a large lubyIdx.
         val limit = lubyN(lubyIdx)
         perRunBudget = if (limit > Long.MAX_VALUE / base) Long.MAX_VALUE else limit * base
     }

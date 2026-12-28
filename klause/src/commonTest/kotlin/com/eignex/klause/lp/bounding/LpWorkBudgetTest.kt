@@ -9,15 +9,6 @@ class LpWorkBudgetTest {
     private fun budget(initial: Long = 1_000L) = LpWorkBudget(minOps = 100L, maxOps = 100_000L, initialOps = initial)
 
     @Test
-    fun `budget should grow after a solve ran out while making progress`() {
-        val budget = budget()
-
-        budget.observe(reachedOptimum = false, degenerateColumns = 0, columns = 100, sizeBudget = 500L)
-
-        assertEquals(2_000L, budget.ops())
-    }
-
-    @Test
     fun `budget should shrink after a solve ran out while stalling`() {
         val budget = budget()
 

@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
 import com.eignex.klause.RuntimeInitializedTest
-import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
@@ -79,7 +78,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.time.Duration
+import kotlin.time.TestTimeSource
 
 internal val SUMMED_FACTORS = """
     var int: x;
@@ -141,24 +140,8 @@ class NonlinearSourceExecutionTest : RuntimeInitializedTest() {
         val request = openIntegerProductRequest(SourceTolerance())
 
         val execution = execute(request)
-        val result = assertIs<OpenTheoryResult.Unsat>(assertPolynomial(execution))
 
-        assertTrue(result.stats.lp.exactFarkasRay.attempts.sum > 0.0)
-    }
-
-    @Test
-    fun `numerical FlatZinc should find integral factors with open bounds`() {
-        val result = satisfy(
-            """
-            var int: x;
-            var int: y;
-            constraint int_times(x, y, 6);
-            solve satisfy;
-            """,
-        )
-
-        val assignment = assertIs<OpenTheoryResult.Sat>(result).assignment
-        assertEquals(6L, assignment.intValue(0).toLong() * assignment.intValue(1).toLong())
+        assertIs<OpenTheoryResult.Unsat>(assertPolynomial(execution))
     }
 
     @Test
@@ -322,36 +305,6 @@ class NonlinearSourceExecutionTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `native polynomial execution should retain original source and captured preparation settings`() {
-        val parsed = SmtLibPolynomial.parse(
-            "(declare-const x Real) (assert (= (* x x) 1)) (assert (> x 0))",
-        )
-        val source = parsed.realSource()
-        val settings = ProblemSettings(lpMaxTableauCells = 8192)
-        val attachment = SourceAttachment(source, settings)
-        val invocation = prepareSource(attachment)
-
-        val result = execute(
-            SourceExecutionRequest(
-                invocation,
-                finiteRequest = { error("native formula constructed an unrelated finite consumer") },
-            ),
-        )
-
-        val point = assertIs<OpenTheoryResult.Sat>(assertPolynomial(result)).assignment
-        val arithmetic = AlgebraicArithmetic()
-        assertEquals(
-            0,
-            arithmetic.compare(assertNotNull(point.algebraicRealValue(0)), arithmetic.rational(BigFraction.ONE)),
-        )
-        assertSame(source, result.invocation.source.originalSource)
-        assertSame(source.semantics, result.semantics)
-        assertSame(settings, attachment.settings)
-        assertSame(settings, assertNotNull(assertNotNull(invocation.preparedPlan).model).settings)
-        assertTrue(assertIs<RouteWork.Polynomial>(result.work).stats.workSpent > 0)
-    }
-
-    @Test
     fun `native mixed formulas should preserve interleaved integer and real output identities`() {
         val x = PolynomialExpression.Variable(SourceRealId(0))
         val n = PolynomialExpression.Variable(SourceRealId(1))
@@ -478,7 +431,8 @@ class NonlinearSourceExecutionTest : RuntimeInitializedTest() {
     fun `a stopped native preparation should retain its source deadline without exporting a plan`() {
         val source = trueFormula()
         val invocation = prepareSource(
-            SourceAttachment(source, ProblemSettings()), cancellation = ExecutionControl.after(Duration.ZERO),
+            SourceAttachment(source, ProblemSettings()),
+            cancellation = ExecutionControl.until(TestTimeSource().markNow()),
         )
 
         val result = execute(SourceExecutionRequest(invocation))

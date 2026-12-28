@@ -75,6 +75,22 @@ class PropagationState private constructor(
     /** Immutable model data addressed by this state. */
     val problem: Problem get() = projection.problem
 
+    // Live Boolean variable count; equals `problem.numBoolVars` unless extended incrementally on a native SAT session.
+    internal var numBoolVars: Int = problem.numBoolVars
+        private set
+
+    internal fun growBoolVars(newCount: Int) {
+        if (newCount <= numBoolVars) return
+        check(usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0 && atoms.intVar.isEmpty())
+        assignments.grow(newCount)
+        booleanReasons.grow(newCount)
+        nativeEngine?.growBoolVars(newCount)
+        numBoolVars = newCount
+    }
+
+    internal fun addIncrementalClause(lits: IntArray): Int =
+        checkNotNull(nativeEngine) { "incremental root clauses require native SAT" }.addIncrementalClause(lits)
+
     internal var cumulativeUnarySubsets: Boolean = false
 
     private val usesNativeSat = nativeSat && projection.isNativeSatEligible
@@ -121,10 +137,10 @@ class PropagationState private constructor(
     /** Indexable view of the Boolean assignment: reads `null` when unassigned, and writing `null` unassigns. */
     inner class BoolView {
         /** Number of Boolean variables. */
-        val size: Int get() = problem.numBoolVars
+        val size: Int get() = numBoolVars
 
         /** Valid Boolean variable id range. */
-        val indices: IntRange get() = 0 until problem.numBoolVars
+        val indices: IntRange get() = 0 until numBoolVars
 
         /** Current value of bool `v`, or null if unassigned. */
         operator fun get(v: Int): Boolean? = assignments[v]
@@ -200,7 +216,16 @@ class PropagationState private constructor(
 
     internal val booleanReasons = prepared?.booleanReasons ?: BooleanReasons.create(
         assignments, problem.numBoolVars, compactRootBools, assumptions, usesNativeSat, nativeVariablePromotion,
+        trackPositions = !usesNativeSat || pbLearning,
     )
+
+    internal fun enableBoolPositionTracking() {
+        if (booleanReasons.tracksPositions) return
+        booleanReasons.enablePositions()
+        for (i in 0 until undo.size) {
+            if (undo.tagAt(i) == 0) booleanReasons.recordPosition(undo.variableAt(i), i)
+        }
+    }
 
     /** Deepest decision level contributing to this int var's current domain (-1 = untouched). */
     val intLevel: IntArray = prepared?.intLevel ?: (IntArray(problem.numIntVars) { -1 })
@@ -418,9 +443,8 @@ class PropagationState private constructor(
 
     internal var affineMatchingScratch: AffineMatchingScratch? = null
 
-    internal var reginValueRows: Array<IntArray> = emptyArray()
-
     internal var tableBitsetScratch: TablePropagator.BitsetScratch? = null
+    internal var tableReasonRows: IntArrayList? = null
     internal var sparseRegularScratch: SparseRegularPropagator.Scratch? = null
     internal var regularCutScratch: RegularExplainer.Scratch? = null
     internal var hallReasonScratch: HallReasonScratch? = null
@@ -525,6 +549,9 @@ class PropagationState private constructor(
     )
     internal val selectedRetirements = LearnedRetirementRequests()
     internal var nextLearnedAdmissionKey = 0L
+
+    // Admissions when the last cap pass over the learned store finished, or -1 before the first.
+    internal var learnedCapPassAdmissions = -1L
     internal var exportedLearnedAdmissions = 0L
     internal val lbdImprovedAdmissions = LongArrayList()
 
@@ -616,13 +643,13 @@ class PropagationState private constructor(
 
     private fun readLitTruth(lit: Int, atomWork: Long): Boolean? {
         val v = Lit.variable(lit)
-        val numBoolVars = problem.numBoolVars
-        val raw = if (v < numBoolVars) {
+        val boolCount = numBoolVars
+        val raw = if (v < boolCount) {
             work++
             boolValues[v]
         } else {
             work += atomWork
-            atomCurrentTruth(v - numBoolVars)
+            atomCurrentTruth(v - boolCount)
         }
         if (raw == null) return null
         return Lit.evaluate(lit, raw)
@@ -636,21 +663,21 @@ class PropagationState private constructor(
 
     private fun hasLiteralTruth(lit: Int, expected: Boolean): Boolean {
         val v = Lit.variable(lit)
-        val numBoolVars = problem.numBoolVars
+        val boolCount = numBoolVars
         val raw = Lit.isPositive(lit) == expected
-        if (v < numBoolVars) {
+        if (v < boolCount) {
             work++
             return assignments.assignedAt(v) && assignments.valueAt(v) == raw
         }
         work += 2L
-        return atomCurrentTruth(v - numBoolVars) == raw
+        return atomCurrentTruth(v - boolCount) == raw
     }
 
     /** Assign [lit] true, recording [antecedents] (the forcing clause's other literals); false on conflict. */
     fun pinLit(lit: Int, antecedents: IntArray? = null): Boolean {
         val v = Lit.variable(lit)
         val pos = Lit.isPositive(lit)
-        if (v < problem.numBoolVars) return pinBoolImpl(v, pos, antecedents)
+        if (v < numBoolVars) return pinBoolImpl(v, pos, antecedents)
         return pinAtomLit(atomIdOf(v), pos, antecedents)
     }
 
@@ -719,7 +746,13 @@ class PropagationState private constructor(
 
     /** Called with each variable [undoTo] unassigns; null when unsubscribed. */
     var unassignListener: ((Int) -> Unit)? = null
-    internal var retractingListener: ((Int) -> Unit)? = null
+        set(value) {
+            field = value
+            primitiveUnassignListener = value?.let { VariableUndoListener(it::invoke) }
+        }
+    internal var primitiveUnassignListener: VariableUndoListener? = null
+    internal var retractingListener: VariableUndoListener? = null
+    internal var flatBoolPhaseSink: ByteArray? = null
 
     internal val undo: UndoLog = UndoLog(
         pagedBool = problem.numIntVars == 0 && problem.numRealVars == 0,
@@ -1600,5 +1633,33 @@ class PropagationState private constructor(
         list.clear()
         intEvents.dirtyMark[factorId]?.clear()
         return out
+    }
+
+    internal fun clearIntEventDirtyVars(factorId: Int) {
+        if (intEvents.dirtyVars.isEmpty()) return
+        val list = intEvents.dirtyVars[factorId] ?: return
+        if (list.size == 0) return
+        list.clear()
+        intEvents.dirtyMark[factorId]?.clear()
+    }
+
+    internal inline fun anyIntEventDirtyVar(factorId: Int, predicate: (Int) -> Boolean): Boolean {
+        if (intEvents.dirtyVars.isEmpty()) return false
+        val list = intEvents.dirtyVars[factorId] ?: return false
+        val size = list.size
+        if (size == 0) return false
+        var matched = false
+        try {
+            for (i in 0 until size) {
+                if (predicate(list[i])) {
+                    matched = true
+                    break
+                }
+            }
+        } finally {
+            list.clear()
+            intEvents.dirtyMark[factorId]?.clear()
+        }
+        return matched
     }
 }

@@ -1,14 +1,12 @@
 package com.eignex.klause.theory.qfnia
 
-import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.QfNraReason
 import com.eignex.klause.theory.qfnra.QfNraResult
-import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
+import kotlin.test.assertNotNull
 
 class NonlinearIntegerSearchTest {
     @Test
@@ -35,8 +33,7 @@ class NonlinearIntegerSearchTest {
 
         val execution = solveNonlinearIntegers(problem, NonlinearIntegerParams(maximumCandidates = 2))
 
-        assertIs<QfNraResult.Unknown>(execution.result)
-        assertTrue(execution.stats.candidates > 0)
+        assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(execution.result).reason)
     }
 
     @Test
@@ -44,17 +41,14 @@ class NonlinearIntegerSearchTest {
         val problem = integerProblem("(declare-const x Int) (assert (= (* x x) 4))")
 
         for (strategy in listOf(NonlinearIntegerStrategy.LOCAL_SEARCH, NonlinearIntegerStrategy.ALNS)) {
-            val execution = solveNonlinearIntegers(
-                problem,
-                NonlinearIntegerParams(
-                    strategy = strategy,
-                    maximumCandidates = 4,
-                ),
-            )
+            val params = NonlinearIntegerParams(strategy = strategy, maximumCandidates = 4)
 
-            assertIs<QfNraResult.Satisfiable>(execution.result)
-            assertTrue(execution.stats.candidates > 0)
-            assertTrue(execution.stats.moves > 0)
+            val unmoved = solveNonlinearIntegers(problem, params.copy(maximumCandidates = 1))
+            val moved = solveNonlinearIntegers(problem, params)
+
+            assertIs<QfNraResult.Unknown>(unmoved.result)
+            val value = assertNotNull(assertIs<QfNraResult.Satisfiable>(moved.result).assignment.realValue(0).rational)
+            assertEquals(BigFraction.ofLong(4), value * value)
         }
     }
 
@@ -91,23 +85,5 @@ class NonlinearIntegerSearchTest {
 
         assertIs<QfNraResult.Unsatisfiable>(search.result)
         assertIs<QfNraResult.Unsatisfiable>(heuristic.result)
-    }
-
-    @Test
-    fun `one work allowance should cover candidate completion and original source checking`() {
-        val problem = integerProblem("(declare-const x Int) (assert (= (* x x x) 2))")
-        var charged = 0L
-        val cancellation = ExecutionControl(accounting = WorkMeter { charged += it })
-
-        val execution = solveNonlinearIntegers(
-            problem,
-            NonlinearIntegerParams(
-                arithmetic = QfNraParams(cancellation = cancellation, maximumWork = 3),
-            ),
-        )
-
-        assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(execution.result).reason)
-        assertEquals(3L, charged)
-        assertEquals(charged, execution.stats.polynomial.workSpent)
     }
 }

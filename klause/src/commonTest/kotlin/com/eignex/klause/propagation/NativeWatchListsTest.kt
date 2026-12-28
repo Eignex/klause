@@ -53,7 +53,7 @@ class NativeWatchListsTest {
         watches.append(2, moved)
         val start = watches.sourceStart(2)
         val capacity = watches.sourceCapacity(2, start)
-        val last = watches.size(2, capacity) - 1
+        val last = watches.sizeForScan(2, capacity) - 1
 
         watches[2, 0] = watches.scanSplitPosting(2, last, start, capacity)
         watches.removeLast(2)
@@ -62,16 +62,16 @@ class NativeWatchListsTest {
     }
 
     @Test
-    fun `a learned posting should carry its retirement epoch after moving into a source slot`() {
+    fun `a retired learned posting should stay flagged after moving into a source slot`() {
         val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2, 4))), 6)
         val learned = packNativeWatch(1, 4)
         watches.append(0, learned)
-        watches.setRetirementEpoch(0, 7)
+        watches.markLearnedRetired(0)
 
         watches[0, 0] = watches[0, 1]
         watches.removeLast(0)
 
-        assertEquals(7, watches.retirementEpoch(0))
+        assertTrue(watches.sizeForScan(0) < 0)
     }
 
     @Test
@@ -96,37 +96,19 @@ class NativeWatchListsTest {
         watches.refreshBlocker(0, 0, packNativeWatch(0, 4))
         for (entry in learned) watches.append(0, entry, Long.MAX_VALUE)
         assertNotNull(watches.borrowContiguous(0))
-        watches.setRetirementEpoch(0, 7)
         watches.markLearnedRetired(0)
 
         watches[0, 0] = watches[0, 15]
         watches[0, 1] = watches[0, 16]
         watches.truncateTo(0, 2)
 
-        assertEquals(7, watches.retirementEpoch(0))
-        assertTrue(watches.holdsRetired(0))
+        assertTrue(watches.sizeForScan(0) < 0)
         assertContentEquals(learned.copyOfRange(14, 16), LongArray(watches.size(0)) { watches[0, it] })
         watches.truncateTo(0, 0)
         assertNull(watches.borrowContiguous(0))
         val reinserted = packNativeWatch(0, 6)
         watches.append(0, reinserted, Long.MAX_VALUE)
         assertEquals(reinserted, watches[0, 0])
-    }
-
-    @Test
-    fun `contiguous promotion and growth charge relocation in addition to tail geometry`() {
-        val seed = NativeWatchSeed(arrayOf(Clause(intArrayOf(0, 2))), 8)
-        val sparse = NativeWatchLists(seed)
-        val promoted = NativeWatchLists(seed)
-        val source = packNativeWatch(0, 4)
-        sparse.refreshBlocker(0, 0, source)
-        promoted.refreshBlocker(0, 0, source)
-
-        val sparseWork = (1..33).sumOf { sparse.append(0, packNativeWatch(it, 4)) }
-        val promotedWork = (1..33).sumOf { promoted.append(0, packNativeWatch(it, 4), Long.MAX_VALUE) }
-
-        assertTrue(promoted.materializationWork > 0L)
-        assertEquals(sparseWork + promoted.materializationWork, promotedWork)
     }
 
     @Test
@@ -147,18 +129,6 @@ class NativeWatchListsTest {
         watches.truncateTo(0, 0)
         for (index in 0..16) watches.append(0, entries[index], Long.MAX_VALUE)
         assertNotNull(watches.borrowContiguous(0))
-    }
-
-    @Test
-    fun `promotion waits when its copy would spend unavailable work`() {
-        val watches = NativeWatchLists(arrayOf(Clause(intArrayOf(0, 2))), 8)
-        watches.refreshBlocker(0, 0, packNativeWatch(0, 4))
-        for (handle in 1..15) watches.append(0, packNativeWatch(handle, 4), Long.MAX_VALUE)
-
-        watches.append(0, packNativeWatch(16, 4), 1L)
-
-        assertNull(watches.borrowContiguous(0))
-        assertEquals(17, watches.size(0))
     }
 
     @Test

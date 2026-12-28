@@ -82,24 +82,23 @@ class SmtLibIncrementalSessionTest {
 
     @Test
     fun `incremental session should fall back in unsupported scope and resume incremental mode after pop`() {
-        val (fallbackCalls, replies) = repliesWithSatFallback(
+        val replies = repliesWithUnknownFallback(
             """
-            (declare-const x Int)
-            (assert (>= x 2))
+            (declare-const x Real)
+            (assert (>= x 0.0))
             (push 1)
-            (assert (= (* x x) 4))
+            (assert (= (exp x) 1.0))
             (check-sat)
             (pop 1)
             (push 1)
-            (assert (<= x 1))
+            (assert (< x 0.0))
             (check-sat)
             (pop 1)
             (check-sat)
             """.trimIndent(),
         )
 
-        assertEquals(1, fallbackCalls)
-        assertEquals(listOf("sat", "unsat", "sat"), replies)
+        assertEquals(listOf("unknown", "unsat", "sat"), replies)
     }
 
     @Test
@@ -177,9 +176,11 @@ class SmtLibIncrementalSessionTest {
     }
 
     @Test
-    fun `incremental session should fall back for bitvector datatypes in pushed scope and resume after pop`() {
-        val (fallbackCalls, replies) = repliesWithSatFallback(
+    fun `incremental session should solve bitvector datatypes natively without fallback`() {
+        val replies = nativeReplies(
             """
+            (set-option :produce-models true)
+            (set-logic QF_UFBVDT)
             (declare-const x Int)
             (assert (>= x 5))
             (push 1)
@@ -187,6 +188,7 @@ class SmtLibIncrementalSessionTest {
             (declare-const p Packet)
             (assert (= (bits p) #b10))
             (check-sat)
+            (get-value (p (bits p)))
             (pop 1)
             (push 1)
             (assert (<= x 3))
@@ -196,8 +198,115 @@ class SmtLibIncrementalSessionTest {
             """.trimIndent(),
         )
 
-        assertEquals(1, fallbackCalls)
-        assertEquals(listOf("sat", "unsat", "sat"), replies)
+        assertEquals(listOf("sat", "((p (packet #b10)) ((bits p) #b10))", "unsat", "sat"), replies)
+    }
+
+    @Test
+    fun `incremental session should solve QF_AUFBV arrays functions and bitvector arithmetic without fallback`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_AUFBV)
+            (declare-const mem (Array (_ BitVec 8) (_ BitVec 8)))
+            (declare-fun h ((_ BitVec 8)) (_ BitVec 8))
+            (declare-const k (_ BitVec 8))
+            (declare-const v (_ BitVec 8))
+            (define-fun idx1 () (_ BitVec 8) (bvadd k #x01))
+            (define-fun idx2 () (_ BitVec 8) (bvsub (bvadd k #x02) #x01))
+            (assert (= v #x2a))
+            (assert (= (h idx1) #x7f))
+            (push 1)
+            (assert (distinct (h idx2) #x7f))
+            (check-sat)
+            (pop 1)
+            (push 1)
+            (assert (distinct (select (store mem idx1 v) idx2) #x2a))
+            (check-sat)
+            (pop 1)
+            (assert (= (select (store mem idx1 v) (bvadd k #x03)) #x11))
+            (check-sat)
+            (get-value ((select (store mem idx1 v) idx2) (h idx2)))
+            """.trimIndent(),
+        )
+
+        assertEquals(
+            listOf(
+                "unsat",
+                "unsat",
+                "sat",
+                "(((select (store mem idx1 v) idx2) #b00101010) ((h idx2) #b01111111))",
+            ),
+            replies,
+        )
+    }
+
+    @Test
+    fun `incremental session should enforce finite bitvector datatype cardinality in QF_UFDTBV`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_UFDTBV)
+            (declare-datatype Flag ((flag (tag (_ BitVec 1)))))
+            (declare-const a Flag)
+            (declare-const b Flag)
+            (declare-const c Flag)
+            (assert (distinct a b))
+            (check-sat)
+            (get-value ((distinct a b)))
+            (push 1)
+            (assert (distinct a b c))
+            (check-sat)
+            (pop 1)
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("sat", "(((distinct a b) true))", "unsat", "sat"), replies)
+    }
+
+    @Test
+    fun `incremental session should enforce finite bitvector array extensionality without fallback`() {
+        val replies = nativeReplies(
+            """
+            (set-logic QF_ABV)
+            (declare-const a (Array (_ BitVec 2) (_ BitVec 4)))
+            (declare-const b (Array (_ BitVec 2) (_ BitVec 4)))
+            (assert (distinct a b))
+            (assert (= (select a #b00) (select b #b00)))
+            (assert (= (select a #b01) (select b #b01)))
+            (assert (= (select a #b10) (select b #b10)))
+            (push 1)
+            (assert (= (select a #b11) (select b #b11)))
+            (check-sat)
+            (pop 1)
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("unsat", "sat"), replies)
+    }
+
+    @Test
+    fun `incremental session should evaluate bitvector indexed ops shifts overflow and int conversions`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_BVLIA)
+            (declare-const x (_ BitVec 4))
+            (declare-const y (_ BitVec 4))
+            (declare-const n Int)
+            (assert (= x (_ bv13 4)))
+            (assert (= y (bvshl #x3 #x1)))
+            (assert (= n (+ (ubv_to_int x) (sbv_to_int x))))
+            (assert (= ((_ int_to_bv 4) (+ n 2)) (bvadd ((_ zero_extend 2) ((_ extract 3 2) x)) #x9)))
+            (assert (= ((_ rotate_left 1) #b1001) #b0011))
+            (assert (bvuaddo x y))
+            (check-sat)
+            (get-value (x y n))
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("sat", "((x #b1101) (y #b0110) (n 10))"), replies)
     }
 
     @Test
@@ -252,28 +361,8 @@ class SmtLibIncrementalSessionTest {
     }
 
     @Test
-    fun `incremental session should decline non-uniform polymorphic recursion cleanly to fallback`() {
-        val (fallbackCalls, replies) = repliesWithSatFallback(
-            """
-            (declare-datatype D (par (T) ((nil) (cons (tail (D (Array T T)))))))
-            (push 1)
-            (declare-const x (D Bool))
-            (assert (= x (as nil (D Bool))))
-            (check-sat)
-            (pop 1)
-            (declare-const k Int)
-            (assert (= k 7))
-            (check-sat)
-            """.trimIndent(),
-        )
-
-        assertEquals(1, fallbackCalls)
-        assertEquals(listOf("sat", "sat"), replies)
-    }
-
-    @Test
     fun `incremental session should decline mutual non-uniform polymorphic recursion cleanly to fallback`() {
-        val (fallbackCalls, replies) = repliesWithSatFallback(
+        val replies = repliesWithUnknownFallback(
             """
             (declare-datatypes ((A 1) (B 1)) (
                 (par (T) ((a0) (a1 (b (B (Array T T))))))
@@ -290,8 +379,7 @@ class SmtLibIncrementalSessionTest {
             """.trimIndent(),
         )
 
-        assertEquals(1, fallbackCalls)
-        assertEquals(listOf("sat", "sat"), replies)
+        assertEquals(listOf("unknown", "sat"), replies)
     }
 
     @Test
@@ -472,6 +560,37 @@ class SmtLibIncrementalSessionTest {
     }
 
     @Test
+    fun `incremental session should fold root bitvector equalities across let and push pop`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_AUFBV)
+            (declare-const c (_ BitVec 8))
+            (declare-const x (_ BitVec 8))
+            (declare-const y (_ BitVec 8))
+            (declare-const flag Bool)
+            (assert (let ((z (bvmul x c)))
+              (and (= c #x05)
+                   (= y (ite flag z (bvadd x c))))))
+            (push 1)
+            (assert flag)
+            (assert (= x #x03))
+            (check-sat)
+            (get-value (y))
+            (pop 1)
+            (push 1)
+            (assert (not flag))
+            (assert (= x #x03))
+            (check-sat)
+            (get-value (y))
+            (pop 1)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("sat", "((y #b00001111))", "sat", "((y #b00001000))"), replies)
+    }
+
+    @Test
     fun `incremental session should allow declaring array function names outside array logics`() {
         val replies = nativeReplies(
             """
@@ -486,14 +605,299 @@ class SmtLibIncrementalSessionTest {
         assertEquals(listOf("unsat"), replies)
     }
 
+    @Test
+    fun `incremental session should solve QF_UFDTNIA with datatypes products div mod and 256-bit constants`() {
+        val mod256 = "115792089237316195423570985008687907853269984665640564039457584007913129639936"
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-option :produce-unsat-cores true)
+            (set-logic QF_UFDTNIA)
+            (declare-datatype Pair ((mkPair (fst Int) (snd Int))))
+            (declare-fun hash (Int) Int)
+            (declare-const p Pair)
+            (declare-const x Int)
+            (declare-const y Int)
+            (declare-const MAX256 Int)
+            (assert (= MAX256 $mod256))
+            (assert (= (fst p) x))
+            (assert (= (snd p) y))
+            (assert (>= x 2))
+            (assert (>= y 2))
+            (assert (= (* x y) 12))
+            (assert (= (mod (+ x MAX256) MAX256) x))
+            (assert (= (hash (fst p)) 77))
+            (check-sat)
+            (get-value ((* x y) (hash x) ((_ divisible 2) (* x y))))
+            (push 1)
+            (assert (! (distinct (hash x) 77) :named bad_hash))
+            (check-sat)
+            (get-unsat-core)
+            (pop 1)
+            (push 1)
+            (assert (= x 5))
+            (check-sat)
+            (pop 1)
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals("sat", replies[0])
+        assertEquals("(((* x y) 12) ((hash x) 77) (((_ divisible 2) (* x y)) true))", replies[1])
+        assertEquals("unsat", replies[2])
+        assertEquals("(bad_hash)", replies[3])
+        assertEquals("unsat", replies[4])
+        assertEquals("sat", replies[5])
+    }
+
+    @Test
+    fun `incremental session should handle Euclidean div mod abs to_int is_int power and div by zero`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_UFNIRA)
+            (declare-const a Int)
+            (declare-const b Int)
+            (declare-const q Int)
+            (declare-const r Int)
+            (declare-const z Real)
+            (assert (= a (- 7)))
+            (assert (= b 3))
+            (assert (= q (div a b)))
+            (assert (= r (mod a b)))
+            (assert (= (abs a) 7))
+            (assert (= (div a 0) 42))
+            (assert (= (mod a 0) 9))
+            (assert (= (to_int z) 3))
+            (assert (not (is_int z)))
+            (assert (= (^ b 3) 27))
+            (check-sat)
+            (get-value (q r (div (- 7) 0) (mod (- 7) 0) ((_ divisible 3) (+ a 1)) ((_ divisible 3) a)))
+            (push 1)
+            (assert (distinct (div (- 7) 0) 42))
+            (check-sat)
+            (pop 1)
+            """.trimIndent(),
+        )
+
+        assertEquals("sat", replies[0])
+        assertEquals(
+            "((q (- 3)) (r 2) ((div (- 7) 0) 42) ((mod (- 7) 0) 9) " +
+                "(((_ divisible 3) (+ a 1)) true) (((_ divisible 3) a) false))",
+            replies[1],
+        )
+        assertEquals("unsat", replies[2])
+    }
+
+    @Test
+    fun `incremental session should solve QF_AUFNIA with variable divisor and let constants`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_AUFNIA)
+            (declare-const arr (Array Int Int))
+            (declare-const a Int)
+            (declare-const b Int)
+            (assert (= a 17))
+            (assert (= b 5))
+            (assert (= (select arr (let ((k (+ 2 3))) (* k 2))) (div a b)))
+            (check-sat)
+            (get-value ((select arr 10) (mod a b)))
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("sat", "(((select arr 10) 3) ((mod a b) 2))"), replies)
+    }
+
+    @Test
+    fun `incremental session should preserve cached nonlinear definition semantics after pop`() {
+        val replies = nativeReplies(
+            """
+            (set-logic QF_NIA)
+            (declare-const x Int)
+            (define-fun sq () Int (* x x))
+            (push 1)
+            (assert (= sq 4))
+            (pop 1)
+            (assert (= x 3))
+            (assert (= sq 4))
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("unsat"), replies)
+    }
+
+    @Test
+    fun `incremental session should coerce div mod and to_int results in Real-valued contexts`() {
+        val replies = nativeReplies(
+            """
+            (set-logic QF_UFLIRA)
+            (declare-fun f (Real) Bool)
+            (assert (f (div 4 2)))
+            (assert (f (mod 7 3)))
+            (assert (f (to_int 2.5)))
+            (push 1)
+            (assert (not (f 2.0)))
+            (check-sat)
+            (pop 1)
+            (push 1)
+            (assert (not (f 1.0)))
+            (check-sat)
+            (pop 1)
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("unsat", "unsat", "sat"), replies)
+    }
+
+    @Test
+    fun `incremental session should fall back to snapshot solver when nonlinear linearization stalls`() {
+        val replies = repliesWithUnknownFallback(
+            """
+            (set-logic QF_UFNRA)
+            (declare-fun f (Real) Real)
+            (declare-const x Real)
+            (push 1)
+            (assert (= (* x x) 2.0))
+            (assert (>= x 1.0))
+            (assert (= (f x) 1.0))
+            (check-sat)
+            (pop 1)
+            (assert (= x 3.0))
+            (assert (= (* x x) 9.0))
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals(listOf("unknown", "sat"), replies)
+    }
+
+    @Test
+    fun `incremental session should defer wide 80-bit bvmul and bvudiv without eager clause explosion`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_UFDTBV)
+            (declare-datatype Box ((box (val (_ BitVec 80)))))
+            (declare-fun f ((_ BitVec 80)) (_ BitVec 80))
+            (declare-const x (_ BitVec 80))
+            (declare-const y (_ BitVec 80))
+            (declare-const b Box)
+            (assert (= (val b) (bvmul x y)))
+            (assert (= (f (bvudiv x y)) (bvurem x y)))
+            (assert (= x (_ bv23 80)))
+            (assert (= y (_ bv5 80)))
+            (check-sat)
+            (get-value ((val b) (bvudiv x y) (bvurem x y)))
+            (push 1)
+            (assert (distinct (val b) (_ bv115 80)))
+            (check-sat)
+            (pop 1)
+            (push 1)
+            (assert (= (bvmul x #x${"f".repeat(20)}) (bvneg x)))
+            (check-sat)
+            (pop 1)
+            (push 1)
+            (assert (= (bvmul x (_ bv18446744073709551615 80)) (bvneg x)))
+            (check-sat)
+            (pop 1)
+            """.trimIndent(),
+        )
+
+        assertEquals("sat", replies[0])
+        assertEquals("unsat", replies[2])
+        assertEquals("sat", replies[3])
+        assertEquals("unsat", replies[4])
+    }
+
+    @Test
+    fun `incremental session should defer wide 256-bit variable shifts soundly across push and pop`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-logic QF_AUFBV)
+            (declare-const arr (Array (_ BitVec 256) (_ BitVec 256)))
+            (declare-fun h ((_ BitVec 256)) (_ BitVec 256))
+            (declare-const x (_ BitVec 256))
+            (declare-const s (_ BitVec 256))
+            (assert (= (select arr (bvshl x s)) (h (bvlshr x s))))
+            (assert (= x (_ bv20 256)))
+            (assert (= s (_ bv2 256)))
+            (check-sat)
+            (get-value ((bvshl x s) (bvlshr x s) (bvashr (bvneg x) s)))
+            (push 1)
+            (assert (distinct (bvshl x s) (_ bv80 256)))
+            (check-sat)
+            (pop 1)
+            (push 1)
+            (assert (distinct (bvlshr x s) (_ bv5 256)))
+            (check-sat)
+            (pop 1)
+            """.trimIndent(),
+        )
+
+        assertEquals("sat", replies[0])
+        assertEquals("unsat", replies[2])
+        assertEquals("unsat", replies[3])
+    }
+
+    @Test
+    fun `incremental session should lower root disjunctions implications and distinct directly across push and pop`() {
+        val replies = nativeReplies(
+            """
+            (set-option :produce-models true)
+            (set-option :produce-unsat-cores true)
+            (set-logic QF_UFDT)
+            (declare-sort U 0)
+            (declare-datatype Color ((red) (green) (blue)))
+            (declare-const u0 U)
+            (declare-const u1 U)
+            (declare-const u2 U)
+            (declare-const u3 U)
+            (declare-const c Color)
+            (declare-const p Bool)
+            (declare-const q Bool)
+            (assert (distinct u0 u1 u2 u3))
+            (assert (=> p (or ((_ is red) c) ((_ is blue) c))))
+            (assert (not (and p ((_ is red) c))))
+            (assert (ite p q (not q)))
+            (assert p)
+            (check-sat)
+            (get-value (c q))
+            (push 1)
+            (assert (! (= u0 u3) :named eq_u0_u3))
+            (check-sat)
+            (get-unsat-core)
+            (pop 1)
+            (push 1)
+            (assert (! (not (= c blue)) :named not_blue))
+            (check-sat)
+            (get-unsat-core)
+            (pop 1)
+            (check-sat)
+            """.trimIndent(),
+        )
+
+        assertEquals("sat", replies[0])
+        assertEquals("((c blue) (q true))", replies[1])
+        assertEquals("unsat", replies[2])
+        assertEquals("(eq_u0_u3)", replies[3])
+        assertEquals("unsat", replies[4])
+        assertEquals("(not_blue)", replies[5])
+        assertEquals("sat", replies[6])
+    }
+
     private fun nativeReplies(script: String): List<String> {
         val (fallbackCalls, replies) = runSession(script) { error("snapshot fallback must not run for this script") }
         assertEquals(0, fallbackCalls)
         return replies
     }
 
-    private fun repliesWithSatFallback(script: String): Pair<Int, List<String>> =
-        runSession(script) { SmtSessionResult("sat") }
+    // The incremental path decides what it accepts here, so an `unknown` reply comes from the fallback.
+    private fun repliesWithUnknownFallback(script: String): List<String> =
+        runSession(script) { SmtSessionResult("unknown") }.second
 
     private fun runSession(script: String, fallback: () -> SmtSessionResult): Pair<Int, List<String>> {
         var fallbackCalls = 0

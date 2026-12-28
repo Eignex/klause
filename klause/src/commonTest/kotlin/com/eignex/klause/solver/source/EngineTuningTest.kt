@@ -16,19 +16,13 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
+import kotlin.test.assertNotNull
+import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class EngineTuningTest {
     @Test
-    fun `empty overrides should produce default engine tuning`() {
-        val parsed = EngineTuning.parse(emptyList())
-
-        assertEquals(EngineTuning.DEFAULT, parsed)
-        assertTrue(parsed.isDefault)
-    }
-
-    @Test
-    fun `parsing every bnb tuning key should update only the overridden fields`() {
+    fun `parsing bnb tuning keys should update only the overridden fields`() {
         val parsed = EngineTuning.parse(
             listOf(
                 "bnb.aggressive-root-cut-rounds=0",
@@ -36,6 +30,9 @@ class EngineTuningTest {
                 "bnb.rounding-heuristic-full-depth=2",
                 "bnb.rounding-heuristic-cadence=4",
                 "bnb.node-lp-compact-retired-rows=64",
+                "bnb.probe-side-node-iteration-factor=3",
+                "bnb.probe-min-iterations-per-side=12",
+                "bnb.probe-node-budget-divisor=6",
                 "bnb.spatial-node-lp-pivot-factor=25",
                 "bnb.spatial-node-lp-pivot-base=100",
                 "bnb.spatial-node-lp-max-restarts=3",
@@ -61,6 +58,9 @@ class EngineTuningTest {
             roundingHeuristicFullDepth = 2,
             roundingHeuristicCadence = 4L,
             nodeLpCompactRetiredRows = 64,
+            probeSideNodeIterationFactor = 3,
+            probeMinIterationsPerSide = 12,
+            probeNodeBudgetDivisor = 6,
             spatialNodeLpPivotFactor = 25,
             spatialNodeLpPivotBase = 100,
             spatialNodeLpMaxRestarts = 3,
@@ -81,7 +81,6 @@ class EngineTuningTest {
         assertEquals(expected, parsed.bnb)
         assertEquals(24, parsed.bnb.spatialExactCutAnchorMaxBits)
         assertEquals(48, parsed.bnb.spatialExactBoundMaxBits)
-        assertEquals(21, BNB_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
     }
 
@@ -117,7 +116,6 @@ class EngineTuningTest {
             compactExpansionTableCap = 1024L,
         )
         assertEquals(expected, parsed.presolve)
-        assertEquals(23, PRESOLVE_TUNING_SCHEMA.keys.size)
         assertEquals(8L, parsed.presolve.residueDomainSpanCap)
         assertEquals(1024L, PresolveTuning.DEFAULT.residueDomainSpanCap)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
@@ -195,7 +193,6 @@ class EngineTuningTest {
             ),
         )
         assertEquals(expected, parsed.backtrack)
-        assertEquals(50, BACKTRACK_TUNING_SCHEMA.keys.size)
         assertEquals(BnbTuning.DEFAULT, parsed.bnb)
         assertEquals(PresolveTuning.DEFAULT, parsed.presolve)
         assertEquals(LocalSearchTuning.DEFAULT, parsed.localSearch)
@@ -227,7 +224,6 @@ class EngineTuningTest {
             ),
             parsed.portfolio,
         )
-        assertEquals(6, PORTFOLIO_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
     }
 
@@ -359,8 +355,32 @@ class EngineTuningTest {
         assertEquals(1024, parsed.lp.bounding.maxQueryDelay)
         assertEquals(0.9, parsed.lp.cut.modelCutMaxCosine, 1e-12)
         assertEquals(LpEngineTuning.DEFAULT, parsed.lpEngine)
-        assertEquals(122, LP_TUNING_SCHEMA.keys.size)
         assertFalse(parsed.isDefault)
+    }
+
+    @Test
+    fun `each tuning key should change a setting of its own`() {
+        assertKeysChangeOwnSetting(BNB_TUNING_SCHEMA, BnbTuning.DEFAULT)
+        assertKeysChangeOwnSetting(PRESOLVE_TUNING_SCHEMA, PresolveTuning.DEFAULT)
+        assertKeysChangeOwnSetting(LOCALSEARCH_TUNING_SCHEMA, LocalSearchTuning.DEFAULT)
+        assertKeysChangeOwnSetting(BACKTRACK_TUNING_SCHEMA, BacktrackTuning.DEFAULT)
+        assertKeysChangeOwnSetting(LP_TUNING_SCHEMA, LpTuning.DEFAULT)
+        assertKeysChangeOwnSetting(PORTFOLIO_TUNING_SCHEMA, PortfolioTuning.DEFAULT)
+    }
+
+    private fun <T> assertKeysChangeOwnSetting(schema: TuningSchema<T>, default: T) {
+        val keysBySettings = HashMap<T, String>()
+        for (key in schema.keys) {
+            val changed = listOf("1", "2", "0.5", "0.25", "true", "false").firstNotNullOfOrNull { raw ->
+                try {
+                    schema.apply(default, key, raw).takeIf { it != default }
+                } catch (_: PipelineConfigException) {
+                    null
+                }
+            }
+            assertNotNull(changed, "${schema.engine}.$key changes nothing")
+            assertNull(keysBySettings.put(changed, key), "${schema.engine}.$key changes the setting of another key")
+        }
     }
 
     @Test
@@ -377,72 +397,6 @@ class EngineTuningTest {
         for (pair in invalidPairs) {
             assertFailsWith<PipelineConfigException>("expected failure for $pair") {
                 EngineTuning.parse(pair)
-            }
-        }
-    }
-
-    @Test
-    fun `consolidated lp cut tuning keys should be rejected as unknown`() {
-        val removedKeys = listOf(
-            "lp.cut-pool-rounds=4",
-            "lp.separator-work-limit=500000",
-            "lp.model-cut-work-limit=250000",
-            "lp.root-cut-round-work-limit=400000",
-        )
-        for (entry in removedKeys) {
-            assertFailsWith<PipelineConfigException>("expected unknown key failure for $entry") {
-                EngineTuning.parse(listOf(entry))
-            }
-        }
-    }
-
-    @Test
-    fun `consolidated presolve tuning keys should be rejected as unknown`() {
-        val removedKeys = listOf(
-            "presolve.capped-probe-budget-per-var=128",
-            "presolve.capped-probe-total-budget=10000",
-            "presolve.aggressive-probe-budget-per-var=2048",
-            "presolve.aggressive-probe-total-budget=100000",
-            "presolve.diophantine-domain-span-cap=4096",
-            "presolve.residue-domain-span-cap=1024",
-            "presolve.complement-expand-cap=65536",
-            "presolve.dense-regular-cap=65536",
-        )
-        for (entry in removedKeys) {
-            assertFailsWith<PipelineConfigException>("expected unknown key failure for $entry") {
-                EngineTuning.parse(listOf(entry))
-            }
-        }
-    }
-
-    @Test
-    fun `consolidated bnb and backtrack tuning keys should be rejected as unknown`() {
-        val removedKeys = listOf(
-            "bnb.default-pseudocost=1.0",
-            "bnb.pseudocost-score-floor=1e-6",
-            "bnb.spatial-exact-cut-anchor-max-bits=32",
-            "bnb.spatial-exact-bound-max-bits=64",
-            "bnb.spatial-min-exact-improvement=1e-4",
-            "bnb.polish-gradient-decrease=1e-8",
-            "bnb.polish-initial-entries=32",
-            "bnb.polish-initial-rows=16",
-            "bnb.polish-entries-per-charge=16",
-            "bnb.frontier-refutation-max-work=160000",
-            "bnb.frontier-refutation-max-verify-steps=4096",
-            "bnb.frontier-refutation-max-verify-polls=4096",
-            "backtrack.learned-first-reduction-conflicts=300",
-            "backtrack.learned-reduction-interval-increment=300",
-            "backtrack.parity-max-scratch-bytes=4194304",
-            "backtrack.parity-max-attach-bytes=4194304",
-            "backtrack.lp-verify-budget-millis=100",
-            "backtrack.lp-branch-min-score=1e-9",
-            "backtrack.lp-branch-scan-cap=8192",
-            "backtrack.directional-history-max-candidates=8192",
-            "backtrack.checked-history-max-work=125000",
-        )
-        for (entry in removedKeys) {
-            assertFailsWith<PipelineConfigException>("expected unknown key failure for $entry") {
-                EngineTuning.parse(listOf(entry))
             }
         }
     }

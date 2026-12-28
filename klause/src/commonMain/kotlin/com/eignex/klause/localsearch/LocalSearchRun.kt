@@ -3,9 +3,11 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
 import com.eignex.klause.backtrack.SliceBudget
 import com.eignex.klause.engine.InstructionSliced
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.RootWorkMeter
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
+import com.eignex.klause.solver.resources.instructionAllowance
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -13,7 +15,6 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.followStopControl
 import com.eignex.klause.util.lifetimeCancellation
-import kotlin.math.ceil
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
@@ -114,13 +115,14 @@ internal class LocalSearchRunControl(private val lifetime: ExecutionControl) : L
         return moves >= limit || inspectionBudgetExhausted
     }
 
-    fun offer(
-        global: ExecutionControl, millis: Long, instructions: Long, available: Long, sliceNodes: Long = -1L,
-        instructionsPerWork: Double = LS_INSTRUCTIONS_PER_WORK,
-    ) {
+    // Returns the instructions offered.
+    fun offer(allowance: SliceAllowance, available: Long): Long {
+        val global = allowance.global
+        val millis = allowance.millis
+        val offered = allowance.instructions ?: instructionAllowance(allowance.nodes)
         slice.noteOverspend()
-        this.instructionsPerWork = instructionsPerWork
-        hasSliceAllowance = slice.begin(millis, sliceNodes)
+        instructionsPerWork = allowance.instructionsPerWork ?: LS_INSTRUCTIONS_PER_WORK
+        hasSliceAllowance = slice.begin(millis, allowance.nodes)
         sliceGlobal = global
         val base = lifetime.lifetimeCancellation() or global
         token = (if (millis == Long.MAX_VALUE) {
@@ -132,7 +134,8 @@ internal class LocalSearchRunControl(private val lifetime: ExecutionControl) : L
         } else {
             base or ExecutionControl.until(TimeSource.Monotonic.markNow() + millis.milliseconds)
         }).bindStopControl()
-        limit = this.instructions + minOf(instructions, available, Long.MAX_VALUE - this.instructions)
+        limit = instructions + minOf(offered, available, Long.MAX_VALUE - instructions)
+        return offered
     }
 
     fun finishStream() {
@@ -143,11 +146,6 @@ internal class LocalSearchRunControl(private val lifetime: ExecutionControl) : L
         limit = Long.MAX_VALUE
         slice.noteOverspend()
         slice.begin(Long.MAX_VALUE, -1L)
-    }
-
-    companion object {
-        fun instructionAllowance(nodes: Long): Long = if (nodes < 0L) Long.MAX_VALUE
-        else ceil(nodes * LS_INSTRUCTIONS_PER_WORK).toLong()
     }
 }
 
@@ -174,6 +172,11 @@ internal abstract class LocalSearchRun<V>(
 
     protected fun checkOpen() {
         check(!closed) { "the local-search handle is closed" }
+    }
+
+    protected inline fun closingOnFailure(slice: () -> V?): V? = runCatching(slice).getOrElse {
+        close()
+        throw it
     }
 
     protected abstract fun discardCursor()

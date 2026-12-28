@@ -258,7 +258,7 @@ object SourceSetup {
                 )
         }
         val activeRequest = if (problem === rawProblem) request else request.withCertifiedProblem(problem)
-        if (problem.factors.any {
+        if (problem.numRealVars != 0 && problem.factors.any {
                 it is com.eignex.klause.factor.arithmetic.ExactRealEquality && it.value.algebraic == null
             }) {
             val exact = if (activeRequest.callerObjective != null) {
@@ -333,24 +333,13 @@ object SourceSetup {
             )
         }
         val embedded = attached.embeddedObjectiveSense
-        if (embedded != null) {
-            return SourceSetupRequest(
-                attached, outer.operation, outer.engine,
-                objective = null,
-                maximize = embedded == ObjectiveSense.MAXIMIZE,
-                providers = outer.providers,
-                cancellation = stop,
-                boundCancellation = outer.boundCancellation,
-                linearToleranceEnvelope = outer.linearToleranceEnvelope,
-            )
-        }
-        val objective = ready.objective ?: outer.objective
-        val maximize = ready.sense?.let { it == ObjectiveSense.MAXIMIZE } ?: outer.maximize
+        val objective = if (embedded == null) ready.objective ?: outer.objective else null
+        val sense = embedded ?: ready.sense
         val operation = if (objective != null) ExecutionOperation.OPTIMIZE else outer.operation
         return SourceSetupRequest(
             attached, operation, outer.engine,
             objective = objective,
-            maximize = maximize,
+            maximize = sense?.let { it == ObjectiveSense.MAXIMIZE } ?: outer.maximize,
             providers = outer.providers,
             cancellation = stop,
             boundCancellation = outer.boundCancellation,
@@ -396,6 +385,7 @@ internal fun stopReason(stop: ExecutionControl): TerminationReason {
 // closed sets only, so a supremum such a relation leaves unattained is the linear theory's to report. An
 // unconditional strict row with a margin states the closed row `a·x <= b - margin`.
 private fun Problem.statesOpenRealComparison(): Boolean {
+    if (numRealVars == 0) return false
     val margin = semantics.effective.feasibilityTolerance.strictMargin()
     return factors.any { factor ->
         factor.variables.reals.isNotEmpty() && !factor.statesStrictMargin(margin) &&

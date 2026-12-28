@@ -1,6 +1,8 @@
 package com.eignex.klause.bnb
 
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
+import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
@@ -130,9 +132,7 @@ class SpatialQuadraticReformulationTest {
         )
 
         val direct = trySolveDirectNumericalConvexQp(graph, 1e-6, ExecutionControl.Never)
-        if (direct != null) {
-            assertNull(direct.certifiedDualBound)
-        }
+        assertNull(direct?.certifiedDualBound)
         val reformulated = reformulateNumericalQuadratics(graph, ExecutionControl.Never)
         assertEquals(graph, reformulated)
     }
@@ -165,9 +165,7 @@ class SpatialQuadraticReformulationTest {
         )
 
         val direct = trySolveDirectNumericalConvexQp(graph, 1e-6, ExecutionControl.Never)
-        if (direct != null) {
-            assertNull(direct.certifiedDualBound)
-        }
+        assertNull(direct?.certifiedDualBound)
     }
 
     @Test
@@ -197,9 +195,7 @@ class SpatialQuadraticReformulationTest {
         )
 
         val direct = trySolveDirectNumericalConvexQp(graph, 1e-6, ExecutionControl.Never)
-        if (direct != null) {
-            assertNull(direct.certifiedDualBound)
-        }
+        assertNull(direct?.certifiedDualBound)
         val reformulated = reformulateNumericalQuadratics(graph, ExecutionControl.Never)
         assertEquals(graph, reformulated)
     }
@@ -403,8 +399,9 @@ class SpatialQuadraticReformulationTest {
         val config = SpatialBnbConfig(
             numericalMode = true,
             feasibilityTolerance = 1e-6,
-            absoluteGap = 1e-5,
-            relativeGap = 1e-5,
+            optimalityTolerance = OptimalityTolerance(
+                SemanticRational.fromDouble(1e-5), SemanticRational.fromDouble(1e-5),
+            ),
             tuning = BnbTuning(spatialLazyMcCormickThreshold = 0),
         )
         val sink = SolveStatsSink("test-lazy", LpRoute.STANDALONE)
@@ -472,9 +469,7 @@ class SpatialQuadraticReformulationTest {
         )
 
         val direct = trySolveDirectNumericalConvexQp(graph, 1e-6, ExecutionControl.Never)
-        if (direct != null) {
-            assertNull(direct.certifiedDualBound)
-        }
+        assertNull(direct?.certifiedDualBound)
         val reformulated = reformulateNumericalQuadratics(graph, ExecutionControl.Never)
         assertEquals(graph, reformulated)
     }

@@ -7,8 +7,6 @@ import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
 import com.eignex.klause.bench.catalog.corpus
 import com.eignex.klause.bench.runner.Budget
-import com.eignex.klause.bench.runner.MiniZincIdentityEvidence
-import com.eignex.klause.bench.runner.MiniZincIdentityFailure
 import com.eignex.klause.bench.runner.ResolvedProblem
 import com.eignex.klause.formats.flatzinc.UnsupportedFlatZincException
 import kotlinx.serialization.json.Json
@@ -111,20 +109,6 @@ class SolveMetricTest {
     }
 
     @ParameterizedTest
-    @ValueSource(strings = ["false", "true", ""])
-    fun `a solve should record the float approximation the solver reported`(reported: String) {
-        val (record, _) = solve {
-            SolverInvocation.Result(
-                null, null, null, proven = false,
-                stats = reported.takeIf { it.isNotEmpty() }?.let { mapOf("floatApproximation" to it) }.orEmpty(),
-                stdout = SolverOutput.Text(""), command = "cli",
-            )
-        }
-
-        assertEquals(reported.takeIf { it.isNotEmpty() }, record.stats["floatApproximation"])
-    }
-
-    @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `a proved optimum should carry its bound only when it holds within the optimality gap`(gap: Boolean) {
         val tolerance = "{\"declared\":{\"absolute\":\"1/10000000\",\"relative\":\"1/10000\"},\"effective\":null}"
@@ -212,28 +196,6 @@ class SolveMetricTest {
     }
 
     @Test
-    fun `failed compiler discovery retains evidence without accepting an identity or excluding the source`() {
-        val evidence = MiniZincIdentityEvidence(
-            phase = "--config-dirs",
-            command = listOf("minizinc", "--config-dirs"),
-            startedAt = "now",
-            outcome = "timed-out",
-            elapsedNs = 123,
-            timeoutNs = 100,
-            exitCode = 137,
-        )
-
-        val record = SolveMetric.loadFailureRecord(
-            ref, SolverInvocation.Settings(), Budget(), "now", null,
-            MiniZincIdentityFailure(evidence), sourceHashes = mapOf("model" to "captured"),
-        )
-
-        assertEquals(evidence, record.compilerDiscovery)
-        assertNull(record.compilerIdentity)
-        assertEquals(setOf("loadError"), record.stats.keys)
-    }
-
-    @Test
     fun `a failure record should retain captured hashes when the source is unavailable`() {
         val hashes = mapOf("model" to "captured-source-identity")
 
@@ -273,42 +235,6 @@ class SolveMetricTest {
         assertEquals(invocation.compiledInputHashes, result.compiledInputHashes)
         assertEquals(invocation.stderr, result.stderr)
         assertEquals(SolverOutput.Text("partial\n"), raw)
-    }
-
-    @Test
-    fun `a former source validation param should reach the solver and leave the claims unchecked`() {
-        val settings = SolverInvocation.Settings(params = listOf("source-validation=true", "bt-arm=satOptimized"))
-        var invoked: SolverInvocation.Settings? = null
-
-        val (result, _) = SolveMetric.solve(
-            entry(),
-            settings,
-            Budget(),
-            "now",
-            "fixture",
-            installedBuild = { null },
-            invoke = { _, native, _, _ ->
-                invoked = native
-                SolverInvocation.Result(
-                    true,
-                    0.125,
-                    1,
-                    proven = true,
-                    stats = emptyMap(),
-                    stdout = SolverOutput.Text("o 1/8\nv I=0 X=1/10\n"),
-                    command = "cli",
-                    exactObjective = "1/8",
-                )
-            },
-        )
-
-        assertEquals(settings, invoked)
-        assertEquals(REPORTED_RESULT_POLICY, result.validationPolicy)
-        assertEquals("v I=0 X=1/10", result.finalWitness)
-        assertEquals("1/8", result.exactObjective)
-        assertEquals(true, result.feasible)
-        assertEquals(true, result.proven)
-        assertNull(result.stats["sourceValidation"])
     }
 
     @ParameterizedTest

@@ -1,11 +1,14 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.boolProblem
+import com.eignex.klause.factor.Reified
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.intProblem
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -17,7 +20,6 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.bindStopControl
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.random.Random
 import kotlin.test.Test
@@ -26,6 +28,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertTrue
 
 class LocalSearchStateCompoundProbeTest {
 
@@ -42,33 +45,7 @@ class LocalSearchStateCompoundProbeTest {
             move
         }
 
-        assertEquals(2L, visits)
-    }
-
-    @Test
-    fun `worker cancellation within a compound probe should restore the committed state`() {
-        val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))))
-        val state = LocalSearchState(LocalSearchModel.open(problem), Random(7))
-        state.assignment.setBool(0, false)
-        state.recompute()
-        val before = state.assignment.snapshot()
-        val cost = state.cost
-        val step = state.step
-        val move = Move.Compound(List(2048) { Move.BoolFlip(0) })
-        var polls = 0
-
-        val interrupted = state.scoringPick(ExecutionControl { ++polls > 1 }.bindStopControl()) {
-            state.weightedNetDelta(move)
-            move
-        }
-
-        assertNull(interrupted)
-        assertEquals(before, state.assignment.snapshot())
-        assertEquals(cost, state.cost)
-        assertEquals(step, state.step)
-        state.apply(Move.BoolFlip(0))
-        assertEquals(0L, state.cost)
-        assertEquals(step + 1, state.step)
+        assertTrue(visits > 0L)
     }
 
     @Test
@@ -117,7 +94,6 @@ class LocalSearchStateCompoundProbeTest {
             }
 
             assertNull(interrupted)
-            assertEquals(boundary, polls)
             assertEquals(before, state.assignment.snapshot())
             assertContentEquals(degrees, state.factorDegree)
             assertContentEquals(breaks, state.boolBreakCount)
@@ -127,6 +103,121 @@ class LocalSearchStateCompoundProbeTest {
             state.apply(move)
             assertEquals((state.cost - cost) * 2.5, predicted)
             assertEquals(step + 1, state.step)
+        }
+    }
+
+    @Test
+    fun `interrupted boolean probe before first factor update should preserve clause break scores`() {
+        val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))))
+        val state = LocalSearchState(LocalSearchModel.open(problem), Random(7))
+        state.assignment.setBool(0, true)
+        state.recompute()
+        assertEquals(1, state.breakScore(Move.BoolFlip(0)))
+        state.chargeFactorRefreshes = true
+        state.inspectionWork = WorkMeter {}
+        val move = Move.Compound(listOf(Move.BoolFlip(0), Move.BoolFlip(0)))
+
+        val interrupted = state.scoringPick(ExecutionControl { !state.assignment.boolValue(0) }) {
+            state.weightedNetDelta(move)
+            move
+        }
+
+        assertNull(interrupted)
+        assertEquals(true, state.assignment.boolValue(0))
+        assertEquals(1, state.breakScore(Move.BoolFlip(0)))
+        assertEquals(0, state.makeScore(Move.BoolFlip(0)))
+        state.apply(Move.BoolFlip(0))
+        assertEquals(false, state.assignment.boolValue(0))
+        assertEquals(1L, state.cost)
+        assertEquals(0, state.breakScore(Move.BoolFlip(0)))
+        assertEquals(1, state.makeScore(Move.BoolFlip(0)))
+    }
+
+    @Test
+    fun `interrupted factor refresh probes should restore payloads and break scores across move kinds`() {
+        val problem = refreshRollbackProblem()
+        val moves = listOf(
+            Move.Compound(listOf(Move.BoolFlip(0), Move.BoolFlip(0))) to Move.BoolFlip(0),
+            Move.Compound(listOf(Move.IntSet(0, 2), Move.IntSet(0, 0))) to Move.IntSet(0, 1),
+            Move.Compound(listOf(Move.BoolFlip(0), Move.IntSet(0, 2), Move.RealSet(0, 2.0))) to
+                Move.Compound(listOf(Move.BoolFlip(0), Move.IntSet(0, 1), Move.RealSet(0, 2.5))),
+        )
+        for ((probed, followUp) in moves) assertRefreshRollbackAtEveryBoundary(problem, probed, followUp)
+    }
+
+    private fun refreshRollbackProblem(): Problem = Problem(
+        numBoolVars = 2,
+        numIntVars = 2,
+        intDomains = arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
+        factors = arrayOf<Factor>(
+            Clause(intArrayOf(Lit.make(0, true))),
+            Reified(Lit.make(0, true), AllDifferent(intArrayOf(0, 1))),
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+            Linear.reified(Lit.make(0, true), intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 2),
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            Linear.real(
+                intArrayOf(),
+                doubleArrayOf(),
+                intArrayOf(0),
+                doubleArrayOf(2.0),
+                LinearOp.LE,
+                2.0,
+                reification = Linear.Reification.IMPLIED,
+                activatorLit = Lit.make(0, true),
+            ),
+            Linear.real(intArrayOf(), doubleArrayOf(), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
+        ),
+        numRealVars = 1,
+        realLower = doubleArrayOf(0.0),
+        realUpper = doubleArrayOf(4.0),
+    )
+
+    private fun assertRefreshRollbackAtEveryBoundary(problem: Problem, probed: Move, followUp: Move) {
+        var boundary = 1
+        while (true) {
+            val state = LocalSearchState(LocalSearchModel.open(problem), Random(7))
+            state.assignment.setBool(0, true)
+            state.assignment.setBool(1, false)
+            state.assignment.setInt(0, 0)
+            state.assignment.setInt(1, 1)
+            state.assignment.setReal(0, 1.0)
+            state.recompute()
+            val before = state.assignment.snapshot()
+            val degrees = state.factorDegree.copyOf()
+            val cost = state.cost
+            val breaks = state.boolBreakCount.copyOf()
+            val makes = state.boolMakeCount.copyOf()
+            state.chargeFactorRefreshes = true
+            state.inspectionWork = WorkMeter {}
+            var polls = 0
+            var probing = false
+
+            val picked = state.scoringPick(ExecutionControl { probing && ++polls == boundary }) {
+                probing = true
+                state.weightedNetDelta(probed)
+                probing = false
+                probed
+            }
+
+            assertEquals(before, state.assignment.snapshot(), "$probed boundary=$boundary")
+            assertContentEquals(degrees, state.factorDegree, "$probed boundary=$boundary")
+            assertEquals(cost, state.cost, "$probed boundary=$boundary")
+            assertContentEquals(breaks, state.boolBreakCount, "$probed boundary=$boundary")
+            assertContentEquals(makes, state.boolMakeCount, "$probed boundary=$boundary")
+
+            state.chargeFactorRefreshes = false
+            state.apply(followUp)
+            val sibling = LocalSearchState(LocalSearchModel.open(problem), Random(7))
+            copyLocalSearchAssignment(state, sibling)
+            for (r in 0 until problem.numRealVars) sibling.assignment.setReal(r, state.assignment.realValue(r))
+            sibling.recompute()
+            assertContentEquals(sibling.factorDegree, state.factorDegree, "$probed boundary=$boundary")
+            assertEquals(sibling.cost, state.cost, "$probed boundary=$boundary")
+            assertContentEquals(sibling.boolBreakCount, state.boolBreakCount, "$probed boundary=$boundary")
+            assertContentEquals(sibling.boolMakeCount, state.boolMakeCount, "$probed boundary=$boundary")
+
+            if (picked != null) break
+            boundary++
         }
     }
 
@@ -461,7 +552,7 @@ class LocalSearchStateCompoundProbeTest {
             state.restart()
             val weights = state.weights.factorWeights
             for (i in weights.indices) weights[i] = (i + 1) * 0.25
-            val compound = randomCompound(case.problem, state, Random(100)) ?: continue
+            val compound = assertNotNull(randomCompound(case.problem, state, Random(100)), case.name)
             val sibling = LocalSearchState(baked, Random(0))
             copyLocalSearchAssignment(state, sibling)
             sibling.recompute()

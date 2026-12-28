@@ -18,6 +18,7 @@ import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.complete
 import com.eignex.klause.util.suppressing
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
@@ -84,6 +85,9 @@ internal fun QfNraStats.followedBy(next: QfNraStats): QfNraStats = QfNraStats(
 private fun addMeasured(left: Long?, right: Long?): Long? =
     if (left == null && right == null) null else saturatedAdd(left ?: 0, right ?: 0)
 
+// The next value of a counter that a query has started to measure.
+internal fun countOne(count: Long?): Long = saturatedAdd(checkNotNull(count), 1L)
+
 internal enum class QfNraReason { Interrupted, WorkLimit, ResourceLimit }
 
 internal class QfNraAssignment(bools: BooleanArray, reals: List<AlgebraicReal>) {
@@ -142,6 +146,7 @@ internal class QfNraQuery(
     private var firstAdvance = true
     private var acceptingWitness = false
     private var fallbackFractionalWitness: QfNraAssignment? = null
+    val fallbackWitness: QfNraAssignment? get() = fallbackFractionalWitness
     private val ownsSubresultantCache = sharedSubresultantCache == null
     private val subresultantCache = sharedSubresultantCache ?: ProjectionSubresultantCache()
     private class QueryBase(
@@ -187,7 +192,7 @@ internal class QfNraQuery(
         } else {
             try {
                 savedReduction.formula.conjoinCondition(
-                    delta, boolCount, realCount, arithmetic, filteredFixed,
+                    delta, boolCount, realCount, arithmetic, filteredFixed, savedReduction.booleanDefinitions,
                 ) { savedReduction.substituteForward(it, arithmetic) }
             } catch (_: PolynomialResourceLimit) {
                 null
@@ -223,7 +228,7 @@ internal class QfNraQuery(
             suspend fun SequenceScope<QfNraResult?>.finalizeOutcome(outcome: QfNraResult): QfNraResult {
                 if (outcome !is QfNraResult.Unsatisfiable || !collectConflictCore) return outcome
                 if (condition.isEmpty) return outcome.copy(conflictCore = PolynomialConflictCore.EMPTY)
-                val extracted = awaitResult(extractConflictCore(formula, condition, fixed, algebraic)).core
+                val extracted = extractConflictCore(formula, condition, fixed, algebraic)
                 return outcome.copy(stats = work.snapshot(), conflictCore = extracted)
             }
             val queryBase = prepareQueryBase(formula, condition, fixed, preparedRoot)
@@ -234,13 +239,14 @@ internal class QfNraQuery(
             val recordRootStages = queryBase.recordRootStages
             val mandatory = searchBase.forcedAtoms(arithmetic)
             envelopePruning = mandatory?.let {
-                PolynomialLpPruning(it, realCount, arithmetic, work, params.bnbTuning, params.lpEngineTuning)
+                PolynomialLpPruning(
+                    it, realCount, arithmetic, work, params.bnbTuning, params.lpEngineTuning, integerCoordinates,
+                )
             }
             yield(null)
             work.equationalSections = 0
             val preparingFormula = PolynomialFormulaReduction.stages(searchBase, realCount, arithmetic) {
-                val sections = checkNotNull(work.equationalSections)
-                work.equationalSections = sections + minOf(1L, Long.MAX_VALUE - sections)
+                work.equationalSections = countOne(work.equationalSections)
             }
             var reduction = checkNotNull(preparingFormula.next())
             progress.committed(reduction, work.spentWork)
@@ -346,10 +352,7 @@ internal class QfNraQuery(
             fun check(point: List<BigFraction>): QfNraAssignment? {
                 val baseCoords = (0 until realCount).associateWith { algebraic.rational(fixed[it] ?: point[it]) }
                 val coordinates = if (rootReduction != null && rootReduction.requiresOriginalCheck) {
-                    val iter = rootReduction.prepareReconstruction(baseCoords, arithmetic, algebraic)
-                    var reconstructed: Map<Int, AlgebraicReal>? = null
-                    while (reconstructed == null) reconstructed = iter.next()
-                    reconstructed
+                    rootReduction.prepareReconstruction(baseCoords, arithmetic, algebraic).complete()
                 } else baseCoords
                 return checkSample(normalized, coordinates, boolCount, arithmetic, algebraic)
             }
@@ -447,12 +450,13 @@ internal class QfNraQuery(
                 yield(QfNraResult.Unsatisfiable(work.snapshot()))
                 return@sequence
             }
-            val checkedWitness = checkNotNull(checked)
-            if (isIntegralOn(checkedWitness, algebraic)) {
-                yield(QfNraResult.Satisfiable(checkedWitness, work.snapshot()))
-                return@sequence
+            if (checked != null) {
+                if (isIntegralOn(checked, algebraic)) {
+                    yield(QfNraResult.Satisfiable(checked, work.snapshot()))
+                    return@sequence
+                }
+                if (fallbackFractionalWitness == null) fallbackFractionalWitness = checked
             }
-            if (fallbackFractionalWitness == null) fallbackFractionalWitness = checkedWitness
         }
         yield(null)
         initRegionStats()
@@ -470,12 +474,11 @@ internal class QfNraQuery(
                 fixed = fixed,
                 algebraic = algebraic,
                 verifyPoint = { region, point ->
-                    val checked = acceptWitness {
-                        val assignment = checkNotNull(awaitResult(prepareSampleCheck(reducedFormula, point,
-                            boolCount, arithmetic, algebraic, region)).assignment)
+                    acceptWitness {
+                        val assignment = awaitResult(prepareSampleCheck(reducedFormula, point,
+                            boolCount, arithmetic, algebraic, region)).assignment ?: return@acceptWitness null
                         restoreSourceWitness(assignment, normalized, formulaReduction, rootReduction, algebraic)
                     }
-                    checked
                 },
             ),
         )
@@ -491,18 +494,17 @@ internal class QfNraQuery(
     }
 
     @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
-    private fun extractConflictCore(
+    private suspend fun SequenceScope<QfNraResult?>.extractConflictCore(
         formula: PolynomialRealFormula,
         condition: PolynomialCondition,
         fixed: Map<Int, BigFraction>,
         algebraic: AlgebraicArithmetic,
-    ): Iterator<ConflictCoreResult?> = sequence<ConflictCoreResult?> {
+    ): PolynomialConflictCore? {
         val budget = maxOf(INITIAL_POLYNOMIAL_BOUND_WORK, work.spentWork)
         val deadline = work.spentWork + minOf(budget, Long.MAX_VALUE - work.spentWork)
         fun withinBudget(): Boolean = !work() && work.spentWork < deadline
         if (!withinBudget()) {
-            yield(ConflictCoreResult(null))
-            return@sequence
+            return null
         }
         try {
             val baseNormalized = if (preparedRoot != null && preparedRoot.rootCondition.isEmpty) {
@@ -513,25 +515,21 @@ internal class QfNraQuery(
             val assumptions = baseNormalized.conditionedAssumptions(condition, arithmetic)
             yield(null)
             if (!withinBudget()) {
-                yield(ConflictCoreResult(null))
-                return@sequence
+                return null
             }
             val forced = when (val result = assumptions.forcedAtomsWithAssumptions(arithmetic)) {
                 is ForcedAssumptionState.Conflict -> {
-                    yield(ConflictCoreResult(result.core))
-                    return@sequence
+                    return result.core
                 }
                 is ForcedAssumptionState.Consistent -> result
             }
             assumptions.refuteBooleanWithCore(arithmetic)?.let { core ->
-                yield(ConflictCoreResult(core))
-                return@sequence
+                return core
             }
             if (forced.atoms.isNotEmpty() && withinBudget()) {
                 val signProp = PolynomialSignPropagation(realCount, arithmetic)
                 if (awaitResult(signProp.prepare(forced.atoms))) {
-                    yield(ConflictCoreResult(assumptions.coreForAtomIndices(forced, signProp.conflictCoreTags())))
-                    return@sequence
+                    return assumptions.coreForAtomIndices(forced, signProp.conflictCoreTags())
                 }
                 val lpAllowance = minOf(INITIAL_POLYNOMIAL_BOUND_WORK, (deadline - work.spentWork).coerceAtLeast(0L))
                 val lpCore = work.envelope(lpAllowance) {
@@ -540,13 +538,11 @@ internal class QfNraQuery(
                     )
                 }
                 if (lpCore != null) {
-                    yield(ConflictCoreResult(assumptions.coreForAtomIndices(forced, lpCore)))
-                    return@sequence
+                    return assumptions.coreForAtomIndices(forced, lpCore)
                 }
             }
             if (!withinBudget()) {
-                yield(ConflictCoreResult(null))
-                return@sequence
+                return null
             }
             work.equationalSections = work.equationalSections ?: 0
             initRegionStats()
@@ -558,38 +554,33 @@ internal class QfNraQuery(
                 algebraic = algebraic,
                 verifyPoint = { region, point ->
                     acceptWitness {
-                        checkNotNull(awaitResult(prepareSampleCheck(assumptions.formula, point,
-                            boolCount, arithmetic, algebraic, region)).assignment)
+                        awaitResult(prepareSampleCheck(assumptions.formula, point,
+                            boolCount, arithmetic, algebraic, region)).assignment
                     }
                 },
                 buildUnsatCore = { assumptions.coreFromIndices(regionSearch.conflictAssumptionIndices()) },
             )
             while (exploring.hasNext()) {
                 if (!withinBudget()) {
-                    yield(ConflictCoreResult(null))
-                    return@sequence
+                    return null
                 }
                 when (val step = exploring.next()) {
                     null -> yield(null)
                     is QfNraResult.Unsatisfiable -> {
-                        yield(ConflictCoreResult(step.conflictCore))
-                        return@sequence
+                        return step.conflictCore
                     }
                     else -> {
-                        yield(ConflictCoreResult(null))
-                        return@sequence
+                        return null
                     }
                 }
             }
-            yield(ConflictCoreResult(null))
+            return null
         } catch (_: PolynomialInterrupted) {
-            yield(ConflictCoreResult(null))
+            return null
         } catch (_: PolynomialResourceLimit) {
-            yield(ConflictCoreResult(null))
+            return null
         }
-    }.iterator()
-
-    private class ConflictCoreResult(val core: PolynomialConflictCore?)
+    }
 
     @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth")
     private fun exploreRegions(
@@ -600,11 +591,12 @@ internal class QfNraQuery(
         verifyPoint: suspend SequenceScope<QfNraResult?>.(
             PolynomialBooleanRegion,
             Map<Int, AlgebraicReal>,
-        ) -> QfNraAssignment,
+        ) -> QfNraAssignment?,
         buildUnsatCore: (() -> PolynomialConflictCore)? = null,
     ): Iterator<QfNraResult?> = sequence<QfNraResult?> {
         val regions = regionSearch.prepare()
         var incomplete: PolynomialResource? = null
+        var unverifiedRegion = false
         while (true) {
             if (!regions.hasNext()) break
             val region = regions.next()
@@ -612,10 +604,8 @@ internal class QfNraQuery(
                 yield(null)
                 continue
             }
-            val count = checkNotNull(work.booleanTheoryRegions)
-            work.booleanTheoryRegions = count + minOf(1L, Long.MAX_VALUE - count)
-            val atomTotal = checkNotNull(work.booleanTheoryAtoms)
-            work.booleanTheoryAtoms = atomTotal + minOf(region.atoms.size.toLong(), Long.MAX_VALUE - atomTotal)
+            work.booleanTheoryRegions = countOne(work.booleanTheoryRegions)
+            work.booleanTheoryAtoms = saturatedAdd(checkNotNull(work.booleanTheoryAtoms), region.atoms.size.toLong())
             try {
                 val regionAtomIds = IntArray(region.atoms.size)
                 val regionalAtoms = ArrayList<PolynomialAtom>(region.atoms.size)
@@ -632,100 +622,40 @@ internal class QfNraQuery(
                     }
                 }
                 if (failedConstant >= 0) {
-                    val constants = checkNotNull(work.booleanTheoryConstantRefutations)
-                    work.booleanTheoryConstantRefutations = constants + minOf(1L, Long.MAX_VALUE - constants)
+                    work.booleanTheoryConstantRefutations = countOne(work.booleanTheoryConstantRefutations)
                     regionSearch.rejectLastRegion(intArrayOf(failedConstant))
                     continue
                 }
                 val components = splitRegionComponents(regionalAtoms)
-                if (components.size <= 1) {
-                    val outcome = awaitResult(
-                        solveRegionComponent(
-                            reducedFormula = reducedFormula,
-                            region = region,
-                            regionAtomIds = regionAtomIds,
-                            regionalAtoms = regionalAtoms,
-                            fixed = fixed,
-                            algebraic = algebraic,
-                        ),
-                    )
-                    when (outcome) {
-                        is RegionComponentOutcome.Feasible -> {
-                            val checked = verifyPoint(region, outcome.point)
+                val outcome = if (components.size <= 1) {
+                    solveRegionComponent(reducedFormula, region, regionAtomIds, regionalAtoms, fixed, algebraic)
+                } else {
+                    solveComponents(components, reducedFormula, region, regionAtomIds, regionalAtoms, fixed, algebraic)
+                }
+                when (outcome) {
+                    is RegionComponentOutcome.Feasible -> {
+                        val checked = verifyPoint(region, outcome.point)
+                        if (checked != null) {
                             arithmetic.step()
                             yield(QfNraResult.Satisfiable(checked, work.snapshot()))
                             return@sequence
                         }
-                        is RegionComponentOutcome.Refuted -> {
-                            regionSearch.rejectLastRegion(outcome.coreAtomIds)
-                            continue
-                        }
+                        unverifiedRegion = true
                     }
-                } else {
-                    val combinedPoint = HashMap<Int, AlgebraicReal>()
-                    for (variable in 0 until realCount) {
-                        arithmetic.step()
-                        combinedPoint[variable] = algebraic.rational(fixed[variable] ?: BigFraction.ZERO)
-                    }
-                    var refutedCore: IntArray? = null
-                    for (comp in components) {
-                        val compAtomIds = IntArray(comp.size) { regionAtomIds[comp[it]] }
-                        val compAtoms = ArrayList<PolynomialAtom>(comp.size)
-                        val compRegionAtoms = LinkedHashMap<Int, Boolean>(comp.size)
-                        for (i in comp.indices) {
-                            arithmetic.step()
-                            val idx = comp[i]
-                            compAtoms.add(regionalAtoms[idx])
-                            val atomId = regionAtomIds[idx]
-                            compRegionAtoms[atomId] = region.atoms.getValue(atomId)
-                        }
-                        val compRegion = PolynomialBooleanRegion(compRegionAtoms, region.bools)
-                        val outcome = awaitResult(
-                            solveRegionComponent(
-                                reducedFormula = reducedFormula,
-                                region = compRegion,
-                                regionAtomIds = compAtomIds,
-                                regionalAtoms = compAtoms,
-                                fixed = fixed,
-                                algebraic = algebraic,
-                            ),
-                        )
-                        when (outcome) {
-                            is RegionComponentOutcome.Feasible -> {
-                                for (atom in compAtoms) {
-                                    for (v in atom.polynomial.variables) {
-                                        arithmetic.step()
-                                        outcome.point[v]?.let { combinedPoint[v] = it }
-                                    }
-                                }
-                            }
-                            is RegionComponentOutcome.Refuted -> {
-                                refutedCore = outcome.coreAtomIds
-                                break
-                            }
-                        }
-                    }
-                    if (refutedCore != null) {
-                        regionSearch.rejectLastRegion(refutedCore)
-                        continue
-                    }
-                    val checked = verifyPoint(region, combinedPoint)
-                    arithmetic.step()
-                    yield(QfNraResult.Satisfiable(checked, work.snapshot()))
-                    return@sequence
+                    RegionComponentOutcome.Unverified -> unverifiedRegion = true
+                    is RegionComponentOutcome.Refuted -> regionSearch.rejectLastRegion(outcome.coreAtomIds)
                 }
             } catch (stop: PolynomialResourceLimit) {
                 // An incomplete region can be skipped for SAT search, but withholds source exhaustion.
                 if (incomplete == null) incomplete = stop.resource
-                val refusals = checkNotNull(work.booleanTheoryResourceRefusals)
-                work.booleanTheoryResourceRefusals = refusals + minOf(1L, Long.MAX_VALUE - refusals)
+                work.booleanTheoryResourceRefusals = countOne(work.booleanTheoryResourceRefusals)
                 work.lastBooleanTheoryResource = stop.resource
                 yield(null)
             }
         }
         arithmetic.step()
         yield(
-            if (incomplete == null) {
+            if (incomplete == null && !unverifiedRegion) {
                 QfNraResult.Unsatisfiable(work.snapshot(), buildUnsatCore?.invoke())
             } else {
                 fallbackFractionalWitness?.let { QfNraResult.Satisfiable(it, work.snapshot()) }
@@ -734,20 +664,95 @@ internal class QfNraQuery(
         )
     }.iterator()
 
-    @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth")
-    private fun solveRegionComponent(
+    // Solves components that share no variable one by one, and joins their points over the whole region.
+    @Suppress("LongParameterList")
+    private suspend fun SequenceScope<QfNraResult?>.solveComponents(
+        components: List<IntArray>,
         reducedFormula: PolynomialFormula,
         region: PolynomialBooleanRegion,
         regionAtomIds: IntArray,
         regionalAtoms: List<PolynomialAtom>,
         fixed: Map<Int, BigFraction>,
         algebraic: AlgebraicArithmetic,
-    ): Iterator<RegionComponentOutcome?> = sequence {
+    ): RegionComponentOutcome {
+        val combinedPoint = HashMap<Int, AlgebraicReal>()
+        for (variable in 0 until realCount) {
+            arithmetic.step()
+            combinedPoint[variable] = algebraic.rational(fixed[variable] ?: BigFraction.ZERO)
+        }
+        for (comp in components) {
+            val compAtomIds = IntArray(comp.size) { regionAtomIds[comp[it]] }
+            val compAtoms = ArrayList<PolynomialAtom>(comp.size)
+            val compRegionAtoms = LinkedHashMap<Int, Boolean>(comp.size)
+            for (i in comp.indices) {
+                arithmetic.step()
+                compAtoms.add(regionalAtoms[comp[i]])
+                compRegionAtoms[compAtomIds[i]] = region.atoms.getValue(compAtomIds[i])
+            }
+            val compRegion = PolynomialBooleanRegion(compRegionAtoms, region.bools)
+            val outcome = solveRegionComponent(reducedFormula, compRegion, compAtomIds, compAtoms, fixed, algebraic)
+            if (outcome !is RegionComponentOutcome.Feasible) return outcome
+            for (atom in compAtoms) {
+                for (v in atom.polynomial.variables) {
+                    arithmetic.step()
+                    outcome.point[v]?.let { combinedPoint[v] = it }
+                }
+            }
+        }
+        return RegionComponentOutcome.Feasible(combinedPoint)
+    }
+
+    @Suppress("LongMethod", "CyclomaticComplexMethod", "NestedBlockDepth")
+    private suspend fun SequenceScope<QfNraResult?>.solveRegionComponent(
+        reducedFormula: PolynomialFormula,
+        region: PolynomialBooleanRegion,
+        regionAtomIds: IntArray,
+        regionalAtoms: List<PolynomialAtom>,
+        fixed: Map<Int, BigFraction>,
+        algebraic: AlgebraicArithmetic,
+    ): RegionComponentOutcome {
+        val activeRegionalAtoms: List<PolynomialAtom>
+        var tightenedChanged = false
+        val tightenedAtomIds: IntArrayList?
+        if (integerCoordinates.isNotEmpty()) {
+            val tightened = ArrayList<PolynomialAtom>(regionalAtoms.size)
+            val ids = IntArrayList(regionalAtoms.size)
+            for (idx in regionalAtoms.indices) {
+                val raw = regionalAtoms[idx]
+                when (val step = tightenPureIntegerAtom(raw, integerCoordinates, arithmetic)) {
+                    PureIntegerAtomTightening.Infeasible -> {
+                        return RegionComponentOutcome.Refuted(intArrayOf(regionAtomIds[idx]))
+                    }
+                    PureIntegerAtomTightening.Tautology -> tightenedChanged = true
+                    PureIntegerAtomTightening.Unchanged -> {
+                        tightened.add(raw)
+                        ids.add(regionAtomIds[idx])
+                    }
+                    is PureIntegerAtomTightening.Tightened -> {
+                        tightenedChanged = true
+                        tightened.add(step.atom)
+                        ids.add(regionAtomIds[idx])
+                    }
+                }
+            }
+            activeRegionalAtoms = if (tightenedChanged) tightened else regionalAtoms
+            tightenedAtomIds = if (tightenedChanged) ids else null
+        } else {
+            activeRegionalAtoms = regionalAtoms
+            tightenedAtomIds = null
+        }
         val beforeLp = work.spentWork
         val lpCore = try {
             work.envelope(envelopeAllowance()) {
                 checkExactPolynomialRegionInfeasibleCore(
-                    regionalAtoms, realCount, arithmetic, work, bnbTuning, lpEngineTuning,
+                    atoms = activeRegionalAtoms,
+                    variables = realCount,
+                    arithmetic = arithmetic,
+                    work = work,
+                    bnbTuning = bnbTuning,
+                    lpEngineTuning = lpEngineTuning,
+                    integerColumns = integerCoordinates,
+                    requireProducts = integerCoordinates.isEmpty(),
                 )
             }
         } finally {
@@ -755,43 +760,46 @@ internal class QfNraQuery(
         }
         if (lpCore != null) {
             work.envelopeRefutations++
-            val mapped = IntArray(lpCore.size) { regionAtomIds[lpCore[it]] }
-            yield(RegionComponentOutcome.Refuted(mapped))
-            return@sequence
+            val mapped = if (tightenedAtomIds != null) {
+                IntArray(lpCore.size) { tightenedAtomIds[lpCore[it]] }
+            } else {
+                IntArray(lpCore.size) { regionAtomIds[lpCore[it]] }
+            }
+            return RegionComponentOutcome.Refuted(mapped)
         }
-        if (!regionFeasible(reducedFormula, region, emptyMap(), arithmetic, algebraic)) {
-            val constants = checkNotNull(work.booleanTheoryConstantRefutations)
-            work.booleanTheoryConstantRefutations = constants + minOf(1L, Long.MAX_VALUE - constants)
-            yield(RegionComponentOutcome.Refuted(regionAtomIds))
-            return@sequence
+        val regionFormula = if (tightenedChanged) {
+            PolynomialFormula.conjunction(activeRegionalAtoms, arithmetic)
+        } else reducedFormula
+        if (regionFormula.isConstantFalse) {
+            return RegionComponentOutcome.Refuted(regionAtomIds)
         }
-        if (regionIntegerRefuter != null && regionIntegerRefuter.invoke(regionalAtoms, arithmetic)) {
-            yield(RegionComponentOutcome.Refuted(regionAtomIds))
-            return@sequence
+        val regionForSearch = if (tightenedChanged) {
+            conjunctionRegion(regionFormula, region)
+        } else region
+        if (!regionFeasible(regionFormula, regionForSearch, emptyMap(), arithmetic, algebraic)) {
+            work.booleanTheoryConstantRefutations = countOne(work.booleanTheoryConstantRefutations)
+            return RegionComponentOutcome.Refuted(regionAtomIds)
         }
-        val reducing = PolynomialAffineReduction.prepare(reducedFormula, region, realCount, arithmetic) {
-            val sections = checkNotNull(work.equationalSections)
-            work.equationalSections = sections + minOf(1L, Long.MAX_VALUE - sections)
+        if (regionIntegerRefuter != null && regionIntegerRefuter.invoke(activeRegionalAtoms, arithmetic)) {
+            return RegionComponentOutcome.Refuted(regionAtomIds)
+        }
+        val reducing = PolynomialAffineReduction.prepare(regionFormula, regionForSearch, realCount, arithmetic) {
+            work.equationalSections = countOne(work.equationalSections)
         }
         val reduction = awaitResult(reducing)
         if (reduction.inconsistent) {
-            yield(RegionComponentOutcome.Refuted(regionAtomIds))
-            return@sequence
+            return RegionComponentOutcome.Refuted(regionAtomIds)
         }
         reducedRegionObserver?.let { observer -> arithmetic.execution.handoff { observer(reduction.atoms) } }
         val activeFormula = if (reduction.changed) {
             PolynomialFormula.conjunction(reduction.atoms, arithmetic)
-        } else reducedFormula
+        } else regionFormula
         if (activeFormula.isConstantFalse) {
-            yield(RegionComponentOutcome.Refuted(regionAtomIds))
-            return@sequence
+            return RegionComponentOutcome.Refuted(regionAtomIds)
         }
         val activeRegion = if (reduction.changed) {
-            PolynomialBooleanRegion(activeFormula.atoms.indices.associateWith {
-                arithmetic.step()
-                true
-            }, region.bools)
-        } else region
+            conjunctionRegion(activeFormula, region)
+        } else regionForSearch
         val searchResult = awaitResult(
             prepareSingleCellCadSearch(
                 formula = activeFormula,
@@ -808,22 +816,30 @@ internal class QfNraQuery(
         val candidate = searchResult.point
         if (candidate != null) {
             val point = if (!reduction.changed) candidate else {
-                val assignment = checkNotNull(awaitResult(prepareSampleCheck(activeFormula,
-                    candidate, boolCount, arithmetic, algebraic, activeRegion)).assignment)
+                val assignment = awaitResult(prepareSampleCheck(activeFormula,
+                    candidate, boolCount, arithmetic, algebraic, activeRegion)).assignment
+                if (assignment == null) {
+                    return RegionComponentOutcome.Unverified
+                }
                 awaitResult(reduction.prepareReconstruction(assignment, arithmetic, algebraic))
             }
-            yield(RegionComponentOutcome.Feasible(point))
-            return@sequence
+            return RegionComponentOutcome.Feasible(point)
         }
-        val finalCore = if (!reduction.changed && searchResult.conflictCoreAtoms != null &&
+        val finalCore = if (!reduction.changed && !tightenedChanged && searchResult.conflictCoreAtoms != null &&
             searchResult.conflictCoreAtoms.isNotEmpty()
         ) {
             searchResult.conflictCoreAtoms
         } else {
             regionAtomIds
         }
-        yield(RegionComponentOutcome.Refuted(finalCore))
-    }.iterator()
+        return RegionComponentOutcome.Refuted(finalCore)
+    }
+
+    private fun conjunctionRegion(conjunction: PolynomialFormula, region: PolynomialBooleanRegion) =
+        PolynomialBooleanRegion(conjunction.atoms.indices.associateWith {
+            arithmetic.step()
+            true
+        }, region.bools)
 
     private fun splitRegionComponents(atoms: List<PolynomialAtom>): List<IntArray> {
         val m = atoms.size
@@ -867,6 +883,7 @@ internal class QfNraQuery(
 
     private sealed interface RegionComponentOutcome {
         class Feasible(val point: Map<Int, AlgebraicReal>) : RegionComponentOutcome
+        data object Unverified : RegionComponentOutcome
         class Refuted(val coreAtomIds: IntArray) : RegionComponentOutcome
     }
 
@@ -877,7 +894,7 @@ internal class QfNraQuery(
         reduction: PolynomialFormulaReduction,
         rootReduction: PolynomialFormulaReduction?,
         algebraic: AlgebraicArithmetic,
-    ): QfNraAssignment {
+    ): QfNraAssignment? {
         val needsNode = reduction.requiresOriginalCheck
         val needsRoot = rootReduction != null && rootReduction.requiresOriginalCheck
         if (!needsNode && !needsRoot) return assignment
@@ -892,7 +909,7 @@ internal class QfNraQuery(
             point = awaitResult(checkNotNull(rootReduction).prepareReconstruction(point, arithmetic, algebraic))
         }
         val checked = awaitResult(prepareSampleCheck(normalized, point, boolCount, arithmetic, algebraic))
-        return checkNotNull(checked.assignment)
+        return checked.assignment
     }
 
     private suspend fun <T> SequenceScope<QfNraResult?>.acceptWitness(

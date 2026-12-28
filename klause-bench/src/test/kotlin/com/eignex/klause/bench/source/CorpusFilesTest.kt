@@ -120,14 +120,6 @@ class CorpusFilesTest {
     }
 
     @Test
-    fun `readText should return the plain text of a compressed instance`(@TempDir root: File) {
-        val body = "p cnf 2 1\n1 -2 0\n"
-        val packed = CorpusFiles.compress(File(root, "inst.cnf").apply { writeText(body) })
-
-        assertEquals(body, CorpusFiles.readText(packed))
-    }
-
-    @Test
     fun `compressTree should compress instances in place and leave MiniZinc sources plain`(@TempDir root: File) {
         withSystemProperties("klause.bench.corpusCache" to root.path) {
             File(root, "fam").mkdirs()

@@ -34,7 +34,12 @@ internal class RewardSettlement(
         improving = true
         ledger.resetPhase()
         proofLedger?.resetPhase()
+        for (arm in workers.indices) {
+            ledger.suppress(arm, Signal.Violation)
+            proofLedger?.suppress(arm, Signal.Violation)
+        }
         (bandit as? DiscountedThompson)?.fade(phaseRetention)
+        families.fade(phaseRetention)
     }
 
     fun pick(eligibleArms: List<Int>, workOf: (Int) -> Double): Int {
@@ -74,7 +79,7 @@ internal class RewardSettlement(
     fun observe(arm: Int, newSearch: Boolean, stats: SolveStats?) {
         val observer = if (workers[arm].auxiliaryProof) checkNotNull(proofProgress) else progress
         if (newSearch) observer.startSearch(arm)
-        if (stats != null) observer.observe(ledgerFor(arm), arm, stats)
+        if (stats != null) observer.observe(ledgerFor(arm), arm, stats, creditViolation = !improving)
     }
 
     fun settle(claim: PortfolioClaim, work: Long, paidWork: Long, failed: Boolean): PortfolioProgress {
@@ -114,9 +119,14 @@ internal class RewardSettlement(
         val boundedWork = if (progress.failed) denom else paidWork.coerceIn(0L, denom)
         updateArm(arm, reward, boundedWork.toDouble() / denom)
         val family = policyFamily(arm)
-        val observable = family.observable && progress.work > 0L && !claim.preparing && !initializationCancelled
-        if (reward > 0.0 || !claim.turnCapped || paidWork >= denom) {
-            families.record(family, progressed = reward > 0.0, plateau = improving || observable)
+        val unstartedObservable = family.observable && (claim.preparing || initializationCancelled)
+        if (!unstartedObservable && (reward > 0.0 || !claim.turnCapped || paidWork >= denom)) {
+            families.record(
+                family,
+                progressed = reward > 0.0,
+                plateau = improving,
+                reward = if (family.observable) reward else null,
+            )
         }
     }
 

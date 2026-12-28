@@ -197,6 +197,7 @@ internal class LpRefinementResult(
     val sourceSingularBasis: Basis?,
     val metrics: LpRefinementMetrics,
     val sourceBasisChecked: Boolean = false,
+    val sourceBasisPointRejection: LpPointRejection? = null,
 )
 
 internal class RefinementStop(val reason: LpRefinementDecline) : RuntimeException()
@@ -562,13 +563,8 @@ internal class RefinementAuthority(val state: LpExactState, val meter: Refinemen
 
     fun validBasis(basis: Basis): Boolean {
         meter.charge(source.numVars.toLong())
-        if (basis.basicVars.size != source.m || basis.status.size != source.numVars) return false
-        val seen = BooleanArray(source.numVars)
-        for (j in basis.basicVars) {
-            if (j !in seen.indices || seen[j]) return false
-            seen[j] = true
-        }
-        return seen.indices.all { seen[it] == (basis.status[it] == VarStatus.BASIC) }
+        return basis.basicVars.size == source.m && basis.status.size == source.numVars &&
+            headingsMatchStatuses(basis.basicVars, basis.status)
     }
 
     fun endpoint(j: Int, status: VarStatus): BigFraction? = when (status) {

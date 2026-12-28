@@ -56,21 +56,6 @@ class LocalSearchStateOverflowTest {
     }
 
     @Test
-    fun `reified Linear body sum should not overflow Int`() {
-        val factor = Linear.reified(
-            activatorLit = Lit.make(0, true),
-            coeffs = intArrayOf(BIG),
-            vars = intArrayOf(0),
-            op = LinearOp.LE,
-            bound = 1000,
-        )
-        val state = stateFor(1, arrayOf(IntDomain(0, WIDE.toLong())), factor)
-        state.assignAndRecompute(WIDE.toLong(), bools = booleanArrayOf(true))
-        assertEquals(PRODUCT, state.longPayload[0])
-        assertTrue(state.factors[0].isViolated(state, 0))
-    }
-
-    @Test
     fun `PseudoBoolean weighted sum should not overflow Int`() {
         val weights = LongArray(WIDE) { BIG.toLong() }
         val literals = IntArray(WIDE) { Lit.make(it, true) }

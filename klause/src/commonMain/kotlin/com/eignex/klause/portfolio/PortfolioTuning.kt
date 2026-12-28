@@ -34,6 +34,11 @@ internal const val AUXILIARY_SEARCH_WORK_ALLOWANCES: Int = 12
 internal const val AUXILIARY_SEARCH_TIME_ALLOWANCES: Int = 4
 internal const val AUXILIARY_PREPARATION_ALLOWANCES: Int = 12
 
+// Completed post-root search segments with node LP passes but zero node LP solves, pivots, cuts, fixes, or prunes
+// before retiring bt/lp-default when a non-LP complete peer is active; exceeding it retires the duplicate arm so
+// surviving peers keep the lane budget while giving multi-segment node LP startup time to prepare.
+internal const val LP_DECLINED_POST_ROOT_SEGMENTS: Int = 3
+
 // Beta(1, 1): uniform, so an arm with no evidence is as likely as any to be the best.
 internal const val ARM_PRIOR: Double = 1.0
 
@@ -74,6 +79,26 @@ internal const val CLAUSAL_INPROCESSING_CADENCE: Int = 8
 internal const val CLAUSAL_INPROCESSING_WORK: Long = 100_000L
 internal const val CLAUSAL_INPROCESSING_WARMUP_WORK: Long = 1_000_000L
 internal const val CLAUSAL_INPROCESSING_COOLDOWN: Long = 500_000L
+
+// Learned-clause cap for model-supplied search-annotation arms when the caller did not specify one, matching
+// the curated CDCL presets so conflict-scheduled reductions prune idle clauses without disturbing traversal.
+internal const val ANNOTATION_MAX_LEARNED_CLAUSES: Int = CLAUSAL_MAX_LEARNED_CLAUSES
+
+// Single-core mixed default pool sizes: pure clausal satisfaction uses one heuristic and one CDCL arm;
+// pseudo-Boolean satisfaction keeps its four distinct roles without rank-fill arms; clausal optimization
+// keeps core-guided, CDCL learning, Boolean local search, and ALNS without rank-fill duplicates; linear
+// MIP optimization keeps LP branch-and-bound, one CDCL arm, two local-search heuristics, and ALNS without a
+// redundant second non-LP CDCL arm.
+internal const val CLAUSAL_CSP_DEFAULT_ARMS: Int = 2
+internal const val PB_CSP_DEFAULT_ARMS: Int = 4
+internal const val CLAUSAL_COP_DEFAULT_ARMS: Int = 4
+internal const val LINEAR_MIP_COP_DEFAULT_ARMS: Int = 5
+
+// Whole-run minimum schedule shares for primary proof arms on curated single-core mixed optimization models:
+// core-guided search on clausal optimization and LP branch-and-bound on linear MIPs, each retaining a 50%
+// proof floor before and after incumbent discovery while leaving 50% for incumbent search and improvement.
+internal const val MAXSAT_CORE_SHARE: Double = 0.5
+internal const val LINEAR_MIP_LP_SHARE: Double = 0.5
 
 // WCNF Boolean-cost sweep: models above this Boolean count skip the sweep and use ordinary local search.
 internal const val WCNF_SWEEP_MAX_BOOLS: Int = 1_000_000

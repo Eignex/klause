@@ -8,7 +8,6 @@ import com.eignex.klause.solver.execution.SourceRouteRun
 import com.eignex.klause.solver.execution.declineBeforeExecution
 import com.eignex.klause.solver.execution.nativeDeadline
 import com.eignex.klause.solver.execution.sourceAnswer
-import com.eignex.klause.solver.execution.sourceSense
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
@@ -17,7 +16,6 @@ import com.eignex.klause.solver.pipeline.linear.sourceAnswer
 import com.eignex.klause.solver.pipeline.polynomial.sourceAnswer
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.source.SourceProblemRoute
-import com.eignex.klause.solver.source.sourceQuadraticObjective
 import com.eignex.klause.util.ExecutionControl
 
 internal object FunctionRoute : SourceRouteExecutor<SourceProblemRoute.Functions> {
@@ -42,14 +40,9 @@ internal object FunctionRoute : SourceRouteExecutor<SourceProblemRoute.Functions
             timeout = controls.timeout or invocation.nativeDeadline(),
             nodeBudget = controls.nodeBudget ?: request.nodeBudget,
         )
-        val bnbTuning = request.tuning.bnb
-        val localSearchTuning = request.tuning.localSearch
-        val backtrackTuning = request.tuning.backtrack
-        val lpEngineTuning = request.tuning.lpEngine
         if (invocation.operation != ExecutionOperation.OPTIMIZE) {
             val satisfaction = OpenTheoryPipeline.execute(
-                route.request, params, engine, request.cores, bnbTuning, localSearchTuning, backtrackTuning,
-                lpEngineTuning,
+                route.request, params, engine, request.cores, request.tuning,
             )
             return SourceExecutionResult(
                 invocation, satisfaction.result.sourceAnswer(),
@@ -63,13 +56,10 @@ internal object FunctionRoute : SourceRouteExecutor<SourceProblemRoute.Functions
             }
         }
         val result = optimizeTranscendental(
-            route.request, params, engine, run.callbacks.onLinearIncumbent, validate, bnbTuning, localSearchTuning,
-            backtrackTuning, lpEngineTuning,
+            route.request, params, engine, run.callbacks.onLinearIncumbent, validate, request.tuning,
         )
         return if (invocation.request.requiresQuadraticCompletion) {
-            val quadratic = result.asQuadraticExecution(
-                invocation.source.problem, requireNotNull(invocation.sourceQuadraticObjective), invocation.sourceSense,
-            )
+            val quadratic = result.asQuadraticExecution(invocation)
             val answer = quadratic.result.sourceAnswer(invocation)
             SourceExecutionResult(invocation, answer, NativeEvidence.Quadratic(quadratic))
         } else {

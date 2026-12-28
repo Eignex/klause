@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.lp.lattice.SparseIntRow
 import com.eignex.klause.lp.lattice.bareissEchelon
+import com.eignex.klause.lp.lattice.bigWords
 import com.eignex.klause.presolve.EQUALITY_ROW_READ_WORK_WEIGHT
 import com.eignex.klause.presolve.MatrixChangeCursor
 import com.eignex.klause.presolve.MatrixColumns
@@ -28,7 +29,6 @@ import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.isZero
-import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.saturatedMul
 import com.eignex.util.numbers.times
@@ -274,7 +274,7 @@ internal object DependentEqualities {
         scan: PresolveScan,
         coefficient: (Int) -> BigInt,
     ): Pair<Map<Int, BigInt>, BigInt>? {
-        val boundWork = saturatedMul(rowReadWork, wordCount(bound))
+        val boundWork = saturatedMul(rowReadWork, bigWords(bound))
         if (!scan.fitsPresolveWork(boundWork)) {
             scan.stopped = true
             return null
@@ -284,7 +284,7 @@ internal object DependentEqualities {
         val terms = HashMap<Int, BigInt>(row.size)
         for (k in 0 until row.size) {
             val coeff = coefficient(k)
-            val termWork = saturatedMul(rowReadWork, wordCount(coeff))
+            val termWork = saturatedMul(rowReadWork, bigWords(coeff))
             if (!scan.fitsPresolveWork(termWork)) {
                 scan.stopped = true
                 return null
@@ -325,7 +325,7 @@ internal object DependentEqualities {
         } else {
             realValues!![0].num * (denominator / realValues[0].den)
         }
-        val boundWork = saturatedMul(rowReadWork, wordCount(bound))
+        val boundWork = saturatedMul(rowReadWork, bigWords(bound))
         if (!scan.fitsPresolveWork(boundWork)) {
             scan.stopped = true
             return null
@@ -342,7 +342,7 @@ internal object DependentEqualities {
             } else {
                 realValues!![k + 1].num * (denominator / realValues[k + 1].den)
             }
-            val coeffWork = saturatedMul(rowReadWork, wordCount(coefficient))
+            val coeffWork = saturatedMul(rowReadWork, bigWords(coefficient))
             if (!scan.fitsPresolveWork(coeffWork)) {
                 scan.stopped = true
                 return null
@@ -353,10 +353,5 @@ internal object DependentEqualities {
             if (sum.isZero()) merged.remove(ref) else merged[ref] = sum
         }
         return merged to bound
-    }
-
-    private fun wordCount(value: BigInt): Long {
-        val bits = value.magnitudeBitLength()
-        return if (bits <= Long.SIZE_BITS) 1L else ((bits - 1) / Long.SIZE_BITS + 1).toLong()
     }
 }

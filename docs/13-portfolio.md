@@ -22,15 +22,20 @@ Workers come from three families.
 - **Large neighborhood search** alternates between the two. It fixes most of a good
   solution and searches the rest thoroughly.
 
-Models that belong to an arithmetic theory use the same portfolio machinery with workers
-built for that theory.
+The portfolio chooses how a complete worker keeps its unexplored branches and which
+theories it consults at a node. A finite worker can trail decisions in place or revisit
+the most promising open bound. An arithmetic worker can ask a relaxation for a point
+and check it against the original equations. The same search loop advances these
+workers, so a pause leaves the unfinished branch available for the next turn.
 
 ## Choosing a team
 
 More variety is not free. On a single core each extra worker takes time from the others,
 and a worker that suits no part of the problem only delays the first solution. The default
-team for one core has six members, two for a pure satisfiability problem, and one for a pure
-continuous problem. What matters most is that they cover different jobs.
+team for one core has six members, five for a linear mixed-integer or pseudo-Boolean
+optimization problem, four for a pseudo-Boolean satisfaction or clausal optimization
+problem, two for a pure satisfiability problem, and one for a pure continuous
+problem. What matters most is that they cover different jobs.
 
 | Role | What it contributes |
 |---|---|
@@ -42,22 +47,33 @@ continuous problem. What matters most is that they cover different jobs.
 | Neighborhood improvement | Turns a good solution into a better one |
 
 The model's structure decides which roles are needed. Bounding with an LP makes sense only
-when the relaxation says something. Core-based reasoning needs costs on Boolean choices.
-Pseudo-Boolean models pair a cutting-planes worker with a pure clause-learning worker, and
-pure continuous problems use a single dedicated LP arm even when multiple cores are
+when the relaxation says something. Core-based reasoning needs costs on Boolean choices and
+is omitted on linear mixed-integer and pseudo-Boolean models whose LP relaxation already covers
+the whole model. Pseudo-Boolean models pair a cutting-planes worker with a pure clause-learning
+worker, and pure continuous problems use a single dedicated LP arm even when multiple cores are
 available. A model that comes with its own search instructions gets a worker that follows
 them. Each needed role is filled by the best suited worker, a role can be needed twice,
 and any remaining places go to the highest ranked workers left.
 
 The order counts too. For a satisfaction problem, local search goes first because its
-first solution ends the run. For optimization, conflict-driven and LP-bounded complete
-workers go before local search so easy optima settle without waiting on heuristic walks
-and the relaxation can publish a root point and dual bound early; neighborhood search
-joins once an incumbent exists. On a single core, workers are built lazily when they
-first take a turn, and each takes a short initial probe before the main schedule begins.
+first solution ends the run. For clausal optimization, the core worker goes first and retains
+half of the single-core schedule alongside conflict-driven search, Boolean local search, and
+neighborhood improvement. For linear mixed-integer optimization, the LP-bounded complete worker
+goes first without selector-diversity or duplicate non-LP clause-learning peers and retains
+half the schedule both before and after an incumbent arrives. For other optimization models,
+conflict-driven and LP-bounded complete workers go before local search so easy optima settle
+without waiting on heuristic walks and the relaxation can publish a root point and dual bound
+early; neighborhood search joins once an incumbent exists. On a single core, workers are built
+lazily when they first take a turn, and each takes a short initial probe before the main
+schedule begins.
 
 Callers can replace the team with a named preset or a single strategy, and an explicit
 choice is respected as given.
+
+In exact nonlinear integer satisfaction, one complete worker can use several cores even
+when it runs alone. In a mixed team it draws helpers from the same pool as local and
+neighborhood search. All branches spend the complete worker’s allowance. A helper that
+finishes a branch can take another without starting a second copy of the root.
 
 ## Dividing the effort
 
@@ -86,9 +102,9 @@ rewards second:
 
 - Every worker gets an initial turn.
 - Until there is a first solution, complete search keeps a minimum share of the time.
-- Once there is a solution, complete searches that never restart are guaranteed half the
-  time since the last improvement. Most of the standard workers do restart, and compete by
-  reward instead.
+- Once there is a solution, each complete search that never restarts is guaranteed its
+  share of half the time since the last improvement, divided across the active complete
+  proof workers. Most of the standard workers do restart, and compete by reward instead.
 - Whatever remains is assigned by reward.
 
 A worker that makes no headway for several turns may be restarted from a fresh point,
@@ -166,10 +182,11 @@ Eligible models have no artificial cap on the number of active objective variabl
 decomposed models the worker sums lower bounds across independent blocks.
 
 The method excels when the optimum breaks only a few preferences, as in many MaxSAT
-problems, and it can be hopeless when costs are spread thinly over many variables. In a
-mixed portfolio the core worker usually joins after there is a first solution and receives
-an initial trial that extends whenever it completes productive cores. Boolean problems with
-differing weights get an early trial.
+problems, and it can be hopeless when costs are spread thinly over many variables. On
+clausal optimization models, the core worker runs from the start alongside Boolean local
+search and complete search. On other mixed optimization models, it joins after there is a
+first solution and receives an initial trial that extends whenever it completes productive
+cores; Boolean problems with differing weights get an early trial.
 
 ## When the run ends
 
@@ -178,7 +195,8 @@ the shared bound meets the best solution within the [optimality
 tolerance](02-models.md#exact-and-approximate-meaning), when one solution is all that was
 asked for, or when the budget is gone.
 
-Workers may fail individually. If one cannot represent the model, or hits an error, it
+Workers may fail or step aside individually. If one cannot represent the model, hits an
+error, or its linear relaxation solves no nodes alongside another complete worker, it
 retires and the others carry on. Where the portfolio checks solutions itself — for
 arithmetic theories, weighted MaxSAT and caller-scored objectives — or when any worker
 fails an evidence or soundness check, that worker is quarantined and its later claims are

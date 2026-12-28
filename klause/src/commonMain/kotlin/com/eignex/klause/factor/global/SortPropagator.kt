@@ -124,18 +124,11 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         return if (lits.witness()) lits.literals() else collectLinearTightenAntecedents(state, intVars, -1, 0)
     }
 
-    private fun tightenMin(v: Int, bound: Long, witness: ReasonLiterals.() -> Boolean): Boolean {
-        if (bound <= state.intDomains[v].min) return true
+    private fun tighten(v: Int, bound: Long, isMin: Boolean, witness: ReasonLiterals.() -> Boolean): Boolean {
+        val domain = state.intDomains[v]
+        if (if (isMin) bound <= domain.min else bound >= domain.max) return true
         val ant = reason(witness)
-        if (state.tightenIntMin(v, bound, ant)) return true
-        failure = (ant ?: IntArray(0)) + (collectHoleAndBoundAntecedents(state, intArrayOf(v)) ?: IntArray(0))
-        return false
-    }
-
-    private fun tightenMax(v: Int, bound: Long, witness: ReasonLiterals.() -> Boolean): Boolean {
-        if (bound >= state.intDomains[v].max) return true
-        val ant = reason(witness)
-        if (state.tightenIntMax(v, bound, ant)) return true
+        if (if (isMin) state.tightenIntMin(v, bound, ant) else state.tightenIntMax(v, bound, ant)) return true
         failure = (ant ?: IntArray(0)) + (collectHoleAndBoundAntecedents(state, intArrayOf(v)) ?: IntArray(0))
         return false
     }
@@ -149,11 +142,11 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         // (a) Normalize ys into a non-decreasing bound chain.
         for (i in 1 until n) {
             val b = ylb(i - 1)
-            if (!tightenMin(ys[i], b) { true.also { bound(ys[i - 1], true, b) } }) return false
+            if (!tighten(ys[i], b, isMin = true) { true.also { bound(ys[i - 1], true, b) } }) return false
         }
         for (i in n - 2 downTo 0) {
             val b = yub(i + 1)
-            if (!tightenMax(ys[i], b) { true.also { bound(ys[i + 1], false, b) } }) return false
+            if (!tighten(ys[i], b, isMin = false) { true.also { bound(ys[i + 1], false, b) } }) return false
         }
 
         // (b1) Greedy matching f: assign each ys[j] (ascending) the available xs of smallest UB.
@@ -170,7 +163,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         }
         for (i in 0 until n) {
             val b = xub(f[i])
-            if (!tightenMax(ys[i], b) { yAtMost(i, b) }) return false
+            if (!tighten(ys[i], b, isMin = false) { yAtMost(i, b) }) return false
         }
 
         // (b2) Greedy matching f': assign each ys[j] (descending) the available xs of largest LB.
@@ -187,7 +180,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
         }
         for (i in 0 until n) {
             val b = xlb(fPrime[i])
-            if (!tightenMin(ys[i], b) { yAtLeast(i, b) }) return false
+            if (!tighten(ys[i], b, isMin = true) { yAtLeast(i, b) }) return false
         }
 
         // (c) Condense the xy-intersection graph into SCCs, then tighten each xs to the range its
@@ -232,7 +225,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
                 while (k < end && xlb(jprime) > yub(sccMembers[k])) k++
                 if (k == end) return false
                 val b = ylb(sccMembers[k])
-                if (!tightenMin(xs[jprime], b) { xAtLeast(jprime, b) }) return false
+                if (!tighten(xs[jprime], b, isMin = true) { xAtLeast(jprime, b) }) return false
             }
         }
         return true
@@ -248,7 +241,7 @@ internal class SortWork(private val xs: IntArray, private val ys: IntArray, priv
                 while (k >= start && xub(jprime) < ylb(sccMembers[k])) k--
                 if (k < start) return false
                 val b = yub(sccMembers[k])
-                if (!tightenMax(xs[jprime], b) { xAtMost(jprime, b) }) return false
+                if (!tighten(xs[jprime], b, isMin = false) { xAtMost(jprime, b) }) return false
             }
         }
         return true

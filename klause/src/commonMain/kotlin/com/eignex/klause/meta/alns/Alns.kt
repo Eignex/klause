@@ -12,6 +12,7 @@ import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.ResumableSolver
 import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.LocalSearchParams
@@ -30,6 +31,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.objective.ObjectiveScore
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
+import com.eignex.klause.solver.resources.instructionAllowance
 import com.eignex.klause.solver.validation.checkPointRestrictions
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
 import com.eignex.klause.stats.AlnsStats
@@ -333,7 +335,11 @@ internal class Alns(
             var instructionsUsed = if (reservation == 0L) {
                 advanceConnected(params, onIncumbent, offeredWork, instructionsPerWork)
             } else 0L
-            if (instructionBudget != null && instructionsUsed >= instructionBudget) return result()
+            if ((instructionBudget != null && instructionsUsed >= instructionBudget) ||
+                nodeBudget?.allowance?.movesLeft() == 0L
+            ) {
+                return result()
+            }
             var initializationInterrupted = false
             if (!repairOpened && !params.cancellation()) {
                 val started = TimeSource.Monotonic.markNow()
@@ -376,7 +382,7 @@ internal class Alns(
                 } else {
                     ceil(ordinaryLeft / instructionsPerWork).toLong().coerceAtLeast(1L)
                 }
-                val maxRepairDecisions = minOf(
+                val remainingWork = minOf(
                     remainingSliceWork,
                     nodeBudget?.decisionsLeft()?.coerceAtLeast(1L) ?: Long.MAX_VALUE,
                 )
@@ -454,7 +460,8 @@ internal class Alns(
                     recordRepairResult = scored?.let { score -> { result: MinimizeResult -> score.hold(result) } },
                     weightedObjective = weighted?.objective,
                     incumbentScore = scored?.let { bestObj },
-                    maxRepairDecisions = maxRepairDecisions,
+                    maxRepairDecisions = remainingWork,
+                    maxRepairWork = remainingWork,
                 )
                 val repairStarted = TimeSource.Monotonic.markNow()
                 val repaired = repairOp.repair(context)
@@ -525,7 +532,9 @@ internal class Alns(
         // A retained search rebinds an objective row, which a score does not have, so each repair of a scored run
         // opens a fresh one.
         private fun openRepair(params: BacktrackParams): RepairSearch? = weighted?.openRepair(params)
-            ?: (objective as? LinearObjective)?.let { (backtrack as? BacktrackSolver)?.openRepair(it, params) }
+            ?: (objective as? LinearObjective)?.let {
+                (backtrack as? BacktrackSolver)?.openRepair(it, params, ownsWorkDebt = false)
+            }
 
         private fun connectedOffer(
             params: LocalSearchParams,
@@ -634,6 +643,7 @@ internal class Alns(
         private var lsAttempted = false
         private var cpFinished = backtrack == null
         private var cpBootstrapDebt = 0L
+        private var ordinaryRepairDebt = 0L
         private var lsFinished = false
         private var bootstrapStats = SolveStats.EMPTY
         private var neighborhood: NeighborhoodSearch? = null
@@ -642,7 +652,8 @@ internal class Alns(
 
         override var chargedInstructions = 0L
             private set
-        override val auxiliaryWork: Long get() = saturatedAdd(cpBootstrapDebt, telemetry.repairDebt)
+        override val auxiliaryWork: Long
+            get() = saturatedAdd(saturatedAdd(cpBootstrapDebt, telemetry.repairDebt), ordinaryRepairDebt)
 
         override val isDone: Boolean get() = verdict != null
         override val bootstrapPending: Boolean get() = neighborhood == null && !closed
@@ -660,35 +671,17 @@ internal class Alns(
             }
 
         override fun runSlice(
-            global: ExecutionControl,
-            sliceMillis: Long,
-            sliceNodes: Long,
-            onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        ): MinimizeResult? = runInstructionSlice(
-            global, sliceMillis,
-            if (sliceNodes < 0L) Long.MAX_VALUE else ceil(sliceNodes * LS_INSTRUCTIONS_PER_WORK).toLong(),
-            onIncumbent,
-        )
-
-        override fun runInstructionSlice(
-            global: ExecutionControl,
-            sliceMillis: Long,
-            sliceInstructions: Long,
-            onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        ): MinimizeResult? = runScheduledSlice(
-            global, sliceMillis, sliceInstructions, -1L, LS_INSTRUCTIONS_PER_WORK, onIncumbent,
-        )
-
-        override fun runScheduledSlice(
-            global: ExecutionControl,
-            sliceMillis: Long,
-            sliceInstructions: Long,
-            sliceWork: Long,
-            instructionsPerWork: Double,
+            allowance: SliceAllowance,
             onIncumbent: (MinimizeResult.WithSample) -> Unit,
         ): MinimizeResult? {
             verdict?.let { return it }
             check(!closed) { "the ALNS handle is closed" }
+            val global = allowance.global
+            val sliceMillis = allowance.millis
+            // Instructions priced here from the nodes already carry the whole allowance.
+            val sliceWork = if (allowance.instructions == null) -1L else allowance.nodes
+            val sliceInstructions = allowance.instructions ?: instructionAllowance(allowance.nodes)
+            val instructionsPerWork = allowance.instructionsPerWork ?: LS_INSTRUCTIONS_PER_WORK
             require(sliceInstructions >= 0L) { "slice instructions must be non-negative" }
             val token = if (sliceMillis == Long.MAX_VALUE) {
                 params.cancellation.lifetimeCancellation() or global
@@ -727,12 +720,9 @@ internal class Alns(
                 if (search.finished(params)) return finish(search.result())
                 // A local bootstrap following paid CP has the residual grant until the next slice.
                 if (remainingInstructions == 0L || (cpWork > 0L && localBootstrap) || token()) return null
-                val remaining = params.maxInstructions?.let {
-                    (it - telemetry.outerAllowance).coerceAtLeast(0L)
-                } ?: Long.MAX_VALUE
-                search.advance(
-                    params.copy(cancellation = token, maxInstructions = minOf(remainingInstructions, remaining)),
-                    { onIncumbent(it.copy(stats = stats)) }, remainingWork, instructionsPerWork,
+                advanceNeighborhood(
+                    search, token, remainingInstructions, remainingWork, instructionsPerWork, chargeUpFront,
+                    onIncumbent,
                 )
                 return if (search.finished(params)) finish(search.result()) else null
             } catch (failure: Throwable) {
@@ -745,6 +735,47 @@ internal class Alns(
                         ceil(cpWork * instructionsPerWork).toLong(),
                     )
                     charge(minOf(sliceInstructions, actual))
+                }
+            }
+        }
+
+        private fun advanceNeighborhood(
+            search: NeighborhoodSearch,
+            token: ExecutionControl,
+            remainingInstructions: Long,
+            remainingWork: Long,
+            instructionsPerWork: Double,
+            chargeUpFront: Boolean,
+            onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ) {
+            var repairWork = remainingWork
+            var repairInstructions = remainingInstructions
+            val trackRepairDebt = chargeUpFront && token.workScheduled && repairWork >= 0L
+            if (trackRepairDebt && ordinaryRepairDebt > 0L) {
+                val repaid = minOf(ordinaryRepairDebt, repairWork)
+                ordinaryRepairDebt -= repaid
+                repairWork -= repaid
+                repairInstructions = if (repairWork == 0L) {
+                    0L
+                } else {
+                    minOf(repairInstructions, (repairWork * instructionsPerWork).toLong().coerceAtLeast(1L))
+                }
+                if (repairInstructions == 0L) return
+            }
+            val remaining = params.maxInstructions?.let {
+                (it - telemetry.outerAllowance).coerceAtLeast(0L)
+            } ?: Long.MAX_VALUE
+            val outerBefore = telemetry.outerAllowance
+            search.advance(
+                params.copy(cancellation = token, maxInstructions = minOf(repairInstructions, remaining)),
+                { onIncumbent(it.copy(stats = stats)) }, repairWork, instructionsPerWork,
+            )
+            if (trackRepairDebt) {
+                val spentInstructions = (telemetry.outerAllowance - outerBefore).coerceAtLeast(0L)
+                if (spentInstructions > repairInstructions) {
+                    val overshootWork = ((spentInstructions - repairInstructions) / instructionsPerWork)
+                        .toLong().coerceAtLeast(1L)
+                    ordinaryRepairDebt = saturatedAdd(ordinaryRepairDebt, overshootWork)
                 }
             }
         }
@@ -824,7 +855,7 @@ internal class Alns(
                 val handle = lsBootstrap
                 val result = when (handle) {
                     is InstructionSlicedSearch ->
-                        handle.runInstructionSlice(lsToken, Long.MAX_VALUE, sliceInstructions) {
+                        handle.runSlice(SliceAllowance(lsToken, Long.MAX_VALUE, instructions = sliceInstructions)) {
                             acceptBootstrap(it.sample, token, onIncumbent)
                         }
                     null -> {

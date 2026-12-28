@@ -53,9 +53,9 @@ import com.eignex.klause.solver.source.preparationDecline
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PooledWorkSource
 import com.eignex.klause.util.WorkCreditPool
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.reserveWork
 
 /**
  * Source-aware strategy selected by the `source` factories of [BacktrackSolver] and [LocalSearchSolver].
@@ -199,7 +199,7 @@ class SourceStrategy internal constructor(
                 ?: return MinimizeResult.Unknown(TerminationReason.RepresentationDeclined, stats)
         }
         val finite = (execution.evidence as NativeEvidence.Finite).result
-        val score = requireNotNull(finite.bestScore) { "a scored incumbent carries its score" }
+        val score = requireNotNull(finite.evidence.bestScore) { "a scored incumbent carries its score" }
         return if (scored.optimal) {
             val gapBound = (finite.outcome as? FiniteSolveOutcome.Completed)?.gapBound
             MinimizeResult.Optimal(sample, score, stats, gapBound = gapBound?.toDouble())
@@ -571,20 +571,10 @@ class SourceStrategy internal constructor(
                     preparationPool.debit(units)
                     stop.charge (units)
                 }
-                override val admission: ArithmeticWorkSource get() {
-                    val parent = stop.admission
-                    val sink =
-                        stop.accounting
-                    return object : ArithmeticWorkSource {
-                        override val quotaOwner get() = parent?.quotaOwner
-                        override val quotaRemaining get() = parent?.quotaRemaining
-                        override val quotaAvailable get() = parent?.quotaAvailable
-                        override val exhausted get() = preparationPool.exhausted || parent?.exhausted == true
-                        override fun reserve(maximum: Int) = reserveWork(maximum, preparationPools, parent) {
-                            if (parent?.metered != true) sink?.charge(it.toLong())
-                        }
+                override val admission: ArithmeticWorkSource
+                    get() = object : PooledWorkSource(stop, preparationPools) {
+                        override val drained get() = preparationPool.exhausted
                     }
-                }
             }
         }
         fun stopReason(): TerminationReason = stopReason(stop, timeout)

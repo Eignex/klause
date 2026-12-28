@@ -173,6 +173,9 @@ internal class OpenTheoryMinimizer(
         val stats: SolveStats
             get() = verdict?.stats ?: SolveStats(
                 openTheory = state.work.snapshot(),
+                smt = state.smt.snapshot(),
+                openTheoryClauses = round?.clauseStats ?: state.clauseStats(null),
+                openHints = state.hints,
                 search = round?.progress ?: state.progress(null),
             )
 
@@ -227,10 +230,13 @@ internal class OpenTheoryMinimizer(
                 stop,
                 presolveBudget,
             )
-            if (prepared.infeasible) {
+            fun presolved(): SolveStats {
                 sink.presolve = prepared.stats
                 sink.stop()
-                verdict = OpenTheoryOptimum.Infeasible(sink.snapshot())
+                return sink.snapshot()
+            }
+            if (prepared.infeasible) {
+                verdict = OpenTheoryOptimum.Infeasible(presolved())
                 return null
             }
             // Ownership stays selected from the model as prepared, not from the closed one below. Closing a
@@ -239,14 +245,12 @@ internal class OpenTheoryMinimizer(
             val boundedPlan = prepared.planned(prepared.problem.boundedForPlanning(), projections, stop).plan
             if (stop() || boundedPlan.encodingDecline == EncoderDecline.RESOURCE) {
                 prepared.elapsed = mark.elapsedNow()
-                sink.presolve = prepared.stats
-                sink.stop()
                 val reason = when {
                     params.timeout() -> TerminationReason.Timeout
                     stop() -> TerminationReason.Cancelled
                     else -> TerminationReason.BudgetExhausted
                 }
-                verdict = standing(reason, sink.snapshot())
+                verdict = standing(reason, presolved())
                 return null
             }
             // Close the open sides once for the whole descent. Every round decides this model plus a strictly
@@ -270,9 +274,7 @@ internal class OpenTheoryMinimizer(
             val base = when (closed) {
                 OpenPresolveResult.Refuted -> {
                     prepared.elapsed = mark.elapsedNow()
-                    sink.presolve = prepared.stats
-                    sink.stop()
-                    verdict = OpenTheoryOptimum.Infeasible(sink.snapshot())
+                    verdict = OpenTheoryOptimum.Infeasible(presolved())
                     return null
                 }
 
@@ -475,13 +477,8 @@ internal class OpenTheoryMinimizer(
     // stands and every feasible assignment is optimal. That is also the one case where a plan selected
     // here indexes the same factors as the model it came from, which is what decides whether the
     // appended owner has to come back off the plan for a round that drops the row.
-    private fun Problem.withObjectiveRow(row: () -> Factor): Problem = if (terms.isEmpty()) this else withRow(row())
-
-    // The declared metadata rides along, so the projection a round builds does not depend on whether that
-    // round carries the row: the mask is parallel to the factors, and the descent's own row is not one of
-    // the constraints the model declared implied.
-    private fun Problem.withRow(row: Factor): Problem =
-        withFactors(factors + row, impliedFactorMask?.let { it + false })
+    private fun Problem.withObjectiveRow(row: () -> Factor): Problem =
+        if (terms.isEmpty()) this else withAppendedFactors(listOf(row()))
 
     private fun LinearObjective.valueOf(assignment: OpenTheoryAssignment): BigInt = when (assignment) {
         is SourceCoordinateWitness -> weighted { assignment.integer(it) }
@@ -559,30 +556,17 @@ internal fun OpenTheoryAssignment.exactWitness(realColumns: Int): ExactWitness? 
 
     is OpenTheoryAssignment.ExactNra -> null
 
-    is OpenTheoryAssignment.Rebuilt -> base.exactWitness(realColumns)
-        ?.withTruth { bools[it] }
-        ?.let { under -> ints?.let { recovered -> under.withInts(realColumns, recovered) } ?: under }
+    is OpenTheoryAssignment.Rebuilt -> base.exactWitness(realColumns)?.let { under ->
+        val recovered = ints
+        RouteWitness(realColumns, ::boolValue, under::at) { id ->
+            recovered?.get(id)?.asFraction() ?: under.at(realColumns + id)
+        }
+    }
 }
 
 private fun Sample.rationalRayWitness(realColumns: Int): ExactWitness? {
     val values = if (realColumns == 0) emptyList() else exactReals?.takeIf { it.size == realColumns } ?: return null
     return RouteWitness(realColumns, ::boolValue, values::get, { exactIntValue(it).asFraction() })
-}
-
-private fun ExactWitness.withInts(realColumns: Int, ints: Array<BigInt>): ExactWitness = object : ExactWitness {
-    override fun at(column: Int): BigFraction = if (column < realColumns) {
-        this@withInts.at(column)
-    } else {
-        BigFraction.of(ints[column - realColumns], BIG_ONE)
-    }
-
-    override fun truth(boolVar: Int): Boolean = this@withInts.truth(boolVar)
-}
-
-private fun ExactWitness.withTruth(truth: (Int) -> Boolean): ExactWitness = object : ExactWitness {
-    override fun at(column: Int): BigFraction = this@withTruth.at(column)
-
-    override fun truth(boolVar: Int): Boolean = truth(boolVar)
 }
 
 // Reals first, then integer columns.

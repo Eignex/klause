@@ -278,24 +278,6 @@ class MpsModeTest {
     }
 
     @Test
-    fun `dropped small MPS coefficients should be reported with the flag that keeps them`() {
-        val source = sourceFile(
-            ".mps",
-            "ROWS\n N COST\n G R\nCOLUMNS\n X COST 1 R 1\n Y COST 1 R 1e-20\nRHS\n RHS R 0.1\nENDATA\n",
-        )
-        val warnings = ArrayList<String>()
-        val context = RunContext(diagnostic = { warnings += it })
-
-        captureStdout { MpsMode.newSession().load(source.absolutePath, context) }
-
-        val warning = warnings.single()
-        assertTrue(
-            "dropped 1 MPS constraint coefficients" in warning && "--source-small-coefficient 0" in warning,
-            warning,
-        )
-    }
-
-    @Test
     fun `mixed MPS presolve should keep a witness for an empty row within absolute tolerance`() {
         val text = solveSource(
             ".mps",
@@ -534,16 +516,41 @@ class MpsModeTest {
     }
 
     @Test
-    fun `a tolerance witness without an objective should print its source violation before its point`() {
-        val text = solveSource(
-            ".mps",
-            "ROWS\n E R\nCOLUMNS\n X R 3e10\nRHS\n RHS R 1e10\nBOUNDS\n UP B X 1\nENDATA\n",
-            "-e", "cp", "-p", "1",
-        )
+    fun `inactive big M rows should polish to unscaled declared feasibility tolerance`() {
+        val mps = """
+            NAME EGOUT_MINI
+            ROWS
+             N COST
+             E N1
+             E N2
+             E N3
+             L U1
+             L U2
+            COLUMNS
+             MARK 'MARKER' 'INTORG'
+             I1 COST 18.57 U1 -117.04
+             I2 COST 8.45 U2 -117.04
+             MARK 'MARKER' 'INTEND'
+             F1S COST 0.979 N1 1
+             F1 COST 0.034 N1 1
+             F1 N3 -1 U1 1
+             F2S COST 0.914 N2 1
+             F2 COST 0.016 N2 1
+             F2 N3 -1 U2 1
+            RHS
+             RHS N1 2.45
+             RHS N2 0.61
+            BOUNDS
+             UP B I1 1
+             UP B I2 1
+            ENDATA
+        """.trimIndent() + "\n"
 
-        val lines = text.lines()
-        val violation = lines.indexOfFirst { it.startsWith("c sourceViolation=") }
-        assertTrue(violation in 0 until lines.indexOfFirst { it.startsWith("v X=") }, text)
+        val text = solveSource(".mps", mps, "-e", "cp", "-p", "1")
+
+        assertTrue("s OPTIMUM FOUND" in text.lines(), text)
+        assertTrue(text.lines().none { it.startsWith("c feasibilityRowScale=") }, text)
+        assertTrue(text.lines().none { it.startsWith("c warning:") }, text)
     }
 
     @Test

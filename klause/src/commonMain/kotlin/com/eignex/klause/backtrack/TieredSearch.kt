@@ -1,19 +1,17 @@
 package com.eignex.klause.backtrack
 
-import com.eignex.klause.backtrack.selector.InputOrder
-import com.eignex.klause.backtrack.selector.LargestDomain
-import com.eignex.klause.backtrack.selector.LargestUpperBound
-import com.eignex.klause.backtrack.selector.MaxRegret
-import com.eignex.klause.backtrack.selector.SmallestDomain
-import com.eignex.klause.backtrack.selector.SmallestLowerBound
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
+import com.eignex.klause.backtrack.selector.firstOpenVariable
+import com.eignex.klause.backtrack.selector.highestOpenVariable
+import com.eignex.klause.backtrack.selector.primitiveUnassignOrNull
+import com.eignex.klause.backtrack.selector.randomOpenVariable
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.util.numbers.saturatedSub
 import kotlin.random.Random
 
 /**
@@ -75,6 +73,7 @@ class TieredVariableSelector(
     /** Completes the variables no tier owns once every tier is assigned. */
     val fallback: VariableSelector,
 ) : VariableSelector {
+    private val primitiveUnassign = fallback.primitiveUnassignOrNull()
 
     // Built per problem from its search annotations, then used for one search; not reused.
     override fun fresh() = this
@@ -88,54 +87,29 @@ class TieredVariableSelector(
 
     private fun pickInTier(tier: SearchTier, session: PropagationSession, rng: Random): VarRef? =
         when (tier.varSelect) {
-            TierVarSelect.InputOrder -> firstFree(tier, session)
-            TierVarSelect.RandomOrder -> randomFree(tier, session, rng)
-            TierVarSelect.SmallestDomain -> bestFree(tier, session, boolScore = -2L) { -it.valueCount }
-            TierVarSelect.LargestDomain -> bestFree(tier, session, boolScore = 2L) { it.valueCount }
-            TierVarSelect.SmallestLowerBound -> bestFree(tier, session, boolScore = 0L) { -it.min }
-            TierVarSelect.LargestUpperBound -> bestFree(tier, session, boolScore = 1L) { it.max }
-            TierVarSelect.MaxRegret -> bestFree(tier, session, boolScore = 1L) { it.higher(it.min) - it.min }
+            TierVarSelect.InputOrder -> session.firstOpenVariable(tier.boolVars, tier.intVars)
+            TierVarSelect.RandomOrder -> session.randomOpenVariable(rng, tier.boolVars, tier.intVars)
+            TierVarSelect.SmallestDomain -> bestOpen(tier, session, boolScore = 2L.inv()) { it.valueCount.inv() }
+            TierVarSelect.LargestDomain -> bestOpen(tier, session, boolScore = 2L) { it.valueCount }
+            TierVarSelect.SmallestLowerBound -> bestOpen(tier, session, boolScore = 0L.inv()) { it.min.inv() }
+            TierVarSelect.LargestUpperBound -> bestOpen(tier, session, boolScore = 1L) { it.max }
+            TierVarSelect.MaxRegret -> bestOpen(tier, session, boolScore = 1L) {
+                saturatedSub(it.higher(it.min), it.min)
+            }
         }
 
-    private fun firstFree(tier: SearchTier, session: PropagationSession): VarRef? {
-        for (v in tier.boolVars) if (session.needsBoolDecision(v)) return VarRef.Bool(v)
-        for (v in tier.intVars) if (session.needsIntDecision(v)) return VarRef.IntVar(v)
-        return null
-    }
-
-    private fun randomFree(tier: SearchTier, session: PropagationSession, rng: Random): VarRef? {
-        val candidates = ArrayList<VarRef>(tier.boolVars.size + tier.intVars.size)
-        for (v in tier.boolVars) if (session.needsBoolDecision(v)) candidates.add(VarRef.Bool(v))
-        for (v in tier.intVars) if (session.needsIntDecision(v)) candidates.add(VarRef.IntVar(v))
-        return if (candidates.isEmpty()) null else candidates[rng.nextInt(candidates.size)]
-    }
-
-    // `boolScore` is what `intScore` gives the domain {0, 1}; ties keep the earliest listed variable.
-    private inline fun bestFree(
+    // `boolScore` is what `intScore` gives the domain {0, 1}.
+    private inline fun bestOpen(
         tier: SearchTier,
         session: PropagationSession,
         boolScore: Long,
         intScore: (IntDomain) -> Long,
-    ): VarRef? {
-        var best: VarRef? = null
-        var bestScore = Long.MIN_VALUE
-        for (v in tier.boolVars) {
-            if (session.needsBoolDecision(v) && boolScore > bestScore) {
-                bestScore = boolScore
-                best = VarRef.Bool(v)
-            }
-        }
-        for (v in tier.intVars) {
-            val d = session.intDomain(v)
-            if (!session.needsIntDecision(v)) continue
-            val s = intScore(d)
-            if (s > bestScore) {
-                bestScore = s
-                best = VarRef.IntVar(v)
-            }
-        }
-        return best
-    }
+    ): VarRef? = session.highestOpenVariable(
+        tier.boolVars,
+        tier.intVars,
+        boolScore = { boolScore },
+        intScore = { intScore(session.intDomain(it)) },
+    )
 
     override fun onConflict(varRef: VarRef) = fallback.onConflict(varRef)
     override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) = fallback.onConflict(varRef, unsat)
@@ -143,6 +117,16 @@ class TieredVariableSelector(
     override fun onPropagation(implied: PropagationResult.Implied) = fallback.onPropagation(implied)
     override fun onRestart() = fallback.onRestart()
     override fun onSolution(snapshot: Sample) = fallback.onSolution(snapshot)
+    override val tracksUnassign: Boolean get() = fallback.tracksUnassign
+    override fun onUnassign(varRef: VarRef) = fallback.onUnassign(varRef)
+    internal fun onUnassignBool(varId: Int) {
+        val primitive = primitiveUnassign
+        if (primitive != null) primitive.onUnassignBool(varId) else fallback.onUnassign(VarRef.Bool(varId))
+    }
+    internal fun onUnassignInt(varId: Int) {
+        val primitive = primitiveUnassign
+        if (primitive != null) primitive.onUnassignInt(varId) else fallback.onUnassign(VarRef.IntVar(varId))
+    }
 }
 
 /**

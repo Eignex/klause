@@ -90,17 +90,7 @@ private fun prepareDefinedRows(
             meter.step()
             it
         }) return
-    for (column in 0 until state.model.n) {
-        meter.step()
-        for (entry in state.model.columnEntries(column)) {
-            meter.step()
-            if (!missing[entry.row] || entry.number.value.isZero) continue
-            meter.reserve(64L)
-            val integer = entry.number.exactLong()
-            val coefficient = if (integer == null) meter.read(entry.number.value) else entry.number.value
-            rows[entry.row].add(LpRowBoundTerm(column, coefficient, integer))
-        }
-    }
+    loadRowTerms(state, rows, missing, meter)
 }
 
 private fun fixedLogicalRow(state: LpExactState, row: Int): Boolean {
@@ -156,15 +146,7 @@ private fun projectDefinedRow(
         meter.reserve(64L)
         terms.add(LpRowBoundTerm(column, coefficient, null))
     }
-    val definingRows = support.toIntArray()
     val minimum = rowEndpointSum(state, terms, true, meter)
     val maximum = rowEndpointSum(state, terms, false, meter)
-    for (term in terms) {
-        meter.step()
-        if (term.column >= state.model.n || !state.model.column(term.column).integral) continue
-        projectRowBound(state, row, term, terms, minimum, true, meter, rhs,
-            definingRows = definingRows)?.let(completed::add)
-        projectRowBound(state, row, term, terms, maximum, false, meter, rhs,
-            definingRows = definingRows)?.let(completed::add)
-    }
+    projectRowBounds(state, row, terms, minimum, maximum, meter, completed, rhs, definingRows = support.toIntArray())
 }

@@ -71,8 +71,8 @@ class DimacsTest {
 
     @Test
     fun `a header whose clause count differs from the body should be rejected`() {
-        val ex = assertFailsWith<DimacsFormatException> { Dimacs.parse("p cnf 2 2\n1 0\n") }
-        assertTrue(ex.message?.contains("declares 2 clauses, found 1") == true)
+        assertFailsWith<DimacsFormatException> { Dimacs.parse("p cnf 2 2\n1 0\n") }
+        Dimacs.parse("p cnf 2 1\n1 0\n")
     }
 
     @Test
@@ -216,8 +216,8 @@ class DimacsTest {
 
     @Test
     fun `wcnf should validate the declared clause count`() {
-        val ex = assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 1 2 10\n1 1 0\n") }
-        assertTrue(ex.message?.contains("declares 2 clauses, found 1") == true)
+        assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 1 2 10\n1 1 0\n") }
+        Dimacs.parseWcnf("p wcnf 1 1 10\n1 1 0\n")
     }
 
     @Test
@@ -255,18 +255,16 @@ class DimacsTest {
 
     @Test
     fun `overflowing empty soft clause costs should be rejected`() {
-        val ex = assertFailsWith<DimacsFormatException> {
+        assertFailsWith<DimacsFormatException> {
             Dimacs.parseWcnf("4611686018427387904 0\n4611686018427387904 0\n")
         }
-
-        assertTrue("fixed objective cost" in ex.message.orEmpty(), ex.message.orEmpty())
+        Dimacs.parseWcnf("4611686018427387904 0\n4611686018427387903 0\n")
     }
 
     @Test
     fun `headerless wcnf should reject a literal whose magnitude exceeds the index range`() {
-        val ex = assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("1 -2147483648 0\n") }
-
-        assertTrue("literal index" in ex.message.orEmpty(), ex.message.orEmpty())
+        assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("1 -2147483648 0\n") }
+        Dimacs.parseWcnf("1 -1 0\n")
     }
 
     @Test
@@ -279,20 +277,20 @@ class DimacsTest {
 
     @Test
     fun `old wcnf should reject a literal beyond the declared variable count`() {
-        val ex = assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 2 1 10\n10 1 3 0\n") }
-        assertTrue(ex.message?.contains("out of range") == true, "unclear diagnostic: ${ex.message}")
+        assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 2 1 10\n10 1 3 0\n") }
+        Dimacs.parseWcnf("p wcnf 2 1 10\n10 1 2 0\n")
     }
 
     @Test
     fun `a negative wcnf weight should be rejected`() {
-        val ex = assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 1 1 10\n-1 1 0\n") }
-        assertTrue("non-negative" in ex.message.orEmpty(), ex.message.orEmpty())
+        assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 1 1 10\n-1 1 0\n") }
+        Dimacs.parseWcnf("p wcnf 1 1 10\n1 1 0\n")
     }
 
     @Test
     fun `a non-positive wcnf top should be rejected`() {
-        val ex = assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 1 0 0\n") }
-        assertTrue("top must be positive" in ex.message.orEmpty(), ex.message.orEmpty())
+        assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 1 0 0\n") }
+        Dimacs.parseWcnf("p wcnf 1 0 1\n")
     }
 
     @Test
@@ -331,6 +329,54 @@ class DimacsTest {
         fun shape(source: CharSource) = Dimacs.parse(source)
             .let { Triple(it.numBoolVars, it.clauses.size, it.triviallyUnsat) }
         assertEquals(shape(StringCharSource(text)), shape(perCharSource(text)))
+    }
+
+    @Test
+    fun `parseWcnf should not depend on source chunk boundaries`() {
+        val crlf = "\r" + "\n"
+        val legacy = listOf(
+            "c comment",
+            "% pre-header",
+            "p wcnf 3 4 10",
+            "  10\t1 -2 0  ",
+            "0 3 0",
+            "4 0",
+        ).joinToString(crlf) + "\n" + listOf("+5 -1 2 3 0", "%", "0", "").joinToString("\n")
+        val modern = listOf(
+            "c new format",
+            "h 1 -2 3 0",
+            "9223372036854775807 -3 0",
+        ).joinToString(crlf) + "\n" + listOf("7 0", "0 2 0").joinToString("\n") + crlf + "h 2 3 0"
+        for (text in listOf(legacy, modern)) {
+            val whole = Dimacs.parseWcnf(StringCharSource(text))
+            val chunked = Dimacs.parseWcnf(perCharSource(text))
+            assertEquals(whole.numOriginalBoolVars, chunked.numOriginalBoolVars, text)
+            assertEquals(whole.triviallyUnsat, chunked.triviallyUnsat, text)
+            assertEquals(whole.fixedCost, chunked.fixedCost, text)
+            assertEquals(whole.hardClauses.map { it.toList() }, chunked.hardClauses.map { it.toList() }, text)
+            assertEquals(
+                whole.softClauses.map { it.weight to it.literals.toList() },
+                chunked.softClauses.map { it.weight to it.literals.toList() },
+                text,
+            )
+        }
+    }
+
+    @Test
+    fun `parseWcnf should reject overflowing weights and malformed tokens`() {
+        val malformed = listOf(
+            "9223372036854775808 1 0\n",
+            "+ 1 0\n",
+            "-abc 1 0\n",
+            "1 2147483648 0\n",
+            "1 -2147483649 0\n",
+            "h 1 + 0\n",
+            "h 1 - 0\n",
+            "h 1 2a 0\n",
+        )
+        for (text in malformed) {
+            assertFailsWith<DimacsFormatException>(text) { Dimacs.parseWcnf(text) }
+        }
     }
 
     @Test

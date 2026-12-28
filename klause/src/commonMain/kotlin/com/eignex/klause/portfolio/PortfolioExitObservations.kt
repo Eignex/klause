@@ -5,6 +5,7 @@ import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.incompleteReason
 
 // Capture native exits before coordinator proof reinterpretation. The recorded cutoff and version
 // come from the worker's own reads so retirement observation performs no extra query or pool read.
@@ -28,11 +29,7 @@ internal class PortfolioExitObservations(size: Int) {
             is MinimizeResult.Unbounded -> "unbounded"
             null -> "paused"
         }
-        reasons[arm] = if (failure != null) null else when (result) {
-            is MinimizeResult.BestFound -> result.reason
-            is MinimizeResult.Unknown -> result.reason
-            else -> null
-        }
+        reasons[arm] = if (failure != null) null else result?.incompleteReason
     }
 
     fun solved(arm: Int, result: SolveResult?, failure: Throwable?) {

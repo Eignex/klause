@@ -112,6 +112,9 @@ private class MatrixRoundHost(
     // Lazy pure-clausal check to avoid allocating PresolveMatrix when only non-clausal passes touch SAT models.
     private var pureClausalChecked = false
     private var pureClausalValue = false
+    private var minLoadWork: Long =
+        problem.numBoolVars.toLong() + problem.numIntVars + problem.numRealVars + problem.factors.size
+    private var loadFailedOnOuterStop = false
 
     // Incremental O(delta) fixed-column trackers seeded when the matrix loads.
     private var reportedPinnedBool = DynamicBits(0)
@@ -149,14 +152,17 @@ private class MatrixRoundHost(
             if (obj != null && it.objective !== obj) it.setObjective(obj)
             return it
         }
-        if (token.admission != null) {
-            val minLoadWork = problem.numBoolVars.toLong() + problem.numIntVars + problem.numRealVars +
-                problem.factors.size
-            if (!token.fitsPresolveEntry(minLoadWork)) {
-                ctx.presolveBudget?.activeInvocation?.interrupted = true
-                return null
-            }
+        if (loadFailedOnOuterStop || stop()) {
+            loadFailedOnOuterStop = true
+            ctx.presolveBudget?.activeInvocation?.interrupted = true
+            return null
         }
+        val budget = ctx.presolveBudget
+        if (token.admission != null && !token.fitsPresolveEntry(minLoadWork)) {
+            budget?.activeInvocation?.interrupted = true
+            return null
+        }
+        val spentBefore = budget?.spent() ?: 0L
         val loaded = if (isFinite && finiteBase != null) {
             PresolveMatrixCodec.loadFinite(
                 finiteBase,
@@ -173,7 +179,16 @@ private class MatrixRoundHost(
                 foldSingleVar = false,
                 tuning = tuning,
             )
-        } ?: return null
+        }
+        if (loaded == null) {
+            if (stop()) {
+                loadFailedOnOuterStop = true
+            } else if (budget != null) {
+                val spent = budget.spent() - spentBefore
+                if (spent >= minLoadWork) minLoadWork = spent + 1L
+            }
+            return null
+        }
         matrix = loaded
         val cols = loaded.columns
         reportedPinnedBool = DynamicBits(cols.numBoolVars).apply {
@@ -279,13 +294,6 @@ private class MatrixRoundHost(
         }
     }
 
-    private fun isLinearSweepSlot(m: PresolveMatrix, slot: Int): Boolean {
-        if (!m.isLive(slot)) return false
-        if (m.isRow(slot) || m.isIndicatorSlot(slot)) return true
-        val f = m.factorOrNull(slot) ?: return false
-        return f !is Clause && f.linearForm != null
-    }
-
     private inline fun anyTouchedSlot(
         m: PresolveMatrix,
         cursor: MatrixChangeCursor,
@@ -328,8 +336,8 @@ private class MatrixRoundHost(
         val cursor = strengthenWatchCursor
         if (log.unchangedSince(cursor, bools = true, ints = true, reals = true)) return strengthenRevision
         val relevant = log.hasPendingIntCols(cursor) || log.hasPendingRealCols(cursor) ||
-            anyTouchedSlot(m, cursor) { isLinearSweepSlot(m, it) } ||
-            anySlotOfTouchedBools(m, cursor) { isLinearSweepSlot(m, it) }
+            anyTouchedSlot(m, cursor) { MatrixRowSweep.isSweepSlot(m, it) } ||
+            anySlotOfTouchedBools(m, cursor) { MatrixRowSweep.isSweepSlot(m, it) }
         m.syncCursor(cursor)
         if (relevant) strengthenRevision++
         return strengthenRevision
@@ -397,10 +405,7 @@ private class MatrixRoundHost(
             if (invocation?.input?.occurrences == null) {
                 invocation.recordEntries(m.liveSlotCount.toLong() + m.liveTermCount)
             }
-            val slotLogBefore = m.changeLog.slotLogSize
-            val boolLogBefore = m.changeLog.boolColLogSize
-            val intLogBefore = m.changeLog.intColLogSize
-            val realLogBefore = m.changeLog.realColLogSize
+            val passCursor = m.syncedCursor()
             val finiteReconstructsBefore = state.finiteReconstructs.size
 
             val result = pass.applyMatrix(m, state, ctx, token)
@@ -420,16 +425,10 @@ private class MatrixRoundHost(
             if (invocation != null) {
                 invocation.outputOccurrences = m.liveTermCount
             }
-            val tempCursor = MatrixChangeCursor(
-                slotPos = slotLogBefore,
-                boolColPos = boolLogBefore,
-                intColPos = intLogBefore,
-                realColPos = realLogBefore,
-            )
-            val touchedSlots = m.changeLog.drainSlotIds(tempCursor, m.slotCount) { m.isLive(it) }
-            val touchedBools = m.changeLog.drainBoolCols(tempCursor)
-            val touchedInts = m.changeLog.drainIntCols(tempCursor)
-            val touchedReals = m.changeLog.drainRealCols(tempCursor)
+            val touchedSlots = m.changeLog.drainSlotIds(passCursor, m.slotCount) { m.isLive(it) }
+            val touchedBools = m.changeLog.drainBoolCols(passCursor)
+            val touchedInts = m.changeLog.drainIntCols(passCursor)
+            val touchedReals = m.changeLog.drainRealCols(passCursor)
 
             var deltaUnits = touchedSlots.size.toLong()
             while (reportedPinnedBool.size < m.numBoolVars) reportedPinnedBool.add(false)
@@ -602,7 +601,9 @@ object Presolver {
         capability: PresolvePass.Capability,
     ): List<PresolvePass> {
         val base = config.problemPasses(context, capability)
-        val passes = if (config.emphasis == PresolveEmphasis.DEFAULT && problem.isClausal()) {
+        val passes = if (config.emphasis == PresolveEmphasis.DEFAULT && problem.isClausal() &&
+            context.linearObjective == null && context.objectiveBoolVars.isEmpty()
+        ) {
             val promoted = defaultClausalPasses.filter { pass ->
                 pass !in config.overrides &&
                     capability.supports(pass.capability) &&

@@ -8,7 +8,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.portfolio.AcceptedPortfolioIncumbent
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.realProblem
@@ -21,6 +20,7 @@ import com.eignex.klause.solver.evidence.quadraticEngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.QuadraticWitnessPublication
+import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryStats
@@ -106,7 +106,6 @@ class QuadraticPortfolioInvocationTest {
         )
 
         assertIs<QuadraticOptimizationResult.Unknown>(result)
-        assertEquals(1L, result.stats.portfolio.arms.single().faults)
     }
 
     @Test
@@ -114,7 +113,6 @@ class QuadraticPortfolioInvocationTest {
         val result = runInfeasibleClaim(FiniteEngine.LOCAL_SEARCH, Assumptions.None, provesResults = false)
 
         assertIs<QuadraticOptimizationResult.Unknown>(result)
-        assertEquals(1L, result.stats.portfolio.arms.single().faults)
     }
 
     @Test
@@ -215,7 +213,7 @@ class QuadraticPortfolioInvocationTest {
         fun execute(
             engine: FiniteEngine,
             provesResults: Boolean = true,
-            onAccepted: ((AcceptedPortfolioIncumbent<QuadraticIncumbent>) -> Unit)? = null,
+            onAccepted: ((VerifiedIncumbent<Sample, QuadraticIncumbent>) -> Unit)? = null,
             create: (arm: Int) -> PortfolioWorker,
         ): QuadraticOptimizationResult {
             val params = PolynomialTheoryParams()

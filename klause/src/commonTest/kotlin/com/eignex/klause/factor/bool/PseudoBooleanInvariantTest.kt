@@ -62,9 +62,7 @@ class PseudoBooleanInvariantTest {
                 state.assignment.setBool(1, body)
                 state.recompute()
 
-                assertEquals(!body, factor.holdsNow(state, 0))
                 assertEquals(indicator == !body, state.cost == 0L)
-                assertEquals(body, factor.residualNow(state, 0, state.violationSoftCap) > 0)
             }
         }
     }

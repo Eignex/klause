@@ -13,6 +13,7 @@ import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.VariableJumpInvariant
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -27,6 +28,8 @@ import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.remainderOf
+import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedSub
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLong
@@ -194,18 +197,14 @@ internal class ExactLinearInvariant(
         return degree(sum.candidate, sum.residual, aux, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val sum = sumOf(state, factorId)
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        val sum = sumOf(state, factorId).value
         val new = state.assignment.intValue(intVar)
-        val aux = aux(state)
-        val softCap = state.violationSoftCap
-        val before = degree(sum.value, sum.residual, aux, softCap)
         if (longCoeffs != null) {
-            sum.value.addDelta(longCoeffOf(intVar), oldValue, new)
+            sum.addDelta(longCoeffOf(intVar), oldValue, new)
         } else {
-            sum.value.addDelta(coeffOf(intVar), oldValue, new)
+            sum.addDelta(coeffOf(intVar), oldValue, new)
         }
-        return degree(sum.value, sum.residual, aux, softCap) - before
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -223,15 +222,9 @@ internal class ExactLinearInvariant(
         return nextDegree - state.factorDegree[factorId]
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
         val delta = boolDelta(state, boolVar, alreadyFlipped = true)
-        if (boolVar != activatorVar && delta == BIG_ZERO) return 0
-        val sum = sumOf(state, factorId)
-        val auxNow = aux(state)
-        val auxBefore = if (boolVar == activatorVar) !auxNow else auxNow
-        val before = degree(sum.value, sum.residual, auxBefore, state.violationSoftCap)
-        if (delta != BIG_ZERO) sum.value.add(delta)
-        return degree(sum.value, sum.residual, auxNow, state.violationSoftCap) - before
+        if (delta != BIG_ZERO) sumOf(state, factorId).value.add(delta)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
@@ -379,74 +372,40 @@ internal class ExactLinearInvariant(
         return doubleTarget(c, remaining.toDouble() / c.toDouble(), want)
     }
 
-    private fun longTarget(c: Long, remaining: Long, want: Boolean): Long? {
-        val positive = c > 0L
-        val floor = remaining.floorDiv(c)
-        val ceil = if (remaining % c == 0L) floor else floor + 1L
-        return when (op) {
-            LinearOp.EQ -> if (remaining % c == 0L) floor else null
+    private fun longTarget(c: Long, remaining: Long, want: Boolean): Long? = when (op) {
+        LinearOp.EQ -> if (remaining % c == 0L) remaining / c else null
 
-            LinearOp.LE -> when {
-                want -> if (positive) floor else ceil
-                positive -> floor + 1L
-                else -> ceil - 1L
-            }
-
-            LinearOp.GE -> when {
-                want -> if (positive) ceil else floor
-                positive -> ceil - 1L
-                else -> floor + 1L
-            }
-
-            LinearOp.NE -> null
+        LinearOp.LE, LinearOp.GE -> if (roundsDown(c > 0L)) {
+            remaining.floorDiv(c) + if (want) 0L else 1L
+        } else {
+            ceilDivLong(remaining, c) - if (want) 0L else 1L
         }
+
+        LinearOp.NE -> null
     }
 
-    private fun doubleTarget(c: Long, quotient: Double, want: Boolean): Long? {
-        if (quotient.isNaN()) return null
-        val positive = c > 0L
-        val floor = saturatedLong(floor(quotient))
-        val ceil = saturatedLong(ceil(quotient))
-        return when (op) {
-            LinearOp.EQ -> saturatedLong(round(quotient))
-
-            LinearOp.LE -> when {
-                want -> if (positive) floor else ceil
-                positive -> floor + if (floor == Long.MAX_VALUE) 0L else 1L
-                else -> ceil - if (ceil == Long.MIN_VALUE) 0L else 1L
-            }
-
-            LinearOp.GE -> when {
-                want -> if (positive) ceil else floor
-                positive -> ceil - if (ceil == Long.MIN_VALUE) 0L else 1L
-                else -> floor + if (floor == Long.MAX_VALUE) 0L else 1L
-            }
-
-            LinearOp.NE -> null
-        }
+    private fun doubleTarget(c: Long, quotient: Double, want: Boolean): Long? = when {
+        quotient.isNaN() || op == LinearOp.NE -> null
+        op == LinearOp.EQ -> round(quotient).toLong()
+        roundsDown(c > 0L) -> saturatedAdd(floor(quotient).toLong(), if (want) 0L else 1L)
+        else -> saturatedSub(ceil(quotient).toLong(), if (want) 0L else 1L)
     }
 
-    // `remaining` is bound minus the rest of the row. Mirrors snapLinearTarget.
-    private fun target(c: BigInt, remaining: BigInt, want: Boolean): BigInt? {
-        val positive = c > BIG_ZERO
-        return when (op) {
-            LinearOp.EQ -> if (remaining.remainderOf(c) == BIG_ZERO) remaining / c else null
+    // `remaining` is bound minus the rest of the row.
+    private fun target(c: BigInt, remaining: BigInt, want: Boolean): BigInt? = when (op) {
+        LinearOp.EQ -> if (remaining.remainderOf(c) == BIG_ZERO) remaining / c else null
 
-            LinearOp.LE -> when {
-                want -> if (positive) floorDiv(remaining, c) else ceilDiv(remaining, c)
-                positive -> floorDiv(remaining, c) + BIG_ONE
-                else -> ceilDiv(remaining, c) - BIG_ONE
-            }
-
-            LinearOp.GE -> when {
-                want -> if (positive) ceilDiv(remaining, c) else floorDiv(remaining, c)
-                positive -> ceilDiv(remaining, c) - BIG_ONE
-                else -> floorDiv(remaining, c) + BIG_ONE
-            }
-
-            LinearOp.NE -> null
+        LinearOp.LE, LinearOp.GE -> if (roundsDown(c > BIG_ZERO)) {
+            floorDiv(remaining, c) + if (want) BIG_ZERO else BIG_ONE
+        } else {
+            ceilDiv(remaining, c) - if (want) BIG_ZERO else BIG_ONE
         }
+
+        LinearOp.NE -> null
     }
+
+    // Whether a variable of this coefficient sign meets the inequality at or below the quotient.
+    private fun roundsDown(positive: Boolean): Boolean = (op == LinearOp.LE) == positive
 
     private companion object {
         fun saturated(value: BigInt): Long = when {
@@ -459,12 +418,6 @@ internal class ExactLinearInvariant(
             if (value.magnitudeBitLength() < Long.SIZE_BITS) magnitude(value.toLong()) else Long.MAX_VALUE
 
         fun clampExact(d: IntDomain, target: BigInt): Long = d.clamp(saturated(target))
-
-        fun saturatedLong(value: Double): Long = when {
-            value >= Long.MAX_VALUE.toDouble() -> Long.MAX_VALUE
-            value <= Long.MIN_VALUE.toDouble() -> Long.MIN_VALUE
-            else -> value.toLong()
-        }
 
         fun magnitude(value: Long): Long = if (value == Long.MIN_VALUE) Long.MAX_VALUE else abs(value)
     }

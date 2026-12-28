@@ -16,30 +16,48 @@ import kotlin.math.sqrt
 internal data class RealBox(
     val lower: Double = Double.NEGATIVE_INFINITY,
     val upper: Double = Double.POSITIVE_INFINITY,
-) {
-    val isEmpty: Boolean get() = lower.isNaN() || upper.isNaN() || lower > upper
-    val isBounded: Boolean get() = !isEmpty && lower.isFinite() && upper.isFinite()
-    val isPoint: Boolean get() = !isEmpty && lower == upper && lower.isFinite()
+) : OperandBox<RealBox> {
+    override val isEmpty: Boolean get() = lower.isNaN() || upper.isNaN() || lower > upper
+    override val isBounded: Boolean get() = !isEmpty && lower.isFinite() && upper.isFinite()
+    override val isPoint: Boolean get() = !isEmpty && lower == upper && lower.isFinite()
+    override val isZero: Boolean get() = lower == 0.0 && upper == 0.0
+    override val containsZero: Boolean get() = 0.0 in this
+    override val isPositive: Boolean get() = !isEmpty && lower > 0.0
+    override val isNegative: Boolean get() = !isEmpty && upper < 0.0
+    override val isNonnegative: Boolean get() = !isEmpty && lower >= 0.0
+    override val isNonpositive: Boolean get() = !isEmpty && upper <= 0.0
     val width: Double get() = if (isEmpty) 0.0 else upper - lower
 
     fun midpoint(): Double = lower * 0.5 + upper * 0.5
 
     operator fun contains(value: Double): Boolean = !isEmpty && value >= lower && value <= upper
 
-    fun intersect(other: RealBox): RealBox {
+    override fun isBelow(other: RealBox): Boolean = upper < other.lower
+
+    override fun intersect(other: RealBox): RealBox {
         if (isEmpty || other.isEmpty) return EMPTY
         val lo = maxOf(lower, other.lower)
         val hi = minOf(upper, other.upper)
         return if (lo > hi) EMPTY else RealBox(lo, hi)
     }
 
-    fun hull(other: RealBox): RealBox = when {
+    override fun hull(other: RealBox): RealBox = when {
         isEmpty -> other
         other.isEmpty -> this
         else -> RealBox(minOf(lower, other.lower), maxOf(upper, other.upper))
     }
 
-    fun negate(): RealBox = if (isEmpty) EMPTY else RealBox(-upper, -lower)
+    override fun negate(): RealBox = if (isEmpty) EMPTY else RealBox(-upper, -lower)
+
+    override fun openAbove(): RealBox = if (isEmpty) EMPTY else RealBox(lower, Double.POSITIVE_INFINITY)
+
+    override fun openBelow(): RealBox = if (isEmpty) EMPTY else RealBox(Double.NEGATIVE_INFINITY, upper)
+
+    override fun magnitude(): RealBox = if (isEmpty) EMPTY else RealBox(nearestMagnitude(), farthestMagnitude())
+
+    override fun minWith(other: RealBox): RealBox = RealBox(minOf(lower, other.lower), minOf(upper, other.upper))
+
+    override fun maxWith(other: RealBox): RealBox = RealBox(maxOf(lower, other.lower), maxOf(upper, other.upper))
 
     fun plusOutward(other: RealBox): RealBox {
         if (isEmpty || other.isEmpty) return EMPTY
@@ -53,16 +71,20 @@ internal data class RealBox(
     fun timesOutward(other: RealBox): RealBox {
         if (isEmpty || other.isEmpty) return EMPTY
         if ((isPoint && lower == 0.0) || (other.isPoint && other.lower == 0.0)) return ZERO
-        val p1 = productLower(lower, other.lower)
-        val p2 = productLower(lower, other.upper)
-        val p3 = productLower(upper, other.lower)
-        val p4 = productLower(upper, other.upper)
-        val q1 = productUpper(lower, other.lower)
-        val q2 = productUpper(lower, other.upper)
-        val q3 = productUpper(upper, other.lower)
-        val q4 = productUpper(upper, other.upper)
-        return RealBox(minOf(p1, p2, p3, p4), maxOf(q1, q2, q3, q4))
+        return overCorners(other, ::productLower, ::productUpper)
     }
+
+    /** The range over the four endpoint pairs of an operation that is monotone in each operand. */
+    inline fun overCorners(
+        other: RealBox,
+        down: (Double, Double) -> Double,
+        up: (Double, Double) -> Double,
+    ): RealBox = RealBox(
+        minOf(
+            down(lower, other.lower), down(lower, other.upper), down(upper, other.lower), down(upper, other.upper),
+        ),
+        maxOf(up(lower, other.lower), up(lower, other.upper), up(upper, other.lower), up(upper, other.upper)),
+    )
 
     fun nearestMagnitude(): Double = when {
         lower > 0.0 -> lower
@@ -158,11 +180,16 @@ internal data class ExactBox(
     val lower: BigFraction? = null,
     val upper: BigFraction? = null,
     val empty: Boolean = false,
-) {
-    val isEmpty: Boolean get() = empty || (lower != null && upper != null && lower > upper)
-    val isBounded: Boolean get() = !isEmpty && lower != null && upper != null
-    val isPoint: Boolean get() = isBounded && lower == upper
-    val hasStrictSign: Boolean get() = (lower != null && lower.signum() > 0) || (upper != null && upper.signum() < 0)
+) : OperandBox<ExactBox> {
+    override val isEmpty: Boolean get() = empty || (lower != null && upper != null && lower > upper)
+    override val isBounded: Boolean get() = !isEmpty && lower != null && upper != null
+    override val isPoint: Boolean get() = isBounded && lower == upper
+    override val isZero: Boolean get() = isPoint && lower == BigFraction.ZERO
+    override val containsZero: Boolean get() = BigFraction.ZERO in this
+    override val isPositive: Boolean get() = !isEmpty && lower != null && lower.signum() > 0
+    override val isNegative: Boolean get() = !isEmpty && upper != null && upper.signum() < 0
+    override val isNonnegative: Boolean get() = !isEmpty && lower != null && lower.signum() >= 0
+    override val isNonpositive: Boolean get() = !isEmpty && upper != null && upper.signum() <= 0
 
     operator fun contains(value: BigFraction): Boolean =
         !isEmpty && (lower == null || value >= lower) && (upper == null || value <= upper)
@@ -170,7 +197,9 @@ internal data class ExactBox(
     fun toEnclosure(): RationalEnclosure? =
         if (isBounded) RationalEnclosure(checkNotNull(lower), checkNotNull(upper)) else null
 
-    fun intersect(other: ExactBox): ExactBox {
+    override fun isBelow(other: ExactBox): Boolean = upper != null && other.lower != null && upper < other.lower
+
+    override fun intersect(other: ExactBox): ExactBox {
         if (isEmpty || other.isEmpty) return EMPTY
         val lo = when {
             lower == null -> other.lower
@@ -187,7 +216,7 @@ internal data class ExactBox(
         return if (lo != null && hi != null && lo > hi) EMPTY else ExactBox(lo, hi)
     }
 
-    fun hull(other: ExactBox): ExactBox = when {
+    override fun hull(other: ExactBox): ExactBox = when {
         isEmpty -> other
         other.isEmpty -> this
         else -> ExactBox(
@@ -198,20 +227,37 @@ internal data class ExactBox(
         )
     }
 
-    fun nearestMagnitude(): BigFraction = when {
+    private fun nearestMagnitude(): BigFraction = when {
         lower != null && lower > BigFraction.ZERO -> lower
         upper != null && upper < BigFraction.ZERO -> upper.negated()
         else -> BigFraction.ZERO
     }
 
-    fun farthestMagnitude(): BigFraction? {
+    private fun farthestMagnitude(): BigFraction? {
         if (lower == null || upper == null) return null
         val a = if (lower.signum() < 0) lower.negated() else lower
         val b = if (upper.signum() < 0) upper.negated() else upper
         return if (a >= b) a else b
     }
 
-    fun negate(): ExactBox = if (isEmpty) EMPTY else ExactBox(upper?.negated(), lower?.negated())
+    override fun negate(): ExactBox = if (isEmpty) EMPTY else ExactBox(upper?.negated(), lower?.negated())
+
+    override fun openAbove(): ExactBox = if (isEmpty) EMPTY else ExactBox(lower, null)
+
+    override fun openBelow(): ExactBox = if (isEmpty) EMPTY else ExactBox(null, upper)
+
+    override fun magnitude(): ExactBox = if (isEmpty) EMPTY else ExactBox(nearestMagnitude(), farthestMagnitude())
+
+    override fun minWith(other: ExactBox): ExactBox = ExactBox(
+        lower = when {
+            lower == null || other.lower == null -> null
+            lower <= other.lower -> lower
+            else -> other.lower
+        },
+        upper = if (upper == null || (other.upper != null && other.upper < upper)) other.upper else upper,
+    )
+
+    override fun maxWith(other: ExactBox): ExactBox = negate().minWith(other.negate()).negate()
 
     companion object {
         val ENTIRE = ExactBox(null, null)

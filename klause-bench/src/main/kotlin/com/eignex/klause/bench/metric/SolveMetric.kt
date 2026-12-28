@@ -46,7 +46,7 @@ internal data class SolveRecord(
     // To the best incumbent when optimizing, to the first solution when satisfying.
     val timeToBestMs: Long?,
     val timeToFirstFeasibleMs: Long? = null,
-    // Optimum proved, or search closed infeasible or exhausted.
+    // Optimum or unboundedness proved, or search closed infeasible or exhausted.
     val proven: Boolean,
     val stats: Map<String, String> = emptyMap(),
     // Arrival order; empty for single-engine solves.

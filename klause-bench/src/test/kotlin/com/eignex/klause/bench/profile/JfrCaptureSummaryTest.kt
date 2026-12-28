@@ -1,13 +1,10 @@
 package com.eignex.klause.bench.profile
 
-import com.eignex.lab.bench.BenchCase
-import com.eignex.lab.bench.BenchProtocol
 import com.eignex.lab.bench.BenchRequest
 import com.github.luben.zstd.Zstd
 import kotlinx.serialization.json.*
 import org.junit.jupiter.api.io.TempDir
 import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.CsvSource
 import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
 import java.nio.file.Files
@@ -54,29 +51,6 @@ class JfrCaptureSummaryTest {
     }
 
     @ParameterizedTest
-    @CsvSource("gzip-base64, false", "gzip-base64, true", "zstd-base64, false", "zstd-base64, true")
-    fun `capture payload and event selection survive the frozen case protocol`(codec: String, events: Boolean) {
-        val payload = "AAAA".repeat(100_000)
-        val request = BenchRequest(mapOf("source" to "retained/capture.jfr", "sha256" to "a".repeat(64),
-            codec to payload) + if (events) mapOf("events" to "true") else emptyMap())
-
-        val planned = JfrCaptureSummary.plan(request).single()
-        val frozen = BenchProtocol.json.encodeToString(BenchCase.serializer(), planned)
-        val restored = BenchProtocol.json.decodeFromString(BenchCase.serializer(), frozen)
-
-        assertEquals(payload, restored.parameters.getValue(codec))
-        assertEquals(if (events) "true" else null, restored.parameters["events"])
-    }
-
-    @Test
-    fun `invalid event selection fails before capture decoding`() {
-        val request = BenchRequest(mapOf("source" to "retained/capture.jfr", "sha256" to "a".repeat(64),
-            "gzip-base64" to "AAAA", "events" to "yes"))
-
-        assertFailsWith<IllegalArgumentException> { JfrCaptureSummary.plan(request) }
-    }
-
-    @ParameterizedTest
     @ValueSource(strings = ["gzip-base64", "zstd-base64"])
     fun `lossless capture transport preserves raw bytes`(codec: String) {
         val bytes = "retained capture bytes".toByteArray()
@@ -100,15 +74,6 @@ class JfrCaptureSummaryTest {
     fun `ambiguous capture codecs fail before decoding`() {
         val request = BenchRequest(mapOf("source" to "retained/capture.jfr", "sha256" to "a".repeat(64),
             "gzip-base64" to "AAAA", "zstd-base64" to "AAAA"))
-
-        assertFailsWith<IllegalArgumentException> { JfrCaptureSummary.plan(request) }
-    }
-
-    @ParameterizedTest
-    @ValueSource(strings = ["gzip-base64", "zstd-base64"])
-    fun `oversized encoded captures fail before decoding`(codec: String) {
-        val request = BenchRequest(mapOf("source" to "retained/capture.jfr", "sha256" to "a".repeat(64),
-            codec to "A".repeat(2_097_153)))
 
         assertFailsWith<IllegalArgumentException> { JfrCaptureSummary.plan(request) }
     }

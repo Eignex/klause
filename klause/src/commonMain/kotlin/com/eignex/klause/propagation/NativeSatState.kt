@@ -4,6 +4,7 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
+import com.eignex.klause.util.COLUMN_PROMOTION_MAX_BYTES
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.OriginCounts
 import com.eignex.util.arrays.emptyIntArray
@@ -23,6 +24,10 @@ internal class NativeSatState(
 
     private val baseFactors = state.problem.factors
     private val baseCount = baseFactors.size
+    private val baseClauseLits: Array<IntArray>? =
+        if (state.assignments.denseTruth != null && baseCount in 1..(COLUMN_PROMOTION_MAX_BYTES / Int.SIZE_BYTES)) {
+            Array(baseCount) { (baseFactors[it] as? Clause)?.literals ?: emptyIntArray() }
+        } else null
     private val boolTruth = checkNotNull(state.assignments.nativeTruth)
     private val reasons = state.booleanReasons
     private val sourceOnly = (preparedSeed != null).also { check(it == (preparedPositions != null)) }
@@ -41,25 +46,19 @@ internal class NativeSatState(
     private val learnedPayloads = NativeLearnedPayloads(state)
     private var learnedCount = 0
     private var permanentCount = 0
+    private var incrementalClauseCount = 0
     private var retiredCount = 0
     private val capCandidates = IntArrayList(1)
     private val capRanking = LearnedCapRanking(capCandidates)
-    private var defaultCapIndex: NativeCapIndex? = null
     private var capCalls = 0L
     private var capWork = 0L
     private var capVisits = 0L
-    internal val capWindowPending: Boolean get() = capRanking.hasPending || defaultCapIndex?.hasPending == true
+    internal val capWindowPending: Boolean get() = capRanking.hasPending
     internal val capPasses: Long get() = capRanking.passes
     internal val capTraversalVisits: Long get() = capVisits
-    internal val capContinuationCursor: Long
-        get() = defaultCapIndex?.takeUnless { it.bootstrapping && capRanking.hasPending }
-            ?.continuation ?: capRanking.continuationCursor
-    internal val capContinuationHeap: Long
-        get() = defaultCapIndex?.takeUnless { it.bootstrapping && capRanking.hasPending }
-            ?.continuationHeap ?: capRanking.continuationHeap
-    internal val capContinuationOperation: Long
-        get() = defaultCapIndex?.takeUnless { it.bootstrapping && capRanking.hasPending }
-            ?.continuationOperation ?: capRanking.continuationOperation
+    internal val capContinuationCursor: Long get() = capRanking.continuationCursor
+    internal val capContinuationHeap: Long get() = capRanking.continuationHeap
+    internal val capContinuationOperation: Long get() = capRanking.continuationOperation
     private var capBoundaryDefers = 0L
     private var capPreparationDefers = 0L
     private var capPendingReplayCalls = 0L
@@ -127,33 +126,29 @@ internal class NativeSatState(
         if (!sourceOnly) state.work += watchSeed.postingCount
     }
 
+    private fun baseLitsOf(h: Int): IntArray = baseClauseLits?.get(h) ?: (baseFactors[h] as Clause).literals
+
     private fun clauseLen(h: Int): Int =
-        if (h < baseCount) (baseFactors[h] as Clause).literals.size else learnedPayloads.length(h - baseCount)
+        if (h < baseCount) baseLitsOf(h).size else learnedPayloads.length(h - baseCount)
 
     private fun litOf(h: Int, k: Int): Int =
-        if (h < baseCount) (baseFactors[h] as Clause).literals[k] else learnedPayloads.literalAt(h - baseCount, k)
+        if (h < baseCount) baseLitsOf(h)[k] else learnedPayloads.literalAt(h - baseCount, k)
 
     internal fun hasClauseAntecedent(h: Int): Boolean = clauseLen(h) > 1
 
     internal fun fillClauseSlice(h: Int, out: ReasonSlice): Boolean {
-        if (h < baseCount) {
-            val lits = (baseFactors[h] as Clause).literals
-            out.data = lits
-            out.start = 0
-            out.end = lits.size
-            return true
-        }
+        if (h < baseCount) return out.cover(baseLitsOf(h))
         val index = h - baseCount
         val page = learnedPayloads.pageOrNull(index) ?: return false
         val slot = index and NativeLearnedPayloads.PAGE_MASK
         val len = if (slot < page.lengths.size) page.lengths[slot] else 0
         if (len == 0) return false
         val start = page.offsets[slot]
-        out.data = page.slab
-        out.start = start
-        out.end = start + len
-        return true
+        return out.cover(page.slab, start, start + len)
     }
+
+    internal fun fillAntecedentSlice(h: Int, out: ReasonSlice): Boolean =
+        fillClauseSlice(h, out) && out.end - out.start > 1
 
     internal fun antecedentsForVar(h: Int, variable: Int): IntArray? {
         if (h < baseCount) {
@@ -182,7 +177,9 @@ internal class NativeSatState(
 
     // An inactive epoch encodes the completed retirement count without retaining another cursor.
     private var watchCleanupEpoch = -1
-    private var watchCleanupSparse = false
+
+    // The retirement count when the scan of the current list began.
+    private var watchCleanupListEpoch = 0
 
     private var retiredMetadataCount = 0
 
@@ -244,7 +241,7 @@ internal class NativeSatState(
     }
 
     // Live postings keep their order, so the sweep that follows meets them as it would without the retired ones.
-    private fun dropRetiredPostings(lit: Int) {
+    private fun dropRetiredPostings(lit: Int): Int {
         var write = 0
         for (read in 0 until watches.size(lit)) {
             state.work++
@@ -264,6 +261,7 @@ internal class NativeSatState(
             watchCleanupIndex = 0
             watchCleanupScan = 0
         }
+        return write
     }
 
     private fun flagRetiredPostings(index: Int) {
@@ -279,28 +277,23 @@ internal class NativeSatState(
         if (retiredCount == 0) return
         if (watchCleanupEpoch < 0) {
             if (watchCleanupEpoch.inv() == retiredCount) return
-            val index = defaultCapIndex
-            val sparse = index?.hasIndexedRows == true && watchCleanupEpoch.inv() >= index.retirementBaseline
-            budget.visit(if (watchCleanupSparse == sparse) 4L else 5L)
+            budget.visit(4L)
             budget.visit(0L)
-            if (watchCleanupSparse != sparse) watchCleanupSparse = sparse
             watchCleanupEpoch = retiredCount
         }
         while (watchCleanupLiteral < watches.literalCount) {
-            val index = defaultCapIndex
-            val sparse = watchCleanupSparse && index?.hasIndexedRows == true &&
-                index.retirementBaseline <= watchCleanupEpoch
-            budget.visit(if (sparse) 5L else 4L)
+            budget.visit(4L)
             budget.visit(0L)
             val lit = watchCleanupLiteral
-            val epoch = watches.retirementEpoch(lit)
-            if (watchCleanupIndex >= watches.size(lit) ||
-                (sparse && watchCleanupIndex == 0 && watchCleanupScan == 0 && epoch == 0)
-            ) {
-                val clear = epoch != 0 && epoch <= watchCleanupEpoch
+            val holdsRetired = watches.holdsLearnedRetired(lit)
+            if (watchCleanupIndex == 0 && watchCleanupScan == 0) watchCleanupListEpoch = retiredCount
+            if (!holdsRetired || watchCleanupIndex >= watches.size(lit)) {
+                // A row retired since the scan began may own a posting before the cursor, so the flag stays for the
+                // sweep that row starts.
+                val clear = holdsRetired && watchCleanupListEpoch == retiredCount
                 budget.visit((if (watchCleanupScan == 0) 0L else 1L) + (if (clear) 1L else 0L))
                 budget.visit(0L)
-                if (clear) watches.setRetirementEpoch(lit, 0)
+                if (clear) watches.clearLearnedRetired(lit)
                 watchCleanupLiteral++
                 watchCleanupIndex = 0
                 watchCleanupScan = 0
@@ -401,7 +394,7 @@ internal class NativeSatState(
         val start: Int
         val len: Int
         if (h < baseCount) {
-            lits = (baseFactors[h] as Clause).literals
+            lits = baseLitsOf(h)
             start = 0
             len = lits.size
         } else {
@@ -419,6 +412,24 @@ internal class NativeSatState(
         state.conflictLevels = if (levels.isEmpty()) emptyIntArray() else levels.toIntArray()
     }
 
+    internal fun growBoolVars(newBoolVars: Int) {
+        watches.growLiterals(newBoolVars * 2)
+        pbRows?.growLiterals(newBoolVars * 2)
+    }
+
+    // Adds a permanent model clause (such as a core relaxation or totalizer clause) at root without counting
+    // it as a learned clause against the learned-clause cap or lifecycle telemetry.
+    internal fun addIncrementalClause(lits: IntArray): Int {
+        check(!sourceOnly)
+        val h = appendLearned(lits, lbd = 1, permanent = true, origin = INCREMENTAL_MODEL_ORIGIN, ownedLiterals = false)
+        incrementalClauseCount++
+        metadata[h - baseCount, NativeLearnedMetadata.STAGES] =
+            metadata[h - baseCount, NativeLearnedMetadata.STAGES] or 1
+        if (lits.size == 2) state.learned.binaryClauseCount++
+        attachClause(h, lits)
+        return h
+    }
+
     // Fires once against the current assignment: pins the sole non-false literal, flags a conflict when every
     // literal is false, else installs watches.
     fun addLearned(
@@ -433,6 +444,11 @@ internal class NativeSatState(
         val h = appendLearned(lits, lbd, permanent, origin, ownedLiterals)
         state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Admitted)
         state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Asserted)
+        attachClause(h, lits)
+        return h
+    }
+
+    private fun attachClause(h: Int, lits: IntArray) {
         val len = lits.size
         if (len == 1) {
             learnedUnits.add(h)
@@ -451,7 +467,7 @@ internal class NativeSatState(
             } else if (reasons.levelAt(Lit.variable(unitLit)) > 0) {
                 hasNonRootUnits = true
             }
-            return h
+            return
         }
         var w0 = -1
         var w1 = -1
@@ -475,7 +491,7 @@ internal class NativeSatState(
             addWatch(lits[second], h, lits[first], binary = binary)
             recordConflict(h)
             pendingConflict = true
-            return h
+            return
         }
         val second = if (w1 >= 0) {
             w1
@@ -488,9 +504,13 @@ internal class NativeSatState(
         addWatch(lits[second], h, lits[w0], binary = binary)
         if (w1 < 0) {
             val secondLevel = reasons.levelAt(Lit.variable(lits[second]))
-            if (!pinUnit(h, lits[w0], secondLevel)) pendingConflict = true // exactly one open literal — assert it
+            val wasUnassigned = binary && !state.boolAssignedAt(Lit.variable(lits[w0]))
+            if (!pinUnit(h, lits[w0], secondLevel)) {
+                pendingConflict = true // exactly one open literal — assert it
+            } else if (wasUnassigned) {
+                reasons.recordBinaryAntecedent(Lit.variable(lits[w0]), lits[second])
+            }
         }
-        return h
     }
 
     fun addLearnedPb(
@@ -518,6 +538,7 @@ internal class NativeSatState(
     }
 
     private fun ensurePbRows(): NativePbRows = pbRows ?: NativePbRows(state).also {
+        state.enableBoolPositionTracking()
         if (bindingFloor >= 0) it.beginBindingScope()
         pbRows = it
     }
@@ -548,18 +569,6 @@ internal class NativeSatState(
         lits: IntArray, lbd: Int, permanent: Boolean, origin: Int, ownedLiterals: Boolean,
     ): Int {
         val i = learnedCount
-        if (!permanent) defaultCapIndex?.let { index ->
-            repeat(index.admissionPages(capCandidates.size + 1).toInt()) {
-                val budget = index.activeBudget
-                if (budget == null) state.work += NATIVE_CAP_PAGE_WORK else {
-                    budget.atomic(NATIVE_CAP_PAGE_WORK, NATIVE_CAP_PAGE_BYTES)
-                    budget.visit(NATIVE_CAP_PAGE_WORK)
-                    budget.ready()
-                    budget.visit(0L)
-                }
-                index.reserveAdmission()
-            }
-        }
         state.work += learnedPayloads.admissionWork(lits.size)
         learnedPayloads.add(lits)
         state.checkBindingCurrent()
@@ -581,6 +590,7 @@ internal class NativeSatState(
 
     val count: Int get() = learnedCount
     val activeCount: Int get() = learnedCount - retiredCount
+    internal val incrementalCount: Int get() = incrementalClauseCount
     internal val isQuiescentAtRoot: Boolean
         get() = !pendingConflict && bcpHead == state.boolPinOrder.size && !state.runCancelled
     fun pbOverCap(cap: Int): Boolean = pbRows?.overCap(cap) == true
@@ -593,7 +603,6 @@ internal class NativeSatState(
         if (i !in 0 until learnedCount || retiredOf(i)) return
         val oldLbd = metadata[i, NativeLearnedMetadata.LBD]
         if (newLbd >= oldLbd) return
-        noteCapLbdMutation(i)
         metadata[i, NativeLearnedMetadata.LBD] = newLbd
         val key = metadata.admission(i)
         if (key < state.exportedLearnedAdmissions) state.lbdImprovedAdmissions.add(key)
@@ -604,43 +613,16 @@ internal class NativeSatState(
     fun tierOf(i: Int): ClauseTier = ClauseTier.entries[metadata[i, NativeLearnedMetadata.TIER]]
     fun setTierOf(i: Int, tier: ClauseTier) {
         if (retiredOf(i)) return
-        noteCapPolicyMutation(i)
         metadata[i, NativeLearnedMetadata.TIER] = tier.ordinal
     }
     fun usedOf(i: Int): Boolean = metadata[i, NativeLearnedMetadata.STAGES] and RECENT_USED != 0
     fun clearUsed(i: Int) {
         if (retiredOf(i)) return
-        noteCapPolicyMutation(i)
         metadata[i, NativeLearnedMetadata.STAGES] = metadata[i, NativeLearnedMetadata.STAGES] and RECENT_USED.inv()
     }
 
-    internal fun <T> withOwnershipBudget(budget: ReclamationPreparation, operation: () -> T): T {
-        val index = defaultCapIndex
-        return if (index == null) learnedPayloads.usingBudget(budget, operation)
-        else index.usingBudget(budget) { learnedPayloads.usingBudget(budget, operation) }
-    }
-
-    private fun chargeCapMutation(index: NativeCapIndex, units: Long) {
-        val budget = index.activeBudget
-        if (budget == null) state.work += units else {
-            budget.visit(units)
-            budget.visit(0L)
-        }
-    }
-
-    private fun noteCapPolicyMutation(row: Int) {
-        val index = defaultCapIndex ?: return
-        if (!index.hasIndexedRows || index.ownsClassification(row)) return
-        chargeCapMutation(index, 4L)
-        index.requestRescan()
-    }
-
-    private fun noteCapLbdMutation(row: Int) {
-        val index = defaultCapIndex ?: return
-        if (!index.hasIndexedRows || index.ownsClassification(row)) return
-        chargeCapMutation(index, 4L)
-        index.requestRepair()
-    }
+    internal fun <T> withOwnershipBudget(budget: ReclamationPreparation, operation: () -> T): T =
+        learnedPayloads.usingBudget(budget, operation)
 
     internal fun maintainCapWindow(
         cap: Int,
@@ -649,7 +631,6 @@ internal class NativeSatState(
         cancelled: () -> Boolean,
         canDrop: (Int) -> Boolean,
         keep: (Int) -> Boolean,
-        nativePolicy: NativeCapConfiguration? = null,
         retiredPerMille: Int = 0,
     ): Int {
         capCalls++
@@ -667,110 +648,28 @@ internal class NativeSatState(
         }
         try {
             budget.visit(0L, 64L)
-            withOwnershipBudget(budget) {
-                var index = defaultCapIndex
-                val stopping = index
-                if (stopping != null && (nativePolicy == null || stopping.cancelling)) {
-                    val stopped = stopping.usingBudget(budget) {
-                        stopping.abort(budget, capPolicy(budget, canDrop, keep, true))
-                    }
-                    if (stopped == NativeCapIndex.Completion.Aborted) {
-                        budget.visit(8L)
-                        budget.visit(0L)
-                        defaultCapIndex = null
-                    }
-                } else {
-                    if (nativePolicy != null && index == null && !capRanking.hasPending &&
-                        budget.supportsAtomic(NativeCapIndex.CREATION_WORK, NativeCapIndex.CREATION_WORK + 4L,
-                            NativeCapIndex.CREATION_BYTES + 64L)
-                    ) {
-                        budget.visit(CAP_ROW_INSPECTION_WORK)
-                        budget.visit(0L)
-                        budget.atomic(NativeCapIndex.CREATION_WORK, NativeCapIndex.CREATION_BYTES)
-                        budget.visit(NativeCapIndex.CREATION_WORK)
-                        budget.ready()
-                        budget.visit(0L)
-                        index = NativeCapIndex(capCandidates)
-                        defaultCapIndex = index
-                    }
-                    val active = index
-                    if (active != null && nativePolicy != null) {
-                        val preparationOnly = active.bootstrapping && !capRanking.hasPending &&
-                            learnedCount - retiredCount <= cap
-                        if (preparationOnly && !active.retiredHandlesPending) active.trimReservations(budget)
-                        else if (preparationOnly || (active.bootstrapping &&
-                                !budget.supportsAtomic(NATIVE_CAP_PAGE_WORK, NATIVE_CAP_PAGE_WORK,
-                                    NATIVE_CAP_PAGE_BYTES + 64L))) {
-                            budget.visit(8L)
-                            budget.visit(0L)
-                            defaultCapIndex = null
-                        } else {
-                            var reserved = true
-                            if (active.bootstrapping) {
-                                try {
-                                    active.reservePages(budget)
-                                } catch (_: ReclamationPreparation.Deferred) {
-                                    reserved = false
-                                    budget.visit(0L)
-                                }
-                            }
-                            if (!reserved || capRanking.hasPending) {
-                                if (capRanking.hasPending || learnedCount - retiredCount > cap) {
-                                    if (advanceCapRanking(cap, budget, canDrop, keep)) active.trimReservations(budget)
-                                }
-                            } else {
-                                val completion = active.usingBudget(budget) {
-                                    active.advance(cap, nativePolicy, budget, capPolicy(budget, canDrop, keep, true))
-                                }
-                                when (completion) {
-                                    NativeCapIndex.Completion.Pass -> capRanking.completedIndexedPass()
-                                    NativeCapIndex.Completion.Deferred -> capPreparationDefers++
-                                    else -> Unit
-                                }
-                            }
-                        }
-                    }
-                    if (defaultCapIndex == null &&
-                        (nativePolicy == null || capRanking.hasPending || learnedCount - retiredCount > cap)) {
-                        advanceCapRanking(cap, budget, canDrop, keep, retiredPerMille)
-                    }
-                }
+            val completed = withOwnershipBudget(budget) {
+                capRanking.advance(
+                    cap,
+                    permanentCount - incrementalClauseCount,
+                    budget,
+                    capPolicy(budget, canDrop, keep),
+                    retiredPerMille,
+                )
             }
+            if (completed) state.learnedCapPassAdmissions = state.nextLearnedAdmissionKey else capPreparationDefers++
         } catch (_: ReclamationPreparation.Deferred) {
             capPreparationDefers++
             // Heap steps and pending retirement keep their handles across roots.
         }
-        val pbRetired = pbRows?.reduce(
-            cap = cap,
-            tiered = nativePolicy?.tiered ?: true,
-            glueThreshold = nativePolicy?.glue ?: 2,
-            midThreshold = nativePolicy?.mid ?: 6,
-            retiredPerMille = retiredPerMille,
-        ) ?: 0
-        return (retiredCount - before) + pbRetired
-    }
-
-    private fun advanceCapRanking(
-        cap: Int,
-        budget: ReclamationPreparation,
-        canDrop: (Int) -> Boolean,
-        keep: (Int) -> Boolean,
-        retiredPerMille: Int = 0,
-    ): Boolean {
-        val completed =
-            capRanking.advance(cap, permanentCount, budget, capPolicy(budget, canDrop, keep), retiredPerMille)
-        if (!completed) capPreparationDefers++
-        return completed
+        return retiredCount - before
     }
 
     private fun capPolicy(
         budget: ReclamationPreparation,
         mayDrop: (Int) -> Boolean,
         retain: (Int) -> Boolean,
-        indexed: Boolean = false,
-    ): NativeIndexedCapPolicy = object : NativeIndexedCapPolicy {
-        override val activeCount: Int get() = learnedCount - retiredCount
-        override val retirementCount: Int get() = retiredCount
+    ): LearnedCapPolicy = object : LearnedCapPolicy {
         override fun alive(index: Int): Boolean = !retiredOf(index)
         private var prepared = -1
         private var protected = false
@@ -792,43 +691,18 @@ internal class NativeSatState(
             return true
         }
         override fun retire(index: Int): Boolean {
-            if (indexed && metadata[index, NativeLearnedMetadata.STAGES] and CAP_KEEP != 0) return false
             if (!mayDrop(index)) return false
-            val pinned = if (!indexed && index == prepared) protected else {
+            val pinned = if (index == prepared) protected else {
                 val length = literalCountOf(index)
                 budget.visit(8L)
                 budget.visit(0L)
                 capProtected(index, length)
             }
             if (pinned) return false
-            val watched = if (indexed && budget.supports(48L, 0L)) retiringWatchLiterals(index, budget) else {
-                if (indexed) defaultCapIndex?.prepareUntrackedRetirement(retiredCount + 1, budget)
-                -1L
-            }
             budget.visit(24L)
             budget.visit(0L)
-            markRetiredWatchLists(watched)
             retireStoredRow(index)
             return true
-        }
-        override fun classified(index: Int): Boolean =
-            metadata[index, NativeLearnedMetadata.STAGES] and CAP_CLASSIFIED != 0
-        override fun markClassification(index: Int, keep: Boolean): Boolean {
-            val flags = metadata[index, NativeLearnedMetadata.STAGES]
-            val tier = metadata[index, NativeLearnedMetadata.TIER]
-            budget.visit(0L)
-            metadata[index, NativeLearnedMetadata.STAGES] =
-                (flags and CAP_KEEP.inv()) or CAP_CLASSIFIED or (if (keep) CAP_KEEP else 0)
-            return tier == ClauseTier.MID.ordinal
-        }
-        override fun clearClassification(index: Int) {
-            if (retiredOf(index)) {
-                budget.visit(0L)
-                return
-            }
-            val flags = metadata[index, NativeLearnedMetadata.STAGES]
-            budget.visit(0L)
-            metadata[index, NativeLearnedMetadata.STAGES] = flags and (CAP_KEEP or CAP_CLASSIFIED).inv()
         }
     }
 
@@ -837,23 +711,6 @@ internal class NativeSatState(
     private fun capProtected(index: Int, length: Int): Boolean =
         length <= 1 || metadata[index, NativeLearnedMetadata.STAGES] and 2 != 0 ||
             metadata[index, NativeLearnedMetadata.BOOL_REASONS] > 0
-
-    private fun retiringWatchLiterals(index: Int, budget: ReclamationPreparation): Long {
-        budget.visit(8L)
-        val page = learnedPayloads.pageFor(index)
-        val slot = index and NativeLearnedPayloads.PAGE_MASK
-        val start = page.offsets[slot]
-        val slab = page.slab
-        val first = slab[start + metadata[index, NativeLearnedMetadata.WATCH_FIRST]]
-        val second = slab[start + metadata[index, NativeLearnedMetadata.WATCH_SECOND]]
-        return (second.toLong() shl 32) or (first.toLong() and 0xFFFFFFFFL)
-    }
-
-    private fun markRetiredWatchLists(watched: Long) {
-        if (watched < 0L) return
-        watches.setRetirementEpoch(watched.toInt(), retiredCount + 1)
-        watches.setRetirementEpoch((watched ushr 32).toInt(), retiredCount + 1)
-    }
 
     internal fun noteBoolReason(factor: Int, delta: Int) {
         if (NativePbRows.isNativePbFactor(factor)) {
@@ -900,15 +757,10 @@ internal class NativeSatState(
     }
 
     private fun retireRow(index: Int, budget: ReclamationPreparation) {
-        val owner = defaultCapIndex
-        if (owner?.hasIndexedRows == true) owner.prepareUntrackedRetirement(retiredCount + 1, budget)
-        budget.visit(40L + (owner?.retiredHandleInvalidationWork(index) ?: 0L))
+        budget.visit(40L)
         budget.visit(0L)
         retireStoredRow(index)
         capRanking.invalidateRetiredHandles()
-        val capIndex = defaultCapIndex
-        if (capIndex?.hasIndexedRows == false) defaultCapIndex = null
-        else capIndex?.invalidateRetiredHandle(index)
     }
 
     // Learned index of the first row admitted under the binding in force, or -1 outside one. [forget] keeps it on the
@@ -1023,11 +875,6 @@ internal class NativeSatState(
             state.learned.lifecycle.note(LearnedKind.Clause, LearnedStage.Consumed)
         }
         if (!usedOf(i)) {
-            val index = defaultCapIndex
-            if (index?.recordsUses == true && !retiredOf(i) && metadata[i, NativeLearnedMetadata.PERMANENT] == 0) {
-                chargeCapMutation(index, 8L)
-                index.recordUse(i)
-            }
             importUses.note(metadata[i, NativeLearnedMetadata.ORIGIN])
         }
         metadata[i, NativeLearnedMetadata.STAGES] = metadata[i, NativeLearnedMetadata.STAGES] or RECENT_USED
@@ -1037,7 +884,6 @@ internal class NativeSatState(
         learnedPayloads.prepareRemap(budget)
         metadata.prepareRemap(budget)
         budget.atomic(1L)
-        defaultCapIndex?.let { budget.atomic(it.resetWork + learnedCount.toLong() * 8L) }
         for (column in listOf(learnedUnits, rechecks, capCandidates)) budget.atomicCopy(column)
         watches.prepareReclamationStorage(budget)
     }
@@ -1109,7 +955,6 @@ internal class NativeSatState(
             val size = watches.size(lit)
             if (size == 0) continue
             state.work++
-            watches.setRetirementEpoch(lit, 1)
             if (retiredSurvivors) watches.markLearnedRetired(lit)
             var w = 0
             for (r in 0 until size) {
@@ -1134,21 +979,16 @@ internal class NativeSatState(
         watchCleanupIndex = 0
         watchCleanupScan = 0
         watchCleanupEpoch = -1
-        state.work++
-        watchCleanupSparse = false
 
         // A survivor's destination precedes its source, so moving references cannot overwrite unread rows.
         permanentCount = 0
+        incrementalClauseCount = 0
         retiredCount = 0
         mismatchedLevelLearnedPins = 0
         state.work += metadata.resetRetirements()
         retiredMetadataCount = 0
         capCandidates.clear()
         capRanking.reset()
-        defaultCapIndex?.let {
-            state.work += it.resetWork
-            it.reset()
-        }
         for (i in 0 until learnedCount) {
             state.work++
             val target = remap[i]
@@ -1158,12 +998,12 @@ internal class NativeSatState(
             if (metadata[target, NativeLearnedMetadata.STAGES] and MISMATCHED_LEVEL_PIN != 0) {
                 mismatchedLevelLearnedPins++
             }
-            if (defaultCapIndex != null && !retiredOf(target)) {
-                state.work += 8L
-                metadata[target, NativeLearnedMetadata.STAGES] =
-                    metadata[target, NativeLearnedMetadata.STAGES] and (CAP_KEEP or CAP_CLASSIFIED).inv()
+            if (metadata[target, NativeLearnedMetadata.PERMANENT] == 1) {
+                permanentCount++
+                if (metadata[target, NativeLearnedMetadata.ORIGIN] == INCREMENTAL_MODEL_ORIGIN) {
+                    incrementalClauseCount++
+                }
             }
-            if (metadata[target, NativeLearnedMetadata.PERMANENT] == 1) permanentCount++
             if (retiredOf(target)) {
                 retiredCount++
                 state.work += 8L
@@ -1378,16 +1218,16 @@ internal class NativeSatState(
 
     // Returns false on conflict.
     private fun propagateFalse(falseLit: Int, truthPage: ByteArray?): Boolean {
-        val cleaned = watches.holdsRetired(falseLit)
-        if (cleaned) dropRetiredPostings(falseLit)
-        val flat = watches.borrowContiguous(falseLit)
         val sourceStart = watches.sourceStart(falseLit)
         val sourceCapacity = watches.sourceCapacity(falseLit, sourceStart)
+        val size = watches.sizeForScan(falseLit, sourceCapacity)
+        val cleaned = size < 0
+        val initialSize = if (cleaned) dropRetiredPostings(falseLit) else size
+        val flat = watches.borrowContiguous(falseLit)
         // Posting and truth reads are charged once per exit instead of one ledger write each.
         var work = 0L
         // A replacement is non-false, so moving a watch can only shrink this literal's list.
-        var listSize = watches.size(falseLit, sourceCapacity)
-        val initialSize = listSize
+        var listSize = initialSize
         var wi = 0
         val falseLitLevel = reasons.levelAt(Lit.variable(falseLit))
         while (wi < listSize) {
@@ -1415,6 +1255,7 @@ internal class NativeSatState(
                     if (flat != null && (cleaned || initialSize != listSize)) trimWatchStorage(falseLit)
                     return false
                 }
+                reasons.recordBinaryAntecedent(Lit.variable(blocker), falseLit)
                 wi++
                 continue
             }
@@ -1424,7 +1265,7 @@ internal class NativeSatState(
             val litStart: Int
             val len: Int
             if (baseClause) {
-                lits = (baseFactors[h] as Clause).literals
+                lits = baseLitsOf(h)
                 litStart = 0
                 len = lits.size
             } else {
@@ -1549,8 +1390,6 @@ internal class NativeSatState(
     private companion object {
         const val RETIRED = 4
         const val RECENT_USED = 8
-        const val CAP_KEEP = 16
-        const val CAP_CLASSIFIED = 32
         const val MISMATCHED_LEVEL_PIN = 64
     }
 }

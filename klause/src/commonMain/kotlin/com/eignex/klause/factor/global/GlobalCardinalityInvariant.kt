@@ -10,7 +10,8 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.localsearch.forEachCandidate
+import com.eignex.klause.localsearch.ValueSample
+import com.eignex.klause.localsearch.firstCandidate
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.saturatedAdd
@@ -73,20 +74,16 @@ internal class GlobalCardinalityInvariant(
         return compressViolation(after, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val s = state.refPayload[factorId] as GccState
         val cur = state.assignment.intValue(intVar)
-        if (cur == oldValue) return 0
-        val beforeDeg = state.factorDegree[factorId]
+        if (cur == oldValue) return
         val occurrencesInXs = countPresentOccurrences(xs, intVar, state) { s, i -> presentGccInvFn(s, i) }
-        if (occurrencesInXs > 0) {
-            val oldIdx = coverIndexByValue.getOrDefault(oldValue, -1)
-            if (oldIdx >= 0) s.counts[oldIdx] -= occurrencesInXs
-            val curIdx = coverIndexByValue.getOrDefault(cur, -1)
-            if (curIdx >= 0) s.counts[curIdx] += occurrencesInXs
-        }
-        val afterDeg = rawDegree(state, s.counts, ovVar = -1, ovVal = 0L)
-        return compressViolation(afterDeg, state.violationSoftCap) - beforeDeg
+        if (occurrencesInXs == 0) return
+        val oldIdx = coverIndexByValue.getOrDefault(oldValue, -1)
+        if (oldIdx >= 0) s.counts[oldIdx] -= occurrencesInXs
+        val curIdx = coverIndexByValue.getOrDefault(cur, -1)
+        if (curIdx >= 0) s.counts[curIdx] += occurrencesInXs
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -107,10 +104,9 @@ internal class GlobalCardinalityInvariant(
         return compressViolation(after, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        if (presents.isEmpty()) return 0
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        if (presents.isEmpty()) return
         val s = state.refPayload[factorId] as GccState
-        val beforeDeg = state.factorDegree[factorId]
         for (i in presents.indices) {
             if (Lit.variable(presents[i]) != boolVar) continue
             val nowP = presentGccInvFn(state, i)
@@ -118,8 +114,6 @@ internal class GlobalCardinalityInvariant(
             if (coverIdx < 0) continue
             s.counts[coverIdx] += if (nowP) +1 else -1
         }
-        val afterDeg = rawDegree(state, s.counts, ovVar = -1, ovVal = 0L)
-        return compressViolation(afterDeg, state.violationSoftCap) - beforeDeg
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true
@@ -200,36 +194,18 @@ internal class GlobalCardinalityInvariant(
         val coverVal = cover[over]
         val slack = LongArrayList()
         for (j in cover.indices) if (j != over && counts[j] < upperCounts[j]) slack.add(cover[j])
-        val targets = LongArray(GCC_SLACK_TARGETS)
+        val targets = ValueSample(GCC_SLACK_TARGETS, state.rng)
         for (i in xs.indices) {
             if (!presentGccInvFn(state, i)) continue
             if (state.assignment.intValue(xs[i]) != coverVal) continue
             val d = state.rootDomains[xs[i]]
-            val filled = sampleAdmissible(state, slack, d, targets)
-            if (filled > 0) {
-                for (t in 0 until filled) sink.addChannelingIntSet(state, xs[i], targets[t])
-                continue
-            }
-            val fallback = outsideCoverValue(state, d) ?: otherValue(state, d, coverVal)
+            targets.clear()
+            for (k in 0 until slack.size) if (slack[k] in d) targets.offer(slack[k])
+            if (targets.propose(state, xs[i], sink)) continue
+            val fallback = outsideCoverValue(state, d)
+                ?: d.firstCandidate(state) { it != coverVal }
             if (fallback != null) sink.addChannelingIntSet(state, xs[i], fallback)
         }
-    }
-
-    private fun sampleAdmissible(state: LocalSearchState, values: LongArrayList, d: IntDomain, out: LongArray): Int {
-        var filled = 0
-        var seen = 0
-        for (vi in 0 until values.size) {
-            val value = values[vi]
-            if (value !in d) continue
-            seen++
-            if (filled < out.size) {
-                out[filled++] = value
-                continue
-            }
-            val r = state.rng.nextInt(seen)
-            if (r < out.size) out[r] = value
-        }
-        return filled
     }
 
     private fun upperCount(state: LocalSearchState, k: Int): Long {
@@ -240,17 +216,7 @@ internal class GlobalCardinalityInvariant(
     // An open cover leaves values outside it uncounted, so they absorb a holder without any bound.
     private fun outsideCoverValue(state: LocalSearchState, d: IntDomain): Long? {
         if (closed) return null
-        var pick: Long? = null
-        d.forEachCandidate(state.rng, state.tuning.wideDomainDraws) {
-            if (pick == null && !coverIndexByValue.containsKey(it)) pick = it
-        }
-        return pick
-    }
-
-    private fun otherValue(state: LocalSearchState, d: IntDomain, value: Long): Long? {
-        var pick: Long? = null
-        d.forEachCandidate(state.rng, state.tuning.wideDomainDraws) { if (pick == null && it != value) pick = it }
-        return pick
+        return d.firstCandidate(state) { !coverIndexByValue.containsKey(it) }
     }
 
     override fun proposeStructuredMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) = proposeRandomSwaps(

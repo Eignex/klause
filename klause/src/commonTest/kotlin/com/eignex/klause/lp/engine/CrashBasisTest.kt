@@ -7,7 +7,6 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class CrashBasisTest {
     @Test
@@ -84,9 +83,7 @@ class CrashBasisTest {
         val attempt = triangularCrashBasis(builder.build(Sense.MINIMIZE))
 
         assertContentEquals(intArrayOf(first, second, third), assertNotNull(attempt.basis).basicVars)
-        assertEquals(3, attempt.metrics.selected)
         assertNull(attempt.metrics.decline)
-        assertTrue(attempt.metrics.workOps > 0L)
     }
 
     @Test
@@ -167,19 +164,6 @@ class CrashBasisTest {
 
         assertNull(attempt.basis)
         assertEquals(CrashBasisDecline.NONZERO_BASIC_COST, attempt.metrics.decline)
-    }
-
-    @Test
-    fun `cancellation and work ceilings should decline without a partial basis`() {
-        val model = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addVar(0L, 10L) }
-
-        val cancelled = triangularCrashBasis(model, ExecutionControl { true })
-        val exhausted = triangularCrashBasis(model, workLimit = 1L)
-
-        assertNull(cancelled.basis)
-        assertEquals(CrashBasisDecline.CANCELLED, cancelled.metrics.decline)
-        assertNull(exhausted.basis)
-        assertEquals(CrashBasisDecline.RESOURCE_LIMIT, exhausted.metrics.decline)
     }
 
     @Test

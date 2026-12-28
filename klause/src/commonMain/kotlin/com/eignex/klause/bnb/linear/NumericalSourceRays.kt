@@ -5,6 +5,7 @@ import com.eignex.klause.factor.arithmetic.AbsStorage
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.reference
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearForm
@@ -17,18 +18,15 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.Relation
-import com.eignex.klause.lp.engine.Sense
-import com.eignex.klause.lp.engine.newLpSolver
 import com.eignex.klause.lp.relaxation.provesNumericalUnboundedWithinTolerance
-import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.mulExactOrNull
 import kotlin.math.abs
 import kotlin.math.floor
@@ -89,43 +87,13 @@ internal class NumericalSourceRays(
     @Suppress("ReturnCount")
     private fun descends(cone: Cone, point: Sample, stop: ExecutionControl): Boolean {
         if (costs.any { !it.isFinite() }) return false
-        val builder = LpBuilder()
-        for (column in 0 until size) {
-            builder.addRealVar(
-                lower = if (cone.falls[column]) -1.0 else 0.0,
-                upper = if (cone.rises[column]) 1.0 else 0.0,
-                cost = costs[column],
-            )
-        }
-        for (row in cone.rows) {
-            if (stop.stoppedAfter()) return false
-            builder.addRealRow(row.columns, row.coefficients, row.relation, 0.0)
-        }
-        val model = builder.build(Sense.MINIMIZE)
-        val feasibilityTolerance = policy.simplexFeasibilityTolerance()
-        val result = newLpSolver(
-            model,
-            cancellation = stop,
-            numericalDeductions = true,
-            feasibilityTolerance = feasibilityTolerance,
-            tuning = lpTuning.engine,
-        ).use { solver ->
-            val solved = solver.solve()
-            stop.charge(solver.lastMetrics.workOps)
-            solved
-        } ?: return false
-        if (!result.optimal || !result.objective.isFinite() || result.objective >= 0.0) return false
-        val ray = result.primal.integralRay(reals, stop) ?: return false
+        if (stop.stoppedAfter(cone.rows.size.toLong())) return false
+        val direction = coneDescent(costs, cone.falls, cone.rises, cone.rows, policy, lpTuning, stop) ?: return false
+        val ray = direction.integralRay(reals, stop) ?: return false
         return source.provesNumericalUnboundedWithinTolerance(
             objective, point, ray.reals, policy, stop, integers = ray.integers,
         )
     }
-
-    private class HomogeneousRow(
-        val columns: IntArray,
-        val coefficients: DoubleArray,
-        val relation: Relation,
-    )
 
     private class Cone(val falls: BooleanArray, val rises: BooleanArray, val rows: List<HomogeneousRow>) {
         override fun equals(other: Any?): Boolean =
@@ -165,19 +133,8 @@ internal class NumericalSourceRays(
                 val col = column(reference)
                 terms[col] = (terms[col] ?: 0.0) + scale
             }
-            val cols = IntArray(terms.size)
-            val coeffs = DoubleArray(terms.size)
-            var count = 0
-            for ((col, coeff) in terms) {
-                if (!coeff.isFinite()) return false
-                if (coeff == 0.0) continue
-                cols[count] = col
-                coeffs[count] = coeff
-                count++
-            }
-            if (count > 0) {
-                rows += HomogeneousRow(cols.copyOf(count), coeffs.copyOf(count), Relation.EQ)
-            }
+            val row = terms.homogeneousRow(Relation.EQ) ?: return false
+            if (row.columns.isNotEmpty()) rows += row
             return true
         }
 
@@ -254,9 +211,23 @@ internal class NumericalSourceRays(
         return true
     }
 
+    // The accumulated terms without the ones that cancel, or null when one left binary64.
+    private fun Map<Int, Double>.homogeneousRow(relation: Relation): HomogeneousRow? {
+        val columns = IntArray(size)
+        val coefficients = DoubleArray(size)
+        var count = 0
+        for ((column, coefficient) in this) {
+            if (!coefficient.isFinite()) return null
+            if (coefficient == 0.0) continue
+            columns[count] = column
+            coefficients[count] = coefficient
+            count++
+        }
+        return HomogeneousRow(columns.copyOf(count), coefficients.copyOf(count), relation)
+    }
+
     private class NumericalComparison(
-        val columns: IntArray,
-        val coefficients: DoubleArray,
+        val row: HomogeneousRow,
         val relation: LinearOp,
         val strict: Boolean,
         val bound: Double,
@@ -271,7 +242,7 @@ internal class NumericalSourceRays(
             } else {
                 val equil = absTol * maxOf(1.0, 2.0 * maxAbsCoeff)
                 val rel = relTol * maxOf(abs(bound), magnitude)
-                maxOf(equil, rel) + (columns.size + 4) * UNIT_ROUNDOFF * (magnitude + abs(bound))
+                maxOf(equil, rel) + (row.columns.size + 4) * UNIT_ROUNDOFF * (magnitude + abs(bound))
             }
             return when (relation) {
                 LinearOp.LE -> if (strict) activity < bound else activity <= bound + slack
@@ -282,13 +253,7 @@ internal class NumericalSourceRays(
         }
 
         fun addHomogeneous(rows: MutableList<HomogeneousRow>) {
-            if (columns.isEmpty()) return
-            val rel = when (relation) {
-                LinearOp.LE -> Relation.LE
-                LinearOp.GE -> Relation.GE
-                LinearOp.EQ, LinearOp.NE -> Relation.EQ
-            }
-            rows += HomogeneousRow(columns, coefficients, rel)
+            if (row.columns.isNotEmpty()) rows += row
         }
     }
 
@@ -306,64 +271,46 @@ internal class NumericalSourceRays(
         var activity = 0.0
         var magnitude = 0.0
         var maxAbsCoeff = 0.0
+        fun add(reference: Int, coefficient: Double, value: Double): Boolean {
+            val product = coefficient * value
+            if (!product.isFinite()) return false
+            activity += product
+            magnitude += abs(product)
+            maxAbsCoeff = maxOf(maxAbsCoeff, abs(coefficient))
+            if (Term.isReal(reference) || Term.isInt(reference)) {
+                val col = column(reference)
+                terms[col] = (terms[col] ?: 0.0) + coefficient
+            }
+            return true
+        }
         when (c) {
             is IntegerConstants -> {
                 boundD = c.bound.toDouble()
                 for (k in 0 until size) {
-                    val coeff = c.coeff(k).toDouble()
                     val r = ref(k)
-                    val value = termValue(r)
-                    val prod = coeff * value
-                    if (!prod.isFinite()) return null
-                    activity += prod
-                    magnitude += abs(prod)
-                    maxAbsCoeff = maxOf(maxAbsCoeff, abs(coeff))
-                    if (Term.isReal(r) || Term.isInt(r)) {
-                        val col = column(r)
-                        terms[col] = (terms[col] ?: 0.0) + coeff
-                    }
+                    if (!add(r, c.coeff(k).toDouble(), termValue(r))) return null
                 }
             }
             is RealConstants -> {
                 boundD = c.bound
                 if (!boundD.isFinite()) return null
                 for (k in 0 until size) {
-                    val rc = c.coefficientsAt(k)
-                    val local = c.localIndex(k)
-                    val start = rc.sourceStart(local)
-                    val end = if (local + 1 < rc.size) rc.sourceStart(local + 1) else rc.sourceSize
                     val r = ref(k)
                     val value = termValue(r)
-                    for (pos in start until end) {
-                        val coeff = rc.sourceAt(pos)
-                        if (!coeff.isFinite()) return null
-                        val prod = coeff * value
-                        if (!prod.isFinite()) return null
-                        activity += prod
-                        magnitude += abs(prod)
-                        maxAbsCoeff = maxOf(maxAbsCoeff, abs(coeff))
-                        if (Term.isReal(r) || Term.isInt(r)) {
-                            val col = column(r)
-                            terms[col] = (terms[col] ?: 0.0) + coeff
-                        }
+                    c.forEachSource(k) { coeff ->
+                        if (!coeff.isFinite() || !add(r, coeff, value)) return null
                     }
                 }
             }
             else -> return null
         }
-        val cols = IntArray(terms.size)
-        val coeffs = DoubleArray(terms.size)
-        var count = 0
-        for ((col, coeff) in terms) {
-            if (!coeff.isFinite()) return null
-            if (coeff == 0.0) continue
-            cols[count] = col
-            coeffs[count] = coeff
-            count++
+        val lpRelation = when (op) {
+            LinearOp.LE -> Relation.LE
+            LinearOp.GE -> Relation.GE
+            LinearOp.EQ, LinearOp.NE -> Relation.EQ
         }
-        return NumericalComparison(
-            cols.copyOf(count), coeffs.copyOf(count), op, strictSide, boundD, activity, magnitude, maxAbsCoeff,
-        )
+        val row = terms.homogeneousRow(lpRelation) ?: return null
+        return NumericalComparison(row, op, strictSide, boundD, activity, magnitude, maxAbsCoeff)
     }
 
     private fun Factor.references(): List<Int> =
@@ -371,11 +318,6 @@ internal class NumericalSourceRays(
 
     private fun column(reference: Int): Int =
         if (Term.isReal(reference)) Term.realVar(reference) else reals + Term.intVar(reference)
-}
-
-private fun Power.Coordinate.reference(): Int = when (this) {
-    is Power.Coordinate.Integer -> Term.ofIntVar(id.index)
-    is Power.Coordinate.Real -> Term.ofRealVar(id.index)
 }
 
 internal class ScaledNumericalRay(val reals: DoubleArray, val integers: LongArray) {
@@ -399,7 +341,7 @@ internal fun DoubleArray.integralRay(reals: Int, stop: ExecutionControl): Scaled
         val fraction = simplestLongFraction(this[reals + index] / largest, stop) ?: return null
         numerators[index] = fraction.first
         denominators[index] = fraction.second
-        val g = gcdLong(scale, fraction.second)
+        val g = gcdMagnitude(scale, fraction.second).toLong()
         scale = mulExactOrNull(scale / g, fraction.second) ?: return null
     }
     val intSteps = LongArray(intCount) { index ->
@@ -442,7 +384,7 @@ private fun simplestLongFraction(value: Double, stop: ExecutionControl): Pair<Lo
             val num = nextNumerator.toLong()
             val den = nextDenominator.toLong()
             if (den <= 0L) return null
-            val g = gcdLong(num, den)
+            val g = gcdMagnitude(num, den).toLong()
             val signed = if (value < 0.0) -(num / g) else num / g
             return signed to (den / g)
         }
@@ -452,15 +394,4 @@ private fun simplestLongFraction(value: Double, stop: ExecutionControl): Pair<Lo
         denominator = nextDenominator
         rest = 1.0 / remainder
     }
-}
-
-private fun gcdLong(left: Long, right: Long): Long {
-    var a = abs(left)
-    var b = abs(right)
-    while (b != 0L) {
-        val next = a % b
-        a = b
-        b = next
-    }
-    return a
 }

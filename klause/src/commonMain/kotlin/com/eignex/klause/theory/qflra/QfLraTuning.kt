@@ -3,10 +3,6 @@ package com.eignex.klause.theory.qflra
 // Every tuning constant of the linear theories that is not a float margin, in one place so that each can be read
 // against the others. The float margins are in `QfLraMargins.kt`.
 
-// Optional difference index: declined above this edge count, skipping optional guard propagation or falling back to
-// standard branching.
-internal const val MAX_DIFFERENCE_INDEX_EDGES: Int = 65_536
-
 // Difference guards poll external cancellation every DIFFERENCE_GUARD_POLL_INTERVAL units, and an attached work meter
 // after every debit.
 internal const val DIFFERENCE_GUARD_POLL_INTERVAL: Int = 64
@@ -23,6 +19,10 @@ internal const val ROOT_PATH_WORK_LIMIT: Long = 65_536L
 // split; wider intervals fall back to standard branching.
 internal const val RELATIVE_BRANCH_GRAPH_NODE_UNITS: Long = 32L
 internal const val RELATIVE_BRANCH_MAX_INTERVAL_WIDTH: Long = 255L
+
+// Edges of the difference problem up to which relative branches are added. Each one rebuilds the difference engine over
+// all edges; above this count standard branching runs instead.
+internal const val RELATIVE_BRANCH_MAX_EDGES: Int = 65_536
 
 // Integer branch levels from which a fractional point is tried by lattice reduction; standard splitting runs below.
 internal const val LATTICE_REDUCTION_THRESHOLD: Int = 4

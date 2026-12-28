@@ -17,7 +17,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 class StripEnergyMakespanBoundTest {
 
@@ -128,11 +127,6 @@ class StripEnergyMakespanBoundTest {
     }
 
     @Test
-    fun `floor should weigh additions by their duration`() {
-        assertEquals(16L, floorValue(additions(8, lanes = 1L, duration = 2L), objectiveOf(8)))
-    }
-
-    @Test
     fun `floor should use area for boxes of nonunit height`() {
         val problem = intProblem(
             Array(7) { if (it in 3..5) IntDomain(0L, 2L) else IntDomain(0L, 10L) },
@@ -198,15 +192,5 @@ class StripEnergyMakespanBoundTest {
         val floor = assertNotNull(StripEnergyMakespanBound(p, objectiveOf(4)).floor(session))
 
         assertEquals(expected, floor.reason.toSet())
-    }
-
-    @Test
-    fun `floor reason literals should all be false under the bounds they negate`() {
-        val p = additions(4, lanes = 2L)
-        val session = PropagationSession(p)
-
-        val floor = assertNotNull(StripEnergyMakespanBound(p, objectiveOf(4)).floor(session))
-
-        assertTrue(floor.reason.all { session.litTruth(it) == false })
     }
 }

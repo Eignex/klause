@@ -38,6 +38,7 @@ import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.validation.capturedRealAcceptance
+import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.suppressing
@@ -127,14 +128,9 @@ object PortfolioBuilder {
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
         }
-        val facts = when {
-            scorer != null -> ProblemFacts.ofScored(problem, profile, scenario.lpCeiling, observe, lpTuning)
-            weightedSource == null -> ProblemFacts.of(problem, profile, scenario.lpCeiling, objective, observe,
-                lpTuning)
-            else -> ProblemFacts.ofWeightedClauses(
-                problem, profile, scenario.lpCeiling, weightedSource.numSoftClauses > 0, observe, lpTuning,
-            )
-        }
+        val facts = ProblemFacts.of(
+            problem, profile, scenario.lpCeiling, objective, weightedSource, scorer, observe, lpTuning,
+        )
         val plan = PortfolioComposition.plan(scenario.inArithmeticOf(problem), facts)
         if (weightedSource == null && scenario.btPool != null &&
             plan.arms.any { it is BacktrackWorkerConfig && it.arm == BacktrackArm.CoreGuided } &&
@@ -150,13 +146,7 @@ object PortfolioBuilder {
         require(!scenario.earlyCoreAdmission || configs.any { it is CoreGuidedWorkerConfig }) {
             "core-early requires a roster that seats an eligible Boolean objective core worker"
         }
-        val strategies = configs.mapNotNull { config ->
-            when (config) {
-                is LocalSearchWorkerConfig -> ExecutionStrategy.LOCAL_SEARCH
-                is AlnsWorkerConfig -> ExecutionStrategy.ALNS
-                is BacktrackWorkerConfig, is CoreGuidedWorkerConfig -> null
-            }
-        }.toSet()
+        val strategies = configs.map { it.strategy }.filter { it != ExecutionStrategy.COMPLETE }.toSet()
         val deferredHints = scenario.cores == 1 && scenario.engine == EngineMix.MIXED &&
             strategies.isNotEmpty() && weightedSource == null && sourceHints != null
         val viewsProvider = lazy(LazyThreadSafetyMode.SYNCHRONIZED) {
@@ -166,8 +156,11 @@ object PortfolioBuilder {
         fun selectedSweep(): DefinitionalSweep? = viewsProvider.value?.sweep ?: definitionalSweep
         fun selectedObjective(): IncrementalObjective? = viewsProvider.value?.objective ?: lsObjective
         val count = maxOf(configs.size, scenario.cores)
+        // Clausal optimization (MaxSAT) runs core-guided search from the start as a primary complete worker
+        // instead of withholding it behind incumbent discovery and an auxiliary time cap.
+        val maxSat = profile.problemClass == ProblemClass.Sat && scenario.kind == Kind.COP
         val deferCore = scenario.engine == EngineMix.MIXED && scenario.btPool == null &&
-            (count > scenario.cores || scenario.cores == 1)
+            !maxSat && (count > scenario.cores || scenario.cores == 1)
         val clausePeers = (0 until count).count {
             val config = configs[it % configs.size]
             config is BacktrackWorkerConfig || config is CoreGuidedWorkerConfig
@@ -192,23 +185,18 @@ object PortfolioBuilder {
         ) else null
         val identity = weighted?.identity ?: ModelIdentity.of(problem, scorer?.objective ?: objective)
         return configs.mapIndexed { armId, config ->
-            val family = when (config) {
-                is BacktrackWorkerConfig, is CoreGuidedWorkerConfig -> ArmFamily.Backtrack
-                is LocalSearchWorkerConfig -> ArmFamily.LocalSearch
-                is AlnsWorkerConfig -> ArmFamily.Lns
-            }
-            val earlyCoreTrial = config is CoreGuidedWorkerConfig && deferCore && scenario.earlyCoreAdmission
-            val retainInitialProofCoverage = config is CoreGuidedWorkerConfig && deferCore
+            val family = config.strategy.family
             val auxiliaryProof = config is CoreGuidedWorkerConfig && deferCore
+            val earlyCoreTrial = auxiliaryProof && scenario.earlyCoreAdmission
             val improvementOnly = when {
-                config is CoreGuidedWorkerConfig && deferCore -> !scenario.earlyCoreAdmission
+                auxiliaryProof -> !scenario.earlyCoreAdmission
                 config is AlnsWorkerConfig && scenario.cores == 1 &&
                     scenario.engine == EngineMix.MIXED && scenario.kind == Kind.COP -> true
                 else -> armId >= plan.firstSolutionCount
             }
             val descriptor = descriptorFor(
                 config, armId, family, plan.seats[armId], problem, objective, scorer, weighted, pools, identity,
-                scenario, auxiliaryProof, earlyCoreTrial, retainInitialProofCoverage, improvementOnly,
+                scenario, auxiliaryProof, earlyCoreTrial, improvementOnly,
             )
             onEvent?.let { observe ->
                 val authority = when {
@@ -228,7 +216,7 @@ object PortfolioBuilder {
             }
             FinitePortfolioFactory(armId, family, descriptor) { index, seed, budget ->
                 val admitted = when {
-                    config is CoreGuidedWorkerConfig && deferCore -> when {
+                    config is CoreGuidedWorkerConfig && auxiliaryProof -> when {
                         scenario.diagnosticWorkLimit != null -> config.withWorkLimit(scenario.diagnosticWorkLimit)
                         scenario.reproducible -> config.withWorkLimit(
                             minOf(scenario.maxSliceWork, maxOf(scenario.sliceWork * 4L, 20_000L)),
@@ -239,41 +227,36 @@ object PortfolioBuilder {
                 }
                 val tuned = (budget?.let(admitted::withNodeBudget) ?: admitted)
                     .withCoreRefinement(scenario.coreRefinement)
-                val queried = if (onLpQuery != null && tuned is BacktrackWorkerConfig)
-                    tuned.withLpQueryObserver(onLpQuery) else tuned
-                val guided = if (onGuidance != null && queried is BacktrackWorkerConfig)
-                    queried.withGuidanceObserver(onGuidance) else queried
-                val rooted = if (onRootPoint != null && guided is BacktrackWorkerConfig)
-                    guided.withRootPointObserver(onRootPoint) else guided
-                val withTuning = when (rooted) {
-                    is BacktrackWorkerConfig -> rooted.withBnbTuning(bnbTuning)
-                        .withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
-                    is CoreGuidedWorkerConfig -> rooted.withBacktrackTuning(backtrackTuning)
-                        .withLpTuning(lpTuning)
-                    is LocalSearchWorkerConfig -> rooted.withLocalSearchTuning(localSearchTuning)
+                val configured = when (tuned) {
+                    is BacktrackWorkerConfig -> tuned
+                        .let { if (onLpQuery != null) it.withLpQueryObserver(onLpQuery) else it }
+                        .let { if (onGuidance != null) it.withGuidanceObserver(onGuidance) else it }
+                        .let { if (onRootPoint != null) it.withRootPointObserver(onRootPoint) else it }
+                        .withBnbTuning(bnbTuning).withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
+                        .let { if (onSession != null) it.withSessionObserver(onSession) else it }
+                    is CoreGuidedWorkerConfig -> tuned.withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
+                    is LocalSearchWorkerConfig -> tuned.withLocalSearchTuning(localSearchTuning)
                         .withLpEngineTuning(lpTuning.engine)
-                    is AlnsWorkerConfig -> rooted.withLocalSearchTuning(localSearchTuning)
+                    is AlnsWorkerConfig -> tuned.withLocalSearchTuning(localSearchTuning)
                         .withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
                 }
-                val bounded = if (onSession != null && withTuning is BacktrackWorkerConfig)
-                    withTuning.withSessionObserver(onSession) else withTuning
                 val worker = if (weighted != null) {
-                    weighted.materialize(bounded, index, armId, seed, scenario.lsLambda, onEvent)
+                    weighted.materialize(configured, index, armId, seed, scenario.lsLambda, onEvent)
                 } else {
-                    val usesHints = bounded is LocalSearchWorkerConfig || bounded is AlnsWorkerConfig
+                    val usesHints = family != ArmFamily.Backtrack
                     val site = WorkerSite(
                         problem, index, armId, seed, scenario.lsLambda,
                         if (usesHints) selectedSweep() else definitionalSweep,
                         onEvent, pools,
                     )
-                    if (scorer != null) bounded.materializeScored(site, scorer)
-                    else bounded.materialize(site, objective, if (usesHints) selectedObjective() else lsObjective)
+                    if (scorer != null) configured.materializeScored(site, scorer)
+                    else configured.materialize(site, objective, if (usesHints) selectedObjective() else lsObjective)
                 }
                 worker.bindEvidence(identity).also {
                     if (weighted != null) it.family = family
                     it.role = plan.seats[armId]
                     it.earlyCoreTrial = earlyCoreTrial
-                    it.retainInitialProofCoverage = retainInitialProofCoverage
+                    it.retainInitialProofCoverage = auxiliaryProof
                     it.improvementOnly = improvementOnly
                 }
                 worker
@@ -496,14 +479,9 @@ object PortfolioBuilder {
         scenario: PortfolioScenario,
         auxiliaryProof: Boolean,
         earlyCoreTrial: Boolean,
-        retainInitialProofCoverage: Boolean,
         improvementOnly: Boolean,
     ): PortfolioWorkerDescriptor {
-        val workerLabel = when (config) {
-            is BacktrackWorkerConfig, is CoreGuidedWorkerConfig -> "bt/${config.label}"
-            is LocalSearchWorkerConfig -> "ls/${config.label}"
-            is AlnsWorkerConfig -> "alns/${config.profile.label}"
-        }
+        val label = (config as? AlnsWorkerConfig)?.profile?.label ?: config.label
         val sampleParams = (config as? BacktrackWorkerConfig)?.recipe?.build(scenario.seed + 1000L + armId, null)
         val permitsSourceProofs = when (config) {
             is CoreGuidedWorkerConfig -> weighted != null ||
@@ -517,15 +495,15 @@ object PortfolioBuilder {
         val restartingSearch = sampleParams != null && (sampleParams.emaRestart ||
             sampleParams.adaptiveRestart || sampleParams.lubyRestartBase != null)
         return PortfolioWorkerDescriptor(
-            label = workerLabel,
+            label = "${config.strategy.labelPrefix}/$label",
             armId = armId,
             family = family,
-            withInstructions = config is LocalSearchWorkerConfig || config is AlnsWorkerConfig,
+            withInstructions = family != ArmFamily.Backtrack,
             backtrackArm = (config as? BacktrackWorkerConfig)?.arm,
             role = role,
             auxiliaryProof = auxiliaryProof,
             earlyCoreTrial = earlyCoreTrial,
-            retainInitialProofCoverage = retainInitialProofCoverage,
+            retainInitialProofCoverage = auxiliaryProof,
             improvementOnly = improvementOnly,
             restartingSearch = restartingSearch,
             controlsObjectiveCutoff = config is BacktrackWorkerConfig && objective != null,
@@ -541,6 +519,13 @@ object PortfolioBuilder {
         )
     }
 }
+
+private val WorkerConfig.strategy: ExecutionStrategy
+    get() = when (this) {
+        is BacktrackWorkerConfig, is CoreGuidedWorkerConfig -> ExecutionStrategy.COMPLETE
+        is LocalSearchWorkerConfig -> ExecutionStrategy.LOCAL_SEARCH
+        is AlnsWorkerConfig -> ExecutionStrategy.ALNS
+    }
 
 internal class FinitePortfolioFactory(
     val armId: Int,

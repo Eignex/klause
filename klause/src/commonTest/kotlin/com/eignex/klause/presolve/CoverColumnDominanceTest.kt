@@ -17,7 +17,6 @@ import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -59,24 +58,6 @@ class CoverColumnDominanceTest {
                 it.literals.contentEquals(intArrayOf(Lit.make(0, false)))
         })
         assertEquals(false, (finite.problem.rootDeductions as? PropagationResult.Implied)?.boolValueOrNull(0))
-    }
-
-    @Test
-    fun `a cover pin should fit the allowance when positive weights follow negative weights`() {
-        val expensive = 1024
-        val cheap = 1025
-        val clause = Clause(intArrayOf(Lit.make(expensive, true), Lit.make(cheap, true)))
-        val weights = LongArray(1026)
-        weights.fill(-1, fromIndex = 2, toIndex = 768)
-        weights[expensive] = 2
-        weights[cheap] = 1
-        val problem = Problem(weights.size, 0, emptyArray(), listOf(clause))
-        val context = PresolveContext.of(LinearObjective(boolWeights = weights))
-        val budget = PresolveBudget(2300)
-
-        val pins = pins(problem, context.objectiveBoolCoeffs, budget.orSpent(ExecutionControl.Never))
-
-        assertEquals(listOf(Lit.make(expensive, false)), pins.map { it.literals.single() })
     }
 
     @Test
@@ -279,7 +260,7 @@ class CoverColumnDominanceTest {
         val costs = (0 until width).associateWith { it.toLong() + 1L } +
             mapOf(width to 5L, width + 1 to 1L, width + 2 to 1L)
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        val resume = CoverDominanceResumeState()
+        val resume = PassResume()
 
         val firstBudget = PresolveBudget(6_000L)
         val first = CoverColumnDominance.pinOnMatrix(
@@ -309,7 +290,7 @@ class CoverColumnDominanceTest {
         ).finiteShape()
         val objective = assertNotNull(shape.linearObjective)
 
-        val prepared = PresolvePipeline.run(shape.problem, objective, PresolveConfig.DEFAULT, false)
+        val prepared = PresolvePipeline.run(shape.problem, objective, PresolveConfig.parse("off,+dual-fix"), false)
         val result = BacktrackSolver(prepared.problem.bake()).minimize(
             prepared.objective ?: objective,
             BacktrackParams(randomSeed = 0L),
@@ -317,7 +298,6 @@ class CoverColumnDominanceTest {
         val witness = prepared.reconstruct(assertNotNull(result.assignment))
 
         assertTrue(prepared.changed)
-        assertTrue("dual-fix" in prepared.stats.passes)
         assertFalse(witness.boolValue(0))
         assertTrue(witness.boolValue(1))
         assertEquals(1L, objective.evaluateLong(witness))

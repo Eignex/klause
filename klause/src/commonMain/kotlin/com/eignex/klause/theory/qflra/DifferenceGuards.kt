@@ -1,0 +1,289 @@
+package com.eignex.klause.theory.qflra
+
+import com.eignex.klause.arithmetic.difference.DifferenceEdge
+import com.eignex.klause.arithmetic.difference.DifferenceEngine
+import com.eignex.klause.arithmetic.difference.DifferenceLongScale
+import com.eignex.klause.arithmetic.difference.DifferencePathCompletion
+import com.eignex.klause.arithmetic.difference.DifferencePathScratch
+import com.eignex.klause.arithmetic.difference.DifferenceSystem
+import com.eignex.klause.ir.Lit
+import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.collections.IntArrayList
+
+// Theory propagation of open difference guards whose edge would close a negative cycle (or whose
+// disequality is refuted by entailed equality), following Cotton and Maler, "Fast and Flexible
+// Difference Constraint Propagation for DPLL(T)", SAT 2006, https://doi.org/10.1007/11814948_19.
+@Suppress("ReturnCount", "LongParameterList")
+internal class DifferenceGuards private constructor(
+    private val base: DifferenceSystem<*>,
+    private val engine: DifferenceEngine,
+    private val diseqSource: IntArray,
+    private val diseqTarget: IntArray,
+    private val diseqScaledBounds: LongArray?,
+    private val bucketStart: IntArray,
+    private val bucketEdge: IntArray,
+    private val bucketGuard: IntArray,
+    private val guardedDisequalities: IntArray,
+) {
+    private val openEdges = IntArrayList()
+    private val violatedEdges = IntArrayList()
+    private val scratch = DifferencePathScratch(base.numNodes)
+    private val premises = GuardPremises()
+    private var cursor = 0
+    private var sweptSinceChange = 0
+    private var diseqSwept = false
+    private var reset = true
+
+    fun retract() {
+        reset = true
+        sweptSinceChange = 0
+        diseqSwept = false
+        scratch.completion = DifferencePathCompletion.Declined
+    }
+
+    fun propagate(
+        changed: Boolean,
+        context: SearchContext,
+        owner: ExecutionControl,
+        imply: (Int, SearchExplanation) -> ComponentResult,
+        onImpliedEdge: ((Int, Int) -> Unit)? = null,
+        onImpliedDiseq: ((Int, Int) -> Unit)? = null,
+    ): ComponentResult {
+        val stop = DifferenceGuardStop(context, owner)
+        if (stop.forcePoll()) {
+            reset = true
+            scratch.completion = DifferencePathCompletion.Declined
+            return ComponentResult.Indeterminate
+        }
+        if (changed || reset) {
+            sweptSinceChange = 0
+            diseqSwept = false
+            reset = false
+        }
+        scratch.completion = DifferencePathCompletion.Declined
+        val result = sweep(context, stop, imply, onImpliedEdge, onImpliedDiseq)
+        if (result is ComponentResult.Indeterminate) {
+            reset = true
+            scratch.completion = DifferencePathCompletion.Declined
+        }
+        return result
+    }
+
+    private fun sweep(
+        context: SearchContext,
+        stop: DifferenceGuardStop,
+        imply: (Int, SearchExplanation) -> ComponentResult,
+        onImpliedEdge: ((Int, Int) -> Unit)?,
+        onImpliedDiseq: ((Int, Int) -> Unit)?,
+    ): ComponentResult {
+        var heads = 0
+        val numNodes = base.numNodes
+        while (sweptSinceChange < numNodes && heads < DIFFERENCE_GUARD_HEAD_SWEEP_BUDGET) {
+            if (stop()) return ComponentResult.Indeterminate
+            val origin = cursor
+            cursor = if (cursor + 1 < numNodes) cursor + 1 else 0
+            sweptSinceChange++
+            val first = bucketStart[origin]
+            val end = bucketStart[origin + 1]
+            if (first == end) continue
+            openEdges.clear()
+            for (visit in first until end) {
+                if (stop.stoppedAfter()) return ComponentResult.Indeterminate
+                if (context.boolValue(Lit.variable(bucketGuard[visit])) == null) {
+                    openEdges.add(bucketEdge[visit])
+                }
+            }
+            if (openEdges.isEmpty()) continue
+            heads++
+            val completion = engine.shortestPathsForOpenBucket(origin, openEdges, violatedEdges, scratch, stop)
+            if (violatedEdges.isEmpty()) {
+                if (completion == DifferencePathCompletion.Abandoned || stop()) return ComponentResult.Indeterminate
+                continue
+            }
+            if (stop.forcePoll()) return ComponentResult.Indeterminate
+            when (completion) {
+                DifferencePathCompletion.Abandoned -> return ComponentResult.Indeterminate
+                DifferencePathCompletion.Declined -> continue
+                DifferencePathCompletion.Completed -> Unit
+            }
+            for (i in 0 until violatedEdges.size) {
+                if (stop.stoppedAfter()) return ComponentResult.Indeterminate
+                val edge = violatedEdges[i]
+                val guard = base.edges[edge].guard
+                val src = engine.source[edge]
+                if (context.boolValue(Lit.variable(guard)) != null || !scratch.settled(src)) continue
+                stop.charge(3)
+                if (!engine.mayCloseNegativeCycle(origin, edge, scratch, stop)) continue
+                if (stop.forcePoll()) return ComponentResult.Indeterminate
+                val path = scratch.pathTo(src, engine.source, stop)
+                    ?: if (stop()) return ComponentResult.Indeterminate else continue
+                val reason = edgeReason(edge, path, context, stop)
+                    ?: if (stop()) return ComponentResult.Indeterminate else continue
+                if (stop.forcePoll()) return ComponentResult.Indeterminate
+                val negGuard = Lit.negate(guard)
+                val outcome = imply(negGuard, reason)
+                if (outcome !is ComponentResult.Consistent) {
+                    scratch.completion = DifferencePathCompletion.Declined
+                    return outcome
+                }
+                onImpliedEdge?.invoke(edge, negGuard)
+            }
+        }
+        scratch.completion = DifferencePathCompletion.Declined
+        if (guardedDisequalities.isNotEmpty() && !diseqSwept) {
+            val diseqResult = sweepDisequalities(context, stop, imply, onImpliedDiseq)
+            if (diseqResult != null) return diseqResult
+        }
+        return if (stop.forcePoll()) ComponentResult.Indeterminate else ComponentResult.Consistent
+    }
+
+    private fun sweepDisequalities(
+        context: SearchContext,
+        stop: DifferenceGuardStop,
+        imply: (Int, SearchExplanation) -> ComponentResult,
+        onImpliedDiseq: ((Int, Int) -> Unit)?,
+    ): ComponentResult? {
+        if (!engine.ensureZeroReducedScc(stop)) return ComponentResult.Indeterminate
+        for (idx in guardedDisequalities) {
+            if (stop.stoppedAfter()) return ComponentResult.Indeterminate
+            val disequality = base.disequalities[idx]
+            val guard = disequality.guard
+            if (context.boolValue(Lit.variable(guard)) != null) continue
+            val s = diseqSource[idx]
+            val t = diseqTarget[idx]
+            if (!engine.sameZeroReducedScc(s, t)) continue
+            if (!engine.potentialEquals(s, t, disequality.bound, diseqScaledBounds?.get(idx))) continue
+            val pathBack = engine.zeroReducedPath(t, s, stop)
+                ?: if (stop()) return ComponentResult.Indeterminate else continue
+            val pathForward = engine.zeroReducedPath(s, t, stop)
+                ?: if (stop()) return ComponentResult.Indeterminate else continue
+            val reason = disequalityReason(guard, pathBack, pathForward, context, stop)
+                ?: if (stop()) return ComponentResult.Indeterminate else continue
+            if (stop.forcePoll()) return ComponentResult.Indeterminate
+            val negGuard = Lit.negate(guard)
+            val outcome = imply(negGuard, reason)
+            if (outcome !is ComponentResult.Consistent) {
+                scratch.completion = DifferencePathCompletion.Declined
+                return outcome
+            }
+            onImpliedDiseq?.invoke(idx, negGuard)
+        }
+        diseqSwept = true
+        return null
+    }
+
+    private fun edgeReason(
+        edge: Int,
+        path: IntArray,
+        context: SearchContext,
+        stop: DifferenceGuardStop,
+    ): SearchExplanation? {
+        stop.charge(path.size * 2L + 1L)
+        if (stop.forcePoll()) return null
+        if (!engine.verifyNegativeCycle(edge, path, stop)) return null
+        premises.clear()
+        premises.add(base.edges[edge].guard)
+        for (step in path) {
+            if (stop.stoppedAfter()) return null
+            if (!premises.addHeld(base.edges[step].guard, context)) return null
+        }
+        stop.charge(premises.size.toLong())
+        return if (stop.forcePoll()) null else premises.explanation()
+    }
+
+    private fun disequalityReason(
+        diseqGuard: Int,
+        pathBack: IntArray,
+        pathForward: IntArray,
+        context: SearchContext,
+        stop: DifferenceGuardStop,
+    ): SearchExplanation? {
+        stop.charge((pathBack.size + pathForward.size) * 2L + 1L)
+        if (stop.forcePoll()) return null
+        premises.clear()
+        premises.add(diseqGuard)
+        if (!collectPathPremises(pathBack, context, stop) || !collectPathPremises(pathForward, context, stop)) {
+            return null
+        }
+        stop.charge(premises.size.toLong())
+        return if (stop.forcePoll()) null else premises.explanation()
+    }
+
+    private fun collectPathPremises(
+        path: IntArray,
+        context: SearchContext,
+        stop: ExecutionControl,
+    ): Boolean {
+        for (step in path) {
+            stop.charge(1)
+            if (stop() || step !in base.edges.indices || !engine.isActive(step)) return false
+            if (!premises.addHeld(base.edges[step].guard, context)) return false
+        }
+        return true
+    }
+
+    internal companion object {
+        @Suppress("LongParameterList")
+        fun create(
+            base: DifferenceSystem<*>,
+            engine: DifferenceEngine,
+            scale: DifferenceLongScale?,
+            diseqSource: IntArray,
+            diseqTarget: IntArray,
+            numBools: Int,
+            stop: ExecutionControl,
+        ): DifferenceGuards? {
+            val bucketStart = IntArray(base.numNodes + 1)
+            var guardedEdges = 0
+            for (edgeIndex in base.edges.indices) {
+                if (stop.stoppedAfter()) return null
+                val guard = base.edges[edgeIndex].guard
+                if (guard == DifferenceEdge.ALWAYS) continue
+                if (Lit.variable(guard) !in 0 until numBools) return null
+                bucketStart[engine.target[edgeIndex] + 1]++
+                guardedEdges++
+            }
+            val guardedDiseqList = IntArrayList()
+            for (index in base.disequalities.indices) {
+                if (stop.stoppedAfter()) return null
+                val guard = base.disequalities[index].guard
+                if (guard == DifferenceEdge.ALWAYS) continue
+                if (Lit.variable(guard) !in 0 until numBools) return null
+                guardedDiseqList.add(index)
+            }
+            if (guardedEdges == 0 && guardedDiseqList.isEmpty()) return null
+            if (stop.stoppedAfter(guardedEdges * 4L + base.numNodes * 16L)) return null
+            for (node in 1..base.numNodes) {
+                bucketStart[node] += bucketStart[node - 1]
+            }
+            val bucketEdge = IntArray(guardedEdges)
+            val bucketGuard = IntArray(guardedEdges)
+            val incoming = bucketStart.copyOf()
+            for (edgeIndex in base.edges.indices) {
+                if (stop.stoppedAfter()) return null
+                val guard = base.edges[edgeIndex].guard
+                if (guard != DifferenceEdge.ALWAYS) {
+                    val slot = incoming[engine.target[edgeIndex]]++
+                    bucketEdge[slot] = edgeIndex
+                    bucketGuard[slot] = guard
+                }
+            }
+            val prepared = DifferenceGuards(
+                base = base,
+                engine = engine,
+                diseqSource = diseqSource,
+                diseqTarget = diseqTarget,
+                diseqScaledBounds = scale?.disequalityBounds,
+                bucketStart = bucketStart,
+                bucketEdge = bucketEdge,
+                bucketGuard = bucketGuard,
+                guardedDisequalities = guardedDiseqList.toIntArray(),
+            )
+            return if (stop()) null else prepared
+        }
+    }
+}

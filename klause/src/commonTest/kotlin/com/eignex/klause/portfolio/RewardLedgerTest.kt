@@ -81,31 +81,18 @@ class RewardLedgerTest {
     }
 
     @Test
-    fun `glue clauses should earn only their growth`() {
-        val ledger = RewardLedger(1)
-        val progress = ProgressCredit(1)
-        val search = SearchStats(glueClauses = SumResult(3.0))
-        progress.observe(ledger, 0, SolveStats(search = search))
+    fun `root fixings already reached by a peer should earn nothing for a later arm`() {
+        val ledger = RewardLedger(2)
+        val progress = ProgressCredit(2)
+        progress.observe(ledger, 0, stats(rootFixed = 26.0))
         ledger.settle(0, 100)
+        ledger.resetPhase()
 
-        progress.observe(ledger, 0, SolveStats(search = search))
+        progress.observe(ledger, 1, stats(rootFixed = 26.0))
+        assertEquals(0.0, ledger.settle(1, 100))
 
-        assertEquals(mapOf("Glue" to 3.0), ledger.creditOf(0))
-    }
-
-    @Test
-    fun `a new search should earn its full clause count`() {
-        for (clauses in listOf(1.0, 3.0, 5.0)) {
-            val ledger = RewardLedger(1)
-            val progress = ProgressCredit(1)
-            progress.observe(ledger, 0, SolveStats(search = SearchStats(glueClauses = SumResult(3.0))))
-            ledger.settle(0, 100)
-
-            progress.startSearch(0)
-            progress.observe(ledger, 0, SolveStats(search = SearchStats(glueClauses = SumResult(clauses))))
-
-            assertEquals(mapOf("Glue" to 3.0 + clauses), ledger.creditOf(0), "clauses=$clauses")
-        }
+        progress.observe(ledger, 1, stats(rootFixed = 30.0))
+        assertEquals(1.0, ledger.settle(1, 100), 1e-9)
     }
 
     @Test
@@ -145,6 +132,20 @@ class RewardLedgerTest {
 
         assertEquals(0.0, ledger.settle(1, 100))
         assertEquals(1.0, ledger.settle(2, 100))
+    }
+
+    @Test
+    fun `withholding violation credit should ignore lower violation while keeping search progress`() {
+        val ledger = RewardLedger(1)
+        val progress = ProgressCredit(1)
+        progress.observe(ledger, 0, stats(violation = 8.0))
+        ledger.settle(0, 100)
+
+        progress.observe(ledger, 0, stats(violation = 2.0), creditViolation = false)
+        assertEquals(0.0, ledger.settle(0, 100))
+
+        progress.observe(ledger, 0, stats(rootFixed = 4.0, violation = 1.0), creditViolation = false)
+        assertEquals(1.0, ledger.settle(0, 100), 1e-9)
     }
 
     @Test

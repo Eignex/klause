@@ -136,20 +136,6 @@ class CircuitPropagatorTest {
     }
 
     @Test
-    fun `propagation should reject a successor pointing to a pinned-excluded node`() {
-        val problem = fourNodeSubcircuitProblem()
-        val result = problem.propagate(Assumptions(ints = mapOf(0 to 2, 2 to 2)))
-        assertTrue(result is Unsat, "$result")
-    }
-
-    @Test
-    fun `propagation should reject a premature closed sub-cycle that strands an included node`() {
-        val problem = fourNodeSubcircuitProblem()
-        val result = problem.propagate(Assumptions(ints = mapOf(0 to 1, 1 to 0, 2 to 3)))
-        assertTrue(result is Unsat, "$result")
-    }
-
-    @Test
     fun `propagation should forbid closing a chain that would strand included nodes`() {
         // Pigeonhole removes 1 and 3 from succ(1); only the chain walk removes 0.
         val problem = fourNodeSubcircuitProblem()

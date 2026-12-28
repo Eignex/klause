@@ -853,6 +853,11 @@ internal class DualSimplexPhase(
         val size = elig.size
         val target = delta - tolerance
         val greaterScratch = pricingScratch
+        fun finish(from: Int, remaining: Double, ratio: Double = ratioBuf[elig[from]]): EnteringChoice =
+            finishBoundFlipping(
+                elig, from, remaining, ratio, theoryCandidates,
+                ratioBuf, pivotRowEntry, leavingRow, enforced, model, numerical, zeroObjective,
+            )
         var lo = 0
         var hi = size
         var acc = 0.0
@@ -919,23 +924,13 @@ internal class DualSimplexPhase(
                     if (!last && range < Double.MAX_VALUE && acc + cap < target) {
                         acc += cap
                     } else {
-                        return finishBoundFlipping(
-                            elig, idx, delta - acc, ratioBuf[col], theoryCandidates,
-                            ratioBuf, pivotRowEntry, leavingRow, enforced, model, numerical, zeroObjective,
-                        )
+                        return finish(idx, delta - acc)
                     }
                 }
                 lo = greaterStart
                 if (lo >= hi) {
-                    if (hi < size) {
-                        hi = size
-                    } else {
-                        val last = size - 1
-                        return finishBoundFlipping(
-                            elig, last, delta - acc, ratioBuf[elig[last]], theoryCandidates,
-                            ratioBuf, pivotRowEntry, leavingRow, enforced, model, numerical, zeroObjective,
-                        )
-                    }
+                    if (hi == size) return finish(size - 1, delta - acc)
+                    hi = size
                 }
                 slowSplits = 0
                 continue
@@ -943,16 +938,10 @@ internal class DualSimplexPhase(
             acc += capEqual
             lo = greaterStart
             if (lo >= hi) {
-                if (hi < size) {
-                    hi = size
-                    slowSplits = 0
-                    continue
-                }
-                val last = size - 1
-                return finishBoundFlipping(
-                    elig, last, delta - acc, ratioBuf[elig[last]], theoryCandidates,
-                    ratioBuf, pivotRowEntry, leavingRow, enforced, model, numerical, zeroObjective,
-                )
+                if (hi == size) return finish(size - 1, delta - acc)
+                hi = size
+                slowSplits = 0
+                continue
             }
             slowSplits = if (nG > span - span / DUAL_BFRT_MIN_SHRINK_DIVISOR) slowSplits + 1 else 0
         }
@@ -975,10 +964,7 @@ internal class DualSimplexPhase(
             if (!last && range < Double.MAX_VALUE && acc + cap < target) {
                 acc += cap
             } else {
-                return finishBoundFlipping(
-                    elig, idx, delta - acc, ratioBuf[col], theoryCandidates,
-                    ratioBuf, pivotRowEntry, leavingRow, enforced, model, numerical, zeroObjective,
-                )
+                return finish(idx, delta - acc)
             }
         }
         if (hi < size) {
@@ -987,16 +973,9 @@ internal class DualSimplexPhase(
                 val r = ratioBuf[elig[k]]
                 if (r < minRatio) minRatio = r
             }
-            return finishBoundFlipping(
-                elig, hi, delta - acc, minRatio, theoryCandidates,
-                ratioBuf, pivotRowEntry, leavingRow, enforced, model, numerical, zeroObjective,
-            )
+            return finish(hi, delta - acc, minRatio)
         }
-        val last = size - 1
-        return finishBoundFlipping(
-            elig, last, delta - acc, ratioBuf[elig[last]], theoryCandidates,
-            ratioBuf, pivotRowEntry, leavingRow, enforced, model, numerical, zeroObjective,
-        )
+        return finish(size - 1, delta - acc)
     }
 
     private fun chooseRatioPivot(

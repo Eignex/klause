@@ -535,6 +535,41 @@ class SmtTermSessionTest {
     }
 
     @Test
+    fun `extensional model equality should equate redundant store without array disequality or sharing`() {
+        SmtTermSession().use { smt ->
+            val arrSort = SmtTermSort.Array(SmtTermSort.Int, SmtTermSort.Int)
+            val a = smt.declareConst("a", arrSort)
+            val i = smt.declareConst("i", SmtTermSort.Int)
+            val redundant = smt.store(a, i, smt.select(a, i))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertTrue(sat.model.areEqual(a, redundant))
+            assertEquals(sat.model.value(a), sat.model.value(redundant))
+        }
+    }
+
+    @Test
+    fun `extensional model equality should equate commuting stores and distinguish disequal arrays`() {
+        SmtTermSession().use { smt ->
+            val arrSort = SmtTermSort.Array(SmtTermSort.Int, SmtTermSort.Int)
+            val a = smt.declareConst("a", arrSort)
+            val b = smt.declareConst("b", arrSort)
+            val i = smt.declareConst("i", SmtTermSort.Int)
+            val j = smt.declareConst("j", SmtTermSort.Int)
+            smt.assertFormula(smt.distinct(listOf(i, j)))
+            smt.assertFormula(smt.distinct(listOf(a, b)))
+            val c1 = smt.store(smt.store(a, i, smt.intConst(1)), j, smt.intConst(2))
+            val c2 = smt.store(smt.store(a, j, smt.intConst(2)), i, smt.intConst(1))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertTrue(sat.model.areEqual(c1, c2))
+            assertEquals(sat.model.value(c1), sat.model.value(c2))
+            assertFalse(sat.model.areEqual(a, b))
+            assertNotEquals(sat.model.value(a), sat.model.value(b))
+        }
+    }
+
+    @Test
     fun `datatype occurs check should reject cycles through array fields`() {
         SmtTermSession().use { smt ->
             val d = SmtTermSort.Datatype("D")
@@ -681,6 +716,103 @@ class SmtTermSessionTest {
             limit = 500L
             work = 0L
             assertFailsWith<CancellationException> { smt.add(vars) }
+        }
+    }
+
+    @Test
+    fun `incremental declarations between checkSat calls should batch columns across push and pop`() {
+        SmtTermSession().use { smt ->
+            val x = smt.declareConst("x", SmtTermSort.Real)
+            smt.assertFormula(smt.ge(x, smt.realConst(1)))
+            val first = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertTrue(first.model.realValue(x) >= BigFraction.ONE)
+
+            smt.push()
+            val reals = List(32) { i -> smt.declareConst("r$i", SmtTermSort.Real) }
+            val ints = List(32) { i -> smt.declareConst("k$i", SmtTermSort.Int) }
+            for (i in reals.indices) {
+                smt.assertFormula(smt.ge(reals[i], smt.realConst(i.toLong())))
+                smt.assertFormula(smt.le(reals[i], smt.realConst(i + 1L)))
+                smt.assertFormula(smt.eq(ints[i], smt.intConst(i.toLong())))
+            }
+            smt.assertFormula(smt.ge(smt.add(listOf(reals.first(), reals.last())), smt.realConst(31)))
+            val second = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertEquals(BIG_ZERO, second.model.intValue(ints.first()))
+            assertEquals(bigIntOf(31), second.model.intValue(ints.last()))
+            smt.pop()
+
+            val postPop = List(32) { i -> smt.declareConst("p$i", SmtTermSort.Real) }
+            smt.assertFormula(smt.ge(postPop.last(), smt.realConst(5)))
+            smt.assertFormula(smt.lt(postPop.last(), smt.realConst(5)))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+        }
+    }
+
+    @Test
+    fun `root clauses and distinct over uninterpreted and datatype sorts preserve soundness across push and pop`() {
+        SmtTermSession().use { smt ->
+            val u = SmtTermSort.Uninterpreted("U")
+            val color = SmtTermSort.Datatype("Color")
+            smt.declareDatatypes(
+                listOf(
+                    SmtDatatypeDeclaration(
+                        sort = color,
+                        constructors = listOf(
+                            SmtDatatypeConstructor("red"),
+                            SmtDatatypeConstructor("green"),
+                            SmtDatatypeConstructor("blue"),
+                        ),
+                    ),
+                ),
+            )
+            val cs = List(5) { i -> smt.declareConst("u$i", u) }
+            val c = smt.declareConst("c", color)
+            val red = smt.construct(color, 0, emptyList())
+            val green = smt.construct(color, 1, emptyList())
+            val blue = smt.construct(color, 2, emptyList())
+
+            // Direct constructor tester applications constant-fold cleanly.
+            assertEquals(smt.boolConst(true), smt.isConstructor(red, 0))
+            assertEquals(smt.boolConst(false), smt.isConstructor(green, 0))
+
+            smt.assertRootDistinct(cs)
+            smt.assertRootClause(listOf(smt.isConstructor(c, 0), smt.isConstructor(c, 2)))
+            smt.assertFormula(smt.not(smt.eq(c, red)))
+
+            val sat = assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            val distinctVals = cs.map { sat.model.value(it) }.toSet()
+            assertEquals(5, distinctVals.size)
+            assertEquals("blue", sat.model.datatypeValue(c).constructor)
+
+            smt.push()
+            smt.assertFormula(smt.eq(cs[1], cs[4]))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            smt.push()
+            smt.assertFormula(smt.or(listOf(smt.eq(c, red), smt.eq(c, green))))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            smt.pop()
+
+            assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+            assertEquals(blue, smt.construct(color, 2, emptyList()))
+        }
+    }
+
+    @Test
+    fun `root distinctness conflict on already equated constants should persist across repeated queries`() {
+        SmtTermSession().use { smt ->
+            val u = SmtTermSort.Uninterpreted("U")
+            val a = smt.declareConst("a", u)
+            val b = smt.declareConst("b", u)
+            val c = smt.declareConst("c", u)
+
+            smt.assertFormula(smt.eq(a, b))
+            assertIs<SmtTermCheckResult.Satisfiable>(smt.checkSat())
+
+            smt.assertRootDistinct(listOf(a, b, c))
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
+            assertIs<SmtTermCheckResult.Unsatisfiable>(smt.checkSat())
         }
     }
 }

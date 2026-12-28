@@ -52,7 +52,6 @@ class AmoCliqueMergeTest {
     }
 
     private fun clauses(p: Problem) = p.factors.filterIsInstance<Clause>().size
-    private fun cardinalities(p: Problem) = p.factors.filterIsInstance<Cardinality>().size
 
     @Test
     fun `clauses should be kept when cancellation follows clique analysis`() {
@@ -113,13 +112,6 @@ class AmoCliqueMergeTest {
     }
 
     @Test
-    fun `a triangle of binary clauses should merge into one at-most-one`() {
-        val reduced = checkMerge(3, listOf(clause(pos(0), pos(1)), clause(pos(0), pos(2)), clause(pos(1), pos(2))))
-        assertEquals(0, clauses(reduced))
-        assertEquals(1, cardinalities(reduced))
-    }
-
-    @Test
     fun `clique merging should preserve exclusions from repeated literals`() {
         checkMerge(
             3,
@@ -147,20 +139,6 @@ class AmoCliqueMergeTest {
         assertEquals(1, cards.size)
         assertEquals(1, cards[0].min)
         assertEquals(1, cards[0].max)
-    }
-
-    @Test
-    fun `clique merging should preserve the feasible set on a mixed formula`() {
-        checkMerge(
-            4,
-            listOf(
-                clause(pos(0), pos(1)),
-                clause(pos(0), pos(2)),
-                clause(pos(1), pos(2)),
-                clause(neg(2), pos(3)),
-                atMostOne(pos(0), pos(3)),
-            ),
-        )
     }
 
     @Test

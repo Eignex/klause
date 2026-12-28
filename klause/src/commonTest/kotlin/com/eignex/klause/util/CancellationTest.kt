@@ -7,7 +7,6 @@ import kotlin.test.assertTrue
 import kotlin.time.Duration
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
-import kotlin.time.TimeSource
 
 class CancellationTest {
     @Test
@@ -19,8 +18,7 @@ class CancellationTest {
 
     @Test
     fun `an expired monotonic deadline should request a stop`() {
-        val stop = Cancellation.until( TimeSource.Monotonic.markNow() -
-            1.seconds)
+        val stop = Cancellation.after((-1).seconds)
 
         assertTrue(stop())
     }

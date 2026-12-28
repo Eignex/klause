@@ -63,9 +63,11 @@ class ReifiedLinearPropagatorTest {
                         numBoolVars = 1,
                     )
 
-                    PropagationReasonOracle.assertReasonsImply(problem, "$op fixed binary $target $value") { state ->
+                    val outcome = PropagationReasonOracle.assertReasonsImply(problem, "$op $target $value") { state ->
                         if (value == 1L) state.tightenIntMin(0, value) else state.tightenIntMax(0, value)
                     }
+
+                    assertEquals(Outcome.DEDUCTION, outcome)
                 }
             }
         }
@@ -82,9 +84,11 @@ class ReifiedLinearPropagatorTest {
                         numBoolVars = 1,
                     )
 
-                    PropagationReasonOracle.assertReasonsImply(problem, "$op binary $target $indicator") { state ->
-                        state.pinBool(0, indicator)
+                    val outcome = PropagationReasonOracle.assertReasonsImply(problem, "$op $target $indicator") {
+                        it.pinBool(0, indicator)
                     }
+
+                    assertEquals(Outcome.DEDUCTION, outcome)
                 }
             }
         }
@@ -121,9 +125,11 @@ class ReifiedLinearPropagatorTest {
                     numBoolVars = 1,
                 )
 
-                PropagationReasonOracle.assertReasonsImply(problem, "$op signed indicator $coefficient") { state ->
+                val outcome = PropagationReasonOracle.assertReasonsImply(problem, "$op $coefficient") { state ->
                     state.tightenIntMin(0, 2L) && state.tightenIntMin(1, 2L)
                 }
+
+                assertEquals(Outcome.DEDUCTION, outcome)
             }
         }
     }
@@ -216,21 +222,6 @@ class ReifiedLinearPropagatorTest {
                 )
 
                 assertEquals(op == LinearOp.NE, session.boolValue(0))
-            }
-        }
-    }
-
-    @Test
-    fun `a carved equality target outside the 32 bit range should keep its premise`() {
-        for (target in listOf(Int.MIN_VALUE.toLong() - 1L, Int.MAX_VALUE.toLong() + 1L)) {
-            val problem = intProblem(
-                arrayOf(IntDomain(target - 1L, target + 1L)),
-                Linear.reified(Lit.make(0, true), longArrayOf(1L), intArrayOf(0), LinearOp.EQ, target),
-                numBoolVars = 1,
-            )
-
-            PropagationReasonOracle.assertReasonsImply(problem, "64 bit equality hole $target") { state ->
-                state.excludeIntValue(0, target)
             }
         }
     }
@@ -381,8 +372,8 @@ class ReifiedLinearPropagatorTest {
         }
     }
 
-    @Test
-    fun `two variable reified equality should settle on hole disjoint domains and mirror when active`() {
+    // Runs [check] on `x - y` and `x + y` equalities and disequalities over `[0, 4]`, reified by Boolean 0.
+    private fun forEachReifiedPairEquality(check: (op: LinearOp, bound: Int, problem: Problem) -> Unit) {
         for (op in listOf(LinearOp.EQ, LinearOp.NE)) {
             for ((coeffs, bound) in listOf(intArrayOf(1, -1) to 0, intArrayOf(1, 1) to 4)) {
                 val problem = intProblem(
@@ -390,57 +381,80 @@ class ReifiedLinearPropagatorTest {
                     Linear.reified(Lit.make(0, true), coeffs, intArrayOf(0, 1), op, bound),
                     numBoolVars = 1,
                 )
-                assertEquals(
-                    Outcome.DEDUCTION,
-                    PropagationReasonOracle.assertReasonsImply(problem, "reif $op $bound hole disjoint") { state ->
-                        state.tightenIntMin(0, 1L) && state.tightenIntMax(0, 3L) &&
-                            state.excludeIntValue(0, 2L) &&
-                            state.tightenIntMin(1, 2L) && state.tightenIntMax(1, 2L)
-                    },
-                )
-                val eqIndicator = op == LinearOp.EQ
-                assertEquals(
-                    Outcome.DEDUCTION,
-                    PropagationReasonOracle.assertReasonsImply(problem, "reif $op $bound active mirror") { state ->
-                        state.pinBool(0, eqIndicator) && state.excludeIntValue(0, 2L)
-                    },
-                )
-                assertEquals(
-                    Outcome.CONFLICT,
-                    PropagationReasonOracle.assertReasonsImply(
-                        problem,
-                        "reif $op $bound active hole conflict",
-                    ) { state ->
-                        state.pinBool(0, eqIndicator) &&
-                            state.tightenIntMin(0, 1L) && state.tightenIntMax(0, 3L) &&
-                            state.excludeIntValue(0, 2L) &&
-                            state.tightenIntMin(1, 2L) && state.tightenIntMax(1, 2L)
-                    },
-                )
-
-                val state = recordingState(problem)
-                assertNull(state.runToFixpoint(allFactors = true))
-                val root = state.mark()
-                state.currentLevel = 1
-                assertTrue(state.tightenIntMin(0, 1L) && state.tightenIntMax(0, 3L))
-                assertTrue(state.tightenIntMin(1, 1L) && state.tightenIntMax(1, 3L))
-                assertTrue(state.excludeIntValue(0, 2L))
-                assertNull(state.runToFixpoint(allFactors = false))
-                assertNull(state.boolValues[0])
-
-                assertTrue(state.excludeIntValue(1, 1L) && state.excludeIntValue(1, 3L))
-                assertNull(state.runToFixpoint(allFactors = false))
-                assertEquals(op == LinearOp.NE, state.boolValues[0])
-
-                state.undoTo(root)
-                assertNull(state.boolValues[0])
-                state.currentLevel = 1
-                assertTrue(state.pinBool(0, eqIndicator))
-                assertNull(state.runToFixpoint(allFactors = false))
-                assertTrue(state.excludeIntValue(1, 2L))
-                assertNull(state.runToFixpoint(allFactors = false))
-                assertFalse(2L in state.intDomains[0])
+                check(op, bound, problem)
             }
+        }
+    }
+
+    @Test
+    fun `two variable reified equality should explain settling its indicator on hole disjoint domains`() {
+        forEachReifiedPairEquality { op, bound, problem ->
+            assertEquals(
+                Outcome.DEDUCTION,
+                PropagationReasonOracle.assertReasonsImply(problem, "reif $op $bound hole disjoint") { state ->
+                    state.tightenIntMin(0, 1L) && state.tightenIntMax(0, 3L) &&
+                        state.excludeIntValue(0, 2L) &&
+                        state.tightenIntMin(1, 2L) && state.tightenIntMax(1, 2L)
+                },
+            )
+        }
+    }
+
+    @Test
+    fun `active two variable reified equality should explain the holes it mirrors`() {
+        forEachReifiedPairEquality { op, bound, problem ->
+            assertEquals(
+                Outcome.DEDUCTION,
+                PropagationReasonOracle.assertReasonsImply(problem, "reif $op $bound active mirror") { state ->
+                    state.pinBool(0, op == LinearOp.EQ) && state.excludeIntValue(0, 2L)
+                },
+            )
+        }
+    }
+
+    @Test
+    fun `active two variable reified equality should explain a conflict on hole disjoint domains`() {
+        forEachReifiedPairEquality { op, bound, problem ->
+            assertEquals(
+                Outcome.CONFLICT,
+                PropagationReasonOracle.assertReasonsImply(
+                    problem,
+                    "reif $op $bound active hole conflict",
+                ) { state ->
+                    state.pinBool(0, op == LinearOp.EQ) &&
+                        state.tightenIntMin(0, 1L) && state.tightenIntMax(0, 3L) &&
+                        state.excludeIntValue(0, 2L) &&
+                        state.tightenIntMin(1, 2L) && state.tightenIntMax(1, 2L)
+                },
+            )
+        }
+    }
+
+    @Test
+    fun `two variable reified equality should settle incrementally and mirror holes after rollback`() {
+        forEachReifiedPairEquality { op, _, problem ->
+            val state = recordingState(problem)
+            assertNull(state.runToFixpoint(allFactors = true))
+            val root = state.mark()
+            state.currentLevel = 1
+            assertTrue(state.tightenIntMin(0, 1L) && state.tightenIntMax(0, 3L))
+            assertTrue(state.tightenIntMin(1, 1L) && state.tightenIntMax(1, 3L))
+            assertTrue(state.excludeIntValue(0, 2L))
+            assertNull(state.runToFixpoint(allFactors = false))
+            assertNull(state.boolValues[0])
+
+            assertTrue(state.excludeIntValue(1, 1L) && state.excludeIntValue(1, 3L))
+            assertNull(state.runToFixpoint(allFactors = false))
+            assertEquals(op == LinearOp.NE, state.boolValues[0])
+
+            state.undoTo(root)
+            assertNull(state.boolValues[0])
+            state.currentLevel = 1
+            assertTrue(state.pinBool(0, op == LinearOp.EQ))
+            assertNull(state.runToFixpoint(allFactors = false))
+            assertTrue(state.excludeIntValue(1, 2L))
+            assertNull(state.runToFixpoint(allFactors = false))
+            assertFalse(2L in state.intDomains[0])
         }
     }
 

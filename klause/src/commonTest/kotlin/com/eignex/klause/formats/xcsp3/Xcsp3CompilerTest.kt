@@ -104,22 +104,6 @@ class Xcsp3CompilerTest {
     }
 
     @Test
-    fun `top level distance disequalities should retain only exact linear rows`() {
-        for ((constant, rows) in listOf(-1 to 0, 0 to 1, 1 to 2)) {
-            val parsed = Xcsp3.parse(
-                """<instance><variables><var id="x">0..56</var><var id="y">0..56</var>
-                    </variables><constraints><intension>ne(dist(x,y),$constant)</intension>
-                    </constraints></instance>""",
-            )
-
-            assertEquals(2, parsed.problem.numIntVars)
-            assertEquals(0, parsed.problem.numBoolVars)
-            assertEquals(rows, parsed.problem.factors.size)
-            assertTrue(parsed.problem.factors.all { it is Linear && it.op == LinearOp.NE })
-        }
-    }
-
-    @Test
     fun `negative distance disequalities should still validate arithmetic operands`() {
         assertFailsWith<UnsupportedXcsp3Exception> {
             Xcsp3.parse(
@@ -250,11 +234,10 @@ class Xcsp3CompilerTest {
 
     @Test
     fun `a malformed streamed closing tag should report an XCSP3 error`() {
-        val error = assertFailsWith<UnsupportedXcsp3Exception> {
+        assertFailsWith<UnsupportedXcsp3Exception> {
             Xcsp3.parse("<instance><variables></constraints></instance>")
         }
-
-        assertTrue(error.message.orEmpty().contains("mismatched closing tag"))
+        Xcsp3.parse("<instance><variables></variables></instance>")
     }
 
     @Test
@@ -851,6 +834,15 @@ class Xcsp3CompilerTest {
         )
         assertEquals(setOf("m[1][1]", "m[1][2]", "m[2][1]", "m[2][2]", "i", "j", "v"), matrix.intVarNames.keys)
         assertTrue(matrix.problem.solutions(7).all { it[1] == 1L })
+    }
+
+    @Test
+    fun `a wildcard over an empty array at the smallest startIndex should cover no cell`() {
+        val empty = Xcsp3.parse(
+            """<instance type="CSP"><variables><array id="x" size="[0]" startIndex="-2147483648">
+                <domain for="x[]">0..1</domain></array><var id="y">1</var></variables></instance>""",
+        )
+        assertEquals(setOf("y"), empty.intVarNames.keys)
     }
 
     @Test

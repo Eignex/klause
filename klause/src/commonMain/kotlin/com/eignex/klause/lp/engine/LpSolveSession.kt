@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.orFailureOf
 import com.eignex.klause.util.suppressSafely
 
 @Suppress("TooGenericExceptionCaught") // Retire every owner while preserving primary and cleanup failures.
@@ -19,6 +20,7 @@ internal class LpSolveSession(
 
     val lastSolveWork: Long get() = solver?.lastMetrics?.workOps ?: 0L
 
+    @Suppress("LongParameterList")
     fun solve(
         model: LpModel,
         cancellation: ExecutionControl = ExecutionControl.Never,
@@ -31,6 +33,7 @@ internal class LpSolveSession(
         claim: LpClaim = LpClaim.ATTAINED_OPTIMUM,
         acceptFloatInfeasibility: Boolean = false,
         continuationLimits: ExactContinuationLimits = context.continuationLimits,
+        citeFloatInfeasibility: Boolean = true,
     ): CertifiedLpResult {
         check(!closed) { "LP solve session is closed" }
         check(activeSolve == null) { "LP solve session is suspended" }
@@ -48,10 +51,11 @@ internal class LpSolveSession(
             }
             certification.certify(model, current, result, cancellation, observer, counterResults,
                 refinementLimits, floatAccept, floatOffset, claim, acceptFloatInfeasibility, continuationLimits,
-                workLimit = workLimit)
+                workLimit = workLimit, citeFloatInfeasibility = citeFloatInfeasibility)
         }
     }
 
+    @Suppress("LongParameterList")
     fun openSolve(
         model: LpModel,
         cancellation: ExecutionControl = ExecutionControl.Never,
@@ -64,6 +68,7 @@ internal class LpSolveSession(
         counterResults: LpCounterResults? = null,
         refinementLimits: LpRefinementLimits? = null,
         continuationLimits: ExactContinuationLimits = context.continuationLimits,
+        citeFloatInfeasibility: Boolean = true,
     ): LpSolveCursor<CertifiedLpResult> {
         check(!closed && activeSolve == null) { "LP solve session is closed or suspended" }
         require(workLimit >= 0L)
@@ -89,7 +94,7 @@ internal class LpSolveSession(
                     floatAccept = floatAccept, floatOffset = floatOffset, claim = claim,
                     acceptFloatInfeasibility = acceptFloatInfeasibility,
                     refinementLimits = refinementLimits, continuationLimits = continuationLimits,
-                    workLimit = workLimit)
+                    workLimit = workLimit, citeFloatInfeasibility = citeFloatInfeasibility)
             }
         }.also { activeSolve = it }
     }
@@ -236,22 +241,15 @@ internal class LpSolveSession(
     fun releaseSolvers() {
         val pending = activeSolve
         activeSolve = null
-        var failure: Throwable? = null
-        try {
+        var failure = runCatching {
             if (pending?.isAdvancing != true) pending?.close()
-        } catch (cleanup: Throwable) {
-            failure = cleanup
-        }
+        }.exceptionOrNull()
         val previous = solver
         solver = null
         val proofs = certification
         certification = LpCertificationSession(context, pricing)
         for (owner in listOfNotNull(previous, proofs)) {
-            try {
-                owner.close()
-            } catch (cleanup: Throwable) {
-                if (failure == null) failure = cleanup else failure.suppressSafely(cleanup)
-            }
+            failure = failure.orFailureOf { owner.close() }
         }
         failure?.let { throw it }
     }

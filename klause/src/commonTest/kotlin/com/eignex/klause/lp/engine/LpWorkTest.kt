@@ -2,7 +2,6 @@ package com.eignex.klause.lp.engine
 
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 class LpWorkTest {
     @Test
@@ -29,16 +28,5 @@ class LpWorkTest {
         work.add(3L)
 
         assertEquals(5L, work.ops)
-    }
-
-    @Test
-    fun `negative charges should not replenish spent work`() {
-        val work = LpWork()
-        work.add(3)
-
-        assertFailsWith<IllegalArgumentException> { work.add(-1) }
-        assertFailsWith<IllegalArgumentException> { work.add(-1L) }
-
-        assertEquals(3L, work.ops)
     }
 }

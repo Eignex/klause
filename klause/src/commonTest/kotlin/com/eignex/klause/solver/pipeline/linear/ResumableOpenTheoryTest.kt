@@ -20,12 +20,19 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryRequest
 import com.eignex.klause.solver.open.OpenTheoryResult
+import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.componentPlan
+import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.SearchSession
+import com.eignex.klause.stats.OpenHintUsageStats
+import com.eignex.klause.stats.OpenTheoryClauseStats
+import com.eignex.klause.stats.SmtStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
+import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
@@ -47,31 +54,6 @@ class ResumableOpenTheoryTest {
         runSlice(token, sliceMillis = Long.MAX_VALUE, sliceWork = work)
 
     @Test
-    fun `paused preparation should survive close and between slice cancellation`() {
-        for (cancel in listOf(false, true)) {
-            val source = preparedChain()
-            var stopped = false
-            val search = resumable(source)
-            val token = ExecutionControl { stopped }
-
-            assertNull(search.slice(token))
-            val paused = search.stats
-            assertEquals(source.prepared.stats, paused.presolve)
-            assertEquals(17.milliseconds, assertNotNull(paused.presolve?.effort).elapsed)
-            assertEquals(listOf(PresolvePass.PROBE_OPEN_RANGES.id), paused.presolve?.passes)
-            assertEquals(31L, paused.presolve?.effort?.work)
-            assertEquals(0L, paused.run.wallMs)
-            assertTrue(paused.openTheory.openWork > 0L)
-
-            stopped = cancel
-            search.close()
-            search.close()
-
-            assertEquals(paused, search.stats)
-        }
-    }
-
-    @Test
     fun `cancelling a resumed search should retain preparation exactly once`() {
         val source = preparedChain()
         val search = resumable(source)
@@ -85,18 +67,6 @@ class ResumableOpenTheoryTest {
         assertEquals(paused.presolve, result.stats.presolve)
         assertTrue(result.stats.openTheory.openWork >= paused.openTheory.openWork)
         assertTrue(result.stats.search.glueClauses.sum >= paused.search.glueClauses.sum)
-        assertEquals(result.stats, search.stats)
-    }
-
-    @Test
-    fun `a decided search should retain its native preparation snapshot`() {
-        val source = preparedChain()
-        val search = resumable(source)
-
-        val result = assertIs<OpenTheoryResult.Sat>(search.slice(work = Long.MAX_VALUE))
-        search.close()
-
-        assertEquals(source.prepared.stats, result.stats.presolve)
         assertEquals(result.stats, search.stats)
     }
 
@@ -199,31 +169,31 @@ class ResumableOpenTheoryTest {
     }
 
     @Test
-    fun `closing a paused search should keep its learned progress exactly once`() {
-        // b_i ⇔ x_i ≥ 5 over open x_i, every pair summing to at most 9, and two clauses each wanting one b true.
-        val n = 4
-        val factors = ArrayList<Factor>()
-        for (i in 0 until n) factors += Linear.reified(Lit.make(i, true), intArrayOf(1), intArrayOf(i), LinearOp.GE, 5)
-        for (i in 0 until n) factors += Linear(intArrayOf(1), intArrayOf(i), LinearOp.GE, 0)
-        for (i in 0 until n) {
-            for (j in i + 1 until n) factors += Linear(intArrayOf(1, 1), intArrayOf(i, j), LinearOp.LE, 9)
-        }
-        factors += Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))
-        factors += Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true)))
-        val search = resumable(Problem(n, intBounds = openBounds(n), factors = factors.toTypedArray()))
-        var pausedGlue = 0.0
+    fun `paused stats should include open clause smt and hint snapshots across close`() {
+        val state = OpenTheorySolveState(TheoryParams())
+        val seededSession = SearchSession(emptyList())
+        seededSession.learn(SearchExplanation(intArrayOf(0, 2)))
+        state.capture(seededSession)
+        state.smt.observeConflict(3)
+        state.smt.hintUsage.callerConsulted()
+        val search = ResumableOpenTheory(
+            OpenTheoryEngine(preparedChain(), ExecutionControl.Never, reuseOpeningBoundAttempt = true),
+            TheoryParams(),
+            state,
+        )
 
-        while (search.slice() == null) {
-            pausedGlue = maxOf(pausedGlue, search.stats.search.glueClauses.sum)
-            if (pausedGlue > 0.0) break
-        }
-
-        assertTrue(pausedGlue > 0.0, "pausedGlue=$pausedGlue")
-        val before = search.stats
+        assertNull(search.slice())
+        val paused = search.stats
+        assertEquals(state.smt.snapshot(), paused.smt)
+        assertEquals(search.clauseStats, paused.openTheoryClauses)
+        assertEquals(state.hints, paused.openHints)
+        assertNotEquals(OpenTheoryClauseStats(), paused.openTheoryClauses)
+        assertNotEquals(SmtStats(), paused.smt)
+        assertNotEquals(OpenHintUsageStats(), paused.openHints)
 
         search.close()
         search.close()
 
-        assertEquals(before, search.stats)
+        assertEquals(paused, search.stats)
     }
 }

@@ -4,8 +4,9 @@ import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecede
 import com.eignex.klause.factor.table.internals.RegularExplainer
 import com.eignex.klause.factor.table.internals.RegularIncrementalState
 import com.eignex.klause.propagation.IntEvent
+import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
-import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.util.arrays.emptyIntArray
 
 internal class RegularPropagator(
@@ -15,9 +16,13 @@ internal class RegularPropagator(
     private val transitions: LongArray,
     private val q0: Int,
     private val accepting: IntArray,
-) : Propagator {
+) : InterruptiblePropagator {
 
     override val expensiveBake: Boolean get() = true
+
+    override fun interrupted(state: PropagationState, factorId: Int) {
+        (state.refPayload[factorId] as? RegularIncrementalState)?.invalidate()
+    }
 
     // GAC over interior domains needs every event kind; the incremental state recomputes only the layers a
     // changed position reaches.
@@ -37,7 +42,9 @@ internal class RegularPropagator(
         explainer.prune(state, payload[0], atTrail)
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
+        state.finiteWork.begin()
         for (variable in seq) {
+            state.checkFiniteWork()
             if (!state.tightenIntMin(variable, 1L, emptyIntArray()) ||
                 !state.tightenIntMax(variable, alphabetSize.toLong(), emptyIntArray())
             ) return false

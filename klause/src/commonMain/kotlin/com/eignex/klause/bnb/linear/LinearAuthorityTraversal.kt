@@ -6,12 +6,12 @@ import com.eignex.klause.bnb.BnbBranchChild
 import com.eignex.klause.bnb.BnbBranchSource
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbIncumbentCheck
+import com.eignex.klause.bnb.BnbLpAdapter
 import com.eignex.klause.bnb.BnbNode
-import com.eignex.klause.bnb.BnbNodeAdapter
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbPropagationOutcome
 import com.eignex.klause.bnb.BnbTuning
-import com.eignex.klause.bnb.integerBranchChildren
+import com.eignex.klause.bnb.BranchSelection
 import com.eignex.klause.evidence.SourceBoundImport
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceCondition
@@ -24,13 +24,13 @@ import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceScope
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.evidence.integerPinBounds
+import com.eignex.klause.evidence.rationalBound
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.CutFamily
-import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.optimization.LinearApproach
 import com.eignex.klause.lp.optimization.LinearAuthority
@@ -44,10 +44,11 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.objective.closesDeclaredGap
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.lowerBoundDouble
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.floor
 
-// `BnbNodeAdapter` bridging both positive-tolerance numerical MIP (`NumericalLinearSearch`) and
+// `BnbLpAdapter` bridging both positive-tolerance numerical MIP (`NumericalLinearSearch`) and
 // exact linear authority (`LinearAuthority`) onto `com.eignex.klause.bnb.BnbEngine`.
 //
 // Owns no open-node tree or branching heuristics of its own; `BnbEngine` owns the open-node tree,
@@ -72,7 +73,7 @@ internal class LinearAuthorityTraversal(
     private val numerical: NumericalLinearSearch? = null,
     private val onNodeCheck: () -> Boolean = { true },
     private val tuning: BnbTuning = BnbTuning.DEFAULT,
-) : BnbNodeAdapter, AutoCloseable {
+) : BnbLpAdapter, AutoCloseable {
     private val booleanCoordinates = source.coordinates.asSequence()
         .filter { it.kind == SourceCoordinate.Kind.Boolean }.map { it.id }.sorted().toList().toIntArray()
     private val integerCoordinates = source.coordinates.asSequence()
@@ -127,6 +128,12 @@ internal class LinearAuthorityTraversal(
     private var retained = 1L
     private var nodeCutOpportunities = 0L
 
+    val pendingLeaves: Long get() = pending
+
+    fun clearPendingLeaves() {
+        pending = 0L
+    }
+
     var allocationStop: TerminationReason? = null
         private set
     var ray: SourceEvidence? = null
@@ -180,6 +187,24 @@ internal class LinearAuthorityTraversal(
         observations[stage] = (observations[stage] ?: 0L) + count
     }
 
+    private fun closeLeaf() {
+        pending--
+        observe("numericalClosedLeaves")
+    }
+
+    private fun minimized(value: BigFraction): BigFraction = if (minimizes) value else value.negated()
+
+    // Whether a bound of `value` leaves nothing better than `standing`.
+    private fun reaches(value: BigFraction, standing: BigFraction): Boolean =
+        if (minimizes) value >= standing else value <= standing
+
+    // The objective value a completed leaf proved, attained or not.
+    private fun SourceEvidence.attainedValue(): BigFraction? = when (val claim = claim) {
+        is SourceClaim.Optimal -> (claim.value as SourceValue.Rational).value
+        is SourceClaim.Limit -> (claim.value as SourceValue.Rational).value
+        else -> null
+    }
+
     private fun conditionOf(node: BnbNode): SourceCondition = when (val state = node.adapterState) {
         is ProofNode -> state.condition
         is SourceCondition -> state
@@ -231,10 +256,9 @@ internal class LinearAuthorityTraversal(
             if (stop() || cancellation()) return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
             if (learned != null) {
                 pNode.result = LinearAuthorityResult(evidence = learned)
-                pending--
+                closeLeaf()
                 frontierRefutations.consumed()
                 observe("numericalProofLearningInfeasibleClosure")
-                observe("numericalClosedLeaves")
                 observe("numericalAvoidedQueries")
                 return BnbPropagationOutcome.Infeasible(learned)
             }
@@ -247,15 +271,11 @@ internal class LinearAuthorityTraversal(
         null -> BnbPropagationOutcome.Indeterminate(
             if (stop()) TerminationReason.Cancelled else TerminationReason.RepresentationDeclined,
         )
-        true -> {
-            pending--
-            observe("numericalClosedLeaves")
-            BnbPropagationOutcome.Infeasible()
-        }
+        true -> BnbPropagationOutcome.Infeasible()
         false -> null
     }
 
-    override fun preLpBranch(node: BnbNode, stop: ExecutionControl): BnbBranch? {
+    override fun beforeEvaluation(node: BnbNode, stop: ExecutionControl): BnbBranch? {
         val condition = conditionOf(node)
         for (id in booleanCoordinates) {
             if (!condition.bools.containsKey(id)) {
@@ -345,13 +365,11 @@ internal class LinearAuthorityTraversal(
         var exactMinBound: BigFraction? = null
         if (result.bound != null) {
             observe("numericalCertifiedBounds")
-            val boundClaim = result.bound.claim as SourceClaim.Bound
-            val after = (boundClaim.value as SourceValue.Rational).value
-            exactMinBound = if (minimizes) after else after.negated()
+            val after = requireNotNull(result.bound.rationalBound)
+            exactMinBound = minimized(after)
             val standing = incumbent()?.second
             if (result.evidence == null) {
-                val reachesIncumbent = standing != null &&
-                    if (minimizes) after >= standing else after <= standing
+                val reachesIncumbent = standing != null && reaches(after, standing)
                 val comparison = when {
                     standing == null -> "WithoutIncumbent"
                     reachesIncumbent -> "ReachingIncumbent"
@@ -367,39 +385,23 @@ internal class LinearAuthorityTraversal(
                     observe("numericalIncumbentBoundClosures")
                 }
             }
-            val parentBound = node.parent?.let(::proofNodeOf)?.result?.bound?.claim as? SourceClaim.Bound
-            if (parentBound != null) {
-                val before = (parentBound.value as SourceValue.Rational).value
-                if (if (minimizes) after > before else after < before) observe("numericalChildBoundGains")
-            }
+            val before = node.parent?.let(::proofNodeOf)?.result?.bound?.rationalBound
+            if (before != null && !reaches(before, after)) observe("numericalChildBoundGains")
         }
 
         if (result.evidence?.claim == SourceClaim.Refutation) {
-            observe("numericalClosedLeaves")
-            pending--
+            closeLeaf()
             return BnbNodeLpResult.Infeasible(exactCertified = true, evidence = result.evidence, iterations = 1)
         }
         if (result.evidence?.claim is SourceClaim.Ray) {
             ray = checked(result.evidence.claim, SourceDerivation.SourceRay)
             return BnbNodeLpResult.Unbounded(DoubleArray(0), DoubleArray(0), iterations = 1)
         }
-        if (pNode.coveredBound != null) {
-            observe("numericalClosedLeaves")
-            pending--
-            val boundVal = exactMinBound?.lowerBoundDouble() ?: Double.POSITIVE_INFINITY
-            val primal = DoubleArray(integerCoordinates.size)
-            return nodeOptimum(boundVal, exactMinBound, primal, ExactNodePayload(branch, result, closed = true))
-        }
-        if (result.evidence != null) {
-            observe("numericalClosedLeaves")
-            pending--
-            val claimObj = when (val c = result.evidence.claim) {
-                is SourceClaim.Optimal -> (c.value as SourceValue.Rational).value
-                is SourceClaim.Limit -> (c.value as SourceValue.Rational).value
-                else -> null
-            }
-            val minExact = claimObj?.let { if (minimizes) it else it.negated() } ?: exactMinBound
-            val boundVal = minExact?.lowerBoundDouble() ?: 0.0
+        if (pNode.coveredBound != null || result.evidence != null) {
+            closeLeaf()
+            val minExact = result.evidence?.attainedValue()?.let(::minimized) ?: exactMinBound
+            val boundVal = minExact?.lowerBoundDouble()
+                ?: if (result.evidence == null) Double.POSITIVE_INFINITY else 0.0
             val primal = DoubleArray(integerCoordinates.size)
             return nodeOptimum(boundVal, minExact, primal, ExactNodePayload(branch, result, closed = true))
         }
@@ -478,8 +480,6 @@ internal class LinearAuthorityTraversal(
         val search = numerical ?: return BnbPropagationOutcome.Consistent()
         val outcome = search.applyReducedCostFixingForBnb(activeCondition, result, cutoff, stop)
         if (outcome.infeasible) {
-            if (pending > 0L) pending--
-            observe("numericalClosedLeaves")
             return BnbPropagationOutcome.Infeasible()
         }
         if (outcome.boundChanges.isEmpty()) return BnbPropagationOutcome.Consistent()
@@ -501,8 +501,7 @@ internal class LinearAuthorityTraversal(
         if (payload.closed) {
             val optClaim = authRes.evidence?.claim as? SourceClaim.Optimal
             if (optClaim != null) {
-                val raw = (optClaim.value as SourceValue.Rational).value
-                val minExact = if (minimizes) raw else raw.negated()
+                val minExact = minimized((optClaim.value as SourceValue.Rational).value)
                 return BnbIncumbentCheck.Feasible(minExact.toDouble(), minExact, optClaim.sample)
             }
             // Node already closed by exact bound domination or an unattained limit proof.
@@ -512,7 +511,7 @@ internal class LinearAuthorityTraversal(
         if (incSample != null && authRes.split == null) {
             val raw = source.linearValue(incSample, stop)
             if (raw != null) {
-                val minExact = if (minimizes) raw else raw.negated()
+                val minExact = minimized(raw)
                 return BnbIncumbentCheck.Feasible(minExact.toDouble(), minExact, incSample)
             }
         }
@@ -585,9 +584,11 @@ internal class LinearAuthorityTraversal(
         stop: ExecutionControl,
     ): Any? {
         numerical?.let { search ->
-            return search.confirmUnboundedForBnb(conditionOf(node), result, stop)
+            val confirmed = search.confirmUnboundedForBnb(conditionOf(node), result, stop)
+            if (confirmed != null) pending = 0L
+            return confirmed
         }
-        return ray
+        return ray?.also { pending = 0L }
     }
 
     override fun onUnboundedRelaxation(
@@ -597,43 +598,25 @@ internal class LinearAuthorityTraversal(
     ): BnbBranch? {
         val branch = numerical?.splitUnboundedForBnb(conditionOf(node), result, stop) ?: return null
         observe("numericalFractionalSplits")
-        pending++
-        retained += 2
-        peakPending = maxOf(peakPending, pending)
         return branch
     }
 
     override fun createIntegerChildren(
         node: BnbNode,
-        column: Int,
-        value: Double,
-        floorValue: Long,
-        result: BnbNodeLpResult.Optimal,
-        downEstimate: Double,
-        upEstimate: Double,
-        preferUpper: Boolean,
+        split: BranchSelection.Split,
+        objective: Double,
     ): List<BnbBranchChild> {
+        val column = split.column
+        val floorValue = split.floorValue
         val condition = conditionOf(node)
         val threshold = BigFraction.ofLong(floorValue)
         val next = BigFraction.ofLong(floorValue + 1L)
-        fun integerChildren(below: Any, above: Any) = integerBranchChildren(
-            column = column,
-            floorValue = floorValue,
-            fraction = value - floor(value),
-            preferUpper = preferUpper,
-            downState = below,
-            upState = above,
-            downEstimate = downEstimate,
-            upEstimate = upEstimate,
-        )
 
         numerical?.let { search ->
             val coord = search.coordinateForColumn(column)
             observe("numericalFractionalSplits")
-            pending++
-            retained += 2
-            peakPending = maxOf(peakPending, pending)
-            return integerChildren(
+            return split.children(
+                objective,
                 activeCondition.bound(coord, threshold, upper = true),
                 activeCondition.bound(coord, next, upper = false),
             )
@@ -646,11 +629,18 @@ internal class LinearAuthorityTraversal(
             ProofNode(condition.bound(coord, threshold, upper = true), splitCoord = coord, splitThreshold = threshold)
         val aboveProof =
             ProofNode(condition.bound(coord, next, upper = false), splitCoord = coord, splitThreshold = threshold)
-        return integerChildren(belowProof, aboveProof)
+        return split.children(objective, belowProof, aboveProof)
     }
 
     override fun onNodeSplit(node: BnbNode, branch: BnbBranch, children: List<BnbNode>) {
-        if (numerical != null) return
+        if (numerical != null) {
+            if (children.isNotEmpty()) {
+                pending += children.size - 1L
+                retained += children.size.toLong()
+                peakPending = maxOf(peakPending, pending)
+            }
+            return
+        }
         if (children.size != 2) return
         val parentProof = proofNodeOf(node)
         val belowChild = children.firstOrNull { it.branchUpper } ?: children[0]
@@ -679,8 +669,7 @@ internal class LinearAuthorityTraversal(
                 val b = ctx?.exactBound ?: node.exactDualBound ?: BigFraction.ofDouble(node.dualBound)
                 search.recordBoundClosure(b)
             }
-            if (pending > 0L) pending--
-            observe("numericalClosedLeaves")
+            closeLeaf()
             return
         }
         val pNode = proofNodeOf(node)
@@ -713,17 +702,16 @@ internal class LinearAuthorityTraversal(
         }
     }
 
-    override fun externalIncumbentCutoff(): Double {
-        val standing = incumbent()?.second ?: return Double.POSITIVE_INFINITY
-        return (if (minimizes) standing else standing.negated()).toDouble()
-    }
+    override fun externalIncumbentCutoff(): Double =
+        externalIncumbentExactCutoff()?.toDouble() ?: Double.POSITIVE_INFINITY
 
-    override fun externalIncumbentExactCutoff(): BigFraction? {
-        val standing = incumbent()?.second ?: return null
-        return if (minimizes) standing else standing.negated()
-    }
+    override fun externalIncumbentExactCutoff(): BigFraction? = incumbent()?.second?.let(::minimized)
 
-    override fun isSatisfactionComplete(): Boolean = numerical?.satisfactionComplete == true
+    override fun isSatisfactionComplete(): Boolean {
+        if (numerical?.satisfactionComplete != true) return false
+        pending = 0L
+        return true
+    }
 
     override fun closesGap(
         incumbent: Double,
@@ -745,8 +733,8 @@ internal class LinearAuthorityTraversal(
         if (numerical != null) return
         val coverage = root.boundCoverage(null, minimizes, cancellation) ?: return
         val value = coverage.value ?: return
-        val checkedValue = ((rootBound?.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
-        if (checkedValue != null && if (minimizes) value <= checkedValue else value >= checkedValue) return
+        val checkedValue = rootBound?.rationalBound
+        if (checkedValue != null && reaches(checkedValue, value)) return
         checked(SourceClaim.Bound(value), coverage.proof)?.let { rootBound = it }
     }
 
@@ -754,7 +742,7 @@ internal class LinearAuthorityTraversal(
         if (!gapEnabled || numerical != null) return null
         val value = incumbent()?.second ?: return null
         val bound = rootBound ?: return null
-        val exact = ((bound.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value ?: return null
+        val exact = bound.rationalBound ?: return null
         if (exact == value) return null
         val closes = gap?.closes(value, exact) ?: (useSourceGap &&
             gapTolerance.closesDeclaredGap(value, exact, requireNotNull(source.scope.objective).sense))
@@ -782,14 +770,9 @@ internal class LinearAuthorityTraversal(
                 checked(SourceClaim.Refutation, bound)
             } else null
         }
-        fun value(evidence: SourceEvidence): BigFraction = when (val claim = evidence.claim) {
-            is SourceClaim.Optimal -> (claim.value as SourceValue.Rational).value
-            is SourceClaim.Limit -> (claim.value as SourceValue.Rational).value
-            else -> error("a covered linear branch must have an optimum or limit")
-        }
-        val best = feasible.reduce { left, right ->
-            if (if (minimizes) value(left) <= value(right) else value(left) >= value(right)) left else right
-        }
+        fun value(evidence: SourceEvidence): BigFraction =
+            evidence.attainedValue() ?: error("a covered linear branch must have an optimum or limit")
+        val best = feasible.reduce { left, right -> if (reaches(value(right), value(left))) left else right }
         checked(SourceClaim.Bound(value(best)), bound)?.let { rootBound = it }
         val optimum = feasible.firstOrNull { it.claim is SourceClaim.Optimal && value(it) == value(best) }
         return if (optimum != null) {
@@ -806,9 +789,9 @@ internal class LinearAuthorityTraversal(
         if (pNode.split != null || pNode.coveredBound != null || pNode.result?.evidence != null) return false
         val retainedResult = pNode.result
         val bound = retainedResult?.bound ?: pNode.partialBound ?: return false
-        val value = ((bound.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value ?: return false
+        val value = bound.rationalBound ?: return false
         val standing = incumbent()?.second ?: return false
-        if (if (minimizes) value < standing else value > standing) return false
+        if (!reaches(value, standing)) return false
         val families = pNode.cutFamilies(bound)
         if (retainedResult == null) {
             authority.invalidateGuidance()
@@ -819,9 +802,8 @@ internal class LinearAuthorityTraversal(
         pNode.coveredBound = bound
         pNode.coveredCutFamilies = families
         authority.observeCutConsumption(families, "BOUND_PRUNE")
-        pending--
+        closeLeaf()
         observe("numericalIncumbentBoundClosures")
-        observe("numericalClosedLeaves")
         return true
     }
 
@@ -833,9 +815,8 @@ internal class LinearAuthorityTraversal(
             val ancestor = proofNodeOf(cursor)
             val inherited = ancestor.coveredBound ?: ancestor.result?.bound ?: ancestor.partialBound
             if (inherited != null) {
-                val claim = inherited.claim as? SourceClaim.Bound
-                val value = (claim?.value as? SourceValue.Rational)?.value
-                if (value != null && if (minimizes) value >= standing else value <= standing) {
+                val value = inherited.rationalBound
+                if (value != null && reaches(value, standing)) {
                     val scope = source.scope.copy(condition = pNode.condition)
                     val retainedCutoff = ancestor.checkedCutoff
                     val evidence = inheritedCutoff(ancestor, inherited, scope)
@@ -846,10 +827,9 @@ internal class LinearAuthorityTraversal(
                         pNode.coveredBound = evidence
                         pNode.coveredCutFamilies = ancestor.cutFamilies(inherited)
                         authority.observeCutConsumption(pNode.coveredCutFamilies, "INHERITED_BOUND_PRUNE")
-                        pending--
+                        closeLeaf()
                         observe("numericalInheritedBoundClosures")
                         if (evidence.derivation === retainedCutoff) observe("numericalInheritedCutoffProofReuses")
-                        observe("numericalClosedLeaves")
                         return true
                     }
                 }
@@ -961,7 +941,7 @@ internal class LinearAuthorityTraversal(
         ): BoundCoverage? {
             if (cancellation()) return null
             fun value(evidence: SourceEvidence): BigFraction =
-                ((evidence.claim as SourceClaim.Bound).value as SourceValue.Rational).value
+                requireNotNull(evidence.rationalBound)
             val bound = listOfNotNull(inherited, coveredBound, result?.bound, partialBound).reduceOrNull {
                     left,
                     right

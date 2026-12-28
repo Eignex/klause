@@ -1,16 +1,14 @@
 package com.eignex.klause.factor.scheduling
 
+import com.eignex.klause.factor.toIntIntMap
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.SpanIntVars
-import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.hashRemappedKey
-import com.eignex.klause.ir.materializeKey
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.MutableIntIntMap
 
@@ -38,7 +36,7 @@ class Diffn(
     val widthVars: IntArray? = null,
     val heightVars: IntArray? = null,
     val nonStrict: Boolean = false,
-) : Factor {
+) : KeyedFactor(FactorKind.DIFFN) {
 
     /** Number of rectangles. */
     val n: Int = xs.size
@@ -61,12 +59,8 @@ class Diffn(
         nonStrict,
     )
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.DIFFN, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.DIFFN, mapping, ::buildKey)
-
     // Position-faithful: rectangle i is identified by index, so every array keeps its order.
-    private fun buildKey(sink: KeySink) {
+    internal override fun buildKey(sink: KeySink) {
         sink.bool(nonStrict)
         sink.constLongs(widths)
         sink.constLongs(heights)
@@ -97,13 +91,7 @@ class Diffn(
             widthVars?.let { record(it[i], i) }
             heightVars?.let { record(it[i], i) }
         }
-        val keys = IntArrayList(m.size)
-        val values = IntArrayList(m.size)
-        m.forEach { k, rect ->
-            keys.add(k)
-            values.add(rect)
-        }
-        IntIntMap.build(keys.toIntArray(), values.toIntArray(), absent = -1)
+        m.toIntIntMap(absent = -1)
     }
 
     /** Index of the rectangle that owns [varId] (as an x, y, width, or height variable), or `-1`. */

@@ -9,9 +9,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -280,23 +278,22 @@ class OriginalClauseSubsumptionTest {
     }
 
     @Test
-    fun `subsumption batches cancellation polls when a work meter is attached`() {
-        val clauses = List(80) { i -> clause(0, 2 * (i + 1), 2 * (i + 2)) }
-        val problem = Problem(82, 0, emptyArray(), clauses)
+    fun `resumed subsumption should invalidate cached signatures after external clause edits`() {
+        val problem = Problem(4, 0, emptyArray(), listOf(clause(0, 2, 4), clause(2, 4, 6)))
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        var polls = 0
-        val control = ExecutionControl(
-            Cancellation {
-                polls++
-                false
-            },
-            WorkMeter { _ -> },
-        )
+        val cursor = matrix.newCursor()
+        val state = ClauseSubsumptionState()
 
-        val result = OriginalClauseSubsumption.simplifyOnMatrix(matrix, matrix.newCursor(), control)
+        val first = OriginalClauseSubsumption.simplifyOnMatrix(matrix, cursor, ExecutionControl.Never, state)
+        assertFalse(first.changed)
 
-        assertFalse(result.changed)
-        assertFalse(result.interrupted)
-        assertTrue(polls < 32, "expected batched polling, got $polls polls")
+        // Shorten slot 0 externally so it now subsumes slot 1; cached signature must refresh.
+        matrix.replaceFactor(0, clause(2, 4))
+        val second = OriginalClauseSubsumption.simplifyOnMatrix(matrix, cursor, ExecutionControl.Never, state)
+
+        assertTrue(second.changed)
+        assertFalse(second.interrupted)
+        assertTrue(matrix.isLive(0))
+        assertFalse(matrix.isLive(1))
     }
 }

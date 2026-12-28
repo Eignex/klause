@@ -11,7 +11,6 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
@@ -28,7 +27,6 @@ import com.eignex.klause.solver.open.SharedTheoryBudget
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
-import com.eignex.klause.solver.open.shortenDeadline
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.ProblemPipeline
@@ -42,7 +40,6 @@ import com.eignex.klause.solver.source.independentOpenComponents
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.stats.OpenTheoryWorkStats
-import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.theory.BuiltInEncoderProvider
@@ -56,10 +53,8 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNotEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.Duration.Companion.seconds
 import kotlin.time.TestTimeSource
 
@@ -151,9 +146,9 @@ class IndependentOpenComponentsTest {
         val request = OpenTheoryRequest(source, objective, maximize = true)
         val published = ArrayList<SourceIncumbentPublication>()
 
-        val execution = OpenTheoryPipeline.execute(request, TheoryParams(), FiniteEngine.BACKTRACK, 1) {
-            published.add(it)
-        }
+        val execution = OpenTheoryPipeline.execute(
+            request, TheoryParams(), FiniteEngine.BACKTRACK, 1, onAccepted = { published.add(it) },
+        )
 
         val result = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
         assertEquals("-23", result.value.toString())
@@ -329,44 +324,6 @@ class IndependentOpenComponentsTest {
     }
 
     @Test
-    fun `open block composition preserves aggregated presolve stats and block signatures`() {
-        val source = openPairAbove(2, 3)
-        val request = OpenTheoryRequest(source)
-
-        fun runWithBlock0Signature(block0Signature: String): OpenTheoryResult.Sat {
-            val execution = composeBlocks(request, TheoryParams()) { index, _ ->
-                val witness = blockPoint(if (index == 0) 2L else 3L)
-                val blockPresolve = if (index == 0) {
-                    PresolveStats(
-                        constraintsRemoved = 2,
-                        effort = PresolveConfig.DEFAULT.effortStats(null, 5.milliseconds),
-                        modelSignature = block0Signature,
-                    )
-                } else {
-                    PresolveStats(
-                        constraintsRemoved = 3,
-                        effort = PresolveConfig.DEFAULT.effortStats(null, 7.milliseconds),
-                        modelSignature = "sig-block-1",
-                    )
-                }
-                OpenTheoryExecution.Satisfy(OpenTheoryResult.Sat(witness, SolveStats(presolve = blockPresolve)))
-            }
-            return assertIs<OpenTheoryResult.Sat>(assertIs<OpenTheoryExecution.Satisfy>(execution).result)
-        }
-
-        val first = runWithBlock0Signature("sig-block-0-a")
-        val second = runWithBlock0Signature("sig-block-0-b")
-        val witness = first.assignment.toSample(source)
-        assertEquals(2L, witness.intValue(0))
-        assertEquals(3L, witness.intValue(1))
-        val presolve = assertNotNull(first.stats.presolve)
-        assertEquals(5, presolve.constraintsRemoved)
-        assertEquals(12.milliseconds, assertNotNull(presolve.effort).elapsed)
-        assertEquals(2, assertNotNull(presolve.components).blocks)
-        assertNotEquals(presolve.modelSignature, assertNotNull(second.stats.presolve).modelSignature)
-    }
-
-    @Test
     fun `open block composition splits remaining timeout so an incomplete block leaves time for later blocks`() {
         val source = openPairAbove(2, 3)
         val objective = LinearObjective(intCoefficients = longArrayOf(1, 2))
@@ -459,19 +416,6 @@ class IndependentOpenComponentsTest {
         assertEquals(0L, third.maxInstructions)
         assertEquals(0L, third.sourceLpWorkLimit)
         assertEquals(0, third.sourceLpOperations)
-    }
-
-    @Test
-    fun `deadline shortening honors the minimum slice floor for many components`() {
-        val clock = TestTimeSource()
-        val params = TheoryParams(timeout = ExecutionControl.until(clock.markNow() + 1.seconds))
-
-        val shortened = params.shortenDeadline(1.0 / 1000.0, OPEN_BLOCK_MIN_DEADLINE)
-
-        clock += 40.milliseconds
-        assertTrue(!shortened.timeout())
-        clock += 20.milliseconds
-        assertTrue(shortened.timeout())
     }
 
     @Test

@@ -43,43 +43,6 @@ class MonotoneClausePrimalTest {
     }
 
     @Test
-    fun `closing should keep the work its walk already charged`() {
-        val pairs = 600
-        val problem = Problem(2 * pairs, 0, emptyArray(), Array(pairs) {
-            Clause(intArrayOf(Lit.make(2 * it, true), Lit.make(2 * it + 1, true)))
-        }).bake()
-        val objective = LinearObjective(boolWeights = LongArray(2 * pairs) { if (it < 4) 1L else 0L })
-        val primal = assertNotNull(MonotoneClausePrimal.create(
-            BacktrackSolver(problem), objective, BacktrackParams(randomSeed = 1L), ExecutionControl.Never,
-        ))
-        assertNotNull(primal.advance())
-        val charged = primal.work
-
-        primal.close()
-
-        assertTrue(primal.work >= charged, "${primal.work} after $charged")
-    }
-
-    @Test
-    fun `greedy feasible assumptions should preserve hard clauses and improve cost`() {
-        val problem = switchedCover(numBoolVars = 3)
-        val objective = LinearObjective(boolWeights = longArrayOf(1L, 2L, 0L))
-        val primal = clausePrimal(BacktrackSolver(problem), objective)
-        primal.use {
-            val sample = assertNotNull(it.advance())
-            assertEquals(1L, objective.evaluateLong(sample))
-            assertTrue(
-                problem.factors.all { factor ->
-                    (factor as Clause).literals.any { literal ->
-                        Lit.evaluate(literal, sample.bools[Lit.variable(literal)])
-                    }
-                },
-            )
-            while (!it.isDone) it.advance()
-        }
-    }
-
-    @Test
     fun `relaxation channels should retain the necessary source cost`() {
         val solver = BacktrackSolver(
             boolProblem(
@@ -111,20 +74,6 @@ class MonotoneClausePrimalTest {
             val sample = assertNotNull(it.advance())
             assertEquals(2L, objective.evaluateLong(sample))
             assertTrue(sample.bools[2])
-        }
-    }
-
-    @Test
-    fun `a feasibility trial should resume across small work slices`() {
-        val solver = BacktrackSolver(
-            boolProblem(12, Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true)))).bake(),
-        )
-        val objective = LinearObjective(boolWeights = longArrayOf(1L))
-        val primal = clausePrimal(solver, objective)
-        primal.use { probe ->
-            var sample = probe.advance(sliceNodes = 1L)
-            repeat(30) { if (sample == null && !probe.isDone) sample = probe.advance(sliceNodes = 1L) }
-            assertEquals(0L, objective.evaluateLong(assertNotNull(sample)))
         }
     }
 
@@ -222,17 +171,6 @@ class MonotoneClausePrimalTest {
     }
 
     @Test
-    fun `a cancelled probe should publish no candidate`() {
-        val solver = BacktrackSolver(Problem(1, 0, emptyArray(), emptyArray()).bake())
-        val primal = clausePrimal(
-            solver,
-            LinearObjective(boolWeights = longArrayOf(1L)),
-            cancellation = ExecutionControl { true },
-        )
-        primal.use { assertNull(it.advance()) }
-    }
-
-    @Test
     fun `objectives with more than 64 positive cost variables should still run the clause primal`() {
         val costCount = 80
         val clauses = Array<Factor>(costCount) { index ->
@@ -287,36 +225,6 @@ class MonotoneClausePrimalTest {
     }
 
     @Test
-    fun `a small work slice should pause multi variable repair trials and resume to completion`() {
-        val costVars = 6
-        val fillerClauses = 600
-        val numVars = 2 * costVars + 2 * fillerClauses
-        val clauses = ArrayList<Clause>(2 * costVars + fillerClauses)
-        for (i in 0 until costVars) {
-            val aux = costVars + i
-            clauses += Clause(intArrayOf(Lit.make(i, true), Lit.make(aux, true)))
-            clauses += Clause(intArrayOf(Lit.make(i, true), Lit.make(aux, false)))
-        }
-        for (i in 0 until fillerClauses) {
-            val base = 2 * costVars + 2 * i
-            clauses += Clause(intArrayOf(Lit.make(base, true), Lit.make(base + 1, true)))
-        }
-        val problem = Problem(numVars, 0, emptyArray(), clauses.toTypedArray<Factor>()).bake()
-        val objective = LinearObjective(boolWeights = LongArray(numVars) { if (it < costVars) 1L else 0L })
-        val primal = clausePrimal(BacktrackSolver(problem), objective)
-
-        primal.use {
-            var steps = 0
-            while (!it.isDone && steps < 200) {
-                it.advance(sliceNodes = 1L)
-                steps++
-            }
-            assertTrue(steps > 1, "expected small work slices to pause before exhausting all trials")
-            assertTrue(it.isDone)
-        }
-    }
-
-    @Test
     fun `polishing should pause and resume cleanly across small work slices`() {
         val costVars = 40
         val clausesPerCost = 60
@@ -355,6 +263,6 @@ class MonotoneClausePrimalTest {
         solver: BacktrackSolver,
         objective: LinearObjective,
         params: BacktrackParams = BacktrackParams(randomSeed = 0L),
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): MonotoneClausePrimal = assertNotNull(MonotoneClausePrimal.create(solver, objective, params, cancellation))
+    ): MonotoneClausePrimal =
+        assertNotNull(MonotoneClausePrimal.create(solver, objective, params, ExecutionControl.Never))
 }

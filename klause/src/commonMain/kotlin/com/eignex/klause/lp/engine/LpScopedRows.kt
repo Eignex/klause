@@ -7,7 +7,32 @@ internal data class LpRowIdentity(
     val suspendedAt: Int? = null,
 )
 
-internal class LpScopedRows(entries: List<LpRowIdentity>, val lastId: Long) {
+// Identifies a structural row-append lineage without retaining earlier models, rows, or states.
+internal class RowAppendToken(
+    private val parent: RowAppendToken?,
+    private val depth: Int,
+    root: RowAppendToken? = null,
+) {
+    private val root: RowAppendToken = root ?: this
+
+    fun child(): RowAppendToken = RowAppendToken(this, depth + 1, root)
+
+    fun isDescendantOf(ancestor: RowAppendToken): Boolean {
+        if (root !== ancestor.root || depth <= ancestor.depth) return false
+        var cursor = parent
+        while (cursor != null && cursor.depth > ancestor.depth) {
+            cursor = cursor.parent
+        }
+        return cursor === ancestor
+    }
+}
+
+internal class LpScopedRows private constructor(
+    entries: List<LpRowIdentity>,
+    val lastId: Long,
+    private val appendLineage: RowAppendToken,
+) {
+    constructor(entries: List<LpRowIdentity>, lastId: Long) : this(entries, lastId, RowAppendToken(null, 0))
     private val identities = entries.toList()
     private val indices by lazy { identities.withIndex().associate { it.value.id to it.index } }
     private val deepestRetraction: Int
@@ -69,8 +94,15 @@ internal class LpScopedRows(entries: List<LpRowIdentity>, val lastId: Long) {
     fun append(ids: List<Long>, depth: Int?, permanent: Set<Long> = emptySet()): LpScopedRows = if (ids.isEmpty()) {
         this
     } else {
-        LpScopedRows(identities + ids.map { id -> LpRowIdentity(id, if (id in permanent) null else depth) }, ids.last())
+        LpScopedRows(
+            identities + ids.map { id -> LpRowIdentity(id, if (id in permanent) null else depth) },
+            ids.last(),
+            appendLineage.child(),
+        )
     }
+
+    internal fun isAppendDescendantOf(other: LpScopedRows): Boolean =
+        appendLineage.isDescendantOf(other.appendLineage)
 
     fun deactivate(indices: Set<Int>): LpScopedRows = LpScopedRows(
         identities.mapIndexed { index, row ->
@@ -128,6 +160,8 @@ internal class LpScopedRow(
     ) : this(id, captureTerms(coefficients), rhs, logical, metadata, cost)
 
     val coefficientCount: Int get() = terms.size
+
+    fun withId(id: Long): LpScopedRow = LpScopedRow(id, terms, rhs, logical, metadata, cost)
 
     fun validFor(model: ExactLpModel): Boolean = validFor(model.n)
 

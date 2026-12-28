@@ -2,6 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.LongConstList
+import com.eignex.klause.util.ceilDivLong
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -13,6 +14,7 @@ import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
+import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.minOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.mulExactOrNull
@@ -606,8 +608,7 @@ internal class PbAccumulator(initialVars: Int = 0) {
                 budget?.spend()
                 val c = compactCoef[compactActive[i]]
                 if (c == 0L) continue
-                val absC = if (c < 0L) -c else c
-                divisor = gcdLong(divisor, absC)
+                divisor = gcdMagnitude(divisor, c).toLong()
                 if (divisor == 1L) return
             }
             if (divisor <= 1L) return
@@ -617,7 +618,7 @@ internal class PbAccumulator(initialVars: Int = 0) {
                 normalizeByGcd()
                 return
             }
-            val degree = ceilDivPositiveLong(priorDegree, divisor)
+            val degree = ceilDivLong(priorDegree, divisor)
             var negatives = 0L
             var peak = 0L
             for (i in 0 until compactActive.size) {
@@ -780,7 +781,7 @@ internal class PbAccumulator(initialVars: Int = 0) {
             compactActive[write++] = v
         }
         compactActive.truncateTo(write)
-        val degree = ceilDivPositiveLong(weakened, divisor)
+        val degree = ceilDivLong(weakened, divisor)
         compactNegativeSum = negatives
         compactMaxAbs = peak
         compactRhs = degree - negatives
@@ -884,25 +885,6 @@ internal class PbAccumulator(initialVars: Int = 0) {
             compactDegree = 0L,
             isUnitClause = allUnit,
         )
-    }
-
-    private companion object {
-        fun gcdLong(a: Long, b: Long): Long {
-            var x = a
-            var y = b
-            while (y != 0L) {
-                val r = x % y
-                x = y
-                y = r
-            }
-            return x
-        }
-
-        fun ceilDivPositiveLong(numerator: Long, divisor: Long): Long {
-            val q = numerator / divisor
-            val r = numerator % divisor
-            return if (r > 0L) q + 1L else q
-        }
     }
 }
 

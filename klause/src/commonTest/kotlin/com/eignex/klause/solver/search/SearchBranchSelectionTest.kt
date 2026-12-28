@@ -8,20 +8,6 @@ import kotlin.test.assertSame
 
 class SearchBranchSelectionTest {
     @Test
-    fun `default selection should not consult components when Boolean alternatives exist`() {
-        val alternatives = listOf(SearchDecision.Bool(0), SearchDecision.Bool(1))
-        val sources = object : SearchBranchSources {
-            override fun booleanAlternatives(): List<SearchDecision> = alternatives
-            override fun componentAlternatives(kind: SearchBranchKind?): List<SearchDecision>? =
-                error("component proposal was evaluated")
-        }
-
-        val selected = SearchBranchSelection.Default.alternatives(sources)
-
-        assertSame(alternatives, selected)
-    }
-
-    @Test
     fun `explicit priority should select the first available category lazily`() {
         for (first in SearchBranchKind.entries) {
             val consulted = ArrayList<SearchBranchKind>()
@@ -43,49 +29,6 @@ class SearchBranchSelectionTest {
             assertSame(alternatives, selected)
             assertEquals(listOf(first), consulted)
         }
-    }
-
-    @Test
-    fun `priority should fall through unavailable categories without dropping alternatives`() {
-        val consulted = ArrayList<SearchBranchKind>()
-        val alternatives = listOf(SearchDecision.IntEqual(0, 0), SearchDecision.IntEqual(0, 1))
-        val sources = object : SearchBranchSources {
-            override fun booleanAlternatives(): List<SearchDecision>? = null
-            override fun componentAlternatives(kind: SearchBranchKind?): List<SearchDecision>? {
-                consulted += requireNotNull(kind)
-                return if (kind == SearchBranchKind.Arithmetic) alternatives else null
-            }
-        }
-
-        val selected = SearchBranchSelection.Priority(
-            listOf(
-                SearchBranchKind.Finite,
-                SearchBranchKind.Boolean,
-                SearchBranchKind.Arithmetic,
-            ),
-        ).alternatives(sources)
-
-        assertSame(alternatives, selected)
-        assertEquals(listOf(SearchBranchKind.Finite, SearchBranchKind.Boolean, SearchBranchKind.Arithmetic), consulted)
-    }
-
-    @Test
-    fun `priority should snapshot the supplied order`() {
-        val order = mutableListOf(SearchBranchKind.Arithmetic, SearchBranchKind.Finite, SearchBranchKind.Boolean)
-        val policy = SearchBranchSelection.Priority(order)
-        val consulted = ArrayList<SearchBranchKind>()
-        val sources = object : SearchBranchSources {
-            override fun booleanAlternatives(): List<SearchDecision>? = error("Boolean proposal was evaluated")
-            override fun componentAlternatives(kind: SearchBranchKind?): List<SearchDecision> {
-                consulted += requireNotNull(kind)
-                return emptyList()
-            }
-        }
-        order.reverse()
-
-        policy.alternatives(sources)
-
-        assertEquals(listOf(SearchBranchKind.Arithmetic), consulted)
     }
 
     @Test

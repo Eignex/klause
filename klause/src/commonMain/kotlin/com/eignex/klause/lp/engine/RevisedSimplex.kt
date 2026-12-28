@@ -337,6 +337,7 @@ internal class RevisedSimplex(
         RefactorPolicyConfig(
             hardUpdateCap = refactorUpdateLimit,
             relativeResidualTolerance = tuning.refactorRelativeResidualTolerance,
+            maxRelativeResidualTolerance = tuning.refactorMaxRelativeResidualTolerance,
             syntheticWorkEnabled = syntheticWorkEnabled,
         ),
     )
@@ -668,6 +669,7 @@ internal class RevisedSimplex(
                 return@profiled SimplexBasisRefactor.FAILED
             }
             hasImportedFactors = true
+            refactorPolicy.importResidualBackoff(copied.residualBackoff)
             recordFactorization(checkNotNull(basisLifecycle.current), basisChanged = false)
             val weights = copied.dualWeights
             if (weights != null && weights.size == m) {
@@ -857,11 +859,15 @@ internal class RevisedSimplex(
         transpose: Boolean,
         cadenceChecked: Boolean = false,
     ) {
-        if ((!cadenceChecked && !shouldSampleQuality()) || (cadenceChecked && cancellation())) return
+        if ((!cadenceChecked && !shouldSampleQuality(transpose)) || (cadenceChecked && cancellation())) return
         val quality = try {
             solver.solveQuality(rhs, solution, transpose)
         } catch (_: ArithmeticException) {
             BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
+        }
+        if (solver.updateCount == 0) {
+            refactorPolicy.recordFreshResidual(quality, transpose)
+            return
         }
         val pending = pendingSolveQuality
         if (pending == null || quality.relativeResidual > pending.relativeResidual ||
@@ -871,9 +877,12 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun shouldSampleQuality(): Boolean =
-        refactorPolicy.shouldSample(cancelled = false, updateCount = basisLifecycle.current?.updateCount ?: 0) &&
-            !cancellation()
+    private fun shouldSampleQuality(transpose: Boolean = false): Boolean =
+        refactorPolicy.shouldSample(
+            cancelled = false,
+            updateCount = basisLifecycle.current?.updateCount ?: 0,
+            transpose = transpose,
+        ) && !cancellation()
 
     private fun denseColumn(column: Int): DoubleArray = qualityRhs.also { dense ->
         dense.fill(0.0)
@@ -901,7 +910,7 @@ internal class RevisedSimplex(
             operationDelta(before, operationWork(solver)) { it.ftran },
             boundUpdateFtran,
         )
-        if (qualitySampleDue || shouldSampleQuality()) {
+        if (qualitySampleDue || shouldSampleQuality(transpose = false)) {
             qualitySampleDue = false
             sampleSolveQuality(solver, b, carrier, transpose = false, cadenceChecked = true)
         }
@@ -929,7 +938,7 @@ internal class RevisedSimplex(
         if (objective) observations.objectiveTransposeSolves++
         profiled(SimplexProfilePhase.BTRAN) { solver.btran(carrier, expectedDensity = 1.0) }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
-        if (qualitySampleDue || shouldSampleQuality()) {
+        if (qualitySampleDue || shouldSampleQuality(transpose = true)) {
             qualitySampleDue = false
             sampleSolveQuality(solver, b, carrier, transpose = true, cadenceChecked = true)
         }
@@ -948,7 +957,7 @@ internal class RevisedSimplex(
             chargeSparseSolve(rhsCount, spikeVec.count, SimplexBasisOperation.ENTERING_FTRAN)
         }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
-        if (qualitySampleDue || shouldSampleQuality()) {
+        if (qualitySampleDue || shouldSampleQuality(transpose = false)) {
             qualitySampleDue = false
             sampleSolveQuality(solver, denseColumn(q), spikeVec, transpose = false, cadenceChecked = true)
         }
@@ -1006,7 +1015,7 @@ internal class RevisedSimplex(
             chargeSparseSolve(1, pivotEtaVec.count, SimplexBasisOperation.PIVOTAL_BTRAN)
         }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
-        if (shouldSampleQuality()) qualitySampleDue = true
+        if (solver.updateCount > 0 && shouldSampleQuality(transpose = true)) qualitySampleDue = true
         btranDensity = pivotEtaVec.density
     }
 
@@ -1095,6 +1104,7 @@ internal class RevisedSimplex(
         weightScaleVersion = numerical.prefixScaleVersion(),
         weightPrefixRows = m,
         weightPrefixCols = n,
+        residualBackoff = refactorPolicy.exportResidualBackoff(),
     )
 
     private fun isAllLogicalBasis(): Boolean {
@@ -1306,7 +1316,8 @@ internal class RevisedSimplex(
         val remaining = staging.startConstruction()
         val matrix = matrixView()
         val copy = SimplexFactorCopy(matrix.columns, factors, warm.basicVars,
-            basisLifecycle.columns, basisLifecycle.unitRows, pricingState.exportWeights())
+            basisLifecycle.columns, basisLifecycle.unitRows, pricingState.exportWeights(),
+            refactorPolicy.exportResidualBackoff())
         return LpScalarFork {
             RevisedSimplex(next, token, refactorUpdateLimit, iterationLimit, remaining,
                 trackDegeneracy, basisSolverFactory, forkPricing, reuseRationalOrder,
@@ -1318,14 +1329,12 @@ internal class RevisedSimplex(
         }
     }
 
+    override val hasRetainedFactors: Boolean
+        get() = activeSolve == null && basisLifecycle.kept && basisLifecycle.factorized
+
     override fun retainedBasis(): Basis? {
         if (activeSolve != null) return null
-        if (!basisLifecycle.kept || !basisLifecycle.factorized || basicVar.distinct().size != m ||
-            status.count { it == VarStatus.BASIC } != m ||
-            basicVar.any { it !in status.indices || status[it] != VarStatus.BASIC }
-        ) {
-            return null
-        }
+        if (!basisLifecycle.kept || !basisLifecycle.factorized || !headingsMatchStatuses(basicVar, status)) return null
         return captureBasis(captureEligible = false)
     }
 
@@ -1414,6 +1423,7 @@ internal class RevisedSimplex(
             RefactorPolicyConfig(
                 hardUpdateCap = refactorUpdateLimit,
                 relativeResidualTolerance = tuning.refactorRelativeResidualTolerance,
+                maxRelativeResidualTolerance = tuning.refactorMaxRelativeResidualTolerance,
                 syntheticWorkEnabled = syntheticWorkEnabled,
             ),
         )
@@ -1440,9 +1450,7 @@ internal class RevisedSimplex(
         get() = basisLifecycle.operationWork
 
     private fun trackedHeadingsConsistent(): Boolean {
-        if (basisLifecycle.columns.size != m || basisLifecycle.unitRows.size != m || basicVar.distinct().size != m) {
-            return false
-        }
+        if (basisLifecycle.columns.size != m || basisLifecycle.unitRows.size != m) return false
         if (!basisStatusConsistent(model, basicVar, status)) return false
         return basicVar.indices.all { slot ->
             val column = basisLifecycle.columns[slot]
@@ -1452,22 +1460,13 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun basisStatusConsistent(source: LpModel, headings: IntArray, seats: Array<VarStatus>): Boolean {
-        if (headings.size != source.m || seats.size != source.numVars || headings.distinct().size != source.m) {
-            return false
-        }
-        if (headings.any { it !in seats.indices || seats[it] != VarStatus.BASIC }) return false
-        if (seats.count { it == VarStatus.BASIC } != source.m) return false
-        return seats.indices.all { column ->
-            when (seats[column]) {
-                VarStatus.BASIC -> true
-                VarStatus.AT_LOWER -> source.hasFiniteLower(column)
-                VarStatus.AT_UPPER -> source.hasFiniteUpper(column)
-                VarStatus.FIXED -> source.fixed(column)
-                VarStatus.FREE -> !source.hasFiniteLower(column) && !source.hasFiniteUpper(column)
+    private fun basisStatusConsistent(source: LpModel, headings: IntArray, seats: Array<VarStatus>): Boolean =
+        headings.size == source.m && seats.size == source.numVars && headingsMatchStatuses(headings, seats) &&
+            seats.indices.all { column ->
+                seats[column].fits(source.hasFiniteLower(column), source.hasFiniteUpper(column)) {
+                    source.fixed(column)
+                }
             }
-        }
-    }
 
     override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
         withFloatAllowance(allowance) {
@@ -1759,8 +1758,14 @@ internal class RevisedSimplex(
             if (cancellation()) observations.termination = LpFloatTermination.CANCELLED
             return CoreStepOutcome.Done(null)
         }
-        var kept = reuse && basisLifecycle.kept && basisLifecycle.factorized
+        val hadLive = basisLifecycle.kept && basisLifecycle.factorized
+        var kept = reuse && hadLive
         basisLifecycle.kept = false
+        if (!kept && warm != null && hadLive && warm.basicVars.contentEquals(basicVar) &&
+            tryWarmStart(warm)
+        ) {
+            kept = true
+        }
         if (pricing.crashViolatedLogicals && reset && kept && warm == null && enforced == null &&
             !preparedCrashAttempted && model.exactState?.depth == 0 &&
             basicValueCache.model == null &&
@@ -1887,8 +1892,8 @@ internal class RevisedSimplex(
                         CoreStepOutcome.Done(solvePrimalCore(null, reuse = true, reset = false, progress = progress))
                     }
                     perturbed || progress.dualCarriedPricingUsed ->
-                        finishCarriedDual(beta, progress, allowStoppedBound = !perturbed)
-                    else -> CoreStepOutcome.Done(optimal(beta))
+                        finishCarriedDual(beta, progress, enforced, allowStoppedBound = !perturbed)
+                    else -> finishOptimal(beta, progress, enforced)
                 }
             }
             DualPhaseResult.RESTART -> {
@@ -1923,16 +1928,30 @@ internal class RevisedSimplex(
                 solvedExactState = model.exactState
                 CoreStepOutcome.Done(stopped(LpFloatTermination.INFEASIBLE_CANDIDATE))
             }
-            DualPhaseResult.STOPPED -> CoreStepOutcome.Done(
-                stopped(
-                    checkNotNull(dualPhase.termination),
-                    if (!feasibilityOnly && dualPhase.publishStoppedBound) {
-                        boundOnly(beta, refresh = !dualPhase.betaCurrent)
-                    } else {
-                        null
+            DualPhaseResult.STOPPED -> {
+                val reason = checkNotNull(dualPhase.termination)
+                val bounded = if (!feasibilityOnly && dualPhase.publishStoppedBound) {
+                    boundOnly(beta, refresh = !dualPhase.betaCurrent)
+                } else {
+                    null
+                }
+                val keepLive = bounded != null && basisLifecycle.factorized &&
+                    (reason == LpFloatTermination.PIVOTS || reason == LpFloatTermination.WORK)
+                CoreStepOutcome.Done(
+                    stopped(reason, bounded).also {
+                        if (keepLive) {
+                            basisLifecycle.kept = true
+                            basicValueCache.retain(
+                                model,
+                                numerical,
+                                status,
+                                beta,
+                                unpriced = progress.dualCarriedPricingUsed,
+                            )
+                        }
                     },
-                ),
-            )
+                )
+            }
         }
     }
 
@@ -1989,6 +2008,7 @@ internal class RevisedSimplex(
     private suspend fun finishCarriedDual(
         beta: DoubleArray,
         progress: SolveProgress,
+        enforced: BooleanArray?,
         allowStoppedBound: Boolean = true,
     ): CoreStepOutcome {
         fun stoppedBound(reason: LpFloatTermination, duals: DoubleArray? = null): CoreStepOutcome =
@@ -2027,7 +2047,43 @@ internal class RevisedSimplex(
             }
             start = end
         }
-        return CoreStepOutcome.Done(optimal(beta, y))
+        return finishOptimal(beta, progress, enforced, y)
+    }
+
+    @Suppress("ReturnCount")
+    private suspend fun finishOptimal(
+        beta: DoubleArray,
+        progress: SolveProgress,
+        enforced: BooleanArray?,
+        checkedDuals: DoubleArray? = null,
+    ): CoreStepOutcome {
+        val result = optimal(beta, checkedDuals)
+        val updates = solver().updateCount
+        val residualChecked = !deferUnscaledSourceDiagnostics || numerical.applied
+        val depth = model.exactState?.depth ?: 0
+        val minUpdates = if (depth == 0 && residualChecked) 1 else tuning.optimalResidualCheckMinUpdates
+        if (updates < minUpdates || progress.optimalResidualRecoveryTried) {
+            return CoreStepOutcome.Done(result)
+        }
+        if (!residualChecked) recordSourceResiduals(beta, result.duals)
+        val primalBad = !observations.sourcePrimalResidual.isFinite() ||
+            observations.sourcePrimalResidual > feasibilityTolerance
+        val boundBad = !observations.sourceBoundViolation.isFinite() ||
+            observations.sourceBoundViolation > feasibilityTolerance
+        if (!primalBad && !boundBad) return CoreStepOutcome.Done(result)
+        if (cancellation() || solveControl.workExhausted() ||
+            !resourcesRemain(progress) || solveControl.restartsExhausted(progress)
+        ) {
+            return CoreStepOutcome.Done(result)
+        }
+        progress.optimalResidualRecoveryTried = true
+        basicValueCache.invalidate()
+        clearNumericalPublication()
+        pauseNumerical(progress.iterations)
+        return when (refactorize(LpRefactorReason.NUMERICAL_RECOVERY)) {
+            SimplexBasisRefactor.UNCHANGED, SimplexBasisRefactor.BASIS_CHANGED -> CoreStepOutcome.Restart(enforced)
+            SimplexBasisRefactor.FAILED -> CoreStepOutcome.Done(null)
+        }
     }
 
     private suspend fun terminalPricingStop(): LpFloatTermination? {
@@ -2063,8 +2119,7 @@ internal class RevisedSimplex(
             BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
         }
         qualitySampleDue = false
-        return quality.relativeResidual.isFinite() &&
-            quality.relativeResidual <= tuning.refactorRelativeResidualTolerance
+        return refactorPolicy.checkPivotalRowResidual(quality, solver.updateCount)
     }
 
     private fun refactorAtQualitySafePoint(): SimplexBasisRefactor? {
@@ -2738,6 +2793,26 @@ internal class RevisedSimplex(
                 }
                 return view.sourceTransposeRow(basis.basicVars[slot], unit.gather(row))
             }
+
+            override fun solveTranspose(slots: IntArray, values: DoubleArray, count: Int, row: DoubleArray): Boolean {
+                unit.clear()
+                for (k in 0 until count) {
+                    val slot = slots[k]
+                    val scaled = view.scaleTransposeRhsEntry(basis.basicVars[slot], values[k])
+                    if (!scaled.isFinite()) return false
+                    if (scaled != 0.0) unit.store(slot, scaled)
+                }
+                if (unit.count == 0) {
+                    row.fill(0.0)
+                    return true
+                }
+                try {
+                    factors.btran(unit, expectedDensity = expectedDensity)
+                } catch (_: ArithmeticException) {
+                    return false
+                }
+                return view.unscaleTransposeRow(unit.gather(row))
+            }
         }
     }
 
@@ -2746,24 +2821,10 @@ internal class RevisedSimplex(
     private fun tryWarmStart(warm: Basis, installDualWeights: Boolean = true): Boolean {
         if (rejectedExactBasis?.contentEquals(warm.basicVars) == true) return false
         basisCaptureEligible = basisCaptureEligible && warm.captureEligible
-        if (warm.basicVars.size != m || warm.status.size != numVars) return false
-        for (t in 0 until m) if (warm.basicVars[t] !in 0 until numVars) return false
-        if (warm.basicVars.distinct().size != m || warm.status.count { it == VarStatus.BASIC } != m) return false
-        if (warm.basicVars.any { warm.status[it] != VarStatus.BASIC }) return false
-        if (warm.status.indices.any { j ->
-                when (warm.status[j]) {
-                    VarStatus.BASIC -> false
-                    VarStatus.AT_LOWER -> !model.hasFiniteLower(j)
-                    VarStatus.AT_UPPER -> !model.hasFiniteUpper(j)
-                    VarStatus.FIXED -> !model.fixed(j)
-                    VarStatus.FREE -> model.hasFiniteLower(j) || model.hasFiniteUpper(j)
-                }
-            }
-        ) {
-            return false
-        }
+        if (!basisStatusConsistent(model, warm.basicVars, warm.status)) return false
         warm.basicVars.copyInto(basicVar)
         warm.status.copyInto(status)
+        refactorPolicy.importResidualBackoff(warm.residualBackoff)
         if (installDualWeights) installWarmDualWeights(warm) else pricingState.invalidateWeights()
         return true
     }
@@ -2954,14 +3015,12 @@ internal class RevisedSimplex(
             model, numerical, progress, beta, primalPricingTolerance, rowPtr, rowCols, rowVals,
             canRetryUnscaled = allowUnscaledFallback && numerical.applied && !solveControl.restartsExhausted(progress),
         )) {
-            PrimalPhaseResult.COMPLETE -> CoreStepOutcome.Done(
-                if (model.exactState == null && !primalFeasible(beta)) {
-                    numericalFailure = true
-                    null
-                } else {
-                    optimal(beta)
-                },
-            )
+            PrimalPhaseResult.COMPLETE -> if (model.exactState == null && !primalFeasible(beta)) {
+                numericalFailure = true
+                CoreStepOutcome.Done(null)
+            } else {
+                finishOptimal(beta, progress, enforced = null)
+            }
             PrimalPhaseResult.RESTART, PrimalPhaseResult.BASIS_CHANGED -> CoreStepOutcome.Restart(null)
             PrimalPhaseResult.UNBOUNDED -> CoreStepOutcome.Done(finishPrimalRecession(beta))
             PrimalPhaseResult.NUMERICAL_FAILURE -> {

@@ -31,7 +31,16 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
 
     fun overCap(cap: Int): Boolean = activePostings > postingCap(cap)
 
-    fun addRow(factorId: Int, propagator: WatchedPseudoBooleanPropagator): Int {
+    fun computeAdmissionSlack(literals: IntArray, weights: LongArray, limit: Long): Long =
+        computeSlack(literals, weights, limit, bcpHead, interruptible = true)
+
+    fun addRow(
+        factorId: Int,
+        propagator: WatchedPseudoBooleanPropagator,
+        initialSlack: Long = computeSlack(
+            propagator.literals, propagator.weights, propagator.limit, bcpHead, interruptible = true,
+        ),
+    ): Int {
         val learnedIdx = factorId - state.baseFactorCount
         ensureSlotCapacity(learnedIdx)
         val lits = propagator.literals
@@ -39,7 +48,6 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         val n = lits.size
         val limit = propagator.limit
         val maxWeight = if (n > 0) weights[0] else 0L
-        val initialSlack = computeSlack(lits, weights, limit, bcpHead)
         val basePos = if (state.levelToDecisionVar.size == 0) 0 else bcpHead
         val slot = rows.size
         val entry = Entry(
@@ -72,8 +80,13 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         return slotByLearned[idx]
     }
 
-    private fun computeSlack(literals: IntArray, weights: LongArray, limit: Long, processedHead: Int): Long =
-        slackBelow(literals, weights, limit, processedHead) { state.litFalse(it) }
+    private fun computeSlack(
+        literals: IntArray,
+        weights: LongArray,
+        limit: Long,
+        processedHead: Int,
+        interruptible: Boolean,
+    ): Long = slackBelow(literals, weights, limit, processedHead, interruptible) { state.litFalse(it) }
 
     fun propagate(cancellation: ExecutionControl, floor: Int): IntArray? {
         if (pendingChecks.size > 0) {
@@ -215,7 +228,7 @@ internal class GeneralPbRows(state: PropagationState) : PbSlackRows<GeneralPbRow
         lastConflictFactor = -1
         retractRows(newTrailSize, newLevel) { slot, entry ->
             val prop = checkNotNull(entry.propagator)
-            val slack = computeSlack(prop.literals, prop.weights, entry.limit, newTrailSize)
+            val slack = computeSlack(prop.literals, prop.weights, entry.limit, newTrailSize, interruptible = false)
             resetSlack(slot, entry, slack, entry.maxWeight)
         }
     }

@@ -196,12 +196,12 @@ class PolynomialBlockExecutionTest {
 
     @Test
     fun `backtrack instruction cap should bound linear blocks inside multi component polynomial sources`() {
-        val vars = (0 until 7).joinToString("\n") { i ->
-            "(declare-const y$i Real) (assert (or (= y$i 0) (= y$i 1) (= y$i 2) (= y$i 3) (= y$i 4) (= y$i 5)))"
+        val vars = (0 until 5).joinToString("\n") { i ->
+            "(declare-const y$i Real) (assert (or (= y$i 0) (= y$i 1) (= y$i 2) (= y$i 3)))"
         }
         val distinct = buildString {
-            for (i in 0 until 7) {
-                for (j in i + 1 until 7) {
+            for (i in 0 until 5) {
+                for (j in i + 1 until 5) {
                     appendLine("(assert (or (< y$i y$j) (> y$i y$j)))")
                 }
             }

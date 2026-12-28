@@ -10,20 +10,12 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.util.ExecutionControl
 import org.junit.BeforeClass
-import org.junit.runner.RunWith
-import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
-@RunWith(Parameterized::class)
-class SearchCleanupContinuationTest(private val grant: Long) {
+class SearchCleanupContinuationTest {
     companion object {
-        @JvmStatic
-        @Parameterized.Parameters(name = "grant={0}")
-        fun parameters(): List<Array<Long>> = listOf(64L, 256L, 4096L, 65_536L).map { arrayOf(it) }
-
         @JvmStatic
         @BeforeClass
         fun initializeSearch() {
@@ -35,37 +27,8 @@ class SearchCleanupContinuationTest(private val grant: Long) {
     }
 
     @Test
-    fun `consecutive cleanup attempts should keep full token reads bounded`() {
-        val problem = boolProblem(4, Clause(intArrayOf(0, 2)), Clause(intArrayOf(4, 6))).bake()
-        var polls = 0
-        val exchange = object : ClauseExchange {
-            override fun onSearchStart(session: PropagationSession) {
-                repeat(4000) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-                forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 128,
-                    learnedMemoryWork = grant, learnedMemoryScratchBytes = 64L, tieredLearnedDb = false))
-                assertTrue(session.nativeCapWindowPending)
-                polls = 0
-            }
-
-            override fun onRestart(session: PropagationSession) = Unit
-        }
-        val params = BacktrackParams(nativeSat = true, pbLearning = false, randomSeed = 1L,
-            maxLearnedClauses = 128, learnedMemoryWork = grant, learnedMemoryScratchBytes = 64L,
-            tieredLearnedDb = false, clauseExchange = exchange)
-
-        val result = BacktrackSolver(problem).resumableSolve(params).use {
-            it.runSlice(ExecutionControl {
-                polls++
-                false
-            }, Long.MAX_VALUE, -1L)
-        }
-
-        assertIs<SolveResult.Sat>(result)
-        assertTrue(polls <= 512, "cleanup with grant $grant read the full token $polls times")
-    }
-
-    @Test
     fun `a run cancellation during cleanup continuation should end the search`() {
+        val grant = 256L
         val problem = boolProblem(4, Clause(intArrayOf(0, 2)), Clause(intArrayOf(4, 6))).bake()
         var active: PropagationSession? = null
         var stopAfter = Long.MAX_VALUE

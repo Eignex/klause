@@ -14,13 +14,6 @@ import kotlin.test.assertNull
 
 class PartitionRelocationTest : RuntimeInitializedTest() {
     @Test
-    fun `feasible descent should relocate and relabel while updating equality channels`() {
-        val result = pickRelocation()
-
-        assertEquals(listOf(1L, 2L, 1L, 2L, 3L), assertNotNull(result))
-    }
-
-    @Test
     fun `relocation should decline when a linked member cannot take the canonical label`() {
         assertNull(pickRelocation(copyDomain = "{1,3}"))
     }

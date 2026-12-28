@@ -11,6 +11,7 @@ import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.count.accurateSamples
 import com.eignex.klause.count.combineCounts
 import com.eignex.klause.count.withEffectiveCancellation
+import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SampleResult
@@ -82,15 +83,7 @@ interface Solver<P : SolverParams> {
     /**
      * Draw one sample: [SampleResult.Found] when [samples] yields, otherwise [SampleResult.Unknown].
      */
-    fun sample(params: P): SampleResult {
-        val s = openSamples(params).use { it.firstOrNull() }
-        val result = if (s != null) {
-            SampleResult.Found(s)
-        } else {
-            SampleResult.Unknown(TerminationReason.BudgetExhausted)
-        }
-        return result.withSourceSemantics(problem.semantics)
-    }
+    fun sample(params: P): SampleResult = openSamples(params).takeSample(problem)
 
     /** Lazily draw diverse samples. */
     fun samples(params: P): Sequence<Sample>
@@ -197,4 +190,11 @@ interface Optimizer<P : SolverParams> : Solver<P> {
     /** Open an incumbent cursor with deterministic cleanup; close when stopping early. */
     fun openImprovements(objective: Objective, params: P): SearchStream<MinimizeResult> =
         improvements(objective, params).asSearchStream()
+}
+
+internal fun SearchStream<Sample>.takeSample(problem: Problem): SampleResult {
+    val sample = use { it.firstOrNull() }
+    val result = if (sample != null) SampleResult.Found(sample)
+    else SampleResult.Unknown(TerminationReason.BudgetExhausted)
+    return result.withSourceSemantics(problem.semantics)
 }

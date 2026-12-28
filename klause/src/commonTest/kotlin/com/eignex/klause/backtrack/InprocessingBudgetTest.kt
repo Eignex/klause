@@ -6,7 +6,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.stats.SearchStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -50,38 +49,34 @@ class InprocessingBudgetTest {
         for (native in listOf(false, true)) {
             val problem = boolProblem(3, Clause(intArrayOf(1)), Clause(intArrayOf(0, 2, 4)))
             val session = PropagationSession(problem.bake(), nativeSat = native)
-            val stats = SearchStatsSink()
             val params = BacktrackParams(
                 randomSeed = 0L,
                 rootSimplification = true, rootProbeBatch = 4, vivification = true,
                 subsumption = true, inprocessingRootWork = 0L, inprocessingProbeWork = 0L,
                 inprocessingSubsumeWork = 0L, inprocessingVivifyWork = 0L,
             )
-            val loop = assertNotNull(Inprocessing.from(params, stats))
+            val loop = assertNotNull(Inprocessing.from(params))
             val before = session.work
 
             loop.onRestart(session, params)
 
             assertEquals(before, session.work)
             assertEquals(0, session.learnedClauseCount)
-            assertEquals(0L, stats.inprocessVisits)
-            assertEquals(0L, stats.inprocessProbes)
         }
     }
 
     @Test
-    fun `subsumption should resume preparation and charge attachment and retirement`() {
+    fun `subsumption should resume across small grants until it strengthens a learned clause`() {
         for (native in listOf(false, true)) {
             val problem = Problem(3, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(0, 2, 4))))
             val session = PropagationSession(problem.bake(), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(0, 3)), 2)
             session.addLearnedClause(Clause(intArrayOf(0, 2, 4)), 3)
-            val stats = SearchStatsSink()
             val params = BacktrackParams(
                 randomSeed = 0L,
                 subsumption = true, inprocessingSubsumeWork = 5L, inprocessingWork = 128L,
             )
-            val loop = assertNotNull(Inprocessing.from(params, stats))
+            val loop = assertNotNull(Inprocessing.from(params))
             val before = session.work
 
             repeat(100) { loop.onRestart(session, params) }
@@ -90,8 +85,6 @@ class InprocessingBudgetTest {
                 session.learnedClauseLiterals(it).toSet() == setOf(0, 4)
             })
             assertTrue(session.work > before)
-            assertTrue(stats.snapshot().learning.getValue("inprocessSubsumptionAttachmentWork") > 0L)
-            assertTrue(stats.snapshot().learning.getValue("inprocessSubsumptionRetirementWork") > 0L)
             assertEquals(0, session.decisionLevel)
             assertFalse(session.fixpointCancelled)
         }
@@ -104,19 +97,18 @@ class InprocessingBudgetTest {
             val session = PropagationSession(problem.bake(), nativeSat = native)
             session.addLearnedClause(Clause(intArrayOf(1, 3, 4)), 3)
             val pass = VivificationPass()
-            val stats = SearchStatsSink()
             var cancelled = false
             val cancellation = ExecutionControl {
                 cancelled = cancelled || (session.decisionLevel > 0 && session.boolValue(1) == true)
                 cancelled
             }
 
-            pass.run(session, BacktrackParams(randomSeed = 0L, cancellation = cancellation), stats)
+            pass.run(session, BacktrackParams(randomSeed = 0L, cancellation = cancellation), null)
 
+            assertTrue(cancelled)
             assertEquals(0, session.decisionLevel)
             assertFalse(session.fixpointCancelled)
-            assertTrue(stats.inprocessProbes > 0L)
-            repeat(2) { pass.run(session, BacktrackParams(randomSeed = 0L), stats) }
+            repeat(2) { pass.run(session, BacktrackParams(randomSeed = 0L), null) }
             assertEquals(1, session.learnedClauseCount)
             assertEquals(setOf(1, 4), session.learnedClauseLiterals(0).toSet())
         }

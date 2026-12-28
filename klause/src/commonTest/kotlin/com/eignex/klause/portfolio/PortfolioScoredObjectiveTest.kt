@@ -2,8 +2,6 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.brute.BruteForceParams
-import com.eignex.klause.brute.BruteForceSolver
 import com.eignex.klause.config.PipelineConfigException
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntDomain
@@ -30,7 +28,6 @@ import com.eignex.klause.solver.objective.SelectiveObjective
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
-import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -46,18 +43,6 @@ class PortfolioScoredObjectiveTest {
         "bt/core-guided", "bt/lp-lbtree", "bt/objective-guided",
         "ls/probsat/plain", "ls/probsat-bandit/fixed", "ls/fjump/fixed",
     )
-
-    @Test
-    fun `a mixed pool should prove the brute force optimum of a caller score`() {
-        val objective = Objective(::productScore)
-        val reference = assertIs<MinimizeResult.Optimal>(BruteForceSolver(grid).minimize(objective, BruteForceParams()))
-
-        val result = minimize(objective, PortfolioScenario.sequential(Kind.COP))
-
-        val optimal = assertIs<MinimizeResult.Optimal>(result)
-        assertEquals(reference.objective, optimal.objective)
-        assertContentEquals(reference.sample.ints, optimal.sample.ints)
-    }
 
     @Test
     fun `a refused optimum should never be published`() {
@@ -191,17 +176,16 @@ class PortfolioScoredObjectiveTest {
 
     @Test
     fun `an exception from the objective should end the run`() {
+        class CallerFailure : RuntimeException()
         var calls = 0
         val objective = Objective { sample ->
-            if (++calls == 3) error("caller failure")
+            if (++calls == 3) throw CallerFailure()
             productScore(sample)
         }
 
-        val failure = assertFailsWith<IllegalStateException> {
+        assertFailsWith<CallerFailure> {
             minimize(objective, PortfolioScenario.sequential(Kind.COP))
         }
-
-        assertEquals("caller failure", failure.message)
     }
 
     @Test

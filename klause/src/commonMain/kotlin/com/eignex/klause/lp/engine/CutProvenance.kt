@@ -60,10 +60,19 @@ internal sealed interface CutPremise {
         val upper: Boolean,
         val value: BigFraction,
         val strict: Boolean = false,
-    ) : CutPremise
+    ) : CutPremise {
+        // Whether the expression staying on this side of `endpoint` implies this bound.
+        fun followsFrom(endpoint: BigFraction, strict: Boolean = false): Boolean =
+            (if (upper) endpoint < value else endpoint > value) || (endpoint == value && (strict || !this.strict))
+
+        fun followsFrom(other: Bound): Boolean = other.expression == expression && other.upper == upper &&
+            followsFrom(other.value, other.strict)
+    }
     data class Integral(val expression: CutExpression) : CutPremise
     data class Excluded(val source: CutSource, val value: BigFraction) : CutPremise
-    data class Fixed(val source: CutSource, val value: BigFraction) : CutPremise
+    data class Fixed(val source: CutSource, val value: BigFraction) : CutPremise {
+        fun side(upper: Boolean): Bound = Bound(CutExpression(mapOf(source to BigFraction.ONE)), upper, value)
+    }
     data class ObjectiveCutoff(val expression: CutExpression, val upper: BigFraction) : CutPremise
     data class Literal(val literal: Int) : CutPremise
     class SchedulingResource(val factor: Int, tasks: IntArray) : CutPremise {
@@ -92,6 +101,13 @@ internal fun CutPremise.remapSources(mapping: Map<CutSource, CutSource>): CutPre
     is CutPremise.SchedulingResource -> this
     is CutPremise.Row -> copy(expression = expression.remapSources(mapping))
 }
+
+internal fun ExactLpPremises.toCutPremises(): List<CutPremise> = boundEntries().map {
+    CutPremise.Bound(
+        CutExpression.singleton(CutSource(CutSourceKind.INTEGER, it.variable), BigFraction.ONE),
+        it.upper, it.threshold.value,
+    )
+} + literalEntries().map(CutPremise::Literal)
 
 internal data class CutProofFact(val premise: CutPremise, val global: Boolean)
 

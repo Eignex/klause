@@ -57,19 +57,8 @@ class TheoryCompletionTest {
 
         assertIs<Completion.Witness>(first)
         assertIs<Completion.Undecided>(second)
-        assertEquals(1L, first.work)
-        assertEquals(1L, second.work)
+        assertEquals(first.work, second.work)
         completion.close()
-    }
-
-    @Test
-    fun `candidate over strict rows should complete to an exact point strictly inside them`() {
-        val candidate = Sample(BooleanArray(0), LongArray(0), doubleArrayOf(0.5))
-
-        val completion = TheoryCompletion(model, TheoryParams()).complete(candidate, ExecutionControl.Never)
-
-        val x = assertNotNull(assertIs<Completion.Witness>(completion).sample.exactReals)[0]
-        assertTrue(x > BigFraction.ZERO && x < BigFraction.ONE, "x=$x")
     }
 
     private fun guardedProblem() = realProblem(

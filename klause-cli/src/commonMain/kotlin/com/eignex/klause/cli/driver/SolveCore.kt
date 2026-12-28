@@ -9,13 +9,14 @@ import com.eignex.klause.cli.output.ForwardingOutput
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.cli.stats.nodeBudgetStatPairs
-import com.eignex.klause.cli.stats.presolveEffortStats
 import com.eignex.klause.cli.usageError
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.effortStats
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.FiniteSolveCallbacks
+import com.eignex.klause.solver.execution.FiniteSolveImprovement
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
@@ -152,31 +153,7 @@ internal object SolveCore {
         val workBefore = presolveBudget?.spent() ?: 0L
         val callbacks = FiniteSolveCallbacks(
             onSample = { sample -> emit(output, solvable, sample) },
-            onImprovement = { improvement ->
-                val exact = solvable.exactObjectiveValue?.invoke(improvement.sample)
-                if (exact != null && (exact.den != BIG_ONE || !exact.num.fitsLong())) {
-                    output.onExactSolution(solvable.render(improvement.sample), exact)
-                    if (context.statistics) {
-                        output.onImprovement(improvement.workerLabel, exact, improvement.elapsedMs)
-                    }
-                } else {
-                    val (objective, continuousObjective) = if (exact != null) {
-                        val value = exact.num.toLongExact()
-                        output.onSolution(solvable.render(improvement.sample), value, null)
-                        value to null
-                    } else {
-                        emit(output, solvable, improvement.sample)
-                    }
-                    if (context.statistics) {
-                        output.onImprovement(
-                            improvement.workerLabel,
-                            objective ?: improvement.objective.toLong(),
-                            continuousObjective,
-                            improvement.elapsedMs,
-                        )
-                    }
-                }
-            },
+            onImprovement = { emit(output, solvable, it.sample, it.takeIf { context.statistics }) },
         )
         val execution = execute(callbacks)
         val result = (execution.evidence as NativeEvidence.Finite).result
@@ -212,7 +189,7 @@ internal object SolveCore {
                 output.begin(solvable.optimize, solvable.maximize)
                 val stats = outcome.stats.copy(
                     presolve = (outcome.stats.presolve ?: PresolveStats()).copy(
-                        effort = presolveEffortStats(presolveConfig, presolveBudget, result.preparationElapsed),
+                        effort = presolveConfig.effortStats(presolveBudget, result.preparationElapsed),
                     ),
                 )
                 reportResult(
@@ -223,21 +200,25 @@ internal object SolveCore {
         }
     }
 
-    // Returns the objective pair so callers such as arm attribution need not re-evaluate it.
-    private fun emit(output: OutputProtocol, solvable: Solvable, sample: Sample): Pair<Long?, Double?> {
-        solvable.exactObjectiveValue?.invoke(sample)?.let { exact ->
-            if (exact.den == BIG_ONE && exact.num.fitsLong()) {
-                val value = exact.num.toLongExact()
-                output.onSolution(solvable.render(sample), value, null)
-                return value to null
-            }
+    // `attributed` is the improvement to report beside the sample, or null to report the sample alone.
+    private fun emit(
+        output: OutputProtocol,
+        solvable: Solvable,
+        sample: Sample,
+        attributed: FiniteSolveImprovement? = null,
+    ) {
+        val exact = solvable.exactObjectiveValue?.invoke(sample)
+        if (exact != null && (exact.den != BIG_ONE || !exact.num.fitsLong())) {
             output.onExactSolution(solvable.render(sample), exact)
-            return null to exact.toDouble()
+            attributed?.let { output.onImprovement(it.workerLabel, exact, it.elapsedMs) }
+            return
         }
-        val objective = solvable.objectiveValue?.invoke(sample)
-        val continuousObjective = solvable.continuousObjectiveValue?.invoke(sample)
+        val objective = if (exact != null) exact.num.toLongExact() else solvable.objectiveValue?.invoke(sample)
+        val continuousObjective = if (exact != null) null else solvable.continuousObjectiveValue?.invoke(sample)
         output.onSolution(solvable.render(sample), objective, continuousObjective)
-        return objective to continuousObjective
+        attributed?.let {
+            output.onImprovement(it.workerLabel, objective ?: it.objective.toLong(), continuousObjective, it.elapsedMs)
+        }
     }
 
     // The engine records the LS incumbent in its minimizing frame; the sign-corrected objectiveValue

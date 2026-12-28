@@ -134,9 +134,10 @@ private val NO_CP_DIAGNOSTIC_BACKENDS: Set<String> = setOf("bnb", "spatial-bnb")
 
 // Graded credit a search earns before it has a solution to show. Root fixings are the one progress no later search
 // undoes; counting the most the arm has shown keeps a re-seeded handle from earning the same fixings twice. Violation
-// credit is the share of the pool's record removed, so matching the best so far earns nothing.
+// credit is the share of the pool's record removed, so matching the best so far earns nothing; it applies only before
+// the first feasible incumbent so lower violation cannot compete with objective improvements.
 internal class ProgressCredit(arms: Int) {
-    private val rootFixedSeen = DoubleArray(arms)
+    private var recordRootFixed = 0.0
     private val glueSeen = DoubleArray(arms)
     private var recordViolation = Double.POSITIVE_INFINITY
 
@@ -145,18 +146,19 @@ internal class ProgressCredit(arms: Int) {
     }
 
     // stats are cumulative for a resumable handle, else one segment's.
-    fun observe(ledger: RewardLedger, arm: Int, stats: SolveStats) {
+    fun observe(ledger: RewardLedger, arm: Int, stats: SolveStats, creditViolation: Boolean = true) {
         val fixed = stats.search.rootFixed.max
         val glue = stats.search.glueClauses.sum
         if (stats.run.backend in NO_CP_DIAGNOSTIC_BACKENDS) {
             if (fixed.isFinite()) ledger.allow(arm, Signal.RootFixings) else ledger.suppress(arm, Signal.RootFixings)
             if (glue > 0.0) ledger.allow(arm, Signal.Glue) else ledger.suppress(arm, Signal.Glue)
         }
-        if (fixed > rootFixedSeen[arm]) {
-            ledger.credit(arm, Signal.RootFixings, fixed - rootFixedSeen[arm])
-            rootFixedSeen[arm] = fixed
+        if (fixed > recordRootFixed) {
+            ledger.credit(arm, Signal.RootFixings, fixed - recordRootFixed)
+            recordRootFixed = fixed
         }
         creditGrowth(ledger, arm, Signal.Glue, glue, glueSeen)
+        if (!creditViolation) return
         val violation = stats.ls.incumbentViolation
         if (violation.isNaN() || violation >= recordViolation) return
         if (recordViolation.isFinite()) {

@@ -37,7 +37,7 @@ internal fun PropagationState.factorVarsConflictLevels(fid: Int): IntArray {
 
 // A clause with atom literals lists atom-var ids among its boolVars.
 private fun PropagationState.levelForConflict(v: Int, reasons: BooleanReasons): Int =
-    if (v < problem.numBoolVars) reasons.levelAt(v) else atomLevelForConflict(v - problem.numBoolVars)
+    if (v < numBoolVars) reasons.levelAt(v) else atomLevelForConflict(v - numBoolVars)
 
 internal fun PropagationState.maxLevelForVars(boolVars: IntArray, intVars: IntArray): Int {
     // No live level can exceed the number of decisions pushed so far; a stored level
@@ -102,11 +102,11 @@ internal fun PropagationState.collectLevelsForVars(boolVars: IntArray, intVars: 
 }
 
 internal fun PropagationState.extractConflictBools(levels: IntArray): IntArray =
-    collectDecisions(levels) { encoded, out -> if (encoded < problem.numBoolVars) out.add(encoded) }
+    collectDecisions(levels) { encoded, out -> if (encoded < numBoolVars) out.add(encoded) }
 
 internal fun PropagationState.extractConflictInts(levels: IntArray): IntArray =
     collectDecisions(levels) { encoded, out ->
-        if (encoded >= problem.numBoolVars) out.add(encoded - problem.numBoolVars)
+        if (encoded >= numBoolVars) out.add(encoded - numBoolVars)
     }
 
 private inline fun PropagationState.collectDecisions(levels: IntArray, collect: (Int, IntHashSet) -> Unit): IntArray {
@@ -153,14 +153,14 @@ internal fun PropagationState.extractConflictFactors(): IntArray {
             val lits = (problem.factors[fid] as Clause).literals
             for (lit in lits) {
                 val v = Lit.variable(lit)
-                if (v >= problem.numBoolVars) continue
+                if (v >= numBoolVars) continue
                 val r = reasons.factorAt(v)
                 if (r >= 0) scratch.add(r)
             }
         } else {
             for (v in factorBoolVars(fid)) {
                 // Atom causation is captured by the underlying integer endpoint reasons.
-                if (v >= problem.numBoolVars) continue
+                if (v >= numBoolVars) continue
                 val r = reasons.factorAt(v)
                 if (r >= 0) scratch.add(r)
             }

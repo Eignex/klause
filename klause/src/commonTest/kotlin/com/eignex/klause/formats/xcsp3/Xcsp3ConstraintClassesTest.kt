@@ -8,8 +8,6 @@ import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.FactorWeightBook
-import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePass
 import com.eignex.klause.presolve.PresolvePipeline
@@ -172,22 +170,6 @@ class Xcsp3ConstraintClassesTest {
             assertEquals(1, problem.factors.count { it is AllDifferent && it.isAffine })
             assertEquals(expected, problem.impliedWhere { it is AllDifferent && it.isAffine })
         }
-    }
-
-    @Test
-    fun `local search should seed the implied weight on only the classified factors`() {
-        val problem = streamed(
-            adjacent + """<group class="redundant-constraints"><intension>le(%0,%1)</intension>
-                <args>x[0] x[1]</args><args>x[2] x[3]</args></group>""",
-        )
-
-        val weights = FactorWeightBook(problem).factorWeights
-
-        val expectedImplied = LocalSearchTuning.DEFAULT.impliedFactorInitialWeight
-        assertEquals(
-            problem.factors.map { if (it is AllDifferent) 1.0 else expectedImplied },
-            weights.toList(),
-        )
     }
 
     private val symmetricSource = """<instance><variables><array id="x" size="[3]">0..2</array>

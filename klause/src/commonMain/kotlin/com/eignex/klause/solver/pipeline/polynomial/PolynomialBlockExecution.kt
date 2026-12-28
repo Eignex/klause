@@ -2,13 +2,8 @@ package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.localsearch.LocalSearchTuning
-import com.eignex.klause.lp.LpTuning
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -35,11 +30,13 @@ import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.joinIndependentWitnesses
+import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.IndependentLayout
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.PreparedExecution
+import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.componentPlan
@@ -49,8 +46,9 @@ import com.eignex.klause.solver.plan.preparedWithComponents
 import com.eignex.klause.solver.plan.projectBlocks
 import com.eignex.klause.solver.plan.requiresPolynomialCompletion
 import com.eignex.klause.solver.plan.sourceSemantics
-import com.eignex.klause.stats.PresolveStats
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStats
+import com.eignex.klause.stats.withComponents
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.qfnra.ExactNraAssignment
 import com.eignex.klause.util.AlgebraicReal
@@ -96,10 +94,7 @@ internal fun executePolynomialWithBlocks(
     params: PolynomialTheoryParams,
     engine: FiniteEngine,
     cores: Int,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning,
 ): PolynomialTheoryExecution {
     require(cores > 0)
     if (request.preparedPlan.capabilities.admission(engine).runnable &&
@@ -110,15 +105,13 @@ internal fun executePolynomialWithBlocks(
         val layout = request.independentLayout
             ?: request.preparedPlan.factorProjections?.independentLayout(ExecutionControl { stop() })
         if (layout != null && layout.groups.size > 1) {
-            solvePolynomialBlocks(
-                request, layout, params, engine, cores, bnbTuning, localSearchTuning, backtrackTuning, lpTuning,
-            )?.let {
+            solvePolynomialBlocks(request, layout, params, engine, cores, tuning)?.let {
                 return it.withSourceSemantics(request.preparedPlan.sourceSemantics)
             }
         }
     }
     return OpenTheoryPipeline.execute(
-        request, params, engine, cores, bnbTuning, localSearchTuning, backtrackTuning, lpTuning.engine,
+        request, params, engine, cores, tuning,
     )
 }
 
@@ -129,19 +122,53 @@ private fun solvePolynomialBlocks(
     params: PolynomialTheoryParams,
     engine: FiniteEngine,
     cores: Int,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning,
+): PolynomialTheoryExecution? {
+    val model = layout.selection.problem
+    if (model !== request.resolvedModel().source) return null
+    return solveIndependentBlocks(
+        layout,
+        params,
+        engine,
+        params.strategy.backtrack.nodeBudget ?: params.strategy.localSearch.nodeBudget,
+        params.activeBacktrackCap(engine),
+        params.activeLocalSearchCap(engine),
+        preparationStats = { request.preparationStats(it) },
+        solveBlock = { block, share -> solvePolynomialBlock(block, params, share, engine, cores, tuning) },
+        assembleWitness = { witness, workLeft ->
+            val scope = QuadraticNativeScope(
+                params.copy(
+                    maximumWork = workLeft,
+                    cancellation = params.cancellation or engineCancellation(params, engine),
+                ),
+                concurrent = false,
+            )
+            val published = assemblePolynomialWitness(request, model, witness, params, scope.polynomial, tuning)
+            published to scope.polynomialStats
+        },
+    )
+}
+
+// Solves the blocks of [layout] smallest first under shares of one budget and joins their witnesses, or returns null
+// when the source has to be solved whole.
+@Suppress("LongParameterList")
+internal fun solveIndependentBlocks(
+    layout: IndependentLayout,
+    params: PolynomialTheoryParams,
+    engine: FiniteEngine,
+    nodeBudget: NodeBudget?,
+    maximumCandidates: Long,
+    maximumMoves: Long,
+    preparationStats: (SolveStats) -> SolveStats = { it },
+    solveBlock: (IndependentSourceProjection, BlockBudgetShare) -> PolynomialTheoryExecution,
+    assembleWitness: (SourceCoordinateWitness, Long?) -> Pair<OpenTheoryAssignment?, PolynomialTheoryStats>,
 ): PolynomialTheoryExecution? {
     val stop = params.timeout.withAccounting(params.cancellation) or params.cancellation
     val model = layout.selection.problem
-    if (model !== request.resolvedModel().source) return null
     val unusedStatus = checkUnusedVariableDomains(model)
     if (unusedStatus == UnusedDomainStatus.INVALID) return null
     if (unusedStatus == UnusedDomainStatus.EMPTY) {
-        val base = request.preparationStats(SolveStats.EMPTY)
-        val stats = base.copy(presolve = (base.presolve ?: PresolveStats()).copy(components = layout.stats))
+        val stats = preparationStats(SolveStats.EMPTY).withComponents(layout.stats)
         return PolynomialTheoryExecution(OpenTheoryResult.Unsat(stats), PolynomialTheoryStats())
     }
     val engineStop = engineCancellation(params, engine)
@@ -155,9 +182,9 @@ private fun solvePolynomialBlocks(
         timeout = params.timeout,
         cancellation = params.cancellation or engineStop,
         maximumWork = params.maximumWork,
-        nodeBudget = params.strategy.backtrack.nodeBudget ?: params.strategy.localSearch.nodeBudget,
-        maximumCandidates = params.activeBacktrackCap(engine),
-        maximumMoves = params.activeLocalSearchCap(engine),
+        nodeBudget = nodeBudget,
+        maximumCandidates = maximumCandidates,
+        maximumMoves = maximumMoves,
         usesBacktrack = engine.usesBacktrack(),
         usesLocalSearch = engine.usesLocalSearch(),
     )
@@ -165,40 +192,22 @@ private fun solvePolynomialBlocks(
         model = model,
         blocks = blocks,
         budget = budget,
-        solveBlock = { block, share ->
-            solvePolynomialBlock(
-                block, params, share, engine, cores, bnbTuning, localSearchTuning, backtrackTuning, lpTuning,
-            )
-        },
-        assembleWitness = { witness, workLeft ->
-            val scope = QuadraticNativeScope(
-                params.copy(maximumWork = workLeft, cancellation = budget.cancellation),
-                concurrent = false,
-            )
-            val published = assemblePolynomialWitness(
-                request, model, witness, params, scope.polynomial, bnbTuning, lpTuning.engine,
-            )
-            published to scope.polynomialStats
-        },
+        solveBlock = solveBlock,
+        assembleWitness = assembleWitness,
         finalizeStats = { raw, outcomes ->
-            val withPrep = request.preparationStats(raw)
-            withPrep.copy(
-                presolve = (withPrep.presolve ?: PresolveStats()).copy(
-                    components = layout.stats.copy(outcomes = outcomes),
-                ),
-            )
+            preparationStats(raw).withComponents(layout.stats.copy(outcomes = outcomes))
         },
     ).execute()
 }
 
-internal val blockOrder = compareBy<IndependentSourceProjection>(
+private val blockOrder = compareBy<IndependentSourceProjection>(
     { it.bools.size + it.ints.size + it.reals.size },
     { it.factors.size },
 )
 
-internal enum class UnusedDomainStatus { VALID, EMPTY, INVALID }
+private enum class UnusedDomainStatus { VALID, EMPTY, INVALID }
 
-internal fun checkUnusedVariableDomains(model: Problem): UnusedDomainStatus {
+private fun checkUnusedVariableDomains(model: Problem): UnusedDomainStatus {
     val bounds = model.intBounds
     for (id in 0 until model.numIntVars) {
         if (bounds.hasLower(id) && bounds.hasUpper(id) && bounds.lower(id) > bounds.upper(id)) {
@@ -216,7 +225,7 @@ internal fun checkUnusedVariableDomains(model: Problem): UnusedDomainStatus {
     return UnusedDomainStatus.VALID
 }
 
-internal class BlockBudget(
+private class BlockBudget(
     val stop: ExecutionControl,
     val timeout: ExecutionControl,
     val cancellation: ExecutionControl,
@@ -237,7 +246,7 @@ internal class BlockBudgetShare(
     val maximumMoves: Long = Long.MAX_VALUE,
 )
 
-internal class PolynomialBlockRunner(
+private class PolynomialBlockRunner(
     private val model: Problem,
     private val blocks: List<IndependentSourceProjection>,
     private val budget: BlockBudget,
@@ -400,26 +409,26 @@ private fun solvePolynomialBlock(
     share: BlockBudgetShare,
     engine: FiniteEngine,
     cores: Int,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning,
 ): PolynomialTheoryExecution {
     val blockModel = block.selection.problem
     val blockStop = share.timeout.withAccounting(share.cancellation) or share.cancellation
-    tryLinearOrFiniteBlock(
-        block, params, share, engine, cores, blockStop, bnbTuning, localSearchTuning, backtrackTuning, lpTuning,
-    )?.let { return it }
+    tryLinearOrFiniteBlock(block, params, share, engine, cores, blockStop, tuning)?.let { return it }
     val plan = blockModel.preparePolynomialExecutionPlan(projections = block.selection, cancellation = blockStop)
-    if (plan.execution !is PreparedExecution.Polynomial) {
-        val reason = blockIncompleteReason(share, blockStop, TerminationReason.Unsupported)
-        return PolynomialTheoryExecution(OpenTheoryResult.Unknown(reason, SolveStats.EMPTY), PolynomialTheoryStats())
-    }
+    if (plan.execution !is PreparedExecution.Polynomial) return unsupportedBlock(share, blockStop)
     return OpenTheoryPipeline.execute(
         plan.polynomialRequest(), params.forBlock(share), engine, cores,
-        bnbTuning, localSearchTuning, backtrackTuning, lpTuning.engine,
+        tuning,
     )
 }
+
+internal fun unsupportedBlock(share: BlockBudgetShare, blockStop: ExecutionControl) = PolynomialTheoryExecution(
+    OpenTheoryResult.Unknown(
+        blockIncompleteReason(share, blockStop, TerminationReason.Unsupported),
+        SolveStats.EMPTY,
+    ),
+    PolynomialTheoryStats(),
+)
 
 @Suppress("LongParameterList")
 internal fun tryLinearOrFiniteBlock(
@@ -429,51 +438,61 @@ internal fun tryLinearOrFiniteBlock(
     engine: FiniteEngine,
     cores: Int,
     blockStop: ExecutionControl,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning,
 ): PolynomialTheoryExecution? {
     val blockModel = block.selection.problem
     if (blockModel.requiresPolynomialCompletion(block.selection)) return null
     val prepStop = ExecutionControl { blockStop() }
     val selected = blockModel.componentPlan(block.selection, cancellation = prepStop)
     if (prepStop() || selected.encodingDecline == EncoderDecline.RESOURCE) return null
-    if (selected.theoryPipeline == ProblemPipeline.FINITE_CP &&
-        blockModel.numRealVars == 0 &&
-        engine != FiniteEngine.LOCAL_SEARCH &&
-        engine != FiniteEngine.ALNS
-    ) {
-        val prepared = blockModel.preparedWithComponents(selected)
-        if (prepared.capabilities.admission(FiniteEngine.BACKTRACK, ExecutionOperation.SATISFY).runnable) {
-            val verdict = solvePolynomialFiniteBlock(
-                block.selection, params.strategy.backtrack, share, backtrackTuning, lpTuning,
-            )
-            return PolynomialTheoryExecution(verdict, PolynomialTheoryStats())
-        }
+    return solveLinearBlock(block, selected, params, share, engine, cores, tuning) {
+        blockModel.preparedWithComponents(selected)
     }
-    if (selected.theoryPipeline == ProblemPipeline.EXACT_LRA ||
-        selected.theoryPipeline == ProblemPipeline.EXACT_LIRA
-    ) {
-        val request = OpenTheoryRequest(blockModel, null, componentPlan = selected)
-        if (request.preparedPlan.capabilities.admission(engine, ExecutionOperation.SATISFY).runnable) {
-            val theoryParams = blockTheoryParams(params, share, engine)
-            val result = OpenTheoryPipeline.execute(
-                request, theoryParams, engine, cores, null, bnbTuning, localSearchTuning, backtrackTuning,
-                lpTuning,
-            ) as OpenTheoryExecution.Satisfy
-            return PolynomialTheoryExecution(result.result, PolynomialTheoryStats())
-        }
-    }
-    return null
 }
 
-internal fun solvePolynomialFiniteBlock(
+// Solves a block that [ownership] assigns whole to finite search or to a linear theory, or returns null when that
+// route does not admit [engine].
+@Suppress("LongParameterList")
+internal fun solveLinearBlock(
+    block: IndependentSourceProjection,
+    ownership: ComponentPlan,
+    params: PolynomialTheoryParams,
+    share: BlockBudgetShare,
+    engine: FiniteEngine,
+    cores: Int,
+    tuning: EngineTuning,
+    finitePlan: () -> PreparedSourcePlan,
+): PolynomialTheoryExecution? {
+    val blockModel = block.selection.problem
+    val result = when (ownership.theoryPipeline) {
+        ProblemPipeline.FINITE_CP -> {
+            if (blockModel.numRealVars != 0 || engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS ||
+                !finitePlan().capabilities.admission(FiniteEngine.BACKTRACK, ExecutionOperation.SATISFY).runnable
+            ) {
+                return null
+            }
+            solvePolynomialFiniteBlock(block.selection, params.strategy.backtrack, share, tuning)
+        }
+
+        ProblemPipeline.EXACT_LRA, ProblemPipeline.EXACT_LIRA -> {
+            val request = OpenTheoryRequest(blockModel, null, componentPlan = ownership)
+            if (!request.preparedPlan.capabilities.admission(engine, ExecutionOperation.SATISFY).runnable) return null
+            val execution = OpenTheoryPipeline.execute(
+                request, blockTheoryParams(params, share, engine), engine, cores, null, tuning,
+            )
+            (execution as OpenTheoryExecution.Satisfy).result
+        }
+
+        else -> return null
+    }
+    return PolynomialTheoryExecution(result, PolynomialTheoryStats())
+}
+
+private fun solvePolynomialFiniteBlock(
     selection: PreparedFactorProjections,
     backtrack: BacktrackParams,
     share: BlockBudgetShare,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning,
 ): OpenTheoryResult {
     val stop = share.timeout.withAccounting(share.cancellation) or share.cancellation or backtrack.cancellation
     val result = try {
@@ -486,10 +505,10 @@ internal fun solvePolynomialFiniteBlock(
         val solveContext = LpSolveContext.forProblem(
             selection.problem,
             selection.problem.semantics.relaxesFeasibility,
-            lpTuning.engine,
+            tuning.lp.engine,
         )
         BacktrackSolver(
-            selection.problem.bake(selection, stop), solveContext, tuning = backtrackTuning, lpTuning = lpTuning,
+            selection.problem.bake(selection, stop), solveContext, tuning = tuning.backtrack, lpTuning = tuning.lp,
         ).solve(
             backtrack.copy(
                 maxDecisions = minOf(backtrack.maxDecisions, share.maximumCandidates),
@@ -558,7 +577,7 @@ internal fun engineCancellation(
     FiniteEngine.MIXED -> ExecutionControl.Never
 }
 
-internal fun blockTheoryParams(
+private fun blockTheoryParams(
     params: PolynomialTheoryParams,
     share: BlockBudgetShare,
     engine: FiniteEngine,
@@ -577,7 +596,7 @@ internal fun blockTheoryParams(
     },
 )
 
-internal fun blockIncompleteReason(
+private fun blockIncompleteReason(
     share: BlockBudgetShare,
     blockStop: ExecutionControl,
     fallback: TerminationReason,
@@ -595,8 +614,7 @@ private fun assemblePolynomialWitness(
     witness: SourceCoordinateWitness,
     params: PolynomialTheoryParams,
     verification: ExecutionControl,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    tuning: EngineTuning,
 ): OpenTheoryAssignment? {
     val algebraicReals = List(model.numRealVars) { id -> witness.real(id).toAlgebraicReal() }
     val rawSample = Sample(
@@ -605,23 +623,22 @@ private fun assemblePolynomialWitness(
         DoubleArray(model.numRealVars) { algebraicReals[it].approximateDouble },
         algebraicReals = algebraicReals,
     )
-    val sample = request.reconstructSource(rawSample, params, verification, bnbTuning, lpEngineTuning) ?: return null
-    val source = request.problem
+    val sample = request.reconstructSource(rawSample, params, verification, tuning)
+        ?: return null
+    return request.publishedAssignment(sample)
+}
+
+// The source assignment of a reconstructed [sample]: its declared Boolean and real columns, with the integer columns
+// beside them when the source has any.
+internal fun PolynomialTheoryRequest.publishedAssignment(sample: Sample): OpenTheoryAssignment {
     val assignment = ExactNraAssignment(
-        BooleanArray(source.sourceBoolCount) { sample.boolValue(it) },
-        List(source.sourceRealCount) { requireNotNull(sample.algebraicReals)[it] },
+        BooleanArray(problem.sourceBoolCount) { sample.boolValue(it) },
+        List(problem.sourceRealCount) { requireNotNull(sample.algebraicReals)[it] },
     )
     val exact = OpenTheoryAssignment.ExactNra(assignment)
-    val sharedSource = request.resolvedModel().source
-    return if (sharedSource.numIntVars == 0) {
-        exact
-    } else {
-        OpenTheoryAssignment.Rebuilt(
-            exact,
-            assignment.bools,
-            Array(sharedSource.numIntVars) { bigIntOf(sample.intValue(it)) },
-        )
-    }
+    val integers = resolvedModel().source.numIntVars
+    if (integers == 0) return exact
+    return OpenTheoryAssignment.Rebuilt(exact, assignment.bools, Array(integers) { bigIntOf(sample.intValue(it)) })
 }
 
 internal fun SourceRealCoordinate.toAlgebraicReal(): AlgebraicReal = algebraic ?: run {

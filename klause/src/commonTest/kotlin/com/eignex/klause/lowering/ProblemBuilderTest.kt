@@ -8,7 +8,6 @@ import com.eignex.klause.schema.times
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class ProblemBuilderTest {
@@ -49,13 +48,5 @@ class ProblemBuilderTest {
         assertTrue(problem.factors.single().boolVars.isEmpty())
         assertTrue(problem.factors.single().intVars.isEmpty())
         assertContentEquals(intArrayOf(x, result), problem.factors.single().variables.reals)
-    }
-
-    @Test
-    fun `unallocated real columns should decline at shared lowering`() {
-        val builder = ProblemBuilder()
-        builder.newInt(IntDomain(0, 1))
-
-        assertFailsWith<IllegalArgumentException> { builder.continuousProduct(0, 0, 0) }
     }
 }

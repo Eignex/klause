@@ -21,28 +21,19 @@ internal class ElementResultDefinition(val factor: Element) : SweepNode {
     fun reads(variable: Int, assignment: Assignment): Boolean {
         // Index writes can select a cell that was unselected before the move.
         if (variable == factor.idx) return true
-        val index = assignment.intValue(factor.idx)
-        if (index < factor.indexOffset || index >= factor.indexOffset.toLong() + factor.arr.size) return false
-        return factor.arrIsVars && factor.arr[(index - factor.indexOffset).toInt()].toInt() == variable
+        val position = factor.positionOrNone(assignment.intValue(factor.idx))
+        return position >= 0 && factor.arrIsVars && factor.arr[position].toInt() == variable
     }
 
     fun compute(intOf: (Int) -> Long): Long {
-        val index = intOf(factor.idx)
-        if (index < factor.indexOffset || index >= factor.indexOffset.toLong() + factor.arr.size) {
-            return SweepNode.NO_WRITE
-        }
-        val entry = factor.arr[(index - factor.indexOffset).toInt()]
-        return if (factor.arrIsVars) intOf(entry.toInt()) else entry
+        val position = factor.positionOrNone(intOf(factor.idx))
+        return if (position < 0) SweepNode.NO_WRITE else factor.entry(position, intOf)
     }
 
     override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long {
-        val index = assignment.intValue(factor.idx)
-        if (index < factor.indexOffset || index >= factor.indexOffset.toLong() + factor.arr.size) {
-            return SweepNode.NO_WRITE
-        }
-        val entry = factor.arr[(index - factor.indexOffset).toInt()]
-        val value = if (factor.arrIsVars) assignment.intValue(entry.toInt()) else entry
-        return domains[out].clamp(value)
+        val position = factor.positionOrNone(assignment.intValue(factor.idx))
+        if (position < 0) return SweepNode.NO_WRITE
+        return domains[out].clamp(factor.entry(position) { assignment.intValue(it) })
     }
 }
 

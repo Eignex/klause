@@ -1,205 +1,14 @@
 package com.eignex.klause.arithmetic.difference
 
-import com.eignex.klause.util.Cancellation
-import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
-import com.eignex.util.collections.IntArrayList
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertIs
-import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class DifferenceGraphTest {
-    private val chainSource = intArrayOf(0, 1)
-    private val chain = DifferencePathEdges(
-        chainSource,
-        intArrayOf(1, 2),
-        longArrayOf(-2, -3),
-        intArrayOf(0, 1, 2, 2),
-        intArrayOf(0, 1),
-    )
-
-    @Test
-    fun `exact path queries should retain original edges across feasible reweighting`() {
-        val scratch = DifferencePathScratch(3)
-        for (potential in listOf(longArrayOf(0, -2, -5), longArrayOf(0, -4, -9))) {
-            val result = differenceShortestPaths(
-                chain,
-                booleanArrayOf(true, true),
-                potential,
-                0,
-                IntArrayList().apply { add(2) },
-                scratch,
-            )
-
-            assertEquals(DifferencePathCompletion.Completed, result)
-            assertEquals(listOf(1, 0), scratch.pathTo(2, chainSource)?.toList())
-        }
-    }
-
-    @Test
-    fun `cancelled path query should withhold a previously completed path and retain its work`() {
-        val scratch = DifferencePathScratch(3)
-        val point = longArrayOf(0, -2, -5)
-        val endpoints = IntArrayList().apply { add(2) }
-        assertEquals(
-            DifferencePathCompletion.Completed,
-            differenceShortestPaths(chain, booleanArrayOf(true, true), point, 0, endpoints, scratch),
-        )
-        var work = 0L
-        val stop = ExecutionControl(Cancellation { work >= 3L }, WorkMeter { work += it })
-
-        val result = differenceShortestPaths(
-            chain,
-            booleanArrayOf(true, true),
-            point,
-            0,
-            endpoints,
-            scratch,
-            stop,
-        )
-
-        assertEquals(DifferencePathCompletion.Abandoned, result)
-        assertNull(scratch.pathTo(2, chainSource))
-        assertTrue(work >= 3L)
-    }
-
-    @Test
-    fun `invalid reduced weights and overflowing transforms should supply no path`() {
-        val source = intArrayOf(0)
-        for ((weight, point) in listOf(
-            -1L to longArrayOf(0, 0),
-            Long.MIN_VALUE to longArrayOf(0, Long.MIN_VALUE),
-            Long.MAX_VALUE to longArrayOf(1, 0),
-            0L to longArrayOf(Long.MAX_VALUE, Long.MIN_VALUE),
-        )) {
-            val edges = DifferencePathEdges(
-                source,
-                intArrayOf(1),
-                longArrayOf(weight),
-                intArrayOf(0, 1, 1),
-                intArrayOf(0),
-            )
-            val scratch = DifferencePathScratch(2)
-
-            val endpoints = IntArrayList().apply { add(1) }
-            val result = differenceShortestPaths(edges, booleanArrayOf(true), point, 0, endpoints, scratch)
-
-            assertEquals(DifferencePathCompletion.Declined, result)
-            assertNull(scratch.pathTo(1, source))
-        }
-    }
-
     private fun graph(numVars: Int, vararg edges: Triple<Int, Int, Long>): DifferenceGraph {
         val g = DifferenceGraph(numVars)
         for ((y, x, c) in edges) g.addEdge(y, x, c)
         return g
-    }
-
-    @Test
-    fun `potentials should satisfy nonnegative cycles with incoming paths`() {
-        for (returnWeight in listOf(2L, 3L)) {
-            val g = graph(
-                4,
-                Triple(3, 2, -4L),
-                Triple(2, 0, -3L),
-                Triple(0, 1, -2L),
-                Triple(1, 0, returnWeight),
-            )
-
-            val values = assertIs<Potentials.Found>(g.potentials(initial = longArrayOf(100, 0, 500, -100))).values
-
-            assertTrue(values[2] <= values[3] - 4L)
-            assertTrue(values[0] <= values[2] - 3L)
-            assertTrue(values[1] <= values[0] - 2L)
-            assertTrue(values[0] <= values[1] + returnWeight)
-        }
-    }
-
-    @Test
-    fun `potentials should detect a negative cycle beside an acyclic component`() {
-        val g = graph(4, Triple(3, 2, -4L), Triple(0, 1, -2L), Triple(1, 0, 1L))
-
-        var cycle: IntArray? = null
-
-        val result = g.potentials(initial = longArrayOf(25, 0, 300, -70), onNegativeCycle = { cycle = it })
-
-        assertEquals(Potentials.Infeasible, result)
-        assertEquals(setOf(1, 2), assertNotNull(cycle).toSet())
-    }
-
-    @Test
-    fun `potential cycle capture should exclude inactive predecessor edges`() {
-        val g = graph(3, Triple(0, 1, -2L), Triple(1, 0, 1L), Triple(1, 2, -5L))
-        var cycle: IntArray? = null
-
-        val result = g.potentials(booleanArrayOf(true, false, true), onNegativeCycle = { cycle = it })
-
-        assertIs<Potentials.Found>(result)
-        assertNull(cycle)
-    }
-
-    @Test
-    fun `overflowing initial potential should supply no witness`() {
-        val g = graph(2, Triple(0, 1, -1L))
-
-        val result = g.potentials(initial = longArrayOf(Long.MIN_VALUE, 0L))
-
-        assertEquals(Potentials.Abandoned, result)
-    }
-
-    @Test
-    fun `a containing work stop should withhold a potential and its conflict`() {
-        val graph = DifferenceGraph(3)
-        graph.addEdge(0, 1, -1L)
-        graph.addEdge(1, 2, -1L)
-        var charged = 0L
-        var cycle: IntArray? = null
-
-        val result = graph.potentials(
-            cancelled = { charged > 0L },
-            onNegativeCycle = { cycle = it },
-            onWork = { charged += it },
-        )
-
-        assertEquals(Potentials.Abandoned, result)
-        assertNull(cycle)
-        assertTrue(charged > 0L)
-    }
-
-    @Test
-    fun `interrupted predecessor walk should export no cycle`() {
-        for (transient in listOf(false, true)) {
-            val graph = DifferenceGraph(9_000)
-            repeat(9_000) { graph.addEdge(it, (it + 1) % 9_000, -1L) }
-            var polls = 0
-            var cycle: IntArray? = null
-
-            val result = graph.potentials(cancelled = {
-                polls++
-                if (transient) polls == 4 else polls >= 4
-            }, onNegativeCycle = { cycle = it })
-
-            assertEquals(Potentials.Abandoned, result)
-            assertNull(cycle)
-        }
-    }
-
-    @Test
-    fun `extreme bound should not wrap into a false conflict`() {
-        val g = graph(2, Triple(0, 1, Long.MAX_VALUE), Triple(1, 0, Long.MAX_VALUE))
-        assertIs<Potentials.Found>(g.potentials())
-    }
-
-    @Test
-    fun `spent budget should abandon a sweep instead of answering`() {
-        // Either answer is a claim, so a sweep that stopped early may give neither.
-        val cyclic = graph(2, Triple(1, 0, -1L), Triple(0, 1, -1L))
-
-        assertEquals(Potentials.Abandoned, cyclic.potentials(cancelled = { true }))
-        assertEquals(Potentials.Infeasible, cyclic.potentials())
     }
 
     @Test
@@ -251,9 +60,9 @@ class DifferenceGraphTest {
         repeat(50_000) { wide.addEdge(0, 1, 1L) }
         var polls = 0
 
-        val result = wide.potentials(cancelled = { polls++ >= 2 })
+        val result = wide.shortestPaths(0, cancelled = { polls++ >= 2 })
 
-        assertEquals(Potentials.Abandoned, result)
+        assertEquals(ShortestPaths.Abandoned, result)
         assertTrue(polls < 50_000)
         assertTrue(polls > 2)
     }

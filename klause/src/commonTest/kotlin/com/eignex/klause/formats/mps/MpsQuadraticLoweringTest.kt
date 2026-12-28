@@ -31,7 +31,6 @@ import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
-import kotlin.test.assertTrue
 
 class MpsQuadraticLoweringTest {
     @Test
@@ -105,9 +104,11 @@ class MpsQuadraticLoweringTest {
         """.trimIndent()
 
         val parsed = Mps.parse(source)
-        val error = assertFailsWith<MpsFormatException> { parsed.prepare(ProblemSettings()) }
 
-        assertTrue(error.message.orEmpty().contains("not symmetric"))
+        assertFailsWith<MpsFormatException> { parsed.prepare(ProblemSettings()) }
+        assertIs<DeferredSourceOutcome.Ready>(
+            Mps.parse(source.replace("X Y 1\n", "")).prepare(ProblemSettings()),
+        )
     }
 
     @Test

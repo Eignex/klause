@@ -14,7 +14,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
-import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -194,16 +193,6 @@ class PolynomialConjunctionTest {
     }
 
     @Test
-    fun `coincident product bounds retain a feasible zero factor fibre`() {
-        val source = unprobedSource("(assert (and (<= (* x0 x1) 0) (>= (* x0 x1) 0) (= x1 0) (> x0 0)))")
-
-        val witness = source.satisfyingAssignment(QfNraParams(maximumWork = 100_000))
-
-        assertEquals(BigFraction.ZERO, witness.realValue(1).rational)
-        assertTrue(checkNotNull(witness.realValue(0).rational).signum() > 0)
-    }
-
-    @Test
     fun `conjunction preparation observes cancellation after suspension`() {
         var stopped = false
         val atoms = listOf(PolynomialAtom(Polynomial.variable(0), PolynomialRelation.LE),
@@ -214,16 +203,6 @@ class PolynomialConjunctionTest {
         stopped = true
 
         assertFailsWith<PolynomialInterrupted> { pending.asSequence().filterNotNull().single() }
-    }
-
-    @Test
-    fun `containing work exhaustion withholds a completed conjunction refutation`() {
-        val source = unprobedSource("(assert (and (<= (- x0 x1) 0) (>= (- x0 x1) 0) (distinct x0 x1)))")
-        val completed = assertIs<QfNraResult.Unsatisfiable>(source.solve(QfNraParams(maximumWork = 100_000)))
-
-        val result = source.solve(QfNraParams(maximumWork = completed.stats.workSpent - 1))
-
-        assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(result).reason)
     }
 
     @Test

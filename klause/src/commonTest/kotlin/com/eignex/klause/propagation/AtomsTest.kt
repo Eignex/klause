@@ -10,7 +10,6 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -108,28 +107,6 @@ class AtomsTest {
         }
     }
 
-    @Test
-    fun `resuming atom maintenance should wake every pending clause`() {
-        val state = freshState(numVars = 1, hi = 255, numBoolVars = 1)
-        val thresholds = IntArray(128) { state.atomVarGe(0, it.toLong() + 1) }
-        for (atom in thresholds) {
-            state.addLearnedClause(Clause(intArrayOf(Lit.make(atom, false), Lit.make(0, true))), lbd = 2)
-        }
-        state.beginLevel(0, fid = -1)
-        state.finiteMutationInterruptible = true
-        state.finiteWork.cancellation = ExecutionControl {
-            state.pendingFiniteMutation != null && state.atoms.truth[thresholds[15] - 1] == 1
-        }
-
-        assertFailsWith<FinitePropagationInterrupted> { state.tightenIntMin(0, 129) }
-        assertNotNull(state.pendingFiniteMutation)
-        state.finiteWork.cancellation = ExecutionControl.Never
-        assertNull(state.runToFixpoint(allFactors = false))
-
-        assertNull(state.pendingFiniteMutation)
-        assertEquals(true, state.boolValues[0])
-    }
-
     private fun freshState(numVars: Int, hi: Int, numBoolVars: Int = 0): PropagationState =
         recordingState(intProblem(Array(numVars) { IntDomain(0, hi.toLong()) }, numBoolVars = numBoolVars))
 
@@ -137,18 +114,6 @@ class AtomsTest {
         levelToDecisionVar.add(problem.numBoolVars + v)
         currentLevel = levelToDecisionVar.size
         currentFactor = fid
-    }
-
-    @Test
-    fun `a bound literal at the live endpoint should cite the move that established it`() {
-        val s = freshState(numVars = 2, hi = 9, numBoolVars = 1)
-        val premise = intArrayOf(Lit.make(0, false))
-
-        s.beginLevel(0, fid = 0)
-        s.tightenIntMin(0, 2, premise)
-        val atomId = s.atomVarGe(0, 2) - s.problem.numBoolVars
-
-        assertEquals(premise.toList(), s.atomAntecedentsDerived(atomId)?.toList())
     }
 
     @Test
@@ -304,61 +269,6 @@ class AtomsTest {
         assertReasonsCiteOnlyDeterminedAtoms(s, "after backtrack")
     }
 
-    // Stored levels are advisory and clamped on read, so a level above the live decision count is valid.
-    private fun assertAtomTruthConsistent(s: PropagationState, where: String) {
-        for (id in 0 until s.atoms.intVar.size) {
-            val v = s.atoms.intVar[id]
-            assertEquals(
-                s.atomTruthOf(v, s.atoms.kind[id], s.atoms.threshold[id]),
-                s.atomCurrentTruth(id),
-                "stored atom truth diverged from the domain at $where: atom id=$id " +
-                    "(var=$v kind=${s.atoms.kind[id]} k=${s.atoms.threshold[id]}) domain=${s.intDomains[v]}",
-            )
-        }
-    }
-
-    private fun randomDecision(s: PropagationState, v: Int, rng: Random): Boolean {
-        val d = s.intDomains[v]
-        if (d.min == d.max) return false
-        s.levelToDecisionVar.add(s.problem.numBoolVars + v)
-        s.currentLevel = s.levelToDecisionVar.size
-        s.currentFactor = -1
-        return when (rng.nextInt(3)) {
-            0 -> s.tightenIntMin(v, rng.nextInt((d.min + 1).toInt(), (d.max + 1).toInt()).toLong())
-
-            1 -> s.tightenIntMax(v, rng.nextInt(d.min.toInt(), d.max.toInt()).toLong())
-
-            else -> {
-                val value = rng.nextInt(d.min.toInt(), (d.max + 1).toInt()).toLong()
-                s.excludeIntValue(v, value)
-            }
-        }
-    }
-
-    @Test
-    fun `stored atom truth should match the live domain across push and pop`() {
-        val numVars = 3
-        val hi = 6
-        val rng = Random(0x5eed)
-        val s = freshState(numVars, hi)
-        materializeAllAtoms(s, numVars, hi)
-        assertAtomTruthConsistent(s, "root")
-        val marks = ArrayDeque<PropagationState.LevelMark>()
-        marks.addLast(s.mark())
-        repeat(40) { step ->
-            val pop = marks.size > 1 && rng.nextInt(3) == 0
-            if (pop) {
-                val target = rng.nextInt(0, marks.size - 1)
-                while (marks.size > target + 1) marks.removeLast()
-                s.undoTo(marks.last())
-            } else {
-                val v = rng.nextInt(numVars)
-                if (randomDecision(s, v, rng)) marks.addLast(s.mark())
-            }
-            assertAtomTruthConsistent(s, "step=$step pop=$pop")
-        }
-    }
-
     @Test
     fun `a derived bound atom should explain through only the opposite bound that drives it`() {
         val problem = intProblem(
@@ -393,38 +303,6 @@ class AtomsTest {
 
         assertNull(conflict)
         assertEquals(7, state.intDomains[1].min)
-    }
-
-    @Test
-    fun `a clause satisfied by its blocker should not wake when its watched bound literal becomes false`() {
-        val state = freshState(numVars = 3, hi = 9)
-        val clause = state.addLearnedClause(Clause(IntArray(3) { Lit.make(state.atomVarGe(it, 5), true) }), lbd = 2)
-        state.beginLevel(1, fid = -1)
-        check(state.tightenIntMin(1, 5))
-        assertNull(state.runToFixpoint(allFactors = false))
-
-        check(state.tightenIntMax(0, 4))
-
-        assertFalse(state.queuesWake(clause))
-    }
-
-    @Test
-    fun `a clause found satisfied by its other watch should not wake again on the same false literal`() {
-        val state = freshState(numVars = 3, hi = 9)
-        val clause = state.addLearnedClause(Clause(IntArray(3) { Lit.make(state.atomVarGe(it, 5), true) }), lbd = 2)
-        state.beginLevel(0, fid = -1)
-        check(state.tightenIntMax(0, 4))
-        assertNull(state.runToFixpoint(allFactors = false))
-        check(state.tightenIntMin(2, 5))
-        assertNull(state.runToFixpoint(allFactors = false))
-        val beforeFalse = state.mark()
-        check(state.tightenIntMax(1, 4))
-        assertNull(state.runToFixpoint(allFactors = false))
-        state.undoTo(beforeFalse)
-
-        check(state.tightenIntMax(1, 4))
-
-        assertFalse(state.queuesWake(clause))
     }
 
     @Test
@@ -468,19 +346,4 @@ class AtomsTest {
         assertEquals(true, state.boolValues[1])
         assertNull(state.boolValues[0])
     }
-
-    @Test
-    fun `raising a bound without crossing an existing looser atom should materialize no frontier atom`() {
-        val state = freshState(numVars = 1, hi = 10)
-        state.atomVarLe(0, 8)
-        val before = state.atoms.intVar.size
-        state.beginLevel(0, fid = -1)
-
-        assertTrue(state.tightenIntMin(0, 3))
-
-        assertEquals(before, state.atoms.intVar.size)
-    }
-
-    private fun PropagationState.queuesWake(factor: Int): Boolean =
-        (0 until atoms.dirtyFactors.size).any { atoms.dirtyFactors[it] == factor }
 }

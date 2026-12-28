@@ -46,12 +46,12 @@ private fun captureSmtSessionModel(
     val authorities = HashMap<SmtValue.Real, ExactRealValue>()
     val freeSorts = problem.originalSource?.typed?.commands.orEmpty().mapNotNull {
         val command = it as? SExpr.SList ?: return@mapNotNull null
-        if ((command.items.firstOrNull() as? SExpr.Atom)?.text == "declare-sort") {
-            smtSessionSymbol((command.items[1] as SExpr.Atom).text) to (command.items[2] as SExpr.Atom).text.toInt()
+        if (command.headText == "declare-sort") {
+            smtSymbol((command.items[1] as SExpr.Atom).text) to (command.items[2] as SExpr.Atom).text.toInt()
         } else null
     }.toMap()
     fun capture(name: String, value: SmtValue) {
-        captured[smtSessionSymbol(name)] = value
+        captured[smtSymbol(name)] = value
         val work = ArrayDeque<SmtValue>()
         work += value
         while (work.isNotEmpty()) {
@@ -95,7 +95,7 @@ internal class SmtRetainedValues(
     }
     override fun value(name: String): SmtValue {
         checkpoint()
-        return captured[smtSessionSymbol(name)] ?: error("missing retained SMT value '$name'")
+        return captured[smtSymbol(name)] ?: error("missing retained SMT value '$name'")
     }
     override fun boolean(name: String): Boolean = (value(name) as SmtValue.Boolean).value
     override fun integer(name: String): String = (value(name) as SmtValue.Integer).value
@@ -104,6 +104,6 @@ internal class SmtRetainedValues(
         authorities[value] ?: smtRationalValue(value.term, cancellation)
     override fun cardinality(sort: SmtSort, cap: Int): Int? = datatypes?.cardinality(sort, cap, cancellation)
         ?: cap.takeIf {
-            sort is SmtSort.Uninterpreted && freeSorts[smtSessionSymbol(sort.name)] == sort.arguments.size
+            sort is SmtSort.Uninterpreted && freeSorts[smtSymbol(sort.name)] == sort.arguments.size
         }
 }

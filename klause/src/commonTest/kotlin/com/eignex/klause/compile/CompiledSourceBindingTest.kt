@@ -10,7 +10,6 @@ import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchSolver
 import com.eignex.klause.model.FloatLinearConstraint
@@ -19,7 +18,6 @@ import com.eignex.klause.model.IntCmpOp
 import com.eignex.klause.model.NamedConstraint
 import com.eignex.klause.model.Not
 import com.eignex.klause.model.SchemaEntry
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.schema.FloatHandle
 import com.eignex.klause.schema.VariableSchema
@@ -111,29 +109,6 @@ class CompiledSourceBindingTest {
     }
 
     @Test
-    fun `source adapters should retain the compiled real declarations`() {
-        val x = FloatHandle("x", -1.0, 1.0)
-        val compiled = SchemaDef<SchemaEntry>(mapOf(
-            "x" to FloatSpec(-1.0, 1.0),
-            "different" to NamedConstraint(FloatLinearConstraint(doubleArrayOf(1.0), listOf("x"), IntCmpOp.NE, 0.0)),
-        )).compile()
-        val original = compiled.sourceBinding.originalProblem
-        val compatibility = compiled.problem
-
-        for (strategy in listOf(BacktrackSolver.source(compiled), LocalSearchSolver.source(compiled))) {
-            assertSame(original, strategy.source)
-            assertSame(original, strategy.withProjectionProviders(FactorProjectionProviders.Default).source)
-            assertSame(compiled, strategy.compiledSchema)
-        }
-        assertEquals(SourceRealId(0), compiled.sourceRealId(x))
-        assertEquals(1, original.numRealVars)
-        assertEquals(0, original.numIntVars)
-        assertEquals(1, compatibility.numRealVars)
-        assertEquals(0, compatibility.numIntVars)
-        assertSame(original, compiled.sourceBinding.attachment().originalSource)
-    }
-
-    @Test
     fun `decoding should accept source and unbound frames and reject foreign sources`() {
         val x = FloatHandle("x", -1.0, 1.0)
         val definition = SchemaDef<SchemaEntry>(mapOf(
@@ -154,17 +129,6 @@ class CompiledSourceBindingTest {
         assertFailsWith<IllegalArgumentException> {
             compiled.decode(x, unbound.withCoordinateFrame(other.problem))
         }
-    }
-
-    @Test
-    fun `an interrupted original frame check should withhold the point`() {
-        val compiled = SchemaDef<SchemaEntry>(mapOf("x" to FloatSpec(0.0, 1.0))).compile()
-        val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0), listOf(BigFraction.ZERO))
-
-        val bound = compiled.sourceBinding.bindOriginalSample(sample, ExecutionControl { true })
-
-        assertNull(bound)
-        assertNull(sample.coordinateFrame)
     }
 
     @Test

@@ -251,4 +251,202 @@ class CongruenceClosureComponentTest {
         assertIs<ComponentResult.Indeterminate>(initResult)
         assertNotEquals(0L, charged)
     }
+
+    @Test
+    fun `distinct constants merged across levels should restore cleanly on retract and re-merge`() {
+        val cc = CongruenceClosureComponent()
+        val f = cc.addFunctionSymbol()
+        val c0 = cc.addConstant(sort = 1)
+        val c1 = cc.addConstant(sort = 1)
+        val x = cc.addConstant(sort = 1)
+        val fx = cc.addApplication(f, intArrayOf(x), sort = 1)
+        val fc0 = cc.addApplication(f, intArrayOf(c0), sort = 1)
+        cc.markDistinctConstant(c0, group = 0)
+        cc.markDistinctConstant(c1, group = 0)
+
+        assertTrue(cc.addEqualityLiteral(Lit.make(0, true), x, c0))
+        assertTrue(cc.addEqualityLiteral(Lit.make(1, true), fx, c1))
+        assertTrue(cc.addEqualityLiteral(Lit.make(2, true), fc0, c1))
+
+        val session = startedSession(4, cc)
+        // Level 1: x = c0 (merges fx with fc0), Level 2: fx = c1 (moves c1 into fx/fc0), Level 3: fc0 = c0 -> conflict.
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+        assertTrue(cc.areEqual(fc0, c1))
+
+        session.popTo(0)
+        assertTrue(!cc.areEqual(x, c0))
+        assertTrue(!cc.areEqual(fc0, c1))
+
+        // Re-merging x = c0 and fc0 = c1 after retract must still detect conflict with c0 = c1.
+        assertTrue(cc.addEqualityLiteral(Lit.make(3, true), c0, c1))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+        assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(3, true))))
+    }
+
+    @Test
+    fun `cancelled unconditional merge should be preserved and enforced when resumed`() {
+        val cc = CongruenceClosureComponent()
+        val f = cc.addFunctionSymbol()
+        val a = cc.addConstant(sort = 1)
+        val b = cc.addConstant(sort = 1)
+        repeat(64) {
+            val arg = cc.addConstant(sort = 1)
+            cc.addApplication(f, intArrayOf(arg, a), sort = 1)
+        }
+        cc.markDistinctConstant(a, group = 0)
+        cc.markDistinctConstant(b, group = 0)
+        assertTrue(cc.addUnconditionalEquality(a, b))
+
+        var budget = 1L
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = { charged >= budget },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(0))
+        session.attachExecutionControls(SearchExecutionControlAdapter(control))
+
+        assertIs<ComponentResult.Indeterminate>(session.initialize())
+        assertFalse(cc.areEqual(a, b))
+
+        budget = Long.MAX_VALUE
+        assertIs<SearchResult.Exhausted>(session.solve(0))
+    }
+
+    @Test
+    fun `late equality watch backtracking with many active disequalities should stay bounded and keep propagating`() {
+        val cc = CongruenceClosureComponent()
+        val constants = IntArray(40) { cc.addConstant(sort = 1) }
+        var nextVar = 0
+        // Register 120 root equality literals that will be asserted false as active disequalities.
+        val rootDiseqLits = ArrayList<Int>(120)
+        for (i in 0 until 20) {
+            for (j in i + 1 until 20) {
+                if (rootDiseqLits.size < 120) {
+                    val lit = Lit.make(nextVar++, true)
+                    assertTrue(cc.addEqualityLiteral(lit, constants[i], constants[j]))
+                    rootDiseqLits.add(lit xor 1)
+                }
+            }
+        }
+        val extraVar = nextVar++
+        val lateEqVar = nextVar++
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = { false },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(nextVar))
+        session.attachExecutionControls(SearchExecutionControlAdapter(control))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        for (diseqLit in rootDiseqLits) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(
+                com.eignex.klause.solver.search.SearchExplanation(intArrayOf(diseqLit)),
+            ))
+        }
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        // Register a late equality watch at level 1 while its variable is already false, then backtrack repeatedly.
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(lateEqVar, false))))
+        assertTrue(cc.addEqualityLiteral(Lit.make(lateEqVar, true), constants[0], constants[1]))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        session.popTo(0)
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        val workBeforeCycles = charged
+        repeat(30) {
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(extraVar, true))))
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.propagate())
+        }
+        val cycleWork = charged - workBeforeCycles
+
+        assertTrue(cycleWork < 5_000L, "Expected bounded work across backtracks, got $cycleWork")
+        assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(lateEqVar, true))))
+    }
+
+    @Test
+    fun `auto allocated distinct groups should stay isolated from explicit groups and detect conflicts`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant(sort = 1)
+        val b = cc.addConstant(sort = 1)
+        val c = cc.addConstant(sort = 1)
+        val d = cc.addConstant(sort = 1)
+        cc.markDistinctConstant(a, group = 0)
+        cc.markDistinctConstant(b, group = 0)
+        val autoGroup = cc.allocateDistinctGroup()
+        cc.markDistinctConstant(c, group = autoGroup)
+        cc.markDistinctConstant(d, group = autoGroup)
+        assertTrue(cc.addEqualityLiteral(Lit.make(0, true), a, c))
+        assertTrue(cc.addEqualityLiteral(Lit.make(1, true), c, d))
+
+        val session = startedSession(2, cc)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+    }
+
+    @Test
+    fun `root distinct constant conflict on already merged class should persist across repeated propagations`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant(sort = 1)
+        val b = cc.addConstant(sort = 1)
+        assertTrue(cc.addUnconditionalEquality(a, b))
+
+        val session = startedSession(0, cc)
+        assertTrue(cc.areEqual(a, b))
+
+        val group = cc.allocateDistinctGroup()
+        cc.markDistinctConstant(a, group)
+        cc.markDistinctConstant(b, group)
+
+        assertIs<ComponentResult.Conflict>(session.propagate())
+        assertIs<ComponentResult.Conflict>(session.propagate())
+    }
+
+    @Test
+    fun `nested equality explanation from work meter should preserve outer explanation`() {
+        val cc = CongruenceClosureComponent()
+        val a = cc.addConstant()
+        val b = cc.addConstant()
+        val x = cc.addConstant()
+        val y = cc.addConstant()
+        val u = cc.addConstant()
+        val v = cc.addConstant()
+
+        assertTrue(cc.addEqualityLiteral(Lit.make(0, true), a, b))
+        assertTrue(cc.addEqualityLiteral(Lit.make(1, true), x, y))
+        assertTrue(cc.addEqualityLiteral(Lit.make(2, true), u, v))
+
+        var armed = false
+        var explainCharges = 0
+        var firstNested: IntArray? = null
+        var secondNested: IntArray? = null
+        val control = ExecutionControl(
+            cancellationPredicate = { false },
+            accounting = WorkMeter {
+                if (!armed) return@WorkMeter
+                explainCharges++
+                when (explainCharges) {
+                    3 -> firstNested = cc.explainEquality(x, y)
+                    6 -> secondNested = cc.explainEquality(u, v)
+                }
+            },
+        )
+        val session = SearchSession(listOf(cc), atoms = SearchAtomRegistry(3))
+        session.attachExecutionControls(SearchExecutionControlAdapter(control))
+        assertIs<ComponentResult.Consistent>(session.initialize())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+
+        armed = true
+        val outer = assertNotNull(cc.explainEquality(a, b))
+        armed = false
+
+        assertEquals(listOf(Lit.make(2, false)), assertNotNull(secondNested).toList())
+        assertEquals(listOf(Lit.make(1, false)), assertNotNull(firstNested).toList())
+        assertEquals(listOf(Lit.make(0, false)), outer.toList())
+    }
 }

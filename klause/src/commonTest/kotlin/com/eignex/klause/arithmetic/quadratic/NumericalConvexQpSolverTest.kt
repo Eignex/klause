@@ -176,11 +176,9 @@ class NumericalConvexQpSolverTest {
             rows = emptyList(),
         )
         val psd = assertIs<NumericalQpPsdCheck.Convex>(NumericalConvexQpSolver.checkConvexity(hessian)).decomposition
-        // Must either solve cleanly or decline with null without throwing IllegalArgumentException.
         val sol = NumericalConvexQpSolver.solve(problem, psd)
-        if (sol != null) {
-            assertTrue(sol.primal[0].isFinite())
-        }
+        // Declining with null is allowed; a nonfinite point is not.
+        assertTrue(sol == null || sol.primal[0].isFinite())
     }
 
     @Test

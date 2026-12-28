@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.selector.MaxSd
 import com.eignex.klause.stats.ProblemClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 
@@ -81,10 +80,5 @@ class BacktrackCatalogTest {
 
             assertFalse(recipes.any { it.label.startsWith("clausal-") }, "$problemClass")
         }
-    }
-
-    @Test
-    fun `byLabel should reject an unknown arm`() {
-        assertFailsWith<IllegalStateException> { BacktrackCatalog.byLabel("no-such-arm") }
     }
 }

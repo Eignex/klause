@@ -1,10 +1,7 @@
 package com.eignex.klause.formats.xcsp3
 
-import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.table.ConflictTable
 import com.eignex.klause.factor.table.Table
-import com.eignex.klause.ir.Lit
-import com.eignex.klause.lowering.trueLit
 
 // A tuple column may be a value, a `*` wildcard, or a `lo..hi` range. Positive and negative tables retain
 // short-tuple bounds directly so parsing stays linear in the written tuples rather than the Cartesian product.
@@ -15,7 +12,7 @@ internal fun Compiler.Builder.extension(e: XmlElement) {
     val supports = e.child("supports")?.textContent
     val conflicts = e.child("conflicts")?.textContent
     when {
-        supports != null && supports.isBlank() -> factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        supports != null && supports.isBlank() -> postFalse()
 
         conflicts != null && conflicts.isBlank() -> Unit
 
@@ -35,7 +32,7 @@ internal fun Compiler.Builder.postConflicts(vars: IntArray, text: String) {
     val arity = vars.size
     val tpl = rowTemplates.get(text) { buildRowTemplate(arity, text) }
     if (tpl.matchesAll) {
-        factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        postFalse()
         return
     }
     if (tpl.tuples.isEmpty()) return

@@ -5,105 +5,20 @@ import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 
-private open class ToleranceCheck(val absolute: BigFraction, val relative: BigFraction, val stopped: () -> Boolean) {
-    fun withinBound(bound: BigFraction?, miss: BigFraction): Boolean =
-        bound == null || miss <= absolute || miss <= relative * bound.magnitude()
-}
-
-private class PointCheck(
-    val values: List<BigFraction>,
-    absolute: BigFraction,
-    relative: BigFraction,
-    stopped: () -> Boolean,
-) : ToleranceCheck(absolute, relative, stopped) {
-    fun valueMiss(column: Int, expected: BigFraction): BigFraction? {
-        val result = values[column]
-        val miss = (result - expected).magnitude()
-        return miss.takeIf { it <= absolute || it <= relative * (result.magnitude() + expected.magnitude()) }
-    }
-}
-
 private class RayCheck(
     val base: List<BigFraction>,
     val direction: List<BigFraction>,
-    absolute: BigFraction,
-    relative: BigFraction,
-    stopped: () -> Boolean,
-) : ToleranceCheck(absolute, relative, stopped) {
+    val absolute: BigFraction,
+    val relative: BigFraction,
+    val stopped: () -> Boolean,
+) {
+    fun withinBound(bound: BigFraction?, miss: BigFraction): Boolean =
+        bound == null || miss <= absolute || miss <= relative * bound.magnitude()
+
     fun at(column: Int) = LinearRayValue(base[column], direction[column])
 
     fun matches(column: Int, expected: LinearRayValue): Boolean =
         at(column).withinValueBand(expected, absolute, relative)
-}
-
-internal fun LinearSourceProblem.extensionViolation(
-    values: List<BigFraction>,
-    absolute: BigFraction,
-    relative: BigFraction,
-    stopped: () -> Boolean,
-): BigFraction? {
-    val point = PointCheck(values, absolute, relative, stopped)
-    var violation = BigFraction.ZERO
-    for (extension in extensions) {
-        if (stopped()) return null
-        val missed = extension.violation(point) ?: return null
-        if (missed > violation) violation = missed
-    }
-    return violation
-}
-
-internal fun LinearSourceExtension.pointViolation(
-    values: List<BigFraction>,
-    absolute: BigFraction,
-    relative: BigFraction,
-    stopped: () -> Boolean,
-): BigFraction? = violation(PointCheck(values, absolute, relative, stopped))
-
-private fun LinearSourceExtension.violation(point: PointCheck): BigFraction? = when (this) {
-    is LinearSourceExtension.Logical -> {
-        if (!holds(point.values, stopped = point.stopped)) return null
-        BigFraction.ZERO
-    }
-
-    is LinearSourceExtension.OrderedSet -> {
-        val miss = requiredZeroSlack(BigFraction.ZERO, BigFraction::compareTo, { point.values[it].magnitude() },
-            point.stopped) ?: return null
-        if (miss > point.absolute) return null
-        miss
-    }
-
-    is LinearSourceExtension.SemiRange -> violation(point)
-    is LinearSourceExtension.Complementarity -> violation(point)
-    is LinearSourceExtension.Extremum -> violation(point)
-    is LinearSourceExtension.AbsoluteSum -> violation(point)
-    is LinearSourceExtension.NonzeroCount -> {
-        val count = countNonzero({ !point.values[it].isZero }, point.stopped) ?: return null
-        point.valueMiss(result, count)
-    }
-    is LinearSourceExtension.Piecewise -> violation(point)
-
-    is LinearSourceExtension.BooleanFold -> {
-        if (!holds(point)) return null
-        BigFraction.ZERO
-    }
-}
-
-private fun LinearSourceExtension.SemiRange.violation(point: PointCheck): BigFraction? {
-    val value = point.values[column]
-    val lowerBound = lower?.fraction()
-    val upperBound = upper?.fraction()
-    val lowerMiss = lowerBound?.let { (it - value).positivePart() } ?: BigFraction.ZERO
-    val upperMiss = upperBound?.let { (value - it).positivePart() } ?: BigFraction.ZERO
-    val active = point.withinBound(lowerBound, lowerMiss) && point.withinBound(upperBound, upperMiss)
-    val zeroMiss = value.magnitude()
-    val atZero = zeroMiss <= point.absolute
-    val activeMiss = if (lowerMiss > upperMiss) lowerMiss else upperMiss
-    return when {
-        active && atZero -> if (activeMiss < zeroMiss) activeMiss else zeroMiss
-        active -> activeMiss
-        atZero -> zeroMiss
-        else -> null
-    }
 }
 
 // The best one-member window leaves the second-largest magnitude outside. A two-member window leaves the
@@ -160,7 +75,7 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
     return extensions.all { extension ->
         if (stopped()) return false
         when (extension) {
-            is LinearSourceExtension.Logical -> extension.holds(base, direction, ::stopped)
+            is LinearSourceExtension.Logical -> extension.holdsAlong(base, direction, ::stopped)
 
             is LinearSourceExtension.OrderedSet -> {
                 val miss = extension.requiredZeroSlack(BigFraction.ZERO, BigFraction::compareTo, { column ->
@@ -174,9 +89,11 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
             is LinearSourceExtension.Piecewise -> extension.permitsRecession(ray)
             is LinearSourceExtension.AbsoluteSum -> extension.permitsRecession(ray)
             is LinearSourceExtension.NonzeroCount -> {
-                val count = extension.countNonzero({ !base[it].isZero || !direction[it].isZero }, ::stopped)
-                    ?: return false
-                ray.matches(extension.result, LinearRayValue(count, BigFraction.ZERO))
+                val count = extension.operands.count { column ->
+                    if (stopped()) return false
+                    !base[column].isZero || !direction[column].isZero
+                }
+                ray.matches(extension.result, LinearRayValue(BigFraction.ofLong(count.toLong()), BigFraction.ZERO))
             }
             is LinearSourceExtension.BooleanFold -> true
 
@@ -189,23 +106,6 @@ internal fun LinearSourceProblem.extensionsPermitRecession(
             }
         }
     }
-}
-
-private fun LinearSourceExtension.Complementarity.violation(point: PointCheck): BigFraction? {
-    val value = point.values[column]
-    val activity = point.values[body]
-    var best: BigFraction? = null
-    fun admit(bound: BigFraction, endpoint: BigFraction, missedSign: BigFraction) {
-        if (!point.withinBound(bound, endpoint) ||
-            (missedSign > point.absolute && point.relative < BigFraction.ONE)
-        ) return
-        val missed = if (endpoint > missedSign) endpoint else missedSign
-        if (best?.let { missed < it } != false) best = missed
-    }
-    admit(BigFraction.ZERO, BigFraction.ZERO, activity.magnitude())
-    lower?.fraction()?.let { admit(it, (value - it).positivePart(), activity.negated().positivePart()) }
-    upper?.fraction()?.let { admit(it, (it - value).positivePart(), activity.positivePart()) }
-    return best
 }
 
 private fun LinearSourceExtension.Complementarity.permitsRecession(ray: RayCheck): Boolean {
@@ -226,27 +126,6 @@ private fun LinearSourceExtension.Complementarity.permitsRecession(ray: RayCheck
 }
 private fun BigFraction.positivePart(): BigFraction = if (this < BigFraction.ZERO) BigFraction.ZERO else this
 
-private fun LinearSourceExtension.Extremum.violation(point: PointCheck): BigFraction? {
-    var extreme = constant?.fraction()
-    for (operand in operands) {
-        if (point.stopped()) return null
-        val coordinate = point.values[operand.column]
-        val candidate = if (operand.negated) coordinate.negated() else coordinate
-        if (extreme == null || (candidate > extreme) == maximum) extreme = candidate
-    }
-    return point.valueMiss(result, requireNotNull(extreme))
-}
-
-private fun LinearSourceExtension.BooleanFold.holds(point: PointCheck): Boolean {
-    for (column in operands) {
-        if (point.stopped()) return false
-        if ((point.values[column] == BigFraction.ZERO) == conjunction) {
-            return (point.values[result] == BigFraction.ZERO) == conjunction
-        }
-    }
-    return (point.values[result] == BigFraction.ONE) == conjunction
-}
-
 private fun LinearSourceExtension.Extremum.permitsRecession(ray: RayCheck): Boolean {
     if (ray.relative >= BigFraction.ONE) return true
     var expected = constant?.let { LinearRayValue(it.fraction(), BigFraction.ZERO) }
@@ -257,24 +136,6 @@ private fun LinearSourceExtension.Extremum.permitsRecession(ray: RayCheck): Bool
         if (expected == null || (value > expected) == maximum) expected = value
     }
     return ray.matches(result, requireNotNull(expected))
-}
-
-private fun LinearSourceExtension.Piecewise.violation(point: PointCheck): BigFraction? {
-    val x = point.values[input]
-    var best: BigFraction? = null
-    for (segment in segments) {
-        if (point.stopped()) return null
-        val lower = segment.lower
-        val upper = segment.upper
-        val lowerMiss = lower?.let { (it - x).positivePart() } ?: BigFraction.ZERO
-        val upperMiss = upper?.let { (x - it).positivePart() } ?: BigFraction.ZERO
-        if (!point.withinBound(lower, lowerMiss) || !point.withinBound(upper, upperMiss)) continue
-        val valueMiss = point.valueMiss(result, segment.value(x)) ?: continue
-        val boundMiss = if (lowerMiss > upperMiss) lowerMiss else upperMiss
-        val miss = if (boundMiss > valueMiss) boundMiss else valueMiss
-        if (best == null || miss < best) best = miss
-    }
-    return best
 }
 
 private fun LinearSourceExtension.Piecewise.permitsRecession(ray: RayCheck): Boolean {
@@ -291,21 +152,12 @@ private fun LinearSourceExtension.Piecewise.permitsRecession(ray: RayCheck): Boo
 private fun LinearSourceExtension.Piecewise.Segment.containsTail(
     origin: BigFraction,
     slope: BigFraction,
-    check: ToleranceCheck,
+    check: RayCheck,
 ): Boolean = when (slope.signum()) {
     -1 -> lower == null
     1 -> upper == null
     else -> check.withinBound(lower, lower?.let { (it - origin).positivePart() } ?: BigFraction.ZERO) &&
         check.withinBound(upper, upper?.let { (origin - it).positivePart() } ?: BigFraction.ZERO)
-}
-
-private fun LinearSourceExtension.AbsoluteSum.violation(point: PointCheck): BigFraction? {
-    var norm = BigFraction.ZERO
-    for (column in operands) {
-        if (point.stopped()) return null
-        norm += point.values[column].magnitude()
-    }
-    return point.valueMiss(result, norm)
 }
 
 private fun LinearSourceExtension.AbsoluteSum.permitsRecession(ray: RayCheck): Boolean {
@@ -316,18 +168,6 @@ private fun LinearSourceExtension.AbsoluteSum.permitsRecession(ray: RayCheck): B
         norm += ray.at(column).magnitude()
     }
     return ray.matches(result, norm)
-}
-
-private fun LinearSourceExtension.NonzeroCount.countNonzero(
-    nonzero: (Int) -> Boolean,
-    stopped: () -> Boolean,
-): BigFraction? {
-    var count = 0L
-    for (column in operands) {
-        if (stopped()) return null
-        if (nonzero(column)) count++
-    }
-    return BigFraction.ofLong(count)
 }
 
 // Linear functions of the ray parameter are ordered by slope, then intercept, on the tail of the ray.

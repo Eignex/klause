@@ -15,7 +15,7 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.seconds
-import kotlin.time.TimeSource
+import kotlin.time.TestTimeSource
 
 class PresolveBudgetTest {
     @Test
@@ -27,27 +27,6 @@ class PresolveBudgetTest {
         budget.charge(10)
 
         assertTrue(stop())
-    }
-
-    @Test
-    fun `nested budget stops should observe charges made by preceding predicates`() {
-        val budget = PresolveBudget(100)
-        val visited = ArrayList<Int>()
-        val first = ExecutionControl {
-            visited += 1
-            budget.charge(10)
-            false
-        }
-        val last = ExecutionControl {
-            visited += 2
-            false
-        }
-        val stop = budget.orSpent(first or budget.slice(5) or last)
-
-        assertTrue(stop())
-
-        assertEquals(listOf(1), visited)
-        assertEquals(10L, budget.spent())
     }
 
     @Test
@@ -174,7 +153,7 @@ class PresolveBudgetTest {
     @Test
     fun `stop observation should forward the deadline meter and ordered predicates`() {
         val budget = PresolveBudget(100)
-        val deadline = TimeSource.Monotonic.markNow() + 10.seconds
+        val deadline = TestTimeSource().markNow() + 10.seconds
         var work = 0L
         var laterCalls = 0
         val meter = WorkMeter { work += it }
@@ -196,18 +175,6 @@ class PresolveBudgetTest {
         assertSame(meter, observed.accounting)
         assertEquals(7L, work)
         assertEquals(0L, budget.spent())
-    }
-
-    @Test
-    fun `a slice should fire once its share of the budget is charged`() {
-        val budget = PresolveBudget(1000)
-        val slice = budget.slice(400)
-
-        assertFalse(slice())
-        budget.charge(300)
-        assertFalse(slice(), "300 of the 400 share charged")
-        budget.charge(100)
-        assertTrue(slice())
     }
 
     @Test

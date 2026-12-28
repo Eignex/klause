@@ -12,22 +12,6 @@ import kotlin.test.assertNull
 
 class ReconstructionAuthorityTest {
     @Test
-    fun `repeated matrix captures should preserve every admission charge`() {
-        val source = assertNotNull(singleRowLp(longArrayOf(3L), Relation.LE, 7L) {
-            addVar(0L, 5L)
-        }.authoritativeModel())
-        val sibling = source.copy()
-        val firstMeter = ReconstructionMeter()
-        val secondMeter = ReconstructionMeter()
-
-        val first = ReconstructionAuthority(assertNotNull(LpExactState(source).toWorkingModel()), firstMeter)
-        val second = ReconstructionAuthority(assertNotNull(LpExactState(sibling).toWorkingModel()), secondMeter)
-
-        assertEquals(first.matrix, second.matrix)
-        assertEquals(firstMeter.snapshot(null), secondMeter.snapshot(null))
-    }
-
-    @Test
     fun `a retained matrix should preserve tighter admission refusals`() {
         val source = assertNotNull(singleRowLp(longArrayOf(1L shl 40), Relation.LE, 7L) {
             addVar(0L, 5L)
@@ -107,42 +91,6 @@ class ReconstructionAuthorityTest {
             ReconstructionMeter())
 
         assertEquals(listOf(listOf(0 to BigFraction.ofLong(3L)), listOf(0 to BigFraction.ONE)), current.matrix)
-    }
-
-    @Test
-    fun `oversized matrix entries should decline on dimension before allocation`() {
-        val source = assertNotNull(LpBuilder().apply {
-            addVar(0L, 5L)
-            addRow(intArrayOf(0), longArrayOf(3L), Relation.LE, 7L)
-            addRow(intArrayOf(0), longArrayOf(2L), Relation.LE, 5L)
-        }.build(Sense.MINIMIZE).authoritativeModel())
-        val model = assertNotNull(LpExactState(source).toWorkingModel())
-        val meter = ReconstructionMeter(ReconstructionLimits(maxEntries = 2, maxAllocation = 0L))
-
-        val stopped = assertFailsWith<ReconstructionStop> {
-            ReconstructionAuthority(model, meter)
-        }
-
-        assertEquals(ReconstructionDecline.DIMENSION, stopped.reason)
-    }
-
-    @Test
-    fun `a model above 4096 coordinates should certify a bound under default limits`() {
-        val columns = 4097
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        val source = exactModel(
-            listOf(exactColumn(integral = false)) + List(columns) { exactColumn(0L, integral = false) },
-            matrix = listOf(exactEntries(-3L)) + List(columns - 1) { emptyList() },
-            rhs = longArrayOf(-1L),
-            objective = ExactLpObjective(listOf(one) + List(columns) { zero }),
-        )
-        val model = assertNotNull(LpExactState(source).toWorkingModel())
-        val limits = LpSolveContext.Production.reconstructionLimits(model)
-
-        val checked = certifyLpBoundOnly(model, doubleArrayOf(-1.0 / 3.0), limits, ExecutionControl.Never)
-
-        assertEquals(BigFraction.of(1L, 3L), assertNotNull(checked.bound).value)
     }
 
     @Test

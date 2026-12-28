@@ -1,6 +1,7 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.internals.integralQuotientOrNull
 import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
@@ -499,13 +500,11 @@ internal class BooleanDefinitionRepair(
         }
         return when (effOp) {
             LinearOp.EQ -> {
-                if (rem == Long.MIN_VALUE && c == -1L) return null
-                if (rem % c != 0L) return null
-                val target = rem / c
+                val target = integralQuotientOrNull(rem, c) ?: return null
                 if (target != cur && target in domain) target else null
             }
             LinearOp.NE -> {
-                val forbidden = if ((rem == Long.MIN_VALUE && c == -1L) || rem % c != 0L) null else rem / c
+                val forbidden = integralQuotientOrNull(rem, c)
                 when {
                     cur < domain.max && domain.higher(cur) != forbidden -> domain.higher(cur)
                     cur > domain.min && domain.lower(cur) != forbidden -> domain.lower(cur)

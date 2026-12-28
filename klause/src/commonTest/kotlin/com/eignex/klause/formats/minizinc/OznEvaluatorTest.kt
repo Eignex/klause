@@ -181,9 +181,9 @@ class OznEvaluatorTest {
             "array3d(1..2,1..2,1..2,[1,2,3,4,5,6,7,8])[1,3,1]",
         )
         for (expression in expressions) {
-            val error = assertFailsWith<OznParseException> { render("output [show($expression)];") }
-            assertTrue("outside axis" in error.message.orEmpty(), expression)
+            assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
         }
+        assertEquals("20\n", render("output [show(array2d(1..2,1..2,[10,20,30,40])[1,2])];"))
     }
 
     @Test
@@ -194,9 +194,10 @@ class OznEvaluatorTest {
             for (arity in arities) {
                 val indices = List(arity) { "1" }.joinToString(", ")
                 val expression = "array${dimensions}d($axes, [10])[$indices]"
-                val error = assertFailsWith<OznParseException> { render("output [show($expression)];") }
-                assertTrue("arity mismatch" in error.message.orEmpty(), expression)
+                assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
             }
+            val exact = List(dimensions) { "1" }.joinToString(", ")
+            assertEquals("10\n", render("output [show(array${dimensions}d($axes, [10])[$exact])];"))
         }
     }
 
@@ -206,9 +207,9 @@ class OznEvaluatorTest {
             val axes = List(dimensions) { if (it == 0) "1..2" else "1..1" }.joinToString(", ")
             for (elements in listOf("[]", "[10]", "[10,20,30]")) {
                 val expression = "array${dimensions}d($axes, $elements)"
-                val error = assertFailsWith<OznParseException> { render("output [show($expression)];") }
-                assertTrue("size mismatch" in error.message.orEmpty(), expression)
+                assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
             }
+            render("output [show(array${dimensions}d($axes, [10,20]))];")
         }
     }
 
@@ -285,9 +286,9 @@ class OznEvaluatorTest {
             "product([9223372036854775807, 2])",
         )
         for (expression in expressions) {
-            val error = assertFailsWith<OznParseException> { render("output [show($expression)];") }
-            assertTrue("overflow" in error.message.orEmpty(), expression)
+            assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
         }
+        assertEquals("9223372036854775807\n", render("output [show(sum([9223372036854775806, 1]))];"))
     }
 
     @Test

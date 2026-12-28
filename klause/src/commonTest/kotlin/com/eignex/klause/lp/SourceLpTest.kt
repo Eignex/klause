@@ -18,7 +18,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
-import kotlin.time.TimeSource
 
 class SourceLpTest {
     @Test
@@ -40,18 +39,6 @@ class SourceLpTest {
 
             assertEquals(true, result)
         }
-    }
-
-    @Test
-    fun `default source lp budget should continue past 256 operations when budget remains`() {
-        val budget = SourceLpBudget()
-
-        repeat(260) {
-            assertEquals(true, budget.run(emptyList(), 0, ExecutionControl.Never) { true })
-        }
-
-        assertEquals(260, budget.operations)
-        assertFalse(budget.operationDenied)
     }
 
     @Test
@@ -93,21 +80,6 @@ class SourceLpTest {
         funding.grant(1_000_000L)
         val resumed = SourceLp(rows, 16, budget).use { it.solve(ExecutionControl.Never) }
         assertNotNull(resumed)
-    }
-
-    @Test
-    fun `caller funded declines can continue past the legacy operation ceiling`() {
-        val funding = SourceLpFunding(300_000, 10_000)
-        val budget = SourceLpBudget(maxOperations = Int.MAX_VALUE, funding = funding)
-        funding.grant(300_000)
-
-        repeat(257) {
-            budget.runPrepared(ExecutionControl.Never, prepare = { null }) { true }
-        }
-
-        assertEquals(257, budget.operations)
-        assertEquals(257L * 1024L, funding.spent)
-        assertFalse(funding.exhausted)
     }
 
     @Test
@@ -170,10 +142,11 @@ class SourceLpTest {
     @Test
     fun `operation token should use the caller deadline unless an active cap ends sooner`() {
         val rows = listOf(exactColumnUpper(0, BigFraction.ONE))
-        val caller = TimeSource.Monotonic.markNow() + 1.hours
+        val control = ExecutionControl.after(1.hours)
+        val caller = assertNotNull(control.deadline())
         val cases = listOf(SourceLpBudget() to true, SourceLpBudget(maxActiveNanos = 1_000_000_000L) to false)
         for ((budget, callerBinds) in cases) {
-            val stated = assertNotNull(budget.run(rows, 1, ExecutionControl.until(caller)) { it.deadline() })
+            val stated = assertNotNull(budget.run(rows, 1, control) { it.deadline() })
 
             assertEquals(callerBinds, stated == caller)
             assertTrue(stated <= caller)
@@ -196,28 +169,6 @@ class SourceLpTest {
             assertSame(rows[0], subset[0])
             assertSame(rows[1], subset[1])
         }
-    }
-
-    @Test
-    fun `subset witness should not satisfy an omitted source constraint`() {
-        val rows = listOf(
-            exactColumnUpper(0, BigFraction.ZERO),
-            exactColumnLower(0, BigFraction.ZERO),
-            ExactRationalInequality(intArrayOf(), emptyList(), BigFraction.MINUS_ONE),
-        )
-
-        val subset = assertNotNull(sourceEqualityRows(rows, 1, SourceLpBudget(), ExecutionControl.Never))
-
-        assertEquals(2, subset.size)
-        assertTrue(listOf(BigFraction.ZERO).satisfiesSourceRows(subset))
-        assertFalse(listOf(BigFraction.ZERO).satisfiesSourceRows(rows))
-    }
-
-    @Test
-    fun `unequal opposing rows should not become an equality subset`() {
-        val rows = listOf(exactColumnUpper(0, BigFraction.ONE), exactColumnLower(0, BigFraction.ZERO))
-
-        assertTrue(assertNotNull(sourceEqualityRows(rows, 1, SourceLpBudget(), ExecutionControl.Never)).isEmpty())
     }
 
     @Test

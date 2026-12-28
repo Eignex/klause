@@ -251,26 +251,20 @@ internal object PairedAudit {
     }
 
     private fun retained(record: SolveRecord): SolveRecord = record.copy(
-        stats = emptyMap(),
+        stats = record.stats.filterKeys { it == "optimizationStatus" },
         attribution = emptyList(),
         finalWitness = null,
         stderr = null,
         numericalSemantics = null,
         buildProvenance = record.buildProvenance?.let { build ->
             build.copy(
-                distribution = build.distribution.filterKeys(::solverJar),
+                distribution = build.distribution.filterKeys(ComparisonProvenance::solverArtifact),
                 runtime = emptyMap(),
                 runtimeOptions = emptyMap(),
                 harness = emptyMap(),
             )
         },
     )
-
-    // Their hashes identify the revision rather than the runtime.
-    internal fun solverJar(path: String): Boolean = path.substringAfterLast('/').let {
-        it == "klause-cli.aot" ||
-            ((it.startsWith("klause-jvm-") || it.startsWith("klause-cli-jvm-")) && it.endsWith(".jar"))
-    }
 
     private fun cpu(values: Map<String, String?>?): Double? {
         val user = values?.get("userSeconds")?.toDoubleOrNull() ?: return null

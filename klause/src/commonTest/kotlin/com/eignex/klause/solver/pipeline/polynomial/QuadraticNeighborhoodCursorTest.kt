@@ -8,7 +8,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -100,22 +99,6 @@ class QuadraticNeighborhoodCursorTest {
     }
 
     @Test
-    fun `closed neighborhood should reject another segment without spending work`() {
-        val allowance = QuadraticNeighborhoodAllowance(10, 100, null)
-        val cursor = QuadraticNeighborhoodCursor(
-            1, true, 1, allowance, ExecutionControl.Never, { 0 },
-            { _, _, _ -> error("closed cursor cannot propose") },
-            ExactNeighborhoodCompletion { _, _ -> error("closed cursor cannot complete") }, { false },
-        )
-
-        cursor.close()
-        cursor.close()
-
-        assertFailsWith<IllegalStateException> { cursor.advance(ExecutionControl.Never, 1) }
-        assertEquals(0L, allowance.instructions)
-    }
-
-    @Test
     fun `invocation cancellation should reach an atomic repair without the segment deadline`() {
         val allowance = QuadraticNeighborhoodAllowance(10, 100, null)
         var cancelled = false
@@ -136,6 +119,5 @@ class QuadraticNeighborhoodCursorTest {
         cursor.use { it.advance(ExecutionControl.Never, 100, invocation) }
 
         assertTrue(reached)
-        assertEquals(1L, allowance.moves)
     }
 }

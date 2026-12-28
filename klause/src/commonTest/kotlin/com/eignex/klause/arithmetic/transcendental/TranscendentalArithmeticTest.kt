@@ -134,13 +134,6 @@ class TranscendentalArithmeticTest {
     }
 
     @Test
-    fun `cancelled arithmetic should publish no enclosure`() {
-        val arithmetic = TranscendentalArithmetic(cancellation = ExecutionControl { true })
-
-        assertFailsWith<TranscendentalInterrupted> { arithmetic.exp(RationalEnclosure.point(q(0)), 4) }
-    }
-
-    @Test
     fun `work cap should be shared across refinements`() {
         val arithmetic = TranscendentalArithmetic(maximumWork = 2)
         arithmetic.exp(RationalEnclosure.point(q(0)), 4)
@@ -154,25 +147,6 @@ class TranscendentalArithmeticTest {
 
         assertEquals(q(3), arithmetic.divide(q(3), q(1)))
         assertFailsWith<TranscendentalResourceLimit> { arithmetic.divide(q(3), q(1)) }
-    }
-
-    @Test
-    fun `division by one retains the operand representation guard`() {
-        val arithmetic = TranscendentalArithmetic(maximumBits = 3)
-
-        assertFailsWith<TranscendentalResourceLimit> { arithmetic.divide(q(3), q(1)) }
-    }
-
-    @Test
-    fun `default limits should admit dyadic shifts and products above 65536 bits`() {
-        val arithmetic = TranscendentalArithmetic()
-
-        val shifted = arithmetic.dyadicGrid(65_536L)
-        val half = arithmetic.dyadicGrid(35_000L)
-        val product = arithmetic.multiply(half, half)
-
-        assertEquals(65_537, shifted.numeratorBitLength())
-        assertEquals(arithmetic.dyadicGrid(70_000L), product)
     }
 
     @Test

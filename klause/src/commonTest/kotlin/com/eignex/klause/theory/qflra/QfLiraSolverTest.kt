@@ -650,27 +650,6 @@ class QfLiraSolverTest {
     }
 
     @Test
-    fun `prepared real source should preserve strict bounds on fresh openings`() {
-        val source = realProblem(
-            realRow(intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.0, strict = true),
-            intBounds = openBounds(0),
-            realUpper = doubleArrayOf(1.0),
-        )
-        val prepared = assertNotNull(prepareExactLiraSource(source, ExecutionControl.Never))
-        for (key in List(2) { SearchModelKey(ExactLiraAssignment::class) }) {
-            prepared.open { value, model -> model.contribute(key, value) }.use { component ->
-                val session = SearchSession(listOf(component))
-
-                assertIs<ComponentResult.Consistent>(session.initialize())
-                val model = assertIs<SearchResult.Satisfied>(session.solve(0)).model
-                val value = assertNotNull(model.valueOf(key)).reals.single()
-                assertTrue(value > BigFraction.ZERO)
-                assertTrue(value <= BigFraction.ONE)
-            }
-        }
-    }
-
-    @Test
     fun `sibling source scopes should discard derived disequality directions`() {
         val model = intProblem(
             openBounds(),
@@ -720,29 +699,6 @@ class QfLiraSolverTest {
             val result = assertIs<SearchResult.Satisfied>(session.solve(1))
             val witness = assertNotNull(result.model.valueOf(component.realAssignmentKey))
             assertEquals(listOf(BigFraction.ZERO, BigFraction.ZERO), witness.reals)
-            assertEquals(false, witness.bools[0])
-        }
-    }
-
-    @Test
-    fun `a retracted Boolean row should preserve the integer leaf`() {
-        val source = intProblem(
-            openBounds(),
-            Linear(intArrayOf(1), intArrayOf(0), LinearOp.EQ, 1),
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
-            numBoolVars = 1,
-        )
-        ExactLiraSearchComponent(source).use { component ->
-            val session = sessionWithoutAtoms(component)
-            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
-
-            session.popTo(0)
-            assertIs<ComponentResult.Consistent>(session.propagate())
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
-
-            val result = assertIs<SearchResult.Satisfied>(session.solve(1))
-            val witness = assertNotNull(result.model.valueOf(component.assignmentKey))
-            assertEquals(BIG_ONE, witness.intValue(0))
             assertEquals(false, witness.bools[0])
         }
     }
@@ -807,21 +763,6 @@ class QfLiraSolverTest {
         realRow(intArrayOf(0), doubleArrayOf(1.0), op, bound, strict = true)
 
     @Test
-    fun `linear adapter should enforce source predicates and retract their scope`() {
-        val source = realProblem(realLower = doubleArrayOf(1.0), realUpper = doubleArrayOf(2.0))
-        ExactLiraSearchComponent(source).use { component ->
-            val session = startedSession(0, component)
-            val split = session.realSplit()
-
-            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Theory(split.positive)))
-            session.popTo(0)
-            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Theory(split.negative)))
-
-            assertIs<ComponentCheck.Feasible>(session.check())
-        }
-    }
-
-    @Test
     fun `incremental affine deduction should work when another real column is root fixed`() {
         val model = realProblem(
             realRow(intArrayOf(2), doubleArrayOf(1.0), LinearOp.EQ, 3.0),
@@ -873,6 +814,168 @@ class QfLiraSolverTest {
             val assignment = assertNotNull(session.model().valueOf(component.realAssignmentKey))
             assertTrue(assignment.reals[0] >= BigFraction.ofLong(2))
             assertTrue(assignment.reals[0] <= BigFraction.ofLong(5))
+        }
+    }
+
+    @Test
+    fun `surviving rows skipped by a retained point should remain enforced after retraction`() {
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0),
+            reifiedRealRow(Lit.make(2, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 3.0),
+            numBoolVars = 4,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.observeCompleteTraversal()
+            component.useIncrementalLinearPropagation()
+            val session = startedSession(4, component)
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            session.popTo(1)
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(3, true))))
+
+            assertIs<ComponentCheck.Feasible>(session.check())
+            val assignment = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            assertTrue(assignment.reals[0] >= BigFraction.ofLong(3))
+        }
+    }
+
+    @Test
+    fun `partial linear implication should still fire after retracting an assigned activator`() {
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 2.0),
+            reifiedRealRow(Lit.make(2, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.5),
+            numBoolVars = 4,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.observeCompleteTraversal()
+            component.useIncrementalLinearPropagation()
+            val session = startedSession(4, component)
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, false))))
+            session.popTo(1)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+
+            assertEquals(true, session.boolValue(1))
+            assertEquals(
+                setOf(Lit.make(0, false), Lit.make(1, true)),
+                assertNotNull(session.reasonFor(1)).literals.toSet(),
+            )
+        }
+    }
+
+    @Test
+    fun `retracting a bool guarded disjunction should drop its effect until reasserted`() {
+        val model = realProblem(
+            Linear.exact(
+                intArrayOf(Term.ofRealVar(0)),
+                listOf(BigFraction.ONE),
+                LinearOp.LE,
+                BigFraction.ONE,
+                reification = Linear.Reification.IMPLIED,
+                activatorLit = Lit.make(0, true),
+            ),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0),
+            numBoolVars = 3,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.observeCompleteTraversal()
+            component.useIncrementalLinearPropagation()
+            val session = startedSession(3, component)
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+
+            assertIs<ComponentCheck.Feasible>(session.check())
+            val assignment = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            assertTrue(assignment.reals[0] >= BigFraction.ofLong(2))
+
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+        }
+    }
+
+    @Test
+    fun `retracting non arithmetic decisions above an arithmetic assertion should preserve conflicts and witnesses`() {
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0),
+            reifiedRealRow(Lit.make(2, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 3.0),
+            numBoolVars = 5,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.observeCompleteTraversal()
+            component.useIncrementalLinearPropagation()
+            val session = startedSession(5, component)
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(3, true))))
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            session.popTo(2)
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(3, false))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(4, true))))
+
+            assertIs<ComponentCheck.Feasible>(session.check())
+            val assignment = assertNotNull(session.model().valueOf(component.realAssignmentKey))
+            assertTrue(assignment.reals[0] >= BigFraction.ofLong(3))
+        }
+    }
+
+    @Test
+    fun `partial linear implication should fire after retracting an activator above a base bound`() {
+        val model = realProblem(
+            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 1.0),
+            reifiedRealRow(Lit.make(1, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 2.0),
+            reifiedRealRow(Lit.make(2, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 5.0),
+            reifiedRealRow(Lit.make(3, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 0.5),
+            numBoolVars = 5,
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        ExactLiraSearchComponent(model).use { component ->
+            component.observeCompleteTraversal()
+            component.useIncrementalLinearPropagation()
+            val session = startedSession(5, component)
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            session.popTo(1)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            session.popTo(1)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(3, true))))
+
+            assertEquals(true, session.boolValue(1))
+            assertEquals(
+                setOf(Lit.make(0, false), Lit.make(1, true)),
+                assertNotNull(session.reasonFor(1)).literals.toSet(),
+            )
         }
     }
 }

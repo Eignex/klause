@@ -1,9 +1,7 @@
 package com.eignex.klause.portfolio
 
 import com.eignex.klause.result.MinimizeResult
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
-import com.eignex.klause.result.withStats
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.OptimalityGap
@@ -21,22 +19,6 @@ internal object PortfolioReduction {
     fun standingReason(stopped: TerminationReason, hasIncumbent: Boolean): TerminationReason =
         if (hasIncumbent && stopped == TerminationReason.SolutionsRejected) TerminationReason.SearchExhausted
         else stopped
-
-    // The pool's total cost, not the winner's.
-    fun <T> foldStats(results: List<T>, stats: (T) -> SolveStats): SolveStats =
-        results.fold(SolveStats.EMPTY) { acc, r -> acc.mergedWith(stats(r)) }
-
-    fun verdict(results: List<SolveResult>): SolveResult {
-        val stats = foldStats(results) { it.stats }
-        return when (
-            val winner = results.firstOrNull { it is SolveResult.Sat }
-                ?: results.firstOrNull { it is SolveResult.Unsat }
-        ) {
-            is SolveResult.Sat, is SolveResult.Unsat -> winner.withStats(stats)
-            else -> SolveResult.Unknown(unsettledReason(results.filterIsInstance<SolveResult.Unknown>()
-                .map { it.reason }), stats)
-        }
-    }
 
     // Whether a terminal proves its whole space was covered. A slice-truncated or cancelled run reports
     // Cancelled or BudgetExhausted, so `SearchExhausted` reliably means genuine exhaustion.

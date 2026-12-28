@@ -77,6 +77,14 @@ internal class PolynomialCondition(
     }
 }
 
+// Keeps the tighter of the stored bound and [value], and answers whether the stored one moved.
+internal fun MutableMap<Int, BigFraction>.tighten(id: Int, value: BigFraction, upper: Boolean): Boolean {
+    val old = this[id]
+    if (old != null && if (upper) value >= old else value <= old) return false
+    this[id] = value
+    return true
+}
+
 internal class PolynomialTheoryService private constructor(
     val boolCount: Int,
     val realCount: Int,
@@ -175,11 +183,13 @@ internal class PolynomialTheoryInvocation(
 
     private fun ensurePreparedRoot(arithmetic: PolynomialArithmetic): PreparedPolynomialRoot {
         cachedPreparedRoot?.let { return it }
-        formula.requireVariableCounts(boolCount, realCount, arithmetic::step)
-        val normalized = PolynomialFormula.normalize(formula, arithmetic)
-        return PreparedPolynomialRoot(normalized).also { root ->
-            cachedPreparedRoot = root
-            onPreparedRoot?.invoke(root)
+        return arithmetic.execution.operation {
+            formula.requireVariableCounts(boolCount, realCount, arithmetic::step)
+            val normalized = PolynomialFormula.normalize(formula, arithmetic)
+            PreparedPolynomialRoot(normalized).also { root ->
+                cachedPreparedRoot = root
+                onPreparedRoot?.invoke(root)
+            }
         }
     }
 
@@ -370,14 +380,17 @@ private class PolynomialRetainedQuery(
         if (witness != null) {
             val arithmetic = PolynomialArithmetic(work, params.polynomialLimits)
             try {
-                arithmetic.step()
-                var compatible = true
-                for ((id, value) in condition.bools) {
+                val compatible = arithmetic.execution.operation {
                     arithmetic.step()
-                    require(id in 0 until boolCount) { "conditioned Boolean id out of range" }
-                    if (witness.boolValue(id) != value) compatible = false
+                    var ok = true
+                    for ((id, value) in condition.bools) {
+                        arithmetic.step()
+                        require(id in 0 until boolCount) { "conditioned Boolean id out of range" }
+                        if (witness.boolValue(id) != value) ok = false
+                    }
+                    arithmetic.step()
+                    ok
                 }
-                arithmetic.step()
                 if (compatible) {
                     yield(QfNraResult.Satisfiable(witness, work.snapshot()))
                     return@sequence
@@ -406,8 +419,10 @@ private class PolynomialRetainedQuery(
                         work.admission.quotaAvailable?.div(4) ?: Long.MAX_VALUE,
                     )
                     val built = work.envelope(allowance) {
-                        formula.requireVariableCounts(boolCount, realCount, arithmetic::step)
-                        PreparedPolynomialRoot(PolynomialFormula.normalize(formula, arithmetic))
+                        arithmetic.execution.operation {
+                            formula.requireVariableCounts(boolCount, realCount, arithmetic::step)
+                            PreparedPolynomialRoot(PolynomialFormula.normalize(formula, arithmetic))
+                        }
                     }
                     if (built != null) {
                         onPreparedRoot?.invoke(built)
@@ -416,9 +431,11 @@ private class PolynomialRetainedQuery(
                     }
                     built
                 } else {
-                    formula.requireVariableCounts(boolCount, realCount, arithmetic::step)
-                    PreparedPolynomialRoot(PolynomialFormula.normalize(formula, arithmetic)).also {
-                        onPreparedRoot?.invoke(it)
+                    arithmetic.execution.operation {
+                        formula.requireVariableCounts(boolCount, realCount, arithmetic::step)
+                        PreparedPolynomialRoot(PolynomialFormula.normalize(formula, arithmetic)).also {
+                            onPreparedRoot?.invoke(it)
+                        }
                     }
                 }
             } catch (_: PolynomialInterrupted) {

@@ -18,10 +18,7 @@ fun interface Cancellation {
     /** Stop when either predicate stops, preserving predicate order. */
     infix fun or(other: Cancellation): Cancellation = object : Cancellation {
         override fun isCancelled(): Boolean = this@Cancellation() || other()
-        override fun deadline(): ComparableTimeMark? = listOfNotNull(
-            this@Cancellation.deadline(),
-            other.deadline(),
-        ).minOrNull()
+        override fun deadline(): ComparableTimeMark? = earlierDeadline(this@Cancellation.deadline(), other.deadline())
     }
 
     /** Stop when both predicates stop. */

@@ -19,7 +19,7 @@ class BnbSharedTreeTest {
 
     private abstract class StubAdapter(
         override val numericalMode: Boolean = false,
-    ) : BnbNodeAdapter {
+    ) : BnbLpAdapter {
         override val numColumns: Int = 1
         override val integralObjective: Boolean = false
         override fun columnKind(column: Int) = BnbColumnKind.INTEGER
@@ -28,13 +28,8 @@ class BnbSharedTreeTest {
         override fun syncToNode(node: BnbNode, stop: ExecutionControl) = BnbPropagationOutcome.Consistent()
         override fun createIntegerChildren(
             node: BnbNode,
-            column: Int,
-            value: Double,
-            floorValue: Long,
-            result: BnbNodeLpResult.Optimal,
-            downEstimate: Double,
-            upEstimate: Double,
-            preferUpper: Boolean,
+            split: BranchSelection.Split,
+            objective: Double,
         ): List<BnbBranchChild> = children(node)
 
         open fun children(node: BnbNode): List<BnbBranchChild> = emptyList()
@@ -96,12 +91,12 @@ class BnbSharedTreeTest {
         assertEquals(BigFraction.ofLong(5L), opt.exactDualBound)
         assertTrue(engine.globalDualBound <= 5.0, "globalDualBound exceeded incumbent: ${engine.globalDualBound}")
         assertTrue(observed.isNotEmpty())
-        for ((bound, exact) in observed) {
+        for ((bound, _) in observed) {
             assertTrue(bound <= 5.0, "dual bound callback exceeded feasible objective 5: $bound")
-            if (exact != null) {
-                assertTrue(exact <= BigFraction.ofLong(5L), "exact dual bound callback exceeded 5: $exact")
-            }
         }
+        val exactBounds = observed.mapNotNull { it.second }
+        assertTrue(exactBounds.isNotEmpty())
+        assertTrue(exactBounds.all { it <= BigFraction.ofLong(5L) }, "exact dual bound callback exceeded 5")
     }
 
     @Test
@@ -155,12 +150,12 @@ class BnbSharedTreeTest {
         assertEquals(gapLimit, opt.exactDualBound)
         assertTrue(engine.globalDualBound <= 3.5, "globalDualBound exceeded gap floor 3.5: ${engine.globalDualBound}")
         assertTrue(observed.isNotEmpty())
-        for ((bound, exact) in observed) {
+        for ((bound, _) in observed) {
             assertTrue(bound <= 3.5, "dual bound callback exceeded gap floor 3.5: $bound")
-            if (exact != null) {
-                assertTrue(exact <= gapLimit, "exact dual bound callback exceeded gap floor 7/2: $exact")
-            }
         }
+        val exactBounds = observed.mapNotNull { it.second }
+        assertTrue(exactBounds.isNotEmpty())
+        assertTrue(exactBounds.all { it <= gapLimit }, "exact dual bound callback exceeded gap floor 7/2")
     }
 
     @Test

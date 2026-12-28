@@ -25,6 +25,7 @@ import com.eignex.lab.bench.BenchInputRoot
 import com.eignex.lab.bench.BenchRequest
 import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
 import org.junit.jupiter.api.BeforeAll
+import org.junit.jupiter.api.assertDoesNotThrow
 import org.junit.jupiter.params.ParameterizedTest
 import org.junit.jupiter.params.provider.NullSource
 import org.junit.jupiter.params.provider.ValueSource
@@ -319,11 +320,10 @@ class IndexedPlanningTest {
             CorpusIndex(collection.id, listOf(CorpusIndex.Entry("model.opb", sha256("model"), 5))),
         )
 
-        val failure = assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<IllegalArgumentException> {
             withProperties(cache, declared = true) { ProblemKind.isCop(opb("model.opb")) }
         }
 
-        assertTrue("${collection.id}/model.opb" in failure.message.orEmpty())
         assertFalse(File(cache, collection.id).exists())
     }
 
@@ -682,15 +682,14 @@ class IndexedPlanningTest {
             assertEquals(null, result)
         }
 
-    @Test
-    fun `MiniZinc indexed planning declares model data sibling dependencies and compiler`() = withCache { cache ->
+    private class MiniZincFixture(private val cache: File) {
         val workspace = File(cache, "workspace")
         val runtime = File(workspace, "${LabInputs.RUNTIME}/bin/minizinc").apply {
             parentFile.mkdirs()
             writeText("#!/bin/sh\n")
             setExecutable(true)
         }
-        val mznCollection = ExternalCollection(
+        private val mznCollection = ExternalCollection(
             "mzn-fixture",
             "unused",
             "test",
@@ -710,11 +709,15 @@ class IndexedPlanningTest {
             "pkg/sub-extra/other.mzn" to "int: j = 2;\n",
             "shared/lib/common.mzn" to "int: c = 3;\n",
         )
-        for ((rel, text) in files) {
-            File(materialized, rel).apply { parentFile.mkdirs() }.writeText(text)
+
+        init {
+            for ((rel, text) in files) {
+                File(materialized, rel).apply { parentFile.mkdirs() }.writeText(text)
+            }
+            CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources(mznCollection.id, materialized), workspace)
         }
-        CommittedCorpusIndexes.write(CommittedCorpusIndexes.fromSources(mznCollection.id, materialized), workspace)
-        val ref = ProblemRef(
+
+        private val ref = ProblemRef(
             "pkg/sub/i1",
             Format.MINIZINC,
             ProblemSource.External(mznCollection, "pkg/sub/model.mzn"),
@@ -723,12 +726,20 @@ class IndexedPlanningTest {
             data = ProblemSource.External(mznCollection, "pkg/sub/data/i1.dzn"),
         )
 
-        val inputs = withSystemProperties(
+        fun plan(): List<BenchInput> = withSystemProperties(
             "klause.workspace.root" to workspace.path,
             "klause.bench.corpusCache" to File(cache, "fresh").path,
             "klause.bench.declaredInputs" to "true",
             "klause.bench.declaredTrees" to "true",
         ) { assertNotNull(LabInputs.indexed(ref, inputOnly = false)) }
+    }
+
+    @Test
+    fun `MiniZinc indexed planning declares model data sibling dependencies and compiler`() = withCache { cache ->
+        val fixture = MiniZincFixture(cache)
+        val files = fixture.files
+
+        val inputs = fixture.plan()
 
         val modelTree = LabInputs.treeSha256(
             mapOf(
@@ -770,13 +781,19 @@ class IndexedPlanningTest {
             ),
             inputs,
         )
+    }
+
+    @Test
+    fun `MiniZinc declared include trees reject altered and additional files`() = withCache { cache ->
+        val fixture = MiniZincFixture(cache)
+        val inputs = fixture.plan()
         val context = BenchContext(
             cache.toPath(),
-            worktree = workspace.toPath(),
+            worktree = fixture.workspace.toPath(),
             corpusDirectory = File(cache, "materialized").toPath(),
         )
         LabInputs.verify(BenchCase("fixture", inputs = inputs), context, cacheDirectory = null)
-        assertTrue(runtime.isFile)
+        assertTrue(fixture.runtime.isFile)
         val tampered = inputs.map {
             if (it.path == "mzn-fixture/pkg/sub") it.copy(sha256 = "0".repeat(64)) else it
         }
@@ -787,7 +804,7 @@ class IndexedPlanningTest {
                 cacheDirectory = null,
             )
         }
-        File(materialized, "pkg/sub/globals.mzn").writeText("predicate extra();\n")
+        File(fixture.materialized, "pkg/sub/globals.mzn").writeText("predicate extra();\n")
         assertFailsWith<IllegalArgumentException> {
             LabInputs.verify(
                 BenchCase("extra-file", inputs = inputs),
@@ -1034,7 +1051,9 @@ class IndexedPlanningTest {
             )
             val context = BenchContext(cache.toPath(), corpusDirectory = corpus.toPath())
 
-            LabInputs.verify(BenchCase("hyphen", inputs = inputs), context, cacheDirectory = null)
+            assertDoesNotThrow {
+                LabInputs.verify(BenchCase("hyphen", inputs = inputs), context, cacheDirectory = null)
+            }
         }
 
     private fun opb(path: String) = ProblemRef(

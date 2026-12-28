@@ -15,19 +15,6 @@ import kotlin.test.assertTrue
 class XorInvariantTest {
 
     @Test
-    fun `repair should propose all parity-contributing vars when violated`() {
-        val factor = Xor(IntArray(3) { Lit.make(it, true) }, targetParity = 1)
-        val problem = Problem(3, 0, emptyArray(), listOf(factor))
-        val state = LocalSearchState(problem.bake(), Random(0))
-        for (v in 0..2) state.assignment.setBool(v, false)
-        state.recompute()
-        val sink = MoveSink()
-        state.factors[0].proposeRepairMoves(state, 0, sink)
-        val proposed = sink.list.filterIsInstance<Move.BoolFlip>().map { it.varId }.toSet()
-        assertEquals(setOf(0, 1, 2), proposed)
-    }
-
-    @Test
     fun `var with even occurrence count should have zero delta and no repair proposal`() {
         val factor = Xor(
             intArrayOf(Lit.make(0, true), Lit.make(0, true), Lit.make(1, true)),

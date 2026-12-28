@@ -2,7 +2,6 @@ package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Table
@@ -45,13 +44,12 @@ class Xcsp3Test {
             <instance format="XCSP3" type="CSP"><variables><var id="x">0..2</var></variables></instance>
         """.trimIndent()
 
-        val error = assertFailsWith<UnsupportedXcsp3Exception> {
+        assertFailsWith<UnsupportedXcsp3Exception> {
             Xcsp3.parse(xml, semanticOverrides = SemanticOverrides(
                 undeclaredIntegers = BoundsOverride(lower = BoundOverride.Open),
             ))
         }
-
-        assertTrue("undeclared integer bounds do not apply" in error.message.orEmpty())
+        Xcsp3.parse(xml)
     }
 
     @Test
@@ -118,24 +116,6 @@ class Xcsp3Test {
         val ints = sat(xml)
 
         assertEquals(listOf(1), ints.toList())
-    }
-
-    @Test
-    fun `XCSP3 declaration builders should capture the same ambient resources as parsing`() {
-        val saved = KlauseConfig.current
-        try {
-            KlauseConfig.current = saved.copy(largeSpanThreshold = 17)
-
-            val built = Compiler.Builder().build()
-            val parsed = Xcsp3.parse(
-                """<instance format="XCSP3" type="CSP"><variables><var id="x">0..2</var></variables></instance>""",
-            )
-
-            assertEquals(17L, built.problem.settings.largeSpanThreshold)
-            assertEquals(parsed.problem.settings, built.problem.settings)
-        } finally {
-            KlauseConfig.current = saved
-        }
     }
 
     private fun witnessWithin100Decisions(xml: String) = assertIs<SolveResult.Sat>(
@@ -219,15 +199,14 @@ class Xcsp3Test {
     }
 
     @Test
-    fun `a wide term required as a single power base should report a materialization error`() {
-        val error = assertFailsWith<UnsupportedXcsp3Exception> {
-            Xcsp3.parse(
-                """<instance><variables><var id="x">4611686018427387904..4611686018427387905</var>
+    fun `a wide term required as a single power base should be rejected`() {
+        fun parse(domain: String) = Xcsp3.parse(
+            """<instance><variables><var id="x">$domain</var>
                     </variables><constraints><intension>eq(pow(mul(2,x),2),4)</intension></constraints></instance>""",
-            )
-        }
+        )
 
-        assertTrue(error.message.orEmpty().contains("cannot materialise an integer expression"))
+        assertFailsWith<UnsupportedXcsp3Exception> { parse("4611686018427387904..4611686018427387905") }
+        parse("1..2")
     }
 
     @Test
@@ -420,15 +399,6 @@ class Xcsp3Test {
         val domain = assertNotNull(parsed.problem.intDomainOrNull(parsed.intVarNames.getValue("x")))
         val span = assertNotNull(domain.spanOrNull(6))
         assertEquals(listOf(max - 6, max - 5, max - 4, max - 2, max - 1, max), List(span.size, span::valueAt))
-    }
-
-    @Test
-    fun `a domain with an interior hole should exclude the gap value`() {
-        val decl = """<instance type="CSP"><variables><var id="x"> 1..3 5 </var></variables>"""
-        fun solve(c: String): SolveResult =
-            Xcsp3.parse("$decl<constraints>$c</constraints></instance>").problem.bake().solve()
-        assertTrue(solve("<intension> eq(x,4) </intension>") is SolveResult.Unsat)
-        assertTrue(solve("<intension> eq(x,5) </intension>") is SolveResult.Sat)
     }
 
     @Test

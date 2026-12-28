@@ -7,6 +7,7 @@ import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.solution.Move
+import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
 
 internal open class SuccessorCycleInvariant(
@@ -163,16 +164,8 @@ internal open class SuccessorCycleInvariant(
         val p = predOf[v]
         if (p < 0) return false
         val a = nodes[state.rng.nextInt(activeCount)]
-        val relocation = SuccessorRelocation.inCycle(nextOf, v, p, a) ?: return false
-        val parts = ArrayList<Move.IntSet>(3)
-        relocation.forEachArc { node, successor ->
-            val variable = succ[node]
-            val value = successor.toLong()
-            if (value in state.rootDomains[variable]) parts.add(Move.IntSet(variable, value))
-        }
-        if (parts.size != 3) return false
-        sink.addCompound(parts)
-        return true
+        if (p == v || a == v || a == p || nextOf[p] != v || nextOf[a] == v) return false
+        return proposeArcs(state, sink, intArrayOf(p, nextOf[v], a, v, v, nextOf[a]))
     }
 
     private fun proposeOrOptBlock(
@@ -199,20 +192,7 @@ internal open class SuccessorCycleInvariant(
         if (insert == pred || insert == first || insert == second || insert == last) return false
         val insertNext = nextOf[insert]
         if (insertNext == first) return false
-        val vPred = succ[pred]
-        val vIns = succ[insert]
-        val vLast = succ[last]
-        if (after.toLong() !in state.rootDomains[vPred]) return false
-        if (first.toLong() !in state.rootDomains[vIns]) return false
-        if (insertNext.toLong() !in state.rootDomains[vLast]) return false
-        sink.addCompound(
-            listOf(
-                Move.IntSet(vPred, after.toLong()),
-                Move.IntSet(vIns, first.toLong()),
-                Move.IntSet(vLast, insertNext.toLong()),
-            ),
-        )
-        return true
+        return proposeArcs(state, sink, intArrayOf(pred, after, insert, first, last, insertNext))
     }
 
     private fun proposeTwoNodeSwap(
@@ -231,19 +211,7 @@ internal open class SuccessorCycleInvariant(
         val pv = predOf[v]
         val sv = nextOf[v]
         if (pu < 0 || pv < 0 || su == v || sv == u) return false
-        if (v.toLong() !in state.rootDomains[succ[pu]]) return false
-        if (su.toLong() !in state.rootDomains[succ[v]]) return false
-        if (u.toLong() !in state.rootDomains[succ[pv]]) return false
-        if (sv.toLong() !in state.rootDomains[succ[u]]) return false
-        sink.addCompound(
-            listOf(
-                Move.IntSet(succ[pu], v.toLong()),
-                Move.IntSet(succ[v], su.toLong()),
-                Move.IntSet(succ[pv], u.toLong()),
-                Move.IntSet(succ[u], sv.toLong()),
-            ),
-        )
-        return true
+        return proposeArcs(state, sink, intArrayOf(pu, v, v, su, pv, u, u, sv))
     }
 
     private fun proposeTwoOpt(
@@ -267,18 +235,20 @@ internal open class SuccessorCycleInvariant(
         val c = segment[len - 1]
         val d = cur
         if (c == a || d == b) return false
-        val parts = ArrayList<Move.IntSet>(len + 1)
-        if (c.toLong() !in state.rootDomains[succ[a]]) return false
-        parts.add(Move.IntSet(succ[a], c.toLong()))
-        for (k in len - 1 downTo 1) {
-            val from = segment[k]
-            val to = segment[k - 1]
-            if (to.toLong() !in state.rootDomains[succ[from]]) return false
-            parts.add(Move.IntSet(succ[from], to.toLong()))
+        val arcs = IntArrayList(2 * (len + 1))
+        arcs.add(a)
+        for (k in len - 1 downTo 0) {
+            arcs.add(segment[k])
+            arcs.add(segment[k])
         }
-        if (d.toLong() !in state.rootDomains[succ[b]]) return false
-        parts.add(Move.IntSet(succ[b], d.toLong()))
-        sink.addCompound(parts)
+        arcs.add(d)
+        return proposeArcs(state, sink, arcs.toIntArray())
+    }
+
+    // Proposes the (node, successor) pairs of `arcs` as one move, unless an arc leaves its root domain.
+    protected fun proposeArcs(state: LocalSearchState, sink: MoveSink, arcs: IntArray): Boolean {
+        for (k in arcs.indices step 2) if (arcs[k + 1].toLong() !in state.rootDomains[succ[arcs[k]]]) return false
+        sink.addCompound(List(arcs.size / 2) { Move.IntSet(succ[arcs[2 * it]], arcs[2 * it + 1].toLong()) })
         return true
     }
 
@@ -298,10 +268,9 @@ internal open class SuccessorCycleInvariant(
         return scoring.deltaIfIntSet(state, factorId, intVar, pos, newValue)
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val pos = positionOfVar[intVar]
-        if (pos < 0) return 0
-        return scoring.applyIntSet(state, factorId, pos)
+        if (pos >= 0) scoring.applyIntSet(state, factorId, pos)
     }
 
     // A successor value as a node index, or -1 when it names no node; a wide value must not truncate into one.

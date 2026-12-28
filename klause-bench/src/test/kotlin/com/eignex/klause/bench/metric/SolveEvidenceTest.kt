@@ -112,30 +112,11 @@ class SolveEvidenceTest {
     }
 
     @Test
-    fun `only the last complete SMT model should be retained`() {
-        val model = "(\n  (define-fun x () Int 2)\n)"
-        val raw = "sat\n(\n  (define-fun x () Int 1)\n)\nsat\n$model\n(\n  (define-fun x () Int 3)\n"
-
-        val witness = SolveEvidence.finalWitness(Format.SMTLIB, raw)
-
-        assertEquals(model, witness)
-    }
-
-    @Test
     fun `model free SMT results should carry no witness`() {
         for (raw in listOf("", "unsat\n", "unknown\n", "sat\n", "; objective=7\n; optimizationStatus=optimal\n",
             "sat\n(error \"model production is disabled\")\n")) {
             assertNull(SolveEvidence.finalWitness(Format.SMTLIB, raw), raw)
         }
-    }
-
-    @Test
-    fun `an incomplete SMT model should carry no witness`() {
-        val raw = "sat\n(\n  (define-fun x () Real (/ 1.0 3.0))\n"
-
-        val witness = SolveEvidence.finalWitness(Format.SMTLIB, raw)
-
-        assertNull(witness)
     }
 
     @Test

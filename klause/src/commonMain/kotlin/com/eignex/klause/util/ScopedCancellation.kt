@@ -27,5 +27,5 @@ private class ScopedCancellation(
     override val stopPolling get() = invocation.stopPolling ?: lifetime.stopPolling
     override val workScheduled: Boolean get() = invocation.workScheduled() || lifetime.workScheduled()
     override fun isCancelled(): Boolean = lifetime() || invocation()
-    override fun deadline(): ComparableTimeMark? = listOfNotNull(lifetime.deadline(), invocation.deadline()).minOrNull()
+    override fun deadline(): ComparableTimeMark? = earlierDeadline(lifetime.deadline(), invocation.deadline())
 }

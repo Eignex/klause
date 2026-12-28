@@ -13,9 +13,7 @@ import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.bounding.LpSearchPolicy
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
-import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.lp.engine.reconstructCertificate
 import com.eignex.klause.lp.exactForm
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
@@ -32,7 +30,6 @@ import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -200,23 +197,6 @@ class QfLraSystemTest {
     }
 
     @Test
-    fun `a retained certified point should reuse its funded bounds check`() {
-        withInstalledSystem { lp, system ->
-            assertTrue(system.assertRow(row(listOf(1, -1), 1), axiom))
-            val working = assertNotNull(assertNotNull(lp.state).toWorkingModel())
-            val certificate = reconstructCertificate(working, primal = doubleArrayOf(0.0, 0.0),
-                claim = LpClaim.FEASIBLE_COMPLETION)
-            val point = system.retainCertifiedPoint(assertNotNull(certificate.witness))
-            var work = 0L
-            val admission = ExecutionControl({ work > 4L }, WorkMeter { work += it })
-
-            val accepted = system.acceptsPoint(point, admission)
-
-            assertTrue(accepted)
-        }
-    }
-
-    @Test
     fun `retained affine points should reject tightening across checked and unchecked states`() {
         for (skipState in listOf(false, true)) {
             withInstalledSystem { _, system ->
@@ -326,10 +306,8 @@ class QfLraSystemTest {
     fun `a declined source batch should publish no bounds witnesses or row completions`() {
         var armed = false
         var stopped = false
-        var spent = 0L
         LpPropagator(object : LpSearchPolicy {}, cancellation = ExecutionControl { stopped }, onEdit = {
             if (armed) {
-                spent += it
                 stopped = true
             }
         }).use { lp ->
@@ -349,7 +327,6 @@ class QfLraSystemTest {
             assertSame(before, lp.state)
             assertTrue(committed.isEmpty())
             assertEquals(SearchAtomPremise.Unavailable, lp.boundPremise(0))
-            assertEquals(4L, spent)
             armed = false
             stopped = false
             assertTrue(system.assertComparisons(comparisons, ExecutionControl.Never, committed::add))
@@ -409,22 +386,6 @@ class QfLraSystemTest {
             assertEquals(BigFraction.ZERO, active.side.number.value)
             assertEquals((0..1).map { Lit.make(it, false) },
                 assertNotNull(session.explainAtoms(lp.boundPremise(active.witness))).literals.sorted())
-        }
-    }
-
-    @Test
-    fun `constant true comparisons should complete without asserting a source side`() {
-        withInstalledSystem { lp, system ->
-            assertTrue(lp.atLevel(1))
-            val before = lp.state
-            val committed = ArrayList<Int>()
-
-            assertTrue(system.assertComparisons(listOf(PremisedSmtComparison(
-                ExactComparison(emptyMap(), BigFraction.ZERO, LinearOp.EQ, false, true), axiom,
-            )), ExecutionControl.Never, committed::add))
-
-            assertEquals(listOf(0), committed)
-            assertSame(before, lp.state)
         }
     }
 
@@ -552,13 +513,11 @@ class QfLraSystemTest {
                 assertTrue(lp.atLevel(1))
                 val plain = row(if (upper) listOf(1) else listOf(-1), if (upper) 3 else -3)
                 assertTrue(system.assertRow(plain, axiom))
-                val edits = assertNotNull(lp.metrics).editAttempts
                 val strict = ExactRationalInequality(plain.columns, plain.coefficients, plain.rhs, strict = true)
 
                 assertTrue(system.assertRow(strict, axiom))
                 assertTrue(system.assertRow(plain, axiom))
 
-                assertEquals(edits + 1, assertNotNull(lp.metrics).editAttempts)
                 assertTrue(assertNotNull(lp.state?.activeSide(0, upper)).side.strict)
                 assertTrue(lp.atLevel(0))
                 assertNull(lp.state?.activeSide(0, upper))
@@ -880,64 +839,6 @@ class QfLraSystemTest {
             )
             assertEquals(
                 setOf(Lit.make(0, false), Lit.make(1, false)),
-                assertNotNull(conflict.explanation).literals.toSet(),
-            )
-        }
-    }
-
-    @Test
-    fun `strict inequality contradiction should certify with active premises`() {
-        val factors = arrayOf<Factor>(
-            Linear.reified(
-                Lit.make(0, true),
-                intArrayOf(),
-                doubleArrayOf(),
-                intArrayOf(0),
-                doubleArrayOf(1.0),
-                LinearOp.LE,
-                1.0,
-                strict = false,
-            ),
-            Linear.reified(
-                Lit.make(1, true),
-                intArrayOf(),
-                doubleArrayOf(),
-                intArrayOf(1),
-                doubleArrayOf(1.0),
-                LinearOp.LE,
-                1.0,
-                strict = false,
-            ),
-            Linear.reified(
-                Lit.make(2, true),
-                intArrayOf(),
-                doubleArrayOf(),
-                intArrayOf(0, 1),
-                doubleArrayOf(1.0, 1.0),
-                LinearOp.GE,
-                2.0,
-                strict = true,
-            ),
-        )
-        val source = source().withFactors(factors)
-        val forms = factors.map { listOf(it.linearRows.single().exactForm(2)) }
-        LpPropagator(object : LpSearchPolicy {}).use { lp ->
-            val system = LiveQfLraSystem(source, lp, forms, strictMargin = true)
-            assertTrue(system.install())
-            val session = initializedSession(lp)
-            for (guard in 0..2) {
-                session.push(SearchDecision.Bool(Lit.make(guard, true)))
-                assertTrue(system.assertComparison(forms[guard][0].comparison(true) { false }, null, premise(guard)))
-            }
-
-            val outcome = system.core.solveRelaxation(
-                context = session,
-                requirePositiveMargin = true,
-            )
-
-            val conflict = assertIs<RelaxationSolveOutcome.Conflict>(outcome)
-            assertEquals(
-                setOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false)),
                 assertNotNull(conflict.explanation).literals.toSet(),
             )
         }

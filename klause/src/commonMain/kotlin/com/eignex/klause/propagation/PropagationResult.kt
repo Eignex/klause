@@ -2,8 +2,7 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
-import com.eignex.klause.solution.pinMap
-import com.eignex.util.arrays.binarySearchInt
+import com.eignex.klause.solution.VariablePins
 import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.arrays.emptyBooleanArray
 import com.eignex.util.arrays.emptyIntArray
@@ -26,76 +25,19 @@ sealed interface PropagationResult {
      * are the hot path; the [bools] / [ints] map views serve cold call sites.
      */
     class Implied internal constructor(
-        /** Bool var ids in ascending order. */
-        val boolKeys: IntArray,
-        /** Forced values aligned with [boolKeys]. */
-        val boolValues: BooleanArray,
-        /** Int var ids forced to a singleton value, ascending. */
-        val intKeys: IntArray,
-        /** Forced values aligned with [intKeys]. */
-        val intValues: LongArray,
-        /** Bound tightenings, interior holes and survivor sets of the int vars left open; disjoint from [intKeys]. */
-        val deductions: DeducedRestrictions = DeducedRestrictions.None,
-    ) : PropagationResult {
-
-        /** True iff nothing was forced. */
-        val isEmpty: Boolean get() = boolKeys.isEmpty() && intKeys.isEmpty()
-
-        /** Number of forced Boolean variables. */
-        val numBools: Int get() = boolKeys.size
-
-        /** Number of forced (singleton) integer variables. */
-        val numInts: Int get() = intKeys.size
-
-        /** Forced value for bool [id], or null if not implied. */
-        fun boolValueOrNull(id: Int): Boolean? {
-            val idx = boolKeys.binarySearchInt(id)
-            return if (idx >= 0) boolValues[idx] else null
-        }
-
-        /** Forced value for int [id], or null if not implied. */
-        fun intValueOrNull(id: Int): Long? {
-            val idx = intKeys.binarySearchInt(id)
-            return if (idx >= 0) intValues[idx] else null
-        }
-
-        /** Invoke [action] for each forced Boolean `(id, value)`. */
-        inline fun forEachBool(action: (id: Int, value: Boolean) -> Unit) {
-            for (i in boolKeys.indices) action(boolKeys[i], boolValues[i])
-        }
-
-        /** Invoke [action] for each forced integer `(id, value)`. */
-        inline fun forEachInt(action: (id: Int, value: Long) -> Unit) {
-            for (i in intKeys.indices) action(intKeys[i], intValues[i])
-        }
+        boolKeys: IntArray,
+        boolValues: BooleanArray,
+        intKeys: IntArray,
+        intValues: LongArray,
+        deductions: DeducedRestrictions = DeducedRestrictions.None,
+    ) : VariablePins(boolKeys, boolValues, intKeys, intValues, deductions), PropagationResult {
 
         /** This implied set as [Assumptions]; the layouts match, so each array is copied without rebuilding. */
         fun toAssumptions(): Assumptions = Assumptions(boolKeys, boolValues, intKeys, intValues, deductions).snapshot()
 
-        /** Map view. Allocates a `LinkedHashMap` per access; hot paths should use
-         *  [forEachBool] / [boolValueOrNull] instead. */
-        val bools: Map<Int, Boolean>
-            get() = pinMap(boolKeys) { boolValues[it] }
+        override fun equals(other: Any?): Boolean = other is Implied && sameValues(other)
 
-        /** Map view. See [bools]. */
-        val ints: Map<Int, Long>
-            get() = pinMap(intKeys) { intValues[it] }
-
-        override fun equals(other: Any?): Boolean {
-            if (other !is Implied) return false
-            return boolKeys.contentEquals(other.boolKeys) &&
-                boolValues.contentEquals(other.boolValues) &&
-                intKeys.contentEquals(other.intKeys) &&
-                intValues.contentEquals(other.intValues)
-        }
-
-        override fun hashCode(): Int {
-            var h = boolKeys.contentHashCode()
-            h = 31 * h + boolValues.contentHashCode()
-            h = 31 * h + intKeys.contentHashCode()
-            h = 31 * h + intValues.contentHashCode()
-            return h
-        }
+        override fun hashCode(): Int = valuesHash()
 
         override fun toString(): String = "Implied(bools=$bools, ints=$ints)"
 

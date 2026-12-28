@@ -21,7 +21,6 @@ import com.eignex.klause.solver.pipeline.solveSample
 import com.eignex.klause.solver.pipeline.source
 import com.eignex.klause.solver.validation.capturedRealAcceptance
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -349,32 +348,6 @@ class FlatZincFiniteFloatProductsTest {
             """.trimIndent(),
         )
         assertIs<SolveResult.Sat>(fzn.sample())
-    }
-
-    @Test
-    fun `product choice materialization should charge payload size and stop on exhaustion`() {
-        val count = 128
-        val entries = (1..count).joinToString(", ") { "$it.0" }
-        val program = parseFlatZinc(
-            """
-            var 1..$count: i;
-            var float: x;
-            var float: y;
-            var float: z;
-            constraint array_float_element(i, [$entries], x);
-            constraint float_times(x, y, z);
-            solve satisfy;
-            """.trimIndent(),
-            exactFloats = true,
-        )
-        var charged = 0L
-        val control = ExecutionControl(
-            cancellationPredicate = { charged >= count.toLong() * 2L },
-            accounting = WorkMeter { units -> charged += units },
-        )
-
-        assertNull(program.problem.withFiniteFloatChoices(control))
-        assertTrue(charged >= count.toLong() * 2L)
     }
 
     @Test

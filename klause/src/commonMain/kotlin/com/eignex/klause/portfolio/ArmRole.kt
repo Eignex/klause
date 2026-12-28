@@ -32,11 +32,11 @@ internal enum class ArmRole(
         // without waiting on heuristic walks, and so the relaxation can publish a root point and dual bound before
         // local search starts. Model-provided search annotations, second LP emphases, objective cores and finite
         // selector diversity precede neighbourhood improvement, which only acts around an incumbent. A satisfaction
-        // model seats local search first, whose first solution ends the run. Pure integer rows pay for a second LP
-        // emphasis, unless a caller's score leaves the relaxation nothing to bound; mixed-integer linear models do
-        // so only across multiple cores, where parallel LP workers share the tree rather than alternating slices
-        // with separate LP state on one core. Finite optimization models, and finite satisfaction models over 0/1
-        // integers or without a relaxation, get diversity from the branching order.
+        // model seats local search first, whose first solution ends the run. Pure integer rows (without a continuous
+        // objective) and mixed-integer linear models pay for a second LP emphasis only across multiple cores, where
+        // parallel LP workers share the tree rather than alternating slices with separate LP state on one core, and
+        // only when a linear objective gives the relaxation something to bound. Finite optimization models, and finite
+        // satisfaction models over 0/1 integers or without a relaxation, get diversity from the branching order.
         fun needed(
             kind: Kind,
             facts: ProblemFacts,
@@ -44,10 +44,28 @@ internal enum class ArmRole(
             relaxation: Boolean,
             cores: Int,
         ): List<ArmRole> = buildList {
+            val clausalCop = kind == Kind.COP && facts.profile.problemClass == ProblemClass.Sat
+            val linearMip = kind == Kind.COP && relaxation &&
+                facts.profile.problemClass != ProblemClass.Sat &&
+                (facts.integerLinear || facts.mixedIntegerLinear || facts.pseudoBooleanLinear)
             if (kind == Kind.COP) {
-                add(LearningProof)
-                add(LpBounding)
-                add(FirstSolution)
+                when {
+                    clausalCop -> {
+                        add(ObjectiveCores)
+                        add(LearningProof)
+                        add(FirstSolution)
+                    }
+                    linearMip -> {
+                        add(LpBounding)
+                        add(LearningProof)
+                        add(FirstSolution)
+                    }
+                    else -> {
+                        add(LearningProof)
+                        add(LpBounding)
+                        add(FirstSolution)
+                    }
+                }
             } else {
                 add(FirstSolution)
                 add(LearningProof)
@@ -55,8 +73,9 @@ internal enum class ArmRole(
             }
             if (annotated) add(SelectorDiversity)
             if (needsSecondLp(kind, facts, cores)) add(LpBounding)
-            if (kind == Kind.COP) add(ObjectiveCores)
+            if (kind == Kind.COP && !clausalCop) add(ObjectiveCores)
             if (facts.profile.problemClass == ProblemClass.FiniteCp &&
+                !(facts.integerLinear && relaxation) &&
                 (kind == Kind.COP || facts.binaryIntegers || !relaxation)
             ) {
                 add(SelectorDiversity)
@@ -65,10 +84,9 @@ internal enum class ArmRole(
         }
 
         private fun needsSecondLp(kind: Kind, facts: ProblemFacts, cores: Int): Boolean {
-            if (kind != Kind.COP || !facts.linearObjective) return false
+            if (cores <= 1 || kind != Kind.COP || !facts.linearObjective) return false
             val integerRows = !facts.continuousObjective && (facts.integerLinear || facts.binaryEqualityObjective)
-            val mixedIntegerRows = cores > 1 && facts.mixedIntegerLinear
-            return integerRows || mixedIntegerRows
+            return integerRows || facts.mixedIntegerLinear
         }
     }
 }

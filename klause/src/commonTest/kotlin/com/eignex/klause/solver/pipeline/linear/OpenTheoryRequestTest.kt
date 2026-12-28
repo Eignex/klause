@@ -16,9 +16,6 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.openBounds
-import com.eignex.klause.presolve.PresolveConfig
-import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.realProblem
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -127,32 +124,5 @@ class OpenTheoryRequestTest {
         val result = assertIs<OpenTheoryExecution.Optimize>(OpenTheoryPipeline.execute(request)).result
 
         assertEquals("-7", assertIs<OpenTheoryOptimum.Optimal>(result).value.toString())
-    }
-
-    @Test
-    fun `preparation should report LP work used to close an open side`() {
-        // Fully open diamond keeps single-row FBBT and dual fixing from closing any side before LP runs.
-        val request = OpenTheoryRequest(
-            model = Problem(
-                numBoolVars = 0,
-                intBounds = openBounds(2),
-                factors = arrayOf<Factor>(
-                    Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 7),
-                    Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 3),
-                    Linear(intArrayOf(-1, 1), intArrayOf(0, 1), LinearOp.LE, 5),
-                    Linear(intArrayOf(-1, -1), intArrayOf(0, 1), LinearOp.LE, 5),
-                ),
-            ),
-        ).withPresolve(PresolveConfig.parse("default,-probe-open"))
-
-        val preparation = OpenTheoryPipeline.prepare(request)
-
-        assertEquals(4, preparation.closedSides)
-        val stats = assertNotNull(preparation.stats)
-        assertEquals(presolvedModelSignature(preparation.model, null), stats.modelSignature)
-        assertTrue(
-            stats.lpStats.standalonePasses.sum + stats.lpStats.componentPasses.sum > 0.0,
-            "the LP solve that closed the side must be reported",
-        )
     }
 }

@@ -42,7 +42,7 @@ internal class RootProbeImplications(
         val reasons = session.explanationState.booleanReasons
         for (offset in 1..minOf(2, pins.size - priorPins - 1)) {
             val variable = pins[pins.size - offset]
-            if (variable >= session.problem.numBoolVars || variable == Lit.variable(literal)) {
+            if (variable >= session.numBoolVars || variable == Lit.variable(literal)) {
                 budget.note("ImplicationUnsupportedTail")
                 continue
             }

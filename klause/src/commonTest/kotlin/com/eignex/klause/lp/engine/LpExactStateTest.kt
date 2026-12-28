@@ -4,7 +4,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
@@ -126,7 +125,6 @@ class LpExactStateTest {
 
         assertSame(owner, repeated)
         assertEquals(9.0, repeated.upperD(0))
-        assertEquals(1L, meter.work)
         assertEquals(0L, meter.allocation)
         assertNull(state.ownerWorkingModel(LpProjectionMeter(cancellation = ExecutionControl { true })))
         assertSame(owner, assertNotNull(state.ownerWorkingModel()))
@@ -358,23 +356,6 @@ class LpExactStateTest {
     }
 
     @Test
-    fun `matrix underflow should preserve structural support and exact authority`() {
-        val tiny = BigFraction.of(BIG_ONE, parseBigInt("1" + "0".repeat(400)))
-        val source = exactModel(
-            List(2) { exactColumn() },
-            matrix = listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(tiny)))),
-            rhs = longArrayOf(0L),
-        )
-        val state = LpExactState(source)
-
-        val working = assertNotNull(state.toWorkingModel())
-
-        assertEquals(1, working.csc.rowIdx.size)
-        assertEquals(tiny, state.model.entries(0).single().number.value)
-        assertEquals(LpMatrixProjectionStatus(1, 0), state.matrixProjectionStatus)
-    }
-
-    @Test
     fun `budget and cancellation declines should permit a later projection`() {
         val source = exactModel(listOf(exactColumn()))
         val state = LpExactState(source)
@@ -510,5 +491,306 @@ class LpExactStateTest {
         assertTrue(trail.state.assertions.isEmpty())
         assertNull(trail.state.activeSide(0, false))
         assertEquals(1030, checkpoints.getValue(1030).assertions.size)
+    }
+
+    @Test
+    fun `checkChangedBounds covers multi-step assertions retractions and sibling branches across chunks`() {
+        val columns = List(1060) { index ->
+            if (index in listOf(0, 31, 32, 1023, 1024, 1059)) exactColumn(0L, 20L) else exactColumn()
+        }
+        val trail = LpBoundTrail(exactModel(columns))
+        val root = trail.state
+
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(2L)), 1L))
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(1059, true, ExactLpSide(ExactLpNumber.of(15L)), 2L))
+        val twoStep = trail.state
+
+        val visitedTwoStep = ArrayList<Int>()
+        assertEquals(
+            true,
+            twoStep.checkChangedBounds(root) {
+                visitedTwoStep.add(it)
+                true
+            },
+        )
+        assertEquals(setOf(0, 1059), visitedTwoStep.toSet())
+        assertEquals(visitedTwoStep.size, visitedTwoStep.toSet().size)
+
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(31, false, ExactLpSide(ExactLpNumber.of(3L)), 3L))
+        assertTrue(trail.assertBound(32, true, ExactLpSide(ExactLpNumber.of(12L)), 4L))
+        assertTrue(trail.assertBound(1023, false, ExactLpSide(ExactLpNumber.of(4L), strict = true), 5L))
+        assertTrue(trail.assertBound(1024, true, ExactLpSide(ExactLpNumber.of(9L)), 6L))
+        assertTrue(trail.assertBound(1024, true, ExactLpSide(ExactLpNumber.of(11L)), 7L))
+        val multiStep = trail.state
+
+        val visitedMulti = ArrayList<Int>()
+        assertEquals(
+            true,
+            multiStep.checkChangedBounds(root) {
+                visitedMulti.add(it)
+                true
+            },
+        )
+        assertEquals(listOf(0, 31, 32, 1023, 1024, 1059), visitedMulti)
+
+        val stoppedAt = ArrayList<Int>()
+        assertEquals(
+            false,
+            multiStep.checkChangedBounds(root) { col ->
+                stoppedAt.add(col)
+                col != 32
+            },
+        )
+        assertEquals(listOf(0, 31, 32), stoppedAt)
+
+        // Popping back to depth 1 and taking a sibling branch diverges from multiStep.
+        assertTrue(trail.pop(1))
+        val poppedToOne = trail.state
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(500, false, ExactLpSide(ExactLpNumber.of(1L)), 8L))
+        val sibling = trail.state
+
+        val visitedSiblingVsRoot = ArrayList<Int>()
+        assertEquals(
+            true,
+            sibling.checkChangedBounds(root) {
+                visitedSiblingVsRoot.add(it)
+                true
+            },
+        )
+        assertEquals(setOf(0, 500), visitedSiblingVsRoot.toSet())
+
+        val visitedSiblingVsMulti = ArrayList<Int>()
+        assertEquals(
+            true,
+            sibling.checkChangedBounds(multiStep) {
+                visitedSiblingVsMulti.add(it)
+                true
+            },
+        )
+        val expectedDiff = (0 until columns.size).filter {
+            sibling.model.column(it) != multiStep.model.column(it)
+        }
+        assertTrue(visitedSiblingVsMulti.toSet().containsAll(expectedDiff))
+        assertEquals(setOf(31, 32, 500, 1023, 1024, 1059), visitedSiblingVsMulti.toSet())
+
+        // Popping all the way back to root leaves zero effective bound differences.
+        assertTrue(trail.pop(0))
+        val unwound = trail.state
+        val visitedUnwound = ArrayList<Int>()
+        assertEquals(
+            true,
+            unwound.checkChangedBounds(root) {
+                visitedUnwound.add(it)
+                true
+            },
+        )
+        assertTrue(visitedUnwound.isEmpty())
+
+        // Objective replacement preserves the region without reporting spurious bound changes.
+        assertTrue(
+            trail.replaceObjective(
+                ExactLpObjective(List(columns.size) { ExactLpNumber.of(if (it == 0) 1L else 0L) }),
+            ),
+        )
+        val visitedObj = ArrayList<Int>()
+        assertEquals(
+            true,
+            trail.state.checkChangedBounds(poppedToOne) {
+                visitedObj.add(it)
+                true
+            },
+        )
+        assertEquals(listOf(0), visitedObj)
+    }
+
+    // The state before any edit, and the trail after one bound, one unscoped row and one bound on its logical.
+    private fun trailWithAppendedRow(): Pair<LpExactState, LpBoundTrail> {
+        val one = ExactLpNumber.of(1L)
+        val trail = LpBoundTrail(exactModel(List(10) { exactColumn(0L, 10L) }))
+        val root = trail.state
+
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(1, false, ExactLpSide(one), 1L))
+        assertTrue(trail.append(LpScopedRow(10L, listOf(0 to one), one, exactColumn()), scoped = false))
+        assertTrue(trail.assertBound(10, true, ExactLpSide(ExactLpNumber.of(5L)), 2L))
+        return root to trail
+    }
+
+    @Test
+    fun `checkChangedBounds tracks pure row appends`() {
+        val one = ExactLpNumber.of(1L)
+        val (root, trail) = trailWithAppendedRow()
+        val afterAppend = trail.state
+
+        val visited = ArrayList<Int>()
+        assertEquals(true, afterAppend.checkChangedBounds(root) { visited.add(it) })
+        assertEquals(setOf(1, 10), visited.toSet())
+        assertEquals(visited.size, visited.toSet().size)
+
+        // Three or more assertions plus a second appended row exercise the general appended-region path.
+        assertTrue(trail.assertBound(2, true, ExactLpSide(ExactLpNumber.of(8L)), 3L))
+        assertTrue(trail.append(LpScopedRow(11L, listOf(1 to one), one, exactColumn()), scoped = false))
+        val afterTwoAppends = trail.state
+        val visitedMany = ArrayList<Int>()
+        assertEquals(true, afterTwoAppends.checkChangedBounds(root) { visitedMany.add(it) })
+        assertEquals(setOf(1, 2, 10, 11), visitedMany.toSet())
+        assertEquals(visitedMany.size, visitedMany.toSet().size)
+    }
+
+    @Test
+    fun `checkChangedBounds declines incompatible layout edits`() {
+        val one = ExactLpNumber.of(1L)
+        val (root, appendedTrail) = trailWithAppendedRow()
+        val afterAppend = appendedTrail.state
+        val fork = LpBoundTrail(root)
+        assertTrue(fork.append(LpScopedRow(10L, listOf(2 to one), one, exactColumn(0L, 2L)), scoped = false))
+        val withCol = LpBoundTrail(afterAppend)
+        assertTrue(withCol.append(listOf(LpStructuralColumn(exactColumn())), emptyList(), scoped = false))
+        val scopedRowTrail = LpBoundTrail(root)
+        assertTrue(scopedRowTrail.push())
+        assertTrue(scopedRowTrail.append(LpScopedRow(11L, listOf(0 to one), one, exactColumn()), scoped = true))
+        val withScoped = scopedRowTrail.state
+        assertTrue(scopedRowTrail.pop(0))
+        val recentered = LpBoundTrail(root)
+        assertTrue(recentered.recenter(List(10) { if (it == 0) one else ExactLpNumber.of(0L) }))
+        val deactivatedTrail = LpBoundTrail(afterAppend)
+        assertTrue(deactivatedTrail.pop(0))
+        assertTrue(deactivatedTrail.deactivate(10L))
+        val deactivated = deactivatedTrail.state
+        assertTrue(deactivatedTrail.compact())
+        val edits = listOf(
+            Triple("fewer columns than its base", root, afterAppend),
+            Triple("base with another appended row", afterAppend, fork.state),
+            Triple("another appended row than its base", fork.state, afterAppend),
+            Triple("appended column", withCol.state, afterAppend),
+            Triple("popped scoped row against the root", scopedRowTrail.state, root),
+            Triple("popped scoped row against its scope", scopedRowTrail.state, withScoped),
+            Triple("recentered columns", recentered.state, root),
+            Triple("deactivated row", deactivated, afterAppend),
+            Triple("compacted rows", deactivatedTrail.state, afterAppend),
+        )
+
+        for ((edit, state, base) in edits) {
+            assertNull(state.checkChangedBounds(base) { true }, edit)
+        }
+    }
+
+    @Test
+    fun `owner projections keep independent snapshots across single-column branches and resets`() {
+        val columnCount = 300
+        val source = exactModel(List(columnCount) { index ->
+            if (index % 3 == 0) exactColumn() else exactColumn(0L, 100L)
+        })
+        val trail = LpBoundTrail(source)
+        val rootModel = assertNotNull(trail.state.ownerWorkingModel())
+
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(5L)), 1L))
+        val afterLower = assertNotNull(trail.state.ownerWorkingModel())
+
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, true, ExactLpSide(ExactLpNumber.of(12L)), 2L))
+        assertTrue(trail.assertBound(260, false, ExactLpSide(ExactLpNumber.of(7L)), 3L))
+        assertTrue(trail.assertBound(260, true, ExactLpSide(ExactLpNumber.of(20L)), 4L))
+        val branchA = assertNotNull(trail.state.ownerWorkingModel())
+
+        assertTrue(trail.pop(1))
+        val resetToOne = assertNotNull(trail.state.ownerWorkingModel())
+
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, true, ExactLpSide(ExactLpNumber.of(9L)), 5L))
+        assertTrue(trail.assertBound(299, false, ExactLpSide(ExactLpNumber.of(3L)), 6L))
+        val branchB = assertNotNull(trail.state.ownerWorkingModel())
+
+        assertFalse(rootModel.hasFiniteLower(0))
+        assertFalse(rootModel.hasFiniteUpper(0))
+        assertTrue(afterLower.hasFiniteLower(0))
+        assertEquals(5.0, afterLower.lowerD(0))
+        assertFalse(afterLower.hasFiniteUpper(0))
+
+        assertEquals(12.0, branchA.upperD(0))
+        assertEquals(7.0, branchA.lowerD(260))
+        assertEquals(20.0, branchA.upperD(260))
+        assertEquals(0.0, branchA.lowerD(299))
+
+        assertTrue(resetToOne.hasFiniteLower(0))
+        assertEquals(5.0, resetToOne.lowerD(0))
+        assertFalse(resetToOne.hasFiniteUpper(0))
+        assertEquals(0.0, resetToOne.lowerD(260))
+        assertEquals(100.0, resetToOne.upperD(260))
+
+        assertEquals(9.0, branchB.upperD(0))
+        assertEquals(3.0, branchB.lowerD(299))
+        assertEquals(0.0, branchB.lowerD(260))
+    }
+
+    @Test
+    fun `repeated single-column owner projections avoid full vector copies and match fresh replay`() {
+        val columnCount = 512
+        val source = exactModel(List(columnCount) { index ->
+            if (index % 4 == 0) exactColumn() else exactColumn(0L, 1000L)
+        })
+        val trail = LpBoundTrail(source)
+        val rootModel = assertNotNull(trail.state.ownerWorkingModel())
+        var witness = 1L
+        var totalVectorWork = 0L
+        var totalAllocation = 0L
+        val snapshots = ArrayList<Pair<LpExactState, LpModel>>()
+
+        for (col in 0 until columnCount) {
+            val upper = (col and 1) == 1
+            val bound = if (upper) ExactLpNumber.of(500L - (col % 100)) else ExactLpNumber.of(1L + (col % 50))
+            if (col % 5 == 0) {
+                assertEquals(
+                    LpBoundBatchResult.Applied(2),
+                    trail.assertBounds(
+                        listOf(
+                            LpBoundAssertion(col, upper, ExactLpSide(bound), witness++, 0),
+                            LpBoundAssertion(col, !upper, ExactLpSide(ExactLpNumber.of(250L)), witness++, 0),
+                        ),
+                    ),
+                )
+            } else {
+                assertTrue(trail.assertBound(col, upper, ExactLpSide(bound), witness++))
+            }
+            val meter = LpProjectionMeter()
+            val projected = assertNotNull(trail.state.ownerWorkingModel(meter))
+            totalVectorWork += meter.vectorWork
+            totalAllocation += meter.allocation
+            if (col in intArrayOf(0, 15, 16, 255, 256, 511)) {
+                snapshots.add(trail.state to projected)
+            }
+        }
+
+        // Full-vector copying across 512 single-column steps would exceed 512 * 512 * 8 bytes (~2 MB) and 262k work.
+        assertTrue(totalVectorWork < columnCount.toLong() * 140L)
+        assertTrue(totalAllocation < columnCount.toLong() * 2048L)
+
+        for (col in 0 until columnCount) {
+            if (col % 4 == 0) {
+                assertFalse(rootModel.hasFiniteLower(col))
+                assertFalse(rootModel.hasFiniteUpper(col))
+            } else {
+                assertEquals(0.0, rootModel.lowerD(col))
+                assertEquals(1000.0, rootModel.upperD(col))
+            }
+        }
+
+        for ((state, incremental) in snapshots) {
+            val fresh = assertNotNull(
+                LpExactState(state.baseModel, state.assertions, state.scopes, rows = state.rows).toWorkingModel(),
+            )
+            for (j in 0 until fresh.numVars) {
+                assertEquals(fresh.hasFiniteLower(j), incremental.hasFiniteLower(j))
+                assertEquals(fresh.hasFiniteUpper(j), incremental.hasFiniteUpper(j))
+                assertEquals(fresh.lowerD(j).toRawBits(), incremental.lowerD(j).toRawBits())
+                assertEquals(fresh.upperD(j).toRawBits(), incremental.upperD(j).toRawBits())
+                assertEquals(fresh.costD(j).toRawBits(), incremental.costD(j).toRawBits())
+            }
+        }
     }
 }

@@ -1,8 +1,5 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
-import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.localsearch.LocalSearchTuning
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
 import com.eignex.klause.portfolio.PortfolioInvocation
@@ -12,7 +9,6 @@ import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.family
 import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.propagation.conditionedRoot
 import com.eignex.klause.result.MinimizeResult
@@ -29,6 +25,7 @@ import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.portfolioArms
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -40,9 +37,7 @@ internal class PolynomialStrategyAdapters(
     private val params: PolynomialStrategyParams,
     private val cancellation: ExecutionControl,
     private val parallelism: Int,
-    private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
     fun solve(engine: FiniteEngine): SolveResult = if (usesPortfolio(engine)) {
         portfolio(engine).use { it.solve(cancellation) }
@@ -70,19 +65,15 @@ internal class PolynomialStrategyAdapters(
             else params.localSearch.withAssumptions(params.assumptions).assumptions
             val binding = EngineInvocation(plan, ModelIdentity.of(model.source, objective), objective,
                 params.assumptions, execution)
-            val worker = NonlinearRealWorkerAdapter.Polynomial(
-                model,
-                scope.worker(slot),
-                params,
-                binding,
-                scope.workerCancellation(slot),
-                localSearchTuning,
-                backtrackTuning,
-                lpEngineTuning,
-            )
-            action(worker)
+            action(adapter(slot, params, binding))
         }
     }
+
+    private fun adapter(slot: PortfolioWorkerSlot, controls: PolynomialStrategyParams, binding: EngineInvocation) =
+        NonlinearRealWorkerAdapter.Polynomial(
+            model, scope.worker(slot), controls, binding, scope.workerCancellation(slot),
+            tuning,
+        )
 
     private fun workerParams(slot: PortfolioWorkerSlot): PolynomialStrategyParams = params.copy(
         backtrack = slot.backtrack(params.backtrack),
@@ -94,9 +85,7 @@ internal class PolynomialStrategyAdapters(
         val conditioned = if (cancellation()) {
             null
         } else {
-            val baked = plan.finiteFactorProjections?.let { selected ->
-                model.finite.bake(selected.forEngineView(model.finite), cancellation)
-            } ?: model.finite.bake(cancellation)
+            val baked = NonlinearRealWorkerAdapter.bakeFinite(plan, model.finite, cancellation)
             if (params.assumptions.isEmpty && params.assumptions.deductions.isEmpty) {
                 baked
             } else {
@@ -137,11 +126,7 @@ internal class PolynomialStrategyAdapters(
             PortfolioArmFactory(plan, strategy.arm, strategy.family, binding = {
                 SourceWorkerBinding(workerBinding, provesResults = it.permitsSourceProofs)
             }) { slot ->
-                val controls = workerParams(slot)
-                NonlinearRealWorkerAdapter.Polynomial(
-                    model, scope.worker(slot), controls, workerBinding,
-                    scope.workerCancellation(slot), localSearchTuning, backtrackTuning, lpEngineTuning,
-                ).worker(strategy, objective, slot)
+                adapter(slot, workerParams(slot), workerBinding).worker(strategy, objective, slot)
             }
         }
         val complete = engine == FiniteEngine.BACKTRACK

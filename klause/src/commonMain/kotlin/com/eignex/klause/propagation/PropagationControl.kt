@@ -1,6 +1,7 @@
 package com.eignex.klause.propagation
 
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.earlierDeadline
 
 internal class PropagationControl(private val parent: ExecutionControl, private val additional: ExecutionControl) :
     ExecutionControl() {
@@ -10,16 +11,7 @@ internal class PropagationControl(private val parent: ExecutionControl, private 
     override val stopPolling = parent.stopPolling ?: additional.stopPolling
     override val workScheduled get() = parent.workScheduled || additional.workScheduled
     override fun isCancelled(): Boolean = parent() || additional()
-    override fun deadline() = parent.deadline().let { first ->
-        val second = additional.deadline()
-        if (first == null) {
-            second
-        } else if (second == null || first <= second) {
-            first
-        } else {
-            second
-        }
-    }
+    override fun deadline() = earlierDeadline(parent.deadline(), additional.deadline())
 
     override val admission get() = (
         nativeControl ?: (parent.withAccounting(owner) or additional).also {

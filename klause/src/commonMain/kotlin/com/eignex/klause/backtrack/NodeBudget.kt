@@ -1,6 +1,8 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.resources.NodeAllowance
+import com.eignex.klause.util.ExecutionControl
 
 /**
  * A solve-wide decision and local-search allowance, retained across resumes, reseeds and repairs.
@@ -34,5 +36,9 @@ class NodeBudget private constructor(internal val allowance: NodeAllowance) {
     internal fun trackedChild(limit: Long = Long.MAX_VALUE): NodeBudget = NodeBudget(allowance.trackedChild(limit))
 }
 
-internal const val LS_INSTRUCTIONS_PER_WORK: Double =
-    com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
+internal fun NodeBudget?.stopReason(stop: ExecutionControl): TerminationReason = when {
+    stop.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
+    this?.exhausted() == true -> TerminationReason.BudgetExhausted
+    stop() -> TerminationReason.Cancelled
+    else -> TerminationReason.BudgetExhausted
+}

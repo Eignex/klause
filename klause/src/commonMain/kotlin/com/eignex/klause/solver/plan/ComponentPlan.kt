@@ -82,6 +82,8 @@ class ComponentPlan internal constructor(
     /** Owner of integer column [v]. */
     fun intOwner(v: Int): IntVariableOwner = intOwners[v]
 
+    internal val hasExplicitFactorOwners: Boolean get() = factorOwners != null
+
     /** Primary enforcing owner of source factor [i]; encoding participation is separate. */
     fun factorOwner(i: Int): FactorOwner = factorOwners?.get(i) ?: if (
         source.factors[i] is Clause && factorProjections.usesBuiltInPropagation(i)
@@ -140,8 +142,7 @@ class ComponentPlan internal constructor(
                 val kept = fragment.factors.indices.filter { index ->
                     (fragment.factors[index] as EncodedTheoryFactor).attribution.sourceFactorIndex < spec.numFactors
                 }
-                fragment.rebindEncoding(spec, Array(kept.size) { fragment.factors[kept[it]] },
-                    fragment.impliedFactorMask?.let { mask -> BooleanArray(kept.size) { mask[kept[it]] } })
+                fragment.rebindEncoding(spec, fragment.factorsAt(kept), fragment.impliedMaskAt(kept))
             },
             installedTarget = installedTarget,
         )
@@ -184,9 +185,7 @@ class ComponentPlan internal constructor(
                 numIntVars = domains.size,
                 intDomains = domains,
                 factors = factors,
-                impliedFactorMask = spec.impliedFactorMask?.let { mask ->
-                    BooleanArray(factorIds.size) { mask[factorIds[it]] }
-                },
+                impliedFactorMask = spec.impliedMaskAt(factorIds),
                 hasSymmetryBreaking = spec.hasSymmetryBreaking,
                 numRealVars = 0,
                 realLower = doubleArrayOf(),
@@ -215,8 +214,7 @@ class ComponentPlan internal constructor(
     fun theoryFragment(spec: Problem): Problem {
         requireBelongsTo(spec)
         val kept = selectedTheoryFactorIndices()
-        return spec.withFactors(Array(kept.size) { spec.factors[kept[it]] },
-            spec.impliedFactorMask?.let { mask -> BooleanArray(kept.size) { mask[kept[it]] } })
+        return spec.withFactors(spec.factorsAt(kept), spec.impliedMaskAt(kept))
     }
 
     private fun selectedTheoryFactorIndices(): List<Int> = ComponentIndices.select(source.numFactors) {
@@ -241,8 +239,7 @@ class ComponentPlan internal constructor(
                 factorOwner(origin) == FactorOwner.SHARED && spec.factors[origin] === factor.source
         }
         if (kept.size == fragment.numFactors) return fragment
-        return fragment.rebindEncoding(spec, Array(kept.size) { fragment.factors[kept[it]] },
-            fragment.impliedFactorMask?.let { mask -> BooleanArray(kept.size) { mask[kept[it]] } })
+        return fragment.rebindEncoding(spec, fragment.factorsAt(kept), fragment.impliedMaskAt(kept))
     }
 
     internal fun forObjectiveRound(

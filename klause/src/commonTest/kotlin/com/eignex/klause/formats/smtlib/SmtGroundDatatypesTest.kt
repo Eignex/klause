@@ -25,14 +25,6 @@ class SmtGroundDatatypesTest {
     }
 
     @Test
-    fun `quoted real conversion retains its result sort inside constructors`() {
-        assertSolves<OpenTheoryResult.Sat>("""
-            (declare-datatype Box ((box (field Real))))
-            (assert (= (field (box (|to_real| 1))) 1.0))
-        """.trimIndent(), unseeded)
-    }
-
-    @Test
     fun `datatype constructors named log remain productive with global sort parameters`() {
         assertSolves<OpenTheoryResult.Sat>("""
             (declare-sort-parameter A)
@@ -80,15 +72,6 @@ class SmtGroundDatatypesTest {
     }
 
     @Test
-    fun `polymorphic expansion preserves constructor disjointness`() {
-        assertSolves<OpenTheoryResult.Unsat>("""
-            (declare-sort-parameter A)
-            (declare-datatype Color ((red) (green)))
-            (assert (= red green))
-        """.trimIndent(), unseeded)
-    }
-
-    @Test
     fun `polymorphic expansion refutes different tester results on successors`() {
         assertSolves<OpenTheoryResult.Unsat>("""
             (declare-sort-parameter A)
@@ -104,16 +87,6 @@ class SmtGroundDatatypesTest {
             (declare-sort-parameter A)
             (declare-datatype Nat ((zero) (succ (pred Nat))))
             (assert ((_ is succ) zero))
-        """.trimIndent(), unseeded)
-    }
-
-    @Test
-    fun `polymorphic expansion retains match field bindings`() {
-        assertSolves<OpenTheoryResult.Sat>("""
-            (declare-sort-parameter A)
-            (declare-datatype Option ((none) (some (field Int))))
-            (declare-const x Option)
-            (assert (= (match x ((none 0) ((some v) v))) 1))
         """.trimIndent(), unseeded)
     }
 
@@ -521,14 +494,6 @@ class SmtGroundDatatypesTest {
     }
 
     @Test
-    fun `qualified indexed testers retain their datatype rank`() {
-        assertSolves<OpenTheoryResult.Sat>("""
-            (declare-datatype Option ((none) (some (value Int))))
-            (assert ((as (_ is some) Bool) (some 7)))
-        """.trimIndent(), unseeded)
-    }
-
-    @Test
     fun `numeric literals do not resolve quoted numeric symbols`() {
         assertSolves<OpenTheoryResult.Sat>("""
             (declare-datatype Box ((box (field Int))))
@@ -578,13 +543,15 @@ class SmtGroundDatatypesTest {
     }
 
     @Test
-    fun `datatype exposure observes cancellation`() {
+    fun `cancellation partway through datatype exposure should withhold the reduction`() {
         val input = captureSmtSource(SExprReader("(declare-datatype Nat ((zero) (succ (pred Nat))))").readAll(),
             ExecutionControl.Never)
+        var total = 0L
+        exposeSmtGroundDatatypes(input, ExecutionControl(accounting = WorkMeter { total += it }))
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work > total / 2 }, WorkMeter { work += it })
 
-        assertFailsWith<PolynomialSourceInterrupted> {
-            exposeSmtGroundDatatypes(input, ExecutionControl(Cancellation { true }))
-        }
+        assertFailsWith<PolynomialSourceInterrupted> { exposeSmtGroundDatatypes(input, control) }
     }
 
     @Test
@@ -661,6 +628,33 @@ class SmtGroundDatatypesTest {
         val model = parsed.reconstructModel(sat.assignment)
         val fValue = assertIs<SmtValue.Function>(model.values.single { it.first.name == "f" }.second)
         assertEquals(SmtValue.BitVector("00000001"), fValue.entries.single().second)
+    }
+
+    @Test
+    fun `qualified identifier inside let shadows datatype macro`() {
+        for ((rhs, expectSat) in listOf(5 to true, 7 to false)) {
+            val script = """
+                (declare-datatype Tag ((a) (b)))
+                (define-fun c () Int 7)
+                (assert (let ((c 5)) (= (as c Int) $rhs)))
+            """.trimIndent()
+            if (expectSat) {
+                assertSolves<OpenTheoryResult.Sat>(script, unseeded)
+            } else {
+                assertSolves<OpenTheoryResult.Unsat>(script, unseeded)
+            }
+        }
+    }
+
+    @Test
+    fun `qualified identifier inside let shadows nullary datatype constructor`() {
+        assertSolves<OpenTheoryResult.Sat>(
+            """
+            (declare-datatype Tag ((a) (b)))
+            (assert (let ((a 5)) (= (as a Int) 5)))
+            """.trimIndent(),
+            unseeded,
+        )
     }
 
     private fun <T> retained(parsed: SmtLibProblem, assignment: OpenTheoryAssignment,

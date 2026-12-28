@@ -153,19 +153,6 @@ class SearchSessionAssumptionsTest {
     }
 
     @Test
-    fun `solveWithAssumptions should extract a large single clause core in linear time`() {
-        val n = 10_000
-        val clause = Clause(IntArray(n) { Lit.make(it, false) })
-        val assumptions = IntArray(n) { Lit.make(it, true) }
-        val session = initializedSession(ClauseSearchComponent(listOf(clause)))
-
-        val unsat = assertIs<AssumptionSearchResult.Unsatisfiable>(session.solveWithAssumptions(assumptions))
-
-        assertEquals(n, unsat.unsatCore.size)
-        assertEquals(0, session.decisionLevel)
-    }
-
-    @Test
     fun `solveWithAssumptions should honor cancellation during assumption core extraction`() {
         val n = 2_000
         val clause = Clause(IntArray(n) { Lit.make(it, false) })

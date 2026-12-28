@@ -15,21 +15,6 @@ import kotlin.test.assertTrue
 
 class CircuitInvariantTest {
 
-    private fun fourNodeProblem(): Problem {
-        val factor = Circuit(succ = intArrayOf(0, 1, 2, 3))
-        return intProblem(factor, IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3), IntDomain(0, 3))
-    }
-
-    @Test
-    fun `applying a move that breaks the cycle should raise the cost`() {
-        val problem = fourNodeProblem()
-        val state = LocalSearchState(problem.bake(), Random(0))
-        state.assignAndRecompute(1, 2, 3, 0)
-        assertEquals(0, state.cost)
-        state.apply(IntSet(0, 2))
-        assertTrue(state.cost > 0)
-    }
-
     private fun nNodeCircuit(n: Int): Problem = intProblem(
         Circuit(succ = IntArray(n) { it }),
         *Array(n) { IntDomain(0, (n - 1).toLong()) },

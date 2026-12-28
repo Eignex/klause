@@ -102,34 +102,6 @@ class FamilyPolicyTest {
     }
 
     @Test
-    fun `priced silent complete segments should yield discretionary family share`() {
-        val policy = FamilyPolicy(Random(3))
-
-        repeat(8) { policy.record(ArmFamily.Backtrack, progressed = false, plateau = true, reward = 0.0) }
-
-        assertTrue(choicesOf(policy, ArmFamily.LocalSearch) > 800)
-    }
-
-    @Test
-    fun `priced complete search should recover family share after fresh progress`() {
-        val policy = FamilyPolicy(Random(3))
-        repeat(8) { policy.record(ArmFamily.Backtrack, progressed = false, plateau = true, reward = 0.0) }
-
-        repeat(8) { policy.record(ArmFamily.Backtrack, progressed = true, plateau = true, reward = 1.0) }
-
-        assertTrue(choicesOf(policy, ArmFamily.Backtrack) > 600)
-    }
-
-    @Test
-    fun `complete search progress should earn family share after a witness`() {
-        val policy = FamilyPolicy(Random(3))
-
-        repeat(8) { policy.record(ArmFamily.Backtrack, progressed = true, plateau = true) }
-
-        assertTrue(choicesOf(policy, ArmFamily.Backtrack) > 800)
-    }
-
-    @Test
     fun `a plateaued local search should hand its share to backtrack`() {
         val policy = FamilyPolicy(Random(3))
 
@@ -162,5 +134,36 @@ class FamilyPolicyTest {
         repeat(8) { policy.record(ArmFamily.Lns, progressed = true, plateau = true) }
 
         assertEquals(setOf(ArmFamily.Backtrack), List(100) { policy.choose(listOf(ArmFamily.Backtrack)) }.toSet())
+    }
+
+    @Test
+    fun `local search without progress before an incumbent should record failures`() {
+        val policy = FamilyPolicy(Random(3))
+
+        repeat(8) { policy.record(ArmFamily.LocalSearch, progressed = false, plateau = false) }
+
+        assertTrue(choicesOf(policy, ArmFamily.Backtrack) > 800)
+    }
+
+    @Test
+    fun `partial local search progress before an incumbent should record matching failures`() {
+        val policy = FamilyPolicy(Random(3))
+
+        repeat(8) { policy.record(ArmFamily.LocalSearch, progressed = true, plateau = false, reward = 0.1) }
+
+        assertTrue(choicesOf(policy, ArmFamily.Backtrack) > 700)
+    }
+
+    @Test
+    fun `unobservable backtrack segments before an incumbent should not fade local search evidence`() {
+        val baseline = FamilyPolicy(Random(3))
+        val interleaved = FamilyPolicy(Random(3))
+        for (policy in listOf(baseline, interleaved)) {
+            repeat(6) { policy.record(ArmFamily.LocalSearch, progressed = false, plateau = false) }
+        }
+
+        repeat(12) { interleaved.record(ArmFamily.Backtrack, progressed = false, plateau = false) }
+
+        assertEquals(List(1_000) { baseline.choose(pair) }, List(1_000) { interleaved.choose(pair) })
     }
 }

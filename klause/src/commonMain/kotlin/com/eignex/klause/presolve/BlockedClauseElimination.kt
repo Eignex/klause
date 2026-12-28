@@ -3,38 +3,9 @@ package com.eignex.klause.presolve
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
-
-// Resumable clause sequence retained across interrupted BCE rounds on one PresolveMatrix.
-internal class BceResumeState {
-    var pendingSlots: IntArray? = null
-    var nextClauseIndex: Int = 0
-    var wrapAfter: Boolean = false
-    var slotLogAtStop: Int = -1
-    var boolLogAtStop: Int = -1
-
-    val hasPending: Boolean get() = pendingSlots != null
-
-    fun unchangedSinceStop(matrix: PresolveMatrix): Boolean =
-        slotLogAtStop == matrix.changeLog.slotLogSize && boolLogAtStop == matrix.changeLog.boolColLogSize
-
-    fun recordStop(matrix: PresolveMatrix, slots: IntArray, index: Int, wrap: Boolean) {
-        pendingSlots = slots
-        nextClauseIndex = index
-        wrapAfter = wrap
-        slotLogAtStop = matrix.changeLog.slotLogSize
-        boolLogAtStop = matrix.changeLog.boolColLogSize
-    }
-
-    fun clear() {
-        pendingSlots = null
-        nextClauseIndex = 0
-        wrapAfter = false
-        slotLogAtStop = -1
-        boolLogAtStop = -1
-    }
-}
 
 // Blocked-clause elimination over the pure-SAT part of the model. A clause `C` is blocked on its literal `ℓ`
 // when every resolvent of `C` on `var(ℓ)` is a tautology. A blocked clause is satisfiability-redundant;
@@ -53,89 +24,38 @@ internal object BlockedClauseElimination {
         cursor: MatrixChangeCursor,
         objectiveBoolVars: Set<Int> = emptySet(),
         control: ExecutionControl = ExecutionControl.Never,
-        resume: BceResumeState = BceResumeState(),
+        resume: SweepResume = SweepResume(),
     ): MatrixPassResult {
         if (matrix.infeasible) return MatrixPassResult.UNCHANGED
-        if (!resume.hasPending &&
-            matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)
-        ) {
-            return MatrixPassResult.UNCHANGED
-        }
-        if (control()) return MatrixPassResult.INTERRUPTED
+        matrix.resultWithoutPass(
+            cursor, control, empty = matrix.numBoolVars == 0, bools = true, resuming = resume.hasPending,
+        )?.let { return it }
 
-        val savedCursor = cursor.copy()
         val scope = matrix.cleanClauseColumns(objectiveBoolVars, DEFAULT_PASS_WORK_WEIGHT, control)
-        var changed = scope.changed
-        if (scope.interrupted) {
-            cursor.restoreFrom(savedCursor)
-            return MatrixPassResult(changed = changed, interrupted = true)
-        }
+        if (scope.interrupted) return MatrixPassResult(changed = scope.changed, interrupted = true)
+        val sweep = resume.begin(matrix, bools = true) { scope.clauseSlots }
+        if (scope.changed) sweep.markChanged()
 
-        val resumingSameSequence = resume.pendingSlots != null && !changed && resume.unchangedSinceStop(matrix)
-        val slots: IntArray
-        val startIdx: Int
-        var wrap: Boolean
-        if (resumingSameSequence) {
-            slots = resume.pendingSlots!!
-            startIdx = resume.nextClauseIndex.coerceIn(0, slots.size)
-            wrap = resume.wrapAfter
-        } else {
-            slots = scope.clauseSlots
-            startIdx = 0
-            wrap = false
-        }
         val removed = ArrayList<Blocked>()
-        val scratch = ClauseMarkScratch(2 * matrix.numBoolVars)
-        val work = AttemptWork(control, DEFAULT_PASS_WORK_WEIGHT)
-        var stoppedIdx = -1
-
-        fun scanRange(from: Int, to: Int): Boolean {
-            for (i in from until to) {
-                if (work.stopped || control()) {
-                    stoppedIdx = i
-                    return false
-                }
-                val slot = slots[i]
-                if (!matrix.isLive(slot)) continue
-                val clause = matrix.factorOrNull(slot) as? Clause ?: continue
-                val blocking = blockingLiteralOnMatrix(
-                    matrix, slot, clause.literals, scope.eligible, scratch, work, control,
-                )
-                if (work.stopped) {
-                    stoppedIdx = i
-                    return false
-                }
-                if (blocking == null) continue
+        val marks = GenerationMarks(2 * matrix.numBoolVars)
+        val work = ClauseWork(control, pollEveryMeteredVisit = true)
+        val completed = sweep.visitAll { slot ->
+            if (control()) return@visitAll false
+            val clause = matrix.factorOrNull(slot) as? Clause ?: return@visitAll true
+            val blocking = blockingLiteralOnMatrix(
+                matrix, slot, clause.literals, scope.eligible, marks, work, control,
+            )
+            if (work.stopped) return@visitAll false
+            if (blocking != null) {
                 matrix.tombstone(slot, control)
                 if (clause.literals.size == 1) matrix.markBoolEliminated(Lit.variable(blocking))
                 removed.add(Blocked(clause.literals, blocking))
-                changed = true
-                if (startIdx > 0) wrap = true
+                sweep.markChanged()
             }
-            return true
-        }
-
-        val completedFirst = scanRange(startIdx, slots.size)
-        val completedAll = if (!completedFirst) {
-            false
-        } else if (wrap) {
-            wrap = false
-            scanRange(0, startIdx)
-        } else {
             true
         }
-        if (removed.isNotEmpty()) {
-            matrix.pushRebuild(removed.asRebuilds())
-        }
-        if (!completedAll || work.stopped || control()) {
-            cursor.restoreFrom(savedCursor)
-            val resumeAt = if (stoppedIdx >= 0) stoppedIdx else startIdx
-            resume.recordStop(matrix, slots, resumeAt, wrap = wrap || changed)
-            return MatrixPassResult(changed = changed, interrupted = true)
-        }
-        resume.clear()
-        matrix.syncCursor(cursor)
-        return MatrixPassResult(changed = changed)
+        if (removed.isNotEmpty()) matrix.pushRebuild(removed.asRebuilds())
+        return resume.end(matrix, cursor, sweep, completed && !control())
     }
 
     private fun blockingLiteralOnMatrix(
@@ -143,8 +63,8 @@ internal object BlockedClauseElimination {
         selfSlot: Int,
         c: IntArray,
         eligible: BooleanArray,
-        scratch: ClauseMarkScratch,
-        work: AttemptWork,
+        marks: GenerationMarks,
+        work: ClauseWork,
         control: ExecutionControl,
     ): Int? {
         if (!work.visit()) return null
@@ -168,7 +88,7 @@ internal object BlockedClauseElimination {
         for (idx in order) {
             if (!work.visit()) return null
             val l = eligibleLits[idx]
-            if (blockedOnMatrix(matrix, selfSlot, c, l, scratch, work, control)) return l
+            if (blockedOnMatrix(matrix, selfSlot, c, l, marks, work, control)) return l
             if (work.stopped) return null
         }
         return null
@@ -179,8 +99,8 @@ internal object BlockedClauseElimination {
         selfSlot: Int,
         c: IntArray,
         l: Int,
-        scratch: ClauseMarkScratch,
-        work: AttemptWork,
+        marks: GenerationMarks,
+        work: ClauseWork,
         control: ExecutionControl,
     ): Boolean {
         val v = Lit.variable(l)
@@ -202,67 +122,30 @@ internal object BlockedClauseElimination {
             if (hasNeg) opposite.add(lits)
         }
         if (opposite.isEmpty()) return true
-        val mark = scratch.litMark
-        val epoch = scratch.nextEpoch()
+        marks.clear()
         for (k in c) {
             if (!work.visit()) return false
-            if (Lit.variable(k) != v && k < mark.size) mark[k] = epoch
+            if (Lit.variable(k) != v) marks.add(k)
         }
         for (i in opposite.indices) {
             if (!work.visit()) return false
-            if (!clashesElsewhere(mark, epoch, opposite[i], v, work)) return false
+            if (!clashesElsewhere(marks, opposite[i], v, work)) return false
         }
         return true
     }
 
     private fun clashesElsewhere(
-        mark: IntArray,
-        epoch: Int,
+        marks: GenerationMarks,
         d: IntArray,
         v: Int,
-        work: AttemptWork,
+        work: ClauseWork,
     ): Boolean {
         for (dl in d) {
             if (!work.visit()) return false
             if (Lit.variable(dl) == v) continue
-            val neg = Lit.negate(dl)
-            if (neg < mark.size && mark[neg] == epoch) return true
+            if (Lit.negate(dl) in marks) return true
         }
         return false
-    }
-
-    private class ClauseMarkScratch(litCount: Int) {
-        val litMark = IntArray(litCount)
-        private var epoch = 0
-
-        fun nextEpoch(): Int {
-            val next = ++epoch
-            if (next == 0) {
-                litMark.fill(0)
-                epoch = 1
-                return 1
-            }
-            return next
-        }
-    }
-
-    private class AttemptWork(
-        private val cancellation: ExecutionControl,
-        private val workWeight: Long,
-    ) {
-        private var visits = 0
-        var stopped = false
-            private set
-
-        fun visit(): Boolean {
-            if (stopped) return false
-            visits++
-            cancellation.charge(workWeight)
-            if ((visits and CLAUSE_SCAN_POLL_MASK) == 0 || cancellation.accounting != null) {
-                if (cancellation()) stopped = true
-            }
-            return !stopped
-        }
     }
 
     private class Blocked(val clause: IntArray, val blockingLit: Int)

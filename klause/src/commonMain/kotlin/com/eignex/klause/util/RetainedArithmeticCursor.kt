@@ -9,9 +9,7 @@ internal class RetainedArithmeticCursor<T : Any>(
 
     override fun hasNext(): Boolean = stages != null
 
-    fun finish(): T {
-        while (true) next()?.let { return it }
-    }
+    fun finish(): T = complete()
 
     override fun next(): T? {
         val cursor = stages ?: throw NoSuchElementException("arithmetic cursor is closed")
@@ -37,17 +35,10 @@ internal class RetainedArithmeticCursor<T : Any>(
 }
 
 // Runs `child` to its result inside a cursor being prepared, which owns it until then and passes its pauses on.
-internal suspend inline fun <T, R : Any> SequenceScope<T?>.resumeOwned(
+internal suspend inline fun <T : Any, R : Any> SequenceScope<T?>.resumeOwned(
     child: RetainedArithmeticCursor<R>,
     own: (AutoCloseable?) -> Unit,
 ): R {
     own(child)
-    while (true) {
-        val result = child.next()
-        if (result != null) {
-            own(null)
-            return result
-        }
-        yield(null)
-    }
+    return awaitResult(child).also { own(null) }
 }

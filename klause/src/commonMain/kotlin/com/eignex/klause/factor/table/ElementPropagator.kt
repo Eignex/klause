@@ -7,6 +7,7 @@ import com.eignex.klause.factor.table.internals.ElementConstState
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.forEachValue
+import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
@@ -15,14 +16,11 @@ import com.eignex.klause.propagation.absenceLiteral
 import com.eignex.klause.propagation.boundLiteral
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.excludeIntValues
-import com.eignex.klause.propagation.exclusionLiteral
 import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.lazyReason
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
-import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.MutableIntIntMap
 
 internal class ElementPropagator(
     val intVars: IntArray,
@@ -39,47 +37,55 @@ internal class ElementPropagator(
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
         if (arrIsVars) {
-            ReasonLiterals().apply { explainVarArray(state, payload, atTrail, atLevel) }.literals()
+            explained(state, payload, atTrail, atLevel).literals()
         } else {
             (state.refPayload[factorId] as ElementConstState).explain(state, payload, atTrail)
         }
 
-    private fun ReasonLiterals.explainVarArray(
-        state: PropagationState,
-        payload: IntArray,
-        atTrail: Int,
-        atLevel: Int,
-    ) {
-        when (payload[0]) {
-            REASON_DISJOINT -> disjointAt(state, payload[1], atTrail, atLevel)
-            REASON_RESULT_MIN -> resultBoundReason(state, unpackLong(payload, 1), lower = true, atTrail, atLevel)
-            REASON_RESULT_MAX -> resultBoundReason(state, unpackLong(payload, 1), lower = false, atTrail, atLevel)
-            REASON_RESULT_HOLES -> resultUnsupported(state, payload, start = 1, atTrail = atTrail)
-            REASON_SEL_MIN -> selBoundReason(
-                state,
-                unpackLong(payload, 1),
-                unpackLong(payload, 3),
-                lower = true,
-                atTrail,
-                atLevel,
-            )
-            REASON_SEL_MAX -> selBoundReason(
-                state,
-                unpackLong(payload, 1),
-                unpackLong(payload, 3),
-                lower = false,
-                atTrail,
-                atLevel,
-            )
-            REASON_SEL_HOLES -> selHolesReason(state, payload, atTrail)
+    private fun explained(state: PropagationState, payload: IntArray, atTrail: Int, atLevel: Int): ReasonLiterals =
+        ReasonLiterals().apply {
+            when (val tag = payload[0]) {
+                REASON_DISJOINT -> disjointAt(state, payload[1], atTrail, atLevel)
+
+                REASON_RESULT_MIN, REASON_RESULT_MAX -> {
+                    val liveCells = collectIndexExclusionsAndLiveCells(state, atTrail)
+                    val bound = unpackLong(payload, 0)
+                    for (i in 0 until liveCells.size) {
+                        add(state.boundLiteral(liveCells[i], tag == REASON_RESULT_MIN, bound, atTrail, atLevel))
+                    }
+                }
+
+                REASON_RESULT_HOLES -> resultUnsupported(state, payload, atTrail)
+
+                REASON_SEL_MIN, REASON_SEL_MAX -> {
+                    selectedIndex(state, payload)
+                    add(state.boundLiteral(result, tag == REASON_SEL_MIN, unpackLong(payload, 1), atTrail, atLevel))
+                }
+
+                REASON_SEL_HOLES -> {
+                    selectedIndex(state, payload)
+                    val resDom = pastDomain(state, result, atTrail)
+                    for (k in 1 until packedLongs(payload)) {
+                        add(state.absenceLiteral(result, unpackLong(payload, k), atTrail, resDom))
+                    }
+                }
+            }
         }
+
+    // The value a selection reason starts with is the index it fixed.
+    private fun ReasonLiterals.selectedIndex(state: PropagationState, payload: IntArray) {
+        val root = state.rootDomains[idx]
+        if (root.min != root.max) add(Lit.make(state.atomVarEq(idx, unpackLong(payload, 0)), false))
     }
+
+    private fun pastDomain(state: PropagationState, v: Int, atTrail: Int): IntDomain =
+        if (state.undoLogging) state.domainAt(v, atTrail) else state.intDomains[v]
 
     // Cell `a` and the result share no value: below their bounds' overlap the one with the higher least value
     // excludes everything, above it the one with the lower greatest value, and inside it each value is a hole.
     private fun ReasonLiterals.disjointAt(state: PropagationState, a: Int, atTrail: Int, atLevel: Int) {
-        val da = if (state.undoLogging) state.domainAt(a, atTrail) else state.intDomains[a]
-        val dr = if (state.undoLogging) state.domainAt(result, atTrail) else state.intDomains[result]
+        val da = pastDomain(state, a, atTrail)
+        val dr = pastDomain(state, result, atTrail)
         val lo = maxOf(da.min, dr.min)
         val hi = minOf(da.max, dr.max)
         if (lo > hi) {
@@ -105,91 +111,28 @@ internal class ElementPropagator(
         }
     }
 
-    private fun ReasonLiterals.resultBoundReason(
-        state: PropagationState,
-        bound: Long,
-        lower: Boolean,
-        atTrail: Int,
-        atLevel: Int,
-    ) {
-        val liveCells = collectIndexExclusionsAndLiveCells(state, atTrail)
-        for (i in 0 until liveCells.size) {
-            add(state.boundLiteral(liveCells[i], lower, bound, atTrail, atLevel))
-        }
-    }
-
-    private fun ReasonLiterals.selBoundReason(
-        state: PropagationState,
-        idxVal: Long,
-        bound: Long,
-        lower: Boolean,
-        atTrail: Int,
-        atLevel: Int,
-    ) {
-        if (state.rootDomains[idx].min != state.rootDomains[idx].max) {
-            add(Lit.make(state.atomVarEq(idx, idxVal), false))
-        }
-        add(state.boundLiteral(result, lower, bound, atTrail, atLevel))
-    }
-
-    private fun ReasonLiterals.selHolesReason(state: PropagationState, payload: IntArray, atTrail: Int) {
-        val idxVal = unpackLong(payload, 1)
-        if (state.rootDomains[idx].min != state.rootDomains[idx].max) {
-            add(Lit.make(state.atomVarEq(idx, idxVal), false))
-        }
-        val resDom = if (state.undoLogging) state.domainAt(result, atTrail) else state.intDomains[result]
-        var offset = 3
-        while (offset + 1 < payload.size) {
-            add(state.absenceLiteral(result, unpackLong(payload, offset), atTrail, resDom))
-            offset += 2
-        }
-    }
-
     // Each result value in `payload` lost every position: the index left it, or its cell lacks the value.
     // Historical domains at `atTrail` are resolved once per variable, and excluded index positions once overall.
-    private fun ReasonLiterals.resultUnsupported(
-        state: PropagationState,
-        payload: IntArray,
-        start: Int,
-        atTrail: Int,
-    ) {
-        val valueCount = (payload.size - start) / 2
+    private fun ReasonLiterals.resultUnsupported(state: PropagationState, payload: IntArray, atTrail: Int) {
+        val valueCount = packedLongs(payload)
         if (valueCount == 0) return
         val liveCells = collectIndexExclusionsAndLiveCells(state, atTrail)
         for (i in 0 until liveCells.size) {
-            citeCellExclusions(state, liveCells[i], payload, start, valueCount, atTrail)
+            val absences = Absences(state, liveCells[i], atTrail, this)
+            for (j in 0 until valueCount) absences.cite(unpackLong(payload, j))
         }
     }
 
     private fun ReasonLiterals.collectIndexExclusionsAndLiveCells(state: PropagationState, atTrail: Int): IntArrayList {
-        val logging = state.undoLogging
         val idxRoot = state.rootDomains[idx]
-        val idxDom = if (logging) state.domainAt(idx, atTrail) else state.intDomains[idx]
-        val idxMin = idxDom.min
-        val idxMax = idxDom.max
+        val absences = Absences(state, idx, atTrail, this)
         val liveCells = IntArrayList()
         val seenCells = IntHashSet()
-        var belowCited = false
-        var aboveCited = false
         for (pos in arr.indices) {
             val iv = indexOffset + pos.toLong()
             if (iv !in idxRoot) continue
-            if (!state.inDomainAt(idx, iv, atTrail, idxDom)) {
-                if (!logging) {
-                    add(Lit.make(state.atomVarEq(idx, iv), true))
-                } else if (iv < idxMin) {
-                    if (!belowCited) {
-                        belowCited = true
-                        add(Lit.make(state.atomVarGe(idx, idxMin), false))
-                    }
-                } else if (iv > idxMax) {
-                    if (!aboveCited) {
-                        aboveCited = true
-                        add(Lit.make(state.atomVarLe(idx, idxMax), false))
-                    }
-                } else {
-                    add(state.exclusionLiteral(idx, iv, atTrail, idxDom))
-                }
+            if (!state.inDomainAt(idx, iv, atTrail, absences.domain)) {
+                absences.cite(iv)
             } else {
                 val cell = arr[pos].toInt()
                 if (seenCells.add(cell)) liveCells.add(cell)
@@ -198,38 +141,26 @@ internal class ElementPropagator(
         return liveCells
     }
 
-    private fun ReasonLiterals.citeCellExclusions(
-        state: PropagationState,
-        cell: Int,
-        payload: IntArray,
-        start: Int,
-        valueCount: Int,
-        atTrail: Int,
+    // Cites why values were out of `v` at `atTrail`, each of its bounds at most once.
+    private inner class Absences(
+        private val state: PropagationState,
+        private val v: Int,
+        private val atTrail: Int,
+        private val out: ReasonLiterals,
     ) {
-        val logging = state.undoLogging
-        val cellRoot = state.rootDomains[cell]
-        val cellDom = if (logging) state.domainAt(cell, atTrail) else state.intDomains[cell]
-        val cellMin = cellDom.min
-        val cellMax = cellDom.max
-        var belowCited = false
-        var aboveCited = false
-        for (j in 0 until valueCount) {
-            val rv = unpackLong(payload, start + 2 * j)
-            if (!logging) {
-                if (rv in cellRoot) add(Lit.make(state.atomVarEq(cell, rv), true))
-            } else if (rv < cellMin) {
-                if (!belowCited && rv in cellRoot) {
-                    belowCited = true
-                    add(Lit.make(state.atomVarGe(cell, cellMin), false))
+        val domain = pastDomain(state, v, atTrail)
+        private var belowCited = false
+        private var aboveCited = false
+
+        fun cite(value: Long) {
+            if (value !in state.rootDomains[v]) return
+            if (state.undoLogging) {
+                when {
+                    value < domain.min -> if (belowCited) return else belowCited = true
+                    value > domain.max -> if (aboveCited) return else aboveCited = true
                 }
-            } else if (rv > cellMax) {
-                if (!aboveCited && rv in cellRoot) {
-                    aboveCited = true
-                    add(Lit.make(state.atomVarLe(cell, cellMax), false))
-                }
-            } else if (rv in cellRoot) {
-                add(state.exclusionLiteral(cell, rv, atTrail, cellDom))
             }
+            out.add(state.absenceLiteral(v, value, atTrail, domain))
         }
     }
 
@@ -273,93 +204,105 @@ internal class ElementPropagator(
                 ?: ElementConstState(state, idx, result, arr, indexOffset).also { state.refPayload[factorId] = it }
             return st.propagate(state)
         }
-        val cache = (state.refPayload[factorId] as? ElementCache) ?: run {
-            val firstPos = MutableIntIntMap(intVars.size)
-            for (k in intVars.indices) {
-                val vid = intVars[k]
-                if (!firstPos.containsKey(vid)) firstPos.put(vid, k)
-            }
-            val keys = IntArrayList(firstPos.size)
-            val values = IntArrayList(firstPos.size)
-            firstPos.forEach { key, pos ->
-                keys.add(key)
-                values.add(pos)
-            }
-            val cellHead = MutableIntIntMap(len)
-            val cellNext = IntArray(len) { -1 }
-            for (pos in len - 1 downTo 0) {
-                val vid = arr[pos].toInt()
-                cellNext[pos] = cellHead.getOrDefault(vid, -1)
-                cellHead.put(vid, pos)
-            }
-            val cellKeys = IntArrayList(cellHead.size)
-            val cellHeads = IntArrayList(cellHead.size)
-            cellHead.forEach { key, head ->
-                cellKeys.add(key)
-                cellHeads.add(head)
-            }
-            val fresh = ElementCache(
-                arrayOfNulls(intVars.size),
-                IntIntMap.build(keys.toIntArray(), values.toIntArray(), absent = -1),
-                IntIntMap.build(cellKeys.toIntArray(), cellHeads.toIntArray(), absent = -1),
-                cellNext,
-            )
-            state.refPayload[factorId] = fresh
-            fresh
-        }
-        val delta = state.drainIntEventDirtyVars(factorId)
-        var changed = cache.cachedDoms[0] == null
-        if (!changed) {
+        val cache = (state.refPayload[factorId] as? ElementCache)
+            ?: ElementCache(arr).also { state.refPayload[factorId] = it }
+        val changed = if (cache.indexDomain == null) {
+            state.clearIntEventDirtyVars(factorId)
+            true
+        } else {
             val idxDom = state.intDomains[idx]
-            for (vid in delta) {
-                val k = cache.posOf[vid]
-                if (k < 0 || cache.cachedDoms[k] === state.intDomains[vid]) continue
-                if (vid == idx || vid == result) {
-                    changed = true
-                    break
-                }
-                var pos = cache.cellFirstPos[vid]
-                while (pos >= 0) {
-                    if (indexOffset + pos.toLong() in idxDom) {
-                        changed = true
-                        break
-                    }
-                    pos = cache.cellNextPos[pos]
-                }
-                if (changed) break
-            }
+            state.anyIntEventDirtyVar(factorId) { vid -> isDirtyVarLive(state, cache, idxDom, vid) }
         }
         if (!changed) return true
         if (!elementPropagateVarArray(state, cache)) return false
-        for (k in intVars.indices) cache.cachedDoms[k] = state.intDomains[intVars[k]]
+        cache.indexDomain = state.intDomains[idx]
+        cache.resultDomain = state.intDomains[result]
+        for (pos in arr.indices) cache.cellDomains[pos] = state.intDomains[arr[pos].toInt()]
         return true
     }
 
-    private fun taggedValuesPayload(tag: Int, values: LongArrayList): IntArray = IntArray(1 + 2 * values.size) { k ->
-        if (k == 0) tag else packLongSlot(values[(k - 1) / 2], (k - 1) % 2)
+    private fun isDirtyVarLive(
+        state: PropagationState,
+        cache: ElementCache,
+        idxDom: IntDomain,
+        vid: Int,
+    ): Boolean {
+        if (vid == idx) return cache.indexDomain !== idxDom
+        if (vid == result) return cache.resultDomain !== state.intDomains[vid]
+        var pos = cache.firstPosition(vid)
+        if (pos < 0 || cache.cellDomains[pos] === state.intDomains[vid]) return false
+        while (pos >= 0) {
+            if (indexOffset + pos.toLong() in idxDom) return true
+            pos = cache.cellNextPos[pos]
+        }
+        return false
     }
 
-    private fun taggedSelHolesPayload(idxVal: Long, values: LongArrayList): IntArray =
-        IntArray(3 + 2 * values.size) { k ->
-            when (k) {
-                0 -> REASON_SEL_HOLES
-                1 -> (idxVal ushr 32).toInt()
-                2 -> idxVal.toInt()
-                else -> packLongSlot(values[(k - 3) / 2], (k - 3) % 2)
-            }
+    // A tag, then `count` values as two words each, high first.
+    private inline fun packed(tag: Int, count: Int, value: (Int) -> Long): IntArray = IntArray(1 + 2 * count) { word ->
+        when {
+            word == 0 -> tag
+            word and 1 == 1 -> (value(word / 2) ushr 32).toInt()
+            else -> value(word / 2 - 1).toInt()
         }
+    }
 
-    private fun packLongSlot(value: Long, slot: Int): Int =
-        if (slot == 0) (value ushr 32).toInt() else value.toInt()
+    private fun packedLongs(payload: IntArray): Int = (payload.size - 1) / 2
 
-    private fun unpackLong(payload: IntArray, offset: Int): Long =
-        (payload[offset].toLong() shl 32) or (payload[offset + 1].toLong() and 0xFFFFFFFFL)
+    private fun unpackLong(payload: IntArray, k: Int): Long =
+        (payload[1 + 2 * k].toLong() shl 32) or (payload[2 + 2 * k].toLong() and 0xFFFFFFFFL)
+
+    // Applies one deduction under the reason `payload` states, which an undo log lets conflict analysis build later.
+    // `own` cites what the deduced variable itself adds when the deduction empties it.
+    private inline fun deduce(
+        state: PropagationState,
+        payload: () -> IntArray,
+        own: ReasonLiterals.() -> Unit,
+        prune: (IntArray?) -> Boolean,
+    ): Boolean {
+        val ant = when {
+            state.currentLevel == 0 -> null
+            state.undoLogging -> state.lazyReason(payload())
+            else -> explained(state, payload(), state.undo.size, state.currentLevel).literals()
+        }
+        if (prune(ant)) return true
+        val failure = explained(state, payload(), state.undo.size, state.currentLevel)
+        failure.own()
+        state.propagatorFailures[this] = failure.literals()
+        return false
+    }
+
+    private inline fun deduceBound(
+        state: PropagationState,
+        v: Int,
+        lower: Boolean,
+        bound: Long,
+        payload: () -> IntArray,
+    ): Boolean {
+        val d = state.intDomains[v]
+        if (if (lower) bound <= d.min else bound >= d.max) return true
+        val past = if (lower) bound - 1 else bound + 1
+        return deduce(
+            state,
+            payload,
+            own = { add(state.boundLiteral(v, !lower, past, state.undo.size, state.currentLevel)) },
+        ) { ant -> if (lower) state.tightenIntMin(v, bound, ant) else state.tightenIntMax(v, bound, ant) }
+    }
+
+    // Visits the array positions the index can still select, walking whichever of the two is shorter.
+    private inline fun forEachLivePosition(idxDom: IntDomain, visit: (Int) -> Unit) {
+        val span = idxDom.spanOrNull(arr.size.toLong())
+        if (span != null && span.size < arr.size) {
+            span.forEachValue { iv -> visit((iv - indexOffset).toInt()) }
+        } else {
+            for (pos in arr.indices) if (indexOffset + pos.toLong() in idxDom) visit(pos)
+        }
+    }
 
     // Domains wider than the walk cap filter by bounds overlap only.
     private fun elementPropagateVarArray(state: PropagationState, cache: ElementCache): Boolean {
         state.propagatorFailures.remove(this)
         val len = arr.size
-        val atRoot = state.currentLevel == 0
         val resultDom = state.intDomains[result]
         val idxDom = state.intDomains[idx]
         // Single pass over live index positions: partition into disjoint indices to exclude and surviving
@@ -368,52 +311,27 @@ internal class ElementPropagator(
         val positions = state.activeIndices(len)
         var minCellMin = Long.MAX_VALUE
         var maxCellMax = Long.MIN_VALUE
-        val span = idxDom.spanOrNull(len.toLong())
-        if (span != null && span.size < len) {
-            span.forEachValue { iv ->
-                val pos = (iv - indexOffset).toInt()
-                val cellDom = state.intDomains[arr[pos].toInt()]
-                if (!elementDomainsIntersect(cellDom, resultDom)) {
-                    toExclude.add(pos)
-                } else {
-                    positions.add(pos)
-                    if (cellDom.min < minCellMin) minCellMin = cellDom.min
-                    if (cellDom.max > maxCellMax) maxCellMax = cellDom.max
-                }
-            }
-        } else {
-            for (pos in 0 until len) {
-                val iv = indexOffset + pos.toLong()
-                if (iv !in idxDom) continue
-                val cellDom = state.intDomains[arr[pos].toInt()]
-                if (!elementDomainsIntersect(cellDom, resultDom)) {
-                    toExclude.add(pos)
-                } else {
-                    positions.add(pos)
-                    if (cellDom.min < minCellMin) minCellMin = cellDom.min
-                    if (cellDom.max > maxCellMax) maxCellMax = cellDom.max
-                }
+        forEachLivePosition(idxDom) { pos ->
+            val cellDom = state.intDomains[arr[pos].toInt()]
+            if (!elementDomainsIntersect(cellDom, resultDom)) {
+                toExclude.add(pos)
+            } else {
+                positions.add(pos)
+                if (cellDom.min < minCellMin) minCellMin = cellDom.min
+                if (cellDom.max > maxCellMax) maxCellMax = cellDom.max
             }
         }
         if (toExclude.size > 0) {
             for (i in 0 until toExclude.size) {
                 val cell = arr[toExclude[i]].toInt()
-                val ant = when {
-                    atRoot -> null
-                    state.undoLogging -> state.lazyReason(intArrayOf(REASON_DISJOINT, cell))
-                    else -> ReasonLiterals().apply {
-                        disjointAt(state, cell, state.undo.size, state.currentLevel)
-                    }.literals()
-                }
-                if (!state.excludeIntValue(idx, indexOffset + toExclude[i].toLong(), ant)) {
-                    state.propagatorFailures[this] = ReasonLiterals().apply {
-                        disjointAt(state, cell, state.undo.size, state.currentLevel)
-                        addAll(ownDomain(state, idx))
-                    }.literals()
-                    return false
-                }
+                val excluded = deduce(
+                    state,
+                    payload = { intArrayOf(REASON_DISJOINT, cell) },
+                    own = { addAll(ownDomain(state, idx)) },
+                ) { ant -> state.excludeIntValue(idx, indexOffset + toExclude[i].toLong(), ant) }
+                if (!excluded) return false
             }
-            if (cache.cellFirstPos[idx] >= 0 || idx == result) {
+            if (cache.firstPosition(idx) >= 0 || idx == result) {
                 minCellMin = Long.MAX_VALUE
                 maxCellMax = Long.MIN_VALUE
                 for (k in 0 until positions.size) {
@@ -428,66 +346,25 @@ internal class ElementPropagator(
             return false
         }
 
-        if (!filterResultBounds(state, minCellMin, maxCellMax, atRoot)) return false
-        if (!filterResultHoles(state, positions, atRoot)) return false
+        // Tighten result bounds first using O(|liveCells|) bound literals before any per-value hole scan.
+        if (!deduceBound(state, result, lower = true, minCellMin) { packed(REASON_RESULT_MIN, 1) { minCellMin } } ||
+            !deduceBound(state, result, lower = false, maxCellMax) { packed(REASON_RESULT_MAX, 1) { maxCellMax } }
+        ) {
+            return false
+        }
+        if (!filterResultHoles(state, positions)) return false
 
         val d = state.intDomains[idx]
         if (d.min == d.max) {
             val pos = d.min - indexOffset
-            if (pos in 0 until len && !filterSelectedCell(state, d.min, arr[pos.toInt()].toInt(), atRoot)) {
+            if (pos in 0 until len && !filterSelectedCell(state, d.min, arr[pos.toInt()].toInt())) {
                 return false
             }
         }
         return true
     }
 
-    // Tighten result bounds first using O(|liveCells|) bound literals before any per-value hole scan.
-    private fun filterResultBounds(
-        state: PropagationState,
-        minCellMin: Long,
-        maxCellMax: Long,
-        atRoot: Boolean,
-    ): Boolean {
-        if (minCellMin > state.intDomains[result].min) {
-            val ant = when {
-                atRoot -> null
-                state.undoLogging -> state.lazyReason(
-                    intArrayOf(REASON_RESULT_MIN, (minCellMin ushr 32).toInt(), minCellMin.toInt()),
-                )
-                else -> ReasonLiterals().apply {
-                    resultBoundReason(state, minCellMin, lower = true, state.undo.size, state.currentLevel)
-                }.literals()
-            }
-            if (!state.tightenIntMin(result, minCellMin, ant)) {
-                state.propagatorFailures[this] = ReasonLiterals().apply {
-                    resultBoundReason(state, minCellMin, lower = true, state.undo.size, state.currentLevel)
-                    add(state.boundLiteral(result, false, minCellMin - 1, state.undo.size, state.currentLevel))
-                }.literals()
-                return false
-            }
-        }
-        if (maxCellMax < state.intDomains[result].max) {
-            val ant = when {
-                atRoot -> null
-                state.undoLogging -> state.lazyReason(
-                    intArrayOf(REASON_RESULT_MAX, (maxCellMax ushr 32).toInt(), maxCellMax.toInt()),
-                )
-                else -> ReasonLiterals().apply {
-                    resultBoundReason(state, maxCellMax, lower = false, state.undo.size, state.currentLevel)
-                }.literals()
-            }
-            if (!state.tightenIntMax(result, maxCellMax, ant)) {
-                state.propagatorFailures[this] = ReasonLiterals().apply {
-                    resultBoundReason(state, maxCellMax, lower = false, state.undo.size, state.currentLevel)
-                    add(state.boundLiteral(result, true, maxCellMax + 1, state.undo.size, state.currentLevel))
-                }.literals()
-                return false
-            }
-        }
-        return true
-    }
-
-    private fun filterResultHoles(state: PropagationState, positions: IntArrayList, atRoot: Boolean): Boolean {
+    private fun filterResultHoles(state: PropagationState, positions: IntArrayList): Boolean {
         val tightenedRes = state.intDomains[result]
         for (k in 0 until positions.size) {
             val cellDom = state.intDomains[arr[positions[k]].toInt()]
@@ -504,103 +381,33 @@ internal class ElementPropagator(
             (resExclude ?: state.elementExclusions().also { resExclude = it }).add(rv)
         }
         val ex = resExclude ?: return true
-        val payload = if (atRoot) null else taggedValuesPayload(REASON_RESULT_HOLES, ex)
-        val ant = when {
-            payload == null -> null
-            state.undoLogging -> state.lazyReason(payload)
-            else -> ReasonLiterals().apply {
-                resultUnsupported(state, payload, start = 1, atTrail = state.undo.size)
-            }.literals()
-        }
-        if (!state.excludeIntValues(result, ex.toLongArray(), ant)) {
-            state.propagatorFailures[this] = ReasonLiterals().apply {
-                resultUnsupported(
-                    state,
-                    payload ?: taggedValuesPayload(REASON_RESULT_HOLES, ex),
-                    start = 1,
-                    atTrail = state.undo.size,
-                )
-                addAll(ownDomain(state, result))
-            }.literals()
-            return false
-        }
-        return true
+        return deduce(
+            state,
+            payload = { packed(REASON_RESULT_HOLES, ex.size) { ex[it] } },
+            own = { addAll(ownDomain(state, result)) },
+        ) { ant -> state.excludeIntValues(result, ex.toLongArray(), ant) }
     }
 
-    private fun filterSelectedCell(state: PropagationState, idxVal: Long, sel: Int, atRoot: Boolean): Boolean {
+    private fun filterSelectedCell(state: PropagationState, idxVal: Long, sel: Int): Boolean {
         val resD = state.intDomains[result]
-        if (resD.min > state.intDomains[sel].min) {
-            val bound = resD.min
-            val ant = when {
-                atRoot -> null
-                state.undoLogging -> state.lazyReason(
-                    intArrayOf(
-                        REASON_SEL_MIN,
-                        (idxVal ushr 32).toInt(),
-                        idxVal.toInt(),
-                        (bound ushr 32).toInt(),
-                        bound.toInt(),
-                    ),
-                )
-                else -> ReasonLiterals().apply {
-                    selBoundReason(state, idxVal, bound, lower = true, state.undo.size, state.currentLevel)
-                }.literals()
+        val tightened =
+            deduceBound(state, sel, lower = true, resD.min) {
+                packed(REASON_SEL_MIN, 2) { if (it == 0) idxVal else resD.min }
+            } && deduceBound(state, sel, lower = false, resD.max) {
+                packed(REASON_SEL_MAX, 2) { if (it == 0) idxVal else resD.max }
             }
-            if (!state.tightenIntMin(sel, bound, ant)) {
-                state.propagatorFailures[this] = ReasonLiterals().apply {
-                    selBoundReason(state, idxVal, bound, lower = true, state.undo.size, state.currentLevel)
-                    add(state.boundLiteral(sel, false, bound - 1, state.undo.size, state.currentLevel))
-                }.literals()
-                return false
-            }
-        }
-        if (resD.max < state.intDomains[sel].max) {
-            val bound = resD.max
-            val ant = when {
-                atRoot -> null
-                state.undoLogging -> state.lazyReason(
-                    intArrayOf(
-                        REASON_SEL_MAX,
-                        (idxVal ushr 32).toInt(),
-                        idxVal.toInt(),
-                        (bound ushr 32).toInt(),
-                        bound.toInt(),
-                    ),
-                )
-                else -> ReasonLiterals().apply {
-                    selBoundReason(state, idxVal, bound, lower = false, state.undo.size, state.currentLevel)
-                }.literals()
-            }
-            if (!state.tightenIntMax(sel, bound, ant)) {
-                state.propagatorFailures[this] = ReasonLiterals().apply {
-                    selBoundReason(state, idxVal, bound, lower = false, state.undo.size, state.currentLevel)
-                    add(state.boundLiteral(sel, true, bound + 1, state.undo.size, state.currentLevel))
-                }.literals()
-                return false
-            }
-        }
+        if (!tightened) return false
         if (resD.holeCount == 0L) return true
         var selExclude: LongArrayList? = null
         state.intDomains[sel].spanOrNull(DEFAULT_DOMAIN_WALK_CAP)?.forEachValue { v ->
             if (v !in resD) (selExclude ?: state.elementExclusions().also { selExclude = it }).add(v)
         }
         val ex = selExclude ?: return true
-        val payload = if (atRoot) null else taggedSelHolesPayload(idxVal, ex)
-        val ant = when {
-            payload == null -> null
-            state.undoLogging -> state.lazyReason(payload)
-            else -> ReasonLiterals().apply {
-                selHolesReason(state, payload, state.undo.size)
-            }.literals()
-        }
-        if (!state.excludeIntValues(sel, ex.toLongArray(), ant)) {
-            state.propagatorFailures[this] = ReasonLiterals().apply {
-                selHolesReason(state, payload ?: taggedSelHolesPayload(idxVal, ex), state.undo.size)
-                addAll(ownDomain(state, sel))
-            }.literals()
-            return false
-        }
-        return true
+        return deduce(
+            state,
+            payload = { packed(REASON_SEL_HOLES, 1 + ex.size) { if (it == 0) idxVal else ex[it - 1] } },
+            own = { addAll(ownDomain(state, sel)) },
+        ) { ant -> state.excludeIntValues(sel, ex.toLongArray(), ant) }
     }
 
     private companion object {
@@ -616,9 +423,14 @@ internal class ElementPropagator(
 
 internal fun elementDomainsIntersect(a: IntDomain, b: IntDomain): Boolean {
     if (a.max < b.min || b.max < a.min) return false
+    if (a.min == b.min || a.max == b.max) return true
+    val earlier = if (a.min < b.min) a else b
+    val later = if (a.min < b.min) b else a
+    if (earlier.holeCount == 0L) return true
     // Past the walk cap, overlapping bounds count as an intersection: it can only leave an index unpruned.
     val left = a.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) ?: return true
     val right = b.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) ?: return true
+    if (later.holeCount == 0L) return earlier.overlapsRange(later.min, later.max)
     val smaller = if (left.size <= right.size) left else right
     val larger = if (left.size <= right.size) b else a
     smaller.forEachValue { if (it in larger) return true }

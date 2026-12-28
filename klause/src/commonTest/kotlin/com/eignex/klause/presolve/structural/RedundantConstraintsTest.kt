@@ -168,25 +168,6 @@ class RedundantConstraintsTest {
     }
 
     @Test
-    fun `an unchanged matrix parallel index should charge minimal work on repeat calls`() {
-        val clause = Clause(intArrayOf(pos(0), pos(1)))
-        val problem = Problem(2, 0, emptyArray(), listOf(clause, clause))
-        val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
-        val parallel = MatrixParallelRows()
-        val budget = PresolveBudget(Long.MAX_VALUE)
-        val token = budget.orSpent(ExecutionControl.Never)
-
-        val r1 = parallel.reconcile(matrix, token)
-        assertTrue(r1.changed)
-        val firstWork = budget.spent()
-        assertTrue(firstWork > 0L)
-
-        val r2 = parallel.reconcile(matrix, token)
-        assertFalse(r2.changed)
-        assertTrue(budget.spent() - firstWork <= 2L)
-    }
-
-    @Test
     fun `an upper and lower bound that meet should fuse into an equality`() {
         val p = intProblem(
             Array(3) { IntDomain(0, 10) },
@@ -360,18 +341,6 @@ class RedundantConstraintsTest {
         assertFalse(res.matrix.isLive(3))
         assertEquals(3, res.matrix.liveSlotCount)
         assertTrue(budget.spent() > 0L)
-    }
-
-    @Test
-    fun `a declared knapsack implied by a clique should be dropped without finite domains`() {
-        val source = PseudoBoolean(longArrayOf(5, 2, 2), intArrayOf(pos(0), pos(1), pos(2)), PbOp.LE, 7)
-        val model = boolProblem(3, Cardinality(intArrayOf(pos(1), pos(2)), 0, 1), object : Factor by source {})
-
-        val res = runSubsume(model)
-
-        assertTrue(res.changed)
-        assertFalse(res.matrix.isLive(1))
-        assertEquals(1, res.matrix.liveSlotCount)
     }
 
     @Test
@@ -556,8 +525,7 @@ class RedundantConstraintsTest {
         checkPreserved("real-alldiff", problem, expectDrop = false)
     }
 
-    @Test
-    fun `clique implied knapsack check should stop within tight budget and skip unchanged rounds`() {
+    private fun cliqueImpliedKnapsack(): Problem {
         val n = 10
         val factors = ArrayList<Factor>()
         for (i in 0 until n) {
@@ -566,9 +534,12 @@ class RedundantConstraintsTest {
             }
         }
         factors.add(PseudoBoolean(LongArray(n) { 2L }, IntArray(n) { pos(it) }, PbOp.LE, 2L))
-        val problem = Problem(n, 1, arrayOf(IntDomain(0, 10)), factors)
+        return Problem(n, 1, arrayOf(IntDomain(0, 10)), factors)
+    }
 
-        val tightMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+    @Test
+    fun `clique implied knapsack check should stop within tight budget and drop the knapsack once funded`() {
+        val tightMatrix = assertNotNull(PresolveMatrixCodec.load(cliqueImpliedKnapsack(), foldSingleVar = false))
         val tightCliqueCursor = tightMatrix.newCursor()
         // Enough to collect base cliques (~7_342 work) while declining conflict-graph funding (+2_880 work).
         val tightBudget = PresolveBudget(8_500L)
@@ -595,8 +566,11 @@ class RedundantConstraintsTest {
         )
         assertTrue(retryResult.changed)
         assertFalse(retryResult.interrupted)
+    }
 
-        val fullMatrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
+    @Test
+    fun `clique implied knapsack check should skip a round that changed no clique`() {
+        val fullMatrix = assertNotNull(PresolveMatrixCodec.load(cliqueImpliedKnapsack(), foldSingleVar = false))
         val cliqueCursor = fullMatrix.newCursor()
         val subsetCursor = fullMatrix.newCursor()
         val globalCursor = fullMatrix.newCursor()

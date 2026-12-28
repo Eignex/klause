@@ -3,6 +3,8 @@ package com.eignex.klause.bnb
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.toInwardLowerDouble
+import com.eignex.klause.util.toInwardUpperDouble
 import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
 import kotlin.math.max
@@ -22,6 +24,7 @@ internal class SpatialPointPolish(
     private val maxRounds = tuning.polishMaxRounds
     private val maxIterations = tuning.polishMaxIterations
     private val requiredDecrease = tuning.polishRequiredDecrease
+    private val lineSearchBacktracks = tuning.polishLineSearchBacktracks
     private val objectiveSteps = tuning.polishObjectiveSteps
     private val objectiveBacktracks = tuning.polishObjectiveBacktracks
     private val objectiveReprojRounds = tuning.polishObjectiveReprojRounds
@@ -116,7 +119,8 @@ internal class SpatialPointPolish(
         return current
     }
 
-    // One Newton step, or null when it does not bring the point clearly closer.
+    // One Newton step with bounded damped backtracking when a full step overshoots curved nonconvex constraints.
+    @Suppress("ReturnCount")
     private fun advance(system: System, stop: ExecutionControl): System? {
         val change = system.leastChange(stop) ?: return null
         val clipped = BooleanArray(change.size)
@@ -131,14 +135,27 @@ internal class SpatialPointPolish(
             clamped
         }
         val moved = linearize(stepped, stop)?.takeIf { it.error <= requiredDecrease * system.error }
-        return moved ?: if (!anyClipped) {
-            null
-        } else {
-            system.leastChange(stop, clipped)?.let { constrained ->
-                val projected = DoubleArray(constrained.size) { bounded(it, system.point[it] + constrained[it]) }
-                linearize(projected, stop)?.takeIf { it.error <= requiredDecrease * system.error }
-            }
+        if (moved != null) return moved
+        val constrained = if (anyClipped) system.leastChange(stop, clipped) else null
+        if (constrained != null) {
+            val projected = DoubleArray(constrained.size) { bounded(it, system.point[it] + constrained[it]) }
+            linearize(projected, stop)?.takeIf { it.error <= requiredDecrease * system.error }?.let { return it }
         }
+        return backtrackStep(system, constrained ?: change, stop)
+            ?: if (constrained != null) backtrackStep(system, change, stop) else null
+    }
+
+    private fun backtrackStep(system: System, direction: DoubleArray, stop: ExecutionControl): System? {
+        var alpha = 0.5
+        var accepted: System? = null
+        var step = 0
+        while (step++ < lineSearchBacktracks && accepted == null && !stop()) {
+            val trial = DoubleArray(direction.size) { c -> bounded(c, system.point[c] + alpha * direction[c]) }
+            val threshold = (1.0 - POLISH_DAMPED_DECREASE_FRACTION * alpha) * system.error
+            accepted = linearize(trial, stop)?.takeIf { it.error <= threshold }
+            alpha *= 0.5
+        }
+        return accepted
     }
 
     private fun bounded(column: Int, value: Double): Double =
@@ -168,8 +185,9 @@ internal class SpatialPointPolish(
     private inner class System(val point: DoubleArray) {
         private val scale = DoubleArray(point.size) { if (movable[it]) max(1.0, abs(point[it])) else 0.0 }
         private val starts = IntArrayList().apply { add(0) }
-        private val columns = IntArrayList()
         private var slopes = DoubleArray(POLISH_INITIAL_ENTRIES)
+        private var columns = IntArray(slopes.size)
+        private var entries = 0
         private var gaps = DoubleArray(POLISH_INITIAL_ROWS)
 
         var error = 0.0
@@ -228,24 +246,28 @@ internal class SpatialPointPolish(
 
         private fun entry(column: Int, slope: Double) {
             if (slope == 0.0 || !movable[column]) return
-            if (columns.size == slopes.size) slopes = slopes.copyOf(2 * slopes.size)
-            slopes[columns.size] = slope * scale[column]
-            columns.add(column)
+            if (entries == slopes.size) {
+                slopes = slopes.copyOf(2 * entries)
+                columns = columns.copyOf(slopes.size)
+            }
+            slopes[entries] = slope * scale[column]
+            columns[entries] = column
+            entries++
         }
 
         private fun finish(gap: Double) {
             val from = starts[starts.size - 1]
             var norm = 0.0
-            for (k in from until columns.size) norm += slopes[k] * slopes[k]
+            for (k in from until entries) norm += slopes[k] * slopes[k]
             norm = sqrt(norm)
             // Without a movable column the row is for the caller's check to judge.
             if (norm == 0.0) return
-            for (k in from until columns.size) slopes[k] /= norm
+            for (k in from until entries) slopes[k] /= norm
             val row = starts.size - 1
             if (row == gaps.size) gaps = gaps.copyOf(2 * gaps.size)
             gaps[row] = gap / norm
             error = max(error, abs(gaps[row]))
-            starts.add(columns.size)
+            starts.add(entries)
         }
 
         // The smallest change that closes the gaps to first order, by conjugate gradients on the normal equations.
@@ -285,7 +307,8 @@ internal class SpatialPointPolish(
             val projectedScaled = if (rows == 0) {
                 negGrad
             } else {
-                val rhs = applied(negGrad, rows)
+                val rhs = DoubleArray(rows)
+                multiply(negGrad) { row, value -> rhs[row] = value }
                 val correction = leastChangeScaled(rhs, stop, frozen) ?: return null
                 DoubleArray(n) { c -> if (frozen[c]) 0.0 else negGrad[c] - correction[c] }
             }
@@ -310,45 +333,51 @@ internal class SpatialPointPolish(
             val rows = rhs.size
             val change = DoubleArray(scale.size)
             val residual = rhs
-            val gradient = transposed(residual, frozen)
+            val gradient = DoubleArray(scale.size)
+            accumulateTranspose(residual, frozen, gradient)
             val direction = gradient.copyOf()
+            val image = DoubleArray(rows)
             var energy = gradient.squared()
             val settled = energy * POLISH_GRADIENT_DECREASE * POLISH_GRADIENT_DECREASE
             for (iteration in 0 until minOf(rows, maxIterations)) {
                 if (energy <= settled) break
-                stop.charge(1L + columns.size / POLISH_ENTRIES_PER_CHARGE)
+                stop.charge(1L + entries / POLISH_ENTRIES_PER_CHARGE)
                 if (stop()) return null
-                val image = applied(direction, rows)
-                val curvature = image.squared()
+                var curvature = 0.0
+                multiply(direction) { row, value ->
+                    image[row] = value
+                    curvature += value * value
+                }
                 if (curvature == 0.0) break
                 val length = energy / curvature
                 for (c in change.indices) change[c] += length * direction[c]
                 for (r in residual.indices) residual[r] -= length * image[r]
-                val next = transposed(residual, frozen)
-                val nextEnergy = next.squared()
+                gradient.fill(0.0)
+                accumulateTranspose(residual, frozen, gradient)
+                val nextEnergy = gradient.squared()
                 val carried = nextEnergy / energy
-                for (c in direction.indices) direction[c] = next[c] + carried * direction[c]
+                for (c in direction.indices) direction[c] = gradient[c] + carried * direction[c]
                 energy = nextEnergy
             }
             for (c in change.indices) if (!change[c].isFinite()) return null
             return change
         }
 
-        private fun applied(vector: DoubleArray, rows: Int) = DoubleArray(rows) { row ->
-            var sum = 0.0
-            for (k in starts[row] until starts[row + 1]) sum += slopes[k] * vector[columns[k]]
-            sum
+        private inline fun multiply(vector: DoubleArray, emit: (Int, Double) -> Unit) {
+            for (row in 0 until starts.size - 1) {
+                var sum = 0.0
+                for (k in starts[row] until starts[row + 1]) sum += slopes[k] * vector[columns[k]]
+                emit(row, sum)
+            }
         }
 
-        private fun transposed(vector: DoubleArray, frozen: BooleanArray? = null): DoubleArray {
-            val out = DoubleArray(scale.size)
+        private fun accumulateTranspose(vector: DoubleArray, frozen: BooleanArray?, out: DoubleArray) {
             for (row in vector.indices) {
                 for (k in starts[row] until starts[row + 1]) {
                     val col = columns[k]
                     if (frozen == null || !frozen[col]) out[col] += slopes[k] * vector[row]
                 }
             }
-            return out
         }
 
         private fun DoubleArray.squared(): Double {

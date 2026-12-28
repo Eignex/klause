@@ -46,9 +46,6 @@ internal class MatrixChangeLog(
     private val colMarks = GenerationMarks(maxOf(numBoolVars, numIntVars, numRealVars))
 
     val slotLogSize: Int get() = slotLog.size
-    val boolColLogSize: Int get() = boolColLog.size
-    val intColLogSize: Int get() = intColLog.size
-    val realColLogSize: Int get() = realColLog.size
 
     fun recordSlot(slot: Int) {
         slotLog.add(slot)
@@ -66,11 +63,12 @@ internal class MatrixChangeLog(
         realColLog.add(r)
     }
 
-    fun truncate(slotSize: Int, boolSize: Int, intSize: Int, realSize: Int) {
-        slotLog.truncateTo(slotSize)
-        boolColLog.truncateTo(boolSize)
-        intColLog.truncateTo(intSize)
-        realColLog.truncateTo(realSize)
+    // Drops every change logged after [head] was synced.
+    fun truncate(head: MatrixChangeCursor) {
+        slotLog.truncateTo(head.slotPos)
+        boolColLog.truncateTo(head.boolColPos)
+        intColLog.truncateTo(head.intColPos)
+        realColLog.truncateTo(head.realColPos)
     }
 
     fun growBoolVars(newCount: Int) {

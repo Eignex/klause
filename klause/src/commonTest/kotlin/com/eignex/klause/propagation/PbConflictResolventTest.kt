@@ -44,6 +44,14 @@ class PbConflictResolventTest {
         }
     }
 
+    private fun assertLearnedPbReason(native: PropagationSession, variable: Int) {
+        val state = native.explanationState
+        val reason = state.boolReason[variable]
+        assertTrue(reason in state.baseFactorCount until state.totalFactorCount)
+        val factor = state.factorAt(reason)
+        assertTrue(factor is PseudoBooleanPropagator || factor is LearnedExactPbPropagator)
+    }
+
     @Test
     fun `an exhausted arithmetic allowance should preserve clause analysis`() {
         for (limits in listOf(ArithmeticLearningLimits(work = 0), ArithmeticLearningLimits(allocationBytes = 0))) {
@@ -81,7 +89,10 @@ class PbConflictResolventTest {
 
                 assertIs<SearchResult.Satisfied>(shared.solve(6, booleanBranching = trueThenFalseBranching))
 
-                assertTrue(native.learnedLifecycle().getValue("learningPbConsumed") > 0L)
+                shared.popTo(0)
+                assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(5, truth))))
+                assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
+                assertLearnedPbReason(native, 1)
                 shared.popTo(0)
                 assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(5, !truth))))
                 assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
@@ -103,7 +114,9 @@ class PbConflictResolventTest {
 
         assertIs<SearchResult.Satisfied>(shared.solve(5, booleanBranching = trueThenFalseBranching))
 
-        assertTrue(native.learnedLifecycle().getValue("learningPbConsumed") > 0L)
+        shared.popTo(0)
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertLearnedPbReason(native, 1)
     }
 
     @Test
@@ -167,8 +180,6 @@ class PbConflictResolventTest {
 
             assertTrue(native.explanationState.learned.store.any { it is PseudoBooleanPropagator }, "mode=$mode")
             assertTrue(consumed, "mode=$mode")
-            assertTrue(native.learnedLifecycle().getValue("learningPbAdmitted") > 0L, "mode=$mode")
-            assertTrue(native.learnedLifecycle().getValue("learningPbConsumed") > 0L, "mode=$mode")
             if (mode == 3) {
                 assertTrue(restarted)
                 shared.popTo(0)
@@ -294,43 +305,6 @@ class PbConflictResolventTest {
         armed = false
         assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.Bool(Lit.make(1, false))))
         assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(cp.lastConflict?.learnedClause)
-    }
-
-    @Test
-    fun `a conflict beyond sixty four decisions should learn a PB row`() {
-        val native = PropagationSession(Problem(75, 0, emptyArray(), arrayOf(
-            Cardinality(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true), Lit.make(4, true)),
-                min = 2, max = 4),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(3, false))),
-        )), pbLearning = true)
-        repeat(70) { assertIs<PropagationResult.Implied>(native.pinBool(it + 5, true)) }
-        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
-
-        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(1, false))
-
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
-        assertEquals(71, learned.backjumpLevel)
-    }
-
-    @Test
-    fun `learning should continue beyond sixty four retained PB rows`() {
-        val native = PropagationSession(Problem(8, 0, emptyArray(), arrayOf(
-            Cardinality(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(3, true), Lit.make(4, true)),
-                min = 2, max = 4),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(2, false))),
-            Clause(intArrayOf(Lit.make(1, true), Lit.make(3, false))),
-        )), pbLearning = true)
-        repeat(80) { index ->
-            native.addLearnedPb(longArrayOf(index + 2L, 1, 1), intArrayOf(Lit.make(5, true), Lit.make(6, true),
-                Lit.make(7, true)), 2, lbd = 3)
-        }
-        assertEquals(80, native.learnedClauseCount)
-        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
-
-        val conflict = assertIs<PropagationResult.Unsat>(native.pinBool(1, false))
-
-        assertIs<ConflictAnalyzer.AnalysisResult.LearnedPb>(conflict.learnedClause)
     }
 
     @Test

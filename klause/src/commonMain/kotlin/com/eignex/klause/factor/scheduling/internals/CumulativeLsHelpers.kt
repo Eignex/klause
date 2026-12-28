@@ -99,21 +99,16 @@ fun applyCumulativeResDelta(ls: CumulativeLsState, s: Long, d: Long, oldR: Long,
 
 /** Overage Δ when capacity changes; full O(horizon) rescan. */
 fun cumulativeCapacityDelta(ls: CumulativeLsState, newCap: Long): Long {
-    val usage = ls.usage
-    val oldCap = ls.cap
-    if (newCap == oldCap) return 0
+    if (newCap == ls.cap) return 0
     var newOv = 0L
-    for (u in usage) if (u > newCap) newOv += u - newCap
+    for (u in ls.usage) if (u > newCap) newOv += u - newCap
     return newOv - ls.overage
 }
 
 /** Applies a capacity change to [newCap] in place; rescans the usage array to recompute overage. */
 fun applyCumulativeCapacityDelta(ls: CumulativeLsState, newCap: Long) {
-    if (newCap == ls.cap) return
-    var newOv = 0L
-    for (u in ls.usage) if (u > newCap) newOv += u - newCap
+    ls.overage += cumulativeCapacityDelta(ls, newCap)
     ls.cap = newCap
-    ls.overage = newOv
 }
 
 // Moves one task's footprint in place. Only a move that keeps the load shifts the symmetric difference; any other

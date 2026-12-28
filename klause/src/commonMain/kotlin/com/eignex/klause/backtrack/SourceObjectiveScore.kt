@@ -9,52 +9,12 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
+import com.eignex.klause.util.ceilingDouble
 import com.eignex.util.numbers.BigFraction
-import kotlin.math.nextDown
-import kotlin.math.nextUp
 
 internal class SourceObjectiveScore(reported: Double, val exact: BigFraction? = null) {
-    val pruningBound: Double = exact?.let { exactDoubleCeiling(it, reported) } ?: reported
+    val pruningBound: Double = exact?.ceilingDouble() ?: reported
     val display: Double = exact?.toDouble()?.takeIf { it.isFinite() } ?: pruningBound
-}
-
-private fun exactDoubleCeiling(exact: BigFraction, reported: Double): Double {
-    if (exact.isZero) return 0.0
-    val approximation = exact.toDouble().takeIf { it.isFinite() } ?: reported
-    if (approximation.isFinite()) {
-        var ceiling = approximation
-        repeat(4) {
-            if (checkNotNull(BigFraction.ofDouble(ceiling)) < exact) {
-                ceiling = ceiling.nextUp()
-                if (!ceiling.isFinite()) return ceiling
-            } else {
-                val predecessor = ceiling.nextDown()
-                if (!predecessor.isFinite() || checkNotNull(BigFraction.ofDouble(predecessor)) < exact) {
-                    return ceiling
-                }
-                ceiling = predecessor
-            }
-        }
-    }
-    val magnitude = if (exact.signum() < 0) exact.negated() else exact
-    // Dividing separately rounded numerator and denominator need not enclose the rational.
-    var below = 0L
-    var above = Double.POSITIVE_INFINITY.toRawBits()
-    while (above - below > 1L) {
-        val middle = below + (above - below) / 2L
-        if (checkNotNull(BigFraction.ofDouble(Double.fromBits(middle))) < magnitude) {
-            below = middle
-        } else {
-            above = middle
-        }
-    }
-    if (exact.signum() > 0) return Double.fromBits(above)
-    val aboveValue = Double.fromBits(above)
-    return if (aboveValue.isFinite() && BigFraction.ofDouble(aboveValue) == magnitude) {
-        -aboveValue
-    } else {
-        -Double.fromBits(below)
-    }
 }
 
 internal fun exactSourceObjective(

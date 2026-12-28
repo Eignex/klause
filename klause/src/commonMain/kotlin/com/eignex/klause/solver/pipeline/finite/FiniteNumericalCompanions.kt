@@ -2,7 +2,6 @@
 
 package com.eignex.klause.solver.pipeline.finite
 
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.bnb.linear.verifyTerminal
 import com.eignex.klause.engine.PortfolioLifecycleKind
@@ -12,17 +11,18 @@ import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.rationalBound
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.ObjectiveSense
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.CompanionRole
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LINEAR_MIP_COP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioScenario
@@ -50,17 +50,22 @@ import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.neighborhood.exactNeighborhoodWorker
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
-import com.eignex.klause.solver.objective.floorDouble
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.plan.PreparedSourcePlan
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.autoArms
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.floorDouble
 import com.eignex.util.numbers.BigFraction
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
+
+private fun isAutomaticCompanionArmCount(scenario: PortfolioScenario): Boolean =
+    scenario.arms == autoArms(scenario.cores) ||
+        (scenario.cores == 1 && scenario.arms == LINEAR_MIP_COP_DEFAULT_ARMS)
 
 internal fun finiteNumericalCompanionEligibility(
     problem: BakedProblem,
@@ -81,9 +86,9 @@ internal fun finiteNumericalCompanionEligibility(
     val declines = buildList {
         if (scenario.kind != Kind.COP || objective == null) add("canonical-objective-required")
         if (scenario.engine != EngineMix.MIXED) add("mixed-pool-required")
-        if (scenario.explicitArms || scenario.arms != autoArms(scenario.cores) || scenario.btPool != null ||
-            scenario.lsPool != null || scenario.btEdit != null || scenario.annotationArm != null
-        ) add("explicit-finite-recipe")
+        if (scenario.explicitArms || !isAutomaticCompanionArmCount(scenario) || scenario.customArms) {
+            add("explicit-finite-recipe")
+        }
         if (problem.numIntVars == 0 || problem.numRealVars == 0 || problem.numBoolVars != 0) {
             add("integer-continuous-fragment-required")
         }
@@ -123,9 +128,9 @@ internal fun numericalJointRepairEligibility(
         if (scenario.kind != Kind.COP || objective == null) add("canonical-objective-required")
         if (scenario.engine != EngineMix.MIXED) add("mixed-pool-required")
         // An explicit recipe names its whole worker set.
-        if (scenario.explicitArms || scenario.arms != autoArms(scenario.cores) || scenario.btPool != null ||
-            scenario.lsPool != null || scenario.btEdit != null || scenario.annotationArm != null
-        ) add("explicit-finite-recipe")
+        if (scenario.explicitArms || !isAutomaticCompanionArmCount(scenario) || scenario.customArms) {
+            add("explicit-finite-recipe")
+        }
         // Without both parts there is no residual for the LP to complete.
         if (problem.numIntVars + problem.numBoolVars == 0 || problem.numRealVars == 0) {
             add("integer-continuous-fragment-required")
@@ -165,8 +170,7 @@ internal class FiniteNumericalCompanions private constructor(
     private val onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
     private val onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
     private val reproducible: Boolean = false,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpTuning: LpTuning = LpTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
     class Preparation(val companions: FiniteNumericalCompanions?, val elapsedNanos: Long)
 
@@ -257,8 +261,7 @@ internal class FiniteNumericalCompanions private constructor(
                         comparison.cutoff?.toString(), candidate?.toString(), disposition))
                 }
             },
-            bnbTuning = bnbTuning,
-            lpTuning = lpTuning))
+            tuning = tuning))
         return exactNeighborhoodWorker(FiniteCompanionArms.JOINT_REPAIR, arm, ArmFamily.LocalSearch, objective,
             limits.cancellation, limits.timeout, { repair.exhausted },
             open = { repair.search(adaptive = false, seed = slot.seed) })
@@ -286,9 +289,9 @@ internal class FiniteNumericalCompanions private constructor(
                 }, observeExternalIncumbents = true,
                 gap = gap, useSourceGap = false,
                 proofLearning = true,
-                solveContext = { LpSolveContext.Production.copy(tuning = lpTuning.engine) },
-                bnbTuning = bnbTuning,
-                lpTuning = lpTuning)
+                solveContext = { LpSolveContext.Production.copy(tuning = tuning.lp.engine) },
+                bnbTuning = tuning.bnb,
+                lpTuning = tuning.lp)
             private var result: MinimizeResult? = null
             private var closed = false
             override val isDone: Boolean get() = result != null
@@ -325,8 +328,7 @@ internal class FiniteNumericalCompanions private constructor(
             onComparison: ((SearchEvent.CompanionComparison) -> Unit)? = null,
             onObservation: ((Long, JointRepairObservation) -> Unit)? = null,
             reproducible: Boolean = false,
-            bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-            lpTuning: LpTuning = LpTuning.DEFAULT,
+            tuning: EngineTuning = EngineTuning.DEFAULT,
         ): Preparation {
             val started = clock.markNow()
             val context = captureContext(model, objective, cancellation)
@@ -335,8 +337,7 @@ internal class FiniteNumericalCompanions private constructor(
                     onComparison = onComparison,
                     onObservation = onObservation,
                     reproducible = reproducible,
-                    bnbTuning = bnbTuning,
-                    lpTuning = lpTuning)
+                    tuning = tuning)
             }
             return Preparation(companions, started.elapsedNow().inWholeNanoseconds)
         }
@@ -353,7 +354,7 @@ internal fun finiteNumericalCompletion(result: LinearOptimizationResult, context
     // A verified relaxation proof uses the finite working coordinates and objective.
     if (result.verifyTerminal(context, cancellation, gap = gap) is Verification.Accepted) {
         if (result.gapClosed) {
-            val bound = ((requireNotNull(result.bound).claim as SourceClaim.Bound).value as SourceValue.Rational).value
+            val bound = requireNotNull(result.bound?.rationalBound)
             val proved = gap?.proved(bound) ?: bound
             val value = requireNotNull(result.value)
             return MinimizeResult.Optimal(requireNotNull(result.incumbent), value.toDouble(),

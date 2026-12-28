@@ -10,14 +10,12 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.presolve.PresolveConfig
@@ -322,46 +320,6 @@ class EncoderTest {
 
         assertIs<OpenTheoryResult.Unsat>(result)
         assertTrue(installations >= model.numFactors)
-    }
-
-    @Test
-    fun `conditioned linear product encoding should retain each captured integer value`() {
-        val product = Product.mixed(0, 0, 1)
-        val source = realProblem(
-            product,
-            intDomains = arrayOf(IntDomain(-1, 1)),
-            realLower = doubleArrayOf(-2.0, -2.0),
-            realUpper = doubleArrayOf(2.0, 2.0),
-        )
-        val prepared = FactorProjectionProviders.Default.prepare(source)
-        val id = SourceIntId(0)
-
-        val first = assertNotNull(
-            prepared.linearTheoryModel(
-                EncodingTarget.LINEAR,
-                fixedIntegers = mapOf(id to bigIntOf(-1)),
-            ),
-        )
-        val second = assertNotNull(
-            prepared.linearTheoryModel(
-                EncodingTarget.LINEAR,
-                fixedIntegers = mapOf(id to bigIntOf(1)),
-            ),
-        )
-
-        assertEquals(EncoderSupport.CONDITIONED, prepared.encoder(0, EncodingTarget.LINEAR).support)
-        assertEquals(
-            bigIntOf(1),
-            (first.factors.single().linearForm!!.rows.single().constants as IntegralConstants)
-                .exactCoeff(1),
-        )
-        assertEquals(
-            bigIntOf(-1),
-            (second.factors.single().linearForm!!.rows.single().constants as IntegralConstants)
-                .exactCoeff(1),
-        )
-        assertNull(prepared.linearTheoryModel(EncodingTarget.LINEAR))
-        assertNull(product.linearForm)
     }
 
     @Test

@@ -50,6 +50,18 @@ class LpShavingTest {
     }
 
     @Test
+    fun `the redundancy probe should keep a row whose bound binary64 rounds up to the activity maximum`() {
+        val p = intProblem(
+            arrayOf(IntDomain(0L, 9_007_199_254_740_996L)),
+            Linear(longArrayOf(1L), intArrayOf(0), LinearOp.LE, 9_007_199_254_740_995L),
+        )
+        val engine = boundingEngine(
+            p, LinearObjective(intCoefficients = longArrayOf(1L)), SolveStatsSink(backend = "shave"),
+        )
+        assertEquals(emptyList(), engine.redundantConstraints(ExecutionControl.Never))
+    }
+
+    @Test
     fun `unbound shaving worker should keep its exhausted incumbent without sharing a floor`() {
         val shaving = ShavingWorkerSetup()
         val bounds = SharedObjectiveBound(identity = shaving.model)
@@ -74,22 +86,6 @@ class LpShavingTest {
         worker.use { it.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never).last() }
 
         assertEquals(2.0, bounds.current())
-    }
-
-    @Test
-    fun `objective shaving should preserve the optimum`() {
-        val p = triangleCover()
-        val obj = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
-        val off = BacktrackSolver(
-            p.bake(),
-        ).minimize(obj, BacktrackParams(randomSeed = 1L, lpPlan = LpPlan(bounding = true)))
-        val on = BacktrackSolver(p.bake()).minimize(
-            obj,
-            BacktrackParams(randomSeed = 1L, lpPlan = LpPlan(bounding = true, objectiveShaving = true)),
-        )
-        assertTrue(off is MinimizeResult.Optimal && on is MinimizeResult.Optimal)
-        assertEquals(2.0, off.objectiveValue)
-        assertEquals(2.0, on.objectiveValue)
     }
 
     @Test

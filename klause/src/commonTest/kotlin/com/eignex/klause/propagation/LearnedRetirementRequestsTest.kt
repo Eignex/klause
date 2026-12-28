@@ -84,30 +84,6 @@ class LearnedRetirementRequestsTest {
     }
 
     @Test
-    fun `protected requests should allow later eligible requests to advance`() {
-        for (native in listOf(false, true)) {
-            val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = native)
-            session.addLearnedClause(Clause(intArrayOf(0, 2)), 9)
-            session.addLearnedClause(Clause(intArrayOf(4, 6)), 9)
-            session.addLearnedClause(Clause(intArrayOf(1)), 1, permanent = true)
-            for (index in 0..1) {
-                val handle = assertNotNull(session.queueLearnedRetirement(index, session.learnedRetirementGeneration,
-                    256L, 256L, 1_024L, { false }).handle)
-                session.authorizeLearnedRetirement(handle, true, 256L, 256L) { false }
-            }
-
-            val protected = session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
-            val retired = session.advanceLearnedRetirements(256L, 256L, { false }, publicationPending = false)
-
-            assertEquals(LearnedRetirementStatus.ProtectedFloor, protected.status)
-            assertEquals(LearnedRetirementStatus.Retired, retired.status)
-            assertTrue(session.isLearnedClause(0))
-            assertFalse(session.isLearnedClause(1))
-            assertTrue(session.hasLearnedRetirementContinuation)
-        }
-    }
-
-    @Test
     fun `cancellation after the debit should preserve an authorized request`() {
         for (native in listOf(false, true)) {
             val session = clauseSession(4, Clause(intArrayOf(4, 6)), nativeSat = native)

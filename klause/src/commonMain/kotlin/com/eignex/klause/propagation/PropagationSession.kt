@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.search.BranchingState
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.stats.ValueOrderingStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -17,6 +18,7 @@ import com.eignex.klause.util.PagedByteColumn
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.awaitResult
+import com.eignex.klause.util.partitionPoint
 import com.eignex.klause.util.pollStop
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
@@ -168,10 +170,22 @@ class PropagationSession private constructor(
             state.unassignListener = value
         }
 
-    internal var retractingListener: ((Int) -> Unit)?
+    internal var primitiveUnassignListener: VariableUndoListener?
+        get() = state.primitiveUnassignListener
+        set(value) {
+            state.primitiveUnassignListener = value
+        }
+
+    internal var retractingListener: VariableUndoListener?
         get() = state.retractingListener
         set(value) {
             state.retractingListener = value
+        }
+
+    internal var flatBoolPhaseSink: ByteArray?
+        get() = state.flatBoolPhaseSink
+        set(value) {
+            state.flatBoolPhaseSink = value
         }
 
     // `levelStates[L]` is the mark after level `L`'s fixpoint; index 0 is post-bake.
@@ -226,10 +240,16 @@ class PropagationSession private constructor(
 
     // Decision pins only. Implied facts are read from `state`.
     // `trail` entries are `v` (bool) or `numBoolVars + v` (int).
+    private var denseNativeBoolPins =
+        if (preparedBuffers == null && state.nativeEngine != null && state.assignments.denseTruth != null) {
+            ByteArray(problem.numBoolVars)
+        } else null
     private val nativeBoolPins =
-        if (preparedBuffers == null && state.nativeEngine != null) PagedByteColumn(problem.numBoolVars) else null
+        if (preparedBuffers == null && state.nativeEngine != null && denseNativeBoolPins == null) {
+            PagedByteColumn(problem.numBoolVars)
+        } else null
     private val boolPinned = preparedBuffers?.boolPinned
-        ?: if (nativeBoolPins == null) IntArray(problem.numBoolVars) { -1 } else null
+        ?: if (denseNativeBoolPins == null && nativeBoolPins == null) IntArray(problem.numBoolVars) { -1 } else null
 
     private val intPinnedSet: BooleanArray = preparedBuffers?.intPinnedSet ?: (BooleanArray(problem.numIntVars))
     private val intPinnedVal: LongArray = preparedBuffers?.intPinnedVal ?: (LongArray(problem.numIntVars))
@@ -239,11 +259,18 @@ class PropagationSession private constructor(
     private var scopedLearnedAssertion = false
 
     private fun decisionBoolPin(variable: Int): Int {
+        val dense = denseNativeBoolPins
+        if (dense != null) return dense[variable].toInt() - 1
         val native = nativeBoolPins
         return if (native != null) native[variable].toInt() - 1 else checkNotNull(boolPinned)[variable]
     }
 
     private fun setDecisionBoolPin(variable: Int, value: Int) {
+        val dense = denseNativeBoolPins
+        if (dense != null) {
+            dense[variable] = (value + 1).toByte()
+            return
+        }
         val native = nativeBoolPins
         if (native != null) native[variable] = (value + 1).toByte()
         else checkNotNull(boolPinned)[variable] = value
@@ -293,10 +320,33 @@ class PropagationSession private constructor(
         state.work += count
     }
 
-    internal val rootProbeVariableCount: Int get() = problem.numBoolVars + state.atoms.intVar.size
+    internal val numBoolVars: Int get() = retainedState?.numBoolVars ?: problem.numBoolVars
+
+    internal fun growBoolVars(newCount: Int) {
+        if (newCount <= numBoolVars) return
+        check(usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0)
+        state.growBoolVars(newCount)
+        denseNativeBoolPins?.let { pins ->
+            if (newCount > pins.size) denseNativeBoolPins = pins.copyOf(maxOf(newCount, pins.size * 2))
+        }
+        nativeBoolPins?.grow(newCount)
+    }
+
+    internal fun addIncrementalRootClause(literals: IntArray): PropagationResult {
+        check(usesNativeSat && problem.numIntVars == 0 && problem.numRealVars == 0)
+        bakedUnsat?.let { return it }
+        if (literals.isEmpty()) {
+            return PropagationResult.Unsat(conflictLevels = emptyIntArray()).also { bakedUnsat = it }
+        }
+        return registerAndPropagate(base = state.undoTop, reportImplied = true) {
+            state.addIncrementalClause(literals)
+        }
+    }
+
+    internal val rootProbeVariableCount: Int get() = numBoolVars + state.atoms.intVar.size
 
     internal fun canProbeRootAtom(variable: Int): Boolean =
-        state.atoms.kind[variable - problem.numBoolVars] != AtomKind.EQ
+        state.atoms.kind[variable - numBoolVars] != AtomKind.EQ
 
     internal fun rootSourceClauseSize(factor: Int): Int {
         if (simplifiedRootSources?.contains(factor) == true) return 0
@@ -318,7 +368,7 @@ class PropagationSession private constructor(
             } else (projection.enginePropagators[factor] as? ClausePropagator)?.literals
             if (literals == null || literals.size > limit) return null
             state.work += literals.size
-            if (!literals.all { lit -> Lit.variable(lit) < problem.numBoolVars }) {
+            if (!literals.all { lit -> Lit.variable(lit) < numBoolVars }) {
                 return null
             }
             return literals
@@ -329,7 +379,7 @@ class PropagationSession private constructor(
         if (size > limit) return null
         state.work += size.toLong() * (if (usesNativeSat) 2L else 1L)
         val literals = learnedClauseLiterals(index)
-        val variables = if (includeAtoms) rootProbeVariableCount else problem.numBoolVars
+        val variables = if (includeAtoms) rootProbeVariableCount else numBoolVars
         if (!literals.all { lit -> Lit.variable(lit) < variables }) {
             return null
         }
@@ -387,8 +437,8 @@ class PropagationSession private constructor(
 
     private val impliedIntUndo: IntArray = preparedBuffers?.impliedIntUndo ?: (IntArray(problem.numIntVars) { -1 })
     private fun encBool(v: Int): Int = v
-    private fun encInt(v: Int): Int = problem.numBoolVars + v
-    private fun trailIsBool(enc: Int): Boolean = enc < problem.numBoolVars
+    private fun encInt(v: Int): Int = numBoolVars + v
+    private fun trailIsBool(enc: Int): Boolean = enc < numBoolVars
 
     /**
      * The clause forbidding the exact total assignment `(bools, ints)`. Unlike blocking the decisions, it also
@@ -722,6 +772,10 @@ class PropagationSession private constructor(
     /** Current bool value: pinned by decision OR forced by propagation. `null` = free. */
     fun boolValue(v: Int): Boolean? = state.boolValues[v]
 
+    internal fun boolAssignedAt(v: Int): Boolean = state.assignments.assignedAt(v)
+
+    internal fun boolValueAt(v: Int): Boolean = state.assignments.valueAt(v)
+
     internal inline fun forEachAssignedBool(action: (Int, Boolean) -> Unit) {
         explanationState.assignments.forEachAssigned(action)
     }
@@ -739,9 +793,18 @@ class PropagationSession private constructor(
         leafColumns = columns
     }
 
-    internal fun needsBoolDecision(v: Int): Boolean = state.boolValues[v] == null && leafColumns?.bool(v) != true
+    internal fun needsBoolDecision(v: Int): Boolean = !state.assignments.assignedAt(v) && leafColumns?.bool(v) != true
 
     internal fun needsIntDecision(v: Int): Boolean = !state.intDomains[v].isFixed && leafColumns?.int(v) != true
+
+    // One view per session: a heuristic that keeps an order heap detects a new solve by the identity of its state.
+    internal val branchingState: BranchingState = object : BranchingState {
+        override val numBoolVars: Int get() = this@PropagationSession.numBoolVars
+        override val numIntVars: Int get() = problem.numIntVars
+        override fun needsBoolDecision(variable: Int): Boolean =
+            this@PropagationSession.needsBoolDecision(variable)
+        override fun needsIntDecision(variable: Int): Boolean = this@PropagationSession.needsIntDecision(variable)
+    }
 
     internal val explanationState: PropagationState get() = state
 
@@ -753,7 +816,7 @@ class PropagationSession private constructor(
         var fixed = 0
         val reasons = state.booleanReasons
         val pins = state.assignments
-        for (v in 0 until problem.numBoolVars) if (pins.assignedAt(v) && reasons.levelAt(v) <= 0) fixed++
+        for (v in 0 until numBoolVars) if (pins.assignedAt(v) && reasons.levelAt(v) <= 0) fixed++
         for (v in 0 until problem.numIntVars) {
             val d = state.intDomains[v]
             if (d.min == d.max && state.intLevel[v] <= 0) fixed++
@@ -764,7 +827,7 @@ class PropagationSession private constructor(
     /** Variables fixed right now: bools with a value and ints down to one. Visits every variable. */
     fun fixedVariableCount(): Int {
         var fixed = 0
-        for (v in 0 until problem.numBoolVars) if (state.boolValues[v] != null) fixed++
+        for (v in 0 until numBoolVars) if (state.boolValues[v] != null) fixed++
         for (v in 0 until problem.numIntVars) {
             val d = state.intDomains[v]
             if (d.min == d.max) fixed++
@@ -995,8 +1058,8 @@ class PropagationSession private constructor(
         check(canSimplifyRoot)
         val variable = Lit.variable(literal)
         val positive = Lit.isPositive(literal)
-        if (variable < problem.numBoolVars) return probeBool(variable, positive)
-        val atom = variable - problem.numBoolVars
+        if (variable < numBoolVars) return probeBool(variable, positive)
+        val atom = variable - numBoolVars
         val intVar = state.atoms.intVar[atom]
         val threshold = state.atoms.threshold[atom]
         val kind = state.atoms.kind[atom]
@@ -1196,7 +1259,7 @@ class PropagationSession private constructor(
                 trueWeight >= learned.degree
             }
             is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> try {
-                (learned.row.guard != Lit.NONE && state.litTruth(learned.row.guard) == false) ||
+                learned.row.guards.any { state.integerGuardTruthAt(it) == false } ||
                     learned.row.maximum(state) <= learned.row.bound
             } catch (_: CheckedLongOverflowException) {
                 false
@@ -1261,6 +1324,7 @@ class PropagationSession private constructor(
             "an objective cutoff row must cover every objective term"
         }
         if (native != null) {
+            state.enableBoolPositionTracking()
             val terms = CutoffBoolTerms(bools.toIntArray(), LongArray(bools.size) { boolWeights[bools[it]] })
             native.objectiveCutoff = NativeObjectiveCutoff(state, terms, boolWeights)
             return
@@ -1346,7 +1410,10 @@ class PropagationSession private constructor(
 
     private fun implyAtCurrentLevel(apply: () -> Boolean): PropagationResult {
         if (decisionLevel == 0) recordScopedAssertion()
-        bakedUnsat?.let { return it }
+        return bakedUnsat ?: propagateAtCurrentLevel(apply)
+    }
+
+    private inline fun propagateAtCurrentLevel(apply: () -> Boolean): PropagationResult {
         val base = state.undoTop
         state.currentFactor = -1
         state.currentLevel = decisionLevel
@@ -1365,15 +1432,7 @@ class PropagationSession private constructor(
     internal fun propagatePendingUnits(): PropagationResult {
         bakedUnsat?.let { return it }
         val pending = state.nativeEngine?.hasPendingUnits ?: state.learned.unitsPending
-        if (!pending) return PropagationResult.Implied.EMPTY
-        val base = state.undoTop
-        state.currentFactor = -1
-        state.currentLevel = decisionLevel
-        val conflict = state.runToFixpoint(allFactors = false, cancellation = cancellation)
-        if (conflict != null) return revertAndUnsat(conflict)
-        if (state.runCancelled) return PropagationResult.Implied.EMPTY
-        levelStates[levelTop - 1] = state.mark()
-        return impliedSince(base)
+        return if (pending) propagateAtCurrentLevel { true } else PropagationResult.Implied.EMPTY
     }
 
     /** Request a bounded learned-store compaction, preserving permanent, live and historical reasons.
@@ -1421,10 +1480,10 @@ class PropagationSession private constructor(
     internal val activeLearnedClauseCount: Int
         get() = retainedState?.let { it.nativeEngine?.activeCount ?: it.learned.activeCount } ?: 0
 
-    // The rows a cap counts: native counts every active clause, the general store only rows that may retire.
+    // The rows a cap counts: native excludes incremental model clauses, general excludes permanent rows.
     internal val reducibleLearnedClauseCount: Int
         get() = retainedState?.let { state ->
-            state.nativeEngine?.activeCount ?: state.learned.let {
+            state.nativeEngine?.let { it.activeCount - it.incrementalCount } ?: state.learned.let {
                 it.activeCount - it.permanentClauseCount - it.permanentArithmeticCount
             }
         } ?: 0
@@ -1568,6 +1627,11 @@ class PropagationSession private constructor(
     /** Admission keys issued so far; each learned row takes the next one, so this counts admissions. */
     internal val learnedAdmissions: Long get() = retainedState?.nextLearnedAdmissionKey ?: 0L
 
+    // Admissions since the last cap pass over the learned store finished; unbounded before the first.
+    internal val learnedAdmissionsSincePass: Long
+        get() = retainedState?.takeIf { it.learnedCapPassAdmissions >= 0L }
+            ?.let { it.nextLearnedAdmissionKey - it.learnedCapPassAdmissions } ?: Long.MAX_VALUE
+
     /** Admission key bound below which every own row was offered to the last glue export. */
     internal val exportedLearnedAdmissions: Long get() = retainedState?.exportedLearnedAdmissions ?: 0L
 
@@ -1602,7 +1666,6 @@ class PropagationSession private constructor(
         maxScratchBytes: Long,
         cancelled: () -> Boolean,
         canDrop: (Int) -> Boolean = { true },
-        nativePolicy: NativeCapConfiguration? = null,
         polling: StopPolling? = null,
         references: LearnedReferenceScope? = null,
         retiredPerMille: Int = 0,
@@ -1615,7 +1678,7 @@ class PropagationSession private constructor(
         ) return 0
         val polled = cleanupCancellation(cancelled, polling)
         val retired = state.nativeEngine?.maintainCapWindow(cap, maxWork, maxScratchBytes, polled, canDrop, keep,
-            nativePolicy, retiredPerMille) ?: state.maintainGeneralCapWindow(cap, maxWork, maxScratchBytes, polled,
+            retiredPerMille) ?: state.maintainGeneralCapWindow(cap, maxWork, maxScratchBytes, polled,
             canDrop, keep, references, retiredPerMille)
         if (retired > 0) learnedClauseRevision++
         return retired
@@ -1630,7 +1693,7 @@ class PropagationSession private constructor(
     // Whether every literal of a false clause is false at level 0, so the clause refutes the root itself; analysis
     // learns nothing from such a clause.
     internal fun refutesRoot(clause: IntArray): Boolean {
-        val bools = problem.numBoolVars
+        val bools = numBoolVars
         for (literal in clause) {
             val variable = Lit.variable(literal)
             val level = if (variable < bools) state.booleanReasons.levelAt(variable)
@@ -1762,7 +1825,7 @@ class PropagationSession private constructor(
             for (offset in 0 until size) {
                 scratch[offset] = native?.literalOf(index, offset) ?: checkNotNull(generalLiterals)[offset]
             }
-            if ((0 until size).any { Lit.variable(scratch[it]) >= problem.numBoolVars }) continue
+            if ((0 until size).any { Lit.variable(scratch[it]) >= numBoolVars }) continue
             scratch.sort(0, size)
             if (retained.any {
                     state.work += 1L + minOf(it.literals.size, size)
@@ -1862,7 +1925,7 @@ class PropagationSession private constructor(
             )
         ) return null
         if (cancelled()) return null
-        if (exportBoolVarLimit < problem.numBoolVars) {
+        if (exportBoolVarLimit < numBoolVars) {
             out.retainAll { clause -> clause.boolLits.all { Lit.variable(it) < exportBoolVarLimit } }
         }
         state.exportedLearnedAdmissions = state.nextLearnedAdmissionKey
@@ -1873,28 +1936,12 @@ class PropagationSession private constructor(
     private fun firstLearnedIndexAtLeast(minAdmissionKey: Long, count: Int): Int {
         if (minAdmissionKey <= 0L || count == 0) return 0
         if (learnedClauseAdmission(count - 1) < minAdmissionKey) return count
-        var lo = 0
-        var hi = count
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (learnedClauseAdmission(mid) < minAdmissionKey) lo = mid + 1 else hi = mid
-        }
-        return lo
+        return partitionPoint(0, count) { learnedClauseAdmission(it) < minAdmissionKey }
     }
 
     private fun findLearnedIndexByAdmission(admissionKey: Long, endExclusive: Int): Int {
-        var lo = 0
-        var hi = endExclusive - 1
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            val key = learnedClauseAdmission(mid)
-            when {
-                key < admissionKey -> lo = mid + 1
-                key > admissionKey -> hi = mid - 1
-                else -> return mid
-            }
-        }
-        return -1
+        val index = partitionPoint(0, endExclusive) { learnedClauseAdmission(it) < admissionKey }
+        return if (index < endExclusive && learnedClauseAdmission(index) == admissionKey) index else -1
     }
 
     private fun exportGlueClauseAt(
@@ -1980,7 +2027,7 @@ class PropagationSession private constructor(
     internal fun asSharedClause(lits: IntArray, lbd: Int): SharedClause = asSharedClause(lits, lbd, null)
 
     private fun asSharedClause(lits: IntArray, lbd: Int, key: Long?): SharedClause {
-        val numBool = problem.numBoolVars
+        val numBool = numBoolVars
         var boolCount = 0
         for (lit in lits) if (Lit.variable(lit) < numBool) boolCount++
         val bools = if (boolCount == 0) emptyIntArray() else IntArray(boolCount)
@@ -2213,7 +2260,7 @@ class PropagationSession private constructor(
     // Ascending id iteration yields sorted arrays directly. Only `seed` uses it; pushes use `impliedSince`.
     private fun computeImplied(): PropagationResult.Implied {
         val bKeys = IntArrayList(initialCapacity = 8)
-        for (v in 0 until problem.numBoolVars) {
+        for (v in 0 until numBoolVars) {
             if (state.boolValues[v] == null || decisionBoolPin(v) != -1) continue
             bKeys.add(v)
         }

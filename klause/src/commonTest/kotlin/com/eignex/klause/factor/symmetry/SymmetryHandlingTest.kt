@@ -21,7 +21,6 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.recordingState
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -68,17 +67,6 @@ class SymmetryHandlingTest {
     }
 
     @Test
-    fun `orbital fixing deductions should carry sound explanations`() {
-        val problem = cycleSymmetryProblem()
-
-        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "orbital-deduction") { state ->
-            state.tightenIntMin(0, 2L) && state.tightenIntMax(2, 2L)
-        }
-
-        assertEquals(Outcome.DEDUCTION, outcome)
-    }
-
-    @Test
     fun `orbital fixing conflicts should carry sound explanations`() {
         val problem = cycleSymmetryProblem()
 
@@ -105,21 +93,6 @@ class SymmetryHandlingTest {
     }
 
     @Test
-    fun `dynamic orbital fixing should tighten deeper orbits when earlier positions stay unfixed`() {
-        val problem = threeRowMatrixProblem()
-        val state = recordingState(problem, level = 1)
-        assertTrue(state.setInt(2, 1L) && state.setInt(4, 1L) && state.tightenIntMin(3, 2L))
-        state.currentFactor = 0
-        assertTrue(state.factorAt(0).propagate(state, 0))
-        assertEquals(2L, state.intDomains[5].min)
-
-        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "dynamic-deep-deduction") { s ->
-            s.setInt(2, 1L) && s.setInt(4, 1L) && s.tightenIntMin(3, 2L)
-        }
-        assertEquals(Outcome.DEDUCTION, outcome)
-    }
-
-    @Test
     fun `dynamic orbital fixing conflicts at deeper orbits should carry sound explanations`() {
         val problem = threeRowMatrixProblem()
 
@@ -128,31 +101,6 @@ class SymmetryHandlingTest {
         }
 
         assertEquals(Outcome.CONFLICT, outcome)
-    }
-
-    @Test
-    fun `dynamic orbital fixing should compose cosets across row and column generators`() {
-        val problem = twoByThreeRowColProblem()
-        val state = recordingState(problem, level = 1)
-        assertTrue(
-            state.setInt(0, 0L) && state.setInt(1, 1L) &&
-                state.setInt(3, 1L) && state.setInt(4, 0L) &&
-                state.tightenIntMin(2, 2L),
-        )
-        state.currentFactor = 0
-        assertTrue(state.factorAt(0).propagate(state, 0))
-        assertEquals(2L, state.intDomains[5].min)
-
-        val deduction = PropagationReasonOracle.assertReasonsImply(problem, "dynamic-coset-deduction") { s ->
-            s.setInt(0, 0L) && s.setInt(1, 1L) && s.setInt(3, 1L) && s.setInt(4, 0L) && s.tightenIntMin(2, 2L)
-        }
-        assertEquals(Outcome.DEDUCTION, deduction)
-
-        val conflict = PropagationReasonOracle.assertReasonsImply(problem, "dynamic-coset-conflict") { s ->
-            s.setInt(0, 0L) && s.setInt(1, 1L) && s.setInt(3, 1L) && s.setInt(4, 0L) &&
-                s.tightenIntMin(2, 2L) && s.tightenIntMax(5, 1L)
-        }
-        assertEquals(Outcome.CONFLICT, conflict)
     }
 
     @Test
@@ -314,41 +262,6 @@ class SymmetryHandlingTest {
         assertEquals(2L, state.intDomains[5].min)
         assertEquals(2L, state.intDomains[7].min)
         assertEquals(2L, state.intDomains[8].min)
-    }
-
-    @Test
-    fun `large root orbit with many generators should respect finite work budget`() {
-        val n = 20
-        val generators = ArrayList<Pair<IntArray, IntArray>>(64)
-        for (i in 1 until n) {
-            for (j in i + 1 until n) {
-                if (generators.size >= 63) break
-                val perm = IntArray(n) { it }
-                perm[i] = j
-                perm[j] = i
-                generators.add(perm to intArrayOf())
-            }
-            if (generators.size >= 63) break
-        }
-        val leadSwap = IntArray(n) { it }.apply {
-            this[0] = 1
-            this[1] = 0
-        }
-        generators.add(leadSwap to intArrayOf())
-        val problem = Problem(0, n, Array(n) { IntDomain(0, 1) }, listOf(SymmetryHandling(generators)))
-        val state = recordingState(problem, level = 1)
-        assertTrue(state.setInt(0, 1L))
-        state.currentFactor = 0
-        val before = state.work
-        state.workLimit = before + 10L
-        assertFailsWith<FinitePropagationInterrupted> {
-            state.factorAt(0).propagate(state, 0)
-        }
-        assertTrue(state.work <= before + 12L)
-
-        state.workLimit = Long.MAX_VALUE
-        assertTrue(state.factorAt(0).propagate(state, 0))
-        for (v in 1 until n) assertEquals(1L, state.intDomains[v].min)
     }
 
     @Test

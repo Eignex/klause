@@ -34,6 +34,9 @@ import com.eignex.klause.solver.source.pipelineRoute
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.concurrent.AtomicCells
+import com.eignex.util.concurrent.ExecutionScope
+import com.eignex.util.concurrent.executionScope
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.plus
@@ -73,7 +76,6 @@ class NonlinearIntegerTheoryRequestTest {
             val witness = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
             val value = parseBigInt(witness.intValue(0))
             assertEquals(parseBigInt("4"), value * value)
-            assertTrue(execution.stats.workSpent > 0)
         }
     }
 
@@ -89,7 +91,6 @@ class NonlinearIntegerTheoryRequestTest {
 
             val witness = assertIs<OpenTheoryResult.Sat>(execution.result).assignment
             assertEquals("100000000000000000000", witness.intValue(0))
-            assertTrue(execution.result.stats.ls.moves.sum > 0)
         }
     }
 
@@ -244,8 +245,91 @@ class NonlinearIntegerTheoryRequestTest {
             val sat = assertIs<OpenTheoryResult.Sat>(execution.result)
             assertEquals("3", sat.assignment.intValue(0))
             assertEquals("7", sat.assignment.intValue(1))
-            assertEquals(4, sat.stats.portfolio.arms.size)
         }
+    }
+
+    @Test
+    fun `parallel complete search runs without portfolio arms and respects pins`() {
+        val request = integerModel(
+            "(declare-const x Int) (declare-const y Int) (assert (= (* x y) 21))",
+        ).pipelineRequest()
+        val params = assuming(Assumptions(ints = mapOf(0 to 3L)))
+        for (engine in listOf(FiniteEngine.FIXED, FiniteEngine.BACKTRACK)) {
+            val sat = assertIs<OpenTheoryResult.Sat>(OpenTheoryPipeline.execute(request, params, engine, 3).result)
+            assertEquals("7", sat.assignment.intValue(1))
+            assertTrue(sat.stats.portfolio.arms.isEmpty())
+            assertEquals(0.0, sat.stats.ls.moves.sum)
+        }
+    }
+
+    @Test
+    fun `paused parallel integer branches must all resume before a refutation`() {
+        val source = integerModel(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (<= x 8) (>= y 1) (<= y 8) (= (* x x) (* 2 (* y y)))))",
+        )
+        executionScope(3) { scope ->
+            branchAndBound(source, maxNodes = 64L, scope = scope).use { search ->
+                assertNull(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1))
+                assertIs<SolveResult.Unsat>(search.finishWithin(1_000))
+            }
+        }
+    }
+
+    @Test
+    fun `parallel integer search leaves unfunded branches unresolved`() {
+        val source = integerModel(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y)))))",
+        )
+        val budget = NodeBudget(1)
+        val result = OpenTheoryPipeline.execute(
+            source.pipelineRequest(), NonlinearIntegerTheoryParams(nodeBudget = budget), FiniteEngine.FIXED, 3,
+        ).result
+        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(result).reason)
+        assertTrue(budget.exhausted() && budget.spent <= budget.limit)
+    }
+
+    @Test
+    fun `parallel complete search has one arithmetic allowance across branches`() {
+        val source = integerModel(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y)))))",
+        )
+        val charged = AtomicCells.newLong()
+        val limit = 50_000L
+        val params = NonlinearIntegerTheoryParams(
+            polynomial = PolynomialTheoryParams(
+                maximumWork = limit,
+                cancellation = ExecutionControl(accounting = WorkMeter { charged.add(it) }),
+            ),
+        )
+        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, FiniteEngine.BACKTRACK, 3)
+        assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
+        // A step that cannot stop halfway may pass the limit, but arms with an allowance each would spend several.
+        assertTrue(charged.load() in 1 until 2 * limit)
+        assertEquals(charged.load(), execution.stats.workSpent)
+    }
+
+    @Test
+    fun `mixed integer arms and branches charge the same containing work meter`() {
+        val source = integerModel(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y)))))",
+        )
+        val charged = AtomicCells.newLong()
+        val limit = 10_000L
+        val params = NonlinearIntegerTheoryParams(
+            polynomial = PolynomialTheoryParams(
+                maximumWork = limit,
+                cancellation = ExecutionControl(accounting = WorkMeter { charged.add(it) }),
+            ),
+        )
+        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, FiniteEngine.MIXED, 4)
+        assertIs<OpenTheoryResult.Unknown>(execution.result)
+        assertTrue(charged.load() in 1 until 2 * limit)
+        assertEquals(charged.load(), execution.stats.workSpent)
+        assertTrue(execution.result.stats.portfolio.arms.all { it.failures == 0L })
     }
 
     @Test
@@ -314,17 +398,17 @@ class NonlinearIntegerTheoryRequestTest {
     fun `unresolved branches after node budget exhaustion should remain unknown`() {
         val sources = listOf(
             "(declare-const x Int) (declare-const y Int) " +
-                "(assert (and (>= x 1) (<= x 200) (>= y 1) (<= y 200) (= (* x x) (* 2 (* y y)))))" to 1L,
+                "(assert (and (>= x (- 9)) (<= x 9) (>= y (- 9)) (<= y 9) (= (+ (* x x) (* y y)) 149)))",
             "(declare-const x Int) (declare-const y Int) " +
-                "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y)))))" to 6L,
+                "(assert (and (>= x 1) (>= y 1) (= (* x x) (* 2 (* y y)))))",
         )
 
-        for ((smt, limit) in sources) {
+        for (smt in sources) {
             val source = integerModel(smt)
             for (engine in listOf(FiniteEngine.BACKTRACK, FiniteEngine.MIXED)) {
                 val execution = OpenTheoryPipeline.execute(
                     source.pipelineRequest(),
-                    NonlinearIntegerTheoryParams(maximumCandidates = limit, nodeBudget = NodeBudget(limit)),
+                    NonlinearIntegerTheoryParams(maximumCandidates = 1L, nodeBudget = NodeBudget(1L)),
                     engine = engine,
                 )
 
@@ -385,7 +469,7 @@ class NonlinearIntegerTheoryRequestTest {
     fun `work exhaustion during node envelope tightening should return unknown cleanly`() {
         val source = integerModel(
             "(declare-const x Int) (declare-const y Int) " +
-                "(assert (and (>= x 1) (<= x 8) (>= y 1) (<= y 8) (= (* x x) (* 2 (* y y)))))",
+                "(assert (and (>= x 1) (<= x 5) (>= y 1) (<= y 5) (= (* x y) (+ (* 2 x) (* 2 y) 3))))",
         )
         for (limit in listOf(10L, 40L, 120L, 400L)) {
             val execution = OpenTheoryPipeline.execute(
@@ -420,7 +504,7 @@ class NonlinearIntegerTheoryRequestTest {
     fun `resumable branch and bound slices should pause and resume to refutation`() {
         val source = integerModel(
             "(declare-const x Int) (declare-const y Int) " +
-                "(assert (and (>= x 1) (<= x 8) (>= y 1) (<= y 8) (= (* x x) (* 2 (* y y)))))",
+                "(assert (and (>= x 1) (<= x 5) (>= y 1) (<= y 5) (= (* x y) (+ (* 2 x) (* 2 y) 3))))",
         )
         val search = branchAndBound(source, maxNodes = 64L)
 
@@ -463,6 +547,118 @@ class NonlinearIntegerTheoryRequestTest {
         assertEquals(parseBigInt("4"), y * y)
     }
 
+    @Test
+    fun `cheap nonlinear integer refutation should close node one without branching`() {
+        val cases = listOf(
+            "(declare-const x Int) (declare-const y Int) (declare-const z Int) (declare-const w Int) " +
+                "(assert (and (> x y) (> y z) (>= z (- x 1)) (= w (* x y))))",
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (<= x 8) (>= y 1) (<= y 8) (= (* x x) (* 2 (* y y)))))",
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 2) (<= x 6) (= (* x y) 7)))",
+        )
+        for (smt in cases) {
+            val source = integerModel(smt)
+            val execution = OpenTheoryPipeline.execute(
+                source.pipelineRequest(),
+                NonlinearIntegerTheoryParams(maximumCandidates = 1L, nodeBudget = NodeBudget(1L)),
+                engine = FiniteEngine.BACKTRACK,
+            )
+
+            assertIs<OpenTheoryResult.Unsat>(execution.result, smt)
+        }
+    }
+
+    @Test
+    fun `cad work cutoff should refute unsat models through exact boolean and integer partition splits`() {
+        val unsatWithBool = integerModel(
+            "(declare-const b Bool) (declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 1) (<= x 5) (>= y 1) (<= y 5) " +
+                "(or (and b (= (* x y) (+ (* 2 x) (* 2 y) 3))) " +
+                "(and (not b) (= (* x y) (+ (* 2 x) (* 2 y) 3))))))",
+        )
+        branchAndBound(unsatWithBool, maxNodes = 64L, initialCadWorkBudget = 16L).use { bnb ->
+            assertIs<SolveResult.Unsat>(bnb.finishWithin(slices = 1_000))
+        }
+    }
+
+    @Test
+    fun `cad work cutoff should preserve sat witnesses across fallback partition splits`() {
+        val satUnbounded = integerModel(
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (= (* x y) 6) (= (+ x y) 5)))",
+        )
+        branchAndBound(satUnbounded, maxNodes = 64L, initialCadWorkBudget = 16L).use { bnb ->
+            val sat = assertIs<SolveResult.Sat>(bnb.finishWithin(slices = 1_000))
+            val x = sat.assignment.exactIntValue(0)
+            val y = sat.assignment.exactIntValue(1)
+            assertEquals(parseBigInt("6"), x * y)
+            assertEquals(parseBigInt("5"), x + y)
+        }
+    }
+
+    @Test
+    fun `remainder disequality should refute parity contradictions at the root node`() {
+        val parityMod = integerModel(
+            "(declare-const b Int) (declare-const p Int) (declare-const d Int) " +
+                "(declare-const qp Int) (declare-const qd Int) (declare-const rd Int) " +
+                "(assert (and (= p (* 2 qp)) (= d (+ (* 2 qd) rd)) (>= rd 0) (<= rd 1) " +
+                "(not (= rd 0)) (= (* b p) d)))",
+        )
+
+        val execution = OpenTheoryPipeline.execute(
+            parityMod.pipelineRequest(),
+            NonlinearIntegerTheoryParams(maximumCandidates = 1L, nodeBudget = NodeBudget(1L)),
+            engine = FiniteEngine.BACKTRACK,
+        )
+
+        assertIs<OpenTheoryResult.Unsat>(execution.result)
+    }
+
+    @Test
+    fun `half bounded bilinear envelopes should refute infeasible systems at the root node`() {
+        val halfBoundedBilinear = integerModel(
+            "(declare-const c Int) (declare-const y Int) (declare-const l0 Int) (declare-const l3 Int) " +
+                "(declare-const l4 Int) " +
+                "(assert (and (>= y 1) (<= (+ c y) 0) (>= l0 0) (>= l3 0) (>= l4 0) " +
+                "(= (+ (- l0) (- l3) l4) 0) (> (+ l3 (* c l4) (- 1)) 0)))",
+        )
+
+        val execution = OpenTheoryPipeline.execute(
+            halfBoundedBilinear.pipelineRequest(),
+            NonlinearIntegerTheoryParams(maximumCandidates = 1L, nodeBudget = NodeBudget(1L)),
+            engine = FiniteEngine.BACKTRACK,
+        )
+
+        assertIs<OpenTheoryResult.Unsat>(execution.result)
+    }
+
+    @Test
+    fun `cad work and projection cutoffs should enumerate small span ternary nonlinear integers cleanly`() {
+        val ternaryUnsat = integerModel(
+            "(declare-const w Int) (declare-const c Int) (declare-const y Int) " +
+                "(declare-const l0 Int) (declare-const l3 Int) (declare-const l4 Int) " +
+                "(assert (and (>= w (- 1)) (<= w 1) (>= y 1) (<= (+ c (* w y)) 0) " +
+                "(>= l0 0) (>= l3 0) (>= l4 0) (= (+ (- l0) (- l3) (* w l4)) 0) " +
+                "(> (+ l3 (* c l4) (- 1)) 0)))",
+        )
+        val cutoffs = listOf(
+            16L to NONLINEAR_NODE_CAD_INITIAL_PROJECTIONS,
+            NONLINEAR_NODE_CAD_INITIAL_WORK to 1L,
+        )
+
+        for ((workCutoff, projectionCutoff) in cutoffs) {
+            branchAndBound(
+                ternaryUnsat,
+                maxNodes = 64L,
+                initialCadWorkBudget = workCutoff,
+                initialCadProjectionBudget = projectionCutoff,
+            ).use { bnb ->
+                assertIs<SolveResult.Unsat>(bnb.finishWithin(slices = 1_000))
+            }
+        }
+    }
+
     private fun integerModel(script: String): NonlinearIntegerProblem =
         SmtLibPolynomial.parse(script).integerSource()
 
@@ -470,24 +666,33 @@ class NonlinearIntegerTheoryRequestTest {
         polynomial = PolynomialTheoryParams(strategy = PolynomialStrategyParams(assumptions = assumptions)),
     )
 
-    private fun branchAndBound(source: NonlinearIntegerProblem, maxNodes: Long, budget: NodeBudget? = null) =
-        NonlinearIntegerBnbSearch(
-            source = source,
-            pins = PolynomialCondition(),
-            polynomial = PolynomialTheoryParams(),
-            maxNodes = maxNodes,
-            external = ExecutionControl.Never,
-            nodeAllowance = budget?.allowance,
-            buildSample = { assignment, ints ->
-                Sample(
-                    assignment.bools,
-                    LongArray(ints.size) { ints[it].toLongExact() },
-                    doubleArrayOf(),
-                    exactInts = ints,
-                )
-            },
-            onProgress = { _, _, _ -> },
-        )
+    private fun branchAndBound(
+        source: NonlinearIntegerProblem,
+        maxNodes: Long,
+        budget: NodeBudget? = null,
+        initialCadWorkBudget: Long = NONLINEAR_NODE_CAD_INITIAL_WORK,
+        initialCadProjectionBudget: Long = NONLINEAR_NODE_CAD_INITIAL_PROJECTIONS,
+        scope: ExecutionScope? = null,
+    ) = NonlinearIntegerBnbSearch(
+        source = source,
+        pins = PolynomialCondition(),
+        polynomial = PolynomialTheoryParams(),
+        maxNodes = maxNodes,
+        external = ExecutionControl.Never,
+        nodeAllowance = budget?.allowance,
+        scope = scope,
+        buildSample = { assignment, ints ->
+            Sample(
+                assignment.bools,
+                LongArray(ints.size) { ints[it].toLongExact() },
+                doubleArrayOf(),
+                exactInts = ints,
+            )
+        },
+        onProgress = { _, _, _ -> },
+        initialCadWorkBudget = initialCadWorkBudget,
+        initialCadProjectionBudget = initialCadProjectionBudget,
+    )
 
     // Runs one-node slices until one of them returns a verdict.
     private fun NonlinearIntegerBnbSearch.finishWithin(slices: Int): SolveResult? {

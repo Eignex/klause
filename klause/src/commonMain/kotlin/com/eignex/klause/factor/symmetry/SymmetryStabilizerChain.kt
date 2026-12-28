@@ -41,36 +41,18 @@ internal class SymmetryStabilizerChain(
         val depth: Int,
         val gens: List<IntArray>,
     ) {
-        val orbit = IntArrayList()
-        val parentSlot = IntArrayList()
-        val edgeGen = IntArrayList()
-        val slotOf = MutableIntIntMap()
-        var bfsSlot = 0
-        var bfsGen = 0
+        val tree = SchreierTree().apply { rootAt(depth) }
         var treeComplete = gens.isEmpty()
 
         var nextBuilder: StabilizerBuilder? = null
         var nextGens: List<IntArray>? = null
-
-        init {
-            orbit.add(depth)
-            parentSlot.add(-1)
-            edgeGen.add(-1)
-            slotOf.put(depth, 0)
-        }
     }
 
     // Resumable cursor materialising `postPerm ∘ u(slot)` into a single `IntArray(m)` along a Schreier tree path.
-    internal class PendingExtend(
-        val slot: Int,
-        m: Int,
-    ) {
-        var pathSlot: Int = slot
-        val path = IntArrayList()
+    internal class PendingExtend(slot: Int, m: Int) {
+        val product = SchreierPathProduct().apply { start(slot) }
         val perm = IntArray(m)
-        var stage: Int = EXT_PATH
-        var step: Int = 0
-        var elem: Int = 0
+        var postElem = 0
     }
 
     fun seedGenerators(state: PropagationState): List<IntArray> {
@@ -92,55 +74,20 @@ internal class SymmetryStabilizerChain(
         return checkNotNull(levels[depth])
     }
 
-    @Suppress("LongParameterList")
     fun advanceTreeProduct(
         state: PropagationState,
-        parentSlot: IntArrayList,
-        edgeGen: IntArrayList,
+        tree: SchreierTree,
         gens: List<IntArray>,
         postPerm: IntArray?,
         ext: PendingExtend,
     ): IntArray {
-        if (ext.stage == EXT_PATH) {
-            while (ext.pathSlot > 0) {
+        ext.product.advance(state, tree, gens, ext.perm)
+        if (postPerm != null) {
+            while (ext.postElem < m) {
                 state.checkFiniteWork()
-                ext.path.add(edgeGen[ext.pathSlot])
-                ext.pathSlot = parentSlot[ext.pathSlot]
+                ext.perm[ext.postElem] = postPerm[ext.perm[ext.postElem]]
+                ext.postElem++
             }
-            ext.elem = 0
-            ext.stage = EXT_INIT
-        }
-        if (ext.stage == EXT_INIT) {
-            while (ext.elem < m) {
-                state.checkFiniteWork()
-                ext.perm[ext.elem] = ext.elem
-                ext.elem++
-            }
-            ext.step = ext.path.size - 1
-            ext.elem = 0
-            ext.stage = EXT_APPLY_PATH
-        }
-        if (ext.stage == EXT_APPLY_PATH) {
-            while (ext.step >= 0) {
-                val g = gens[ext.path[ext.step]]
-                while (ext.elem < m) {
-                    state.checkFiniteWork()
-                    ext.perm[ext.elem] = g[ext.perm[ext.elem]]
-                    ext.elem++
-                }
-                ext.elem = 0
-                ext.step--
-            }
-            ext.stage = if (postPerm != null) EXT_APPLY_COSET else EXT_DONE
-        }
-        if (ext.stage == EXT_APPLY_COSET) {
-            val post = checkNotNull(postPerm)
-            while (ext.elem < m) {
-                state.checkFiniteWork()
-                ext.perm[ext.elem] = post[ext.perm[ext.elem]]
-                ext.elem++
-            }
-            ext.stage = EXT_DONE
         }
         return ext.perm
     }
@@ -199,30 +146,12 @@ internal class SymmetryStabilizerChain(
 
     private fun completeSchreierTree(state: PropagationState, level: SchreierLevel) {
         if (level.treeComplete) return
-        val gens = level.gens
-        while (level.bfsSlot < level.orbit.size) {
-            val gamma = level.orbit[level.bfsSlot]
-            while (level.bfsGen < gens.size) {
-                state.checkFiniteWork()
-                val gIdx = level.bfsGen
-                val image = gens[gIdx][gamma]
-                if (!level.slotOf.containsKey(image)) {
-                    val newSlot = level.orbit.size
-                    level.orbit.add(image)
-                    level.parentSlot.add(level.bfsSlot)
-                    level.edgeGen.add(gIdx)
-                    level.slotOf.put(image, newSlot)
-                }
-                level.bfsGen++
-            }
-            level.bfsGen = 0
-            level.bfsSlot++
-        }
+        level.tree.grow(state, level.gens)
         level.treeComplete = true
     }
 
     private fun buildNextStabilizer(state: PropagationState, prev: SchreierLevel): List<IntArray> {
-        if (prev.orbit.size <= 1) {
+        if (prev.tree.orbit.size <= 1) {
             prev.nextGens = prev.gens
             return prev.gens
         }
@@ -253,10 +182,7 @@ internal class SymmetryStabilizerChain(
         private val bufA = IntArray(m)
         private val bufB = IntArray(m)
 
-        private var pathSlot = 0
-        private val path = IntArrayList()
-        private var pathStage = EXT_PATH
-        private var workStep = 0
+        private val pathProduct = SchreierPathProduct()
         private var workElem = 0
 
         private var curGen: IntArray = bufA
@@ -317,23 +243,23 @@ internal class SymmetryStabilizerChain(
         }
 
         private fun stepNextPair(state: PropagationState) {
-            if (orbitIdx >= level.orbit.size) {
+            if (orbitIdx >= level.tree.orbit.size) {
                 phase = PHASE_DONE
                 return
             }
             if (orbitIdx > 0 && currentUSlot != orbitIdx) {
-                startPathWalk(orbitIdx)
+                pathProduct.start(orbitIdx)
                 phase = PHASE_PREPARE_U_GAMMA
                 return
             }
             state.checkFiniteWork()
             val slot = orbitIdx
             val gIdx = genIdx
-            val gamma = level.orbit[slot]
+            val gamma = level.tree.orbit[slot]
             val s = level.gens[gIdx]
-            val dstSlot = level.slotOf.getOrDefault(s[gamma], -1)
+            val dstSlot = level.tree.slotOf.getOrDefault(s[gamma], -1)
             advancePair()
-            if (dstSlot != 0 && level.parentSlot[dstSlot] == slot && level.edgeGen[dstSlot] == gIdx) {
+            if (dstSlot != 0 && level.tree.parentSlot[dstSlot] == slot && level.tree.edgeGen[dstSlot] == gIdx) {
                 return
             }
             if (slot == 0 && dstSlot == 0) {
@@ -349,51 +275,8 @@ internal class SymmetryStabilizerChain(
             phase = PHASE_BUILD_SU
         }
 
-        private fun startPathWalk(slot: Int) {
-            pathSlot = slot
-            path.clear()
-            pathStage = EXT_PATH
-            workStep = 0
-            workElem = 0
-        }
-
-        private fun stepPathInto(state: PropagationState, target: IntArray) {
-            if (pathStage == EXT_PATH) {
-                while (pathSlot > 0) {
-                    state.checkFiniteWork()
-                    path.add(level.edgeGen[pathSlot])
-                    pathSlot = level.parentSlot[pathSlot]
-                }
-                workElem = 0
-                pathStage = EXT_INIT
-            }
-            if (pathStage == EXT_INIT) {
-                while (workElem < m) {
-                    state.checkFiniteWork()
-                    target[workElem] = workElem
-                    workElem++
-                }
-                workStep = path.size - 1
-                workElem = 0
-                pathStage = EXT_APPLY_PATH
-            }
-            if (pathStage == EXT_APPLY_PATH) {
-                while (workStep >= 0) {
-                    val g = level.gens[path[workStep]]
-                    while (workElem < m) {
-                        state.checkFiniteWork()
-                        target[workElem] = g[target[workElem]]
-                        workElem++
-                    }
-                    workElem = 0
-                    workStep--
-                }
-                pathStage = EXT_DONE
-            }
-        }
-
         private fun stepPrepareUGamma(state: PropagationState) {
-            stepPathInto(state, currentU)
+            pathProduct.advance(state, level.tree, level.gens, currentU)
             currentUSlot = orbitIdx
             phase = PHASE_NEXT_PAIR
         }
@@ -409,13 +292,13 @@ internal class SymmetryStabilizerChain(
                 siftScanPos = level.depth + 1
                 phase = PHASE_SIFT_SCAN
             } else {
-                startPathWalk(curDstSlot)
+                pathProduct.start(curDstSlot)
                 phase = PHASE_BUILD_U_DST
             }
         }
 
         private fun stepBuildUDst(state: PropagationState) {
-            stepPathInto(state, scratchU)
+            pathProduct.advance(state, level.tree, level.gens, scratchU)
             workElem = 0
             phase = PHASE_INVERT_U_DST
         }
@@ -636,12 +519,6 @@ internal class SymmetryStabilizerChain(
     }
 
     private companion object {
-        const val EXT_PATH = 0
-        const val EXT_INIT = 1
-        const val EXT_APPLY_PATH = 2
-        const val EXT_APPLY_COSET = 3
-        const val EXT_DONE = 4
-
         const val PHASE_NEXT_PAIR = 0
         const val PHASE_PREPARE_U_GAMMA = 1
         const val PHASE_BUILD_SU = 2

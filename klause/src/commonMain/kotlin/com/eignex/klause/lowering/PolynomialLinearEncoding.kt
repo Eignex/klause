@@ -3,6 +3,7 @@ package com.eignex.klause.lowering
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
@@ -23,12 +24,9 @@ internal fun polynomialRow(
         val value = when {
             Term.isInt(ref) -> integer(Term.intVar(ref))
             Term.isReal(ref) -> real(Term.realVar(ref))
-            else -> {
-                val literal = Term.lit(ref)
-                val boolean = PolynomialRealFormula.BooleanVariable(SourceBoolId(literal ushr 1))
-                val condition = if (literal and 1 == 0) boolean else PolynomialRealFormula.Not(boolean)
-                conditional(condition, constant(BigFraction.ONE), constant(BigFraction.ZERO))
-            }
+            else -> conditional(
+                literalFormula(Term.lit(ref)), constant(BigFraction.ONE), constant(BigFraction.ZERO),
+            )
         }
         val coefficient = when (val constants = row.constants) {
             is IntegralConstants -> BigFraction.of(constants.exactCoeff(index), BIG_ONE)
@@ -52,6 +50,11 @@ internal fun polynomialRow(
     if (row.activator == LinearRow.ALWAYS) return atom
     val activator = PolynomialRealFormula.BooleanVariable(SourceBoolId(row.activator))
     return PolynomialRealLowering.equivalent(activator, atom)
+}
+
+internal fun literalFormula(literal: Int): PolynomialRealFormula {
+    val variable = PolynomialRealFormula.BooleanVariable(SourceBoolId(Lit.variable(literal)))
+    return if (Lit.isPositive(literal)) variable else PolynomialRealFormula.Not(variable)
 }
 
 private fun constant(value: BigFraction): PolynomialExpression = PolynomialRealLowering.constant(value)

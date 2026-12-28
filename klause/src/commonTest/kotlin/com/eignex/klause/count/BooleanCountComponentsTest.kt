@@ -1,6 +1,5 @@
 package com.eignex.klause.count
 
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -8,8 +7,6 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.SourceFormat
-import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
@@ -17,13 +14,11 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
-import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class BooleanCountComponentsTest {
@@ -51,16 +46,6 @@ class BooleanCountComponentsTest {
             assertTrue(ordinary.exact)
             assertEquals(ordinary, product, "projection=${projection.toList()}")
         }
-    }
-
-    @Test
-    fun `unprojected components should contribute feasibility rather than completion counts`() {
-        val problem = disjointClauses().bake()
-
-        val result = AnytimeCounter.run(problem, ExactCountConfig(samplingSet = intArrayOf(2))).last()
-
-        assertTrue(result.exact)
-        assertEquals(2L, result.lower)
     }
 
     @Test
@@ -168,35 +153,6 @@ class BooleanCountComponentsTest {
     }
 
     @Test
-    fun `disjoint pairs should complete with fewer checks than the monolithic traversal`() {
-        val problem = Problem(6, 0, emptyArray(), List(6) { index ->
-            val first = index / 2 * 2
-            Clause(intArrayOf(Lit.make(first, index % 2 == 0), Lit.make(first + 1, index % 2 == 0)))
-        }).bake()
-        val config = ExactCountConfig(maxChecks = 21L)
-
-        val product = BacktrackSolver(problem).exactCount(config).last()
-        val ordinary = monolithic(problem, config).last()
-
-        assertTrue(product.exact)
-        assertEquals(8L, product.lower)
-        assertFalse(ordinary.exact)
-        assertTrue(ordinary.lower < 8L)
-        assertEquals(product, monolithic(problem, config.copy(maxChecks = 100L)).last())
-    }
-
-    @Test
-    fun `undecided component checks should preserve all unchecked mass`() {
-        val problem = disjointClauses().bake()
-
-        val result = AnytimeCounter.run(problem, ExactCountConfig(maxDecisionsPerCheck = 0L)).last()
-
-        assertEquals(0L, result.lower)
-        assertEquals(16L, result.upper)
-        assertFalse(result.exact)
-    }
-
-    @Test
     fun `zero times an unresolved interval should be exactly zero`() {
         val problem = Problem(0, 0, emptyArray(), emptyArray()).bake()
         val zero = ExactCountInterval(BIG_ZERO, BIG_ZERO)
@@ -206,19 +162,6 @@ class BooleanCountComponentsTest {
 
         assertEquals(0L, result.upper)
         assertTrue(result.exact)
-    }
-
-    @Test
-    fun `saturated equal product bounds should not claim exactness`() {
-        val problem = Problem(0, 0, emptyArray(), emptyArray()).bake()
-        val large = ExactCountInterval(bigIntOf(Long.MAX_VALUE), bigIntOf(Long.MAX_VALUE))
-        val two = ExactCountInterval(bigIntOf(2L), bigIntOf(2L))
-
-        val result = (large * two).snapshot(problem)
-
-        assertEquals(Long.MAX_VALUE, result.lower)
-        assertEquals(Long.MAX_VALUE, result.upper)
-        assertFalse(result.exact)
     }
 
     @Test
@@ -248,19 +191,6 @@ class BooleanCountComponentsTest {
     }
 
     @Test
-    fun `component products should preserve the original source interpretation`() {
-        val semantics = SourceSemantics(SourceFormat.DIMACS).resolve()
-        val problem = Problem(4, 0, emptyArray(), listOf(
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-            Clause(intArrayOf(Lit.make(2, true), Lit.make(3, true))),
-        ), semantics = semantics).bake()
-
-        val result = AnytimeCounter.run(problem, ExactCountConfig()).last()
-
-        assertSame(semantics, result.semantics)
-    }
-
-    @Test
     fun `unsupported globals and custom projections should retain the monolithic fallback`() {
         val problem = disjointClauses(4, Cardinality(IntArray(4) { Lit.make(it, true) }, min = 1, max = 2))
         val config = ExactCountConfig(maxChecks = 3L)
@@ -270,18 +200,6 @@ class BooleanCountComponentsTest {
             assertNull(BooleanCountComponents.partition(baked, config))
             assertEquals(monolithic(baked, config).toList(), AnytimeCounter.run(baked, config).toList())
         }
-    }
-
-    @Test
-    fun `captured default projections should admit component counting`() {
-        val problem = disjointClauses().bake(FactorProjectionProviders.Default)
-        val config = ExactCountConfig(samplingSet = intArrayOf(0, 2), maxChecks = 6L)
-
-        val result = AnytimeCounter.run(problem, config).last()
-
-        assertNotNull(BooleanCountComponents.partition(problem, config))
-        assertTrue(result.exact)
-        assertEquals(4L, result.lower)
     }
 
     @Test

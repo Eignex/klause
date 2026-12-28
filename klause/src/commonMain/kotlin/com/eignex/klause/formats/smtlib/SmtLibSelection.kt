@@ -171,9 +171,8 @@ private fun Compiler.Builder.selectionColumn(term: LinComb): Int {
         }
     }
     val (lower, upper) = linCombRange(term)
-    val result = newInt(lower, upper)
     val start = factors.size
-    postLinearRel(LinComb(mapOf(result to 1L), 0), term, LinearOp.EQ)
+    val result = integerColumn(term, lower, upper)
     conditionalEqualities.define(result, emptyList(), emptyList(), term,
         factors.subList(start, factors.size), emptyList())
     return result

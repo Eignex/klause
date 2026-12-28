@@ -487,6 +487,12 @@ internal object SolverInvocation {
                             proven = true
                         }
 
+                        UNBOUNDED -> {
+                            stats["optimizationStatus"] = "unbounded"
+                            markFeasible()
+                            proven = true
+                        }
+
                         UNKNOWN, ERROR -> Unit
 
                         else -> when {
@@ -527,9 +533,10 @@ internal object SolverInvocation {
 
                         line == XCSP_UNKNOWN -> Unit
 
-                        line == SOURCE_UNBOUNDED && captureSourceObjectives -> {
+                        line == SOURCE_UNBOUNDED -> {
                             stats["optimizationStatus"] = "unbounded"
                             markFeasible()
+                            proven = true
                         }
 
                         line.startsWith(XCSP_OBJECTIVE_PREFIX) -> {
@@ -622,7 +629,7 @@ internal object SolverInvocation {
             timeToBestMs = timeToBestMs,
             timeToFirstFeasibleMs = timeToFirstFeasibleMs,
             proven = if (dialect == Dialect.SMT_LIB) {
-                unsat || (smtSat && exactObjective != null && stats["optimizationStatus"] == "optimal")
+                smtProven(unsat, smtSat, exactObjective, stats["optimizationStatus"])
             } else {
                 proven
             },
@@ -651,6 +658,11 @@ internal object SolverInvocation {
     }
 
     internal fun parsePbObjective(text: String): Double? = ExactObjective.parse(text)?.approximate()
+
+    private fun smtProven(unsat: Boolean, smtSat: Boolean, exactObjective: String?, status: String?): Boolean {
+        val provedOptimization = status == "unbounded" || (status == "optimal" && exactObjective != null)
+        return unsat || (smtSat && provedOptimization)
+    }
 
     private fun forEachOutputLine(reader: BufferedReader, dialect: Dialect, consume: (String, String) -> Unit) {
         if (dialect != Dialect.SMT_LIB) {
@@ -712,6 +724,7 @@ internal object SolverInvocation {
     private const val KLAUSE_CLI_BIN = "klause-cli/build/install/klause-cli-jvm/bin/klause-cli"
     private const val SEARCH_COMPLETE = "=========="
     private const val UNSATISFIABLE = "=====UNSATISFIABLE====="
+    private const val UNBOUNDED = "=====UNBOUNDED====="
     private const val UNKNOWN = "=====UNKNOWN====="
     private const val ERROR = "=====ERROR====="
     private const val OBJECTIVE_KEY = "objective ="

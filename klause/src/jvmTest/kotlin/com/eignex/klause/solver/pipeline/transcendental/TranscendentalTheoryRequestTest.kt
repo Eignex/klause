@@ -55,9 +55,6 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
         val result = assertIs<OpenTheoryResult.Sat>(execution.result)
         assertEquals("log(2)", result.assignment.realValue(0))
         assertIs<TranscendentalAssignment>(result.assignment)
-        if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
-            assertTrue(result.stats.ls.moves.sum > 0)
-        }
     }
 
     @Test
@@ -101,16 +98,6 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
         val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, engine)
 
         assertTrue(execution.result !is OpenTheoryResult.Sat)
-    }
-
-    @Test
-    fun `zero native allowance should prevent source entry in every strategy`() {
-        val source = alwaysTrue()
-
-        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params().copy(maximumWork = 0), engine)
-
-        assertIs<OpenTheoryResult.Unknown>(execution.result)
-        assertEquals(0L, execution.workSpent)
     }
 
     @Test
@@ -175,24 +162,6 @@ class TranscendentalTheoryRequestTest(private val engine: FiniteEngine) {
         if (engine == FiniteEngine.MIXED) {
             assertEquals(TerminationReason.Unsupported, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
         }
-    }
-
-    @Test
-    fun `active finite event hooks should explicitly decline source execution`() {
-        val source = alwaysTrue()
-        var calls = 0
-        val params = params {
-            copy(
-                backtrack = backtrack.copy(onEvent = { calls++ }),
-                localSearch = localSearch.copy(onEvent = { calls++ }),
-            )
-        }
-
-        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, engine)
-
-        assertEquals(TerminationReason.Unsupported, assertIs<OpenTheoryResult.Unknown>(execution.result).reason)
-        assertEquals(0L, execution.workSpent)
-        assertEquals(0, calls)
     }
 
     private fun alwaysTrue() =

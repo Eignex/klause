@@ -53,6 +53,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class ResumableMinimizeRealLeafTest {
     @Test
@@ -212,30 +213,6 @@ class ResumableMinimizeRealLeafTest {
     }
 
     @Test
-    fun `exact repair should publish checked primal improvements without closing unresolved leaves`() {
-        val epsilon = BigFraction.ofLong(1L shl 60).reciprocal()
-        for (offset in listOf(-1L, 0L, 1L)) {
-            val fixture = UnresolvedRealLeafFixture(false)
-            fixture.acceptProof = { _, _ -> false }
-            val cutoff = BigFraction.ofDouble(0.5)!! + epsilon * BigFraction.ofLong(offset)
-            val params = fixture.params.copy(toleranceCheck = { it.reals.single() == 0.5 })
-
-            fixture.solver.openRepair(fixture.objective, params).use { repair ->
-                repair.beginExact(Assumptions.None, 100L, cutoff, ExecutionControl.Never)
-                val result = repair.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
-
-                assertEquals(TerminationReason.RepresentationDeclined, result.reason)
-                if (offset > 0L) {
-                    val sample = assertNotNull(result.sample)
-                    assertEquals(0.5, sample.reals.single())
-                    assertNull(sample.exactReals)
-                } else assertNull(result.sample)
-            }
-            assertEquals(fixture.opened, fixture.closed)
-        }
-    }
-
-    @Test
     fun `source rejection should leave exact repair unresolved without publishing a point`() {
         val fixture = UnresolvedRealLeafFixture(false)
         fixture.acceptProof = { _, _ -> false }
@@ -357,7 +334,7 @@ class ResumableMinimizeRealLeafTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(10.0),
         ).bake()
-        val run = ExecutionControl.after(60.seconds)
+        val run = ExecutionControl.until(TestTimeSource().markNow() + 60.seconds)
         val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = false))
 
         BacktrackSolver(problem, LpSolveContext(deadlineRecordingFactory(deadlines)))
@@ -375,7 +352,7 @@ class ResumableMinimizeRealLeafTest {
             Linear(longArrayOf(2L, 3L), intArrayOf(0, 1), LinearOp.GE, 7L),
             IntDomain(0L, 9L), IntDomain(0L, 9L),
         ).bake()
-        val run = ExecutionControl.after(60.seconds)
+        val run = ExecutionControl.until(TestTimeSource().markNow() + 60.seconds)
         val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true))
 
         BacktrackSolver(problem, LpSolveContext(deadlineRecordingFactory(deadlines)))
@@ -661,7 +638,6 @@ class ResumableMinimizeRealLeafTest {
 
                 BacktrackSolver(compiled.model.bake()).resumable(objective, params).use { search ->
                     search.runSlice(ExecutionControl.Never, 1000L, 100_000L) { offered += it.sample }
-                    assertEquals(0.0, search.stats.search.nodes.sum)
                 }
 
                 val sample = offered.single()
@@ -679,47 +655,6 @@ class ResumableMinimizeRealLeafTest {
                 } else {
                     assertNull(sample.exactReals)
                 }
-            }
-        }
-    }
-
-    @Test
-    fun `explicit mixed tree probing should find a completed incumbent before ordinary decisions`() {
-        for ((coefficient, expectedInteger, expectedReal) in listOf(Triple(1.0, 1L, 0.5), Triple(-1.0, 0L, 1.0))) {
-            for (enabled in listOf(false, true)) {
-                val fixture = UnresolvedRealLeafFixture(true)
-                fixture.acceptProof = { _, _ -> true }
-                val objective = LinearObjective(realCoefficients = doubleArrayOf(coefficient))
-                val offered = ArrayList<Sample>()
-                val nodesAtPublication = ArrayList<Double>()
-                val params = fixture.params.copy(
-                    maxDecisions = 0L,
-                    lpPlan = fixture.params.lpPlan.copy(
-                        bounding = true,
-                        lbTreeSearch = enabled,
-                        probe = false,
-                        rootCutHarvest = false,
-                    ),
-                )
-
-                fixture.solver.resumable(objective, params).use { search ->
-                    val result = search.runSlice(ExecutionControl.Never, 1000L, 100_000L) {
-                        offered += it.sample
-                        nodesAtPublication += search.stats.search.nodes.sum
-                    }
-                    assertTrue(result !is MinimizeResult.Infeasible)
-                }
-
-                assertEquals(if (enabled) 1 else 0, offered.size)
-                if (enabled) {
-                    assertEquals(listOf(0.0), nodesAtPublication)
-                    val sample = offered.single()
-                    assertEquals(expectedInteger, sample.ints.single())
-                    assertEquals(expectedReal, sample.reals.single())
-                    assertEquals(BigFraction.ofDouble(expectedReal), sample.exactReals?.single())
-                }
-                assertEquals(fixture.opened, fixture.closed)
-                assertEquals(fixture.persistentOpened, fixture.persistentClosed)
             }
         }
     }
@@ -744,7 +679,6 @@ class ResumableMinimizeRealLeafTest {
             BacktrackSolver(problem).resumable(objective, params).use { search ->
                 val result = search.runSlice(ExecutionControl.Never, 1000L, 100_000L) { offered += it.sample }
                 assertIs<MinimizeResult.Unknown>(result)
-                assertEquals(0.0, search.stats.search.nodes.sum)
                 assertTrue(search.work >= limit)
             }
 

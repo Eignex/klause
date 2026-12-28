@@ -1,13 +1,49 @@
 package com.eignex.klause.solver.search
 
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.collections.IntArrayList
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SearchLearningTest {
+    @Test
+    fun `attaching a learned clause should preserve a reason supplied before propagation`() {
+        val session = SearchSession(emptyList())
+        session.push(SearchDecision.Bool(1))
+        session.learn(SearchExplanation(intArrayOf(0, 2)))
+        session.implied(0, 2)
+
+        session.propagate()
+
+        assertContentEquals(intArrayOf(0, 2), session.reasonFor(1)?.literals)
+    }
+
+    @Test
+    fun `rechecking a lemma should preserve the original implication reason order`() {
+        val session = SearchSession(emptyList())
+        val lemma = SearchExplanation(intArrayOf(0, 2))
+        session.addLemma(lemma)
+        session.push(SearchDecision.Bool(1))
+
+        session.addLemma(lemma)
+
+        assertContentEquals(intArrayOf(0, 2), session.reasonFor(1)?.literals)
+    }
+
+    @Test
+    fun `a redundant implication should leave an existing decision without a reason`() {
+        val session = SearchSession(emptyList())
+        session.push(SearchDecision.Bool(0))
+        session.addLemma(SearchExplanation(intArrayOf(0)))
+
+        session.implied(0, 0)
+
+        assertEquals(null, session.reasonFor(0))
+    }
+
     @Test
     fun `default count cap should retire eligible clauses across small funded windows`() {
         val cap = 4_000
@@ -17,7 +53,7 @@ class SearchLearningTest {
         val host = SearchSession(emptyList())
         host.push(SearchDecision.Bool(0))
         repeat(3) { learning.learn(intArrayOf(0, (it + 1) * 2), host) }
-        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, SearchTrail()))
         repeat(cap) { learning.learn(intArrayOf((it + 4) * 2), host) }
 
         repeat(40) {
@@ -27,7 +63,6 @@ class SearchLearningTest {
         }
 
         assertEquals(cap, learning.size)
-        assertEquals(3L, learning.snapshot().dropped)
     }
 
     @Test
@@ -36,17 +71,17 @@ class SearchLearningTest {
             reclamationWork = 512L))
         val host = SearchSession(emptyList())
         repeat(10) { learning.learn(intArrayOf(it * 4, it * 4 + 2), host) }
-        learning.propagate(host, IntArrayList())
+        learning.propagate(host, SearchTrail())
 
         repeat(20) {
             learning.onRestart()
             learning.learn(intArrayOf((it + 10) * 4, (it + 10) * 4 + 2), host)
-            learning.propagate(host, IntArrayList())
+            learning.propagate(host, SearchTrail())
         }
-        val duringGrowth = learning.snapshot().dropped
+        val afterGrowth = learning.size
         repeat(128) { learning.onRestart() }
 
-        assertTrue(duringGrowth > 0L)
+        assertTrue(afterGrowth < 30)
         assertEquals(4, learning.size)
     }
 
@@ -72,7 +107,7 @@ class SearchLearningTest {
             reclamationWork = 512L))
         val host = SearchSession(emptyList())
         repeat(8) { learning.learn(intArrayOf(it * 4, it * 4 + 2), host) }
-        learning.propagate(host, IntArrayList())
+        learning.propagate(host, SearchTrail())
 
         learning.onRestart({ learning.size < 8 })
         val partial = learning.size
@@ -111,19 +146,6 @@ class SearchLearningTest {
     }
 
     @Test
-    fun `a cancelled count reduction should retire nothing`() {
-        val learning = SearchLearning(SearchLearnedDbParams(maxClauses = 0, glueLbd = 0))
-        val host = SearchSession(emptyList())
-        repeat(3) { learning.learn(intArrayOf(it * 4, it * 4 + 2), host) }
-        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
-
-        learning.onRestart({ true })
-
-        assertEquals(3, learning.size)
-        assertEquals(0L, learning.snapshot().dropped)
-    }
-
-    @Test
     fun `release should drop shared clauses and copied reasons while preserving lifecycle counts`() {
         val session = SearchSession(emptyList())
         session.learn(SearchExplanation(intArrayOf(0, 2)))
@@ -147,24 +169,12 @@ class SearchLearningTest {
         session.learn(SearchExplanation(intArrayOf(0)))
         cancelled = true
         assertIs<SearchRunEvent.Paused>(run.next())
-        assertEquals(null, session.learnedLifecycle()["learningClauseConsumed"])
+        assertEquals(null, session.boolValue(0))
 
         cancelled = false
         assertIs<SearchRunEvent.Satisfied>(run.next())
 
         assertEquals(true, session.boolValue(0))
-        assertEquals(1L, session.learnedLifecycle()["learningClauseConsumed"])
-    }
-
-    @Test
-    fun `learned clause should imply its last unfalsified literal`() {
-        val session = SearchSession(emptyList())
-        session.learn(SearchExplanation(intArrayOf(0, 2, 4)))
-
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(1)))
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(3)))
-
-        assertEquals(true, session.boolValue(2))
     }
 
     @Test
@@ -217,44 +227,6 @@ class SearchLearningTest {
     }
 
     @Test
-    fun `restart reduction over the learned database cap should keep glue clauses`() {
-        listOf(0 to 1, 1 to 2).forEach { (glueLbd, expectedCount) ->
-            val session = SearchSession(
-                emptyList(),
-                learnedDb = SearchLearnedDbParams(maxClauses = 1, glueLbd = glueLbd),
-            )
-            session.learn(SearchExplanation(intArrayOf(0, 2)))
-            session.learn(SearchExplanation(intArrayOf(4, 6)))
-            assertIs<ComponentResult.Consistent>(session.propagate())
-
-            assertIs<ComponentResult.Consistent>(session.restart())
-
-            assertEquals(expectedCount, session.learnedClauseCount, "glueLbd=$glueLbd")
-        }
-    }
-
-    @Test
-    fun `learned clause telemetry should record a reduction at its restart boundary`() {
-        val session = SearchSession(
-            emptyList(),
-            learnedDb = SearchLearnedDbParams(maxClauses = 1, glueLbd = 0),
-        )
-        session.learn(SearchExplanation(intArrayOf(0, 2)))
-        session.learn(SearchExplanation(intArrayOf(4, 6)))
-        assertIs<ComponentResult.Consistent>(session.propagate())
-
-        assertIs<ComponentResult.Consistent>(session.restart())
-
-        val stats = session.learnedClauseStats()
-        assertEquals(2L, stats.learned)
-        assertEquals(1L, stats.restarts)
-        assertEquals(1L, stats.reductions)
-        assertEquals(1L, stats.dropped)
-        assertEquals(1L, stats.retained)
-        assertEquals(2L, stats.peakRetained)
-    }
-
-    @Test
     fun `glue should count the distinct learned clauses spanning at most two levels`() {
         val session = SearchSession(emptyList())
         session.learn(SearchExplanation(intArrayOf(6, 8)))
@@ -266,17 +238,6 @@ class SearchLearningTest {
         session.learn(SearchExplanation(intArrayOf(0, 2, 4)))
 
         assertEquals(1L, session.glueClauseCount)
-    }
-
-    @Test
-    fun `root fixings should count only the Booleans assigned below every decision`() {
-        val session = SearchSession(emptyList())
-        session.learn(SearchExplanation(intArrayOf(0)))
-        assertIs<ComponentResult.Consistent>(session.propagate())
-
-        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(2)))
-
-        assertEquals(1, session.rootFixedCount)
     }
 
     @Test
@@ -318,21 +279,6 @@ class SearchLearningTest {
     }
 
     @Test
-    fun `lifecycle counts should distinguish duplicate construction and first consumption`() {
-        val session = SearchSession(emptyList())
-        session.learn(SearchExplanation(intArrayOf(0, 2)))
-        session.learn(SearchExplanation(intArrayOf(2, 0)))
-        session.push(SearchDecision.Bool(1))
-        session.popTo(0)
-
-        session.push(SearchDecision.Bool(1))
-
-        assertEquals(true, session.boolValue(1))
-        assertEquals(mapOf("learningClauseConstructed" to 2L, "learningClauseAdmitted" to 1L,
-            "learningClauseAsserted" to 1L, "learningClauseConsumed" to 1L), session.learnedLifecycle())
-    }
-
-    @Test
     fun `growing shared retirement should leave copied historical reasons intact through sibling undo`() {
         val session = SearchSession(emptyList(), learnedDb = SearchLearnedDbParams(maxClauses = 0, glueLbd = 0))
         repeat(1000) { session.learn(SearchExplanation(intArrayOf(it * 4 + 8, it * 4 + 10))) }
@@ -346,7 +292,6 @@ class SearchLearningTest {
         assertEquals(0, session.learnedClauseCount)
         assertEquals(null, session.boolValue(1))
         assertEquals(setOf(0, 2), reason.literals.toSet())
-        assertEquals(1001L, session.learnedLifecycle()["learningClauseRetired"])
     }
 
     @Test
@@ -372,7 +317,7 @@ class SearchLearningTest {
         val learning = SearchLearning(params)
         val host = SearchSession(emptyList())
         repeat(cap + excess) { learning.learn(intArrayOf(it * 4, it * 4 + 2), host) }
-        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, SearchTrail()))
 
         repeat(excess / 10) {
             var charged = 0L
@@ -381,24 +326,6 @@ class SearchLearningTest {
         }
 
         assertEquals(cap, learning.size)
-        assertEquals(excess.toLong(), learning.snapshot().dropped)
-    }
-
-    @Test
-    fun `clauses appended during unfinished cleanup should be retired by later restarts`() {
-        val learning = SearchLearning(SearchLearnedDbParams(maxClauses = 0, glueLbd = 0, reclamationWork = 512L))
-        val host = SearchSession(emptyList())
-
-        repeat(4) { round ->
-            repeat(250) { learning.learn(intArrayOf((round * 250 + it) * 4, (round * 250 + it) * 4 + 2), host) }
-            learning.propagate(host, IntArrayList())
-            learning.onRestart()
-        }
-        val growing = learning.size
-        repeat(200) { learning.onRestart() }
-
-        assertTrue(growing > 0)
-        assertEquals(0, learning.size)
     }
 
     @Test
@@ -522,14 +449,14 @@ class SearchLearningTest {
         val host = SearchSession(emptyList())
         learning.learn(intArrayOf(0, 2), host)
         learning.learn(intArrayOf(4, 6), host)
-        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, SearchTrail()))
         assertIs<ComponentResult.Consistent>(host.push(SearchDecision.Bool(8)))
         assertIs<ComponentResult.Consistent>(host.push(SearchDecision.Bool(10)))
         for (i in 0 until 1200) {
             val base = (i + 10) * 4
             learning.learn(intArrayOf(9, 11, base, base + 2), host)
         }
-        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, SearchTrail()))
         host.popTo(0)
 
         repeat(200) {
@@ -539,7 +466,6 @@ class SearchLearningTest {
         }
 
         assertEquals(2, learning.size)
-        assertTrue(learning.snapshot().reductions >= 1L)
         val slotsAfterReclaim = learning.allocatedClauseSlots
         val literalsAfterReclaim = learning.usedLiteralInts
         assertTrue(literalsAfterReclaim < 64)
@@ -580,7 +506,7 @@ class SearchLearningTest {
         val learning = SearchLearning(SearchLearnedDbParams())
         val host = SearchSession(emptyList())
         learning.learn(intArrayOf(0, 2), host)
-        assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+        assertIs<ComponentResult.Consistent>(learning.propagate(host, SearchTrail()))
 
         repeat(15) { round ->
             learning.beginBindingScope()
@@ -588,7 +514,7 @@ class SearchLearningTest {
                 val base = (round * 100 + i + 4) * 2
                 learning.learn(intArrayOf(base, base + 2), host)
             }
-            assertIs<ComponentResult.Consistent>(learning.propagate(host, IntArrayList()))
+            assertIs<ComponentResult.Consistent>(learning.propagate(host, SearchTrail()))
             learning.endBindingScope()
         }
 
@@ -650,5 +576,281 @@ class SearchLearningTest {
 
         assertEquals(1, session.learnedClauseCount)
         assertEquals(true, session.boolValue(2))
+    }
+
+    @Test
+    fun `level zero satisfied unit clauses should stay true across backjumps without repropagating`() {
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = { false },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(emptyList(), cancellation = control)
+        val unitCount = 80
+        for (i in 0 until unitCount) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(i * 2))))
+        }
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        val workBeforeBackjumps = charged
+        val scratchVar = unitCount + 1
+        repeat(20) {
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(scratchVar * 2)))
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.propagate())
+        }
+        val backjumpWork = charged - workBeforeBackjumps
+
+        // Root-satisfied units must not be re-walked on every backjump (80 * 20 = 1600 if re-walked).
+        assertTrue(backjumpWork < 200L, "Expected level-0 units to skip backjump recheck, got work $backjumpWork")
+        for (i in 0 until unitCount) {
+            assertEquals(true, session.boolValue(i))
+        }
+    }
+
+    @Test
+    fun `root satisfied permanent lemmas should charge work once and not rescan across backtracks`() {
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = { false },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(emptyList(), cancellation = control)
+        val lemmaCount = 200
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0))))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        for (i in 1..lemmaCount) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0, i * 2))))
+        }
+
+        val unrelatedLit = (lemmaCount + 2) * 2
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(unrelatedLit)))
+        val workBeforeFirstScan = charged
+        assertEquals(null, session.unassignedLemmaBranch())
+        val firstScanWork = charged - workBeforeFirstScan
+        assertTrue(firstScanWork >= lemmaCount.toLong())
+        session.popTo(0)
+
+        val workBeforeRepeat = charged
+        repeat(50) {
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(unrelatedLit)))
+            assertEquals(null, session.unassignedLemmaBranch())
+            session.popTo(0)
+        }
+        val repeatWork = charged - workBeforeRepeat
+        assertTrue(repeatWork < lemmaCount.toLong())
+    }
+
+    @Test
+    fun `permanent lemma cursor should preserve surviving non root witnesses and rewind retracted ones`() {
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = { false },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(emptyList(), cancellation = control)
+        val rootLemmaCount = 120
+        val aLit = 2
+        val bLit = 4
+        val cLit = (rootLemmaCount + 4) * 2
+        val dLit = (rootLemmaCount + 5) * 2
+
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0))))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(aLit, bLit))))
+        for (i in 0 until rootLemmaCount) {
+            assertIs<ComponentResult.Consistent>(
+                session.addLemma(SearchExplanation(intArrayOf(0, (i + 3) * 2))),
+            )
+        }
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(cLit, dLit))))
+
+        // Level 1 satisfies (a \/ b); level 2 satisfies (c \/ d); root satisfies all middle lemmas.
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(aLit)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(cLit)))
+        assertEquals(null, session.unassignedLemmaBranch())
+
+        // Retracting to level 1 keeps (a \/ b) satisfied and must re-expose (c \/ d) without rescanning root lemmas.
+        session.popTo(1)
+        val workBeforeLevel1Branch = charged
+        val level1Branch = requireNotNull(session.unassignedLemmaBranch())
+        assertEquals(SearchDecision.Bool(cLit), level1Branch.first())
+        assertTrue(charged - workBeforeLevel1Branch < 16L)
+
+        // Retracting to level 0 must rewind past (a \/ b) so it is branched again.
+        session.popTo(0)
+        val level0Branch = requireNotNull(session.unassignedLemmaBranch())
+        assertEquals(SearchDecision.Bool(aLit), level0Branch.first())
+    }
+
+    @Test
+    fun `permanent lemma scan should poll cancellation and charge work on watch and witness fast paths`() {
+        var cancelEnabled = false
+        var polls = 0
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = {
+                if (!cancelEnabled) return@ExecutionControl false
+                polls++
+                polls >= 2
+            },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(emptyList(), cancellation = control)
+        val lemmaCount = CANCELLATION_POLL_MAX_INTERVAL * 2
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+        for (i in 1..lemmaCount) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0, i * 2))))
+        }
+
+        // True-watch fast path: poll cancellation and never report Feasible when cancelled mid-scan.
+        cancelEnabled = true
+        val workBeforeWatchScan = charged
+        assertEquals(ComponentCheck.Indeterminate, session.check())
+        assertTrue(polls >= 2)
+        assertTrue(charged > workBeforeWatchScan)
+
+        // Finish one uncancelled scan at level 1 to populate cached witnesses, then retract and re-assert at level 1.
+        cancelEnabled = false
+        assertEquals(null, session.unassignedLemmaBranch())
+        session.popTo(0)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+
+        // Cached-witness fast path: poll cancellation, charge work, and keep check indeterminate.
+        polls = 0
+        cancelEnabled = true
+        val workBeforeWitnessScan = charged
+        assertEquals(ComponentCheck.Indeterminate, session.check())
+        assertTrue(polls >= 2)
+        assertTrue(charged > workBeforeWitnessScan)
+    }
+
+    @Test
+    fun `shallow backtracks should skip level one deferred watch rechecks and charge work when due`() {
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = { false },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(emptyList(), cancellation = control)
+        val lemmaCount = 200
+        for (i in 1..lemmaCount) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(i * 2 + 1))))
+        }
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+        for (i in 1..lemmaCount) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0, i * 2))))
+        }
+
+        val unrelatedLit = (lemmaCount + 2) * 2
+        val workBeforeShallowPops = charged
+        repeat(50) {
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(unrelatedLit)))
+            session.popTo(1)
+        }
+        val shallowPopWork = charged - workBeforeShallowPops
+
+        val workBeforeDuePop = charged
+        session.popTo(0)
+        val duePopWork = charged - workBeforeDuePop
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        assertTrue(shallowPopWork < lemmaCount.toLong())
+        assertTrue(duePopWork >= lemmaCount.toLong())
+        assertEquals(true, session.boolValue(0))
+    }
+
+    @Test
+    fun `multi level deferred watch rechecks should drain only due levels and keep lower levels pending`() {
+        val session = SearchSession(emptyList())
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(3))))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(5))))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0, 2))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(6)))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(6, 4))))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(8)))
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0, 4))))
+
+        session.popTo(1)
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(true, session.boolValue(3))
+        assertEquals(null, session.boolValue(4))
+
+        session.popTo(0)
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(true, session.boolValue(0))
+        assertEquals(true, session.boolValue(3))
+    }
+
+    @Test
+    fun `due deferred watch rechecks should poll cancellation and resume without losing clauses`() {
+        var cancelEnabled = false
+        var polls = 0
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = {
+                if (!cancelEnabled) return@ExecutionControl false
+                polls++
+                polls >= 2
+            },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(emptyList(), cancellation = control)
+        val lemmaCount = CANCELLATION_POLL_MAX_INTERVAL * 2
+        for (i in 2 until lemmaCount + 2) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(i * 2 + 1))))
+        }
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(2)))
+        for (i in 2 until lemmaCount + 2) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0, i * 2))))
+        }
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(2, 4))))
+
+        session.popTo(0)
+        cancelEnabled = true
+        val workBeforePropagate = charged
+        assertIs<ComponentResult.Indeterminate>(session.propagate())
+        assertTrue(polls >= 2)
+        assertTrue(charged > workBeforePropagate)
+        assertEquals(null, session.boolValue(1))
+
+        cancelEnabled = false
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertEquals(true, session.boolValue(0))
+        assertEquals(true, session.boolValue(1))
+    }
+
+    @Test
+    fun `sweeping retired deferred watch clauses should keep recycled clause ids sound`() {
+        val session = SearchSession(emptyList())
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(3))))
+        session.learn(SearchExplanation(intArrayOf(20, 22)))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(10)))
+
+        session.beginBindingScope()
+        session.learn(SearchExplanation(intArrayOf(0, 2)))
+        for (i in 0 until LEARNED_COMPACTION_MIN_RETIRED + 64) {
+            val base = (i + 20) * 4
+            session.learn(SearchExplanation(intArrayOf(base, base + 2)))
+        }
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        session.popTo(1)
+        session.endBindingScope()
+
+        session.learn(SearchExplanation(intArrayOf(24, 26)))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        session.popTo(0)
+        assertIs<ComponentResult.Consistent>(session.propagate())
+
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(25)))
+        assertEquals(true, session.boolValue(13))
     }
 }

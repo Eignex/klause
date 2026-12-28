@@ -17,7 +17,7 @@ import com.eignex.util.collections.MutableIntObjectMap
 
 // A source row witnesses every pair of distinct members without storing its edges.
 // Supports signed Boolean literals (`>= 0`) and signed binary integer keys (`< 0`, via `intLiteralKey`).
-internal class ConflictGraph(problem: Problem, private val work: KnapsackCoverWork? = null) {
+internal class ConflictGraph(problem: Problem, private val work: SeparationWork? = null) {
     private val incidence = MutableIntObjectMap<IntArrayList>()
 
     init {
@@ -118,14 +118,14 @@ internal class ConflictGraph(problem: Problem, private val work: KnapsackCoverWo
             lastChecked = position
             // A repeated term can be selected with itself and must be placed in a different group.
             if (literal in members) return false
-            if (commonSource != NO_SOURCE && sources.containsSource(commonSource)) return true
+            if (commonSource != NO_SOURCE && sources.containsSorted(commonSource)) return true
             members.forEach { if (!sharesSource(sources, checkNotNull(incidence[it]), work)) return false }
             return true
         }
 
         fun add(literal: Int, sources: IntArrayList) {
             if (sources.size < fewestSources.size) fewestSources = sources
-            if (commonSource != NO_SOURCE && !sources.containsSource(commonSource)) {
+            if (commonSource != NO_SOURCE && !sources.containsSorted(commonSource)) {
                 commonSource = replacementSource(sources)
             }
             members.add(literal)
@@ -135,7 +135,7 @@ internal class ConflictGraph(problem: Problem, private val work: KnapsackCoverWo
         private fun replacementSource(sources: IntArrayList): Int {
             fewestSources.forEach { source ->
                 work?.visit()
-                if (sources.containsSource(source) && allMembersIn(source)) return source
+                if (sources.containsSorted(source) && allMembersIn(source)) return source
             }
             return NO_SOURCE
         }
@@ -143,7 +143,7 @@ internal class ConflictGraph(problem: Problem, private val work: KnapsackCoverWo
         private fun allMembersIn(source: Int): Boolean {
             members.forEach {
                 work?.visit()
-                if (!checkNotNull(incidence[it]).containsSource(source)) return false
+                if (!checkNotNull(incidence[it]).containsSorted(source)) return false
             }
             return true
         }
@@ -156,7 +156,7 @@ private inline fun addConflictGroups(
     problem: Problem,
     factor: Factor,
     source: Int,
-    work: KnapsackCoverWork?,
+    work: SeparationWork?,
     emit: (sourceId: Int, members: IntArray) -> Unit,
 ) {
     val baseId = source * 2
@@ -170,23 +170,25 @@ private inline fun addConflictGroups(
         }
 
         is PseudoBoolean -> if (permitsLongPseudoBoolean(factor.constants) && factor.literals.size >= 2) {
-            if (factor.op != PbOp.GE) {
-                unitPbAtMostOne(factor, flip = false, work)?.let { emit(baseId, it) }
-            }
-            if (factor.op != PbOp.LE) {
-                unitPbAtMostOne(factor, flip = true, work)?.let { emit(baseId + 1, it) }
+            for (flip in listOf(false, true)) {
+                if (factor.op == (if (flip) PbOp.LE else PbOp.GE)) continue
+                val literals = factor.literals
+                unitAtMostOne(literals.size, factor.bound, flip, work, { factor.weights[it] }) { i, complemented ->
+                    if (complemented) Lit.negate(literals[i]) else literals[i]
+                }?.let { emit(if (flip) baseId + 1 else baseId, it) }
             }
         }
 
-        is Linear -> if (factor.isPlainIntegerRow && factor.vars.size >= 2) {
+        is Linear -> if (factor.isPlainIntegerRow && factor.vars.size >= 2 && factor.op != LinearOp.NE) {
             val row = factor.integerConstants ?: return
-            if (factor.op == LinearOp.LE || factor.op == LinearOp.EQ) {
-                unitLinearAtMostOne(problem, factor.vars, row.bound, flip = false, work) { row.coeff(it) }
-                    ?.let { emit(baseId, it) }
-            }
-            if (factor.op == LinearOp.GE || factor.op == LinearOp.EQ) {
-                unitLinearAtMostOne(problem, factor.vars, row.bound, flip = true, work) { row.coeff(it) }
-                    ?.let { emit(baseId + 1, it) }
+            val vars = factor.vars
+            for (flip in listOf(false, true)) {
+                if (factor.op == (if (flip) LinearOp.LE else LinearOp.GE)) continue
+                unitAtMostOne(
+                    vars.size, row.bound, flip, work,
+                    coeffOf = { if (problem.statesBinary(vars[it])) row.coeff(it) else 0L },
+                ) { i, complemented -> ConflictGraph.intLiteralKey(vars[i], complemented) }
+                    ?.let { emit(if (flip) baseId + 1 else baseId, it) }
             }
         }
 
@@ -194,73 +196,44 @@ private inline fun addConflictGroups(
     }
 }
 
-private fun unitPbAtMostOne(factor: PseudoBoolean, flip: Boolean, work: KnapsackCoverWork?): IntArray? {
-    work?.visit(factor.literals.size)
-    val expected = if (flip) -1L else 1L
-    var complemented = 0L
-    for (i in factor.literals.indices) {
-        when (factor.weights[i]) {
-            expected -> Unit
-            -expected -> complemented++
-            else -> return null
-        }
-    }
-    val effectiveBound = if (flip) {
-        if (factor.bound == Long.MIN_VALUE) return null else -factor.bound
-    } else {
-        factor.bound
-    }
-    if (effectiveBound + complemented != 1L) return null
-    if (complemented == 0L) return factor.literals
-    return IntArray(factor.literals.size) { i ->
-        val lit = factor.literals[i]
-        if (factor.weights[i] == expected) lit else Lit.negate(lit)
-    }
-}
-
+// The members of the at-most-one that a `<=` row over unit coefficients states, or a `>=` row when `flip`; null when
+// it states none.
 @Suppress("LongParameterList")
-private inline fun unitLinearAtMostOne(
-    problem: Problem,
-    vars: IntArray,
-    rawBound: Long,
+private inline fun unitAtMostOne(
+    size: Int,
+    bound: Long,
     flip: Boolean,
-    work: KnapsackCoverWork?,
+    work: SeparationWork?,
     coeffOf: (Int) -> Long,
+    member: (index: Int, complemented: Boolean) -> Int,
 ): IntArray? {
-    work?.visit(vars.size)
+    work?.visit(size)
     val expected = if (flip) -1L else 1L
     var complemented = 0L
-    for (i in vars.indices) {
-        if (!problem.statesBinary(vars[i])) return null
+    for (i in 0 until size) {
         when (coeffOf(i)) {
             expected -> Unit
             -expected -> complemented++
             else -> return null
         }
     }
-    val effectiveBound = if (flip) {
-        if (rawBound == Long.MIN_VALUE) return null else -rawBound
-    } else {
-        rawBound
-    }
-    if (effectiveBound + complemented != 1L) return null
-    return IntArray(vars.size) { i ->
-        ConflictGraph.intLiteralKey(vars[i], complemented = coeffOf(i) != expected)
-    }
+    if (flip && bound == Long.MIN_VALUE) return null
+    if ((if (flip) -bound else bound) + complemented != 1L) return null
+    return IntArray(size) { member(it, coeffOf(it) != expected) }
 }
 
-private fun sharesSource(first: IntArrayList, second: IntArrayList, work: KnapsackCoverWork?): Boolean {
+private fun sharesSource(first: IntArrayList, second: IntArrayList, work: SeparationWork?): Boolean {
     val shorter = if (first.size <= second.size) first else second
     val longer = if (shorter === first) second else first
     val cost = searchCost(longer.size)
     shorter.forEach {
         work?.visit(cost)
-        if (longer.containsSource(it)) return true
+        if (longer.containsSorted(it)) return true
     }
     return false
 }
 
-private fun IntArrayList.containsSource(source: Int): Boolean {
-    val index = lowerBound(source)
-    return index < size && this[index] == source
+internal fun IntArrayList.containsSorted(value: Int): Boolean {
+    val index = lowerBound(value)
+    return index < size && this[index] == value
 }

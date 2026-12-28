@@ -2,7 +2,6 @@ package com.eignex.klause.lp.bounding
 
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CertifiedLpResult
-import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpPremises
 import com.eignex.klause.lp.engine.ExactLpSide
@@ -12,7 +11,6 @@ import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpComponentAdmission
-import com.eignex.klause.lp.engine.LpExactCitedSide
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpExactSupport
 import com.eignex.klause.lp.engine.LpFloatAllowance
@@ -31,6 +29,7 @@ import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpStructuralColumn
 import com.eignex.klause.lp.engine.strongerThan
+import com.eignex.klause.lp.engine.support
 import com.eignex.klause.lp.relaxation.LpCutEdit
 import com.eignex.klause.lp.relaxation.LpSourceCompaction
 import com.eignex.klause.lp.relaxation.LpSourceEdit
@@ -47,6 +46,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
@@ -130,14 +130,8 @@ internal class LpPropagator(
     private var closed = false
     private var invalidated = false
     private var nextWitness = 0L
-    private var preparedWork = 0L
-    private var preparedRefactors = 0L
-    private var preparedScalarStages = 0L
-    private var preparedScalarCopies = 0L
-    private var preparedScalarAdoptions = 0L
+    private var reportedMetrics: LpScopedMetrics? = null
     val componentOwnerIdentity: Any? get() = owner?.componentOwnerIdentity
-    private var preparedRowStages = 0L
-    private var preparedJoinStages = 0L
     private var solved = false
     private val witnesses = HashMap<Long, SearchAtomPremise>()
     var sourcePremises: LpSourcePremises? = null
@@ -285,47 +279,69 @@ internal class LpPropagator(
         return true
     }
 
+    fun assertBounds(bound: LpPremisedBound): LpBoundBatchResult = withOwner { current ->
+        current.state.conflict?.let { return@withOwner LpBoundBatchResult.Conflict(0, it) }
+        assertSingleBound(current, bound)
+    } ?: LpBoundBatchResult.Declined(0)
+
     fun assertBounds(bounds: List<LpPremisedBound>): LpBoundBatchResult = withOwner { current ->
         current.state.conflict?.let { return@withOwner LpBoundBatchResult.Conflict(0, it) }
         if (bounds.isEmpty()) return@withOwner LpBoundBatchResult.Applied(0)
-        val lower = MutableIntObjectMap<ExactLpSide>()
-        val upper = MutableIntObjectMap<ExactLpSide>()
-        val assertions = ArrayList<LpBoundAssertion>()
-        val premises = ArrayList<SearchAtomPremise>()
+        if (bounds.size == 1) return@withOwner assertSingleBound(current, bounds[0])
+        var lower: MutableIntObjectMap<ExactLpSide>? = null
+        var upper: MutableIntObjectMap<ExactLpSide>? = null
+        var assertions: ArrayList<LpBoundAssertion>? = null
+        var premises: ArrayList<SearchAtomPremise>? = null
+        val numVars = current.state.model.numVars
+        val depth = current.state.depth
         for (bound in bounds) {
-            if (cancellation.pollStop()) return@withOwner LpBoundBatchResult.Declined(assertions.size)
-            if (bound.column !in 0 until current.state.model.numVars) {
-                return@withOwner LpBoundBatchResult.Declined(assertions.size + 1)
+            val count = assertions?.size ?: 0
+            if (cancellation.pollStop()) return@withOwner LpBoundBatchResult.Declined(count)
+            if (bound.column !in 0 until numVars) {
+                return@withOwner LpBoundBatchResult.Declined(count + 1)
             }
             val sides = if (bound.upper) upper else lower
-            val previous = sides[bound.column] ?: current.state.activeSide(bound.column, bound.upper)?.side
+            val previous = sides?.get(bound.column) ?: current.state.activeSide(bound.column, bound.upper)?.side
             if (previous != null && !bound.side.strongerThan(previous, bound.upper)) continue
-            if (nextWitness > Long.MAX_VALUE - assertions.size - 1L) {
-                return@withOwner LpBoundBatchResult.Declined(assertions.size + 1)
+            if (nextWitness > Long.MAX_VALUE - count - 1L) {
+                return@withOwner LpBoundBatchResult.Declined(count + 1)
             }
-            assertions.add(LpBoundAssertion(
-                bound.column, bound.upper, bound.side, nextWitness + assertions.size, current.state.depth,
-            ))
-            premises.add(bound.premise)
-            sides.put(bound.column, bound.side)
-            if (!ExactLpBounds(
-                    lower[bound.column] ?: current.state.activeSide(bound.column, false)?.side,
-                    upper[bound.column] ?: current.state.activeSide(bound.column, true)?.side,
-                ).consistent
-            ) break
+            val assertionList = assertions ?: ArrayList<LpBoundAssertion>(bounds.size).also { assertions = it }
+            val premiseList = premises ?: ArrayList<SearchAtomPremise>(bounds.size).also { premises = it }
+            assertionList.add(LpBoundAssertion(bound.column, bound.upper, bound.side, nextWitness + count, depth))
+            premiseList.add(bound.premise)
+            val targetSides = sides ?: MutableIntObjectMap<ExactLpSide>().also {
+                if (bound.upper) upper = it else lower = it
+            }
+            targetSides.put(bound.column, bound.side)
+            val lo = lower?.get(bound.column) ?: current.state.activeSide(bound.column, false)?.side
+            val hi = upper?.get(bound.column) ?: current.state.activeSide(bound.column, true)?.side
+            if (!sidesConsistent(lo, hi)) break
         }
-        if (cancellation.pollStop()) return@withOwner LpBoundBatchResult.Declined(assertions.size)
-        if (assertions.isEmpty()) return@withOwner LpBoundBatchResult.Applied(0)
+        val admitted = assertions
+        if (cancellation.pollStop()) return@withOwner LpBoundBatchResult.Declined(admitted?.size ?: 0)
+        if (admitted == null) return@withOwner LpBoundBatchResult.Applied(0)
+        val premiseList = checkNotNull(premises)
         // Retain the caller's per-bound allowance debit even when the numerical snapshot is shared.
-        onEdit(current.state.model.numVars.toLong() * assertions.size)
-        val result = current.assertBounds(assertions)
-        if (result !is LpBoundBatchResult.Declined) {
-            for (index in 0 until result.count) witnesses[assertions[index].witness] = premises[index]
-            nextWitness += result.count
-            if (result.count > 0) lastMetrics = LpSolveMetrics()
-        }
-        result
+        onEdit(numVars.toLong() * admitted.size)
+        assertBatch(current, admitted) { premiseList[it] }
     } ?: LpBoundBatchResult.Declined(0)
+
+    private fun assertSingleBound(current: LpScopedSolver, bound: LpPremisedBound): LpBoundBatchResult {
+        if (cancellation.pollStop()) return LpBoundBatchResult.Declined(0)
+        val numVars = current.state.model.numVars
+        if (bound.column !in 0 until numVars) return LpBoundBatchResult.Declined(1)
+        val previous = current.state.activeSide(bound.column, bound.upper)?.side
+        if (previous != null && !bound.side.strongerThan(previous, bound.upper)) {
+            return if (cancellation.pollStop()) LpBoundBatchResult.Declined(0) else LpBoundBatchResult.Applied(0)
+        }
+        if (nextWitness > Long.MAX_VALUE - 1L) return LpBoundBatchResult.Declined(1)
+        if (cancellation.pollStop()) return LpBoundBatchResult.Declined(1)
+        val assertion = LpBoundAssertion(bound.column, bound.upper, bound.side, nextWitness, current.state.depth)
+        // Retain the caller's per-bound allowance debit even when the numerical snapshot is shared.
+        onEdit(numVars.toLong())
+        return assertBatch(current, listOf(assertion)) { bound.premise }
+    }
 
     fun assertBounds(lower: List<ExactLpSide?>, upper: List<ExactLpSide?>): LpBoundBatchResult {
         val current = owner ?: return LpBoundBatchResult.Declined(0)
@@ -349,17 +365,23 @@ internal class LpPropagator(
                     LpBoundAssertion(column, upperSide, side, nextWitness + assertions.size, current.state.depth),
                 )
                 if (upperSide) activeUpper = side else activeLower = side
-                if (!ExactLpBounds(activeLower, activeUpper).consistent) break@columns
+                if (!sidesConsistent(activeLower, activeUpper)) break@columns
             }
         }
         if (cancellation.pollStop()) return LpBoundBatchResult.Declined(assertions.size)
         if (assertions.isEmpty()) return LpBoundBatchResult.Applied(0)
         onEdit(current.state.model.numVars.toLong())
+        return assertBatch(current, assertions) { SearchAtomPremise.Unavailable }
+    }
+
+    private inline fun assertBatch(
+        current: LpScopedSolver,
+        assertions: List<LpBoundAssertion>,
+        premise: (Int) -> SearchAtomPremise,
+    ): LpBoundBatchResult {
         val result = current.assertBounds(assertions)
         if (result !is LpBoundBatchResult.Declined) {
-            for (index in 0 until result.count) {
-                witnesses[assertions[index].witness] = SearchAtomPremise.Unavailable
-            }
+            for (index in 0 until result.count) witnesses[assertions[index].witness] = premise(index)
             nextWitness += result.count
             if (result.count > 0) lastMetrics = LpSolveMetrics()
         }
@@ -371,7 +393,23 @@ internal class LpPropagator(
         columns: List<LpStructuralColumn>,
         rows: List<LpScopedRow> = emptyList(),
         scoped: Boolean = false,
-    ): Boolean = owner?.append(columns, rows, scoped) == true
+        token: ExecutionControl = cancellation,
+    ): Boolean {
+        val current = owner ?: return false
+        val effective = if (token === cancellation) cancellation else cancellation.includingStop(token)
+        if (effective.admission?.exhausted == true || effective.pollStop()) return false
+        if (columns.isNotEmpty()) onEdit(columns.size.toLong())
+        return current.append(columns, rows, scoped, effective)
+    }
+
+    fun isStopped(token: ExecutionControl = ExecutionControl.Never): Boolean =
+        cancellation.admission?.exhausted == true || token.admission?.exhausted == true ||
+            cancellation() || token()
+
+    fun pollStopped(token: ExecutionControl = ExecutionControl.Never): Boolean =
+        cancellation.admission?.exhausted == true || token.admission?.exhausted == true ||
+            cancellation.pollStop() || token.pollStop()
+
     fun deactivate(row: Long): Boolean = owner?.deactivate(row) == true
 
     fun compact(
@@ -511,11 +549,9 @@ internal class LpPropagator(
         allowBoundReconstruction: Boolean = true,
     ): CertifiedLpResult? =
         solveOwned {
-            val profile = effort()
             it.solvePartialConflict(
                 token = if (token === cancellation) cancellation else cancellation or token,
                 strictMarginColumn = strictMarginColumn,
-                continuationLimits = profile.continuation,
                 observer = certificationObserver,
                 allowBoundReconstruction = allowBoundReconstruction,
             ).also { solved = true }
@@ -570,23 +606,18 @@ internal class LpPropagator(
 
     private fun takePreparationMetrics(current: LpScopedSolver): LpSolveMetrics {
         val metrics = current.metrics
-        val preparation = LpSolveMetrics(
-            workOps = metrics.measuredPreparationWork - preparedWork,
-            initialRefactorizations = (metrics.preparationRefactorizations - preparedRefactors).toInt(),
-            componentScalarStages = metrics.componentScalarStages - preparedScalarStages,
-            componentScalarCopies = metrics.componentScalarCopies - preparedScalarCopies,
-            componentScalarAdoptions = metrics.componentScalarAdoptions - preparedScalarAdoptions,
-            componentRowStages = metrics.componentRowStages - preparedRowStages,
-            componentJoinStages = metrics.componentJoinStages - preparedJoinStages,
+        val reported = reportedMetrics
+        reportedMetrics = metrics
+        return LpSolveMetrics(
+            workOps = metrics.measuredPreparationWork - (reported?.measuredPreparationWork ?: 0L),
+            initialRefactorizations =
+            (metrics.preparationRefactorizations - (reported?.preparationRefactorizations ?: 0L)).toInt(),
+            componentScalarStages = metrics.componentScalarStages - (reported?.componentScalarStages ?: 0L),
+            componentScalarCopies = metrics.componentScalarCopies - (reported?.componentScalarCopies ?: 0L),
+            componentScalarAdoptions = metrics.componentScalarAdoptions - (reported?.componentScalarAdoptions ?: 0L),
+            componentRowStages = metrics.componentRowStages - (reported?.componentRowStages ?: 0L),
+            componentJoinStages = metrics.componentJoinStages - (reported?.componentJoinStages ?: 0L),
         )
-        preparedWork = metrics.measuredPreparationWork
-        preparedRefactors = metrics.preparationRefactorizations
-        preparedScalarStages = metrics.componentScalarStages
-        preparedScalarCopies = metrics.componentScalarCopies
-        preparedScalarAdoptions = metrics.componentScalarAdoptions
-        preparedRowStages = metrics.componentRowStages
-        preparedJoinStages = metrics.componentJoinStages
-        return preparation
     }
 
     private inline fun <T> withPreparationReport(
@@ -626,15 +657,7 @@ internal class LpPropagator(
         val result = policy.propagate(context)
         if (result !is ComponentResult.Consistent) return result
         val current = state ?: return result
-        val conflict = current.conflict ?: return result
-        val row = conflict.column - current.model.n
-        val support = LpExactSupport(
-            current,
-            if (row >= 0) listOf(row to current.model.row(row)) else emptyList(),
-            listOf(conflict.lower, conflict.upper).map {
-                LpExactCitedSide(it.column, it.upper, it.side, it.witness)
-            },
-        )
+        val support = current.conflict?.support(current) ?: return result
         return ComponentResult.Conflict(explainConflict(support, context))
     }
 
@@ -683,13 +706,7 @@ internal class LpPropagator(
         onOwnerReleased()
         current.close()
         solved = false
-        preparedWork = 0L
-        preparedRefactors = 0L
-        preparedScalarStages = 0L
-        preparedScalarCopies = 0L
-        preparedScalarAdoptions = 0L
-        preparedRowStages = 0L
-        preparedJoinStages = 0L
+        reportedMetrics = null
         owner = newOwner(retained)
     }
 
@@ -704,13 +721,7 @@ internal class LpPropagator(
         witnesses.clear()
         solved = false
         nextWitness = 0L
-        preparedWork = 0L
-        preparedRefactors = 0L
-        preparedScalarStages = 0L
-        preparedScalarCopies = 0L
-        preparedScalarAdoptions = 0L
-        preparedRowStages = 0L
-        preparedJoinStages = 0L
+        reportedMetrics = null
         lastMetrics = LpSolveMetrics()
         previous?.close()
     }
@@ -729,4 +740,15 @@ internal class LpPropagator(
         closed = true
         reset()
     }
+}
+
+private fun sidesConsistent(lower: ExactLpSide?, upper: ExactLpSide?): Boolean {
+    if (lower == null || upper == null) return true
+    val lowerLong = lower.number.exactLong()
+    val upperLong = upper.number.exactLong()
+    if (lowerLong != null && upperLong != null) {
+        return lowerLong < upperLong || (lowerLong == upperLong && !lower.strict && !upper.strict)
+    }
+    return lower.number.value < upper.number.value ||
+        (lower.number.value == upper.number.value && !lower.strict && !upper.strict)
 }

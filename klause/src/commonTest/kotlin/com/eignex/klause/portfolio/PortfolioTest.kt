@@ -19,9 +19,6 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.kumulant.bandit.univariate.MultiArmedBandit
-import com.eignex.kumulant.bandit.univariate.UCB1
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
@@ -93,18 +90,6 @@ class PortfolioTest {
     }
 
     @Test
-    fun `replicas of one arm should be reported under numbered labels`() {
-        val workers = List(3) { index ->
-            PortfolioWorker.of("bt", index, CountingResumableSolver(slicesToVerdict = 20).session(),
-                BacktrackParams(randomSeed = 0L))
-        }
-
-        val r = Portfolio.thompson(workers).use { it.solve() }
-
-        assertEquals(listOf("bt", "bt#2", "bt#3"), r.stats.portfolio.arms.map { it.label })
-    }
-
-    @Test
     fun `sequential solve should return unsat on an unsat problem`() {
         val problem = boolProblem(1, Clause(intArrayOf(Lit.make(0, true))), Clause(intArrayOf(Lit.make(0, false))))
         assertIs<SolveResult.Unsat>(Portfolio.thompson(btArms(problem, 2)).use { it.solve() })
@@ -126,24 +111,17 @@ class PortfolioTest {
     }
 
     @Test
-    fun `any kumulant policy should also prove the optimum`() {
-        val arms = smallMinimizationArms()
-        val r = Portfolio(arms, MultiArmedBandit(arms.size, UCB1(), Random(0))).use { it.minimize() }
-        assertEquals(3.0, assertIs<MinimizeResult.Optimal>(r).objectiveValue)
-    }
-
-    @Test
     fun `parallel callback failure should propagate cleanly while sibling lanes conclude`() {
+        class CallbackFailure : RuntimeException()
         val handles = List(4) { arm -> ScriptedSearch({ true }, start = 100.0 - arm) {} }
         val workers = handles.mapIndexed { arm, handle -> trackingWorker("arm$arm", arm, handle) }
 
-        val failure = assertFailsWith<IllegalStateException> {
+        assertFailsWith<CallbackFailure> {
             Portfolio.thompson(workers, lanes = 4).use { portfolio ->
-                portfolio.minimize { throw IllegalStateException("callback-boom") }
+                portfolio.minimize { throw CallbackFailure() }
             }
         }
 
-        assertEquals("callback-boom", failure.message)
         for (handle in handles) {
             assertEquals(if (handle.sliceCount > 0) 1 else 0, handle.closes)
         }

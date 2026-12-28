@@ -77,10 +77,8 @@ class ResultSemanticsTest {
 
         val results = verdicts.map { it.withSourceSemantics(semantics) }
 
-        for (result in results) {
-            assertSame(semantics, result.semantics)
-            result.assignment?.let { assertSame(point, it) }
-        }
+        for (result in results) assertSame(semantics, result.semantics)
+        assertEquals(verdicts.map { it.assignment }, results.map { it.assignment })
     }
 
     @Test
@@ -93,16 +91,6 @@ class ResultSemanticsTest {
         }
 
         assertSame(semantics, result.semantics)
-    }
-
-    @Test
-    fun `an unchanged point copy should retain ordinary result qualification`() {
-        val semantics = SourceSemantics(SourceFormat.DIMACS).resolve()
-        val point = Sample(booleanArrayOf(true), longArrayOf()).withSourceSemantics(semantics)
-
-        val copied = point.copy()
-
-        assertSame(semantics, copied.semantics)
     }
 
     @Test

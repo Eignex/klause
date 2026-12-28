@@ -75,13 +75,7 @@ internal class PolynomialSearchComponent(
         retain(current, result)
         yield(when (result) {
             is QfNraResult.Satisfiable -> ComponentResult.Consistent
-            is QfNraResult.Unsatisfiable -> ComponentResult.Conflict(
-                bounds.explainConflict(
-                    current,
-                    if (context.decisionLevel == 0) PolynomialConflictCore.EMPTY else result.conflictCore,
-                    context,
-                ),
-            )
+            is QfNraResult.Unsatisfiable -> ComponentResult.Conflict(explain(current, result, context))
             is QfNraResult.Unknown -> ComponentResult.Indeterminate
         })
     }.iterator()
@@ -92,13 +86,7 @@ internal class PolynomialSearchComponent(
         val current = bounds.signature(context)
         return when (val result = evaluate(context, current)) {
             is QfNraResult.Satisfiable -> ComponentResult.Consistent
-            is QfNraResult.Unsatisfiable -> ComponentResult.Conflict(
-                bounds.explainConflict(
-                    current,
-                    if (context.decisionLevel == 0) PolynomialConflictCore.EMPTY else result.conflictCore,
-                    context,
-                ),
-            )
+            is QfNraResult.Unsatisfiable -> ComponentResult.Conflict(explain(current, result, context))
             is QfNraResult.Unknown -> ComponentResult.Indeterminate
             null -> ComponentResult.Indeterminate
         }
@@ -114,13 +102,7 @@ internal class PolynomialSearchComponent(
         val current = bounds.signature(context)
         return when (val result = evaluate(context, current)) {
             is QfNraResult.Satisfiable -> ComponentCheck.Feasible
-            is QfNraResult.Unsatisfiable -> ComponentCheck.Infeasible(
-                bounds.explainConflict(
-                    current,
-                    if (context.decisionLevel == 0) PolynomialConflictCore.EMPTY else result.conflictCore,
-                    context,
-                ),
-            )
+            is QfNraResult.Unsatisfiable -> ComponentCheck.Infeasible(explain(current, result, context))
             is QfNraResult.Unknown, null -> ComponentCheck.Indeterminate
         }
     }
@@ -140,6 +122,11 @@ internal class PolynomialSearchComponent(
         retain(current, result)
         return result
     }
+
+    private fun explain(current: PolynomialSignature, result: QfNraResult.Unsatisfiable, context: SearchContext) =
+        bounds.explainConflict(
+            current, if (context.decisionLevel == 0) PolynomialConflictCore.EMPTY else result.conflictCore, context,
+        )
 
     private fun retain(current: PolynomialSignature, result: QfNraResult) {
         signature = current.takeUnless { result is QfNraResult.Unknown }
@@ -169,15 +156,7 @@ internal class PolynomialSearchBounds(
         val current = signature(context)
         if (current == boundSignature) return ComponentResult.Consistent
         if (!authorized && !context.consumeCheck()) return ComponentResult.Indeterminate
-        val premises = ArrayList<SearchAtomPremise>()
-        for ((id, truth) in current.bools) {
-            premises += SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(id, truth)))
-        }
-        for ((source, column) in integerColumns) {
-            if (column in current.lower) premises += context.intLowerBoundPremise(source)
-            if (column in current.upper) premises += context.intUpperBoundPremise(source)
-        }
-        val premise = SearchAtomPremise.All(premises)
+        val premise = boundPremise(current, null, context)
         val bounds = invocation.bounds(condition(current), columns,
             ExecutionControl { context.cancelled() }, workAllowance)
         if (bounds.stopped) return ComponentResult.Indeterminate
@@ -218,34 +197,24 @@ internal class PolynomialSearchBounds(
         current: PolynomialSignature,
         core: PolynomialConflictCore?,
         context: SearchContext,
-    ) = context.explainAtoms(buildConflictPremise(current, core, context))
+    ) = context.explainAtoms(boundPremise(current, core, context))
 
-    private fun buildConflictPremise(
+    private fun boundPremise(
         current: PolynomialSignature,
         core: PolynomialConflictCore?,
         context: SearchContext,
     ): SearchAtomPremise {
         val premises = ArrayList<SearchAtomPremise>()
-        if (core == null) {
-            for ((id, truth) in current.bools) {
-                premises += SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(id, truth)))
+        for (id in core?.bools ?: current.bools.keys) {
+            val truth = current.bools[id] ?: continue
+            premises += SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(id, truth)))
+        }
+        for ((source, column) in integerColumns) {
+            if (column in current.lower && core?.lower?.contains(column) != false) {
+                premises += context.intLowerBoundPremise(source)
             }
-            for ((source, column) in integerColumns) {
-                if (column in current.lower) premises += context.intLowerBoundPremise(source)
-                if (column in current.upper) premises += context.intUpperBoundPremise(source)
-            }
-        } else {
-            for (id in core.bools) {
-                val truth = current.bools[id] ?: continue
-                premises += SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(id, truth)))
-            }
-            for ((source, column) in integerColumns) {
-                if (column in core.lower && column in current.lower) {
-                    premises += context.intLowerBoundPremise(source)
-                }
-                if (column in core.upper && column in current.upper) {
-                    premises += context.intUpperBoundPremise(source)
-                }
+            if (column in current.upper && core?.upper?.contains(column) != false) {
+                premises += context.intUpperBoundPremise(source)
             }
         }
         return SearchAtomPremise.All(premises)

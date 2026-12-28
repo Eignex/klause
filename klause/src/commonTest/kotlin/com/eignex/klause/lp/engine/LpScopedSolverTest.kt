@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.basis.BasisRepair
 import com.eignex.klause.simplex.basis.BasisRepairControl
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.KotlinBasisSolver
+import com.eignex.klause.simplex.exact.ExactContinuationLimits
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -52,7 +53,6 @@ class LpScopedSolverTest {
 
             assertFalse(advanced)
             assertEquals(3L, budget.spent)
-            assertEquals(3L, solver.metrics.editAttempts)
             assertSame(source, solver.state)
         }
     }
@@ -75,30 +75,35 @@ class LpScopedSolverTest {
     @Test
     fun `coarsened owners should reuse an unchanged group after a bound edit`() {
         val state = separateCovers(12, coefficient = 2L).authorityState()
-        LpScopedSolver(state, componentSplit = true, componentAdmission = mergingAdmission(13L)).use { owner ->
+        val factory = RecordingLpEngineFactory()
+        LpScopedSolver(state, context = LpSolveContext(factory), componentSplit = true,
+            componentAdmission = mergingAdmission(13L)).use { owner ->
             assertEquals(3, assertNotNull(assertNotNull(owner.solve()).float).blocks)
+            val before = factory.floatAllowances.size
 
             assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(4L)), 0L))
             val result = assertNotNull(owner.solve())
 
             assertEquals(BigFraction.ofLong(19L) * BigFraction.ofLong(2L).reciprocal(), result.lowerBound)
-            assertEquals(2, owner.lastMetrics.componentReuses)
-            assertEquals(1, owner.lastMetrics.componentSolves)
+            assertEquals(1, factory.floatAllowances.size - before)
         }
     }
 
     @Test
     fun `a joining row should preserve a separate coarsened owner`() {
         val state = separateCovers(12, coefficient = 2L).authorityState()
-        LpScopedSolver(state, componentSplit = true, componentAdmission = mergingAdmission(13L)).use { owner ->
+        val factory = RecordingLpEngineFactory()
+        LpScopedSolver(state, context = LpSolveContext(factory), componentSplit = true,
+            componentAdmission = mergingAdmission(13L)).use { owner ->
             assertEquals(3, assertNotNull(assertNotNull(owner.solve()).float).blocks)
+            val before = factory.floatAllowances.size
 
             assertTrue(owner.append(scopedRow(12L, 0 to -1L, 4 to -1L, rhs = -3L), false))
             val result = assertNotNull(owner.solve())
 
             assertEquals(BigFraction.ofLong(8L), result.lowerBound)
             assertEquals(2, assertNotNull(result.float).blocks)
-            assertEquals(1, owner.lastMetrics.componentReuses)
+            assertEquals(1, factory.floatAllowances.size - before)
         }
     }
 
@@ -122,9 +127,12 @@ class LpScopedSolverTest {
     @Test
     fun `mixed scalar and local row replacements should retain the live scalar basis`() {
         val state = separateCovers(3, coefficient = 2L).authorityState()
-        LpScopedSolver(state, componentSplit = true).use { owner ->
+        var created = 0
+        val counting = persistentEngineFactory { request -> request.production().also { created++ } }
+        val factory = object : LpEngineFactory by counting, LpScalarAdoptionFactory {}
+        LpScopedSolver(state, context = LpSolveContext(factory), componentSplit = true).use { owner ->
             assertNotNull(owner.solve())
-            val before = owner.metrics.preparationRefactorizations
+            val before = created
 
             assertTrue(owner.replaceRows(emptySet(), emptyList(), listOf(
                 scopedRow(3L, 0 to -1L, rhs = -3L),
@@ -134,10 +142,7 @@ class LpScopedSolverTest {
             val result = assertNotNull(owner.solve())
 
             assertEquals(BigFraction.ofLong(15L) * BigFraction.ofLong(2L).reciprocal(), result.lowerBound)
-            assertEquals(1L, owner.metrics.preparationRefactorizations - before)
-            assertEquals(0L, owner.metrics.componentScalarCopies)
-            assertEquals(1L, owner.metrics.componentScalarAdoptions)
-            assertEquals(1, owner.lastMetrics.componentReuses)
+            assertEquals(1, created - before)
         }
     }
 
@@ -279,25 +284,6 @@ class LpScopedSolverTest {
     }
 
     @Test
-    fun `spent construction funding should not repeat declined preparation`() {
-        val source = assertNotNull(singleRowLp(longArrayOf(2L), Relation.GE, 1L) {
-            addVar(0L, 5L, cost = 1L)
-        }.authoritativeModel())
-        val state = LpExactState(source)
-        assertNotNull(state.ownerWorkingModel())
-        LpScopedSolver(state).use { owner ->
-            assertFalse(owner.prepare(ExecutionControl.Never, 1L))
-            val paid = owner.metrics.preparationWork
-
-            val ready = owner.prepare(ExecutionControl.Never, 0L)
-
-            assertFalse(ready)
-            assertTrue(paid > 0L)
-            assertEquals(paid, owner.metrics.preparationWork)
-        }
-    }
-
-    @Test
     fun `retained queries can finish after an earlier invocation token expires`() {
         val source = assertNotNull(separateCovers(2, coefficient = 2L).authoritativeModel())
         for (components in listOf(false, true)) {
@@ -364,6 +350,8 @@ class LpScopedSolverTest {
         val factory = RecordingLpEngineFactory()
         LpScopedSolver(LpExactState(source), context = LpSolveContext(factory), componentSplit = true).use { owner ->
             assertNotNull(owner.solve())
+            val solved = factory.floatAllowances.size
+            val built = factory.calls.count { it.kind == EngineConstruction.PERSISTENT }
             assertTrue(owner.push())
             assertTrue(owner.append(scopedRow(2L, 0 to -1L, rhs = -3L), true))
 
@@ -371,9 +359,8 @@ class LpScopedSolverTest {
 
             assertEquals(BigFraction.ofLong(7L) * BigFraction.ofLong(2L).reciprocal(), result.lowerBound)
             assertEquals(2, assertNotNull(result.float).blocks)
-            assertEquals(1, owner.lastMetrics.componentSolves)
-            assertEquals(1, owner.lastMetrics.componentReuses)
-            assertEquals(3, factory.calls.count { it.kind == EngineConstruction.PERSISTENT })
+            assertEquals(1, factory.floatAllowances.size - solved)
+            assertEquals(1, factory.calls.count { it.kind == EngineConstruction.PERSISTENT } - built)
             assertTrue(owner.pop(0))
             assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
         }
@@ -382,7 +369,8 @@ class LpScopedSolverTest {
     @Test
     fun `new structural columns should allow later reuse of unchanged components`() {
         val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
-        LpScopedSolver(LpExactState(source), componentSplit = true).use { owner ->
+        val factory = RecordingLpEngineFactory()
+        LpScopedSolver(LpExactState(source), context = LpSolveContext(factory), componentSplit = true).use { owner ->
             assertNotNull(owner.solve())
             val one = ExactLpNumber.of(1L)
             val column = exactColumn(0L, 5L)
@@ -391,12 +379,13 @@ class LpScopedSolverTest {
             ), false))
             val changed = assertNotNull(owner.solve())
             assertEquals(3, assertNotNull(changed.float).blocks)
+            val before = factory.floatAllowances.size
             assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(4L)), 1L))
 
             val result = assertNotNull(owner.solve())
 
             assertEquals(BigFraction.ofLong(5L), result.lowerBound)
-            assertEquals(2, owner.lastMetrics.componentReuses)
+            assertEquals(1, factory.floatAllowances.size - before)
         }
     }
 
@@ -429,7 +418,8 @@ class LpScopedSolverTest {
         val column = exactColumn(0L, 5L)
         val row = scopedRow(0L, 0 to -1L, rhs = -1L)
         val empty = exactModel(emptyList(), matrix = emptyList())
-        LpScopedSolver(LpExactState(empty)).use { owner ->
+        val factory = RecordingLpEngineFactory()
+        LpScopedSolver(LpExactState(empty), context = LpSolveContext(factory)).use { owner ->
             assertTrue(owner.push())
 
             assertTrue(
@@ -443,10 +433,9 @@ class LpScopedSolverTest {
             )
 
             assertEquals(BigFraction.ofLong(3L), assertNotNull(owner.solve()).lowerBound)
-            assertEquals(1L, owner.metrics.preparationAttempts)
             assertTrue(owner.pop(0))
             assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
-            assertEquals(1L, owner.metrics.createdOwners)
+            assertEquals(1, factory.calls.count { it.kind == EngineConstruction.PERSISTENT })
         }
     }
 
@@ -458,7 +447,6 @@ class LpScopedSolverTest {
             assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
             assertTrue(owner.push())
             val before = owner.state
-            val preparations = owner.metrics.preparationAttempts
 
             assertFalse(
                 owner.replaceRows(
@@ -471,7 +459,6 @@ class LpScopedSolverTest {
             )
 
             assertSame(before, owner.state)
-            assertEquals(preparations, owner.metrics.preparationAttempts)
             assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
         }
     }
@@ -480,14 +467,16 @@ class LpScopedSolverTest {
     fun `mixed row lifetimes should prepare once and keep a permanent definition through pop`() {
         val source = LpBuilder().apply { addVar(0L, 3L, cost = 1L) }.build(Sense.MINIMIZE)
         val rows = listOf(scopedRow(0L, 0 to -1L, rhs = -1L), scopedRow(1L, 0 to -1L, rhs = -2L))
-        LpScopedSolver(source.authorityState()).use { owner ->
+        val factory = RecordingLpEngineFactory()
+        LpScopedSolver(source.authorityState(), context = LpSolveContext(factory)).use { owner ->
             assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
             assertTrue(owner.push())
+            val before = factory.calls.size
 
             assertTrue(owner.replaceRows(emptySet(), emptyList(), rows, true, permanentRows = setOf(0L)))
 
             assertEquals(BigFraction.ofLong(2L), assertNotNull(owner.solve()).lowerBound)
-            assertEquals(2L, owner.metrics.createdOwners)
+            assertEquals(1, factory.calls.size - before)
             assertTrue(owner.pop(0))
             assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
             assertTrue(owner.state.rows.row(0).active)
@@ -507,35 +496,11 @@ class LpScopedSolverTest {
                 val first = assertNotNull(scope.solveFloat(allowance = LpFloatAllowance(1L, 100)))
                 assertNull(first.second)
                 assertEquals(LpFloatTermination.WORK, scope.lastFloatTermination)
-                val spent = scope.metrics.solves
                 reject = true
 
                 assertNull(scope.solveFloat())
 
                 assertNull(scope.lastFloatTermination)
-                assertEquals(spent, scope.metrics.solves)
-            }
-        }
-    }
-
-    @Test
-    fun `a funded warm refinement should honor its remaining pivot allowance`() {
-        val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
-        val state = LpExactState(source)
-        val logicals = Basis(IntArray(source.m) { source.n + it },
-            Array(source.numVars) { if (it < source.n) VarStatus.AT_LOWER else VarStatus.BASIC })
-        val admission = object : LpComponentAdmission {
-            override fun accepts(shape: LpComponentShape): Boolean = true
-        }
-        val grant = LpFloatAllowance(100_000L, 10)
-
-        LpScopedSolver(state, componentSplit = true, componentAdmission = admission).use { owner ->
-            owner.withWorkingModel(LpWorkingModel.overrides(state), allowance = grant) { scope ->
-                scope.restrictPreparation(LpCertificationGrant(grant.work, grant.work))
-                assertTrue(scope.prepareFloat(grant.work))
-                scope.solveRefinementFloat(logicals, grant.copy(iterations = 1))
-
-                assertEquals(1, scope.metrics.solves.pivots)
             }
         }
     }
@@ -629,7 +594,6 @@ class LpScopedSolverTest {
             assertEquals(listOf(0L, 2L), solver.state.rows.entries().map { it.id })
             assertNull(solver.lastResult)
             assertEquals(LpSolveMetrics(), solver.lastMetrics)
-            assertEquals(1L, solver.metrics.editSuccesses)
             assertEquals(BigFraction.ONE, assertNotNull(solver.solve()).lowerBound)
         }
     }
@@ -711,7 +675,6 @@ class LpScopedSolverTest {
             val result = assertNotNull(solver.solve())
             assertEquals(listOf(BigFraction.ZERO), result.exactPrimal)
             assertEquals(BigFraction.ZERO, result.lowerBound)
-            assertEquals(1L, solver.metrics.editDeclines)
         }
     }
 
@@ -770,7 +733,6 @@ class LpScopedSolverTest {
                 }
                 assertSame(before, solver.state)
                 assertSame(original, solver.lastResult)
-                assertEquals(1L, solver.metrics.preparationDeclines)
                 assertEquals(1, closes)
             }
         }
@@ -803,11 +765,9 @@ class LpScopedSolverTest {
                 assertFalse(solver.compact())
 
                 assertSame(before, solver.state)
-                assertEquals(1L, solver.metrics.currentOwners)
-                assertEquals(1, solver.metrics.retainedRows)
-                assertEquals(0, solver.metrics.activeRows)
-                assertEquals(1L, solver.metrics.preparationDeclines)
+                val attempted = builds
                 assertEquals(listOf(BigFraction.ZERO), assertNotNull(solver.solve()).exactPrimal)
+                assertEquals(attempted, builds)
                 failAt = -1
                 assertTrue(solver.compact())
                 assertEquals(0, solver.state.model.m)
@@ -843,23 +803,6 @@ class LpScopedSolverTest {
             assertNull(solver.lastResult)
             assertEquals(1L, solver.state.assertions.single().witness)
             assertEquals(listOf(BigFraction.ONE), assertNotNull(solver.solve()).exactPrimal)
-            assertEquals(2L, solver.metrics.editDeclines)
-        }
-    }
-
-    @Test
-    fun `a warm hint with an explicit allowance should be rejected before preparation`() {
-        val builder = LpBuilder()
-        builder.addVar(0, 1)
-        val state = builder.build(Sense.MINIMIZE).authorityState()
-        LpScopedSolver(state).use { owner ->
-            assertFailsWith<IllegalArgumentException> {
-                owner.solveFloat(Basis(intArrayOf(), arrayOf(VarStatus.AT_LOWER)), allowance = LpFloatAllowance(1L, 1))
-            }
-
-            assertSame(state, owner.state)
-            assertEquals(0L, owner.metrics.createdOwners)
-            assertEquals(LpSolveMetrics(), owner.lastMetrics)
         }
     }
 
@@ -960,6 +903,53 @@ class LpScopedSolverTest {
     }
 
     @Test
+    fun `partial conflict check should defer exact continuation until a complete solve`() {
+        val source = exactModel(
+            listOf(
+                exactColumn(integral = false),
+                exactColumn(integral = false),
+                exactColumn(0L, integral = false),
+                exactColumn(0L, integral = false),
+            ),
+            matrix = listOf(exactEntries(1L, -1L), exactEntries(1L, -1L)),
+            rhs = longArrayOf(1L, -2L),
+        )
+        for (injectZeroRay in listOf(false, true)) {
+            val factory = persistentEngineFactory { request ->
+                val delegate = RevisedSimplex(request.model, request.cancellation, pricing = request.pricing)
+                object : PersistentLpSolver by delegate {
+                    override val solvedExactState: LpExactState?
+                        get() = if (injectZeroRay) request.model.exactState else null
+                    override val infeasibleRay: DoubleArray?
+                        get() = if (injectZeroRay) DoubleArray(request.model.m) else null
+                    override val infeasibleBasis: Basis? get() = null
+                    override fun solve(warm: Basis?): FloatLpResult? = null
+                    override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
+                    override fun continuationBasis(model: LpModel): Basis? =
+                        if (model.m == 2 && model.n == 2) {
+                            Basis(
+                                intArrayOf(2, 3),
+                                arrayOf(VarStatus.FREE, VarStatus.FREE, VarStatus.BASIC, VarStatus.BASIC),
+                            )
+                        } else {
+                            delegate.continuationBasis(model)
+                        }
+                }
+            }
+            LpScopedSolver(LpExactState(source), context = LpSolveContext(engineFactory = factory)).use { owner ->
+                val partial = assertNotNull(owner.solvePartialConflict())
+                assertEquals(LpVerdict.INDETERMINATE, partial.verdict)
+                assertNull(partial.continuation)
+                assertNull(partial.refinement)
+
+                val complete = assertNotNull(owner.solve(claim = LpClaim.FEASIBLE_COMPLETION))
+                assertEquals(LpVerdict.INFEASIBLE, complete.verdict)
+                assertNotNull(complete.conflictSupport)
+            }
+        }
+    }
+
+    @Test
     fun `scoped solve should certify a model above 4096 coordinates without declining on dimension`() {
         val columns = 4097
         val zero = ExactLpNumber.of(0L)
@@ -1015,6 +1005,242 @@ class LpScopedSolverTest {
         }
         assertEquals(LpVerdict.CERTIFIED_BOUND, generous.verdict)
         assertEquals(BigFraction.ZERO, assertNotNull(generous.bound).value)
+    }
+
+    @Test
+    fun `feasibility solve with nonzero margin objective should refute strict contradiction via exact continuation`() {
+        val one = ExactLpNumber.of(1L)
+        // Multi-row strict contradiction with nonzero margin objective (-e): x < 1, y >= 1, x + e <= 1, -x + y <= 0.
+        // Float optimum sits at (x = 1, y = 1, e = 0) on the strict endpoint; exact continuation must refute it.
+        val coupled = exactModel(
+            listOf(
+                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(one, strict = true)), integral = false),
+                exactColumn(1L, integral = false),
+                exactColumn(0L, 1L, integral = false),
+                exactColumn(0L, integral = false),
+                exactColumn(0L, integral = false),
+            ),
+            matrix = listOf(
+                exactEntries(1L, -1L),
+                exactEntries(0L, 1L),
+                exactEntries(1L, 0L),
+            ),
+            rhs = longArrayOf(1L, 0L),
+            costs = longArrayOf(0L, 0L, -1L, 0L, 0L),
+        )
+        LpScopedSolver(LpExactState(coupled)).use { owner ->
+            val result = assertNotNull(
+                owner.solve(
+                    claim = LpClaim.FEASIBLE_COMPLETION,
+                    refinementLimits = LpRefinementLimits(maxAuxiliaries = 0),
+                ),
+            )
+
+            assertEquals(LpVerdict.INFEASIBLE, result.verdict)
+            val support = assertNotNull(result.conflictSupport)
+            assertTrue(support.sides.any { it.side.strict })
+        }
+    }
+
+    @Test
+    fun `retained feasibility should back off sustained declines and resume after acceptance`() {
+        val tuning = LpEngineTuning(
+            retainedFeasibilityBackoffThreshold = 2,
+            retainedFeasibilityBackoffInitial = 2,
+            retainedFeasibilityBackoffMax = 4,
+        )
+        var exportBasis = true
+        val factory = persistentEngineFactory { request ->
+            val delegate = RevisedSimplex(request.model, request.cancellation)
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? = null
+
+                override fun continuationBasis(model: LpModel): Basis? =
+                    if (exportBasis) Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC)) else null
+            }
+        }
+        val noRefinement = LpRefinementLimits(maxRounds = 0, maxAuxiliaries = 0)
+        LpScopedSolver(
+            LpExactState(scopedLowerBoundModel()),
+            context = LpSolveContext(engineFactory = factory, tuning = tuning),
+            componentSplit = false,
+        ).use { owner ->
+            // Seed the retained continuation tableau at x = 1.
+            val seeded = assertNotNull(
+                owner.solve(claim = LpClaim.FEASIBLE_COMPLETION, refinementLimits = noRefinement),
+            )
+            assertEquals(BigFraction.ONE, assertNotNull(seeded.exactPrimal).single())
+            exportBasis = false
+            val zeroPivotLimits = ExactContinuationLimits(maxPivots = 0)
+
+            // Two consecutive declines from maxPivots = 0 activate a 2-call skip window.
+            for (step in 1..2) {
+                assertTrue(owner.push())
+                assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L + step)), step.toLong()))
+                val declined = assertNotNull(
+                    owner.solve(
+                        claim = LpClaim.FEASIBLE_COMPLETION,
+                        continuationLimits = zeroPivotLimits,
+                        refinementLimits = noRefinement,
+                    ),
+                )
+                assertEquals(LpVerdict.INDETERMINATE, declined.verdict)
+                assertNull(declined.witness)
+            }
+
+            // Calls 3 and 4 skip retained feasibility even with default pivot limits; with float and fallback basis
+            // disabled, skipping leaves the solve indeterminate instead of returning a retained witness.
+            for (step in 3..4) {
+                assertTrue(owner.push())
+                assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(1L + step)), step.toLong()))
+                val skipped = assertNotNull(
+                    owner.solve(claim = LpClaim.FEASIBLE_COMPLETION, refinementLimits = noRefinement),
+                )
+                assertEquals(LpVerdict.INDETERMINATE, skipped.verdict)
+                assertNull(skipped.witness)
+            }
+
+            // Call 5 re-probes after 2 skips and recovers a verified witness, resetting backoff.
+            assertTrue(owner.push())
+            assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(6L)), 99L))
+            val probed = assertNotNull(
+                owner.solve(claim = LpClaim.FEASIBLE_COMPLETION, refinementLimits = noRefinement),
+            )
+            assertEquals(BigFraction.ofLong(6L), assertNotNull(probed.exactPrimal).single())
+
+            // Call 6 immediately produces a retained witness because acceptance reset backoff.
+            assertTrue(owner.push())
+            assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(7L)), 100L))
+            val afterReset = assertNotNull(
+                owner.solve(claim = LpClaim.FEASIBLE_COMPLETION, refinementLimits = noRefinement),
+            )
+            assertEquals(BigFraction.ofLong(7L), assertNotNull(afterReset.exactPrimal).single())
+        }
+    }
+
+    @Test
+    fun `strict endpoint primal basis checks should back off repeated strict rejections`() {
+        val one = ExactLpNumber.of(1L)
+        // Strict x < 1 with x + e <= 1, -x + y <= 0, and independent z in [0, 10].
+        // With x and s0 basic, exact basis yields x = lower(y): y >= 1 fails at STRICT_COLUMN_ENDPOINT while
+        // y >= 1 - 2^-60 rounds to x = 1.0 in float yet is strictly feasible only through exact basis solving.
+        val source = exactModel(
+            listOf(
+                ExactLpColumn(ExactLpBounds(upper = ExactLpSide(one, strict = true)), integral = false),
+                exactColumn(0L, integral = false),
+                exactColumn(0L, 1L, integral = false),
+                exactColumn(0L, 10L, integral = false),
+                exactColumn(0L, integral = false),
+                exactColumn(0L, integral = false),
+            ),
+            matrix = listOf(
+                exactEntries(1L, -1L),
+                exactEntries(0L, 1L),
+                exactEntries(1L, 0L),
+                emptyList(),
+            ),
+            rhs = longArrayOf(1L, 0L),
+            costs = longArrayOf(0L, 0L, -1L, 0L, 0L, 0L),
+        )
+        val basis = Basis(
+            intArrayOf(0, 4),
+            arrayOf(
+                VarStatus.BASIC,
+                VarStatus.AT_LOWER,
+                VarStatus.AT_LOWER,
+                VarStatus.AT_LOWER,
+                VarStatus.BASIC,
+                VarStatus.AT_LOWER,
+            ),
+        )
+        val factory = persistentEngineFactory { request ->
+            val delegate = request.production()
+            object : PersistentLpSolver by delegate {
+                override fun resolveBounds(allowance: LpFloatAllowance?): FloatLpResult? =
+                    delegate.resolveBounds(allowance)?.let {
+                        FloatLpResult(
+                            basis, 0.0, doubleArrayOf(0.0, 0.0), doubleArrayOf(1.0, 1.0, 0.0, 0.0),
+                            optimal = true, exactState = it.exactState,
+                        )
+                    }
+            }
+        }
+        val tuning = LpEngineTuning(
+            strictEndpointBasisBackoffThreshold = 2,
+            strictEndpointBasisBackoffInitial = 2,
+            strictEndpointBasisBackoffMax = 4,
+        )
+        val noRefinement = LpRefinementLimits(maxRounds = 0, maxAuxiliaries = 0)
+        val noContinuation = ExactContinuationLimits(maxRows = 0)
+        val strictInterior = BigFraction.ONE - BigFraction.of(BIG_ONE, BIG_ONE shl 60)
+        LpScopedSolver(
+            LpExactState(source),
+            context = LpSolveContext(engineFactory = factory, tuning = tuning),
+            componentSplit = false,
+        ).use { owner ->
+            // Calls 1 and 2 hit STRICT_COLUMN_ENDPOINT in both reconstruction and exact basis, activating backoff.
+            for (step in 1..2) {
+                assertTrue(owner.push())
+                assertTrue(owner.assertBound(1, false, ExactLpSide(one), step.toLong()))
+                assertTrue(owner.assertBound(3, true, ExactLpSide(ExactLpNumber.of(10L - step)), 10L + step))
+                val declined = assertNotNull(
+                    owner.solve(
+                        claim = LpClaim.FEASIBLE_COMPLETION,
+                        refinementLimits = noRefinement,
+                        continuationLimits = noContinuation,
+                    ),
+                )
+                assertEquals(LpVerdict.INDETERMINATE, declined.verdict)
+                assertNull(declined.witness)
+                assertTrue(owner.pop(0))
+            }
+
+            // Calls 3 and 4 sit inside the 2-call skip window: even though y >= 1 - 2^-60 admits an exact basis
+            // witness, skipping verifyExactBasis leaves the solve indeterminate.
+            for (step in 3..4) {
+                assertTrue(owner.push())
+                assertTrue(owner.assertBound(1, false, ExactLpSide(ExactLpNumber.of(strictInterior)), step.toLong()))
+                assertTrue(owner.assertBound(3, true, ExactLpSide(ExactLpNumber.of(10L - step)), 10L + step))
+                val skipped = assertNotNull(
+                    owner.solve(
+                        claim = LpClaim.FEASIBLE_COMPLETION,
+                        refinementLimits = noRefinement,
+                        continuationLimits = noContinuation,
+                    ),
+                )
+                assertEquals(LpVerdict.INDETERMINATE, skipped.verdict)
+                assertNull(skipped.witness)
+                assertTrue(owner.pop(0))
+            }
+
+            // Call 5 re-probes after 2 skips, recovers the strict interior witness, and resets backoff.
+            assertTrue(owner.push())
+            assertTrue(owner.assertBound(1, false, ExactLpSide(ExactLpNumber.of(strictInterior)), 5L))
+            assertTrue(owner.assertBound(3, true, ExactLpSide(ExactLpNumber.of(5L)), 15L))
+            val probed = assertNotNull(
+                owner.solve(
+                    claim = LpClaim.FEASIBLE_COMPLETION,
+                    refinementLimits = noRefinement,
+                    continuationLimits = noContinuation,
+                ),
+            )
+            assertEquals(strictInterior, assertNotNull(probed.exactPrimal)[0])
+            assertTrue(owner.pop(0))
+
+            // Call 6 immediately recovers the witness because acceptance reset backoff.
+            assertTrue(owner.push())
+            assertTrue(owner.assertBound(1, false, ExactLpSide(ExactLpNumber.of(strictInterior)), 6L))
+            assertTrue(owner.assertBound(3, true, ExactLpSide(ExactLpNumber.of(4L)), 16L))
+            val afterReset = assertNotNull(
+                owner.solve(
+                    claim = LpClaim.FEASIBLE_COMPLETION,
+                    refinementLimits = noRefinement,
+                    continuationLimits = noContinuation,
+                ),
+            )
+            assertEquals(strictInterior, assertNotNull(afterReset.exactPrimal)[0])
+            assertTrue(owner.pop(0))
+        }
     }
 
     private fun zeroMarginSource(slope: ExactLpBounds = ExactLpBounds()): ExactLpModel {

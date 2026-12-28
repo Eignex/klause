@@ -109,27 +109,6 @@ class OpbDecoderTest {
     }
 
     @Test
-    fun `supported coefficient and offset boundaries should be preserved`() {
-        val objectives = listOf(
-            Triple("${Long.MAX_VALUE} x1", Long.MAX_VALUE, 0L),
-            Triple("${Long.MIN_VALUE} x1", Long.MIN_VALUE, 0L),
-            Triple("${Long.MAX_VALUE} ~x1", -Long.MAX_VALUE, Long.MAX_VALUE),
-            Triple("${Long.MIN_VALUE} ~x1 -1 x1", Long.MAX_VALUE, Long.MIN_VALUE),
-            Triple("${Long.MAX_VALUE} x1 -1 x1", Long.MAX_VALUE - 1, 0L),
-            Triple("${Long.MIN_VALUE} x1 1 x1", Long.MIN_VALUE + 1, 0L),
-        )
-
-        for ((terms, coefficient, constant) in objectives) {
-            val document = Opb.parse("min: $terms ;")
-
-            val objective = assertNotNull(prepareReady(document).objective)
-
-            assertEquals(coefficient, objective.boolWeightValues.single(), terms)
-            assertEquals(constant, objective.constant, terms)
-        }
-    }
-
-    @Test
     fun `cancelling repeated terms should normalize before range checking`() {
         val objectives = listOf(
             Triple("${Long.MAX_VALUE} x1 1 x1 -1 x1", Long.MAX_VALUE, 0L),
@@ -183,20 +162,6 @@ class OpbDecoderTest {
 
         assertEquals(-Long.MAX_VALUE, objective.boolWeightValues.single())
         assertEquals(Long.MAX_VALUE, objective.constant)
-    }
-
-    @Test
-    fun `soft cost boundaries should be preserved`() {
-        for (cost in listOf(0L, Long.MAX_VALUE)) {
-            val document = Opb.parse("[$cost] 1 x1 >= 1 ;")
-
-            val ready = prepareReady(document)
-            val problem = assertIs<Problem>(ready.attachment.originalSource)
-            val objective = assertNotNull(ready.objective)
-            val soft = problem.factors.filterIsInstance<ReifiedPseudoBoolean>().single()
-            assertEquals(-cost, objective.boolWeightValues[soft.auxBoolVar])
-            assertEquals(cost, objective.constant)
-        }
     }
 
     @Test

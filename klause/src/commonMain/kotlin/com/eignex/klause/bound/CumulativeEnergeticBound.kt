@@ -7,7 +7,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
-import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
@@ -30,36 +29,8 @@ internal class CumulativeEnergeticBound(
         session: PropagationSession,
         cancellation: ExecutionControl,
         workBudget: Long,
-    ): SchedulingCheckResult {
-        val meter = BoundWorkMeter(cancellation, workBudget)
-        var completed = true
-        for (c in factors) {
-            val window = overloadedWindow(c, session, meter)
-            if (window != null) {
-                return SchedulingCheckResult(
-                    infeasible = true,
-                    completed = true,
-                    workSpent = meter.spent,
-                    explanation = { windowClause(c, session, window) },
-                )
-            }
-            if (meter.stopped) {
-                completed = false
-                break
-            }
-        }
-        return SchedulingCheckResult(infeasible = false, completed = completed, workSpent = meter.spent)
-    }
-
-    // An overflow must not wrap into a spurious "infeasible", so it reports "cannot prove infeasible".
-    private fun overloadedWindow(
-        c: Cumulative,
-        session: PropagationSession,
-        meter: BoundWorkMeter,
-    ): OverloadedWindow? = try {
-        findOverloadedWindow(c, session, meter)
-    } catch (_: CheckedLongOverflowException) {
-        null
+    ): SchedulingCheckResult = refuteAny(factors, cancellation, workBudget) { c, meter ->
+        findOverloadedWindow(c, session, meter)?.let { window -> { windowClause(c, session, window) } }
     }
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "LongMethod", "ReturnCount")
@@ -102,6 +73,7 @@ internal class CumulativeEnergeticBound(
 
         val starts = startSet.toLongArray().also { it.sort() }
         val ends = endSet.toLongArray().also { it.sort() }
+        val leftLimit = LongArray(activeCount)
 
         // A subset of the energetic windows: left edges from earliest starts, right edges from latest completions.
         var firstEnd = 0
@@ -115,12 +87,14 @@ internal class CumulativeEnergeticBound(
                 var required = 0L
                 for (i in 0 until activeCount) {
                     if ((i and 0xFFF) == 0 && i > 0 && meter.pollCancelled()) return null
-                    val overlap = mandatoryOverlap(est[i], lst[i], dur[i], t1, t2)
+                    // Windows with the same start share this limit. Compute it inside the first charged scan.
+                    if (b == firstEnd) leftLimit[i] = minOf(dur[i], subExact(addExact(est[i], dur[i]), t1))
+                    val overlap = minOf(leftLimit[i], width, subExact(t2, lst[i]))
                     if (overlap > 0L) required = addExact(required, mulExact(dem[i], overlap))
                 }
                 if (required > mulExact(capacity, width)) {
                     val contributes = BooleanArray(activeCount) {
-                        mandatoryOverlap(est[it], lst[it], dur[it], t1, t2) > 0L
+                        leftLimit[it] > 0L && t2 > lst[it]
                     }
                     return OverloadedWindow(activeCount, taskIdx, est, lst, dur, dem, contributes, capacity)
                 }
@@ -147,13 +121,6 @@ internal class CumulativeEnergeticBound(
 
     private fun minOrConst(session: PropagationSession, vars: IntArray, i: Int, const: Long): Long =
         if (vars.isNotEmpty()) session.intDomain(vars[i]).min else const
-
-    private fun mandatoryOverlap(est: Long, lst: Long, dur: Long, t1: Long, t2: Long): Long {
-        val left = subExact(addExact(est, dur), t1)
-        val right = subExact(t2, lst)
-        val m = minOf(minOf(dur, subExact(t2, t1)), minOf(left, right))
-        return if (m > 0L) m else 0L
-    }
 }
 
 // A window whose mandatory energy exceeds its capacity, with the bounds that place each contributing task in it.

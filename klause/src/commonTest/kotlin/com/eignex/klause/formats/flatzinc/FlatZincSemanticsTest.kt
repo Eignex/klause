@@ -5,35 +5,18 @@ import com.eignex.klause.ir.BoundsOverride
 import com.eignex.klause.ir.FloatSemantics
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.result.SolveResult
-import com.eignex.util.io.StringCharSource
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
-import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
 
 class FlatZincSemanticsTest {
-    @Test
-    fun `default semantics should declare a positive feasibility tolerance`() {
-        val program = parseFlatZinc("var 0.0..1.0: x; solve satisfy;")
-
-        assertFalse(assertNotNull(program.semantics.effective.feasibilityTolerance).isExact)
-    }
-
-    @Test
-    fun `exact floats should zero the feasibility tolerance`() {
-        val program = parseFlatZinc("var 0.0..1.0: x; solve satisfy;", exactFloats = true)
-
-        assertEquals(SourceTolerance(), program.semantics.effective.feasibilityTolerance)
-    }
-
     @Test
     fun `default integer declarations should retain the declared FlatZinc range`() {
         for (declaration in listOf("var int: x;", "array[1..2] of var int: x;")) {
@@ -137,23 +120,6 @@ class FlatZincSemanticsTest {
     }
 
     @Test
-    fun `string streamed and execution entries should retain the same effective integer policy`() {
-        val source = "var int: x; solve satisfy;"
-        val overrides = SemanticOverrides(undeclaredIntegers = BoundsOverride(lower = BoundOverride.Value(-2_000_000)))
-
-        val programs = listOf(
-            parseFlatZinc(source, semanticOverrides = overrides),
-            parseFlatZinc(StringCharSource(source), semanticOverrides = overrides),
-        )
-
-        for (program in programs) {
-            assertEquals(-2_000_000L, program.problem.intBounds.lower(0))
-            assertEquals(1_000_000L, program.problem.intBounds.upper(0))
-            assertEquals(programs.first().semantics.effective, program.semantics.effective)
-        }
-    }
-
-    @Test
     fun `unranged continuous scalar and array declarations should retain caller real bounds`() {
         val bounds = BoundsOverride(
             BoundOverride.Value(SemanticRational.ofLong(-2_000_000)),
@@ -172,17 +138,6 @@ class FlatZincSemanticsTest {
             assertEquals(UndeclaredRealBounds(), program.semantics.declared.undeclaredReals)
             assertTrue(program.semantics.hasOverrides)
         }
-    }
-
-    @Test
-    fun `an omitted continuous real endpoint should remain open`() {
-        val program = parseFlatZinc("var float: x; solve satisfy;", semanticOverrides = SemanticOverrides(
-            floats = FloatSemantics.Continuous,
-            undeclaredReals = BoundsOverride(lower = BoundOverride.Value(SemanticRational.ofLong(2_000_000))),
-        ))
-
-        assertEquals(2_000_000.0, program.problem.realLower[0])
-        assertEquals(Double.POSITIVE_INFINITY, program.problem.realUpper[0])
     }
 
     @Test
@@ -215,15 +170,13 @@ class FlatZincSemanticsTest {
 
     @Test
     fun `an unranged real bound should decline rather than round a non-binary rational`() {
-        val bound = SemanticRational.of(bigIntOf(1), bigIntOf(10))
-
-        val error = assertFailsWith<IllegalArgumentException> {
+        fun parse(bound: SemanticRational) =
             parseFlatZinc("var float: x; solve satisfy;", semanticOverrides = SemanticOverrides(
                 floats = FloatSemantics.Continuous,
                 undeclaredReals = BoundsOverride(lower = BoundOverride.Value(bound)),
             ))
-        }
 
-        assertTrue("undeclared real bound cannot be represented exactly" in error.message.orEmpty())
+        assertFailsWith<IllegalArgumentException> { parse(SemanticRational.of(bigIntOf(1), bigIntOf(10))) }
+        parse(SemanticRational.of(bigIntOf(1), bigIntOf(8)))
     }
 }

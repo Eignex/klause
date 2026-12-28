@@ -3,9 +3,10 @@ package com.eignex.klause.backtrack.selector
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.search.BranchingConflict
+import com.eignex.klause.solver.search.DecisionHeap
 import com.eignex.klause.solver.search.VarRef
+import com.eignex.klause.solver.search.forEachImplicated
 import com.eignex.util.arrays.emptyLongArray
-import com.eignex.util.collections.IndexedMaxHeap
 import kotlin.random.Random
 
 /**
@@ -47,125 +48,83 @@ class Chb(
     private var alpha: Double = alphaStart
     private var conflicts: Long = 0
 
-    // Combined index space: bools first, then ints offset by numBool.
-    private var heap: IndexedMaxHeap? = null
-    private var lastSession: PropagationSession? = null
-    private var lastConflict: LongArray = emptyLongArray()
+    private var tier: DecisionHeap? = null
     private var numBoolCached: Int = 0
     private var numIntCached: Int = 0
+    private var lastConflict: LongArray = emptyLongArray()
 
     override val tracksUnassign: Boolean get() = true
 
-    private fun ensureSized(session: PropagationSession, numBool: Int, numInt: Int) {
-        if (heap != null && numBoolCached == numBool && numIntCached == numInt) return
-        val n = numBool + numInt
-        heap = IndexedMaxHeap.fullWithZeroKeys(n)
-        lastSession = session
-        lastConflict = LongArray(n)
+    private fun tierFor(session: PropagationSession): DecisionHeap {
+        val numBool = session.numBoolVars
+        val numInt = session.problem.numIntVars
+        tier?.let { if (numBoolCached == numBool && numIntCached == numInt) return it }
+        lastConflict = LongArray(numBool + numInt)
         numBoolCached = numBool
         numIntCached = numInt
+        return DecisionHeap.full(session.branchingState, 0, numBool, numInt).also { tier = it }
     }
 
+    // The chosen variable stays in the heap, so calling `pick` without committing is idempotent.
     override fun pick(session: PropagationSession, rng: Random): VarRef? {
-        val problem = session.problem
-        ensureSized(session, problem.numBoolVars, problem.numIntVars)
-        val h = requireNotNull(heap)
-        if (session !== lastSession) {
-            lastSession = session
-            restoreAllHeapIds(h, numBoolCached + numIntCached)
-        }
-        // Assigned variables are dropped and restored by `onUnassign` on backtrack. Only the chosen
-        // variable is restored so calling `pick` without committing stays idempotent and partial int
-        // narrowings remain in the heap.
-        while (true) {
-            while (h.size > 0) {
-                val id = h.extractMax()
-                if (id < numBoolCached) {
-                    if (session.needsBoolDecision(id)) {
-                        h.restore(id)
-                        return VarRef.Bool(id)
-                    }
-                } else {
-                    val intId = id - numBoolCached
-                    if (session.needsIntDecision(intId)) {
-                        h.restore(id)
-                        return VarRef.IntVar(intId)
-                    }
-                }
-            }
-            var refilled = false
-            for (v in 0 until numBoolCached) {
-                if (session.needsBoolDecision(v) && !h.contains(v)) {
-                    h.restore(v)
-                    refilled = true
-                }
-            }
-            for (v in 0 until numIntCached) {
-                val id = numBoolCached + v
-                if (session.needsIntDecision(v) && !h.contains(id)) {
-                    h.restore(id)
-                    refilled = true
-                }
-            }
-            if (!refilled) return null
-        }
+        val tier = tierFor(session)
+        tier.adopt(session.branchingState)
+        return tier.pick(session.branchingState, keepBooleans = true)
     }
 
     override fun onUnassign(varRef: VarRef) {
-        val h = heap ?: return
-        val id = when (varRef) {
-            is VarRef.Bool -> idOfBool(varRef.varId)
-            is VarRef.IntVar -> idOfInt(varRef.varId)
-        }
-        if (id >= 0 && !h.contains(id)) h.restore(id)
+        tier?.offer(varRef)
+    }
+
+    internal fun onUnassignBool(varId: Int) {
+        tier?.offerBool(varId)
+    }
+
+    internal fun onUnassignInt(varId: Int) {
+        tier?.offerInt(varId)
     }
 
     override fun onConflict(varRef: VarRef, unsat: PropagationResult.Unsat) =
         onConflict(varRef, BranchingConflict(unsat.conflictBools, unsat.conflictInts))
 
     override fun onConflict(varRef: VarRef?, conflict: BranchingConflict) {
-        val h = heap ?: return
+        val tier = tier ?: return
         conflicts++
-        for (b in conflict.bools) bumpConflict(h, idOfBool(b))
-        for (i in conflict.ints) bumpConflict(h, idOfInt(i))
-        when (varRef) {
-            is VarRef.Bool -> if (varRef.varId !in conflict.bools) bumpConflict(h, idOfBool(varRef.varId))
-            is VarRef.IntVar -> if (varRef.varId !in conflict.ints) bumpConflict(h, idOfInt(varRef.varId))
-            null -> Unit
-        }
+        conflict.forEachImplicated(
+            varRef,
+            onBool = { rewardConflict(tier, tier.slotOfBool(it)) },
+            onInt = { rewardConflict(tier, tier.slotOfInt(it)) },
+        )
         if (alpha > alphaFloor) alpha = (alpha - alphaStep).coerceAtLeast(alphaFloor)
     }
 
     override fun onPropagation(implied: PropagationResult.Implied) {
-        val h = heap ?: return
-        implied.forEachBool { id, _ -> if (id < numBoolCached) bumpAssign(h, id) }
-        implied.forEachInt { id, _ -> if (id < numIntCached) bumpAssign(h, numBoolCached + id) }
+        val tier = tier ?: return
+        implied.forEachBool { id, _ -> rewardAssignment(tier, tier.slotOfBool(id)) }
+        implied.forEachInt { id, _ -> rewardAssignment(tier, tier.slotOfInt(id)) }
     }
 
     override fun onCommit(varRef: VarRef) {
-        val h = heap ?: return
+        val tier = tier ?: return
         when (varRef) {
-            is VarRef.Bool -> bumpAssign(h, idOfBool(varRef.varId))
-            is VarRef.IntVar -> bumpAssign(h, idOfInt(varRef.varId))
+            is VarRef.Bool -> rewardAssignment(tier, tier.slotOfBool(varRef.varId))
+            is VarRef.IntVar -> rewardAssignment(tier, tier.slotOfInt(varRef.varId))
         }
     }
 
-    private fun idOfBool(v: Int): Int = if (v < numBoolCached) v else -1
-    private fun idOfInt(v: Int): Int = if (v < numIntCached) numBoolCached + v else -1
-
-    private fun bumpConflict(h: IndexedMaxHeap, id: Int) {
-        if (id < 0) return
-        lastConflict[id] = conflicts
-        updateQ(h, id, conflictReward)
+    private fun rewardConflict(tier: DecisionHeap, slot: Int) {
+        if (slot < 0) return
+        lastConflict[slot] = conflicts
+        reward(tier, slot, conflictReward)
     }
 
-    private fun bumpAssign(h: IndexedMaxHeap, id: Int) {
-        if (id < 0) return
-        val recency = (conflicts - lastConflict[id] + 1).toDouble()
-        updateQ(h, id, assignReward / recency)
+    private fun rewardAssignment(tier: DecisionHeap, slot: Int) {
+        if (slot < 0) return
+        val recency = (conflicts - lastConflict[slot] + 1).toDouble()
+        reward(tier, slot, assignReward / recency)
     }
 
-    private fun updateQ(h: IndexedMaxHeap, id: Int, reward: Double) {
-        h.updateKey(id, (1.0 - alpha) * h.keyOf(id) + alpha * reward)
+    private fun reward(tier: DecisionHeap, slot: Int, reward: Double) {
+        tier.heap.updateKey(slot, (1.0 - alpha) * tier.heap.keyOf(slot) + alpha * reward)
     }
 }

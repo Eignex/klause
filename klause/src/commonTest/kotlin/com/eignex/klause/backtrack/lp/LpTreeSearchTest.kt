@@ -5,21 +5,15 @@ import com.eignex.klause.backtrack.mixedCoverProblem
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.intPlusRealProblem
-import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.bounding.LpEngine
-import com.eignex.klause.lp.bounding.LpParams
-import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.boundingEngine
 import com.eignex.klause.lp.bounding.triangleCover
 import com.eignex.klause.lp.engine.LpCertificationPolicy
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpVerdict
-import com.eignex.klause.lp.engine.generalEngineFactory
-import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.relaxation.LeafRealResult
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Assumptions
@@ -32,9 +26,6 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.ComparableTimeMark
-import kotlin.time.Duration.Companion.hours
-import kotlin.time.TimeSource
 
 class LpTreeSearchTest {
     private fun engine(p: Problem, obj: LinearObjective) = boundingEngine(p, obj, SolveStatsSink(backend = "lbtree"))
@@ -53,32 +44,6 @@ class LpTreeSearchTest {
 
         assertTrue(seed.sample.reals.single() >= 0.0)
         assertTrue(seed.sample.ints.single() - seed.sample.reals.single() <= 1.0)
-    }
-
-    @Test
-    fun `the dive's LP solves should be handed the caller's deadline`() {
-        val deadlines = ArrayList<ComparableTimeMark?>()
-        val persistent = persistentEngineFactory { request ->
-            deadlines += request.cancellation.deadline()
-            request.production()
-        }
-        val factory = generalEngineFactory(persistent) { cancellation, production ->
-            deadlines += cancellation.deadline()
-            production()
-        }
-        val problem = intProblem(
-            Linear(intArrayOf(2, 3), intArrayOf(0, 1), LinearOp.GE, 5),
-            IntDomain(0, 3), IntDomain(0, 3),
-        )
-        val obj = LinearObjective(intCoefficients = longArrayOf(1L, 1L))
-        val run = ExecutionControl.until(TimeSource.Monotonic.markNow() + 1.hours)
-        val params = LpParams(lpPlan = LpPlan(bounding = true))
-        val engine = LpEngine(problem, obj, params, SolveStatsSink(backend = "lbtree"), LpSolveContext(factory))
-
-        engine.use { assertNotNull(it.lbTreeSearch(obj, run)) }
-
-        assertTrue(deadlines.isNotEmpty())
-        assertTrue(deadlines.all { it == run.deadline() })
     }
 
     @Test
@@ -109,12 +74,9 @@ class LpTreeSearchTest {
     fun `the subsolver should dive to an optimal incumbent on a small problem`() {
         val p = triangleCover()
         val obj = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
-        val sink = SolveStatsSink(backend = "lbtree")
-        val lp = boundingEngine(p, obj, sink)
-        val sample = lp.lbTreeSearch(obj, ExecutionControl.Never)?.sample
+        val sample = engine(p, obj).lbTreeSearch(obj, ExecutionControl.Never)?.sample
         assertTrue(sample != null)
         assertEquals(2.0, obj.evaluate(sample))
-        assertTrue(sink.snapshot().lp.rootPasses.sum > 0.0)
     }
 
     @Test

@@ -1,7 +1,6 @@
 package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.AlgebraicReal
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalInterval
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BIG_ONE
@@ -13,7 +12,6 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.unaryMinus
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertNull
 
 class AlgebraicIntegersTest {
@@ -97,13 +95,5 @@ class AlgebraicIntegersTest {
         val rationals = values.map { arithmetic.exactRational(it) }
 
         assertEquals(listOf(null, BigFraction.ONE, null), rationals)
-    }
-
-    @Test
-    fun `cancelled integer extraction should publish no result`() {
-        val value = arithmetic.roots(RationalPolynomial.of(-2, 0, 1)).last()
-        val cancelled = AlgebraicArithmetic(PolynomialArithmetic(ExecutionControl { true }))
-
-        assertFailsWith<PolynomialInterrupted> { cancelled.exactInteger(value) }
     }
 }

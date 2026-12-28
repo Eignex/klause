@@ -1,0 +1,127 @@
+package com.eignex.klause.theory.smt
+
+internal object SmtTuning {
+    /**
+     * Maximum number of cross-terms (`leftTerms * rightTerms`) expanded directly into shared
+     * binary products when lowering affine multiplications. Covers up to a binary sum times a
+     * binary sum (`2 * 2`) so shifted products such as `(x + 1) * (y + 2)` reuse `x * y` without
+     * causing quadratic product blowup on wide sums.
+     */
+    const val MAX_AFFINE_PRODUCT_EXPANSION_TERMS: Int = 4
+
+    /**
+     * Bit-length threshold on exact rational coordinates for emitting an unbranched unconditional
+     * lower tangent on a `Real` square `p = x * x`. Beyond 64 bits (for example rational
+     * approximations converging toward an irrational root), the component also requests a binary
+     * coordinate split so decision budgets advance cleanly rather than expanding rational bit
+     * lengths without branching.
+     */
+    const val MAX_UNCONDITIONAL_REAL_SQUARE_BIT_LENGTH: Int = 64
+
+    /**
+     * Maximum nonlinear linear-abstraction refinement rounds emitted during one incremental SMT
+     * query before handing off to the snapshot solver (`open-theory` / `nonlinear-integer-theory`
+     * / `polynomial-theory`). Measured on combined `QF_UFNIA` / `QF_UFNIRA` / `QF_UFNRA`
+     * benchmarks where incremental linearization solves within ~100 refinement rounds while
+     * stalling integer nonlinear instances spin past 160 refinements. Exceeding this limit
+     * delegates the query to the snapshot pipeline on the remaining solve budget rather than
+     * ending the solve.
+     */
+    const val NONLINEAR_FALLBACK_REFINEMENT_LIMIT: Int = 160
+
+    /**
+     * Maximum search decisions spent in an incremental SMT probe for nonlinear-logic queries
+     * before handing off to the snapshot solver. Incremental nonlinear wins complete within ~6,000
+     * decisions, while stalling `QF_UFNIA` instances churn 25,000+ decisions without refuting.
+     * Exceeding this limit hands off to the snapshot solver rather than terminating the solve.
+     */
+    const val NONLINEAR_FALLBACK_DECISION_LIMIT: Long = 10_000L
+
+    /**
+     * Maximum logical work units (LP solves, array checks, congruence closure, and search work)
+     * spent in an incremental SMT probe for nonlinear-logic queries before handing off to the
+     * snapshot solver. Catches low-decision-rate LP/array stalls (~400-1,500 decisions in 10 s on
+     * `QF_ANIA` and `QF_AUFNIA`) while letting sub-second incremental wins finish without fallback.
+     * Exceeding this limit hands off to the snapshot solver rather than terminating the solve.
+     */
+    const val NONLINEAR_FALLBACK_WORK_LIMIT: Long = 50_000_000L
+
+    /**
+     * Maximum product of non-zero input bit counts (`nonZero(lhs) * nonZero(rhs)`) for eagerly
+     * bit-blasting nonlinear bitvector operations (`bvmul`, `bvudiv`, `bvurem`, `bvsdiv`,
+     * `bvsrem`, `bvsmod`, overflow predicates at 4x weight) and variable-distance barrel shifts
+     * (`bvshl`, `bvlshr`, `bvashr`, where the product is `activeBits * shiftStages`) during
+     * incremental lowering. Covers widths up to 16x16, sparse constant multipliers, and narrow
+     * variable shifts eagerly for unit propagation, while deferring quadratic wide circuits and
+     * wide variable shifts (64-bit MBA, 256-bit arithmetic) to [IncrementalBitVectorOpComponent].
+     * Exceeding this threshold defers bit-blasting to on-demand exact checking without losing
+     * soundness or completeness.
+     */
+    const val EAGER_BV_NONLINEAR_BIT_PRODUCT_LIMIT: Int = 256
+
+    /**
+     * Maximum cumulative permanent clauses eagerly bit-blasted for bitvector word operations during
+     * incremental lowering in one [SmtTermSession]. Measured across `QF_UFBV` / `QF_AUFBV` /
+     * `QF_UFDTBV` benchmarks so typical circuits (150k-170k clauses) stay fully eagerly bit-blasted
+     * while large circuits (586k-906k+ clauses and multi-million-clause MBA expressions that would
+     * exhaust heap inside `FlatLearnedClauseStore`) stay around ~60 MiB of permanent clause storage.
+     * Exceeding this threshold does not terminate the solve or lose deductions: zero-clause wire
+     * operations and constant folds continue eagerly, while remaining gate-emitting bitvector word
+     * operations route to [IncrementalBitVectorOpComponent] for exact on-demand checking and
+     * conflict-funded bit-blasting ([LAZY_BV_BLAST_CLAUSES_PER_CONFLICT]).
+     */
+    const val EAGER_BV_CLAUSE_BUDGET: Long = 262_144L
+
+    /**
+     * Number of leaf-model point conflicts on one deferred bitvector operation before
+     * [IncrementalBitVectorOpComponent] considers bit-blasting that operation on demand. Lets
+     * unused or EUF-refuted wide operations emit zero permanent clauses while promoting genuinely
+     * constrained operations once conflict work funds their circuit size.
+     */
+    const val LAZY_BV_BLAST_THRESHOLD: Int = 8
+
+    /**
+     * Deferred bit-blasting clause allowance earned per lazy bitvector leaf conflict. Funds
+     * on-demand bit-blasting from search work rather than a fixed session ceiling: 8 conflicts
+     * earn 65,536 clauses (immediately funding 32-bit operations), 9 conflicts fund 64-bit
+     * operations, and wider operations (such as 256-bit multiplications) remain eligible as soon
+     * as accumulated conflict work covers their estimated circuit size. Exceeding the currently
+     * earned allowance emits a sound CDCL conflict clause and accrues additional allowance for
+     * future promotion rather than permanently withholding bit-level propagation.
+     */
+    const val LAZY_BV_BLAST_CLAUSES_PER_CONFLICT: Long = 8_192L
+
+    /** Clauses of an `and` or `or` gate. */
+    const val BV_AND_CLAUSES: Long = 3L
+
+    /** Clauses of an `xor` gate. */
+    const val BV_XOR_CLAUSES: Long = 4L
+
+    /** Clauses of an `ite` gate. */
+    const val BV_ITE_CLAUSES: Long = 4L
+
+    /** Clauses per bit of an equality test: an `xor` and an `and` gate. */
+    const val BV_EQUALITY_CLAUSES: Long = 7L
+
+    /** Clauses per bit of an order test: an `xor` and an `ite` gate. */
+    const val BV_LESS_CLAUSES: Long = 8L
+
+    /** Estimated clauses per bit of a negation. */
+    const val BV_NEGATION_CLAUSES: Long = 10L
+
+    /** Clauses of a full adder: two `xor`, two `and` and one `or` gate. */
+    const val BV_ADDER_CLAUSES: Long = 17L
+
+    /** Bit pairs of an overflow check per pair of the product, which it forms at twice the width. */
+    const val BV_OVERFLOW_PRODUCT_WEIGHT: Long = 4L
+}
+
+internal data class SmtProbeLimits(
+    val maxDecisions: Long = Long.MAX_VALUE,
+    val workLimit: Long = 0L,
+    val maxRefinements: Int = Int.MAX_VALUE,
+) {
+    companion object {
+        val None = SmtProbeLimits()
+    }
+}

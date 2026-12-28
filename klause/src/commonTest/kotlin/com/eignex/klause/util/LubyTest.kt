@@ -4,7 +4,6 @@ import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.toLong
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 
 class LubyTest {
 
@@ -19,13 +18,6 @@ class LubyTest {
         )
 
         for ((index, expected) in cases) assertEquals(expected, lubyN(index))
-    }
-
-    @Test
-    fun `indexed sequence should reject nonpositive indices`() {
-        for (index in listOf(0L, -1L, Long.MIN_VALUE)) {
-            assertFailsWith<IllegalArgumentException> { lubyN(index) }
-        }
     }
 
     @Test

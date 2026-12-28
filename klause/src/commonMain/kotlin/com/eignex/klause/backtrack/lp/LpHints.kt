@@ -72,14 +72,8 @@ internal class LpHints(
         checkedHistory?.commit(decision, depth)
     }
 
-    private fun value(variable: VarRef): Double = if (!freshRecord) Double.NaN else when (variable) {
-        is VarRef.IntVar -> if (intStamp.getOrElse(variable.varId) { -1 } == solveStamp) {
-            intVal.getOrElse(variable.varId) { Double.NaN }
-        } else Double.NaN
-        is VarRef.Bool -> if (boolStamp.getOrElse(variable.varId) { -1 } == solveStamp) {
-            boolVal.getOrElse(variable.varId) { Double.NaN }
-        } else Double.NaN
-    }
+    private fun value(variable: VarRef): Double =
+        if (freshRecord) latestValue(variable.varId, variable is VarRef.Bool) else Double.NaN
 
     private val intVal by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(numIntVars) { Double.NaN } }
     private val boolVal by lazy(LazyThreadSafetyMode.NONE) { DoubleArray(numBoolVars) { Double.NaN } }
@@ -150,12 +144,8 @@ internal class LpHints(
     fun branchScore(varRef: VarRef): Double = branchScore(varRef.varId, varRef is VarRef.Bool)
 
     fun branchScore(id: Int, isBool: Boolean): Double {
-        if (!recorded || componentValues != null) return Double.NaN
-        val vals = if (isBool) boolVal else intVal
-        if (id < 0 || id >= vals.size) return Double.NaN
-        if ((if (isBool) boolStamp else intStamp)[id] != solveStamp) return Double.NaN
-        val lpVal = vals[id]
-        if (lpVal.isNaN()) return Double.NaN
+        if (componentValues != null) return Double.NaN
+        val lpVal = latestValue(id, isBool)
         val frac = lpVal - floor(lpVal)
         return min(frac, 1.0 - frac)
     }
@@ -164,7 +154,7 @@ internal class LpHints(
     // the floor separates the LP point between the children. An integral value or a Boolean rounds toward the
     // LP. Lazy for integers, so a wide domain costs O(consumed).
     fun order(varRef: VarRef, values: Sequence<Long>): Sequence<Long> {
-        val hint = componentValues?.value(varRef) ?: branchValue(varRef)
+        val hint = componentValues?.value(varRef) ?: latestValue(varRef.varId, varRef is VarRef.Bool)
         if (hint.isNaN()) return values
         if (varRef is VarRef.IntVar) {
             val fl = floor(hint)
@@ -179,11 +169,8 @@ internal class LpHints(
         return values.sortedBy { abs(it - target) }.asSequence()
     }
 
-    private fun branchValue(variable: VarRef): Double {
-        if (!recorded) return Double.NaN
-        val id = variable.varId
-        val stamps = if (variable is VarRef.Bool) boolStamp else intStamp
-        if (stamps.getOrElse(id) { -1 } != solveStamp) return Double.NaN
-        return (if (variable is VarRef.Bool) boolVal else intVal)[id]
+    private fun latestValue(id: Int, isBool: Boolean): Double {
+        if (!recorded || (if (isBool) boolStamp else intStamp).getOrElse(id) { -1 } != solveStamp) return Double.NaN
+        return (if (isBool) boolVal else intVal)[id]
     }
 }

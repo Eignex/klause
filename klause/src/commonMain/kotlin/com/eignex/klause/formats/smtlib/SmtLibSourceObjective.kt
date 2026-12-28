@@ -16,7 +16,7 @@ internal fun SmtLibPolynomialProblem.bindObjective(
     cancellation: ExecutionControl,
 ): SmtLibProblem {
     fun mapping(names: Map<String, Int>, retained: Map<String, Int>): IntArray {
-        val canonical = retained.mapKeys { polynomialSymbol(it.key) }
+        val canonical = retained.mapKeys { smtSymbol(it.key) }
         return names.keys.map {
             cancellation.polynomialSourceCheckpoint()
             canonical.getValue(it)
@@ -54,7 +54,7 @@ private fun QuadraticObjectiveSpec.affineObjective(
     for (term in terms) {
         cancellation.polynomialSourceCheckpoint(1)
         if (term.second != null) return null
-        val value = BigFraction.of(term.coefficient.numerator, term.coefficient.denominator)
+        val value = term.coefficient.fraction()
         coefficients[term.first] = (coefficients[term.first] ?: BigFraction.ZERO) + value
     }
     for ((variable, coefficient) in coefficients) {

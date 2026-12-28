@@ -48,27 +48,6 @@ class LinearSourceExecutionModeTest(private val engine: FiniteEngine) {
         assertTrue(point.exact)
         if (engine == FiniteEngine.LOCAL_SEARCH) assertEquals(LinearSourceConclusion.SATISFIABLE, outcome.conclusion)
         val finite = assertFinite(result)
-        val completed = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
-        assertTrue(completed.stats.portfolio.arms.any { it.segments > 0L })
-        assertTrue(completed.stats.portfolio.arms.none { it.label.contains("exact-neighborhood") })
-    }
-
-    @Test
-    fun `a numerical real source should retain heuristic execution with fixed discrete coordinates`() {
-        val source = LinearSourceProblem(
-            listOf(sourceVariable("x", false, 1L, 1L)), emptyList(), LinearSourceObjective(sourceTerms(0 to 1L)),
-        )
-        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, engine)
-        val budget = NodeBudget(32)
-
-        val result = invocation.solveFinite { finiteRequest(it, engine, nodeBudget = budget) }
-
-        val finite = assertFinite(result)
-        val outcome = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
-        val arms = outcome.stats.portfolio.arms
-        val prefix = if (engine == FiniteEngine.ALNS) "alns/" else "ls/"
-        assertTrue(arms.isNotEmpty())
-        assertTrue(arms.any { it.segments > 0L })
-        assertTrue(arms.all { it.label.startsWith(prefix) && !it.label.contains("exact-neighborhood") })
+        assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
     }
 }

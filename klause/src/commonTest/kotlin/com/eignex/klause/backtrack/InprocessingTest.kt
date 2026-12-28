@@ -72,16 +72,6 @@ class InprocessingTest {
     }
 
     @Test
-    fun `passes should run only every cadence-th restart`() {
-        val pass = CountingPass()
-        val loop = Inprocessing(listOf(pass), cadence = 3)
-        val session = session()
-        val params = BacktrackParams(randomSeed = 0L)
-        repeat(7) { loop.onRestart(session, params) }
-        assertEquals(2, pass.runs)
-    }
-
-    @Test
     fun `reset should restore the cadence countdown and reset every pass`() {
         val pass = CountingPass()
         val loop = Inprocessing(listOf(pass), cadence = 2)
@@ -130,22 +120,6 @@ class InprocessingTest {
         loop.onRoot(session, params)
 
         assertEquals(2, pass.runs)
-    }
-
-    @Test
-    fun `clause growth should trigger independently of restart cadence`() {
-        val pass = CountingPass()
-        val loop = Inprocessing(listOf(pass), cadence = 100)
-        val session = session()
-        val params = BacktrackParams(randomSeed = 0L, inprocessingGrowth = 1)
-
-        loop.onRoot(session, params)
-        assertEquals(0, pass.runs)
-        session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
-        loop.onRoot(session, params)
-        loop.onRoot(session, params)
-
-        assertEquals(1, pass.runs)
     }
 
     @Test
@@ -220,18 +194,6 @@ class InprocessingTest {
         repeat(3) { loop.onRoot(session, params) }
 
         assertEquals(1, pass.runs)
-    }
-
-    @Test
-    fun `atomic overspend should repay debt before rotating to the next class`() {
-        val passes = List(3) { CountingPass(work = 10L) }
-        val loop = Inprocessing(passes, cadence = 1)
-        val session = session()
-        val params = BacktrackParams(randomSeed = 0L, inprocessingWork = 5L)
-
-        repeat(3) { loop.onRestart(session, params) }
-
-        assertEquals(listOf(1, 1, 0), passes.map { it.runs })
     }
 
     @Test
@@ -320,99 +282,26 @@ class InprocessingTest {
     }
 
     @Test
-    fun `cooldown should withhold restart attempts until search earns work`() {
-        val pass = CountingPass(work = 100L)
-        val loop = Inprocessing(listOf(pass), cadence = 1)
-        val session = session()
-        val params = BacktrackParams(randomSeed = 0L, inprocessingCooldown = 10L)
-
-        session.chargeInprocessingWork(10L)
-        loop.onRestart(session, params)
-        repeat(10) { loop.onRestart(session, params) }
-
-        assertEquals(1, pass.runs)
-    }
-
-    @Test
     fun `probe intervals should exclude maintenance while cheap passes continue`() {
         for (native in listOf(false, true)) {
             val session = PropagationSession(problem().bake(), nativeSat = native)
-            val cheap = CountingPass(work = 50L)
-            val stats = SearchStatsSink()
-            val loop = Inprocessing(listOf(RootProbingPass(), cheap), cadence = 1, stats = stats)
+            val cheapWork = 50L
+            val loop = Inprocessing(listOf(RootProbingPass(), CountingPass(work = cheapWork)), cadence = 1)
             val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
                 inprocessingProbeInterval = 100L)
-            loop.onRestart(session, params)
+            fun restartWork(): Long {
+                val before = session.work
+                loop.onRestart(session, params)
+                return session.work - before
+            }
 
-            repeat(3) { loop.onRestart(session, params) }
+            assertTrue(restartWork() > cheapWork)
+            repeat(3) { assertEquals(cheapWork, restartWork()) }
             session.chargeInprocessingWork(99L)
-            loop.onRestart(session, params)
-            assertEquals(1L, stats.inprocessProbes)
+            assertEquals(cheapWork, restartWork())
             session.chargeInprocessingWork(1L)
-            loop.onRestart(session, params)
 
-            assertEquals(2L, stats.inprocessProbes)
-            assertEquals(6, cheap.runs)
-        }
-    }
-
-    @Test
-    fun `scope reset should renew the first optional probe opportunity`() {
-        val session = session()
-        val stats = SearchStatsSink()
-        val loop = Inprocessing(listOf(RootProbingPass()), cadence = 1, stats = stats)
-        val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
-            inprocessingProbeInterval = 100L)
-        loop.onRestart(session, params)
-
-        loop.reset()
-        loop.onRestart(session, params)
-
-        assertEquals(2L, stats.inprocessProbes)
-    }
-
-    @Test
-    fun `deferred implications should resume before the next optional probe interval`() {
-        for (native in listOf(false, true)) {
-            val source = boolProblem(4, Clause(intArrayOf(1, 2)), Clause(intArrayOf(3, 4)))
-            val session = PropagationSession(source.bake(), nativeSat = native)
-            val pass = RootProbingPass()
-            val stats = SearchStatsSink()
-            val loop = Inprocessing(listOf(CountingPass(work = 193L), pass), cadence = 1, stats = stats)
-            val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, inprocessingWork = 256L,
-                inprocessingProbeWork = 256L, inprocessingProbeInterval = 10000L)
-            loop.onRestart(session, params)
-            assertTrue(pass.hasContinuation(session))
-            assertEquals(0, session.learnedClauseCount)
-            val probes = stats.inprocessProbes
-
-            loop.onRestart(session, params.copy(inprocessingWork = 1024L))
-
-            assertEquals(probes, stats.inprocessProbes)
-            assertFalse(pass.hasContinuation(session))
-            assertEquals(1, session.learnedClauseCount)
-        }
-    }
-
-    @Test
-    fun `learned cleanup should wait for completed root facts awaiting publication`() {
-        for (native in listOf(false, true)) {
-            val source = boolProblem(2, Clause(intArrayOf(0, 2)), Clause(intArrayOf(0, 3)))
-            val session = PropagationSession(source, nativeSat = native)
-            val loop = Inprocessing(listOf(RootProbingPass()), cadence = 1)
-            assertNull(session.boolValue(0))
-            val publicationNeeded = loop.onRestart(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 2))
-            session.addLearnedClause(Clause(intArrayOf(0, 1)), 9)
-            val count = session.learnedClauseCount
-            val revision = session.learnedClauseRevision
-
-            forgetIfOverCap(session, BacktrackParams(randomSeed = 0L, maxLearnedClauses = 0), loop.retainsPublication)
-
-            assertTrue(publicationNeeded)
-            assertFalse(session.fixpointCancelled)
-            assertEquals(count, session.learnedClauseCount)
-            assertEquals(revision, session.learnedClauseRevision)
-            assertEquals(true, session.boolValue(0))
+            assertTrue(restartWork() > cheapWork)
         }
     }
 

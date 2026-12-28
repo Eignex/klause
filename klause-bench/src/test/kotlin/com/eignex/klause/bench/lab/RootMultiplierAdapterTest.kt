@@ -13,15 +13,6 @@ import kotlin.test.assertFailsWith
 
 class RootMultiplierAdapterTest {
     @Test
-    fun `planned cases keep the settings of the suite`() {
-        val settings = mapOf("param.multiplier-producer" to "census", "param.multiplier-nodes" to "8")
-
-        val case = RootMultiplierAdapter.plan(request(settings)).single()
-
-        assertEquals(settings, case.parameters.filterKeys { it.startsWith("param.") })
-    }
-
-    @Test
     fun `planning expands seeds and repeats and reserves the requested resources`() {
         val settings = mapOf(
             "param.multiplier-producer" to "simplex", "solver-seeds" to "1,3", "repeats" to "2", "cpus" to "1",
@@ -34,15 +25,6 @@ class RootMultiplierAdapterTest {
         assertEquals(listOf("1", "1", "3", "3"), cases.map { it.parameters["seed"] })
         assertEquals(setOf(4096L), cases.map { it.resources.memoryMiB }.toSet())
         assertEquals(setOf("90000"), cases.map { it.parameters["timeout-ms"] }.toSet())
-    }
-
-    @Test
-    fun `planned cases carry the requested comparison series`() {
-        val settings = mapOf("param.multiplier-producer" to "census", "comparison-series" to "multipliers-v2")
-
-        val case = RootMultiplierAdapter.plan(request(settings)).single()
-
-        assertEquals("multipliers-v2", case.parameters["comparison-series"])
     }
 
     @ParameterizedTest

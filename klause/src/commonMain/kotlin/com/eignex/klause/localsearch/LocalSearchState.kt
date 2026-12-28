@@ -4,6 +4,8 @@ import com.eignex.klause.factor.DEFAULT_VIOLATION_SOFT_CAP
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.realResidualSolveTolerance
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.AffineDistinctInvariant
+import com.eignex.klause.factor.global.AllDifferentInvariant
 import com.eignex.klause.factor.table.SparseRegularInvariant
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.DomainStorageSettings
@@ -237,6 +239,7 @@ class LocalSearchState private constructor(
     internal val moveIntSeeds = IntArrayList(2)
     internal val moveBoolSeeds = IntArrayList(2)
     internal var definitionTraversal: DefinitionTraversal? = null
+    internal var extremumEvaluation: ExtremumEvaluation? = null
     internal var definitionValues: DefinitionValues? = null
     internal var moveActive = false
     internal var repairInitializing = false
@@ -470,22 +473,14 @@ class LocalSearchState private constructor(
             check(!probe.active && !moveActive) { "cannot replace definitions during a move" }
             field = value
             definitionTraversal = null
+            extremumEvaluation = null
             definitionValues = null
             moveSink.setInvariants(value)
         }
 
     /** Apply [move], updating cost and payloads incrementally; when [invariants] is set, the
      *  affected definitional cone is propagated afterwards through the same primitives. */
-    fun apply(move: Move) {
-        check(!probe.active && !moveActive) { "local-search moves cannot be nested" }
-        moveActive = true
-        trackedMoveStarted = false
-        try {
-            applyWithDefinitions(move, null)
-        } finally {
-            moveActive = false
-        }
-    }
+    fun apply(move: Move): Unit = commitMove { applyWithDefinitions(move, null) }
 
     internal fun applySteps(move: Move): Sequence<Unit> = applyStepsImpl(move)
 
@@ -494,61 +489,34 @@ class LocalSearchState private constructor(
      * count factors becoming violated. Definition inputs use a reversible propagated probe;
      * other primitives read occurrence deltas or maintained Boolean scores.
      */
-    fun breakScore(move: Move): Int {
-        if (move is Move.Compound || feedsDefinitions(move)) return evaluateMove(move).breakScore
-        if (move is Move.BoolFlip) return boolBreakCount[move.varId]
-        var count = 0
-        forEachFactorDelta(move) { _, d -> if (d > 0) count++ }
-        return count
-    }
+    fun breakScore(move: Move): Int = breakScore(MoveSink.keyOf(move), MoveSink.operandOf(move), move)
 
     /** Count of factors whose violation degree decreases under a primitive [move]. Definition
      *  inputs use a reversible propagated probe; other primitives use occurrence deltas or
      *  maintained Boolean scores. Compound moves return zero. */
     fun makeScore(move: Move): Int {
         if (move is Move.Compound) return 0 // Compound make rarely useful; skip the apply-revert dance.
-        if (feedsDefinitions(move)) return evaluateMove(move).makeScore
+        val key = MoveSink.keyOf(move)
+        if (feedsDefinitions(key, move)) return evaluateMove(move).makeScore
         if (move is Move.BoolFlip) return boolMakeCount[move.varId]
         var count = 0
-        forEachFactorDelta(move) { _, d -> if (d < 0) count++ }
+        forEachFactorDelta(key, MoveSink.operandOf(move)) { _, d -> if (d < 0) count++ }
         return count
     }
 
     /** `breakScore(move) + shapingLambda · objectiveDelta(move)`; just the break score when shaping is off or the
      *  objective has no incremental delta, whether [LinearObjective] or [IncrementalObjective]. */
-    fun shapedBreakScore(move: Move): Double = breakScore(move).toDouble() + shapedObjectiveDelta(move)
+    fun shapedBreakScore(move: Move): Double =
+        shapedBreakScore(MoveSink.keyOf(move), MoveSink.operandOf(move), move)
 
     /** `shapingLambda · objectiveDelta(move)`, or `0.0` when shaping is off or the delta is not incremental. */
-    fun shapedObjectiveDelta(move: Move): Double {
-        val obj = shaping.objective ?: return 0.0
-        val lambda = shaping.shapingLambda
-        if (lambda == 0.0 || (obj !is LinearObjective && obj !is IncrementalObjective)) return 0.0
-        return lambda * checkNotNull(objectiveDelta(obj, move))
-    }
+    fun shapedObjectiveDelta(move: Move): Double =
+        shapedObjectiveDelta(MoveSink.keyOf(move), MoveSink.operandOf(move), move)
 
     /** Unscaled objective change of [move] without committing it, or null when [obj] has no incremental path and the
      *  caller must apply and [Objective.evaluate]. */
-    fun objectiveDelta(obj: Objective, move: Move): Double? {
-        check(!probe.active && !moveActive) { "local-search scoring cannot be nested in a move" }
-        val scored = scoringView(obj)
-        if (feedsDefinitions(move)) return evaluateMove(move, scored).objectiveDelta
-        return when (scored) {
-            is LinearObjective -> probe.linearObjectiveDelta(move, scored)
-            is WeightedClauseScoring -> scored.delta(assignment, move, ::checkScoringWork)
-            is FunctionalObjective -> {
-                val indexed = booleanDelta.takeIf { booleanDeltaOf === scored }
-                if (indexed != null) {
-                    indexed.delta(assignment, move, ::checkScoringWork).also {
-                        phaseTimer?.recordObjectiveScoring("indexed")
-                    }
-                } else scored.deltaIfApplied(assignment, move).also {
-                    phaseTimer?.recordObjectiveScoring("generic")
-                }
-            }
-            is IncrementalObjective -> scored.deltaIfApplied(assignment, move)
-            else -> null
-        }
-    }
+    fun objectiveDelta(obj: Objective, move: Move): Double? =
+        objectiveDelta(obj, MoveSink.keyOf(move), MoveSink.operandOf(move), move)
 
     internal var booleanDeltaOf: FunctionalObjective? = null
     internal var booleanDelta: BooleanObjectiveDelta? = null
@@ -586,13 +554,8 @@ class LocalSearchState private constructor(
         }
     }
 
-    internal fun feasibleObjectiveDelta(obj: Objective?, move: Move): Double {
-        if (feedsDefinitions(move) && (obj is LinearObjective || obj is FunctionalObjective)) {
-            return evaluateMove(move, scoringView(obj), feasibleObjective = true).objectiveDelta
-        }
-        if (netDelta(move) > 0L) return Double.POSITIVE_INFINITY
-        return obj?.let { objectiveDelta(it, move) } ?: 0.0
-    }
+    internal fun feasibleObjectiveDelta(obj: Objective?, move: Move): Double =
+        feasibleObjectiveDelta(obj, MoveSink.keyOf(move), MoveSink.operandOf(move), move)
 
     // A functional objective whose every cone definition is a live network node reads its cone variables off the
     // propagated assignment, so it scores as the linear form of its terms: only probed terms change.
@@ -620,83 +583,33 @@ class LocalSearchState private constructor(
      * indicator flips of reified single-var equalities, so the change is one move instead of a cascade of
      * violations. Returns a plain [Move.IntSet] when no sibling needs updating.
      */
-    fun synthesizeChannelingMove(intVar: Int, newValue: Long): Move {
-        val cur = assignment.intValue(intVar)
-        if (cur == newValue) return Move.IntSet(intVar, newValue)
+    fun synthesizeChannelingMove(intVar: Int, newValue: Long): Move =
+        channelingCompound(intVar, newValue) ?: Move.IntSet(intVar, newValue)
+
+    internal fun channelingCompound(intVar: Int, newValue: Long): Move.Compound? {
+        if (assignment.intValue(intVar) == newValue) return null
+        // Distinct constraints propose swaps but never add siblings to a single-coordinate move.
+        if (projection.intOccurrences[intVar].all { fid ->
+                val invariant = factors[fid]
+                invariant is AllDifferentInvariant || invariant is AffineDistinctInvariant
+            }
+        ) return null
         val sink = ChannelingSink(intVar, newValue)
-        for (fid in projection.intOccurrences[intVar]) {
-            factors[fid].contributeChanneling(this, fid, intVar, cur, newValue, sink)
-        }
+        sink.contribute(this, intVar, newValue)
         sink.carryBinaryChannels(this, moveSink)
-        return sink.toMove()
+        return sink.compoundOrNull()
     }
 
     /** Net cost change if [move] were applied, without mutating state. */
-    fun netDelta(move: Move): Long {
-        if (move is Move.Compound || feedsDefinitions(move)) return evaluateMove(move).netDelta
-        var sum = 0L
-        forEachFactorDelta(move) { _, d -> sum += d }
-        return sum
-    }
+    fun netDelta(move: Move): Long = netDelta(MoveSink.keyOf(move), MoveSink.operandOf(move), move)
 
     /** `Σ factorWeights(f) · Δviolated(f)` for [move]. Allocates [FactorWeightBook.factorWeights] when untouched, so
      *  a probe checks [FactorWeightBook.allocated] first. */
-    fun weightedNetDelta(move: Move): Double {
-        val w = weights.factorWeights
-        // Compound: exact, via the same apply-evaluate-revert raw netDelta uses, diffing
-        // per-factor degrees against the weight vector. A per-part approximation against the
-        // initial state would double-count intermediate breaks on strongly-coupled chains.
-        if (move is Move.Compound || feedsDefinitions(move)) return evaluateMove(move).weightedNetDelta
-        var sum = 0.0
-        forEachFactorDelta(move) { fid, d -> if (d != 0) sum += w[fid] * d }
-        return sum
-    }
+    fun weightedNetDelta(move: Move): Double =
+        weightedNetDelta(MoveSink.keyOf(move), MoveSink.operandOf(move), move)
 
-    internal fun repairNetDelta(move: Move, weighted: Boolean): Double {
-        if (cost == 0L || !probe.hasCumulativeFactors) {
-            return if (weighted) weightedNetDelta(move) else netDelta(move).toDouble()
-        }
-        if (move !is Move.Compound && !feedsDefinitions(move)) {
-            return refinedPrimitiveNetDelta(move, weighted && weights.allocated)
-        }
-        val result = evaluateMove(move, refineCumulative = true, weightedResidual = weighted)
-        val primary = if (weighted) result.weightedNetDelta else result.netDelta.toDouble()
-        return primary + result.cumulativeDelta
-    }
-
-    private fun refinedPrimitiveNetDelta(move: Move, useWeights: Boolean): Double {
-        val w = if (useWeights) weights.factorWeights else null
-        var sum = 0.0
-        when (move) {
-            is Move.IntSet -> for (fid in projection.intOccurrences[move.varId]) {
-                checkScoringWork()
-                val f = factors[fid]
-                val d = if (f is RefinedViolationInvariant) {
-                    f.refinedDeltaIfIntSet(this, fid, move.varId, move.newValue)
-                } else {
-                    f.deltaIfIntSet(this, fid, move.varId, move.newValue).toDouble()
-                }
-                if (d != 0.0) sum += if (w != null) w[fid] * d else d
-            }
-            is Move.BoolFlip -> for (fid in projection.boolOccurrences[move.varId]) {
-                checkScoringWork()
-                val f = factors[fid]
-                val d = if (f is RefinedViolationInvariant) {
-                    f.refinedDeltaIfBoolFlipped(this, fid, move.varId)
-                } else {
-                    f.deltaIfBoolFlipped(this, fid, move.varId).toDouble()
-                }
-                if (d != 0.0) sum += if (w != null) w[fid] * d else d
-            }
-            is Move.RealSet -> for (fid in projection.realOccurrences[move.varId]) {
-                checkScoringWork()
-                val d = factors[fid].deltaIfRealSet(this, fid, move.varId, move.newValue).toDouble()
-                if (d != 0.0) sum += if (w != null) w[fid] * d else d
-            }
-            is Move.Compound -> error("compound moves use probe evaluation")
-        }
-        return sum
-    }
+    internal fun repairNetDelta(move: Move, weighted: Boolean): Double =
+        repairNetDelta(MoveSink.keyOf(move), MoveSink.operandOf(move), move, weighted)
 
     internal fun cumulativeRepairFraction(): Double = probe.cumulativeRepairFraction()
 
@@ -706,13 +619,6 @@ class LocalSearchState private constructor(
         if (repairs.isEmpty()) return null
         val parts = if (move is Move.Compound) move.parts else listOf(move)
         return Move.Compound(parts + repairs)
-    }
-
-    private inline fun forEachFactorDelta(move: Move, action: (factorId: Int, delta: Int) -> Unit) = when (move) {
-        is Move.BoolFlip -> forEachBoolFactorDelta(move.varId, action)
-        is Move.IntSet -> forEachIntFactorDelta(move.varId, move.newValue, action)
-        is Move.RealSet -> forEachRealFactorDelta(move.varId, move.newValue, action)
-        is Move.Compound -> error("a compound move is graded by a probe")
     }
 
     internal inline fun forEachBoolFactorDelta(v: Int, action: (factorId: Int, delta: Int) -> Unit) {

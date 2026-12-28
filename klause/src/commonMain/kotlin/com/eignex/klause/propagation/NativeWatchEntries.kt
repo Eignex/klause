@@ -7,17 +7,7 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
     private var capacityWords = 0L
     var size = 0
         private set
-    private var retirement = 0
-    var retirementEpoch: Int
-        get() = retirement and Int.MAX_VALUE
-        set(value) {
-            retirement = (retirement and Int.MIN_VALUE) or value
-        }
-    var holdsRetired: Boolean
-        get() = retirement < 0
-        set(value) {
-            retirement = if (value) retirement or Int.MIN_VALUE else retirement and Int.MAX_VALUE
-        }
+    var holdsRetired = false
     var learnedPrefixSize = 0
     val primitiveBytes: Long get() = 24L + capacityWords * Long.SIZE_BYTES
     val postingPayloadBytes: Long get() = capacityWords * Long.SIZE_BYTES
@@ -145,21 +135,26 @@ internal class NativeWatchEntries(initialSize: Int = 0, geometryOnly: Boolean = 
         }
     }
 
-    fun truncationWork(count: Int): Long = 1L + ((logicalPageSizes?.size ?: pages.size) - pageSlots(count)) * 8L
+    fun truncationWork(count: Int): Long {
+        require(count in 0..size)
+        return 1L + (pageSlots(size) - pageSlots(count)) * 8L
+    }
 
     fun truncateTo(count: Int) {
         require(count in 0..size)
+        val livePages = pageSlots(size)
+        val retainedPages = pageSlots(count)
         val geometry = logicalPageSizes
         if (geometry != null) {
-            for (index in pageSlots(count) until geometry.size) {
+            for (index in retainedPages until livePages) {
                 capacityWords -= geometry[index]
                 geometry[index] = 0
             }
             size = count
             return
         }
-        for (index in pageSlots(count) until pages.size) {
-            val page = pages[index] ?: continue
+        for (index in retainedPages until livePages) {
+            val page = checkNotNull(pages[index])
             capacityWords -= page.size
             pages[index] = null
         }

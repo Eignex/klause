@@ -28,7 +28,7 @@ internal fun <T> quickXplainUnsatCore(
 
 internal fun topLevelAssertionName(term: SExpr): String? {
     val list = term as? SExpr.SList ?: return null
-    if ((list.items.firstOrNull() as? SExpr.Atom)?.text != "!") return null
+    if (list.headText != "!") return null
     var index = 2
     while (index < list.items.size) {
         val keyword = (list.items[index++] as? SExpr.Atom)?.text ?: return null
@@ -42,7 +42,7 @@ internal fun topLevelAssertionName(term: SExpr): String? {
 internal fun containsPartialLog(expression: SExpr): Boolean {
     listOf(expression).forEachNode({}) {
         val head = (it as? SExpr.SList)?.items?.firstOrNull() as? SExpr.Atom
-        if (head?.text?.let(::smtSessionSymbol) == "log") return true
+        if (head?.text?.let(::smtSymbol) == "log") return true
     }
     return false
 }

@@ -105,8 +105,16 @@ Products of bounded integers are handled by [propagation](05-search.md), like an
 finite constraint. When some integers are unbounded, Klause relaxes integrality and works
 on the resulting real problem, just as in the linear case. If the polynomial constraints
 have no real solution, they have no integer solution either. If the real solution found is
-integral, it solves the problem. Otherwise an integer with a fractional value is split
-into the values below and the values above.
+integral, it solves the problem. Otherwise the polynomial solver gives the search tree
+the exact floor of each fractional integer coordinate. The tree can use approximations
+to choose a coordinate, but the two branches always use the exact floor and its successor.
+Even when these two integers round to the same floating-point number, the split covers
+every integer exactly once.
+
+For exact satisfaction the workers share a single tree. The first worker prepares the root.
+After a split each worker can take a different child, with its own arithmetic, query and
+cache. A paused query stays with its owner and still counts as unfinished. A refutation
+requires both an empty queue and no active or paused children.
 
 For example, `x*x + y*y = 3` has real solutions but no integer ones. The constraint itself
 limits both variables to -1, 0 and 1. A few splits exhaust those values, and every case
@@ -116,12 +124,14 @@ When nothing limits the variables, the same process may go on forever, and no me
 remove that risk in general. Klause does not hide the problem behind an artificial range.
 It searches until the caller's [budget](12-budgets-and-sessions.md) ends and then answers
 `UNKNOWN`. Constraints often bound a variable indirectly or forbid integer solutions by
-divisibility alone, so each node tightens bounds through exact interval and LP reasoning
-(rounding integer bounds inward), reuses polynomial subresultants and root reductions
-across the tree, excludes integer-empty real gaps directly inside single-cell algebraic
-search, and runs work-funded modular and congruence refutation — using greatest common
-divisors, squeezed inequalities and prime-power residues interleaved with the real
-solver.
+divisibility alone, so each node tightens pure-integer inequalities inward, runs exact
+interval, power-root, factor-divisibility and LP bound reasoning, reuses polynomial
+subresultants and root reductions across the tree, excludes integer-empty real gaps directly
+inside single-cell algebraic search, and runs work-funded modular and congruence refutation —
+using greatest common divisors, squeezed inequalities and prime-power residues interleaved with
+the real solver. When exact algebraic search stalls on a node, a work-funded cutoff falls back
+to an exact Boolean, finite-domain, or sign partition split and grows the allowance on the
+resulting children so no deduction is lost given enough budget.
 
 Satisfiable instances are often easier to guess than to derive. Alongside the systematic
 branching, rounding a real solution or running concurrent exact neighborhood arms in a
@@ -132,7 +142,15 @@ checked, and a failed neighborhood guess rules out nothing beyond that guess.
 In numerical mode, open nonlinear integer models — including quadratic objectives over
 factor models — use the box search of the previous section, where the final check still
 computes the integer part exactly. That route also optimizes linear and quadratic
-objectives, with the bounds and gap of that search.
+objectives, with the bounds and gap of that search. When mixed search is selected on a
+numerical model with discrete decisions, a floating-point local search arm runs alongside
+box search in the portfolio: it walks the presolved expression graph directly using
+constraint repair, discrete descent and continuous polish, checks every candidate against
+the source model under source tolerances, and hands accepted incumbents to box search while
+leaving all optimality and infeasibility proofs to box search. On purely continuous models
+mixed search stays on box search alone, and explicit backtracking always runs without local
+search; requesting local search directly runs the floating-point walk on its own without
+claiming proofs.
 
 ## Polynomial reals
 
@@ -164,8 +182,12 @@ exponentially with the number of variables. Klause therefore builds cells lazily
 conflict, following *conflict-driven single-cell CAD* (Jovanovic and de Moura, 2012; Brown and
 Kosta, 2015). Before reaching CAD, it simplifies the formula, substitutes variables defined by
 equations, tries simple candidate solutions, looks for sign contradictions, and uses linear
-envelopes to refute what they can. Boolean structure is searched with conflict-driven clause
-learning, handing each connected conjunction to the algebraic search.
+envelopes to refute what they can. The [search engine](05-search.md) follows the Boolean
+choices on a trail. As soon as enough literals hold to make the formula true, it hands
+the corresponding conjunctions to the algebraic search. In `p or q`, a witness for `p`
+can leave `q` undecided. A contradiction among just a few signs rules out every choice
+that repeats them. A contradiction that depends on an assumption identifies the part of
+the query that caused it.
 
 Inside a conjunction, the search constructs a sample point one coordinate at a time, preferring
 simple rationals (snapping isolated roots to exact integers when one fits) and checking equations

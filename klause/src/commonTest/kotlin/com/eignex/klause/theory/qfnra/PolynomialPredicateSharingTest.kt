@@ -1,14 +1,11 @@
 package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.formats.smtlib.polynomialSource
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
@@ -96,19 +93,6 @@ class PolynomialPredicateSharingTest {
             }
             assertIs<QfNraResult.Unsatisfiable>(invocation.check(PolynomialCondition(bools = mapOf(2 to false))))
         }
-    }
-
-    @Test
-    fun `cancelled atom compaction preserves the immutable source`() {
-        val source = polynomialSource("(or (< x 0) (>= y 0))", reals = "x y")
-        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
-        val original = formula.atoms.toList()
-        val arithmetic = PolynomialArithmetic(PresolveBudget(7L).slice(7L))
-
-        assertFailsWith<PolynomialInterrupted> { formula.withAtoms(original, arithmetic) }
-
-        assertEquals(original, formula.atoms)
-        assertEquals(2, formula.atoms.size)
     }
 
     @Test

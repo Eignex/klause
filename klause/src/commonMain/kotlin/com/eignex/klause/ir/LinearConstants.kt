@@ -53,9 +53,14 @@ class WideConstants(
     }
 }
 
-private fun digitCodes(value: BigInt): LongArray {
+internal fun digitCodes(value: BigInt): LongArray {
     val digits = value.toString()
     return LongArray(digits.length) { digits[it].code.toLong() }
+}
+
+internal fun intDigitCodes(value: BigInt): IntArray {
+    val digits = value.toString()
+    return IntArray(digits.length) { digits[it].code }
 }
 
 /** Finite double constants, interpreted as their exact rational values. */
@@ -75,6 +80,15 @@ class RealConstants(
     internal fun localIndex(index: Int): Int = if (index < intCoefficients.size) index else index - intCoefficients.size
 
     internal val sourceSize: Int get() = intCoefficients.sourceSize + realCoefficients.sourceSize
+
+    // Visits the written binary64 coefficients that term [index] sums, in source order.
+    internal inline fun forEachSource(index: Int, visit: (Double) -> Unit) {
+        val coefficients = coefficientsAt(index)
+        val local = localIndex(index)
+        for (position in coefficients.sourceStart(local) until coefficients.sourceStart(local + 1)) {
+            visit(coefficients.sourceAt(position))
+        }
+    }
 
     internal fun exactCoeff(index: Int): BigFraction? = coefficientsAt(index).exactAt(localIndex(index))
 }

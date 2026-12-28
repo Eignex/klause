@@ -3,12 +3,10 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.SpanIntVars
-import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.hashRemappedKey
-import com.eignex.klause.ir.materializeKey
 import com.eignex.util.collections.IntIntMap
 
 /**
@@ -26,7 +24,7 @@ class Inverse(
     val fOffset: Int = 0,
     /** Offset of the [g] index set: `f(i)` takes values `j + gOffset`. */
     val gOffset: Int = 0,
-) : Factor {
+) : KeyedFactor(FactorKind.INVERSE) {
 
     init {
         require(f.size == g.size) { "inverse: f and g must have equal length" }
@@ -36,11 +34,7 @@ class Inverse(
     override fun remap(mapping: VarRemap): Factor = Inverse(mapping.ints(f), mapping.ints(g), fOffset, gOffset)
 
     // Positional. f and g are not canonicalised against each other, which can only miss an f↔g symmetry.
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.INVERSE, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.INVERSE, mapping, ::buildKey)
-
-    private fun buildKey(sink: KeySink) {
+    internal override fun buildKey(sink: KeySink) {
         sink.int(fOffset)
         sink.int(gOffset)
         sink.intVars(f)

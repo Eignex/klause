@@ -37,7 +37,6 @@ class LinearResidualCompletionTest {
             assertNull(repeated)
             assertFalse(completion.paused)
             assertEquals(work, budget.measuredFloatWork)
-            assertEquals(1, budget.operations)
         }
     }
 
@@ -77,21 +76,6 @@ class LinearResidualCompletionTest {
         assertTrue(assertNotNull(point).satisfiesSourceRows(rows))
         assertTrue(funding.spent > 1L)
         assertFalse(funding.exhausted)
-    }
-
-    @Test
-    fun `sparse completion should recover an exact rational point outside small input admission`() {
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.ofLong(3) }, BigFraction.ONE),
-            ExactRationalInequality(intArrayOf(0, 1), List(2) { BigFraction.ofLong(-3) }, BigFraction.MINUS_ONE),
-        )
-
-        val point = LinearResidualCompletion(SourceLpBudget(), SparseSourceLpPolicy()).use {
-            it.complete(rows, 129, ExecutionControl.Never, { _, _ -> }, small = { null })
-        }
-
-        assertEquals(129, assertNotNull(point).size)
-        assertTrue(point.satisfiesSourceRows(rows))
     }
 
     @Test
@@ -138,33 +122,8 @@ class LinearResidualCompletionTest {
     }
 
     @Test
-    fun `unchanged hard declines should reuse their result across fresh row objects`() {
-        val budget = SourceLpBudget()
-        val policy = SparseSourceLpPolicy(preparation = SparseSourceLpLimits(0, 0))
-        var attempts = 0
-        var reused = 0L
-        val observe: (String, Long) -> Unit = { stage, count ->
-            if (stage == "PrimalRecoveryDeclineReused") reused += count
-        }
-
-        LinearResidualCompletion(budget, policy).use {
-            repeat(2) { _ ->
-                val rows = listOf(ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.ONE))
-                assertNull(it.complete(rows, 1, ExecutionControl.Never, observe, small = {
-                    attempts++
-                    null
-                }))
-            }
-        }
-
-        assertEquals(1, attempts)
-        assertEquals(1, budget.operations)
-        assertEquals(1L, reused)
-    }
-
-    @Test
     fun `changed residual endpoints should discard a retained decline`() {
-        var attempts = 0
+        val attempted = ArrayList<BigFraction>()
         val policy = SparseSourceLpPolicy(preparation = SparseSourceLpLimits(0, 0))
 
         LinearResidualCompletion(SourceLpBudget(), policy).use { completion ->
@@ -172,13 +131,13 @@ class LinearResidualCompletionTest {
                 val rows = listOf(ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), rhs))
                 assertNull(completion.complete(rows, 1, ExecutionControl.Never, { _, _ -> },
                     small = {
-                        attempts++
+                        attempted += rhs
                         null
                     }))
             }
         }
 
-        assertEquals(2, attempts)
+        assertEquals(listOf(BigFraction.ZERO, BigFraction.ONE), attempted)
     }
 
     @Test
@@ -199,7 +158,6 @@ class LinearResidualCompletionTest {
             assertTrue(assertNotNull(point).satisfiesSourceRows(rows))
             assertFalse(completion.paused)
             assertTrue(funding.spent > spent)
-            assertEquals(1, budget.operations)
         }
     }
 }

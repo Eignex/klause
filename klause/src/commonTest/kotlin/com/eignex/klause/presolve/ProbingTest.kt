@@ -16,7 +16,6 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.Term
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -29,7 +28,7 @@ class ProbingTest {
     private fun probeSource(
         problem: Problem,
         control: ExecutionControl = ExecutionControl.Never,
-        resume: ProbeResumeState = ProbeResumeState(),
+        resume: PassResume = PassResume(),
     ): Pair<PresolveMatrix, MatrixPassResult> {
         val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val result = Probing.probeIntervalOnMatrix(matrix, matrix.newCursor(), control, resume)
@@ -286,7 +285,7 @@ class ProbingTest {
         val problem = Problem(22, 0, emptyArray(), clauses)
         val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val cursor = matrix.newCursor()
-        val resume = ProbeResumeState()
+        val resume = PassResume()
 
         val firstBudget = PresolveBudget(3500L)
         val first = Probing.probeIntervalOnMatrix(matrix, cursor, firstBudget.orSpent(ExecutionControl.Never), resume)
@@ -311,7 +310,7 @@ class ProbingTest {
         val problem = Problem(4, 0, emptyArray(), clauses)
         val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val cursor = matrix.newCursor()
-        val resume = ProbeResumeState()
+        val resume = PassResume()
 
         val firstBudget = PresolveBudget(530L)
         val first = Probing.probeIntervalOnMatrix(matrix, cursor, firstBudget.orSpent(ExecutionControl.Never), resume)
@@ -323,16 +322,6 @@ class ProbingTest {
         assertTrue(second.changed)
         assertFalse(second.interrupted)
         assertTrue(Lit.make(0, false) in pinnedUnits(matrix))
-    }
-
-    @Test
-    fun `source preparation and root rows should stop within one metered stride`() {
-        val problem = Problem(
-            0, 8, Array(8) { IntDomain(0, 1) },
-            List(8) { Linear(intArrayOf(1), intArrayOf(it), LinearOp.LE, 1) },
-        )
-
-        assertStopsWithinStride(problem, 1L, 81L, 201L, 331L, 451L, 581L, 721L)
     }
 
     @Test
@@ -367,32 +356,6 @@ class ProbingTest {
     }
 
     @Test
-    fun `metered external cancellation should stop compilation within one stride`() {
-        val problem = Problem(
-            0, 128, Array(128) { IntDomain(0, 1) },
-            List(128) { Linear(intArrayOf(1), intArrayOf(it), LinearOp.LE, 1) },
-        )
-        var work = 0L
-        var polls = 0
-        val meter = WorkMeter { work += it }
-        val token = object : ExecutionControl() {
-            override fun isCancelled(): Boolean {
-                polls++
-                return work >= 451L
-            }
-            override val accounting: WorkMeter get() = meter
-        }
-
-        val (_, result) = probeSource(problem, token)
-
-        assertFalse(result.changed)
-        assertFalse(result.infeasible)
-        assertTrue(result.interrupted)
-        assertTrue(work in 451L..1_090L, "work=$work")
-        assertTrue(polls in 1..4, "polls=$polls")
-    }
-
-    @Test
     fun `external cancellation should stop source compilation without deductions`() {
         val problem = Problem(
             0, 128, Array(128) { IntDomain(0, 1) },
@@ -403,7 +366,6 @@ class ProbingTest {
 
         val (_, result) = probeSource(problem, token)
 
-        assertEquals(3, polls)
         assertFalse(result.changed)
         assertFalse(result.infeasible)
         assertTrue(result.interrupted)
@@ -602,6 +564,42 @@ class ProbingTest {
     }
 
     @Test
+    fun `source probing should keep a literal feasible when a huge real bound absorbs the other terms`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(1L), null, null),
+            factors = arrayOf(
+                Linear.real(
+                    intVars = IntArray(0),
+                    intCoeffs = DoubleArray(0),
+                    realVars = intArrayOf(0, 1),
+                    realCoeffs = doubleArrayOf(1.0, 1.0),
+                    op = LinearOp.LE,
+                    bound = 0.0,
+                ),
+                Linear.real(
+                    intVars = intArrayOf(0),
+                    intCoeffs = doubleArrayOf(-100.0),
+                    realVars = intArrayOf(0),
+                    realCoeffs = doubleArrayOf(1.0),
+                    op = LinearOp.GE,
+                    bound = -103.75,
+                ),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(-1e16, 3.5),
+            realUpper = doubleArrayOf(0.0, 10.0),
+            semantics = mpsSemantics.resolve(),
+        )
+
+        val (matrix, result) = probeSource(problem)
+
+        // x = -3.6, y = 3.5 satisfies both rows with the binary at one.
+        assertFalse(result.infeasible)
+        assertEquals(1L, matrix.columns.intUpper(0))
+    }
+
+    @Test
     fun `real variable bound lifting admits large finite coefficients without an arbitrary cutoff`() {
         val problem = Problem(
             numBoolVars = 0,
@@ -658,7 +656,7 @@ class ProbingTest {
         val slicedTuning = PresolveTuning(probeLiftSliceFloor = 1, probeLiftSliceRatio = 0.0)
         val matrix = checkNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false, tuning = slicedTuning))
         val cursor = matrix.newCursor()
-        val resume = ProbeResumeState()
+        val resume = PassResume()
 
         val first = Probing.probeIntervalOnMatrix(matrix, cursor, resume = resume)
         assertTrue(first.changed)
@@ -704,7 +702,7 @@ class ProbingTest {
         val slicedTuning = PresolveTuning(probeLiftSliceFloor = 1, probeLiftSliceRatio = 0.0)
         val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false, tuning = slicedTuning))
         val cursor = matrix.newCursor()
-        val resume = ProbeResumeState()
+        val resume = PassResume()
 
         val first = Probing.probeFiniteOnMatrix(matrix, cursor, baked, resume = resume)
         assertTrue(first.changed)

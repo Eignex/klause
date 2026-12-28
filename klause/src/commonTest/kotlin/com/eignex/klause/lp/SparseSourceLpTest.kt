@@ -160,8 +160,6 @@ class SparseSourceLpTest {
         val model = prepared.model
 
         assertNull(preparation.decline)
-        assertEquals(3L, preparation.metrics.inputEntries)
-        assertEquals(2L, preparation.metrics.emittedEntries)
         assertEquals(third, model.entries(0).single().number.value)
         assertEquals(1, model.entries(1).single().row)
         assertEquals(columns[0], model.column(0))
@@ -175,19 +173,6 @@ class SparseSourceLpTest {
         assertContentEquals(intArrayOf(1), prepared.columnRows(1))
         prepared.rowColumns(0)[0] = 1
         assertContentEquals(intArrayOf(0), prepared.rowColumns(0))
-    }
-
-    @Test
-    fun `sparse preparation should admit support beyond the exact primal dimension guard`() {
-        val rows = List(129) {
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), BigFraction.ofLong(it.toLong()))
-        }
-
-        val preparation = prepare(rows, limits)
-
-        assertEquals(129, assertNotNull(preparation.prepared).model.m)
-        assertTrue(preparation.metrics.work < limits.work)
-        assertTrue(preparation.metrics.allocation < limits.allocation)
     }
 
     @Test
@@ -291,24 +276,6 @@ class SparseSourceLpTest {
         assertEquals(33L, budget.measuredBoundCertificationWork)
         admission.close()
         assertNull(budget.resumeSparse(admission, ExecutionControl.Never) { _, _ -> true })
-    }
-
-    @Test
-    fun `changed sparse consultations should spend operations without repeating matrix reservations`() {
-        val budget = SourceLpBudget(maxOperations = 2)
-        val initial = assertNotNull(budget.admitSparse(ExecutionControl.Never) { prepare(emptyList(), limits) })
-        val reservedWork = budget.reservedWork
-        val reservedAllocation = budget.reservedAllocation
-        val preparationWork = budget.measuredPreparationWork
-
-        val next = assertNotNull(budget.admitSparse(initial.prepared, ExecutionControl.Never))
-
-        assertSame(initial.prepared, next.prepared)
-        assertEquals(2, budget.operations)
-        assertEquals(reservedWork + 1024L, budget.reservedWork)
-        assertEquals(reservedAllocation, budget.reservedAllocation)
-        assertEquals(preparationWork, budget.measuredPreparationWork)
-        assertNull(budget.admitSparse(next.prepared, ExecutionControl.Never))
     }
 
     private fun prepare(

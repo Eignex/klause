@@ -42,9 +42,15 @@ class ImpliedLinearPropagatorTest {
                     numBoolVars = 1,
                 )
 
-                PropagationReasonOracle.assertReasonsImply(problem, "$op positive=$positive active") { state ->
-                    state.pinBool(0, positive) && (op != LinearOp.NE || state.tightenIntMax(0, 0L))
+                val outcome = PropagationReasonOracle.assertReasonsImply(problem, "$op $positive active") { state ->
+                    state.pinBool(0, positive) && when (op) {
+                        LinearOp.LE, LinearOp.EQ -> true
+                        LinearOp.GE -> state.tightenIntMax(0, 1L)
+                        LinearOp.NE -> state.tightenIntMax(0, 0L)
+                    }
                 }
+
+                assertEquals(Outcome.DEDUCTION, outcome)
             }
         }
     }
@@ -81,7 +87,7 @@ class ImpliedLinearPropagatorTest {
                     numBoolVars = 1,
                 )
 
-                PropagationReasonOracle.assertReasonsImply(problem, "$op positive=$positive falsify") { state ->
+                val outcome = PropagationReasonOracle.assertReasonsImply(problem, "$op $positive falsify") { state ->
                     when (op) {
                         LinearOp.LE -> state.tightenIntMin(0, 3L) && state.tightenIntMin(1, 2L)
                         LinearOp.GE -> state.tightenIntMax(0, 1L) && state.tightenIntMax(1, 2L)
@@ -90,6 +96,8 @@ class ImpliedLinearPropagatorTest {
                             state.tightenIntMin(1, 2L) && state.tightenIntMax(1, 2L)
                     }
                 }
+
+                assertEquals(Outcome.DEDUCTION, outcome)
             }
         }
     }
@@ -102,9 +110,10 @@ class ImpliedLinearPropagatorTest {
             numBoolVars = 1,
         )
 
-        PropagationReasonOracle.assertReasonsImply(problem, "single eq hole") { state ->
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "single eq hole") { state ->
             state.excludeIntValue(0, 2L)
         }
+        assertEquals(Outcome.DEDUCTION, outcome)
         val state = PropagationState(problem, Assumptions.None)
         assertTrue(state.excludeIntValue(0, 2L))
         assertNull(state.runToFixpoint(allFactors = true))
@@ -121,12 +130,15 @@ class ImpliedLinearPropagatorTest {
                 numBoolVars = 1,
             )
 
-            PropagationReasonOracle.assertReasonsImply(problem, "binary active $positive") { state ->
+            val active = PropagationReasonOracle.assertReasonsImply(problem, "binary active $positive") { state ->
                 state.pinBool(0, positive)
             }
-            PropagationReasonOracle.assertReasonsImply(problem, "binary mismatch $positive") { state ->
+            val mismatch = PropagationReasonOracle.assertReasonsImply(problem, "binary mismatch $positive") { state ->
                 state.tightenIntMax(0, 0L)
             }
+
+            assertEquals(Outcome.DEDUCTION, active)
+            assertEquals(Outcome.DEDUCTION, mismatch)
         }
     }
 
@@ -257,8 +269,14 @@ class ImpliedLinearPropagatorTest {
         assertEquals(listOf(Lit.negate(guard)), state.holeReasonFor(1, 3L)?.toList())
     }
 
+    private fun impliedPairEquality(coeffs: LongArray, bound: Long): Problem = intProblem(
+        arrayOf(IntDomain(0L, 4L), IntDomain(0L, 4L)),
+        Linear.implied(Lit.make(0, true), coeffs, intArrayOf(0, 1), LinearOp.EQ, bound),
+        numBoolVars = 1,
+    )
+
     @Test
-    fun `two variable hole disjoint domains should falsify unassigned guard incrementally through rollback`() {
+    fun `two variable hole disjoint domains should explain the falsified guard`() {
         val cases = listOf(
             Triple(longArrayOf(1L, -1L), 0L, Pair(longArrayOf(1L, 3L), longArrayOf(2L))),
             Triple(longArrayOf(1L, -1L), 1L, Pair(longArrayOf(2L, 4L), longArrayOf(2L))),
@@ -266,11 +284,7 @@ class ImpliedLinearPropagatorTest {
         )
         for ((coeffs, bound, holes) in cases) {
             val (xHoles, yHoles) = holes
-            val problem = intProblem(
-                arrayOf(IntDomain(0L, 4L), IntDomain(0L, 4L)),
-                Linear.implied(Lit.make(0, true), coeffs, intArrayOf(0, 1), LinearOp.EQ, bound),
-                numBoolVars = 1,
-            )
+            val problem = impliedPairEquality(coeffs, bound)
             assertEquals(
                 Outcome.DEDUCTION,
                 PropagationReasonOracle.assertReasonsImply(problem, "pair disjoint $bound") { state ->
@@ -289,7 +303,14 @@ class ImpliedLinearPropagatorTest {
                     narrowedBounds
                 },
             )
+        }
+    }
 
+    @Test
+    fun `two variable hole disjoint domains should falsify unassigned guard incrementally through rollback`() {
+        val cases = listOf(longArrayOf(1L, -1L) to 0L, longArrayOf(1L, -1L) to 1L, longArrayOf(1L, 1L) to 4L)
+        for ((coeffs, bound) in cases) {
+            val problem = impliedPairEquality(coeffs, bound)
             val state = recordingState(problem)
             assertNull(state.runToFixpoint(allFactors = true))
             val mark = state.mark()

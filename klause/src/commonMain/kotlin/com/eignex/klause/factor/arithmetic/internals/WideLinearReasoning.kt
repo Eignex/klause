@@ -3,6 +3,7 @@ package com.eignex.klause.factor.arithmetic.internals
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.currentBoundLiteral
 import com.eignex.klause.util.linearRowExtrema
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ZERO
@@ -24,7 +25,8 @@ import com.eignex.util.numbers.toLongExact
 private val LONG_MAX = bigIntOf(Long.MAX_VALUE)
 private val LONG_MIN = bigIntOf(Long.MIN_VALUE)
 
-// The bounds behind one side of the activity range, excluding term `excludeIdx`. Root bounds drop out.
+// The bounds behind one side of the activity range, excluding term `excludeIdx`, after `auxLit` and `premises`. Root
+// bounds drop out.
 internal fun wideSideReason(
     state: PropagationState,
     vars: IntArray,
@@ -32,20 +34,14 @@ internal fun wideSideReason(
     useLo: Boolean,
     excludeIdx: Int,
     auxLit: Int?,
+    premises: IntArray? = null,
 ): IntArray? {
     val out = IntArrayList()
     if (auxLit != null) out.add(auxLit)
+    premises?.forEach { out.add(it) }
     for (j in vars.indices) {
         if (j == excludeIdx || coeffs[j] == BIG_ZERO) continue
-        val v = vars[j]
-        val d = state.intDomains[v]
-        val root = state.rootDomains[v]
-        val citeMin = useLo == (coeffs[j] > BIG_ZERO)
-        val lit = when {
-            citeMin && d.min > root.min -> Lit.make(state.atomVarGe(v, d.min), false)
-            !citeMin && d.max < root.max -> Lit.make(state.atomVarLe(v, d.max), false)
-            else -> Lit.NONE
-        }
+        val lit = state.currentBoundLiteral(vars[j], upper = useLo != (coeffs[j] > BIG_ZERO))
         if (lit != Lit.NONE && !out.contains(lit)) out.add(lit)
     }
     return if (out.size == 0) null else out.toIntArray()
@@ -63,8 +59,8 @@ internal fun wideSumRange(state: PropagationState, vars: IntArray, coeffs: Array
         finish = { minimum, maximum -> minimum to maximum },
     )
 
-// `auxLit` joins every antecedent; null for an unreified row, since 0 is a valid literal. A row that holds only
-// under premises outside it must not be `explained`: a reason built from its own terms would be unsound.
+// `auxLit` joins every antecedent; null for an unreified row, since 0 is a valid literal. `premises` join the bound
+// antecedents only, so an NE row takes none.
 internal fun wideEnforceRow(
     state: PropagationState,
     vars: IntArray,
@@ -72,14 +68,14 @@ internal fun wideEnforceRow(
     op: LinearOp,
     bound: BigInt,
     auxLit: Int?,
-    explained: Boolean = true,
+    premises: IntArray? = null,
 ): Boolean = wideEnforceInterval(
     state, vars, coeffs,
     lower = if (op == LinearOp.GE || op == LinearOp.EQ) bound else null,
     upper = if (op == LinearOp.LE || op == LinearOp.EQ) bound else null,
     excluded = bound.takeIf { op == LinearOp.NE },
     auxLit,
-    explained,
+    premises,
 )
 
 internal fun wideEnforceInterval(
@@ -90,7 +86,7 @@ internal fun wideEnforceInterval(
     upper: BigInt?,
     excluded: BigInt? = null,
     auxLit: Int? = null,
-    explained: Boolean = true,
+    premises: IntArray? = null,
 ): Boolean {
     if (lower != null && upper != null && lower > upper) return false
     val n = vars.size
@@ -112,7 +108,7 @@ internal fun wideEnforceInterval(
     }
     if ((upper != null && sumLo > upper) || (lower != null && sumHi < lower)) return false
     val includeAux = auxLit != null
-    val reasonFree = !explained || (state.currentLevel == 0 && !includeAux)
+    val reasonFree = state.currentLevel == 0 && !includeAux && premises == null
 
     // An NE deduction reads every other term pinned, so both bounds.
     fun ant(i: Int): IntArray? =
@@ -120,7 +116,7 @@ internal fun wideEnforceInterval(
 
     // A bound from the `≤` side reads the other terms' least contributions, from the `≥` side their greatest.
     fun sideAnt(i: Int, useLo: Boolean): IntArray? =
-        if (reasonFree) null else wideSideReason(state, vars, coeffs, useLo, i, auxLit)
+        if (reasonFree) null else wideSideReason(state, vars, coeffs, useLo, i, auxLit, premises)
     if (excluded != null) {
         if (sumLo == excluded && sumHi == excluded) return false
         for (i in 0 until n) {

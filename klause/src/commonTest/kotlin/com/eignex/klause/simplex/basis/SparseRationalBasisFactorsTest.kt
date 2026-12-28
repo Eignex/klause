@@ -52,18 +52,6 @@ class SparseRationalBasisFactorsTest {
     }
 
     @Test
-    fun `new factor entries should spend the fill allowance`() {
-        val matrix = List(8) { j ->
-            listOf(j to BigFraction.ofLong(2L), (j + 1) % 8 to BigFraction.ONE)
-        }
-
-        val limited = factorRationalColumns(matrix, limits = RationalBasisLimits(fill = 16))
-
-        assertEquals(RationalBasisDecline.FILL, assertIs<RationalBasisBuild.Declined>(limited).reason)
-        assertEquals(16, limited.stats.peakFill)
-    }
-
-    @Test
     fun `a late zero hinted pivot should retain the cost of the abandoned build`() {
         val matrix = List(8) { j -> listOf(j to BigFraction.ONE) }
         val order = RationalBasisOrder(
@@ -75,8 +63,6 @@ class SparseRationalBasisFactorsTest {
         val rebuilt = assertIs<RationalBasisBuild.Ready>(factorRationalColumns(matrix, order))
         val limited = factorRationalColumns(matrix, order, RationalBasisLimits(work = cold.stats.work))
 
-        assertEquals(1, rebuilt.stats.fallbacks)
-        assertEquals(2, rebuilt.stats.builds)
         assertTrue(rebuilt.stats.work > cold.stats.work)
         assertEquals(RationalBasisDecline.WORK, assertIs<RationalBasisBuild.Declined>(limited).reason)
     }
@@ -94,7 +80,6 @@ class SparseRationalBasisFactorsTest {
         )
 
         assertEquals(0, build.stats.restarts)
-        assertEquals(8, build.stats.peakFill)
     }
 
     @Test

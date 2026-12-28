@@ -351,39 +351,33 @@ internal object CorpusFetcher {
 
     private fun files(c: ExternalCollection, m: FetchMethod.Files, dir: File) {
         dir.mkdirs()
-        // A failed fetch leaves no directory behind: a partial one would read as a fetched collection.
-        runCatching {
-            for (name in m.names) {
-                val text = downloaded(c.url.trimEnd('/') + "/" + name, dir, ".data") { it.readText() }
-                // A server error or a redirect page comes back as HTML, which no converter should be given.
-                require(!text.trimStart().startsWith("<")) { "${c.id}: $name came back as a web page, not data" }
-                for ((instance, converted) in m.convert(name.substringBefore('.'), text)) {
-                    File(dir, "$instance.${m.extension}").writeText(converted)
-                }
+        for (name in m.names) {
+            val text = downloaded(c.url.trimEnd('/') + "/" + name, dir, ".data") { it.readText() }
+            // A server error or a redirect page comes back as HTML, which no converter should be given.
+            require(!text.trimStart().startsWith("<")) { "${c.id}: $name came back as a web page, not data" }
+            for ((instance, converted) in m.convert(name.substringBefore('.'), text)) {
+                File(dir, "$instance.${m.extension}").writeText(converted)
             }
-            compress(dir)
-        }.onFailure { dir.deleteRecursively() }.getOrThrow()
+        }
+        compress(dir)
     }
 
     // One instance at a time, so the disk never holds more than one decompressed instance beside the stored ones.
     private fun gbdFiles(c: ExternalCollection, m: FetchMethod.GbdFiles, dir: File) {
         dir.mkdirs()
-        // A failed fetch leaves no directory behind: a partial one would read as a fetched collection.
-        runCatching {
-            for (instance in m.instances) {
-                val plain = File(dir, instance.relPath)
-                plain.parentFile.mkdirs()
-                val packed = File(plain.path + ".xz")
-                downloads.fetch(URI(c.url.trimEnd('/') + "/file/" + instance.hash), packed)
-                runCmd(listOf("unxz", "-q", "-f", packed.absolutePath))
-                val hash = plain.inputStream().use(GbdHash::of)
-                require(hash == instance.hash) {
-                    "${c.id}: ${instance.relPath} has content hash $hash, not the pinned ${instance.hash}"
-                }
-                CorpusFiles.compress(plain)
+        for (instance in m.instances) {
+            val plain = File(dir, instance.relPath)
+            plain.parentFile.mkdirs()
+            val packed = File(plain.path + ".xz")
+            downloads.fetch(URI(c.url.trimEnd('/') + "/file/" + instance.hash), packed)
+            runCmd(listOf("unxz", "-q", "-f", packed.absolutePath))
+            val hash = plain.inputStream().use(GbdHash::of)
+            require(hash == instance.hash) {
+                "${c.id}: ${instance.relPath} has content hash $hash, not the pinned ${instance.hash}"
             }
-            log("fetched ${m.instances.size} instance(s) into '${dir.name}'")
-        }.onFailure { dir.deleteRecursively() }.getOrThrow()
+            CorpusFiles.compress(plain)
+        }
+        log("fetched ${m.instances.size} instance(s) into '${dir.name}'")
     }
 
     private fun nameBare(dir: File, marker: String, ext: String) {
@@ -412,16 +406,14 @@ internal object CorpusFetcher {
 
     private fun zipArchives(c: ExternalCollection, m: FetchMethod.ZipArchives, dir: File) {
         dir.mkdirs()
-        runCatching {
-            for (entry in m.urls) {
-                val url = resolveUrl(c.url, entry)
-                downloaded(url, dir, ".zip") { zip -> extractZip(zip, dir) }
-            }
-            dropOversized(c, dir)
-            decompressInPlace(dir)
-            m.renameExtension?.let { (fromExt, toExt) -> renameExtension(dir, fromExt, toExt) }
-            compress(dir)
-        }.onFailure { dir.deleteRecursively() }.getOrThrow()
+        for (entry in m.urls) {
+            val url = resolveUrl(c.url, entry)
+            downloaded(url, dir, ".zip") { zip -> extractZip(zip, dir) }
+        }
+        dropOversized(c, dir)
+        decompressInPlace(dir)
+        m.renameExtension?.let { (fromExt, toExt) -> renameExtension(dir, fromExt, toExt) }
+        compress(dir)
     }
 
     private fun httpMember(collection: ExternalCollection, method: FetchMethod.HttpFiles, relative: String): File {
@@ -437,10 +429,8 @@ internal object CorpusFetcher {
     // One file at a time so multi-GB LP collections never hold more than one unpacked instance on disk.
     private fun httpFiles(c: ExternalCollection, m: FetchMethod.HttpFiles, dir: File) {
         dir.mkdirs()
-        runCatching {
-            for (entry in m.files) fetchHttpFile(c, entry, dir)
-            log("fetched ${m.files.size} instance(s) into '${dir.name}'")
-        }.onFailure { dir.deleteRecursively() }.getOrThrow()
+        for (entry in m.files) fetchHttpFile(c, entry, dir)
+        log("fetched ${m.files.size} instance(s) into '${dir.name}'")
     }
 
     private fun fetchHttpFile(c: ExternalCollection, entry: RemoteFile, dir: File): File {

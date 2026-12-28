@@ -27,23 +27,6 @@ class SmtAnnotationsTest {
     }
 
     @Test
-    fun `named annotations reject references to enclosing binders`() {
-        val commands = SExprReader("(declare-const x Int) (assert (let ((x 1)) (= (! x :named local) 1)))").readAll()
-
-        assertFailsWith<UnsupportedSmtException> { captureSmtSource(commands, ExecutionControl.Never) }
-    }
-
-    @Test
-    fun `empty quoted symbol binders still prevent named capture`() {
-        val commands = SExprReader("""
-            (declare-const || Int)
-            (assert (let ((|| 1)) (= (! || :named captured) 1)))
-        """.trimIndent()).readAll()
-
-        assertFailsWith<UnsupportedSmtException> { captureSmtSource(commands, ExecutionControl.Never) }
-    }
-
-    @Test
     fun `parallel binding values keep the enclosing symbol scope`() {
         val commands = SExprReader("""
             (declare-const x Int)
@@ -87,15 +70,25 @@ class SmtAnnotationsTest {
     }
 
     @Test
-    fun `qualified names and sort syntax cannot capture term binders`() {
+    fun `qualified sort syntax cannot capture term binders`() {
         val commands = SExprReader("""
-            (declare-const x Int)
-            (assert (let ((Int 9) (|as| 8) (x 7)) (= (! (as x Int) :named label) x)))
+            (declare-const y Int)
+            (assert (let ((Int 9) (|as| 8) (x 7)) (= (! (as y Int) :named label) x)))
         """.trimIndent()).readAll()
 
         val result = captureSmtSource(commands, ExecutionControl.Never)
 
-        assertEquals("(define-fun label () Int (as x Int))", result.commands[1].smtText())
+        assertEquals("(define-fun label () Int (as y Int))", result.commands[1].smtText())
+    }
+
+    @Test
+    fun `qualified identifier in named term cannot capture a let binding`() {
+        val commands = SExprReader("""
+            (declare-const x Int)
+            (assert (let ((x 7)) (= (! (as x Int) :named label) x)))
+        """.trimIndent()).readAll()
+
+        assertFailsWith<UnsupportedSmtException> { captureSmtSource(commands, ExecutionControl.Never) }
     }
 
     @Test

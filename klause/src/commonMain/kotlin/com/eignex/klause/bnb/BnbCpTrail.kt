@@ -1,5 +1,6 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.ExecutionControl
@@ -14,72 +15,53 @@ internal class BnbCpTrail(
     val rootLevel: Int,
     private val applyNode: (BnbNode) -> Boolean?,
 ) {
-    private val nodes = ArrayList<BnbNode>()
-    private val pendingSteps = ArrayList<BnbNode>()
+    private val active = BnbPath()
     private val levels = IntArrayList()
 
     // Earliest 1-based path length carrying cutoff-relative reduced-cost pins, or Int.MAX_VALUE if none.
     private var cutoffPinDepth = Int.MAX_VALUE
 
-    val path: List<BnbNode> get() = nodes
-    val hasCutoffPins: Boolean get() = cutoffPinDepth <= nodes.size
+    val path: List<BnbNode> get() = active.held
+    val hasCutoffPins: Boolean get() = cutoffPinDepth <= path.size
 
     // How many nodes of the path before the last `syncTo` are also on the path to its target.
-    var sharedNodes: Int = 0
-        private set
+    val sharedNodes: Int get() = active.sharedNodes
 
     // Move the session to `target` via the lowest common ancestor. Returns false when a node on the way conflicts and
     // null when stopped or interrupted; the session then holds the path down to the last node that stands.
-    fun syncTo(target: BnbNode, stop: ExecutionControl): Boolean? {
-        val shared = computePathTransition(nodes, target, pendingSteps)
-        try {
-            sharedNodes = shared
-            while (nodes.size > shared) {
-                nodes.removeAt(nodes.lastIndex)
-            }
+    fun syncTo(target: BnbNode, stop: ExecutionControl): Boolean? = active.move(
+        target, keepConflict = false,
+        retract = { shared, _ ->
             if (shared < cutoffPinDepth) cutoffPinDepth = Int.MAX_VALUE
             levels.truncateTo(shared)
             session.popToLevel(heldLevel())
-            for (i in pendingSteps.lastIndex downTo 0) {
-                if (stop()) return null
-                val step = pendingSteps[i]
-                val applied = applyNode(step)
-                if (applied != true) {
-                    session.popToLevel(heldLevel())
-                    return applied
-                }
-                nodes.add(step)
-                levels.add(session.decisionLevel)
-            }
-            return true
-        } finally {
-            pendingSteps.clear()
-        }
+            true
+        },
+    ) { step ->
+        if (stop()) return@move null
+        val applied = applyNode(step)
+        if (applied == true) levels.add(session.decisionLevel) else session.popToLevel(heldLevel())
+        applied
     }
 
     // Keep the pins made since the last `syncTo` for the subtree of the node the session holds.
     fun retainPins(cutoffRelative: Boolean = false) {
         if (!levels.isEmpty()) {
             levels[levels.size - 1] = session.decisionLevel
-            if (cutoffRelative && nodes.size < cutoffPinDepth) {
-                cutoffPinDepth = nodes.size
+            if (cutoffRelative && path.size < cutoffPinDepth) {
+                cutoffPinDepth = path.size
             }
         }
     }
 
     // Pop `session` back to `rootLevel`, undoing every branch decision and reduced-cost pin.
     fun popToRoot() {
-        nodes.clear()
-        pendingSteps.clear()
-        levels.clear()
-        cutoffPinDepth = Int.MAX_VALUE
-        sharedNodes = 0
+        clear()
         session.popToLevel(rootLevel)
     }
 
     fun clear() {
-        nodes.clear()
-        pendingSteps.clear()
+        active.clear()
         levels.clear()
         cutoffPinDepth = Int.MAX_VALUE
     }
@@ -87,81 +69,69 @@ internal class BnbCpTrail(
     private fun heldLevel(): Int = if (levels.isEmpty()) rootLevel else levels[levels.size - 1]
 }
 
-// Whether `change` already contradicts `variable`'s standing value in `this` session.
-internal fun PropagationSession.contradictsBoolBound(variable: Int, change: BnbBoundChange): Boolean {
-    val bound = change.bound.value
-    val desired = if (change.upper) {
+// The Boolean value `this` leaves goes to `take`. A change that excludes both values answers `empty`, one that excludes
+// neither `free`.
+private inline fun <T> BnbBoundChange.restrictBool(empty: T, free: T, take: (Boolean) -> T): T {
+    val limit = bound.value
+    return if (upper) {
         when {
-            bound < BigFraction.ZERO || (change.strict && bound == BigFraction.ZERO) -> return true
-            bound < BigFraction.ONE || (change.strict && bound == BigFraction.ONE) -> false
-            else -> return false
+            limit < BigFraction.ZERO || (strict && limit == BigFraction.ZERO) -> empty
+            limit < BigFraction.ONE || (strict && limit == BigFraction.ONE) -> take(false)
+            else -> free
         }
     } else {
         when {
-            bound > BigFraction.ONE || (change.strict && bound == BigFraction.ONE) -> return true
-            bound > BigFraction.ZERO || (change.strict && bound == BigFraction.ZERO) -> true
-            else -> return false
+            limit > BigFraction.ONE || (strict && limit == BigFraction.ONE) -> empty
+            limit > BigFraction.ZERO || (strict && limit == BigFraction.ZERO) -> take(true)
+            else -> free
         }
     }
-    val current = boolValue(variable)
-    return current != null && current != desired
 }
 
-// Whether `change` already contradicts `variable`'s standing integer domain in `this` session.
-internal fun PropagationSession.contradictsIntBound(variable: Int, change: BnbBoundChange): Boolean {
-    val bound = change.bound.value
-    val domain = intDomain(variable)
-    if (change.upper) {
-        val floor = bound.floorLongOrNull()
-        val hi = when {
-            floor != null -> if (change.strict && bound.isInteger) {
-                if (floor == Long.MIN_VALUE) return true else floor - 1L
-            } else floor
-            bound.signum() < 0 -> return true
-            else -> domain.max
-        }
-        return hi < domain.min
+// The integer limit `this` puts inside `domain` goes to `take`. A change that excludes the whole domain answers
+// `empty`, one that excludes none of it `free`.
+private inline fun <T> BnbBoundChange.restrictInt(domain: IntDomain, empty: T, free: T, take: (Long) -> T): T {
+    val number = bound.value
+    val open = strict && number.isInteger
+    if (upper) {
+        val floor = number.floorLongOrNull() ?: return if (number.signum() < 0) empty else free
+        if (open && floor == Long.MIN_VALUE) return empty
+        val limit = if (open) floor - 1L else floor
+        return if (limit < domain.min) empty else if (limit >= domain.max) free else take(limit)
     }
-    val ceil = bound.ceilLongOrNull()
-    val lo = when {
-        ceil != null -> if (change.strict && bound.isInteger) {
-            if (ceil == Long.MAX_VALUE) return true else ceil + 1L
-        } else ceil
-        bound.signum() > 0 -> return true
-        else -> domain.min
-    }
-    return lo > domain.max
+    val ceil = number.ceilLongOrNull() ?: return if (number.signum() > 0) empty else free
+    if (open && ceil == Long.MAX_VALUE) return empty
+    val limit = if (open) ceil + 1L else ceil
+    return if (limit > domain.max) empty else if (limit <= domain.min) free else take(limit)
 }
 
-// Pin the values `change` leaves to a Boolean and propagate. Returns false on a conflict and null when the change
-// excludes neither value.
-internal fun PropagationSession.pinBoolBound(
+// Whether `change` already contradicts what `this` session holds for `variable`.
+internal fun PropagationSession.contradictsColumnBound(
     variable: Int,
+    boolean: Boolean,
+    change: BnbBoundChange,
+): Boolean = if (boolean) {
+    change.restrictBool(empty = true, free = false) { value -> boolValue(variable).let { it != null && it != value } }
+} else {
+    change.restrictInt(intDomain(variable), empty = true, free = false) { false }
+}
+
+// An interrupted pin leaves an unfinished domain mutation. Stop before taking another decision.
+internal fun PropagationSession.pinColumnBound(
+    variable: Int,
+    boolean: Boolean,
     change: BnbBoundChange,
     onUnsat: ((PropagationResult.Unsat) -> Unit)? = null,
 ): Boolean? {
-    val bound = change.bound.value
-    val desired = if (change.upper) {
-        when {
-            bound < BigFraction.ZERO || (change.strict && bound == BigFraction.ZERO) -> return false
-            bound < BigFraction.ONE || (change.strict && bound == BigFraction.ONE) -> false
-            else -> return null
-        }
+    val stands = if (boolean) {
+        change.restrictBool(empty = false, free = null) { value ->
+            boolValue(variable)?.let { it == value } ?: pinBool(variable, value).stands(onUnsat)
+        } ?: return true
     } else {
-        when {
-            bound > BigFraction.ONE || (change.strict && bound == BigFraction.ONE) -> return false
-            bound > BigFraction.ZERO || (change.strict && bound == BigFraction.ZERO) -> true
-            else -> return null
-        }
+        pinIntBound(variable, change, onUnsat)
     }
-    val current = boolValue(variable)
-    if (current != null) return current == desired
-    val result = pinBool(variable, desired)
-    if (result is PropagationResult.Unsat) {
-        onUnsat?.invoke(result)
-        return false
-    }
-    return true
+    if (!stands) return false
+    return if (fixpointCancelled) null else true
 }
 
 // Pin the integers `change` leaves to a variable and propagate. Returns false on a conflict.
@@ -169,51 +139,24 @@ internal fun PropagationSession.pinIntBound(
     variable: Int,
     change: BnbBoundChange,
     onUnsat: ((PropagationResult.Unsat) -> Unit)? = null,
-): Boolean {
-    val bound = change.bound.value
-    val domain = intDomain(variable)
-    if (change.upper) {
-        val floor = bound.floorLongOrNull()
-        val hi = when {
-            floor != null -> if (change.strict && bound.isInteger) {
-                if (floor == Long.MIN_VALUE) return false else floor - 1L
-            } else floor
-            bound.signum() < 0 -> return false
-            else -> domain.max
+): Boolean = change.restrictInt(intDomain(variable), empty = false, free = true) { limit ->
+    (if (change.upper) pinIntAtMost(variable, limit) else pinIntAtLeast(variable, limit)).stands(onUnsat)
+}
+
+// Imply what `change` leaves to a variable at the root. Returns false on a conflict.
+internal fun PropagationSession.implyColumnBound(variable: Int, boolean: Boolean, change: BnbBoundChange): Boolean =
+    if (boolean) {
+        change.restrictBool(empty = false, free = true) { value ->
+            boolValue(variable)?.let { it == value } ?: implyBool(variable, value).stands()
         }
-        return when {
-            hi < domain.min -> false
-            hi >= domain.max -> true
-            else -> {
-                val result = pinIntAtMost(variable, hi)
-                if (result is PropagationResult.Unsat) {
-                    onUnsat?.invoke(result)
-                    false
-                } else {
-                    true
-                }
-            }
+    } else {
+        change.restrictInt(intDomain(variable), empty = false, free = true) { limit ->
+            (if (change.upper) implyIntAtMost(variable, limit) else implyIntAtLeast(variable, limit)).stands()
         }
     }
-    val ceil = bound.ceilLongOrNull()
-    val lo = when {
-        ceil != null -> if (change.strict && bound.isInteger) {
-            if (ceil == Long.MAX_VALUE) return false else ceil + 1L
-        } else ceil
-        bound.signum() > 0 -> return false
-        else -> domain.min
-    }
-    return when {
-        lo > domain.max -> false
-        lo <= domain.min -> true
-        else -> {
-            val result = pinIntAtLeast(variable, lo)
-            if (result is PropagationResult.Unsat) {
-                onUnsat?.invoke(result)
-                false
-            } else {
-                true
-            }
-        }
-    }
+
+private fun PropagationResult.stands(onUnsat: ((PropagationResult.Unsat) -> Unit)? = null): Boolean {
+    if (this !is PropagationResult.Unsat) return true
+    onUnsat?.invoke(this)
+    return false
 }

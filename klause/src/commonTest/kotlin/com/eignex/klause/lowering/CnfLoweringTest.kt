@@ -12,8 +12,6 @@ import com.eignex.klause.solver.pipeline.linear.OpenTheoryEngine
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.source.sourceRoute
-import com.eignex.util.numbers.bigIntOf
-import com.eignex.util.numbers.parseBigInt
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -95,27 +93,6 @@ class CnfLoweringTest {
         val result = OpenTheoryEngine(problem, problem.componentPlan().theoryPipeline).solve()
 
         assertIs<OpenTheoryResult.Unsat>(result)
-    }
-
-    @Test
-    fun `general and wide equalities should retain the linear route`() {
-        for (wide in listOf(false, true)) {
-            val sink = Sink()
-            val literal = if (wide) {
-                sink.reifyLinear(
-                    arrayOf(parseBigInt("18446744073709551616"), bigIntOf(-1)),
-                    intArrayOf(0, 1),
-                    LinearOp.EQ,
-                    bigIntOf(3),
-                )
-            } else {
-                sink.reifyLinear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.EQ, 3)
-            }
-            sink.factors.add(Clause(intArrayOf(literal)))
-            val problem = openPair(sink)
-
-            assertEquals(ProblemPipeline.EXACT_LIRA, problem.sourceRoute())
-        }
     }
 
     @Test

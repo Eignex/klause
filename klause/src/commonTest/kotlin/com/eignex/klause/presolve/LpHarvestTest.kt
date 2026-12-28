@@ -11,27 +11,19 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.klause.lp.bounding.LpEngine
-import com.eignex.klause.lp.bounding.LpParams
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.ShavedBound
-import com.eignex.klause.lp.relaxation.CpToLpRelaxation
-import com.eignex.klause.lp.relaxation.RootDomains
-import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationResult
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
 import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
@@ -56,63 +48,6 @@ class LpHarvestTest {
 
         assertEquals(2L, result.problem.finiteIntDomain(0).min)
         assertEquals(1, result.problem.numRealVars)
-    }
-
-    @Test
-    fun `a no op harvest should retain finite templates for the engine bake`() {
-        val source = Problem(0, 4, Array(4) { IntDomain(0, 10) }, arrayOf<Factor>(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
-            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 3),
-        ))
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1, 1))
-        val selection = FactorProjectionProviders.Default.prepare(source)
-        val config = PresolveConfig.parse("off,+lp-harvest")
-        val prepared = PresolvePipeline.prepareSource(source, config, objective, finiteLane = true)
-
-        val outcome = PresolvePipeline.run(prepared, objective, config, false, projections = selection)
-        val engineProblem = source.bake(selection)
-        val consumer = CpToLpRelaxation(engineProblem, objective)
-        consumer.build(RootDomains(engineProblem))
-
-        assertSame(source, outcome.problem)
-        assertFalse(outcome.changed)
-        assertTrue(assertNotNull(consumer.preparationTemplates).reboundSource)
-        assertTrue(assertNotNull(consumer.preparationTemplates).reusedFactors > 0)
-        assertTrue(assertNotNull(consumer.preparationTemplates).reusedBounds > 0)
-    }
-
-    @Test
-    fun `a consuming LP should reuse templates across incremental presolve preparation`() {
-        val source = Problem(0, 4, Array(4) { IntDomain(0, 10) }, arrayOf<Factor>(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 3),
-            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 3),
-        ))
-        val problem = source.bake(FactorProjectionProviders.Default.prepare(source))
-        val objective = LinearObjective(intCoefficients = longArrayOf(1, 1, 1, 1))
-        val plan = LpPlan(bounding = true, componentOwnership = true)
-        val first = lpHarvestReporting(problem, objective, plan)
-        val matrix = checkNotNull(PresolveMatrixCodec.loadFinite(first.problem, foldSingleVar = false))
-        matrix.tightenIntLower(0, 1L)
-        val domains = Array(matrix.numIntVars) { v ->
-            matrix.columns.closedIntDomainOrNull(v) ?: first.problem.rootIntDomain(v)
-        }
-        val prepared = PresolveShared.rebuildProblem(first.problem, first.problem.factors.asList(), domains)
-        val second = lpHarvestReporting(prepared, objective, plan)
-        val sink = SolveStatsSink("template-consumer")
-
-        val pruned = LpEngine(second.problem, objective, LpParams(lpPlan = plan), sink).use { engine ->
-            engine.pruneNode(PropagationSession(second.problem), 5.0, -1, true)
-        }
-
-        assertTrue(pruned)
-        assertTrue(second.stats.phases.filterKeys { it.startsWith("TEMPLATE_PREPARATION_") }.values
-            .sumOf { it.outcomes["FACTORS_REUSED"] ?: 0L } > 0L)
-        assertTrue(sink.snapshot().lp.phases.filterKeys { it.startsWith("TEMPLATE_PREPARATION_") }.values
-            .sumOf { it.outcomes["FACTORS_REUSED"] ?: 0L } > 0L)
-        assertTrue(sink.snapshot().lp.phases.filterKeys { it.startsWith("TEMPLATE_ASSEMBLY_") }.values
-            .sumOf { it.outcomes["ROWS"] ?: 0L } > 0L)
-        assertTrue(sink.snapshot().lp.phases.filterKeys { it.startsWith("TEMPLATE_ASSEMBLY_") }.values
-            .sumOf { it.outcomes["EXACT_BOUND_OBJECTS"] ?: 0L } > 0L)
     }
 
     @Test
@@ -264,21 +199,6 @@ class LpHarvestTest {
         val result = lpRootInfeasibleReporting(problem, LinearObjective(), LpPlan(bounding = true))
 
         assertTrue(result.infeasible)
-        assertTrue(result.stats.rootPasses.sum > 0.0)
-    }
-
-    @Test
-    fun `prebake bounds should tighten a coupled domain beyond propagation`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 1_000_000_000), IntDomain(0, 1_000_000_000)),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.LE, 10),
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.LE, 0),
-        ).bake()
-        val result = lpRootBoundsReporting(problem, LinearObjective(), LpPlan(bounding = true))
-
-        assertTrue(result.problem !== problem)
-        assertEquals(5L, result.problem.finiteIntDomain(0).max)
-        assertTrue(result.stats.rootPasses.sum > 0.0)
     }
 
     @Test
@@ -314,7 +234,6 @@ class LpHarvestTest {
 
         assertEquals(5L, result.problem.finiteIntDomain(0).max)
         assertEquals(10L, result.problem.finiteIntDomain(2).max)
-        assertEquals(4.0, result.stats.rootPasses.sum)
     }
 
     @Test

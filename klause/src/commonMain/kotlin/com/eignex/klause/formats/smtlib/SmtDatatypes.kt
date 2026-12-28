@@ -4,7 +4,7 @@ import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
 internal fun smtSelectorInterpretationKey(name: String, argumentSort: SmtSort, resultSort: SmtSort): String =
-    "@selector:" + listOf(polynomialSymbol(name), argumentSort.toSmtLib(), resultSort.toSmtLib())
+    "@selector:" + listOf(smtSymbol(name), argumentSort.toSmtLib(), resultSort.toSmtLib())
         .joinToString("") { "${it.length}:$it" }
 
 internal data class SmtDatatypeField(val name: String, val sort: SmtSort)
@@ -32,7 +32,7 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
     val names: Set<String> get() = definitions.keys
     val operatorNames: Set<String> get() = definitions.values.flatMap { definition ->
         definition.constructors.flatMap { constructor ->
-            listOf(polynomialSymbol(constructor.name)) + constructor.fields.map { polynomialSymbol(it.name) }
+            listOf(smtSymbol(constructor.name)) + constructor.fields.map { smtSymbol(it.name) }
         }
     }.toSet()
 
@@ -53,8 +53,7 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
         "declare-datatype" -> {
             command.polynomialSize(3)
             val declaration = command.items[2] as? SExpr.SList ?: smtUnsupported("invalid datatype declaration")
-            val parameters = if ((declaration.items.firstOrNull() as? SExpr.Atom)?.text
-                    ?.let(::polynomialSymbol) == "par") {
+            val parameters = if (declaration.headText?.let(::smtSymbol) == "par") {
                 (declaration.items.getOrNull(1) as? SExpr.SList)?.items?.size
                     ?: smtUnsupported("invalid datatype parameters")
             } else 0
@@ -82,26 +81,26 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
         val bodies = if (command.polynomialHead() == "declare-datatype") listOf(command.items[2])
         else (command.items[2] as? SExpr.SList)?.items ?: smtUnsupported("invalid datatype bodies")
         if (headers.size != bodies.size) smtUnsupported("datatype header count differs from body count")
-        val group = headers.map { polynomialSymbol(it.first) }.toSet()
+        val group = headers.map { smtSymbol(it.first) }.toSet()
         if (group.size != headers.size || group.any { it in definitions }) smtUnsupported("duplicate datatype sort")
         val declared = ArrayList<SmtDatatypeDefinition>()
         val operators = operatorNames.toMutableSet()
         for ((index, header) in headers.withIndex()) {
             step()
             val body = bodies[index] as? SExpr.SList ?: smtUnsupported("invalid datatype body")
-            val polymorphic = (body.items.firstOrNull() as? SExpr.Atom)?.text?.let(::polynomialSymbol) == "par"
+            val polymorphic = body.headText?.let(::smtSymbol) == "par"
             val parameters = if (polymorphic) {
                 body.polynomialSize(3)
                 val params = body.items[1] as? SExpr.SList ?: smtUnsupported("invalid datatype parameters")
                 params.items.map {
-                    (it as? SExpr.Atom)?.text?.let(::polynomialSymbol)
+                    (it as? SExpr.Atom)?.text?.let(::smtSymbol)
                         ?: smtUnsupported("invalid datatype parameter")
                 }
             } else emptyList()
             if (parameters.size != header.second || parameters.toSet().size != parameters.size) {
                 smtUnsupported("datatype parameter arity or names are invalid")
             }
-            val parameterIdentities = parameters.indices.map { "\u0000datatype:${polynomialSymbol(header.first)}:$it" }
+            val parameterIdentities = parameters.indices.map { "\u0000datatype:${smtSymbol(header.first)}:$it" }
             val parameterSubstitutions = parameters.zip(parameterIdentities.map { SmtSort.Uninterpreted(it) }).toMap()
             for (parameter in parameters) {
                 parseSort(SExpr.Atom(parameter), parameterSubstitutions).let { }
@@ -113,20 +112,19 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
             val parsed = constructors.items.map { expression ->
                 step()
                 val ctor = expression as? SExpr.SList ?: smtUnsupported("invalid datatype constructor")
-                val name = (ctor.items.firstOrNull() as? SExpr.Atom)?.text
-                    ?: smtUnsupported("missing datatype constructor name")
-                if (!constructorNames.add(polynomialSymbol(name))) smtUnsupported("duplicate datatype constructor")
-                if (!operators.add(polynomialSymbol(name))) smtUnsupported("duplicate datatype function symbol")
+                val name = ctor.headText ?: smtUnsupported("missing datatype constructor name")
+                if (!constructorNames.add(smtSymbol(name))) smtUnsupported("duplicate datatype constructor")
+                if (!operators.add(smtSymbol(name))) smtUnsupported("duplicate datatype function symbol")
                 val selectorNames = HashSet<String>()
                 val fields = ctor.items.drop(1).map { fieldExpression ->
                     step()
                     val field = fieldExpression as? SExpr.SList ?: smtUnsupported("invalid datatype selector")
                     field.polynomialSize(2)
                     val selector = (field.items[0] as? SExpr.Atom)?.text ?: smtUnsupported("invalid selector name")
-                    if (!selectorNames.add(polynomialSymbol(selector))) smtUnsupported("duplicate constructor selector")
-                    if (!operators.add(polynomialSymbol(selector))) smtUnsupported("duplicate datatype function symbol")
+                    if (!selectorNames.add(smtSymbol(selector))) smtUnsupported("duplicate constructor selector")
+                    if (!operators.add(smtSymbol(selector))) smtUnsupported("duplicate datatype function symbol")
                     val sort = parseSort(field.items[1], parameterSubstitutions)
-                    if (containsGroupBelowTop(sort, group)) {
+                    if (sort.children().asReversed().any { smtSortContainsAnyNamed(it, group, ::step) }) {
                         smtUnsupported("recursive datatype occurs below a field sort head")
                     }
                     SmtDatatypeField(selector, sort)
@@ -141,10 +139,10 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
             changed = false
             for (definition in declared) {
                 step()
-                val name = polynomialSymbol(definition.name)
+                val name = smtSymbol(definition.name)
                 if (name !in founded && definition.constructors.any { constructor ->
                         constructor.fields.all { field ->
-                            val dependency = (field.sort as? SmtSort.Uninterpreted)?.name?.let(::polynomialSymbol)
+                            val dependency = (field.sort as? SmtSort.Uninterpreted)?.name?.let(::smtSymbol)
                             dependency !in group || dependency in founded
                         }
                     }) {
@@ -155,16 +153,16 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
         }
         if (founded != group) smtUnsupported("datatype group is not well founded")
         for (definition in declared) {
-            val name = polynomialSymbol(definition.name)
+            val name = smtSymbol(definition.name)
             definitions[name] = definition
             groups[name] = group
         }
     }
 
-    fun group(sort: SmtSort.Uninterpreted): Set<String> = groups.getValue(polynomialSymbol(sort.name))
+    fun group(sort: SmtSort.Uninterpreted): Set<String> = groups.getValue(smtSymbol(sort.name))
 
     fun recursive(sort: SmtSort.Uninterpreted): Boolean {
-        val start = polynomialSymbol(sort.name)
+        val start = smtSymbol(sort.name)
         val work = ArrayDeque<String>()
         val seen = HashSet<String>()
         work.addLast(start)
@@ -175,7 +173,7 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
             val definition = definitions[name] ?: continue
             for (constructor in definition.constructors) {
                 for (field in constructor.fields) {
-                    val child = (field.sort as? SmtSort.Uninterpreted)?.name?.let(::polynomialSymbol) ?: continue
+                    val child = (field.sort as? SmtSort.Uninterpreted)?.name?.let(::smtSymbol) ?: continue
                     if (child in definition.parameters) continue
                     if (child == start) return true
                     if (child in definitions) work.addLast(child)
@@ -190,9 +188,12 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
         return if (instance.sort.arguments.isEmpty()) name else "(as $name ${instance.sort.toSmtLib()})"
     }
 
+    fun constructorNames(sort: SmtSort): Set<String>? =
+        instance(sort)?.constructors?.map { smtSymbol(it.name) }?.toSet()
+
     fun instance(sort: SmtSort): SmtDatatypeInstance? {
         val named = sort as? SmtSort.Uninterpreted ?: return null
-        val definition = definitions[polynomialSymbol(named.name)] ?: return null
+        val definition = definitions[smtSymbol(named.name)] ?: return null
         if (named.arguments.size != definition.parameters.size) smtUnsupported("invalid datatype instantiation")
         val substitutions = definition.parameters.zip(named.arguments).toMap()
         return SmtDatatypeInstance(named, definition.constructors.map { constructor ->
@@ -205,7 +206,7 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
 
     fun hasOperator(name: String): Boolean = definitions.values.any { definition ->
         definition.constructors.any { constructor ->
-            polynomialSymbol(constructor.name) == name || constructor.fields.any { polynomialSymbol(it.name) == name }
+            smtSymbol(constructor.name) == name || constructor.fields.any { smtSymbol(it.name) == name }
         }
     }
 
@@ -222,9 +223,9 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
             case.polynomialSize(2)
             val pattern = case.items[0]
             val parts = if (pattern is SExpr.SList) pattern.items else listOf(pattern)
-            val name = (parts.firstOrNull() as? SExpr.Atom)?.text?.let(::polynomialSymbol)
+            val name = (parts.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSymbol)
                 ?: smtUnsupported("invalid match pattern")
-            val constructor = instance.constructors.indexOfFirst { polynomialSymbol(it.name) == name }
+            val constructor = instance.constructors.indexOfFirst { smtSymbol(it.name) == name }
             if (constructor < 0) {
                 if (pattern !is SExpr.Atom) smtUnsupported("unknown match constructor")
                 if (name in setOf("true", "false")) smtUnsupported("invalid match variable")
@@ -235,7 +236,7 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
                 val fields = instance.constructors[constructor].fields
                 if (parts.size != fields.size + 1) smtUnsupported("match constructor arity differs")
                 val variables = parts.drop(1).map {
-                    (it as? SExpr.Atom)?.text?.let(::polynomialSymbol)
+                    (it as? SExpr.Atom)?.text?.let(::smtSymbol)
                         ?: smtUnsupported("invalid match variable")
                 }
                 if (variables.toSet().size != variables.size) smtUnsupported("duplicate match variable")
@@ -253,9 +254,9 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
         for (definition in definitions.values) {
             for ((constructorIndex, constructor) in definition.constructors.withIndex()) {
                 step()
-                val isConstructor = polynomialSymbol(constructor.name) == name
+                val isConstructor = smtSymbol(constructor.name) == name
                 val selectors = if (tester) emptyList() else constructor.fields.indices.filter {
-                    polynomialSymbol(constructor.fields[it].name) == name
+                    smtSymbol(constructor.fields[it].name) == name
                 }
                 if (!isConstructor && selectors.isEmpty()) continue
                 val choices: List<Int?> = if (isConstructor) listOf(null) else selectors
@@ -295,8 +296,8 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
             step()
             val (first, second, promote) = work.removeLast()
             if (first is SmtSort.Uninterpreted && first.arguments.isEmpty() &&
-                polynomialSymbol(first.name) in parameters) {
-                val name = polynomialSymbol(first.name)
+                smtSymbol(first.name) in parameters) {
+                val name = smtSymbol(first.name)
                 val previous = substitutions[name]
                 when {
                     previous == null -> substitutions[name] = second
@@ -311,7 +312,7 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
                     work.addLast(Triple(first.element, second.element, false))
                 }
                 first is SmtSort.Uninterpreted && second is SmtSort.Uninterpreted -> {
-                    if (polynomialSymbol(first.name) != polynomialSymbol(second.name) ||
+                    if (smtSymbol(first.name) != smtSymbol(second.name) ||
                         first.arguments.size != second.arguments.size) return false
                     for (index in first.arguments.indices) {
                         work.addLast(Triple(first.arguments[index], second.arguments[index], false))
@@ -322,33 +323,6 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
             }
         }
         return true
-    }
-
-    private fun containsGroupBelowTop(root: SmtSort, group: Set<String>): Boolean {
-        val work = ArrayDeque<SmtSort>()
-        when (root) {
-            is SmtSort.Array -> {
-                work.addLast(root.index)
-                work.addLast(root.element)
-            }
-            is SmtSort.Uninterpreted -> for (argument in root.arguments) work.addLast(argument)
-            else -> Unit
-        }
-        while (work.isNotEmpty()) {
-            step()
-            when (val sort = work.removeLast()) {
-                is SmtSort.Uninterpreted -> {
-                    if (polynomialSymbol(sort.name) in group) return true
-                    for (argument in sort.arguments) work.addLast(argument)
-                }
-                is SmtSort.Array -> {
-                    work.addLast(sort.index)
-                    work.addLast(sort.element)
-                }
-                else -> Unit
-            }
-        }
-        return false
     }
 
     private fun step() {

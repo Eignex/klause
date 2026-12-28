@@ -258,7 +258,7 @@ internal class ArithmeticLearningTrace(
         record(kind, row.bound.toLongExact(), (trail ?: -1).toLong())
         if (!accepting) return
         record("$kind.guard", row.guard.toLong())
-        if (row.guard != Lit.NONE) clause("$kind.guard-literal", intArrayOf(row.guard), state)
+        if (row.guards.isNotEmpty()) clause("$kind.guard-literal", row.guards, state)
         for (index in row.variables.indices) {
             if (!accepting) return
             val variable = row.variables[index]

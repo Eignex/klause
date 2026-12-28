@@ -18,22 +18,12 @@ internal open class ArithmeticBudget(
         pool.debit(units)
         parent.charge(units)
     }
-    override val admission: ArithmeticWorkSource get() {
-        val containing = parent.admission
-        val meter = parent.accounting
-        return object : ArithmeticWorkSource {
-            override val quotaOwner get() = containing?.quotaOwner
-            override val quotaRemaining get() = containing?.quotaRemaining
-            override val quotaAvailable get() = containing?.quotaAvailable
-            override val exhausted get() = this@ArithmeticBudget.exhausted || containing?.exhausted == true
-            override fun reserve(maximum: Int): WorkReservation? {
-                execution?.flush()
-                val capacity = minOf(maximum.toLong(), reservationLimit).toInt()
-                if (capacity == 0) return null
-                return reserveWork(capacity, pools, containing) {
-                    if (containing?.metered != true) meter?.charge(it.toLong())
-                }
-            }
+    override val admission: ArithmeticWorkSource get() = object : PooledWorkSource(parent, pools) {
+        override val drained get() = this@ArithmeticBudget.exhausted
+        override fun reserve(maximum: Int): WorkReservation? {
+            execution?.flush()
+            val capacity = minOf(maximum.toLong(), reservationLimit).toInt()
+            return if (capacity == 0) null else super.reserve(capacity)
         }
     }
 }

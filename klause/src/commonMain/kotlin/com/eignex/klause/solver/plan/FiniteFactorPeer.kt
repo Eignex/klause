@@ -13,8 +13,7 @@ internal fun PreparedFactorProjections.hasFinitePeer(index: Int): Boolean =
 
 internal fun Problem.finiteFactorPeer(indices: List<Int>): Problem = Problem.of(
     numBoolVars, numIntVars, declaredIntDomains,
-    Array(indices.size) { factors[indices[it]] },
-    impliedFactorMask?.let { mask -> BooleanArray(indices.size) { mask[indices[it]] } },
+    factorsAt(indices), impliedMaskAt(indices),
     hasSymmetryBreaking, settings = settings, semantics = semantics,
 )
 
@@ -34,7 +33,7 @@ internal fun Problem.finiteFactorPeer(
             stop.polynomialSourceCheckpoint(1)
             factors[indices[it]].remap(mapping)
         },
-        impliedFactorMask?.let { mask -> BooleanArray(indices.size) { mask[indices[it]] } },
+        impliedMaskAt(indices),
         hasSymmetryBreaking, settings = settings, semantics = semantics,
     )
 }

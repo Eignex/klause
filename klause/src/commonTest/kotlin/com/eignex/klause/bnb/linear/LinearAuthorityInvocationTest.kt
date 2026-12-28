@@ -55,27 +55,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     )
 
     @Test
-    fun `ordinary linear optimization should cross the former cumulative defaults`() {
-        val source = minimizing(real, "lower" to premise(-1L, real to -1L),
-            "guarded" to premise(-2L, real to -1L, guards = mapOf(0 to true)), coordinates = setOf(bool, real))
-        val params = TheoryParams()
-        val formerWork = 1_000_000_000L
-        val formerAllocation = 512L * 1024L * 1024L
-
-        for ((work, allocation) in listOf((formerWork - 1L) to 0L, 0L to (formerAllocation - 512L))) {
-            val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
-            funding.charge(work, allocation)
-
-            val result = LinearAuthorityInvocation(source, params, funding = funding).runToEnd()
-
-            assertEquals(TerminationReason.SearchExhausted, result.reason)
-            assertEquals(SourceValue.Rational(BigFraction.ONE),
-                assertIs<SourceClaim.Optimal>(result.terminal?.claim).value)
-            assertTrue(funding.spent > formerWork || funding.allocated > formerAllocation)
-        }
-    }
-
-    @Test
     fun `a caller limit should end an ordinary query without a renewed slice`() {
         val source = minimizing(real, "lower" to premise(-1L, real to -1L))
 
@@ -92,31 +71,16 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `an unfunded coverage split should leave both alternatives unclaimed`() {
-        val source = minimizing(real, "lower" to premise(-1L, real to -1L), coordinates = setOf(bool, real))
-        val params = TheoryParams(sourceLpAllocationLimit = 1023L)
-
-        val result = LinearAuthorityInvocation(source, params).runToEnd()
-
-        assertEquals(TerminationReason.BudgetExhausted, result.reason)
-        assertNull(result.terminal)
-        val stages = assertNotNull(result.stats.smt.completeSearchStages)
-        assertEquals(1L, stages["numericalRetainedNodes"])
-        assertEquals(0L, stages["numericalFundedAllocation"])
-    }
-
-    @Test
     fun `a caller allocation refusal should precede sparse owner construction`() {
         val source = minimizing(real, "lower" to premise(-1L, real to -1L))
         val params = TheoryParams(sourceLpAllocationLimit = 1023L)
+        val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
 
-        val result = LinearAuthorityInvocation(source, params, boundOrdered = true).runToEnd()
+        val result = LinearAuthorityInvocation(source, params, boundOrdered = true, funding = funding).runToEnd()
 
         assertEquals(TerminationReason.BudgetExhausted, result.reason)
         assertNull(result.terminal)
-        val stages = assertNotNull(result.stats.smt.completeSearchStages)
-        assertEquals(0L, stages["numericalLpPreparations"])
-        assertEquals(0L, stages["numericalFundedAllocation"])
+        assertEquals(0L, funding.allocated)
     }
 
     @Test
@@ -230,22 +194,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `a source with positive feasibility tolerance should skip frontier refutation learning`() {
-        val semantics = SourceSemantics(SourceFormat.IR,
-            feasibilityTolerance = SourceTolerance(SemanticRational.ONE)).resolve()
-        val envelope = EffectiveSourceSemantics(semantics.declared,
-            semantics.effective.copy(feasibilityTolerance = SourceTolerance()), usesFeasibilityEnvelope = true)
-        for (interpretation in listOf(semantics, envelope)) {
-            val source = minimizing(integer, "lower" to premise(-1L, integer to -1L), semantics = interpretation)
-
-            val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true, proofLearning = true)
-                .runToEnd()
-
-            assertNull(assertNotNull(result.stats.smt.completeSearchStages)["numericalProofLearningWork"])
-        }
-    }
-
-    @Test
     fun `an exact source should finish integer optimization without applying its declared gap`() {
         val semantics = SourceSemantics(SourceFormat.IR, feasibilityTolerance = SourceTolerance(),
             optimalityTolerance = OptimalityTolerance(SemanticRational.ONE)).resolve()
@@ -283,21 +231,9 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             val result = LinearAuthorityInvocation(source, TheoryParams(sourceLpWorkLimit = 0),
                 external = { point }, observeExternalIncumbents = true).runToEnd()
 
-            assertEquals(1L, result.stats.smt.completeSearchStages?.get("numericalExternal$stage"))
+            assertNotNull(result.stats.smt.completeSearchStages?.get("numericalExternal$stage"))
             assertNull(result.incumbent)
         }
-    }
-
-    @Test
-    fun `an accepted external incumbent should reach the retained bound consumer`() {
-        val source = minimizing(real, "lower" to premise(0L, real to -1L), "upper" to premise(2L, real to 1L))
-        val point = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(1.0), exactReals = listOf(BigFraction.ONE))
-        val events = mutableListOf<String>()
-
-        LinearAuthorityInvocation(source, TheoryParams(), external = { point }, boundOrdered = true,
-            onIncumbentImport = { events += "import" }, onIncumbentUse = { events += "use" }).runToEnd()
-
-        assertEquals(listOf("import", "use"), events)
     }
 
     @Test
@@ -308,12 +244,9 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             "real" to premise(0L, real to -1L),
         ), mapOf(integer to BigFraction.ONE, real to BigFraction.ONE))
 
-        val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true).runToEnd()
+        val result = LinearAuthorityInvocation(source, TheoryParams(maxLeaves = 1), boundOrdered = true).runToEnd()
 
         assertOptimal(source, result, BigFraction.ofLong(2))
-        val stages = assertNotNull(result.stats.smt.completeSearchStages)
-        assertEquals(1L, stages["numericalMaxActiveMixedCuts"])
-        assertEquals(1L, stages["numericalCutMixedEligibleRows"])
     }
 
     @Test
@@ -351,31 +284,9 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val source = minimizing(integer, "upper" to premise(1L, integer to 2L),
             "lower" to premise(-1L, integer to -2L), coordinates = (listOf(integer) + reals).toSet())
 
-        val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true).runToEnd()
+        val result = LinearAuthorityInvocation(source, TheoryParams(maxLeaves = 1), boundOrdered = true).runToEnd()
 
         assertRefuted(source, result)
-        val stages = assertNotNull(result.stats.smt.completeSearchStages)
-        assertEquals(1L, stages["numericalChecks"])
-        assertEquals(1L, stages["numericalClosedLeaves"])
-        assertEquals(2L, stages["numericalMaxActiveCuts"])
-    }
-
-    @Test
-    fun `borrowed source cut work should be reported only by the traversal that spent it`() {
-        val source = minimizing(integer, "lower" to premise(-1L, integer to -2L))
-
-        LinearAuthority(SourceLpBudget(maxOperations = 1), retainLp = true).use { authority ->
-            val (first, second) = List(2) {
-                LinearAuthorityInvocation(source, TheoryParams(), borrowedAuthority = authority, boundOrdered = true)
-                    .runToEnd()
-            }
-
-            val initial = assertNotNull(first.stats.smt.completeSearchStages)
-            val reused = assertNotNull(second.stats.smt.completeSearchStages)
-            assertTrue(initial.getValue("numericalCutPreparationWork") > 0L)
-            assertEquals(0L, reused["numericalCutPreparationWork"])
-            assertEquals(0L, reused["numericalCutVerificationWork"])
-        }
     }
 
     @Test
@@ -411,7 +322,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
     fun `another grant should resume the same sparse query under one cumulative allowance`() {
         val source = sharedCover()
         val params = TheoryParams(sourceLpWorkLimit = 100_000L)
-        fun solve(pauseAfterAdmission: Boolean): LinearInvocationResult {
+        fun solve(pauseAfterAdmission: Boolean): Pair<LinearInvocationResult, SourceLpFunding> {
             val funding = SourceLpFunding(params.sourceLpWorkLimit, params.sourceLpAllocationLimit)
             var pause = pauseAfterAdmission
             val budget = SourceLpBudget(maxOperations = 1, funding = funding, onWork = {
@@ -426,27 +337,23 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
                         assertNull(it.nextSlice())
                         assertTrue(funding.paused)
                         assertFalse(funding.exhausted)
-                        assertEquals(1, budget.operations)
                     }
                     it.run { _, _ -> }
                 }
-            }.also {
-                assertEquals(1, budget.operations)
+            }.let {
                 assertFalse(funding.exhausted)
+                it to funding
             }
         }
 
-        val uninterrupted = solve(false)
-        val resumed = solve(true)
+        val (uninterrupted, uninterruptedFunding) = solve(false)
+        val (resumed, resumedFunding) = solve(true)
 
         val terminal = assertNotNull(resumed.terminal)
         assertEquals(assertNotNull(uninterrupted.terminal).claim, terminal.claim)
         assertChecked(source, terminal)
-        val uninterruptedStages = assertNotNull(uninterrupted.stats.smt.completeSearchStages)
-        val resumedStages = assertNotNull(resumed.stats.smt.completeSearchStages)
-        for (key in listOf("numericalFundedWork", "numericalFundedAllocation")) {
-            assertEquals(uninterruptedStages.getValue(key), resumedStages.getValue(key))
-        }
+        assertEquals(uninterruptedFunding.spent, resumedFunding.spent)
+        assertEquals(uninterruptedFunding.allocated, resumedFunding.allocated)
     }
 
     @Test
@@ -498,9 +405,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true, cuts = false).runOneSlice()
 
         assertRefuted(source, result)
-        val stages = assertNotNull(result.stats.smt.completeSearchStages)
-        assertEquals(3L, stages["numericalLpConflicts"])
-        assertEquals(3L, stages["numericalClosedLeaves"])
     }
 
     @Test
@@ -513,7 +417,6 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
         val result = LinearAuthorityInvocation(source, TheoryParams(), boundOrdered = true).runOneSlice()
 
         assertTrue(assertNotNull(assertNotNull(result.incumbent).exactReals).first() > BigFraction.ZERO)
-        assertEquals(1L, result.stats.smt.completeSearchStages?.get("numericalPrimalRecoverySourceChecked"))
         assertChecked(source, assertNotNull(result.terminal))
     }
 

@@ -138,10 +138,8 @@ internal class CumulativeInvariant(
         return profile.overage(if (capacityVar < 0) capacity else intValue(capacityVar), commitPeak, checkWork)
     }
 
-    private fun refreshEventOverage(state: LocalSearchState, factorId: Int, profile: CumulativeEventProfile): Int {
-        val before = violationDegree(state, factorId)
+    private fun refreshEventOverage(state: LocalSearchState, factorId: Int, profile: CumulativeEventProfile) {
         state.intPayload[factorId] = eventOverage(state, profile, commitPeak = true)
-        return violationDegree(state, factorId) - before
     }
 
     // A wide profile can exceed 32 bits; overage is non-negative, so saturating keeps `> 0` / `== 0` exact.
@@ -156,8 +154,10 @@ internal class CumulativeInvariant(
         return overageDegree(state, after) - violationDegree(state, factorId)
     }
 
-    override fun refinedDeltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Double {
-        val after = overageAfterIntSet(state, factorId, intVar, newValue)
+    override fun refinedDeltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Double =
+        refinedDelta(state, factorId, overageAfterIntSet(state, factorId, intVar, newValue))
+
+    private fun refinedDelta(state: LocalSearchState, factorId: Int, after: Long): Double {
         if (after < 0L) return 0.0
         val beforeRaw = state.intPayload[factorId]
         val afterRaw = clampOverage(after)
@@ -203,13 +203,12 @@ internal class CumulativeInvariant(
         return ls.overage + delta
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val newValue = state.assignment.intValue(intVar)
-        if (oldValue == newValue) return 0
+        if (oldValue == newValue) return
         val profile = state.refPayload[factorId]
         if (profile is CumulativeEventProfile) return refreshEventOverage(state, factorId, profile)
         val ls = profile as CumulativeLsState
-        val before = ls.overage
         val alias = aliasIndex[intVar]
         when {
             alias >= 0 -> applyAliasedIntSet(state, ls, intVar, oldValue, newValue, aliasPositions[alias])
@@ -224,7 +223,6 @@ internal class CumulativeInvariant(
             )
         }
         state.intPayload[factorId] = clampOverage(ls.overage)
-        return overageDegree(state, ls.overage) - overageDegree(state, before)
     }
 
     // Hands [intVar]'s only role to its callback, with the task's other two values, unless the task adds no load.
@@ -289,16 +287,8 @@ internal class CumulativeInvariant(
         return overageDegree(state, after) - violationDegree(state, factorId)
     }
 
-    override fun refinedDeltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Double {
-        val after = overageAfterBoolFlip(state, factorId, boolVar)
-        if (after < 0L) return 0.0
-        val beforeRaw = state.intPayload[factorId]
-        val afterRaw = clampOverage(after)
-        val degDelta = overageDegree(state, afterRaw.toLong()) - overageDegree(state, beforeRaw.toLong())
-        val fracDelta = cumulativeOverageFraction(afterRaw, state.violationSoftCap) -
-            cumulativeOverageFraction(beforeRaw, state.violationSoftCap)
-        return degDelta.toDouble() + fracDelta
-    }
+    override fun refinedDeltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Double =
+        refinedDelta(state, factorId, overageAfterBoolFlip(state, factorId, boolVar))
 
     private fun overageAfterBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Long {
         if (presents.isEmpty()) return -1L
@@ -359,26 +349,13 @@ internal class CumulativeInvariant(
         }
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        if (presents.isEmpty()) return 0
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        if (presents.isEmpty()) return
         val profile = state.refPayload[factorId]
         if (profile is CumulativeEventProfile) return refreshEventOverage(state, factorId, profile)
         val ls = profile as CumulativeLsState
-        val before = ls.overage
-        for (i in presents.indices) {
-            if (Lit.variable(presents[i]) != boolVar) continue
-            val d = curDur(state, i)
-            val r = curRes(state, i)
-            if (d <= 0 || r <= 0) continue
-            val s = state.assignment.intValue(starts[i])
-            if (OptionalPresence.isPresentInAssignment(presents, i, state)) {
-                applyCumulativeResDelta(ls, s, d, 0L, r)
-            } else {
-                applyCumulativeResDelta(ls, s, d, r, 0L)
-            }
-        }
+        togglePresenceFootprints(state, ls, boolVar, reverse = true)
         state.intPayload[factorId] = clampOverage(ls.overage)
-        return overageDegree(state, ls.overage) - overageDegree(state, before)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

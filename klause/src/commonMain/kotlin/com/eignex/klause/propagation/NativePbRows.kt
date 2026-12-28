@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -65,15 +66,18 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         origin: Int,
         bcpHead: Int,
     ): Int {
-        state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
         val n = literals.size
         var total = 0L
-        for (i in 0 until n) total += weights[i]
+        for (i in 0 until n) {
+            state.checkFiniteWork()
+            total += weights[i]
+        }
         val (sortedWeights, sortedLits) = PbSlackRows.sortDescending(weights, literals)
         val limit = total - degree
         val maxWeight = if (n > 0) sortedWeights[0] else 0L
+        val initialSlack = computeCompactSlack(sortedLits, sortedWeights, limit, bcpHead, interruptible = true)
+        state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
         val rowId = rows.size
-        val initialSlack = computeCompactSlack(sortedLits, sortedWeights, limit, bcpHead)
         val basePos = if (state.levelToDecisionVar.size == 0) 0 else bcpHead
         val row = Row(
             literals = sortedLits,
@@ -103,25 +107,8 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         origin: Int,
         bcpHead: Int,
     ): Int {
-        var total = BIG_ZERO
-        var largest = BIG_ZERO
-        for (w in weights) {
-            state.checkFiniteWork()
-            state.checkIntegerScalarWork(total, w)
-            total += w
-            if (w > largest) largest = w
-        }
-        state.checkIntegerScalarWork(degree, largest)
-        if (total.fitsLong() && (degree + largest).fitsLong()) {
-            return addRow(
-                LongArray(weights.size) { weights[it].toLongExact() },
-                literals,
-                degree.toLongExact(),
-                lbd,
-                permanent,
-                origin,
-                bcpHead,
-            )
+        val total = state.pbWeightTotal(weights, degree) { words, wordDegree ->
+            return addRow(words, literals, wordDegree, lbd, permanent, origin, bcpHead)
         }
         state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
         val n = literals.size
@@ -158,7 +145,12 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         state.learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Asserted)
         postRow(rowId, row, row.literals)
         if (bcpHead == state.boolPinOrder.size) {
-            if (!checkRowImmediate(rowId, row, ExecutionControl.Never)) {
+            val wasCancelled = state.runCancelled
+            if (!checkRowImmediate(rowId, row, state.finiteWork.cancellation)) {
+                if (!wasCancelled && state.runCancelled) {
+                    enqueuePendingCheck(rowId, row)
+                    return rowId
+                }
                 return -1 - rowId
             }
         } else {
@@ -167,8 +159,15 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         return rowId
     }
 
-    private fun computeCompactSlack(literals: IntArray, weights: LongArray, limit: Long, bcpHead: Int): Long =
-        slackBelow(literals, weights, limit, bcpHead) { boolTruth[Lit.variable(it)].toInt() == 1 + (it and 1) }
+    private fun computeCompactSlack(
+        literals: IntArray,
+        weights: LongArray,
+        limit: Long,
+        bcpHead: Int,
+        interruptible: Boolean,
+    ): Long = slackBelow(literals, weights, limit, bcpHead, interruptible) {
+        boolTruth[Lit.variable(it)].toInt() == 1 + (it and 1)
+    }
 
     fun checkPending(cancellation: ExecutionControl): Boolean =
         drainPendingChecks { rowId, row -> checkRowImmediate(rowId, row, cancellation) }
@@ -383,22 +382,15 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         return true
     }
 
-    private fun firstRowAtLeast(minAdmissionKey: Long): Int {
-        if (minAdmissionKey <= 0L || rows.isEmpty()) return 0
-        if (rows[rows.size - 1].admissionKey < minAdmissionKey) return rows.size
-        var lo = 0
-        var hi = rows.size
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (rows[mid].admissionKey < minAdmissionKey) lo = mid + 1 else hi = mid
-        }
-        return lo
-    }
+    private fun firstRowAtLeast(minAdmissionKey: Long): Int =
+        partitionPoint(0, rows.size) { rows[it].admissionKey < minAdmissionKey }
 
     fun onRetraction(newTrailSize: Int, newLevel: Int) = retractRows(newTrailSize, newLevel) { rowId, row ->
         val weights = row.compactWeights
         if (weights != null) {
-            val slack = computeCompactSlack(row.literals, weights, row.compactLimit, newTrailSize)
+            val slack = computeCompactSlack(
+                row.literals, weights, row.compactLimit, newTrailSize, interruptible = false,
+            )
             resetSlack(rowId, row, slack, row.compactMaxWeight)
         } else {
             enqueuePendingCheck(rowId, row)

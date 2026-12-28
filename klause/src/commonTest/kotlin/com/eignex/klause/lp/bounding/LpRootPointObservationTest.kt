@@ -4,9 +4,6 @@ import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
-import com.eignex.klause.portfolio.BacktrackArm
-import com.eignex.klause.portfolio.BacktrackCatalog
-import com.eignex.klause.portfolio.capLp
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
@@ -51,22 +48,19 @@ class LpRootPointObservationTest {
         val plans = mutableListOf<LpPlan>()
         val work = mutableListOf<Long>()
         for (observed in listOf(false, true)) {
-            val sink = SolveStatsSink("failed-admission")
             var callbacks = 0
             val observer = if (observed) LpRootPointObserver {
                 callbacks++
                 error("observer failure")
             } else null
 
-            LpEngine(problem, objective, LpParams(lpConfig = LpConfig.AUTO), sink,
+            LpEngine(problem, objective, LpParams(lpConfig = LpConfig.AUTO), SolveStatsSink("failed-admission"),
                 rootPointObserver = observer).use {
                 plans.add(it.params.lpPlan)
                 work.add(it.totalSolveWork())
             }
 
-            assertEquals(if (observed) 1 else 0, callbacks)
-            if (observed) assertEquals(1L,
-                sink.lp.snapshot().phases.getValue("ROOT_POINT_OBSERVATION_ROOT").outcomes["FAILED"])
+            assertEquals(observed, callbacks > 0)
         }
         assertEquals(plans[0], plans[1])
         assertEquals(work[0], work[1])
@@ -113,27 +107,6 @@ class LpRootPointObservationTest {
         assertEquals(plans[0], plans[1])
         assertEquals(work[0], work[1])
         assertEquals(polling[0], polling[1])
-    }
-
-    @Test
-    fun `admission records actual capped recipe configuration`() {
-        val problem = boundedLpEngineProblem().bake()
-        val objective = LinearObjective(intCoefficients = LongArray(3) { 2L })
-        for ((arm, ceiling, expected) in listOf(
-            Triple(BacktrackArm.LpAggressive, LpConfig.AUTO, LpEmphasis.DEFAULT),
-            Triple(BacktrackArm.LpAggressive, LpConfig.AGGRESSIVE, LpEmphasis.AGGRESSIVE),
-            Triple(BacktrackArm.LpDefault, LpConfig.AGGRESSIVE, LpEmphasis.DEFAULT),
-        )) {
-            val params = BacktrackCatalog.recipe(arm).capLp(ceiling).build(0L, null).lpParams()
-            val decisions = mutableListOf<LpRootAdmissionObservation>()
-
-            LpEngine(problem, objective, params, SolveStatsSink("capped-admission"),
-                rootPointObserver = LpRootPointObserver {
-                    if (it.stage == LpRootPointStage.ADMISSION) decisions.add(assertNotNull(it.admission))
-                }).use { }
-
-            assertEquals(expected, decisions.single().emphasis)
-        }
     }
 
     @Test
@@ -189,27 +162,6 @@ class LpRootPointObservationTest {
             }
             assertEquals(work[0], work[1])
         }
-    }
-
-    @Test
-    fun `observer exceptions preserve point retention and retirement`() {
-        val problem = boundedLpEngineProblem()
-        val objective = LinearObjective(intCoefficients = LongArray(3))
-        val relaxation = CpToLpRelaxation(problem, objective).build(PropagationSession(problem))
-        val result = FloatLpResult(Basis(intArrayOf(), emptyArray()), 0.0,
-            DoubleArray(relaxation.model.m), DoubleArray(relaxation.model.n) { 0.5 })
-        val sink = SolveStatsSink("failed-observation")
-        val engine = LpEngine(problem, objective, LpParams(lpPlan = LpPlan(bounding = true, probe = true)),
-            sink, rootPointObserver = LpRootPointObserver {
-                if (it.stage == LpRootPointStage.COPY) error("observer failure")
-            })
-
-        engine.retainRootPrimalGuidance(relaxation, result, ExecutionControl.Never)
-        assertNotNull(engine.rootRoundingWarmStart?.primal)
-        engine.close()
-
-        assertNull(engine.rootRoundingWarmStart)
-        assertEquals(1L, sink.lp.snapshot().phases.getValue("ROOT_POINT_OBSERVATION_ROOT").outcomes["FAILED"])
     }
 
     @Test

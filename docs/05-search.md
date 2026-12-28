@@ -27,7 +27,15 @@ flowchart TD
     U --> P
 ```
 
-Decisions are recorded on a *trail*, an ordered log of everything decided and everything
+One engine runs this loop with two ways to keep the unfinished work. A depth-first
+frontier keeps the choices still to try at each level of the current path. A best-bound
+frontier keeps open nodes explicitly and can give a promising sibling to another worker.
+Both give the engine one region at a time. A region stays with its worker while it checks
+a candidate and decides whether to split. If a slice ends partway through, the region
+stays available for the next slice. Only when every region has been accounted for can
+the engine decide what exhaustion proves.
+
+Depth-first search records decisions on a *trail*, an ordered log of everything decided and everything
 deduced, with the reason for each deduction. Every decision opens a new level. Undoing a
 level takes the log back to where it was, so nothing has to be copied when the search
 moves between branches.
@@ -215,7 +223,7 @@ exhausted. If it is still undecided, the search cannot claim to have covered the
 space. In numerical mode the answer may then be `UNKNOWN`. It does not trigger an exact
 computation.
 
-## The other traversal: branch and bound
+## The best-bound frontier
 
 Conflict-driven search is depth-first and trusts learning to keep it from returning to old
 mistakes. That works well when conflicts are frequent and explain a lot. In a purely
@@ -223,18 +231,27 @@ linear model the typical bottleneck is a fractional relaxation or a branch that 
 feasible but too expensive. What matters there is a strong global bound and LP-guided
 branching.
 
-For closed linear models — both optimization and feasibility-only — the LP-based workers
-use a branch-and-bound engine. It keeps the unexplored nodes explicitly, solves an LP at
-each, and splits on variables that came out fractional. Selection favors the node with the
-lowest bound when optimizing, since the lowest bound among all open nodes is a bound for
-the whole problem, and breaks ties depth-first on feasibility models so a first solution
-turns up quickly. It estimates how much each split will raise the cost from earlier splits
-on the same variable, and tests candidates by brief trial solves while that experience is
-thin.
+Branch and bound keeps unexplored nodes explicitly. At each node a theory can refute the
+remaining choices or supply a bound, a candidate and a split. These can coexist. A
+feasible point costing 12 improves the incumbent, but a lower bound of 9 leaves room for
+improvement. The engine keeps the split open until it can rule out that improvement.
+
+On closed linear models the worker solves an LP and splits on variables that came out
+fractional. Optimization favors the node with the lowest bound, since the lowest bound
+among all open nodes is a bound for the whole problem. Feasibility search breaks ties
+depth-first so a first solution turns up quickly. The worker estimates how much each split
+will raise the cost from earlier splits on the same variable, and tests candidates by
+brief trial solves while that experience is thin.
 
 On the pumps, the root LP costs 19.8 with `x = 10`, `y = 2`, `a = 1` and `b = 0.2`. The
 only fractional choice is `b`. With `b = 0` the demand cannot be met, and with `b = 1` the
 LP gives 23 with every choice whole. One split settles the problem.
+
+Moving to a different open node changes only the part of the path below the last
+common ancestor. Propagation and the LP both undo the old suffix and replay the new
+decisions in order. Each keeps its own place on the path. If propagation finishes a
+step but the LP pauses while adding a row, the LP can resume from its last completed
+step without repeating the propagation or taking a row into a sibling branch.
 
 The engine still learns from dead ends. Both LP infeasibility proofs and propagation
 conflicts produce learned clauses that are flushed at the root and shared with peer

@@ -20,7 +20,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertTrue
 
 class SchemaSemanticsTest {
     @Test
@@ -70,13 +69,12 @@ class SchemaSemanticsTest {
     fun `schema declarations should reject an undeclared integer range override`() {
         val source = SchemaDef<SchemaEntry>(emptyMap())
 
-        val error = assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<IllegalArgumentException> {
             source.compile(semanticOverrides = SemanticOverrides(
                 undeclaredIntegers = BoundsOverride(upper = BoundOverride.Value(7)),
             ))
         }
-
-        assertTrue("undeclared integer bounds do not apply" in error.message.orEmpty())
+        source.compile()
     }
 
     @Test

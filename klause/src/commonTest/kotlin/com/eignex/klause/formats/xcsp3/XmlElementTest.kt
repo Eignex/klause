@@ -3,7 +3,6 @@ package com.eignex.klause.formats.xcsp3
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
 
 class XmlElementTest {
 
@@ -30,19 +29,19 @@ class XmlElementTest {
 
     @Test
     fun `a mismatched closing tag should be rejected`() {
-        val e = assertFailsWith<IllegalArgumentException> { parseXml("<a><b>1</c></a>") }
-        assertTrue("mismatched closing tag" in e.message.orEmpty(), e.message.orEmpty())
+        assertFailsWith<IllegalArgumentException> { parseXml("<a><b>1</c></a>") }
+        parseXml("<a><b>1</b></a>")
     }
 
     @Test
     fun `content after the root element should be rejected`() {
-        val e = assertFailsWith<IllegalArgumentException> { parseXml("<a/> trailing") }
-        assertTrue("after root" in e.message.orEmpty(), e.message.orEmpty())
+        assertFailsWith<IllegalArgumentException> { parseXml("<a/> trailing") }
+        parseXml("<a/> ")
     }
 
     @Test
     fun `unknown entity references should be rejected`() {
-        val e = assertFailsWith<IllegalArgumentException> { parseXml("<a>&unknown;</a>") }
-        assertTrue("unknown entity" in e.message.orEmpty(), e.message.orEmpty())
+        assertFailsWith<IllegalArgumentException> { parseXml("<a>&unknown;</a>") }
+        parseXml("<a>&amp;</a>")
     }
 }

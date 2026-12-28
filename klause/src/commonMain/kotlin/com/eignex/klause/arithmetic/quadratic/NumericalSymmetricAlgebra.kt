@@ -1,12 +1,13 @@
 package com.eignex.klause.arithmetic.quadratic
 
-import com.eignex.klause.util.DEKKER_MAX_NORMAL
-import com.eignex.klause.util.DEKKER_MIN_NORMAL
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
-import com.eignex.klause.util.VELTKAMP_SPLIT
+import com.eignex.klause.util.isExactProduct
+import com.eignex.klause.util.isExactSum
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.klause.util.sumTail
+import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
@@ -92,11 +93,7 @@ internal class SparseSymmetricMatrix(
     fun connectedComponents(stop: ExecutionControl = ExecutionControl.Never): List<IntArray>? {
         val active = BooleanArray(dimension)
         val adj = Array(dimension) { IntArrayList() }
-        for (k in values.indices) {
-            if (stop.stoppedAfter()) return null
-            if (values[k] == 0.0) continue
-            val r = rowIndices[k]
-            val c = colIndices[k]
+        fun link(r: Int, c: Int) {
             active[r] = true
             active[c] = true
             if (r != c) {
@@ -104,16 +101,13 @@ internal class SparseSymmetricMatrix(
                 adj[c].add(r)
             }
         }
+        for (k in values.indices) {
+            if (stop.stoppedAfter()) return null
+            if (values[k] != 0.0) link(rowIndices[k], colIndices[k])
+        }
         for (k in errorEdgeRows.indices) {
             if (stop.stoppedAfter()) return null
-            val r = errorEdgeRows[k]
-            val c = errorEdgeCols[k]
-            active[r] = true
-            active[c] = true
-            if (r != c) {
-                adj[r].add(c)
-                adj[c].add(r)
-            }
+            link(errorEdgeRows[k], errorEdgeCols[k])
         }
         val visited = BooleanArray(dimension)
         val queue = IntArrayDeque()
@@ -186,16 +180,12 @@ internal class SparseSymmetricMatrix(
                 if (map.containsKey(b)) {
                     val prev = map.getOrDefault(b, 0.0)
                     val next = prev + v
-                    // Knuth TwoSum error: exact rounding loss of `prev + v` in binary64.
-                    val dv = next - prev
-                    val err = abs((prev - (next - dv)) + (v - dv))
+                    val err = abs(sumTail(prev, v, next))
                     if (err != 0.0 || !next.isFinite()) {
                         val errs = rowErrs ?: DoubleArray(dimension).also { rowErrs = it }
                         val bound = if (err.isFinite()) err.nextUp() else Double.POSITIVE_INFINITY
-                        errs[a] = if (errs[a] == 0.0) bound else (errs[a] + bound).nextUp()
-                        if (a != b) {
-                            errs[b] = if (errs[b] == 0.0) bound else (errs[b] + bound).nextUp()
-                        }
+                        errs[a] = outwardSum(errs[a], bound)
+                        if (a != b) errs[b] = outwardSum(errs[b], bound)
                         val er = errEdgeR ?: IntArrayList().also { errEdgeR = it }
                         val ec = errEdgeC ?: IntArrayList().also { errEdgeC = it }
                         er.add(a)
@@ -259,7 +249,33 @@ internal sealed interface PsdBlockResult {
         val sourceErrorsAbsorbed: Boolean = true,
     ) : PsdBlockResult {
         val rank: Int get() = pivots.size
+
+        fun withUnabsorbedSourceErrors() = PositiveSemidefinite(
+            factors, pivots, pivotIndices, rowResidualSums, residualInfNorm, gershgorinCertifiedPsd,
+            sourceErrorsAbsorbed = false,
+        )
     }
+}
+
+/** Sum of two error bounds rounded up, exact while either is zero. */
+internal fun outwardSum(a: Double, b: Double): Double = when {
+    a == 0.0 -> b
+    b == 0.0 -> a
+    else -> (a + b).nextUp()
+}
+
+/** Largest absolute row sum, or NaN when an entry is not finite. */
+private fun infinityNorm(matrix: Array<DoubleArray>): Double {
+    var norm = 0.0
+    for (row in matrix) {
+        var rowSum = 0.0
+        for (v in row) {
+            if (!v.isFinite()) return Double.NaN
+            rowSum += abs(v)
+        }
+        if (rowSum > norm) norm = rowSum
+    }
+    return norm
 }
 
 /**
@@ -283,16 +299,8 @@ internal fun pivotedLdltPsd(
             emptyArray(), DoubleArray(0), IntArray(0), DoubleArray(0), 0.0, true,
         )
     }
-    var infNorm = 0.0
-    for (i in 0 until k) {
-        var rowSum = 0.0
-        for (j in 0 until k) {
-            val v = matrix[i][j]
-            if (!v.isFinite()) return PsdBlockResult.Indefinite
-            rowSum += abs(v)
-        }
-        if (rowSum > infNorm) infNorm = rowSum
-    }
+    val infNorm = infinityNorm(matrix)
+    if (infNorm.isNaN()) return PsdBlockResult.Indefinite
     if (infNorm == 0.0) {
         val hasExtra = extraRowErrors != null && extraRowErrors.any { !it.isFinite() || it > 0.0 }
         return PsdBlockResult.PositiveSemidefinite(
@@ -317,10 +325,7 @@ internal fun pivotedLdltPsd(
     val hasExtra = !extraValid || maxExtraErr > 0.0
     if (raw.gershgorinCertifiedPsd && !hasExtra) return raw
     if (!allowGershgorinShift || !extraValid) {
-        return if (!hasExtra) raw else PsdBlockResult.PositiveSemidefinite(
-            raw.factors, raw.pivots, raw.pivotIndices, raw.rowResidualSums, raw.residualInfNorm,
-            raw.gershgorinCertifiedPsd, sourceErrorsAbsorbed = false,
-        )
+        return if (hasExtra) raw.withUnabsorbedSourceErrors() else raw
     }
 
     // Try certifying A_true = L~ D~ L~^T + (D_shift + E_src + E~) where each diagonal shift >= extra_i + delta
@@ -370,10 +375,7 @@ internal fun pivotedLdltPsd(
         if (nextDelta <= delta) break
         delta = nextDelta
     }
-    return if (!hasExtra) raw else PsdBlockResult.PositiveSemidefinite(
-        raw.factors, raw.pivots, raw.pivotIndices, raw.rowResidualSums, raw.residualInfNorm,
-        raw.gershgorinCertifiedPsd, sourceErrorsAbsorbed = false,
-    )
+    return if (hasExtra) raw.withUnabsorbedSourceErrors() else raw
 }
 
 @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
@@ -511,7 +513,7 @@ private fun isExactBinary64Sum(
     i: Int,
     j: Int,
 ): Boolean {
-    // TwoSum / exact-product check: every term d_p * l_p[i] * l_p[j] and running sum must have zero rounding error.
+    // Every term d_p * l_p[i] * l_p[j] and running sum must have zero rounding error.
     var sum = 0.0
     for (p in pivots.indices) {
         val d = pivots[p]
@@ -519,41 +521,14 @@ private fun isExactBinary64Sum(
         val lj = factors[p][j]
         if (li == 0.0 || lj == 0.0) continue
         val prod1 = d * li
-        if (!exactProductCheck(d, li, prod1)) return false
+        if (!isExactProduct(d, li, prod1)) return false
         val term = prod1 * lj
-        if (!exactProductCheck(prod1, lj, term)) return false
+        if (!isExactProduct(prod1, lj, term)) return false
         val next = sum + term
-        // Knuth TwoSum error term: zero iff sum + term is exact in binary64.
-        val v = next - sum
-        val err = (sum - (next - v)) + (term - v)
-        if (err != 0.0) return false
+        if (!isExactSum(sum, term, next)) return false
         sum = next
     }
     return sum == target
-}
-
-internal fun exactProductCheck(a: Double, b: Double, p: Double): Boolean {
-    if (!p.isFinite()) return false
-    if (a == 0.0 || b == 0.0) return p == 0.0
-    val aa = abs(a)
-    val ab = abs(b)
-    val ap = abs(p)
-    if (aa < DEKKER_MIN_NORMAL || aa > DEKKER_MAX_NORMAL ||
-        ab < DEKKER_MIN_NORMAL || ab > DEKKER_MAX_NORMAL ||
-        ap < DEKKER_MIN_NORMAL || ap > DEKKER_MAX_NORMAL
-    ) {
-        return false
-    }
-    // Dekker split (27-bit halves) to verify a * b == p with zero rounding error in binary64.
-    val ca = VELTKAMP_SPLIT * a
-    val ah = ca - (ca - a)
-    val al = a - ah
-    val cb = VELTKAMP_SPLIT * b
-    val bh = cb - (cb - b)
-    val bl = b - bh
-    if (!ca.isFinite() || !cb.isFinite()) return false
-    val err = ((ah * bh - p) + ah * bl + al * bh) + al * bl
-    return err == 0.0
 }
 
 internal class SymmetricEigenResult(
@@ -578,16 +553,8 @@ internal fun symmetricEigen(
     if (n == 0) {
         return SymmetricEigenResult(DoubleArray(0), emptyArray(), DoubleArray(0), 0.0, 0.0)
     }
-    var infNorm = 0.0
-    for (i in 0 until n) {
-        var rowSum = 0.0
-        for (j in 0 until n) {
-            val v = matrix[i][j]
-            if (!v.isFinite()) return null
-            rowSum += abs(v)
-        }
-        if (rowSum > infNorm) infNorm = rowSum
-    }
+    val infNorm = infinityNorm(matrix)
+    if (infNorm.isNaN()) return null
     if (infNorm == 0.0) {
         val eye = Array(n) { i -> DoubleArray(n) { j -> if (i == j) 1.0 else 0.0 } }
         return SymmetricEigenResult(DoubleArray(n), eye, DoubleArray(n), 0.0, 0.0)
@@ -726,7 +693,7 @@ internal class SparseSqdLdlt private constructor(
                 val v = origAx[p]
                 val targetCol = if (pr <= pc) pc else pr
                 val targetRow = if (pr <= pc) pr else pc
-                val pos = binarySearch(ai, ap[targetCol], ap[targetCol + 1], targetRow)
+                val pos = ai.binarySearchInt(targetRow, ap[targetCol], ap[targetCol + 1])
                 if (pos >= 0) ax[pos] += v
             }
         }
@@ -735,7 +702,7 @@ internal class SparseSqdLdlt private constructor(
             val add = diagBarrier[c] + diagReg[c]
             diagRegShift[pc] = diagReg[c]
             if (add != 0.0) {
-                val pos = binarySearch(ai, ap[pc], ap[pc + 1], pc)
+                val pos = ai.binarySearchInt(pc, ap[pc], ap[pc + 1])
                 if (pos >= 0) ax[pos] += add
             }
         }
@@ -1019,21 +986,6 @@ internal class SparseSqdLdlt private constructor(
                 }
             }
             return perm
-        }
-
-        private fun binarySearch(arr: IntArray, from: Int, to: Int, target: Int): Int {
-            var lo = from
-            var hi = to - 1
-            while (lo <= hi) {
-                val mid = (lo + hi) ushr 1
-                val v = arr[mid]
-                when {
-                    v < target -> lo = mid + 1
-                    v > target -> hi = mid - 1
-                    else -> return mid
-                }
-            }
-            return -1
         }
     }
 }

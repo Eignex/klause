@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.neighborhood
 
 import com.eignex.klause.backtrack.LP_WORK_PER_NODE
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.linear.BooleanColumnModel
 import com.eignex.klause.bnb.linear.NumericalDiveDirection
 import com.eignex.klause.bnb.linear.NumericalLinearModel
@@ -11,7 +10,6 @@ import com.eignex.klause.bnb.linear.NumericalRepairStep
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.SourceLpBudget
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -21,6 +19,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheorySolveState
 import com.eignex.klause.solver.open.TheoryParams
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
@@ -43,8 +42,7 @@ internal class NumericalJointRepair(
     private val accept: (Sample, ExecutionControl) -> Boolean,
     maximumSliceInstructions: Long = COMPANION_SLICE_WORK,
     private val leafToleranceModel: ((ExecutionControl) -> LeafToleranceModel?)? = null,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpTuning: LpTuning = LpTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
     private val external: () -> Sample?,
 ) {
     private enum class FirstWitnessDive(val rens: Boolean, val direction: NumericalDiveDirection) {
@@ -72,10 +70,10 @@ internal class NumericalJointRepair(
         it.grant(it.remainingWork)
     }
     private val state = OpenTheorySolveState(params)
-    private val solveContext = LpSolveContext.forProblem(model, numerical = true, tuning = lpTuning.engine)
+    private val solveContext = LpSolveContext.forProblem(model, numerical = true, tuning = tuning.lp.engine)
     private val integralityTolerance = lpIntegralityTolerance(solveContext.feasibilityTolerance)
     private val budget = SourceLpBudget(params.sourceLpOperations, solveContext = { solveContext },
-        onWork = state.smt::observeSourceLp, funding = funding, lpTuning = lpTuning)
+        onWork = state.smt::observeSourceLp, funding = funding, lpTuning = tuning.lp)
     private var selection: JointRepairNeighborhood? = null
     private var search: NumericalLinearSearch? = null
     private var root: SourceCondition? = null
@@ -102,6 +100,7 @@ internal class NumericalJointRepair(
     private var bandsUnavailable = false
     private val frontier = ArrayDeque<SourceCondition>()
     private var declined = false
+    private var preIncumbentFailedProposals = 0
     private var guidedIntegers = 0L
     private var proposals = 0L
     private var sourceChecks = 0L
@@ -234,7 +233,7 @@ internal class NumericalJointRepair(
         val capture = spending(lifetime or slice)
         val progress = captureProgress()
         if (columnBuilder == null && BooleanColumnModel.isNeeded(model)) {
-            columnBuilder = BooleanColumnModel.Builder(model, objective, funding, bnbTuning)
+            columnBuilder = BooleanColumnModel.Builder(model, objective, funding, tuning.bnb)
         }
         if (columnModel == null) columnModel = columnBuilder?.advance(capture)
         val columns = columnModel
@@ -318,6 +317,7 @@ internal class NumericalJointRepair(
         proposalNodes++
         if (step is NumericalRepairStep.Witness) {
             accepted++
+            preIncumbentFailedProposals = 0
             frontier.clear()
             return ExactNeighborhoodResult.Witness(step.sample)
         }
@@ -341,7 +341,21 @@ internal class NumericalJointRepair(
             }
         }
         // Local numerical closures only advance the private neighborhood.
-        return if (frontier.isEmpty()) ExactNeighborhoodResult.Undecided else ExactNeighborhoodResult.Paused
+        if (frontier.isEmpty()) {
+            if (!isDiveProposal) {
+                if (accepted == 0L && external() == null) {
+                    preIncumbentFailedProposals++
+                    val divesDone = !rootHasFractional || nextDiveIndex >= FirstWitnessDive.entries.size
+                    if (divesDone && preIncumbentFailedProposals >= REPAIR_PRE_INCUMBENT_MAX_FAILED_PROPOSALS) {
+                        declined = true
+                    }
+                } else {
+                    preIncumbentFailedProposals = 0
+                }
+            }
+            return ExactNeighborhoodResult.Undecided
+        }
+        return ExactNeighborhoodResult.Paused
     }
 
     private fun nextFirstWitnessDive(bools: BooleanArray): ExactNeighborhoodCondition? {

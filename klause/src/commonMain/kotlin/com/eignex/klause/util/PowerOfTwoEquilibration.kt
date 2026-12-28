@@ -83,9 +83,6 @@ internal fun roundedBinaryLog(magnitude: Double): Int {
 
 private const val NO_MAGNITUDE = Int.MIN_VALUE
 private const val NON_FINITE = Int.MAX_VALUE
-private const val SIGNIFICAND_BITS = 52
-private const val EXPONENT_BIAS = 1023
-private const val SIGNIFICAND_MASK = 0x000F_FFFF_FFFF_FFFFL
 private const val SUBNORMAL_LIFT_EXPONENT = 54
 private const val SUBNORMAL_LIFT = 18014398509481984.0
 

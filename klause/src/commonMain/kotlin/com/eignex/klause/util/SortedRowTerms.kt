@@ -1,5 +1,6 @@
 package com.eignex.klause.util
 
+import com.eignex.util.arrays.argsortByIntKey
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntLongMap
 
@@ -44,4 +45,39 @@ internal fun sortedRowTerms(coefficients: MutableIntLongMap): Pair<IntArray, Lon
     }
     val columns = nonzero.toIntArray().apply { sort() }
     return columns to LongArray(columns.size) { coefficients.getOrDefault(columns[it], 0L) }
+}
+
+// Null when the columns already ascend strictly.
+internal fun columnOrder(columns: IntArray): IntArray? {
+    for (index in 1 until columns.size) {
+        if (columns[index - 1] >= columns[index]) return argsortByIntKey(columns.size) { columns[it] }
+    }
+    return null
+}
+
+// Writes each distinct column with a nonzero total to `out`, ascending, and returns how many there are. Entries are
+// read in `order`, or as they stand when it is null: `place` starts slot `to` from entry `from` and `add` sums a
+// repeat of the same column into it.
+internal inline fun mergeColumns(
+    columns: IntArray,
+    order: IntArray?,
+    out: IntArray,
+    place: (to: Int, from: Int) -> Unit,
+    add: (to: Int, from: Int) -> Unit,
+    isZero: (slot: Int) -> Boolean,
+): Int {
+    var size = 0
+    var position = 0
+    while (position < columns.size) {
+        val first = if (order == null) position else order[position]
+        val column = columns[first]
+        place(size, first)
+        position++
+        while (order != null && position < order.size && columns[order[position]] == column) {
+            add(size, order[position])
+            position++
+        }
+        if (!isZero(size)) out[size++] = column
+    }
+    return size
 }

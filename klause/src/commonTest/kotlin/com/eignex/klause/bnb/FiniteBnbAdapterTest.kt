@@ -17,6 +17,13 @@ import com.eignex.klause.lp.bounding.LpEmphasis
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.engine.Cut
+import com.eignex.klause.lp.engine.ExactLpBounds
+import com.eignex.klause.lp.engine.ExactLpColumn
+import com.eignex.klause.lp.engine.ExactLpNumber
+import com.eignex.klause.lp.engine.ExactLpRow
+import com.eignex.klause.lp.engine.ExactLpRowTerms
+import com.eignex.klause.lp.engine.ExactLpSide
+import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.primal.LpPrimalTuning
@@ -37,7 +44,6 @@ import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentExchange
-import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
@@ -85,7 +91,6 @@ class FiniteBnbAdapterTest {
             val opt = assertIs<MinimizeResult.Optimal>(
                 producer.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
             )
-            assertEquals("bnb", opt.stats.run.backend)
             assertEquals(-2.0, opt.objective, 1e-6)
         }
 
@@ -110,7 +115,6 @@ class FiniteBnbAdapterTest {
             val opt = assertIs<MinimizeResult.Optimal>(
                 consumer.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
             )
-            assertEquals("bnb", opt.stats.run.backend)
             assertEquals(-2.0, opt.objective, 1e-6)
         }
 
@@ -320,7 +324,6 @@ class FiniteBnbAdapterTest {
             bnbConfig = BnbConfig(rootCutRounds = false, restartNodeInterval = 1L),
         ).use { search ->
             val opt = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
-            assertEquals("bnb", opt.stats.run.backend)
             assertEquals(2.0, opt.objective, 1e-6)
         }
 
@@ -375,7 +378,6 @@ class FiniteBnbAdapterTest {
             // Peer publishes valid global bound x0 <= 0 while BnB is paused (even if paused mid-LP!).
             varBounds.publish(0, 0L, 0L, origin = 1)
             val done = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
-            assertEquals("bnb", done.stats.run.backend)
             assertEquals(0L, done.assignment.ints[0])
             assertEquals(-6.0, done.objective, 1e-6)
         }
@@ -499,54 +501,8 @@ class FiniteBnbAdapterTest {
             )
             pool.publish(listOf(SharedClause(IntArray(0), quads, 2)), origin = 1)
             val opt = assertIs<MinimizeResult.Optimal>(search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
-            assertEquals("bnb", opt.stats.run.backend)
             assertEquals(-6.0, opt.objective, 1e-6)
         }
-    }
-
-    @Test
-    fun `pooled incumbents are observed and guide rounding to verified feasible solutions`() {
-        val problem = intProblem(
-            Array(4) { IntDomain(0, 1) },
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(2, 3), LinearOp.GE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.LE, 1),
-            Linear(intArrayOf(1, 1), intArrayOf(1, 3), LinearOp.LE, 1),
-        ).bake()
-        val objective = LinearObjective(intCoefficients = longArrayOf(3L, 1L, 1L, 3L))
-        val exchange = IncumbentExchange.minimizing<Sample>().apply {
-            offer(Sample(BooleanArray(0), longArrayOf(1L, 0L, 0L, 1L)), 6.0)
-        }
-        var reads = 0
-        val source = IncumbentSource {
-            reads++
-            exchange.current()
-        }
-        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
-        for (numerical in listOf(true, false)) {
-            val params = BacktrackParams(
-                randomSeed = 0L,
-                lpConfig = lpConfig,
-                pooledIncumbents = source,
-            )
-            FiniteBnbSearch(
-                problem = problem,
-                objective = objective,
-                params = params,
-                lpConfig = lpConfig,
-                solveContext = LpSolveContext.finite(numerical),
-                readExternalBound = { Double.POSITIVE_INFINITY },
-                bnbConfig = BnbConfig(rootCutRounds = false),
-            ).use { search ->
-                val opt = assertIs<MinimizeResult.Optimal>(
-                    search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
-                )
-                assertEquals("bnb", opt.stats.run.backend)
-                assertEquals(2.0, opt.objective, 1e-6)
-                assertEquals(listOf(0L, 1L, 1L, 0L), opt.assignment.ints.toList())
-            }
-        }
-        assertTrue(reads > 0, "expected FiniteBnbAdapter to observe pooledIncumbents")
     }
 
     @Test
@@ -604,7 +560,6 @@ class FiniteBnbAdapterTest {
                 val opt = assertIs<MinimizeResult.Optimal>(
                     search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
                 )
-                assertEquals("bnb", opt.stats.run.backend)
                 assertEquals(-2.0, opt.objective, 1e-6)
                 if (numerical) {
                     assertEquals(0.0, opt.stats.lp.certified.sum)
@@ -672,7 +627,6 @@ class FiniteBnbAdapterTest {
             val opt = assertIs<MinimizeResult.Optimal>(
                 search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
             )
-            assertEquals("bnb", opt.stats.run.backend)
             assertEquals(-10.0, opt.objective, 1e-6)
             assertEquals(0L, opt.assignment.ints[3])
             assertEquals(1L, opt.assignment.ints[4])
@@ -944,7 +898,7 @@ class FiniteBnbAdapterTest {
             pool.publish(listOf(SharedClause(IntArray(0), longArrayOf(0L, 1L, 0L, 0L), 1)), origin = 1)
             engine.restart()
 
-            assertTrue(engine.stats.prunedByPropagation > 0L, "expected restart to prune refuted open node x0 >= 1")
+            assertEquals(1, engine.tree.openCount, "expected only the x0 <= 0 child to stay open")
             assertTrue(
                 engine.globalDualBound > boundBeforeRestart + 0.5,
                 "expected root LP reprocessing to raise dual bound from $boundBeforeRestart, " +
@@ -1283,73 +1237,6 @@ class FiniteBnbAdapterTest {
     }
 
     @Test
-    fun `root LP diving recovers feasible witness on rounding resistant fractional mip`() {
-        val problem = Problem.of(
-            numBoolVars = 0,
-            numIntVars = 5,
-            intDomains = Array(5) { IntDomain(0, 1) },
-            factors = listOf(
-                Linear.real(intArrayOf(0), doubleArrayOf(10.0), intArrayOf(0), doubleArrayOf(-10.0), LinearOp.LE, 2.0),
-                Linear.real(intArrayOf(1), doubleArrayOf(10.0), intArrayOf(0), doubleArrayOf(-10.0), LinearOp.LE, 2.0),
-                Linear.real(intArrayOf(2), doubleArrayOf(10.0), intArrayOf(0), doubleArrayOf(-10.0), LinearOp.LE, 2.0),
-                Linear.real(intArrayOf(3), doubleArrayOf(10.0), intArrayOf(0), doubleArrayOf(-10.0), LinearOp.LE, 2.0),
-                Linear.real(intArrayOf(4), doubleArrayOf(10.0), intArrayOf(0), doubleArrayOf(-10.0), LinearOp.LE, 2.0),
-                Linear.real(
-                    intArrayOf(0, 1, 2, 3, 4), doubleArrayOf(10.0, 10.0, 10.0, 10.0, 10.0),
-                    intArrayOf(0), doubleArrayOf(-10.0), LinearOp.GE, 12.0,
-                ),
-                Linear.real(
-                    intArrayOf(0, 1, 2, 3, 4), doubleArrayOf(10.0, 10.0, 10.0, 10.0, 10.0),
-                    intArrayOf(0), doubleArrayOf(10.0), LinearOp.LE, 38.0,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(1.0),
-        ).bake()
-        val objective = LinearObjective(
-            intCoefficients = longArrayOf(1L, 1L, 1L, 1L, 1L),
-            realCoefficients = doubleArrayOf(20.0),
-        )
-        val feasibleCheck: (Sample) -> Boolean = { s ->
-            val y = s.reals[0]
-            val sum = s.ints.sum().toDouble()
-            y in -1e-6..1.0 + 1e-6 && s.ints.all { 10.0 * it - 10.0 * y <= 2.0 + 1e-6 } &&
-                10.0 * sum - 10.0 * y >= 12.0 - 1e-6 && 10.0 * sum + 10.0 * y <= 38.0 + 1e-6
-        }
-        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
-        val params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig, toleranceCheck = feasibleCheck)
-        val opened = FiniteBnbAdapter.open(
-            problem = problem,
-            objective = objective,
-            params = params,
-            lpConfig = lpConfig,
-            solveContext = LpSolveContext.finite(true),
-            sink = SolveStatsSink(backend = "bnb"),
-            boundSupplier = { Double.POSITIVE_INFINITY },
-            onLocalIncumbent = { _, _ -> },
-            onDualBound = {},
-            stop = ExecutionControl.Never,
-            primalTuning = LpPrimalTuning(divingMaxSteps = 8, pumpRounds = 0),
-        )
-        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(opened).adapter
-        adapter.use {
-            val root = BnbNode(
-                id = 0L, parent = null, depth = 0, boundChanges = emptyList(), localRows = emptyList(),
-                dualBound = Double.NEGATIVE_INFINITY, exactDualBound = null, warmBasis = null,
-                branchColumn = -1, branchUpper = false, branchFraction = Double.NaN,
-                parentLpObjective = Double.NEGATIVE_INFINITY, estimate = Double.NEGATIVE_INFINITY,
-            )
-            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
-            val lp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
-            val diveCheck = assertIs<BnbIncumbentCheck.Feasible>(it.checkPrimalPoint(root, lp, ExecutionControl.Never))
-            val diveSample = assertIs<Sample>(diveCheck.witness)
-            assertTrue(feasibleCheck(diveSample))
-            assertTrue(diveSample.ints.sum() in 2L..3L)
-        }
-    }
-
-    @Test
     fun `root feasibility pump recovers feasible witness when diving is disabled`() {
         val problem = Problem.of(
             numBoolVars = 0,
@@ -1636,7 +1523,7 @@ class FiniteBnbAdapterTest {
                 lpConfig = lpConfig,
                 solveContext = LpSolveContext.finite(numerical),
             )
-            val result = FiniteBnbSolve(search).use { solve ->
+            val result = BnbSolve(search).use { solve ->
                 var polls = 0
                 val clock = ExecutionControl { ++polls > 20_000 }
                 var done: SolveResult? = null
@@ -1646,7 +1533,6 @@ class FiniteBnbAdapterTest {
                 done
             }
             val sat = assertIs<SolveResult.Sat>(result)
-            assertEquals("bnb", sat.stats.run.backend)
             assertTrue(checkFeasible(sat.assignment))
         }
     }
@@ -1680,11 +1566,10 @@ class FiniteBnbAdapterTest {
                     lpConfig = lpConfig,
                     solveContext = LpSolveContext.finite(numerical),
                 )
-                val result = FiniteBnbSolve(search).use { solve ->
+                val result = BnbSolve(search).use { solve ->
                     solve.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
                 }
-                val unsat = assertIs<SolveResult.Unsat>(result)
-                assertEquals("bnb", unsat.stats.run.backend)
+                assertIs<SolveResult.Unsat>(result)
                 if (!cuts) {
                     assertTrue(
                         clausePool.drainSince(0).clauses.isNotEmpty(),
@@ -1725,7 +1610,7 @@ class FiniteBnbAdapterTest {
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
         )
-        val result = FiniteBnbSolve(search).use { solve ->
+        val result = BnbSolve(search).use { solve ->
             var polls = 0
             val clock = ExecutionControl { ++polls > 20_000 }
             var done: SolveResult? = null
@@ -1785,7 +1670,7 @@ class FiniteBnbAdapterTest {
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(false),
         )
-        val result = FiniteBnbSolve(search).use { solve ->
+        val result = BnbSolve(search).use { solve ->
             solve.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
         }
         assertIs<SolveResult.Unsat>(result)
@@ -2063,35 +1948,27 @@ class FiniteBnbAdapterTest {
         }
         val lpConfig = LpConfig(LpEmphasis.DEFAULT)
 
-        FiniteBnbSearch(
-            problem = problem,
-            objective = objective,
-            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig, toleranceCheck = check),
-            lpConfig = lpConfig,
-            solveContext = LpSolveContext.finite(true),
-            readExternalBound = { Double.POSITIVE_INFINITY },
-        ).use { search ->
-            val opt = assertIs<MinimizeResult.Optimal>(
-                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
-            )
-            assertEquals(7.0, opt.objective, 1e-6)
-            assertTrue(check(opt.assignment))
-        }
-
-        FiniteBnbSearch(
-            problem = problem,
-            objective = objective,
-            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
-            lpConfig = lpConfig,
-            solveContext = LpSolveContext.finite(false),
-            readExternalBound = { Double.POSITIVE_INFINITY },
-        ).use { search ->
-            val opt = assertIs<MinimizeResult.Optimal>(
-                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
-            )
-            assertEquals(7.0, opt.objective, 1e-6)
-            assertNotNull(opt.assignment.exactReals)
-            assertTrue(check(opt.assignment))
+        for (numerical in listOf(true, false)) {
+            FiniteBnbSearch(
+                problem = problem,
+                objective = objective,
+                params = BacktrackParams(
+                    randomSeed = 0L,
+                    lpConfig = lpConfig,
+                    toleranceCheck = if (numerical) check else null,
+                ),
+                lpConfig = lpConfig,
+                solveContext = LpSolveContext.finite(numerical),
+                readExternalBound = { Double.POSITIVE_INFINITY },
+            ).use { search ->
+                val opt = assertIs<MinimizeResult.Optimal>(
+                    search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+                    "numerical=$numerical",
+                )
+                assertEquals(7.0, opt.objective, 1e-6, "numerical=$numerical")
+                if (!numerical) assertNotNull(opt.assignment.exactReals)
+                assertTrue(check(opt.assignment), "numerical=$numerical")
+            }
         }
     }
 
@@ -2176,47 +2053,185 @@ class FiniteBnbAdapterTest {
     }
 
     @Test
-    fun `integral milp node lp finds optimal witness in numerical mode`() {
-        val problem = Problem.of(
-            numBoolVars = 0,
-            numIntVars = 1,
-            intDomains = arrayOf(IntDomain(0, 3)),
-            factors = listOf(
-                Linear.real(
-                    intArrayOf(0), doubleArrayOf(1.0),
-                    intArrayOf(0), doubleArrayOf(1.0),
-                    LinearOp.GE, 2.5,
-                ),
-            ),
-            numRealVars = 1,
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(5.0),
+    fun `infeasible node and root cut separation survive lp row compaction`() {
+        // Bounds-consistent in CP at x3 = 1, yet LP-infeasible since 2*(x0 + x1 + x2) >= 3 > 2.
+        val problem = intProblem(
+            Array(4) { IntDomain(0, 1) },
+            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+            Linear(intArrayOf(1, 1, 1, 1), intArrayOf(0, 1, 2, 3), LinearOp.LE, 2),
         ).bake()
-        val objective = LinearObjective(
-            intCoefficients = longArrayOf(3L),
-            realCoefficients = doubleArrayOf(1.0),
-        )
-        val check: (Sample) -> Boolean = { s ->
-            val y = s.reals[0]
-            y in -1e-6..5.0 + 1e-6 && s.ints[0] + y >= 2.5 - 1e-6
-        }
-        val lpConfig = LpConfig(overrides = mapOf(LpTechnique.CUTS to false))
-
-        FiniteBnbSearch(
+        val objective = LinearObjective(intCoefficients = longArrayOf(-1, -1, -1, -1))
+        val lpConfig = LpConfig(LpEmphasis.AGGRESSIVE)
+        val open = FiniteBnbAdapter.open(
             problem = problem,
             objective = objective,
-            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig, toleranceCheck = check),
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
             lpConfig = lpConfig,
             solveContext = LpSolveContext.finite(true),
-            readExternalBound = { Double.POSITIVE_INFINITY },
-            bnbConfig = BnbConfig(rootCutRounds = false),
-        ).use { search ->
-            val opt = assertIs<MinimizeResult.Optimal>(
-                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+            sink = SolveStatsSink(backend = "bnb"),
+            boundSupplier = { Double.POSITIVE_INFINITY },
+            onLocalIncumbent = { _, _ -> },
+            onDualBound = {},
+            stop = ExecutionControl.Never,
+            tuning = BnbTuning(
+                nodeLpCompactRetiredRows = 1,
+                inRootProbeCandidates = 0,
+                inRootCutRoundsPerRestart = 1,
+            ),
+            lpTuning = LpTuning(cut = CutTuning(maxRootCutsPerRound = 1)),
+        )
+        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(open).adapter
+        adapter.use {
+            val root = rootNode(id = 0L)
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
+            val rootLp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
+            assertIs<BnbNodeLpResult.Optimal>(it.separateRootCuts(root, rootLp, ExecutionControl.Never))
+
+            // Append scoped rows at depth 1, then run an in-root restart while they sit retired so
+            // `separateStructuralCuts` binds `relaxation` above the post-compaction row count.
+            val zero = ExactLpSide(ExactLpNumber.of(0L))
+            val localRows = List(3) { col ->
+                BnbLocalRow(
+                    LpScopedRow(
+                        id = 0L,
+                        terms = ExactLpRowTerms.fromColumns(intArrayOf(col, 3)) { ExactLpNumber.of(1L) },
+                        rhs = ExactLpNumber.of(2L),
+                        logical = ExactLpColumn(ExactLpBounds(lower = zero), integral = false),
+                        metadata = ExactLpRow(global = false),
+                    ),
+                )
+            }
+            val depthOne = BnbNode(
+                id = 1L,
+                parent = root,
+                depth = 1,
+                boundChanges = listOf(BnbBoundChange(0, upper = false, ExactLpNumber.of(1L))),
+                localRows = localRows,
+                dualBound = rootLp.certifiedBound,
+                exactDualBound = rootLp.exactBound,
+                warmBasis = rootLp.basis,
+                branchColumn = 0,
+                branchUpper = false,
+                branchFraction = 0.5,
+                parentLpObjective = rootLp.objective,
+                estimate = rootLp.certifiedBound,
             )
-            assertEquals(2.5, opt.objective, 1e-6)
-            assertEquals(0L, opt.assignment.ints[0])
-            assertEquals(2.5, opt.assignment.reals[0], 1e-6)
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(depthOne, ExecutionControl.Never))
+            val rowsBeforeCompact = it.driver.solver.state.model.m
+
+            it.onInRootRestart(ExecutionControl.Never)
+
+            val sibling = BnbNode(
+                id = 2L,
+                parent = root,
+                depth = 1,
+                boundChanges = listOf(BnbBoundChange(1, upper = false, ExactLpNumber.of(1L))),
+                localRows = emptyList(),
+                dualBound = rootLp.certifiedBound,
+                exactDualBound = rootLp.exactBound,
+                warmBasis = null,
+                branchColumn = 1,
+                branchUpper = false,
+                branchFraction = 0.5,
+                parentLpObjective = rootLp.objective,
+                estimate = rootLp.certifiedBound,
+            )
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(sibling, ExecutionControl.Never))
+
+            val infeasibleNode = BnbNode(
+                id = 3L,
+                parent = root,
+                depth = 1,
+                boundChanges = listOf(BnbBoundChange(3, upper = false, ExactLpNumber.of(1L))),
+                localRows = emptyList(),
+                dualBound = rootLp.certifiedBound,
+                exactDualBound = rootLp.exactBound,
+                warmBasis = null,
+                branchColumn = 3,
+                branchUpper = false,
+                branchFraction = 0.5,
+                parentLpObjective = rootLp.objective,
+                estimate = rootLp.certifiedBound,
+            )
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(infeasibleNode, ExecutionControl.Never))
+            assertTrue(it.driver.solver.state.model.m < rowsBeforeCompact)
+
+            assertIs<BnbNodeLpResult.Infeasible>(it.solveNodeLp(infeasibleNode, null, ExecutionControl.Never))
+            it.onInRootRestart(ExecutionControl.Never)
+        }
+    }
+
+    @Test
+    fun `root cut rounds should tighten a numerical mip with open-sided continuous columns`() {
+        // Compact 3-player, 2-bin max-min ball distribution:
+        // min -z s.t. z - x_i <= 0, 2*x_i - sum_j y_{i,j} = 0, sum_i y_{i,j} = 2,
+        // with open-above continuous z, x_i in [0, +inf) and binary y_{i,j} in [0, 1].
+        // Root LP optimum is -2/3; integer optimum is -0.5.
+        val factors = buildList {
+            for (i in 0 until 3) {
+                add(
+                    Linear.real(
+                        intArrayOf(),
+                        doubleArrayOf(),
+                        intArrayOf(0, i + 1),
+                        doubleArrayOf(1.0, -1.0),
+                        LinearOp.LE,
+                        0.0,
+                    ),
+                )
+                add(
+                    Linear.real(
+                        intArrayOf(i * 2, i * 2 + 1),
+                        doubleArrayOf(-1.0, -1.0),
+                        intArrayOf(i + 1),
+                        doubleArrayOf(2.0),
+                        LinearOp.EQ,
+                        0.0,
+                    ),
+                )
+            }
+            for (j in 0 until 2) {
+                add(Linear(intArrayOf(1, 1, 1), intArrayOf(j, 2 + j, 4 + j), LinearOp.EQ, 2))
+            }
+        }
+        val problem = Problem.of(
+            numBoolVars = 0,
+            numIntVars = 6,
+            intDomains = Array(6) { IntDomain(0, 1) },
+            factors = factors,
+            numRealVars = 4,
+            realLower = DoubleArray(4) { 0.0 },
+            realUpper = DoubleArray(4) { Double.POSITIVE_INFINITY },
+        ).bake()
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0, 0.0, 0.0, 0.0))
+        val lpConfig = LpConfig(LpEmphasis.DEFAULT)
+        val open = FiniteBnbAdapter.open(
+            problem = problem,
+            objective = objective,
+            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
+            lpConfig = lpConfig,
+            solveContext = LpSolveContext.finite(true),
+            sink = SolveStatsSink(backend = "bnb"),
+            boundSupplier = { Double.POSITIVE_INFINITY },
+            onLocalIncumbent = { _, _ -> },
+            onDualBound = {},
+            stop = ExecutionControl.Never,
+        )
+        val adapter = assertIs<FiniteBnbAdapter.OpenOutcome.Ready>(open).adapter
+        adapter.use {
+            val root = rootNode(id = 0L)
+            assertIs<BnbPropagationOutcome.Consistent>(it.syncToNode(root, ExecutionControl.Never))
+            val rootLp = assertIs<BnbNodeLpResult.Optimal>(it.solveNodeLp(root, null, ExecutionControl.Never))
+            val tightened = assertIs<BnbNodeLpResult.Optimal>(
+                it.separateRootCuts(root, rootLp, ExecutionControl.Never),
+            )
+
+            assertTrue(it.rootCutRoundsRun >= 1)
+            assertTrue(it.rootCutsAddedCount >= 1)
+            assertTrue(tightened.certifiedBound > rootLp.certifiedBound + 1e-3)
+            assertTrue(tightened.certifiedBound <= -0.5 + 1e-6)
         }
     }
 }

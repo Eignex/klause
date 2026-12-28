@@ -8,6 +8,7 @@ import com.eignex.klause.factor.bool.ClausePropagator
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.bool.PseudoBooleanPropagator
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.factor.table.ElementPropagator
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.util.collections.IntArrayList
@@ -169,7 +170,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             }
             // Rows beyond the word kernel propagate in exact arithmetic at every wake; the clause keeps the conflict.
             if (!row.fitsWordKernel(state, budget)) return decline(IntegerLearningDecline.Wide)
-            val metadataSize = row.variables.size.toLong() + fallback.decisionLevels.size
+            val metadataSize = row.variables.size.toLong() + row.guards.size + fallback.decisionLevels.size
             budget.spend(work = metadataSize * (Long.SIZE_BITS - metadataSize.countLeadingZeroBits()),
                 bytes = metadataSize * 40)
             val levels = collectDistinctSortedLevels(row, fallback.decisionLevels)
@@ -178,7 +179,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
     }
 
     private fun collectDistinctSortedLevels(row: IntegerConflictRow, fallbackLevels: IntArray): IntArray {
-        val raw = IntArrayList(row.variables.size + fallbackLevels.size)
+        val raw = IntArrayList(row.variables.size + row.guards.size + fallbackLevels.size)
         for (index in row.variables.indices) {
             budget.spend()
             val variable = row.variables[index]
@@ -189,6 +190,26 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
                 val lower = row.coefficients[index] > BIG_ZERO
                 val domain = state.intDomains[variable]
                 state.boundEstablishmentLevel(variable, if (lower) domain.min else domain.max, lower) ?: 0
+            }
+            raw.add(lvl)
+        }
+        for (guard in row.guards) {
+            budget.spend()
+            val variable = Lit.variable(guard)
+            val lvl = if (variable < state.problem.numBoolVars) {
+                if (state.boolAssignedAt(variable)) state.booleanReasons.levelAt(variable).coerceAtLeast(0) else 0
+            } else {
+                val atom = state.atomIdOf(variable)
+                val intVar = state.atoms.intVar[atom]
+                val threshold = state.atoms.threshold[atom]
+                when (state.atoms.kind[atom]) {
+                    AtomKind.EQ -> {
+                        val lo = state.boundEstablishmentLevel(intVar, threshold, lower = true) ?: 0
+                        val hi = state.boundEstablishmentLevel(intVar, threshold, lower = false) ?: 0
+                        maxOf(lo, hi)
+                    }
+                    AtomKind.GE, AtomKind.LE -> state.boundAtomEstablishmentLevel(atom, Lit.isPositive(guard)) ?: 0
+                }
             }
             raw.add(lvl)
         }
@@ -300,11 +321,14 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val recorded = if (lower) state.intMinAntecedents[variable] else state.intMaxAntecedents[variable]
         if (recorded == null) return endpointDecline(IntegerEndpointDecline.History)
         if (isLazyReason(recorded)) {
-            if (recorded.size != LAZY_PAYLOAD + 6 || recorded[1] != factorId) {
+            if (recorded[1] != factorId) {
                 state.arithmeticLearningTrace?.record("integer.endpoint-decline.marker-shape")
                 return endpointDecline(IntegerEndpointDecline.History)
             }
-            return recorded[2]
+            if (recorded.size == LAZY_PAYLOAD + 6) return recorded[2]
+            if (state.factorAt(factorId) is ElementPropagator && recorded.size >= 3) return recorded[2]
+            state.arithmeticLearningTrace?.record("integer.endpoint-decline.marker-shape")
+            return endpointDecline(IntegerEndpointDecline.History)
         }
         budget.spend(bytes = 48)
         val cached = eagerMarkers?.get(packMarkerKey(variable, lower))
@@ -314,7 +338,7 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         return eagerEndpointTrail(variable, lower) ?: endpointDecline(IntegerEndpointDecline.History)
     }
 
-    // A bound-reason source declines for a guard, projection or history; an Element support reason never qualifies.
+    // A bound-reason source declines for a guard, projection or history; an unfixed Element declines as support.
     private fun sourceDecline(factorId: Int): IntegerEndpointDecline =
         if (factorId in 0 until state.baseFactorCount && state.problem.factors[factorId] is Element) {
             IntegerEndpointDecline.ElementSupport
@@ -326,8 +350,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val variable = row.variables[index]
         val lower = row.coefficients[index] > BIG_ZERO
         val recorded = if (lower) state.intMinAntecedents[variable] else state.intMaxAntecedents[variable]
-        if (isLazyReason(recorded)) return recorded
         if (recorded == null) return endpointDecline(IntegerEndpointDecline.History)
+        if (isLazyReason(recorded) && recorded.size == LAZY_PAYLOAD + 6) return recorded
         val key = packMarkerKey(variable, lower)
         val cached = eagerMarkers?.get(key)
         if (cached != null) {
@@ -357,8 +381,9 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         val positive = normalizedSource(source, source.hasUpper)?.coefficient(variable)
             ?: return endpointDecline(IntegerEndpointDecline.SourceShape)
         val useLo = source.hasUpper && (positive > BIG_ZERO) != lower
+        val singleGuard = source.guards.size == 1
         return linearLazyReason(state, factorId, position, useLo, 0,
-            source.guard xor 1, source.guard != Lit.NONE).also {
+            if (singleGuard) source.guards[0] xor 1 else 0, singleGuard).also {
             it[2] = trail
         }
     }
@@ -377,12 +402,17 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             return endpointDecline(sourceDecline(factorId))
         }
         val extra = marker[LAZY_PAYLOAD + 5] != 0
-        if (extra != (source.guard != Lit.NONE) ||
-            (extra && marker[LAZY_PAYLOAD + 4] != (source.guard xor 1))) {
-            state.arithmeticLearningTrace?.record("integer.endpoint-decline.guard-marker", source.guard.toLong())
+        if (source.guards.size <= 1) {
+            if (extra != (source.guards.size == 1) ||
+                (extra && marker[LAZY_PAYLOAD + 4] != (source.guards[0] xor 1))) {
+                state.arithmeticLearningTrace?.record("integer.endpoint-decline.guard-marker", source.guard.toLong())
+                return endpointDecline(IntegerEndpointDecline.Source)
+            }
+        } else if (extra) {
+            state.arithmeticLearningTrace?.record("integer.endpoint-decline.guard-marker", source.guards.size.toLong())
             return endpointDecline(IntegerEndpointDecline.Source)
         }
-        if (row.guard != Lit.NONE && source.guard != Lit.NONE && row.guard != source.guard) {
+        if (!guardsCompatible(row.guards, source.guards)) {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.incompatible-guard")
             return endpointDecline(IntegerEndpointDecline.Source)
         }
@@ -392,13 +422,8 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             return endpointDecline(IntegerEndpointDecline.SourceShape)
         }
         val useLo = marker[LAZY_PAYLOAD + 1] == 1
-        if (if (useLo) !source.hasUpper else !source.hasLower) {
-            return endpointDecline(IntegerEndpointDecline.SourceShape)
-        }
-        val sourceRow = normalizedSource(source, useLo) ?: return endpointDecline(IntegerEndpointDecline.SourceShape)
-        if ((sourceRow.coefficient(variable) > BIG_ZERO) == lower) {
-            return endpointDecline(IntegerEndpointDecline.SourceShape)
-        }
+        val sourceRow = opposingRow(source, variable, lower, useLo)
+            ?: return endpointDecline(IntegerEndpointDecline.SourceShape)
         state.arithmeticLearningTrace?.row("integer.endpoint-row", sourceRow, state, marker[2])
         val proposed = sourceRow.boundFor(state, variable, marker[2], budget)
         if (proposed == null) {
@@ -426,12 +451,13 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.source", factorId.toLong())
             return endpointDecline(sourceDecline(factorId))
         }
-        if (row.guard != Lit.NONE && source.guard != Lit.NONE && row.guard != source.guard) {
+        if (!guardsCompatible(row.guards, source.guards)) {
             state.arithmeticLearningTrace?.record("integer.endpoint-decline.incompatible-guard")
             return endpointDecline(IntegerEndpointDecline.Source)
         }
-        var useLo = true
-        val sourceRow = pickOppositeRow(source, variable, lower) { useLo = it }
+        val upperRow = opposingRow(source, variable, lower, useLo = true)
+        val useLo = upperRow != null
+        val sourceRow = upperRow ?: opposingRow(source, variable, lower, useLo = false)
             ?: return endpointDecline(IntegerEndpointDecline.SourceShape)
         state.arithmeticLearningTrace?.row("integer.endpoint-row", sourceRow, state, trail)
         val proposed = sourceRow.boundFor(state, variable, trail, budget)
@@ -446,33 +472,17 @@ internal class IntegerConflictLearner(private val state: PropagationState) {
         return combineEndpoint(row, sourceRow, variable, factorId, trail, key)
     }
 
-    private inline fun pickOppositeRow(
+    // The chosen side of [source] when it bounds [variable] against the row's own direction.
+    private fun opposingRow(
         source: IntegerSourceRow,
         variable: Int,
         lower: Boolean,
-        onSide: (Boolean) -> Unit,
+        useLo: Boolean,
     ): IntegerConflictRow? {
-        if (source.hasUpper) {
-            val upper = normalizedSource(source, useLo = true)
-            if (upper != null) {
-                val c = upper.coefficient(variable)
-                if (c != BIG_ZERO && (c > BIG_ZERO) != lower) {
-                    onSide(true)
-                    return upper
-                }
-            }
-        }
-        if (source.hasLower) {
-            val lowerRow = normalizedSource(source, useLo = false)
-            if (lowerRow != null) {
-                val c = lowerRow.coefficient(variable)
-                if (c != BIG_ZERO && (c > BIG_ZERO) != lower) {
-                    onSide(false)
-                    return lowerRow
-                }
-            }
-        }
-        return null
+        if (if (useLo) !source.hasUpper else !source.hasLower) return null
+        val row = normalizedSource(source, useLo) ?: return null
+        val coefficient = row.coefficient(variable)
+        return if (coefficient != BIG_ZERO && (coefficient > BIG_ZERO) != lower) row else null
     }
 
     private fun combineEndpoint(

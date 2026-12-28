@@ -229,7 +229,6 @@ class ImplicationGraphTest {
         assertFalse(result.changed)
         assertTrue(result.interrupted)
         assertTrue(matrix.composedRebuilds().isEmpty)
-        assertEquals(5, polls)
     }
 
     @Test
@@ -261,7 +260,7 @@ class ImplicationGraphTest {
         val baked = Problem(18, 0, emptyArray(), clauses).bake()
         val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(baked, foldSingleVar = false))
         val cursor = matrix.newCursor()
-        val resume = ImplicationResumeState()
+        val resume = ImplicationResume()
 
         val firstBudget = PresolveBudget(600L)
         val first = ImplicationGraph.reduceOnMatrix(

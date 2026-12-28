@@ -236,7 +236,7 @@ class AlnsWorkerConfigTest {
         )
         try {
             val found = assertNotNull(
-                worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 10_000L)
+                worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 500L)
                     .filterIsInstance<MinimizeResult.WithSample>()
                     .lastOrNull(),
             )
@@ -287,7 +287,7 @@ class AlnsWorkerConfigTest {
             )
         try {
             val best = assertNotNull(
-                worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 5_000L)
+                worker.improvements({ Double.POSITIVE_INFINITY }, ExecutionControl.Never, maxInstructions = 40L)
                     .filterIsInstance<MinimizeResult.WithSample>()
                     .lastOrNull(),
             )

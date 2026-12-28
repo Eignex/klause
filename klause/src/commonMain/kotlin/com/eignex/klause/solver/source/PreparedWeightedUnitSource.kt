@@ -98,8 +98,10 @@ private fun WeightedClauseSource.encodePricedUnits(cancellation: ExecutionContro
     }
     if (cancellation()) return null
     @Suppress("UNCHECKED_CAST")
-    val encoded = Problem(width.toInt(), 0, emptyArray(), factors as Array<Factor>,
-        settings = problem.settings, semantics = problem.semantics)
+    val encoded = Problem(
+        width.toInt(), 0, emptyArray(), factors as Array<Factor>,
+        settings = problem.settings, semantics = problem.semantics, skipFactorValidation = true,
+    )
     return PreparedWeightedUnitSource(
         encoded, guardCosts.objective().toLinearObjective(), sourceCosts.objective().toLinearObjective(),
         SourceDefinitionReferences(emptyIntArray(), folds),

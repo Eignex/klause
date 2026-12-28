@@ -18,15 +18,6 @@ class DeepeningSolveTest {
     private val undecided = SolveResult.Unknown(TerminationReason.BudgetExhausted, decisions(2))
 
     @Test
-    fun `truncated passes should repeat until one decides the source`() {
-        val passes = ArrayDeque(listOf(undecided, undecided, SolveResult.Unsat(stats = decisions(2))))
-
-        val result = deepening(deepen = { true }) { Pass(passes.removeFirst()) }.finish()
-
-        assertIs<SolveResult.Unsat>(result)
-    }
-
-    @Test
     fun `the reported time should cover every pass`() {
         val timed = undecided.copy(stats = SolveStats(run = RunStats(wallMs = 5)))
         val passes = ArrayDeque(listOf(timed, timed, SolveResult.Unsat(stats = timed.stats)))

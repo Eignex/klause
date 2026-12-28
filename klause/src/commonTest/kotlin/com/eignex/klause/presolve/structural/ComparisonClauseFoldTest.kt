@@ -222,17 +222,6 @@ class ComparisonClauseFoldTest {
         }
     }
 
-    @Test
-    fun `kept binary comparisons should still fold a clause over wider columns in either lane`() {
-        val model = reifiedPair(Array(2) { IntDomain(0, 3) })
-
-        for (outcome in keptBinaryFolds(model)) {
-            assertTrue(outcome.changed)
-            val clause = assertIs<ComparisonClause>(outcome.problem.factors.single())
-            assertContentEquals(intArrayOf(0, 1), clause.vars)
-        }
-    }
-
     private fun reif(aux: Int, v: Int, op: LinearOp, bound: Int) = Linear.reified(
         activatorLit = Lit.make(aux, true),
         coeffs = intArrayOf(1),
@@ -366,8 +355,8 @@ class ComparisonClauseFoldTest {
                 val b0Active = restored.bools[0] == positive
                 val b1Active = restored.bools[1]
                 assertTrue(b0Active || b1Active)
-                if (b0Active) assertTrue(restored.ints[0] <= 1L)
-                if (b1Active) assertEquals(2L, restored.ints[1])
+                assertTrue(!b0Active || restored.ints[0] <= 1L)
+                assertTrue(!b1Active || restored.ints[1] == 2L)
             }
         }
     }

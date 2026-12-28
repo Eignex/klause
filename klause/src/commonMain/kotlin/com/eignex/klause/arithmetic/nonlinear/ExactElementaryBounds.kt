@@ -3,11 +3,7 @@ package com.eignex.klause.arithmetic.nonlinear
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.magnitudeBitLength
-import com.eignex.util.numbers.toLongExact
 
 private val EXACT_DYADIC_SCALE = BigFraction.ofLong(EXACT_DYADIC_SCALE_DENOMINATOR)
 private val HALF = BigFraction.of(1L, 2L)
@@ -28,27 +24,41 @@ internal fun TranscendentalArithmetic.exactBoxAdd(a: ExactBox, b: ExactBox): Exa
     return ExactBox(lo, hi)
 }
 
+// The largest product over two boxes, null when it is unbounded. An open side is an infinite endpoint, and zero times
+// an infinite endpoint is zero.
+private fun TranscendentalArithmetic.productSupremum(a: ExactBox, b: ExactBox): BigFraction? {
+    var best: BigFraction? = null
+    for (leftUpper in booleanArrayOf(false, true)) {
+        for (rightUpper in booleanArrayOf(false, true)) {
+            val left = if (leftUpper) a.upper else a.lower
+            val right = if (rightUpper) b.upper else b.lower
+            val product = if (left != null && right != null) {
+                multiply(left, right)
+            } else {
+                val leftSign = left?.signum() ?: if (leftUpper) 1 else -1
+                val sign = leftSign * (right?.signum() ?: if (rightUpper) 1 else -1)
+                if (sign > 0) return null
+                if (sign < 0) continue
+                BigFraction.ZERO
+            }
+            if (best == null || product > best) best = product
+        }
+    }
+    return best
+}
+
 internal fun TranscendentalArithmetic.exactBoxMul(a: ExactBox, b: ExactBox): ExactBox {
     if (a.isEmpty || b.isEmpty) return ExactBox.EMPTY
-    if ((a.isPoint && a.lower == BigFraction.ZERO) || (b.isPoint && b.lower == BigFraction.ZERO)) return ExactBox.ZERO
+    if (a.isZero || b.isZero) return ExactBox.ZERO
     val ea = a.toEnclosure()
     val eb = b.toEnclosure()
     if (ea != null && eb != null) return ExactBox.fromEnclosure(multiply(ea, eb))
-    // Open-sided product when sign-definite.
-    val aPos = a.lower != null && a.lower >= BigFraction.ZERO
-    val aNeg = a.upper != null && a.upper <= BigFraction.ZERO
-    val bPos = b.lower != null && b.lower >= BigFraction.ZERO
-    val bNeg = b.upper != null && b.upper <= BigFraction.ZERO
-    return when {
-        aPos && bPos -> ExactBox(
-            lower = multiply(requireNotNull(a.lower), requireNotNull(b.lower)),
-            upper = if (a.upper != null && b.upper != null) multiply(a.upper, b.upper) else null,
-        )
-        aNeg && bNeg -> exactBoxMul(a.negate(), b.negate())
-        aPos && bNeg -> exactBoxMul(a, b.negate()).negate()
-        aNeg && bPos -> exactBoxMul(a.negate(), b).negate()
-        else -> ExactBox.ENTIRE
-    }
+    return ExactBox(productSupremum(a.negate(), b)?.negated(), productSupremum(a, b))
+}
+
+internal fun TranscendentalArithmetic.exactQuotientBox(num: ExactBox, den: ExactBox): ExactBox {
+    if (num.isEmpty || den.isEmpty || den.isZero) return ExactBox.EMPTY
+    return if (num.isZero) ExactBox.ZERO else exactBoxMul(num, exactReciprocalBox(den))
 }
 
 internal fun TranscendentalArithmetic.exactBoxSquare(box: ExactBox): ExactBox {
@@ -92,13 +102,6 @@ internal fun TranscendentalArithmetic.exactReciprocalBox(box: ExactBox): ExactBo
         return ExactBox(lower = null, upper = if (lo != null) divide(BigFraction.ONE, lo) else BigFraction.ZERO)
     }
     return ExactBox.ENTIRE
-}
-
-internal fun TranscendentalArithmetic.exactQuotientBox(num: ExactBox, den: ExactBox): ExactBox {
-    if (num.isEmpty || den.isEmpty) return ExactBox.EMPTY
-    if (den.isPoint && den.lower == BigFraction.ZERO) return ExactBox.EMPTY
-    if (num.isPoint && num.lower == BigFraction.ZERO) return ExactBox.ZERO
-    return exactBoxMul(num, exactReciprocalBox(den))
 }
 
 internal fun TranscendentalArithmetic.exactSqrtPoint(
@@ -161,48 +164,6 @@ internal fun TranscendentalArithmetic.exactPositiveNthRootPoint(
     scaledRoot(reduced, scale, terms) { power(RationalEnclosure.point(it), n).lower }
 }
 
-internal fun TranscendentalArithmetic.exactIntPowerBox(box: ExactBox, exponent: Int): ExactBox {
-    if (box.isEmpty) return ExactBox.EMPTY
-    if (exponent == 0) return ExactBox.ONE
-    if (exponent == 1) return box
-    if (exponent == 2) return exactBoxSquare(box)
-    if (exponent < 0) {
-        val pos = if (exponent == Int.MIN_VALUE) {
-            exactBoxMul(exactIntPowerBox(box, Int.MAX_VALUE), box)
-        } else {
-            exactIntPowerBox(box, -exponent)
-        }
-        return exactReciprocalBox(pos)
-    }
-    val even = (exponent and 1) == 0
-    return if (even) {
-        val near = box.nearestMagnitude()
-        val min = if (near.isZero) BigFraction.ZERO else power(RationalEnclosure.point(near), exponent).lower
-        val max = box.farthestMagnitude()?.let { power(RationalEnclosure.point(it), exponent).upper }
-        ExactBox(min, max)
-    } else {
-        val min = box.lower?.let { power(RationalEnclosure.point(it), exponent).lower }
-        val max = box.upper?.let { power(RationalEnclosure.point(it), exponent).upper }
-        ExactBox(min, max)
-    }
-}
-
-// `infimum` and `supremum` are the limits on the open sides of the box, null when the function is unbounded there.
-internal inline fun increasingImage(
-    box: ExactBox,
-    infimum: BigFraction?,
-    supremum: BigFraction?,
-    point: (BigFraction) -> RationalEnclosure,
-): ExactBox {
-    if (box.isEmpty) return ExactBox.EMPTY
-    val lo = box.lower?.let { point(it).lower } ?: infimum
-    val hi = box.upper?.let { point(it).upper } ?: supremum
-    return ExactBox(lo, hi)
-}
-
-internal fun TranscendentalArithmetic.exactExpBox(box: ExactBox, terms: Int): ExactBox =
-    increasingImage(box, BigFraction.ZERO, null) { exp(RationalEnclosure.point(it), terms) }
-
 internal fun TranscendentalArithmetic.exactLogBox(box: ExactBox, terms: Int): ExactBox {
     if (box.isEmpty) return ExactBox.EMPTY
     if (box.upper != null && box.upper.signum() <= 0) return ExactBox.EMPTY
@@ -210,9 +171,6 @@ internal fun TranscendentalArithmetic.exactLogBox(box: ExactBox, terms: Int): Ex
     val hi = box.upper?.let { log(RationalEnclosure.point(it), terms).upper }
     return ExactBox(lo, hi)
 }
-
-internal fun TranscendentalArithmetic.exactLogisticBox(box: ExactBox, terms: Int): ExactBox =
-    increasingImage(box, BigFraction.ZERO, BigFraction.ONE) { logistic(RationalEnclosure.point(it), terms) }
 
 internal fun TranscendentalArithmetic.exactLogisticInverse(image: ExactBox, terms: Int): ExactBox {
     if (image.isEmpty) return ExactBox.EMPTY
@@ -239,9 +197,6 @@ internal fun TranscendentalArithmetic.exactSinhPoint(
     multiply(add(ep, negate(em)), RationalEnclosure.point(HALF))
 }
 
-internal fun TranscendentalArithmetic.exactSinhBox(box: ExactBox, terms: Int): ExactBox =
-    increasingImage(box, null, null) { exactSinhPoint(it, terms) }
-
 internal fun TranscendentalArithmetic.exactCoshPoint(
     x: BigFraction,
     terms: Int,
@@ -253,13 +208,6 @@ internal fun TranscendentalArithmetic.exactCoshPoint(
     val raw = multiply(add(ep, em), RationalEnclosure.point(HALF))
     val lo = if (raw.lower < BigFraction.ONE) BigFraction.ONE else raw.lower
     RationalEnclosure(lo, if (raw.upper < lo) lo else raw.upper)
-}
-
-internal fun TranscendentalArithmetic.exactCoshBox(box: ExactBox, terms: Int): ExactBox {
-    if (box.isEmpty) return ExactBox.EMPTY
-    val min = exactCoshPoint(box.nearestMagnitude(), terms).lower
-    val max = box.farthestMagnitude()?.let { exactCoshPoint(it, terms).upper }
-    return ExactBox(min, max)
 }
 
 internal fun TranscendentalArithmetic.exactTanhPoint(
@@ -277,9 +225,6 @@ internal fun TranscendentalArithmetic.exactTanhPoint(
     RationalEnclosure(clampedLo, if (clampedHi < clampedLo) clampedLo else clampedHi)
 }
 
-internal fun TranscendentalArithmetic.exactTanhBox(box: ExactBox, terms: Int): ExactBox =
-    increasingImage(box, BigFraction.MINUS_ONE, BigFraction.ONE) { exactTanhPoint(it, terms) }
-
 internal fun TranscendentalArithmetic.exactAsinhPoint(
     x: BigFraction,
     terms: Int,
@@ -289,9 +234,6 @@ internal fun TranscendentalArithmetic.exactAsinhPoint(
     val root = exactSqrtPoint(add(multiply(x, x), BigFraction.ONE), terms)
     log(add(RationalEnclosure.point(x), root), terms)
 }
-
-internal fun TranscendentalArithmetic.exactAsinhBox(box: ExactBox, terms: Int): ExactBox =
-    increasingImage(box, null, null) { exactAsinhPoint(it, terms) }
 
 internal fun TranscendentalArithmetic.exactAcoshPoint(
     x: BigFraction,
@@ -347,9 +289,6 @@ internal fun TranscendentalArithmetic.exactTanBox(box: ExactBox, terms: Int): Ex
     return if (lo <= hi) ExactBox(lo, hi) else ExactBox.ENTIRE
 }
 
-internal fun TranscendentalArithmetic.exactHalfPi(terms: Int): RationalEnclosure =
-    multiply(pi(terms), RationalEnclosure.point(HALF))
-
 internal fun TranscendentalArithmetic.exactAtan2Box(
     ord: ExactBox,
     abs: ExactBox,
@@ -389,133 +328,6 @@ internal fun TranscendentalArithmetic.exactAtan2Box(
 internal fun BigFraction.toIntExactOrNull(): Int? =
     toLongExactOrNull()?.takeIf { it in Int.MIN_VALUE..Int.MAX_VALUE }?.toInt()
 
-internal fun TranscendentalArithmetic.exactRationalPowerBox(
-    box: ExactBox,
-    exponent: BigFraction,
-    terms: Int,
-): ExactBox {
-    if (box.isEmpty) return ExactBox.EMPTY
-    if (exponent.isZero) return ExactBox.ONE
-    exponent.toIntExactOrNull()?.let { return exactIntPowerBox(box, it) }
-    if (exponent == HALF) return exactSqrtBox(box, terms)
-    val positive = exponent.signum() > 0
-    val valid = box.intersect(ExactBox.NONNEGATIVE)
-    if (valid.isEmpty) return ExactBox.EMPTY
-    if (!positive && valid.upper != null && valid.upper.signum() <= 0) return ExactBox.EMPTY
-    if (valid.isPoint && valid.lower == BigFraction.ZERO) return if (positive) ExactBox.ZERO else ExactBox.EMPTY
-    val expPoint = ExactBox.point(exponent)
-    if (valid.lower != null && valid.lower.signum() > 0) {
-        return exactExpBox(exactBoxMul(expPoint, exactLogBox(valid, terms)), terms)
-    }
-    val logHi = valid.upper?.let { log(RationalEnclosure.point(it), terms).upper }
-    return if (positive) {
-        val hi = logHi?.let { exp(RationalEnclosure.point(multiply(exponent, it)), terms).upper }
-        ExactBox(BigFraction.ZERO, hi)
-    } else {
-        val lo = logHi?.let { exp(RationalEnclosure.point(multiply(exponent, it)), terms).lower } ?: BigFraction.ZERO
-        ExactBox(lo, null)
-    }
-}
-
-internal fun TranscendentalArithmetic.exactSignedPowerBox(
-    box: ExactBox,
-    exponent: BigFraction,
-    terms: Int,
-): ExactBox {
-    if (box.isEmpty) return ExactBox.EMPTY
-    fun at(x: BigFraction): ExactBox = when (x.signum()) {
-        0 -> ExactBox.ZERO
-        1 -> exactRationalPowerBox(ExactBox.point(x), exponent, terms)
-        else -> exactRationalPowerBox(ExactBox.point(x.negated()), exponent, terms).negate()
-    }
-    val lo = box.lower?.let { at(it).lower }
-    val hi = box.upper?.let { at(it).upper }
-    return ExactBox(lo, hi)
-}
-
-internal fun TranscendentalArithmetic.exactVariablePowerBox(
-    base: ExactBox,
-    exponent: ExactBox,
-    terms: Int,
-): ExactBox {
-    if (base.isEmpty || exponent.isEmpty) return ExactBox.EMPTY
-    if (exponent.isPoint && exponent.lower == BigFraction.ZERO) return ExactBox.ONE
-    if (base.isPoint && base.lower == BigFraction.ONE) return ExactBox.ONE
-    val expPoint = exponent.lower
-    if (exponent.isPoint && expPoint != null && expPoint.isInteger && expPoint.numeratorBitLength() <= 30) {
-        return exactIntPowerBox(base, checkNotNull(expPoint.toLongExactOrNull()).toInt())
-    }
-    var hull = ExactBox.EMPTY
-    val nonneg = base.intersect(ExactBox.NONNEGATIVE)
-    if (!nonneg.isEmpty) {
-        hull = hull.hull(exactNonnegVariablePowerBox(nonneg, exponent, terms))
-    }
-    if (base.lower == null || base.lower.signum() < 0) {
-        val neg = base.intersect(ExactBox(null, BigFraction.ZERO))
-        hull = hull.hull(exactNegativeBaseVariablePowerBox(neg, exponent, terms))
-    }
-    return hull
-}
-
-private fun TranscendentalArithmetic.exactNonnegVariablePowerBox(
-    nonneg: ExactBox,
-    exponent: ExactBox,
-    terms: Int,
-): ExactBox {
-    if (nonneg.isEmpty || exponent.isEmpty) return ExactBox.EMPTY
-    if (nonneg.isPoint && nonneg.lower == BigFraction.ZERO) {
-        return when {
-            exponent.upper != null && exponent.upper.signum() < 0 -> ExactBox.EMPTY
-            exponent.lower != null && exponent.lower.signum() > 0 -> ExactBox.ZERO
-            else -> ExactBox(BigFraction.ZERO, BigFraction.ONE)
-        }
-    }
-    if (nonneg.lower != null && nonneg.lower.signum() > 0) {
-        return exactExpBox(exactBoxMul(exponent, exactLogBox(nonneg, terms)), terms)
-    }
-    return ExactBox.NONNEGATIVE
-}
-
-private fun TranscendentalArithmetic.exactNegativeBaseVariablePowerBox(
-    neg: ExactBox,
-    exponent: ExactBox,
-    terms: Int,
-): ExactBox {
-    val absNeg = ExactBox(
-        lower = if (neg.upper != null && neg.upper.signum() < 0) neg.upper.negated() else BigFraction.ZERO,
-        upper = neg.lower?.negated(),
-    )
-    if (exponent.lower == null || exponent.upper == null) {
-        val mag = exactNonnegVariablePowerBox(absNeg, exponent, terms)
-        return if (mag.isEmpty) ExactBox.EMPTY else ExactBox(mag.upper?.negated(), mag.upper)
-    }
-    val kLoInt = exponent.lower.ceilInteger()
-    val kHiInt = exponent.upper.floorInteger()
-    if (kLoInt > kHiInt) return ExactBox.EMPTY
-    if (kLoInt == kHiInt && kLoInt.magnitudeBitLength() <= 30) {
-        return exactIntPowerBox(neg, kLoInt.toLongExact().toInt())
-    }
-    val intExp = ExactBox(BigFraction.of(kLoInt, BIG_ONE), BigFraction.of(kHiInt, BIG_ONE))
-    val mag = exactNonnegVariablePowerBox(absNeg, intExp, terms)
-    if (mag.isEmpty) return ExactBox.EMPTY
-    return ExactBox(mag.upper?.negated(), mag.upper)
-}
-
-internal fun TranscendentalArithmetic.exactExpBaseBox(box: ExactBox, base: BigFraction, terms: Int): ExactBox {
-    if (box.isEmpty) return ExactBox.EMPTY
-    if (base == BigFraction.ONE) return ExactBox.ONE
-    val lnBase = ExactBox.fromEnclosure(log(RationalEnclosure.point(base), terms))
-    return exactExpBox(exactBoxMul(box, lnBase), terms)
-}
-
-internal fun TranscendentalArithmetic.exactLogBaseBox(box: ExactBox, base: BigFraction, terms: Int): ExactBox {
-    if (box.isEmpty || (box.upper != null && box.upper.signum() <= 0)) return ExactBox.EMPTY
-    val lnBase = ExactBox.fromEnclosure(log(RationalEnclosure.point(base), terms))
-    val lnX = exactLogBox(box, terms)
-    if (lnX.isEmpty) return ExactBox.EMPTY
-    return exactQuotientBox(lnX, lnBase)
-}
-
 internal fun TranscendentalArithmetic.exactBoundedLine(
     domain: RationalEnclosure,
     slope: BigFraction,
@@ -544,43 +356,38 @@ internal fun TranscendentalArithmetic.exactBoundedLine(
     return rounded ?: build(slope, intercept)
 }
 
-internal fun TranscendentalArithmetic.exactConvexEstimators(
-    box: ExactBox,
-    anchor: BigFraction?,
-    eval: (BigFraction) -> RationalEnclosure,
-    deriv: (BigFraction) -> RationalEnclosure,
-): List<ExactLinearCut> = exactCurvedEstimators(box, anchor, convex = true, eval, deriv)
+// The secant lies above a convex f and below a concave one: f(x) - s*x takes that extreme at an endpoint.
+internal fun TranscendentalArithmetic.exactSecant(
+    domain: RationalEnclosure,
+    convex: Boolean,
+    eval: (BigFraction) -> RationalEnclosure?,
+): ExactLinearCut? {
+    val atLower = eval(domain.lower) ?: return null
+    val atUpper = eval(domain.upper) ?: return null
+    val fLo = if (convex) atLower.upper else atLower.lower
+    val fHi = if (convex) atUpper.upper else atUpper.lower
+    val slope = divide(add(fHi, fLo.negated()), add(domain.upper, domain.lower.negated()))
+    val intLo = add(fLo, multiply(slope, domain.lower).negated())
+    val intHi = add(fHi, multiply(slope, domain.upper).negated())
+    return exactBoundedLine(domain, slope, if (convex == (intLo >= intHi)) intLo else intHi, upper = convex)
+}
 
-internal fun TranscendentalArithmetic.exactConcaveEstimators(
-    box: ExactBox,
-    anchor: BigFraction?,
-    eval: (BigFraction) -> RationalEnclosure,
-    deriv: (BigFraction) -> RationalEnclosure,
-): List<ExactLinearCut> = exactCurvedEstimators(box, anchor, convex = false, eval, deriv)
-
-private fun TranscendentalArithmetic.exactCurvedEstimators(
+// `eval` and `deriv` are null where the function or its slope is unbounded, which drops the cuts that need them.
+internal fun TranscendentalArithmetic.exactCurvedEstimators(
     box: ExactBox,
     anchor: BigFraction?,
     convex: Boolean,
-    eval: (BigFraction) -> RationalEnclosure,
-    deriv: (BigFraction) -> RationalEnclosure,
+    eval: (BigFraction) -> RationalEnclosure?,
+    deriv: (BigFraction) -> RationalEnclosure?,
 ): List<ExactLinearCut> {
     val domain = box.toEnclosure() ?: return emptyList()
     if (domain.isPoint) return emptyList()
     val cuts = ArrayList<ExactLinearCut>(4)
-    val fLo = eval(domain.lower).let { if (convex) it.upper else it.lower }
-    val fHi = eval(domain.upper).let { if (convex) it.upper else it.lower }
-    // The secant lies above a convex f and below a concave one: f(x) - s*x takes that extreme at an endpoint.
-    val span = add(domain.upper, domain.lower.negated())
-    val slope = divide(add(fHi, fLo.negated()), span)
-    val intLo = add(fLo, multiply(slope, domain.lower).negated())
-    val intHi = add(fHi, multiply(slope, domain.upper).negated())
-    val secInt = if (convex == (intLo >= intHi)) intLo else intHi
-    exactBoundedLine(domain, slope, secInt, upper = convex)?.let(cuts::add)
+    exactSecant(domain, convex, eval)?.let(cuts::add)
 
     fun addTangent(at: BigFraction) {
-        val fAt = eval(at)
-        val dAt = deriv(at)
+        val fAt = eval(at) ?: return
+        val dAt = deriv(at) ?: return
         val m = dAt.lower
         val dErr = add(dAt.upper, m.negated())
         // The slope dAt.lower errs to the safe side of f'(at) on one side of `at`. Over the distance to the far
@@ -602,53 +409,48 @@ internal fun TranscendentalArithmetic.exactSCurveEstimators(
     box: ExactBox,
     anchor: BigFraction?,
     convexBelowZero: Boolean,
-    eval: (BigFraction) -> RationalEnclosure,
-    deriv: (BigFraction) -> RationalEnclosure,
+    eval: (BigFraction) -> RationalEnclosure?,
+    deriv: (BigFraction) -> RationalEnclosure?,
 ): List<ExactLinearCut> {
     val domain = box.toEnclosure() ?: return emptyList()
     if (domain.isPoint) return emptyList()
     if (domain.upper <= BigFraction.ZERO) return exactCurvedEstimators(box, anchor, convexBelowZero, eval, deriv)
     if (domain.lower >= BigFraction.ZERO) return exactCurvedEstimators(box, anchor, !convexBelowZero, eval, deriv)
-    if (!convexBelowZero) {
-        val mirrored = exactSCurveEstimators(
-            box, anchor, convexBelowZero = true,
-            eval = { negate(eval(it)) },
-            deriv = { negate(deriv(it)) },
-        )
-        return mirrored.map { ExactLinearCut(it.argIndices, it.argCoeffs, it.resultCoeff.negated(), it.rhs, it.strict) }
-    }
-    val cuts = ArrayList<ExactLinearCut>(2)
-    val lo = domain.lower
-    val hi = domain.upper
-    val fLo = eval(lo)
-    val f0 = eval(BigFraction.ZERO)
-    val fHi = eval(hi)
-    // Lower bound using tangent at midpoint of [lo, 0] (convex on [lo, 0], concave on [0, hi]).
-    val tL = divide(lo, TWO)
-    val ftL = eval(tL)
-    val dtL = deriv(tL)
-    val mL = dtL.lower
-    val errL = multiply(add(dtL.upper, mL.negated()), add(tL, lo.negated()))
-    val bLeft = add(add(ftL.lower, multiply(mL, tL).negated()), errL.negated())
-    val bZero = f0.lower
-    val bHi = add(fHi.lower, multiply(mL, hi).negated())
-    var lowInt = if (bLeft <= bZero) bLeft else bZero
-    if (bHi < lowInt) lowInt = bHi
-    exactBoundedLine(domain, mL, lowInt, upper = false)?.let(cuts::add)
+    val convexEnd = if (convexBelowZero) domain.lower else domain.upper
+    val concaveEnd = if (convexBelowZero) domain.upper else domain.lower
+    val below = exactSCurveLower(domain, convexEnd, concaveEnd, eval, deriv)
+    val above = exactSCurveLower(
+        domain, concaveEnd, convexEnd,
+        eval = { at -> eval(at)?.let { negate(it) } },
+        deriv = { at -> deriv(at)?.let { negate(it) } },
+    )
+    return listOfNotNull(
+        below,
+        above?.let { ExactLinearCut(it.argIndices, it.argCoeffs, it.resultCoeff.negated(), it.rhs, it.strict) },
+    )
+}
 
-    // Upper bound using tangent at midpoint of [0, hi] (concave on [0, hi], convex on [lo, 0]).
-    val tU = divide(hi, TWO)
-    val ftU = eval(tU)
-    val dtU = deriv(tU)
-    val mU = dtU.lower
-    val errU = multiply(add(dtU.upper, mU.negated()), add(hi, tU.negated()))
-    val cRight = add(add(ftU.upper, multiply(mU, tU).negated()), errU)
-    val cZero = f0.upper
-    val cLo = add(fLo.upper, multiply(mU, lo).negated())
-    var hiInt = if (cRight >= cZero) cRight else cZero
-    if (cLo > hiInt) hiInt = cLo
-    exactBoundedLine(domain, mU, hiInt, upper = true)?.let(cuts::add)
-    return cuts
+// Bounds from below a function that is convex between zero and `convexEnd` and concave between zero and `concaveEnd`:
+// the tangent halfway along the convex part, lowered until it also lies below both ends of the concave part.
+private fun TranscendentalArithmetic.exactSCurveLower(
+    domain: RationalEnclosure,
+    convexEnd: BigFraction,
+    concaveEnd: BigFraction,
+    eval: (BigFraction) -> RationalEnclosure?,
+    deriv: (BigFraction) -> RationalEnclosure?,
+): ExactLinearCut? {
+    val at = divide(convexEnd, TWO)
+    val value = eval(at) ?: return null
+    val slopes = deriv(at) ?: return null
+    val atZero = eval(BigFraction.ZERO) ?: return null
+    val atEnd = eval(concaveEnd) ?: return null
+    // The slope errs by at most the width of its enclosure, over at most half of the convex part.
+    val distance = if (at.signum() < 0) at.negated() else at
+    val error = multiply(add(slopes.upper, slopes.lower.negated()), distance)
+    val onConvex = add(add(value.lower, multiply(slopes.lower, at).negated()), error.negated())
+    val onEnd = add(atEnd.lower, multiply(slopes.lower, concaveEnd).negated())
+    val onEnds = if (atZero.lower <= onEnd) atZero.lower else onEnd
+    return exactBoundedLine(domain, slopes.lower, if (onConvex <= onEnds) onConvex else onEnds, upper = false)
 }
 
 internal fun TranscendentalArithmetic.anchorOrMidpoint(domain: RationalEnclosure, anchor: BigFraction?): BigFraction =
@@ -664,12 +466,12 @@ internal fun TranscendentalArithmetic.exactMvtStripEstimators(
     box: ExactBox,
     anchor: BigFraction?,
     derivRange: RationalEnclosure,
-    eval: (BigFraction) -> RationalEnclosure,
+    eval: (BigFraction) -> RationalEnclosure?,
 ): List<ExactLinearCut> {
     val domain = box.toEnclosure() ?: return emptyList()
     if (domain.isPoint) return emptyList()
     val at = anchorOrMidpoint(domain, anchor)
-    val fAt = eval(at)
+    val fAt = eval(at) ?: return emptyList()
     val slope = divide(add(derivRange.lower, derivRange.upper), TWO)
     val dErr = add(derivRange.upper, slope.negated())
     val err = multiply(dErr, farthestDistance(domain, at))
@@ -692,20 +494,26 @@ internal fun TranscendentalArithmetic.exactProductEstimators(left: ExactBox, rig
     if (left.isEmpty || right.isEmpty) return emptyList()
     if (left.isPoint) return exactScaledOperand(1, checkNotNull(left.lower))
     if (right.isPoint) return exactScaledOperand(0, checkNotNull(right.lower))
-    val lLo = left.lower ?: return emptyList()
-    val lHi = left.upper ?: return emptyList()
-    val rLo = right.lower ?: return emptyList()
-    val rHi = right.upper ?: return emptyList()
+    val lLo = left.lower
+    val lHi = left.upper
+    val rLo = right.lower
+    val rHi = right.upper
     val cuts = ArrayList<ExactLinearCut>(4)
-    forEachMcCormickPlane(lLo, lHi, rLo, rHi) { a, b, upper ->
+    fun addPlane(a: BigFraction, b: BigFraction, upper: Boolean) {
         val prod = multiply(a, b)
-        if (!a.fitsExactLp() || !b.fitsExactLp() || !prod.fitsExactLp()) return@forEachMcCormickPlane
+        if (!a.fitsExactLp() || !b.fitsExactLp() || !prod.fitsExactLp()) return
         cuts += if (upper) {
             ExactLinearCut(intArrayOf(0, 1), listOf(b.negated(), a.negated()), BigFraction.ONE, prod.negated())
         } else {
             ExactLinearCut(intArrayOf(0, 1), listOf(b, a), BigFraction.MINUS_ONE, prod)
         }
     }
+    // Each McCormick plane relies only on its two participating endpoint bounds, so half-bounded
+    // operands still contribute sound linear envelopes.
+    if (lLo != null && rLo != null) addPlane(lLo, rLo, upper = false)
+    if (lHi != null && rHi != null) addPlane(lHi, rHi, upper = false)
+    if (lHi != null && rLo != null) addPlane(lHi, rLo, upper = true)
+    if (lLo != null && rHi != null) addPlane(lLo, rHi, upper = true)
     return cuts
 }
 
@@ -736,6 +544,35 @@ internal fun TranscendentalArithmetic.exactQuotientEstimators(
         } else {
             ExactLinearCut(intArrayOf(0, 1), listOf(BigFraction.MINUS_ONE, y0), v0, prod)
         }
+    }
+    return cuts
+}
+
+internal fun TranscendentalArithmetic.exactBivariateMvtEstimators(
+    x0: RationalEnclosure,
+    x1: RationalEnclosure,
+    a0: BigFraction,
+    a1: BigFraction,
+    fAt: RationalEnclosure,
+    slopes0: RationalEnclosure,
+    slopes1: RationalEnclosure,
+): List<ExactLinearCut> {
+    val m0 = roundOutward(divide(add(slopes0.lower, slopes0.upper), TWO), upper = false)
+    val m1 = roundOutward(divide(add(slopes1.lower, slopes1.upper), TWO), upper = false)
+    if (!m0.fitsExactLp() || !m1.fitsExactLp()) return emptyList()
+    val err = add(
+        multiply(farthestDistance(slopes0, m0), farthestDistance(x0, a0)),
+        multiply(farthestDistance(slopes1, m1), farthestDistance(x1, a1)),
+    )
+    val lin = add(multiply(m0, a0), multiply(m1, a1))
+    val lower = roundOutward(add(add(fAt.lower, lin.negated()), err.negated()), upper = false)
+    val upper = roundOutward(add(add(fAt.upper, lin.negated()), err), upper = true)
+    val cuts = ArrayList<ExactLinearCut>(2)
+    if (lower.fitsExactLp()) {
+        cuts += ExactLinearCut(intArrayOf(0, 1), listOf(m0, m1), BigFraction.MINUS_ONE, lower.negated())
+    }
+    if (upper.fitsExactLp()) {
+        cuts += ExactLinearCut(intArrayOf(0, 1), listOf(m0.negated(), m1.negated()), BigFraction.ONE, upper)
     }
     return cuts
 }

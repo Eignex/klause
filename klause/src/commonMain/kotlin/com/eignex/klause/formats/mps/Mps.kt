@@ -1,8 +1,12 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.formats.FormatException
+import com.eignex.klause.formats.MipBinary64Terms
 import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipExpressionTree
+import com.eignex.klause.formats.MipTerms
+import com.eignex.klause.formats.MipWrittenTerms
+import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.formats.parseSignedDecimalDouble
 import com.eignex.klause.formats.parseUnsignedDecimal
 import com.eignex.klause.ir.NumericAuthority
@@ -10,13 +14,9 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.lineSequence
-import com.eignex.util.numbers.magnitudeBitLength
-import com.eignex.util.numbers.toLongExact
-import com.eignex.util.numbers.unaryMinus
 import kotlin.math.abs
 
 /** Raised when an MPS file is malformed or uses a construct outside the supported subset. */
@@ -178,17 +178,11 @@ object Mps {
         }
     }
 
-    // Stores sparse coefficients in primitive arrays with insertion order preserved; falls back to an
-    // unboxed column->slot map only when columns appear out of monotonic order.
+    // A row keeps binary64 coefficients, or the written ones beside their projections.
     private class Row(val name: String, val type: RowType, keepDecimals: Boolean) {
-        private var indices: IntArray = emptyIntArray()
-        private var doubleCoeffs: DoubleArray = emptyDoubleArray()
-        private var exactCoeffs: Array<MpsSourceNumber?>? = if (keepDecimals) emptyArray() else null
-        var size: Int = 0
-            private set
-        private var maxCol: Int = -1
-        private var posByCol: MutableIntIntMap? = null
-        private var duplicateBinarySums: HashMap<Int, MpsSourceNumber>? = null
+        val binary: MipBinary64Terms? = if (keepDecimals) null else MipBinary64Terms(merges = true)
+        val exact: MipWrittenTerms<MpsSourceNumber>? =
+            if (keepDecimals) MipWrittenTerms(MpsSourceNumber::plus) else null
 
         var rhsDouble: Double = 0.0
         var rhsExact: MpsSourceNumber = MpsSourceNumber.ZERO
@@ -197,88 +191,12 @@ object Mps {
         var rangeExact: MpsSourceNumber? = null
         var indicator: MpsIndicator? = null
 
-        fun addBinary(colIndex: Int, value: Double) {
-            val existing = findSlot(colIndex)
-            if (existing >= 0) {
-                mergeBinaryDuplicate(existing, value)
-                return
+        fun binaryTerms(): MipTerms.Binary64 {
+            val terms = checkNotNull(binary)
+            mpsErrorIf(terms.overflowed) {
+                "summed coefficient in row '$name' exceeds binary64; use zero feasibility tolerance"
             }
-            val slot = size
-            if (slot == indices.size) growBinary()
-            indices[slot] = colIndex
-            doubleCoeffs[slot] = value
-            size = slot + 1
-            posByCol?.put(colIndex, slot)
-            if (colIndex > maxCol) maxCol = colIndex
-        }
-
-        fun addExact(colIndex: Int, value: MpsSourceNumber) {
-            val existing = findSlot(colIndex)
-            if (existing >= 0) {
-                val arr = checkNotNull(exactCoeffs)
-                arr[existing] = checkNotNull(arr[existing]).plus(value)
-                return
-            }
-            val slot = size
-            if (slot == indices.size) growExact()
-            indices[slot] = colIndex
-            checkNotNull(exactCoeffs)[slot] = value
-            size = slot + 1
-            posByCol?.put(colIndex, slot)
-            if (colIndex > maxCol) maxCol = colIndex
-        }
-
-        fun toIndicesArray(): IntArray = when {
-            size == 0 -> emptyIntArray()
-            size == indices.size -> indices
-            else -> indices.copyOf(size)
-        }
-
-        fun toBinaryCoeffsArray(): DoubleArray {
-            if (size == 0) return emptyDoubleArray()
-            if (duplicateBinarySums != null) {
-                for (i in 0 until size) {
-                    mpsErrorIf(!doubleCoeffs[i].isFinite()) {
-                        "summed coefficient in row '$name' exceeds binary64; use zero feasibility tolerance"
-                    }
-                }
-            }
-            return if (size == doubleCoeffs.size) doubleCoeffs else doubleCoeffs.copyOf(size)
-        }
-
-        fun toExactCoeffsList(): List<MpsSourceNumber> {
-            val arr = checkNotNull(exactCoeffs)
-            return List(size) { checkNotNull(arr[it]) }
-        }
-
-        private fun findSlot(colIndex: Int): Int {
-            if (colIndex > maxCol) return -1
-            if (size > 0 && indices[size - 1] == colIndex) return size - 1
-            val map = posByCol ?: MutableIntIntMap(maxOf(8, size * 2)).also { built ->
-                for (i in 0 until size) built.put(indices[i], i)
-                posByCol = built
-            }
-            return map.getOrDefault(colIndex, -1)
-        }
-
-        private fun mergeBinaryDuplicate(slot: Int, value: Double) {
-            val sums = duplicateBinarySums ?: HashMap<Int, MpsSourceNumber>().also { duplicateBinarySums = it }
-            val previous = sums[slot] ?: MpsSourceNumber.binaryProjection(doubleCoeffs[slot])
-            val next = previous.addBinaryCoefficient(MpsSourceNumber.binaryProjection(value))
-            sums[slot] = next
-            doubleCoeffs[slot] = next.double
-        }
-
-        private fun growBinary() {
-            val nextCap = if (indices.isEmpty()) 4 else indices.size * 2
-            indices = indices.copyOf(nextCap)
-            doubleCoeffs = doubleCoeffs.copyOf(nextCap)
-        }
-
-        private fun growExact() {
-            val nextCap = if (indices.isEmpty()) 4 else indices.size * 2
-            indices = indices.copyOf(nextCap)
-            exactCoeffs = checkNotNull(exactCoeffs).copyOf(nextCap)
+            return terms.toTerms()
         }
     }
 
@@ -387,7 +305,7 @@ object Mps {
                 if (section == Section.NLCONS) {
                     if (fields.size != 1 || nonlinearRows != null) mpsError("invalid or repeated NLCONS section")
                     nonlinearRows = MpsNonlinearRows(varByName::containsKey) {
-                        parseNum(it, "nonlinear constraint number", keepDecimals).toSourceNumber()
+                        parseSourceNumber(it, "nonlinear constraint number", keepDecimals)
                     }
                 }
                 // Some files append non-model sections, such as branching priorities, after ENDATA.
@@ -444,25 +362,25 @@ object Mps {
                 Section.SOS -> checkNotNull(orderedSets).read(
                     lineFields.toList(rawLine), lineFields.firstNonWhitespace, varByName::containsKey,
                 ) {
-                    parseNum(it, "SOS weight", keepDecimals = true).toSourceNumber()
+                    parseSourceNumber(it, "SOS weight", keepDecimals = true)
                 }
 
                 Section.GENCONS -> checkNotNull(general).read(
                     lineFields.toList(rawLine), lineFields.firstNonWhitespace, varByName::containsKey,
-                    number = { parseNum(it, "general constraint constant", keepDecimals).toSourceNumber() },
-                    exactNumber = { parseNum(it, "polynomial degree", keepDecimals = true).toSourceNumber() },
+                    number = { parseSourceNumber(it, "general constraint constant", keepDecimals) },
+                    exactNumber = { parseSourceNumber(it, "polynomial degree", keepDecimals = true) },
                 )
 
                 Section.QUADOBJ, Section.QMATRIX, Section.QCMATRIX ->
                     checkNotNull(quadratics).read(lineFields.toList(rawLine), varByName::containsKey) {
-                        parseNum(it, "quadratic coefficient", keepDecimals).toSourceNumber()
+                        parseSourceNumber(it, "quadratic coefficient", keepDecimals)
                     }
 
                 Section.NLOBJ -> {
                     checkNotNull(nonlinearObjective).readMpsExpressionNode(
                         lineFields.toList(rawLine), varByName::containsKey,
                     ) {
-                        parseNum(it, "nonlinear objective constant", keepDecimals).toSourceNumber()
+                        parseSourceNumber(it, "nonlinear objective constant", keepDecimals)
                     }
                 }
 
@@ -654,10 +572,10 @@ object Mps {
                 val value = parseDoubleNum(
                     line, fields.starts[i + 1], fields.ends[i + 1], "coefficient", marker = false,
                 )
-                row.addBinary(v.index, value)
+                checkNotNull(row.binary).add(v.index, value)
             } else {
-                val number = parseNum(fields.text(line, i + 1), "coefficient", keepDecimals = true)
-                row.addExact(v.index, number)
+                val number = parseDecimal(fields.text(line, i + 1), "coefficient")
+                checkNotNull(row.exact).add(v.index, number)
             }
             i += 2
         }
@@ -671,11 +589,15 @@ object Mps {
         rowByName: NameTable<Row>,
         vector: VectorSelection,
         keepDecimals: Boolean,
-    ) {
+    ) = forEachRow(line, fields, rowByName, "RHS", vector) { row, valueField, admitted ->
+        val marker = row.type != RowType.OBJECTIVE
         if (!keepDecimals) {
-            forEachRowDouble(line, fields, rowByName, "RHS", vector) { row, value -> row.rhsDouble = value }
+            val start = fields.starts[valueField]
+            val value = parseDoubleNum(line, start, fields.ends[valueField], "RHS value", marker)
+            if (admitted) row.rhsDouble = value
         } else {
-            forEachRowExact(line, fields, rowByName, "RHS", vector) { row, value -> row.rhsExact = value }
+            val value = parseDecimal(fields.text(line, valueField), "RHS value", marker)
+            if (admitted) row.rhsExact = value
         }
     }
 
@@ -685,24 +607,29 @@ object Mps {
         rowByName: NameTable<Row>,
         vector: VectorSelection,
         keepDecimals: Boolean,
-    ) {
+    ) = forEachRow(line, fields, rowByName, "RANGES", vector) { row, valueField, admitted ->
+        val marker = row.type != RowType.OBJECTIVE
         if (!keepDecimals) {
-            forEachRowDouble(line, fields, rowByName, "RANGES", vector) { row, value ->
+            val start = fields.starts[valueField]
+            val value = parseDoubleNum(line, start, fields.ends[valueField], "RANGES value", marker)
+            if (admitted) {
                 row.hasRange = true
                 row.rangeDouble = value
             }
         } else {
-            forEachRowExact(line, fields, rowByName, "RANGES", vector) { row, value -> row.rangeExact = value }
+            val value = parseDecimal(fields.text(line, valueField), "RANGES value", marker)
+            if (admitted) row.rangeExact = value
         }
     }
 
-    private inline fun forEachRowDouble(
+    // Visits the row and the value field of each pair, and whether [vector] admits the line.
+    private inline fun forEachRow(
         line: String,
         fields: LineFields,
         rowByName: NameTable<Row>,
         section: String,
         vector: VectorSelection,
-        apply: (Row, Double) -> Unit,
+        visit: (row: Row, valueField: Int, admitted: Boolean) -> Unit,
     ) {
         if (fields.count < 2) {
             mpsError("$section line needs a row and a value: '${fields.toList(line).joinToString(" ")}'")
@@ -719,43 +646,7 @@ object Mps {
             }
             val row = rowByName.get(line, fields.starts[i], fields.ends[i])
                 ?: throw MpsFormatException("$section references unknown row '${fields.text(line, i)}'")
-            val number = parseDoubleNum(
-                line,
-                fields.starts[i + 1],
-                fields.ends[i + 1],
-                "$section value",
-                marker = row.type != RowType.OBJECTIVE,
-            )
-            if (admitted) apply(row, number)
-            i += 2
-        }
-    }
-
-    private inline fun forEachRowExact(
-        line: String,
-        fields: LineFields,
-        rowByName: NameTable<Row>,
-        section: String,
-        vector: VectorSelection,
-        apply: (Row, MpsSourceNumber) -> Unit,
-    ) {
-        if (fields.count < 2) {
-            mpsError("$section line needs a row and a value: '${fields.toList(line).joinToString(" ")}'")
-        }
-        val start = if (fields.count % 2 == 0) 0 else 1
-        val admitted = if (start == 1) vector.admits(line, fields.starts[0], fields.ends[0])
-        else vector.admits(line, -1, -1)
-        var i = start
-        while (i < fields.count) {
-            if (i + 1 >= fields.count) {
-                throw MpsFormatException("$section entry missing value for row '${fields.text(line, i)}'")
-            }
-            val row = rowByName.get(line, fields.starts[i], fields.ends[i])
-                ?: throw MpsFormatException("$section references unknown row '${fields.text(line, i)}'")
-            val number = parseNum(
-                fields.text(line, i + 1), "$section value", keepDecimals = true, marker = row.type != RowType.OBJECTIVE,
-            )
-            if (admitted) apply(row, number)
+            visit(row, i + 1, admitted)
             i += 2
         }
     }
@@ -768,7 +659,7 @@ object Mps {
         }
         val row = rowByName.get(rest[0]) ?: mpsError("INDICATORS references unknown row '${rest[0]}'")
         val v = varByName.get(rest[1]) ?: mpsError("INDICATORS references unknown column '${rest[1]}'")
-        val whenOne = when (parseNum(rest[2], "INDICATORS value", keepDecimals = true).smallIntOrNull()) {
+        val whenOne = when (parseSourceNumber(rest[2], "INDICATORS value", keepDecimals = true).smallIntOrNull()) {
             1L -> true
             0L -> false
             else -> mpsError("INDICATORS value must be 0 or 1, got '${rest[2]}'")
@@ -836,7 +727,7 @@ object Mps {
                 }
                 MpsSourceNumber.ZERO
             } else {
-                parseNum(fields.text(line, fields.count - 1), "bound value", keepDecimals = true, marker = true)
+                parseDecimal(fields.text(line, fields.count - 1), "bound value", marker = true)
             }
             val admitted = if (columnAt == 2) vector.admits(line, fields.starts[1], fields.ends[1])
             else vector.admits(line, -1, -1)
@@ -1012,20 +903,17 @@ object Mps {
         val constraints = ArrayList<MpsConstraint>(rows.size)
         for (row in rows) {
             if (row.type == RowType.OBJECTIVE || row.type == RowType.FREE) continue
-            val indices = row.toIndicesArray()
-            val coeffs = row.toBinaryCoeffsArray()
+            val terms = row.binaryTerms()
             val (lower, upper) = binaryBounds(row)
-            constraints += MpsConstraint(row.name, indices, coeffs, lower, upper, row.indicator)
+            constraints += MpsConstraint(
+                row.name, terms.columns, terms.coefficients, lower, upper, row.indicator,
+            )
         }
         val objective = if (objectiveRow == null) {
             MpsObjective("", emptyIntArray(), emptyDoubleArray(), 0.0)
         } else {
-            MpsObjective(
-                objectiveRow.name,
-                objectiveRow.toIndicesArray(),
-                objectiveRow.toBinaryCoeffsArray(),
-                -objectiveRow.rhsDouble,
-            )
+            val terms = objectiveRow.binaryTerms()
+            MpsObjective(objectiveRow.name, terms.columns, terms.coefficients, -objectiveRow.rhsDouble)
         }
         val origins = vars.map {
             if (it.explicitLower || it.explicitUpper) MpsRangeOrigin.PARSED else MpsRangeOrigin.IMPLICIT
@@ -1054,8 +942,9 @@ object Mps {
         val constraintBounds = ArrayList<Pair<MpsSourceNumber?, MpsSourceNumber?>>(rows.size)
         for (row in rows) {
             if (row.type == RowType.OBJECTIVE || row.type == RowType.FREE) continue
-            val indices = row.toIndicesArray()
-            val decimals = row.toExactCoeffsList()
+            val terms = checkNotNull(row.exact)
+            val decimals = terms.coefficients
+            val indices = terms.columns()
             val coeffs = DoubleArray(indices.size) { decimals[it].double }
             val sides = exactBounds(row)
             constraints += MpsConstraint(
@@ -1066,11 +955,11 @@ object Mps {
         }
         // An objective RHS `b` names a constant `-b` on the objective's value (it sits on the rhs side).
         val objectiveConstant = objectiveRow?.rhsExact?.negated() ?: MpsSourceNumber.ZERO
-        val objectiveDecimals = objectiveRow?.toExactCoeffsList().orEmpty()
+        val objectiveDecimals = objectiveRow?.exact?.coefficients.orEmpty()
         val objective = if (objectiveRow == null) {
             MpsObjective("", emptyIntArray(), emptyDoubleArray(), 0.0)
         } else {
-            val indices = objectiveRow.toIndicesArray()
+            val indices = checkNotNull(objectiveRow.exact).columns()
             val coeffs = DoubleArray(indices.size) { objectiveDecimals[it].double }
             MpsObjective(objectiveRow.name, indices, coeffs, objectiveConstant.double)
         }
@@ -1145,26 +1034,17 @@ object Mps {
         return value
     }
 
-    private fun parseNum(token: String, role: String, keepDecimals: Boolean, marker: Boolean = false): MpsSourceNumber {
-        if (!keepDecimals) {
-            val projection = parseSignedDecimalDouble(token, 0, token.length, allowDExponent = true,
-                allowInfinite = marker)
-            if (projection.isNaN()) invalidNumber(role, token)
-            return MpsSourceNumber.binaryProjection(projection)
-        }
+    private fun parseSourceNumber(token: String, role: String, keepDecimals: Boolean): SourceNumber =
+        if (keepDecimals) parseDecimal(token, role).source
+        else SourceNumber.ofDouble(parseDoubleNum(token, 0, token.length, role, marker = false))
+
+    private fun parseDecimal(token: String, role: String, marker: Boolean = false): MpsSourceNumber {
         val normalized = token.replace('D', 'E').replace('d', 'E')
         val projection = normalized.toDoubleOrNull()?.takeIf { it.isFinite() || (marker && !it.isNaN()) }
             ?: invalidNumber(role, token)
-        val negative = normalized.startsWith('-')
         val unsigned = normalized.removePrefix("-").removePrefix("+")
         val parsed = parseUnsignedDecimal(unsigned) ?: invalidNumber(role, token)
-        if (parsed.isZero) return MpsSourceNumber.decimal(0L, 0, projection)
-        val signed = if (negative) -parsed.significand else parsed.significand
-        return if (signed.magnitudeBitLength() < Long.SIZE_BITS) {
-            MpsSourceNumber.decimal(signed.toLongExact(), parsed.scale, projection)
-        } else {
-            MpsSourceNumber.decimal(signed, parsed.scale, projection)
-        }
+        return MpsSourceNumber.decimal(if (normalized.startsWith('-')) parsed.negated() else parsed, projection)
     }
 
     private fun invalidNumber(role: String, token: String): Nothing =

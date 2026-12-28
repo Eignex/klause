@@ -18,11 +18,16 @@ import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.WeightedClauseSource
+import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.SourceMapping
+import com.eignex.klause.presolve.observePreparation
+import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.stats.PresolveLane
+import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingTarget
@@ -508,6 +513,10 @@ internal fun Problem.requiresPolynomialCompletion(
             break
         }
     }
+    if (!openInteger && numRealVars == 0 && projections.supportsPropagation) {
+        cancellation.pollStop()
+        return false
+    }
     for (index in factors.indices) {
         if (cancellation.pollStop()) return false
         val factor = factors[index]
@@ -534,9 +543,22 @@ internal fun Problem.preparedWithComponents(
     maximize: Boolean = false,
 ): PreparedSourcePlan {
     ownership.requireSource(this)
-    val finiteFactors = ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.CP }
-    val sharedFactors = ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.SHARED }
-    val theoryFactors = ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.THEORY }
+    val allShared = !ownership.hasExplicitFactorOwners && ownership.factorProjections.allBuiltInClauses
+    val finiteFactors = if (allShared) {
+        ComponentIndices.range(0)
+    } else {
+        ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.CP }
+    }
+    val sharedFactors = if (allShared) {
+        ComponentIndices.range(numFactors)
+    } else {
+        ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.SHARED }
+    }
+    val theoryFactors = if (!ownership.hasExplicitFactorOwners) {
+        ComponentIndices.range(0)
+    } else {
+        ComponentIndices.select(numFactors) { ownership.factorOwner(it) == FactorOwner.THEORY }
+    }
     val finiteIntegers = ownership.cpIntVars.toList()
     val completion = when (ownership.theoryPipeline) {
         ProblemPipeline.EXACT_LRA -> checkedCompletionContract(ProcedureCompleteness.DECISION)
@@ -557,8 +579,13 @@ internal fun Problem.preparedWithComponents(
     }
     val completionNeeded = ownership.hasTheoryComponent || numRealVars != 0
     val completeSource = !completionNeeded || completion.support(ExecutionStrategy.COMPLETE).runnable
+    val combinedFiniteFactors: Iterable<Int> = when {
+        finiteFactors.isEmpty() -> sharedFactors
+        sharedFactors.isEmpty() -> finiteFactors
+        else -> sequenceOf(finiteFactors, sharedFactors).flatten().asIterable()
+    }
     val finite = finiteComponentContract(
-        sequenceOf(finiteFactors, sharedFactors).flatten().asIterable(),
+        combinedFiniteFactors,
         finiteIntegers,
         ownership,
         completeSource,
@@ -724,6 +751,19 @@ internal fun Problem.preparePolynomialExecutionPlan(
         original, execution, descriptors, sourceBools, numIntVars, sourceReals,
         objective, maximize, factorProjections = projections,
     )
+}
+
+// Selects a polynomial plan over this view, observed by `budget` as source encoding.
+internal fun Problem.observedPolynomialPlan(
+    budget: PresolveBudget?,
+    projections: PreparedFactorProjections,
+    cancellation: ExecutionControl,
+    original: Any = this,
+): PreparedSourcePlan = budget.observePreparation(
+    PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.SOURCE, this, cancellation,
+) { token, observation ->
+    preparePolynomialExecutionPlan(original = original, projections = projections, cancellation = token)
+        .also { if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted() }
 }
 
 /** Preserve the original polynomial snapshot while preparing its finite and completion projections. */

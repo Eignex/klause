@@ -38,25 +38,6 @@ class CompactFactorExpansionTest {
     }
 
     @Test
-    fun `conflict table expansion should budget cells and skip wide binary products`() {
-        val fixedCount = 1_008
-        val binaryCount = 16
-        val arity = fixedCount + binaryCount
-        val domains = Array(arity) { if (it < fixedCount) IntDomain(0, 0) else IntDomain(0, 1) }
-        val conflict = ConflictTable(IntArray(arity) { it }, LongArray(arity))
-        val problem = intProblem(domains, conflict).bake()
-        val matrix = assertNotNull(PresolveMatrixCodec.loadFinite(problem, foldSingleVar = false))
-
-        val outcome = CompactFactorExpansion.expandOnMatrix(
-            matrix, 0, conflict, PresolveScan(ExecutionControl.Never),
-        )
-
-        assertEquals(ExpansionOutcome.SKIPPED, outcome)
-        val materialized = assertNotNull(PresolveMatrixCodec.materialize(matrix))
-        assertIs<ConflictTable>(materialized.factors.single())
-    }
-
-    @Test
     fun `conflict table expansion should skip when emitted cells exceed the table cap`() {
         val tuning = PresolveTuning.DEFAULT.copy(compactExpansionTableCap = 8L)
         val threeBinary = ConflictTable(intArrayOf(0, 1, 2), longArrayOf(0, 0, 0))

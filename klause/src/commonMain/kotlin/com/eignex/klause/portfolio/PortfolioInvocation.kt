@@ -2,21 +2,25 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.PortfolioEvent
+import com.eignex.klause.engine.ResumableHandle
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.withStats
+import com.eignex.klause.solution.Sample
+import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
 import com.eignex.klause.util.workScheduled
+import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.numbers.BigFraction
 import kotlin.time.TimeSource
 
@@ -39,6 +43,7 @@ internal data class PortfolioInvocationControls(
     val onProgress: ((PortfolioEvent) -> Unit)? = null,
     val booleanProofTasks: Boolean? = false,
     val reproducible: Boolean = false,
+    val executionScope: ExecutionScope? = null,
 )
 
 // Reserves `share` of the schedule for the backtrack arms, which divide it evenly.
@@ -50,15 +55,18 @@ internal fun completeShares(workers: List<PortfolioWorker>, share: Double): Doub
 internal class PortfolioInvocationPolicy(
     val profile: ProblemProfile? = null,
     shares: DoubleArray = doubleArrayOf(),
+    preIncumbentShares: DoubleArray = doubleArrayOf(),
     val reserveBeforeIncumbentOnly: Boolean = false,
     probes: Set<Int> = emptySet(),
     probeWeights: IntArray = intArrayOf(),
     val onProgress: ((PortfolioEvent) -> Unit)? = null,
 ) {
     private val minimumShares = shares.copyOf()
+    private val initialShares = preIncumbentShares.copyOf()
     private val improvingProbes = probes.toSet()
     private val initialWeights = probeWeights.copyOf()
     val shares: DoubleArray get() = minimumShares.copyOf()
+    val preIncumbentShares: DoubleArray get() = initialShares.copyOf()
     val probes: Set<Int> get() = improvingProbes.toSet()
     val probeWeights: IntArray get() = initialWeights.copyOf()
 }
@@ -94,32 +102,23 @@ internal class PortfolioInvocation(
         for (slot in resources.slots) {
             val factory = this.factories[slot.index % this.factories.size]
             val descriptor = factory.descriptor
-            val worker = if (resources.lanes == 1 && descriptor != null) {
-                // Sequential solves defer engine construction until the scheduler actually claims the seat,
-                // avoiding cold compilation and setup work for arms that fast winners never reach.
-                PortfolioWorker.lazy(descriptor) {
-                    val construction = TimeSource.Monotonic.markNow()
-                    val built = factory.materialize(preparedPlan, slot)
-                    built.constructionNanos = construction.elapsedNow().inWholeNanoseconds
-                    built.createdNanos = started.elapsedNow().inWholeNanoseconds
-                    require(built.sourceBinding?.preparedPlan === preparedPlan) {
-                        "source portfolio requires a complete worker binding"
-                    }
-                    built
-                }.also { lazyWorker ->
-                    factory.bind(lazyWorker, preparedPlan)
-                }
-            } else {
+            fun materialized(): PortfolioWorker {
                 val construction = TimeSource.Monotonic.markNow()
-                factory.materialize(preparedPlan, slot).also {
+                return factory.materialize(preparedPlan, slot).also {
                     it.constructionNanos = construction.elapsedNow().inWholeNanoseconds
                     it.createdNanos = started.elapsedNow().inWholeNanoseconds
                 }
             }
-            workers += worker
-            require(worker.sourceBinding?.preparedPlan === preparedPlan) {
-                "source portfolio requires a complete worker binding"
+            val worker = if (resources.lanes == 1 && descriptor != null) {
+                // Sequential solves defer engine construction until the scheduler actually claims the seat,
+                // avoiding cold compilation and setup work for arms that fast winners never reach.
+                PortfolioWorker.lazy(descriptor) { materialized().also(::requireBound) }
+                    .also { factory.bind(it, preparedPlan) }
+            } else {
+                materialized()
             }
+            workers += worker
+            requireBound(worker)
         }
         val selected = policy(workers.toList())
         Portfolio.thompson(
@@ -143,9 +142,11 @@ internal class PortfolioInvocation(
             it.workerExitReporting = controls.onProgress != null
             it.invocationStarted = started
             it.nodeBudget = controls.nodeBudget
+            it.executionScope = controls.executionScope
             it.exactLinearObjective = objective
             it.evidenceVerification = evidence
             it.reserveBeforeIncumbentOnly = selected.reserveBeforeIncumbentOnly
+            it.preIncumbentShares = selected.preIncumbentShares
             it.incumbentProbeArms = selected.probes
             it.initialProbeWeights = selected.probeWeights
             val automatic = controls.booleanProofTasks == null && objective == null &&
@@ -170,6 +171,16 @@ internal class PortfolioInvocation(
             it.family == ArmFamily.Backtrack && !it.improvementOnly && !it.auxiliaryProof && it.permitsSourceProofs
         }
 
+    private fun requireBound(worker: PortfolioWorker) =
+        require(worker.sourceBinding?.preparedPlan === preparedPlan) {
+            "source portfolio requires a complete worker binding"
+        }
+
+    private fun stopWith(cancellation: ExecutionControl): ExecutionControl {
+        check(!closed) { "portfolio invocation is closed" }
+        return controls.cancellation.includingStop(cancellation)
+    }
+
     private fun withPreparationStats(stats: SolveStats): SolveStats {
         if (preparationStages.isEmpty()) return stats
         val stages = stats.smt.completeSearchStages.orEmpty().toMutableMap()
@@ -177,21 +188,16 @@ internal class PortfolioInvocation(
         return stats.copy(smt = stats.smt.copy(completeSearchStages = stages))
     }
 
-    override fun solve(cancellation: ExecutionControl): SolveResult {
-        check(!closed) { "portfolio invocation is closed" }
-        return withPreparationStats(portfolio.solve(controls.cancellation.includingStop( cancellation)))
-    }
+    override fun solve(cancellation: ExecutionControl): SolveResult =
+        withPreparationStats(portfolio.solve(stopWith(cancellation)))
 
     override fun minimize(
         cancellation: ExecutionControl,
         onImprovement: ((AttributedImprovement) -> Unit)?,
     ): MinimizeResult {
-        check(!closed) { "portfolio invocation is closed" }
         val incumbents = optimizationIncumbents
-        val result = if (incumbents == null) portfolio.minimize(controls.cancellation
-            .includingStop( cancellation), onImprovement)
-        else portfolio.minimize(controls.cancellation.includingStop( cancellation), onImprovement, incumbents)
-        return withPreparationStats(result)
+            ?: return withPreparationStats(portfolio.minimize(stopWith(cancellation), onImprovement))
+        return minimize(cancellation, onImprovement, incumbents)
     }
 
     fun <V> minimize(
@@ -199,14 +205,10 @@ internal class PortfolioInvocation(
         onImprovement: ((AttributedImprovement) -> Unit)?,
         incumbents: PortfolioIncumbents<V>,
         terminalCheck: PortfolioTerminalCheck? = null,
-        onAccepted: ((AcceptedPortfolioIncumbent<V>) -> Unit)? = null,
-    ): MinimizeResult {
-        check(!closed) { "portfolio invocation is closed" }
-        val result = portfolio.minimize(controls.cancellation.includingStop( cancellation), onImprovement,
-            incumbents, terminalCheck,
-            onAccepted)
-        return withPreparationStats(result)
-    }
+        onAccepted: ((VerifiedIncumbent<Sample, V>) -> Unit)? = null,
+    ): MinimizeResult = withPreparationStats(
+        portfolio.minimize(stopWith(cancellation), onImprovement, incumbents, terminalCheck, onAccepted),
+    )
 
     private fun withPreparationStats(result: SolveResult): SolveResult =
         if (preparationStages.isEmpty()) result else result.withStats(withPreparationStats(result.stats))
@@ -215,8 +217,7 @@ internal class PortfolioInvocation(
         if (preparationStages.isEmpty()) result else result.withStats(withPreparationStats(result.stats))
 
     internal fun openSolve(cancellation: ExecutionControl): PortfolioSolveHandle {
-        check(!closed) { "portfolio invocation is closed" }
-        val inner = portfolio.openSolve(controls.cancellation.includingStop(cancellation))
+        val inner = portfolio.openSolve(stopWith(cancellation))
         return object : PortfolioSolveHandle {
             override val isDone: Boolean get() = inner.isDone
             override val stats: SolveStats get() = withPreparationStats(inner.stats)
@@ -232,8 +233,7 @@ internal class PortfolioInvocation(
         cancellation: ExecutionControl,
         onImprovement: ((AttributedImprovement) -> Unit)? = null,
     ): PortfolioMinimizeHandle {
-        check(!closed) { "portfolio invocation is closed" }
-        val stop = controls.cancellation.includingStop(cancellation)
+        val stop = stopWith(cancellation)
         val incumbents = optimizationIncumbents
         val inner = if (incumbents == null) portfolio.openMinimize(stop, onImprovement)
         else portfolio.openMinimize(stop, onImprovement, incumbents)
@@ -241,33 +241,24 @@ internal class PortfolioInvocation(
             override val isDone: Boolean get() = inner.isDone
             override val stats: SolveStats get() = withPreparationStats(inner.stats)
             override val work: Long get() = inner.work
-            override fun runSliceWithPause(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                pause: Cancellation,
+            override fun runSlice(
+                allowance: SliceAllowance,
                 onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? = inner.runSliceWithPause(global, sliceMillis, sliceNodes, pause, onIncumbent)
-                ?.let(::withPreparationStats)
+            ): MinimizeResult? = inner.runSlice(allowance, onIncumbent)?.let(::withPreparationStats)
             override fun finish(): MinimizeResult = withPreparationStats(inner.finish())
             override fun close() = inner.close()
         }
     }
 
-    internal fun openResumableBlockSearch(cancellation: ExecutionControl): ResumableBlockSearch {
-        check(!closed) { "portfolio invocation is closed" }
-        val label = if (workers.size == 1) workers[0].label else "portfolio"
-        val handle = openMinimize(cancellation)
-        return ResumableBlockSearch(
-            handle = handle,
-            workerLabel = label,
-            completeSearchAdmitted = completeSearchAdmitted,
-            statsProvider = { handle.stats },
-            nativeBoundProvider = { finiteObjectiveBound(nativeObjectiveBound, mapping = null) },
-            closeOwner = ::close,
-            boundsDecisionsDirectly = true,
-        )
-    }
+    // Hands this invocation to the block that [handle], opened from it, searches.
+    internal fun <H : ResumableHandle> owning(handle: H): ResumableBlock<H> = ResumableBlock(
+        handle = handle,
+        workerLabel = if (workers.size == 1) workers[0].label else "portfolio",
+        completeSearchAdmitted = completeSearchAdmitted,
+        nativeBoundProvider = { finiteObjectiveBound(nativeObjectiveBound, mapping = null) },
+        closeOwner = ::close,
+        boundsDecisionsDirectly = true,
+    )
 
     override fun close() {
         if (closed) return

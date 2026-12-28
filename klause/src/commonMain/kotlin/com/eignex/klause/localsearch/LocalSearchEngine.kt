@@ -68,6 +68,15 @@ internal class LocalSearchEngine(
         return SearchOwnership()
     }
 
+    // Hands the solver to what `open` returns, and takes it back when opening fails.
+    private inline fun <T> handingOver(open: (SearchOwnership) -> T): T {
+        val ownership = acquireSearch()
+        return runCatching { open(ownership) }.getOrElse {
+            ownership.release()
+            throw it
+        }
+    }
+
     private inline fun <T> exclusiveSearch(action: () -> T): T {
         val ownership = acquireSearch()
         try {
@@ -138,7 +147,7 @@ internal class LocalSearchEngine(
                 configuredRestart.restart(state, bestSoFar)
                 val seeded = !anchored && seedImplicitOnRestart
                 if (seeded) state.seedImplicitFeasible()
-                definitionalSweep?.sweepPinned(state.assignment, state.rootDomains, problem.factors, state.assumptions)
+                sweepDefinitions(state)
                 if (seeded || definitionalSweep != null) state.recompute()
             }
         }
@@ -150,9 +159,13 @@ internal class LocalSearchEngine(
         else -> bestSoFar != null
     }
 
+    private fun sweepDefinitions(state: LocalSearchState) {
+        definitionalSweep?.sweepPinned(state.assignment, state.rootDomains, problem.factors, state.assumptions)
+    }
+
     private fun prepareAssignment(state: LocalSearchState) {
         if (seedImplicitOnRestart) state.seedImplicitFeasible()
-        definitionalSweep?.sweepPinned(state.assignment, state.rootDomains, problem.factors, state.assumptions)
+        sweepDefinitions(state)
     }
 
     private suspend fun <T> SequenceScope<T?>.initialRestart(
@@ -284,12 +297,17 @@ internal class LocalSearchEngine(
         checkpoint: LocalSearchCheckpoint?,
     ) {
         if (seedImplicitOnRestart) prepareSteps(state.seeding.seedSteps(state), params, checkpoint)
-        definitionalSweep?.let {
-            prepareSteps(
-                it.pinnedSteps(state.assignment, state.rootDomains, problem.factors, state.assumptions),
-                params, checkpoint,
-            )
-        }
+        sweepDefinitionSteps(state, params, checkpoint)
+    }
+
+    private suspend fun <T> SequenceScope<T?>.sweepDefinitionSteps(
+        state: LocalSearchState,
+        params: LocalSearchParams,
+        checkpoint: LocalSearchCheckpoint?,
+    ) {
+        val sweep = definitionalSweep ?: return
+        val steps = sweep.pinnedSteps(state.assignment, state.rootDomains, problem.factors, state.assumptions)
+        prepareSteps(steps, params, checkpoint)
     }
 
     private suspend fun <T> SequenceScope<T?>.newState(
@@ -334,21 +352,12 @@ internal class LocalSearchEngine(
         val sample = params.initialAssignment ?: return false
         if (sample.numBoolVars != problem.numBoolVars || sample.numIntVars != problem.numIntVars) return false
         if (checkpoint == null) {
-            seedFrom(state, sample, recompute = false)
-            if (reconcile) {
-                definitionalSweep?.sweepPinned(state.assignment, state.rootDomains, problem.factors, state.assumptions)
-            }
+            seedFrom(state, sample)
+            if (reconcile) sweepDefinitions(state)
             state.recompute()
         } else {
             prepareSteps(state.initialAssignmentSteps(sample), params, checkpoint)
-            if (reconcile) {
-                definitionalSweep?.let {
-                    prepareSteps(
-                        it.pinnedSteps(state.assignment, state.rootDomains, problem.factors, state.assumptions),
-                        params, checkpoint,
-                    )
-                }
-            }
+            if (reconcile) sweepDefinitionSteps(state, params, checkpoint)
             recomputeInitial(state, params, checkpoint)
         }
         return true
@@ -381,30 +390,22 @@ internal class LocalSearchEngine(
     private fun solveExclusive(params: LocalSearchParams, warm: WarmState?): SolveResult {
         val sink = SolveStatsSink(backend = "ls")
         sink.start()
-        if (!localSearchSupports(model, completion != null)) {
-            // Decline a model local search cannot score soundly (see `localSearchSupports`) rather than
-            // report a "solution" that may violate it.
+        fun unknown(reason: TerminationReason): SolveResult {
             sink.stop()
-            return SolveResult.Unknown(TerminationReason.Unsupported, sink.snapshot())
+            return SolveResult.Unknown(reason, sink.snapshot())
         }
-        if (params.cancellation()) {
-            sink.stop()
-            return SolveResult.Unknown(TerminationReason.Cancelled, sink.snapshot())
-        }
+        // Decline a model local search cannot score soundly (see `localSearchSupports`) rather than
+        // report a "solution" that may violate it.
+        if (!localSearchSupports(model, completion != null)) return unknown(TerminationReason.Unsupported)
+        if (params.cancellation()) return unknown(TerminationReason.Cancelled)
         val eff = model.pinsUnder(params.assumptions, params.cancellation)
         if (eff == null) {
+            // A root refuted inside windows the engine chose covers none of the model: nothing was exhausted.
+            if (!model.refutesModel) return unknown(TerminationReason.Unsupported)
             sink.stop()
-            return if (model.refutesModel) {
-                SolveResult.Unsat(stats = sink.snapshot())
-            } else {
-                // A root refuted inside windows the engine chose covers none of the model: nothing was exhausted.
-                SolveResult.Unknown(TerminationReason.Unsupported, sink.snapshot())
-            }
+            return SolveResult.Unsat(stats = sink.snapshot())
         }
-        if (params.cancellation()) {
-            sink.stop()
-            return SolveResult.Unknown(TerminationReason.Cancelled, sink.snapshot())
-        }
+        if (params.cancellation()) return unknown(TerminationReason.Cancelled)
         val sample = streamImpl(params, eff, warm, sink).filterNotNull().firstOrNull()
         sink.stop()
         return if (sample != null) {
@@ -434,23 +435,12 @@ internal class LocalSearchEngine(
     }
 
     // Holds the solver while the caller draws from source.
-    fun openSamples(source: () -> Sequence<Sample>): SearchStream<Sample> {
-        val ownership = acquireSearch()
-        return runCatching {
-            source().map { it.withSourceSemantics(problem.semantics) }.asSearchStream(release = ownership::release)
-        }.getOrElse {
-            ownership.release()
-            throw it
-        }
+    fun openSamples(source: () -> Sequence<Sample>): SearchStream<Sample> = handingOver { ownership ->
+        source().map { it.withSourceSemantics(problem.semantics) }.asSearchStream(release = ownership::release)
     }
 
-    fun resumableSolve(params: LocalSearchParams, warm: WarmState? = null): InstructionSlicedSolve {
-        val ownership = acquireSearch()
-        return runCatching { openResumableSolve(params, warm, ownership) }.getOrElse {
-            ownership.release()
-            throw it
-        }
-    }
+    fun resumableSolve(params: LocalSearchParams, warm: WarmState? = null): InstructionSlicedSolve =
+        handingOver { openResumableSolve(params, warm, it) }
 
     private fun openResumableSolve(
         params: LocalSearchParams,
@@ -545,40 +535,35 @@ internal class LocalSearchEngine(
         onFinished: () -> Unit = {},
         timing: LocalSearchPhaseTimer? = phaseTimer(params, sink),
     ): Sequence<MinimizeResult?> = sequence {
+        fun ended(result: () -> MinimizeResult): MinimizeResult {
+            sink.stop()
+            onFinished()
+            return result()
+        }
+        fun unknown(reason: TerminationReason) = ended { MinimizeResult.Unknown(reason, sink.snapshot()) }
         sink.start()
         val scorer = scorerOf(objective)
         if (!localSearchSupports(model, completion != null || completesByDefault(scorer))) {
             // Same soundness boundary as `solve`: an incumbent could violate factors local search cannot score.
-            sink.stop()
-            onFinished()
-            yield(MinimizeResult.Unknown(TerminationReason.Unsupported, sink.snapshot()))
+            yield(unknown(TerminationReason.Unsupported))
             return@sequence
         }
         if (checkpoint == null && params.cancellation()) {
-            sink.stop()
-            onFinished()
-            yield(MinimizeResult.Unknown(TerminationReason.Cancelled, sink.snapshot()))
+            yield(unknown(TerminationReason.Cancelled))
             return@sequence
         }
         val pinControl = (checkpoint as? LocalSearchRunControl)?.pinsControl ?: params.cancellation
         val eff = model.pinsUnder(params.assumptions, pinControl)
         if (eff == null) {
-            sink.stop()
-            onFinished()
             yield(
-                if (model.refutesModel) {
-                    MinimizeResult.Infeasible(stats = sink.snapshot())
-                } else {
-                    // Not SearchExhausted, which a portfolio reads as the whole space covered.
-                    MinimizeResult.Unknown(TerminationReason.Unsupported, sink.snapshot())
-                },
+                // Not SearchExhausted, which a portfolio reads as the whole space covered.
+                if (!model.refutesModel) unknown(TerminationReason.Unsupported)
+                else ended { MinimizeResult.Infeasible(stats = sink.snapshot()) },
             )
             return@sequence
         }
         if (checkpoint == null && params.cancellation()) {
-            sink.stop()
-            onFinished()
-            yield(MinimizeResult.Unknown(TerminationReason.Cancelled, sink.snapshot()))
+            yield(unknown(TerminationReason.Cancelled))
             return@sequence
         }
         while (checkpoint != null && params.cancellation()) yield(null)
@@ -596,11 +581,7 @@ internal class LocalSearchEngine(
 
     fun resumable(objective: Objective, params: LocalSearchParams, warm: WarmState? = null): InstructionSlicedSearch {
         requireScoreDescent(objective)
-        val ownership = acquireSearch()
-        return runCatching { openResumable(objective, params, warm, ownership) }.getOrElse {
-            ownership.release()
-            throw it
-        }
+        return handingOver { openResumable(objective, params, warm, it) }
     }
 
     private fun openResumable(
@@ -722,13 +703,7 @@ internal class LocalSearchEngine(
         val nInt = minOf(problem.numIntVars, point.intValues.size)
         for (v in 0 until nInt) {
             if (point.intKnown[v] && !state.assumptions.isFrozenInt(v)) {
-                val rounded = round(point.intValues[v])
-                val target = when {
-                    rounded >= Long.MAX_VALUE.toDouble() -> Long.MAX_VALUE
-                    rounded <= Long.MIN_VALUE.toDouble() -> Long.MIN_VALUE
-                    else -> rounded.toLong()
-                }
-                state.assignment.setInt(v, state.rootDomains[v].clamp(target))
+                state.assignment.setInt(v, state.rootDomains[v].clamp(round(point.intValues[v]).toLong()))
             }
         }
         val nReal = minOf(problem.numRealVars, point.realValues.size)
@@ -744,9 +719,7 @@ internal class LocalSearchEngine(
     // Tiny problems reach feasibility before the greedy sweep pays for itself.
     private fun isLargeEnoughForGreedy(): Boolean = (problem.numBoolVars + problem.numIntVars) >= 32
 
-    // False, leaving the state untouched, when the sample's arity does not match.
-    private fun seedFrom(state: LocalSearchState, sample: Sample, recompute: Boolean = true): Boolean {
-        if (sample.numBoolVars != problem.numBoolVars || sample.numIntVars != problem.numIntVars) return false
+    private fun seedFrom(state: LocalSearchState, sample: Sample) {
         for (b in 0 until problem.numBoolVars) state.assignment.setBool(b, sample.boolValue(b))
         for (i in 0 until problem.numIntVars) state.assignment.setInt(i, state.rootDomains[i].clamp(sample.intValue(i)))
         // Respect caller pins as restart() does, so a seed can't violate assumptions.
@@ -756,8 +729,6 @@ internal class LocalSearchEngine(
         state.assumptions.forEachInt { id, value -> state.assignment.setInt(id, value) }
         state.seedReals(sample)
         state.resetStepCounters()
-        if (recompute) state.recompute()
-        return true
     }
 
     private suspend fun <T> SequenceScope<T?>.greedyRepairPass(

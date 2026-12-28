@@ -84,12 +84,6 @@ class BasisFactorsTest {
             val residual = reconstructionResidual(matrix, basis, result.factors)
 
             assertTrue(residual <= 1e-12, "$shape residual $residual")
-            assertEquals(n, result.work.pivots, shape)
-            if (shape == "unit" || shape == "triangular") {
-                assertEquals(n, result.work.singletonPivots, shape)
-                assertEquals(0, result.work.schurUpdates, shape)
-                assertEquals(0, result.work.kernelDimension, shape)
-            }
         }
     }
 
@@ -106,7 +100,6 @@ class BasisFactorsTest {
                 assertTrue(reconstructionResidual(matrix, basis, built.factors) <= 1e-12)
             } else {
                 assertEquals(LuBuildRejection.NO_USABLE_PIVOT, assertIs<LuBuildResult.Rejected>(result).reason)
-                assertEquals(1, result.work.pivots)
             }
         }
     }

@@ -30,13 +30,8 @@ internal class SparseRegularInvariant(
         return state.violationChange(before = before.toLong(), after = after.toLong())
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val newValue = state.assignment.intValue(intVar)
-        if (oldValue == newValue) return 0
-        val before = state.intPayload[factorId]
-        val after = computeDistance(state)
-        state.intPayload[factorId] = after
-        return state.violationChange(before = before.toLong(), after = after.toLong())
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        if (oldValue != state.assignment.intValue(intVar)) state.intPayload[factorId] = computeDistance(state)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

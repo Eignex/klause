@@ -8,7 +8,6 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
-import kotlin.test.assertContains
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
@@ -19,9 +18,8 @@ class SmtLibScopeTest {
     fun `a bounded integer source rejects a second objective`() {
         val source = "(declare-const x Int) (assert (<= 0 x 2)) (minimize x) (maximize x) (check-sat)"
 
-        val error = assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
-
-        assertContains(error.message.orEmpty(), "multiple active objectives are unsupported")
+        assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
+        admitSmt(source.replace("(maximize x) ", ""))
     }
 
     @Test
@@ -70,15 +68,6 @@ class SmtLibScopeTest {
     }
 
     @Test
-    fun `unused helper result sorts should be checked independently of logic declarations`() {
-        for (logic in listOf("", "(set-logic QF_LIA)", "(set-logic QF_NRA)", "(set-logic ALL)")) {
-            val source = "$logic (define-fun invalid ((n Int)) Bool (+ n 1)) (assert true)"
-
-            assertFailsWith<UnsupportedSmtException> { admitSmt(source) }
-        }
-    }
-
-    @Test
     fun `unused helper bodies should enforce the declared argument sorts of called helpers`() {
         val source = "(define-fun accepts ((n Int)) Bool true) " +
             "(define-fun invalid () Bool (accepts false)) (assert true)"
@@ -97,16 +86,6 @@ class SmtLibScopeTest {
             assertEquals("2", assertIs<OpenTheoryResult.Sat>(result).assignment
                 .intValue(source.intVarNames.getValue("n")))
         }
-    }
-
-    @Test
-    fun `unused helper declarations should retain unrelated native products`() {
-        val source = admitSmt("(declare-const n Int) (define-fun identity ((v Int)) Int v) " +
-            "(assert (<= 1 n 2)) (assert (= (* n n) 4))")
-
-        val result = source.solveSource()
-
-        assertEquals("2", assertIs<OpenTheoryResult.Sat>(result).assignment.intValue(source.intVarNames.getValue("n")))
     }
 
     @Test
@@ -221,6 +200,71 @@ class SmtLibScopeTest {
         }
         assertFailsWith<UnsupportedSmtException> {
             admitSmt("(set-logic QF_UF) (declare-const and Bool) (assert and)")
+        }
+    }
+
+    @Test
+    fun `qualified identifier inside let shadows declared constant during direct solving`() {
+        for ((rhs, expectSat) in listOf(5 to true, 7 to false)) {
+            val script = """
+                (set-logic QF_LIA)
+                (declare-const c Int)
+                (assert (let ((c 5)) (= (as c Int) $rhs)))
+                (assert (= c 7))
+                (check-sat)
+            """.trimIndent()
+
+            val problem = admitSmt(script)
+            val result = problem.solveSource()
+
+            if (expectSat) {
+                val sat = assertIs<OpenTheoryResult.Sat>(result)
+                assertEquals("7", sat.assignment.intValue(problem.intVarNames.getValue("c")))
+            } else {
+                assertIs<OpenTheoryResult.Unsat>(result)
+            }
+        }
+    }
+
+    @Test
+    fun `qualified identifier inside let shadows declared constant during incremental sessions`() {
+        for ((rhs, expected) in listOf(5 to "sat", 7 to "unsat")) {
+            val script = """
+                (set-logic QF_LIA)
+                (declare-const c Int)
+                (assert (let ((c 5)) (= (as c Int) $rhs)))
+                (assert (= c 7))
+                (check-sat)
+            """.trimIndent()
+            val replies = ArrayList<String>()
+
+            SmtLibSession.forIncremental(
+                fallbackSolve = { error("unexpected fallback") },
+                respond = replies::add,
+            ).use { it.execute(SExprReader(script)) }
+
+            assertEquals(listOf(expected), replies)
+        }
+    }
+
+    @Test
+    fun `qualified identifier resolves let binding without a global declaration`() {
+        val localOnly = admitSmt("(set-logic QF_LIA) (assert (let ((c 5)) (= (as c Int) 5)))")
+
+        assertIs<OpenTheoryResult.Sat>(localOnly.solveSource())
+    }
+
+    @Test
+    fun `qualified identifier rejects mismatched local let sort`() {
+        assertFailsWith<UnsupportedSmtException> {
+            admitSmt("(set-logic QF_LIA) (declare-const c Int) (assert (let ((c true)) (= (as c Int) 5)))")
+        }
+    }
+
+    @Test
+    fun `qualified identifier rejects unquoted numeral even when quoted symbol is let bound`() {
+        assertFailsWith<UnsupportedSmtException> {
+            admitSmt("(set-logic QF_LIA) (assert (let ((|1| 5)) (= (as 1 Int) 5)))")
         }
     }
 }

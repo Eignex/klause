@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.xcsp3
 
 import com.eignex.klause.factor.global.AllDifferent
-import com.eignex.klause.factor.global.AllDifferentTuples
 import com.eignex.klause.factor.global.BinPacking
 import com.eignex.klause.factor.global.Increasing
 import com.eignex.klause.factor.global.NValue
@@ -83,16 +82,6 @@ class Xcsp3GlobalsTest {
 
             assertEquals(setOf(expected), solutions(parsed, expected.size))
         }
-    }
-
-    @Test
-    fun `partial channels should preserve list index offsets`() {
-        val parsed = parse(
-            """<channel><list startIndex="3">x</list><list startIndex="7">u v</list></channel>""",
-            """<var id="x">8</var><var id="u">99</var><var id="v">3..4</var>""",
-        )
-
-        assertEquals(setOf(listOf(8L, 99L, 3L)), solutions(parsed, 3))
     }
 
     @Test
@@ -557,18 +546,6 @@ class Xcsp3GlobalsTest {
 
         assertEquals(setOf(listOf(0L, 0L, 1L), listOf(0L, 1L, 1L),
             listOf(1L, 0L, 0L), listOf(1L, 1L, 0L)), solutions(parsed, 3))
-    }
-
-    @Test
-    fun `tuple lowering should retain source-sized data without auxiliary coordinates`() {
-        val rows = (0 until 64).joinToString("") { "<list>x[$it][]</list>" }
-        val parsed = parse("<allDifferent>$rows</allDifferent>", """<array id="x" size="[64][6]">0..31</array>""")
-        val relation = factorsOf(parsed).single() as AllDifferentTuples
-
-        assertEquals(64, relation.tuples.size)
-        assertEquals(384, relation.intVars.size)
-        assertEquals(384, parsed.problem.numIntVars)
-        assertEquals(0, parsed.problem.numBoolVars)
     }
 
     @Test

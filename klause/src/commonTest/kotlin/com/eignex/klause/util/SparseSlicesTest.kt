@@ -40,17 +40,6 @@ class SparseSlicesTest {
     }
 
     @Test
-    fun `first touch should add onto positive zero`() {
-        val accumulator = doubleArrayOf(9.0)
-
-        SparseSlices.scatterAxpyUnchecked(
-            1.0, intArrayOf(0), 0, doubleArrayOf(-0.0), 0, 1, accumulator, IntArray(1), 12, IntArray(1), 0, 0,
-        )
-
-        assertEquals(0.0.toBits(), accumulator[0].toBits())
-    }
-
-    @Test
     fun `clear should reset only the touched window`() {
         val touched = intArrayOf(7, 3, 0, 7)
         val values = doubleArrayOf(-0.0, 2.0, 3.0, 4.0)

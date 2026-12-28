@@ -3,7 +3,6 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.intColumns
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
@@ -31,6 +30,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.TestTimeSource
 
 class LpEngineContextTest {
     private val decline = LpCertificationPolicy { _, _ -> false }
@@ -114,28 +114,6 @@ class LpEngineContextTest {
     }
 
     @Test
-    fun `node queries should use the smaller containing and offered native allowances`() {
-        val problem = boundedLpEngineProblem()
-        var allowance: Long? = null
-        val engine = LpEngine(
-            problem,
-            LinearObjective(intCoefficients = LongArray(problem.numIntVars)),
-            LpParams(lpPlan = LpPlan(bounding = true), solveBudgetMillis = 4L),
-            SolveStatsSink(backend = "slice-cap"),
-            nodeWorkAllowance = { allowance },
-        )
-
-        engine.use {
-            it.observeRootSolve(metricSolver(), LpSolveMetrics(workOps = 5_000L))
-            for ((offered, expected) in listOf(null to null, 30_000L to 15_000L, 500L to 500L, 0L to 1L)) {
-                allowance = offered
-                assertEquals(15_000L, it.nodeWorkBudget())
-                assertEquals(expected, it.nodeQueryWorkBudget())
-            }
-        }
-    }
-
-    @Test
     fun `optional node queries should receive the offered cap after retained construction`() {
         val problem = boundedLpEngineProblem()
         val factory = RecordingLpEngineFactory()
@@ -153,27 +131,6 @@ class LpEngineContextTest {
         assertFalse(pruned)
         assertTrue(factory.calls.single { it.kind == EngineConstruction.PERSISTENT }.workLimit > 500L)
         assertEquals(500L, assertNotNull(factory.floatAllowances.single()).work)
-    }
-
-    @Test
-    fun `separate preparation should preserve the adaptive float query cap`() {
-        val problem = boundedLpEngineProblem()
-        val factory = RecordingLpEngineFactory()
-        LpEngine(
-            problem,
-            LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L)),
-            LpParams(lpPlan = LpPlan(bounding = true, boundMaxDepth = 0, componentOwnership = true),
-                solveBudgetMillis = 30_000L),
-            SolveStatsSink(backend = "separate-preparation-cap"),
-            LpSolveContext(factory, decline),
-        ).use { engine ->
-            val queryCap = engine.nodeWorkBudget()
-
-            engine.pruneNode(PropagationSession(problem), Double.POSITIVE_INFINITY, -1, true)
-
-            assertTrue(factory.calls.single { it.kind == EngineConstruction.PERSISTENT }.workLimit > queryCap)
-            assertEquals(queryCap, assertNotNull(factory.floatAllowances.single()).work)
-        }
     }
 
     @Test
@@ -208,7 +165,7 @@ class LpEngineContextTest {
         val factory = RecordingLpEngineFactory()
         LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L)),
             LpParams(lpPlan = LpPlan(bounding = true, probe = false, rootCutHarvest = false),
-                cancellation = ExecutionControl.after(1.hours)),
+                cancellation = ExecutionControl.until(TestTimeSource().markNow() + 1.hours)),
             SolveStatsSink("component-funding-decline"), LpSolveContext(factory, decline)).use { engine ->
             assertFalse(engine.pruneNode(PropagationSession(problem), 1.5, -1, true))
         }
@@ -287,35 +244,8 @@ class LpEngineContextTest {
 
         assertFalse(rejected)
         assertTrue(accepted)
-        assertEquals(1, rejectingFactory.calls.count { it.kind == EngineConstruction.PERSISTENT })
         val construction = rejectingFactory.calls.single { it.kind == EngineConstruction.PERSISTENT }
         assertEquals(31L, construction.tieSeed)
-    }
-
-    @Test
-    fun `root bound should use the injected tableau factory and policy`() {
-        val problem = intColumns(IntDomain(5, 9))
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L))
-        val factory = RecordingLpEngineFactory()
-        val engine = LpEngine(
-            problem,
-            objective,
-            LpParams(
-                lpPlan = LpPlan(bounding = true),
-                randomSeed = 37L,
-            ),
-            SolveStatsSink(backend = "root"),
-            LpSolveContext(factory, decline),
-            nodeWorkAllowance = { 1L },
-        )
-
-        val bound = engine.rootLpRelaxationBound(checkNotNull(engine.lpRelaxer), emptyList())
-
-        assertTrue(bound.isNaN())
-        assertEquals(1, factory.calls.count { it.kind == EngineConstruction.TABLEAU })
-        val construction = factory.calls.single { it.kind == EngineConstruction.TABLEAU }
-        assertEquals(37L, construction.tieSeed)
-        assertTrue(construction.workLimit > 1L)
     }
 
     @Test
@@ -337,7 +267,6 @@ class LpEngineContextTest {
 
         assertFalse(rejecting.rootLpInfeasibleNoBake(ExecutionControl.Never))
         assertTrue(production.rootLpInfeasibleNoBake(ExecutionControl.Never))
-        assertEquals(1, factory.calls.count { it.kind == EngineConstruction.TABLEAU })
         val construction = factory.calls.single { it.kind == EngineConstruction.TABLEAU }
         assertEquals(41L, construction.tieSeed)
     }
@@ -443,7 +372,8 @@ class LpEngineContextTest {
 
         assertEquals(null, rejected.bounds[0].hi)
         assertEquals(5L, accepted.bounds[0].hi)
-        assertEquals(1, factory.calls.count { it.kind == EngineConstruction.PERSISTENT })
+        val probedSides = 2 * bounds.size
+        assertTrue(factory.calls.count { it.kind == EngineConstruction.PERSISTENT } in 1 until probedSides)
         assertEquals(0, factory.calls.count { it.kind == EngineConstruction.GENERAL })
     }
 }

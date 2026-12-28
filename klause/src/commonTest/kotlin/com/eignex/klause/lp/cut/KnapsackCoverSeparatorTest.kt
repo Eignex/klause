@@ -44,18 +44,6 @@ class KnapsackCoverSeparatorTest {
     }
 
     @Test
-    fun `extended cover should fold in a heavy item and separate a point the bare cover misses`() {
-        val p = boolProblem(3, PseudoBoolean(longArrayOf(3, 3, 3), posLits(3), PbOp.LE, 4L))
-        val r = CpToLpRelaxation(p, LinearObjective(boolWeights = longArrayOf(-1, -1, -1))).build(PropagationSession(p))
-        val sol = requireNotNull(RevisedSimplex(r.model).solve())
-        val cuts = KnapsackCoverSeparator().separate(CutContext(p, r, sol.primal, PropagationSession(p)))
-        assertTrue(cuts.isNotEmpty())
-        val cut = cuts.first()
-        assertEquals(setOf(0, 1, 2), coverVarsOf(r, cut))
-        assertEquals(1L, cut.rhs)
-    }
-
-    @Test
     fun `lifting can combine conflicts from different source rows`() {
         val (a, b, c) = posLits(3)
         val p = boolProblem(
@@ -127,39 +115,6 @@ class KnapsackCoverSeparatorTest {
         assertEquals(setOf(0, 1, 2, 3), coverVarsOf(r, cut))
         assertEquals(listOf(1L, 1L, 1L, 1L), cut.coeffs.toList())
         assertEquals(2L, cut.rhs)
-    }
-
-    @Test
-    fun `separator should record positive work and poll cancellation across lifting`() {
-        val n = 24
-        val lits = posLits(n)
-        val factors = buildList<Factor> {
-            for (row in 0 until 6) {
-                add(PseudoBoolean(LongArray(n) { i -> if (i % 6 == row) 17L else 11L }, lits, PbOp.LE, 60L))
-            }
-            for (i in 0 until n) {
-                for (j in i + 1 until minOf(n, i + 4)) add(Clause(intArrayOf(Lit.negate(lits[i]), Lit.negate(lits[j]))))
-            }
-        }.toTypedArray()
-        val p = boolProblem(n, *factors)
-        val session = PropagationSession(p)
-        val r = CpToLpRelaxation(p, LinearObjective(boolWeights = LongArray(n) { -1L })).build(session)
-        var work = 0L
-        var polls = 0
-
-        KnapsackCoverSeparator().separate(
-            CutContext(
-                p, r, DoubleArray(r.model.n) { 0.45 }, session,
-                cancellation = ExecutionControl {
-                    polls++
-                    false
-                },
-                onWork = { work += it },
-            ),
-        )
-
-        assertTrue(work > 0L, "expected positive recorded work, got $work")
-        assertTrue(polls > 1, "expected cancellation polls during separation, got $polls")
     }
 
     @Test

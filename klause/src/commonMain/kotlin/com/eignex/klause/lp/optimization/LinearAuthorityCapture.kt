@@ -146,9 +146,7 @@ internal class LinearAuthorityCapture(
             is SourceDerivation.BooleanSplit -> proof(value.whenFalse, depth + 1) && proof(value.whenTrue, depth + 1)
             is SourceDerivation.Import -> {
                 val claim = value.evidence.claim as? SourceClaim.Consequence ?: return false
-                val condition = value.evidence.scope.condition
-                spend(1L + condition.bools.size, 128L + condition.bools.size * 48L) &&
-                    (condition.lower.values + condition.upper.values).all(::scalar) && row(claim.inequality) &&
+                proofScope(value.evidence.scope.condition) && row(claim.inequality) &&
                     proof(value.evidence.derivation, depth + 1)
             }
             is SourceBoundImport -> {
@@ -183,9 +181,7 @@ internal class LinearAuthorityCapture(
         inProgress = false
         attempted++
         if (!spend(1L, 256L)) return
-        val open = source.coordinates.any {
-            it.kind == SourceCoordinate.Kind.Boolean && it.id !in source.scope.condition.bools
-        }
+        val open = source.hasOpenBoolean()
         val numeric = template?.numeric ?: source
         for ((id, premise) in source.premises) {
             if (!spend(1L, 96L + id.length * 2L) || !row(premise.inequality) ||

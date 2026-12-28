@@ -36,6 +36,17 @@ internal fun IntComb.toWide(): WideLinComb = when (this) {
     is IntComb.Wide -> lin
 }
 
+internal val IntComb.columns: Set<Int>
+    get() = when (this) {
+        is IntComb.Narrow -> lin.coeffs.keys
+        is IntComb.Wide -> lin.coeffs.keys
+    }
+
+internal fun IntComb.withoutZeroTerms(): IntComb = when (this) {
+    is IntComb.Narrow -> IntComb.Narrow(LinComb(lin.coeffs.filterValues { it != 0L }, lin.constant))
+    is IntComb.Wide -> IntComb.Wide(WideLinComb(lin.coeffs.filterValues { it != BIG_ZERO }, lin.constant))
+}
+
 internal fun IntComb.isConstant(): Boolean = when (this) {
     is IntComb.Narrow -> lin.coeffs.values.all { it == 0L }
     is IntComb.Wide -> lin.coeffs.values.all { it == BIG_ZERO }

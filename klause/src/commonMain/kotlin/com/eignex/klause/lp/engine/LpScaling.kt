@@ -2,7 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.DEFAULT_EQUILIBRATION_PASSES
 import com.eignex.klause.util.equilibrateByPowersOfTwo
-import kotlin.math.abs
+import com.eignex.klause.util.powerOfTwo
 import kotlin.math.pow
 
 internal data class LpScalingOptions(
@@ -53,17 +53,19 @@ internal class LpScalingView private constructor(
     val source: LpModel,
     val rowExponents: IntArray,
     val columnExponents: IntArray,
-    val colPtr: IntArray,
-    val rowIdx: IntArray,
-    val colVal: DoubleArray,
-    private val rhs: DoubleArray,
-    private val cost: DoubleArray,
-    private val lower: DoubleArray,
-    private val upper: DoubleArray,
+    private val matrix: NumericalMatrix,
+    vectors: NumericalVectors,
     val metrics: LpScalingMetrics,
+    val numericalMode: Boolean,
     val version: Long = scaleVersion(rowExponents, columnExponents),
-    val numericalMode: Boolean = false,
 ) {
+    val colPtr: IntArray = matrix.colPtr
+    val rowIdx: IntArray = matrix.rowIdx
+    val colVal: DoubleArray = matrix.values
+    private val rhs: DoubleArray = vectors.rhs
+    private val cost: LpDoubleVector = vectors.cost
+    private val lower: LpDoubleVector = vectors.lower
+    private val upper: LpDoubleVector = vectors.upper
     val applied: Boolean get() = metrics.applied
     val n: Int get() = source.n
     val m: Int get() = source.m
@@ -91,10 +93,15 @@ internal class LpScalingView private constructor(
 
     fun objectiveCostColumn(): Int {
         var column = NO_OBJECTIVE_COST
-        for (j in cost.indices) {
-            if (cost[j] == 0.0) continue
-            if (column != NO_OBJECTIVE_COST) return MULTIPLE_OBJECTIVE_COSTS
-            column = j
+        cost.forEachIndexed { j, value ->
+            if (value != 0.0) {
+                if (column != NO_OBJECTIVE_COST) {
+                    column = MULTIPLE_OBJECTIVE_COSTS
+                    return@forEachIndexed false
+                }
+                column = j
+            }
+            true
         }
         return column
     }
@@ -130,13 +137,29 @@ internal class LpScalingView private constructor(
         return true
     }
 
+    // Scales a source-unit RHS entry of `Bᵀ·ρ = d` into the scaled system `B_sᵀ·(2^-P ρ) = 2^Q_B d`.
+    fun scaleTransposeRhsEntry(basicColumn: Int, value: Double): Double =
+        if (applied) scalePowerOfTwo(value, columnExponents[basicColumn]) else value
+
+    // Maps `y = 2^-P ρ` back to source units `ρ(r) = 2^p(r) y(r)`.
+    fun unscaleTransposeRow(row: DoubleArray): Boolean {
+        require(row.size == m)
+        for (r in row.indices) {
+            if (applied) row[r] = scalePowerOfTwo(row[r], rowExponents[r])
+            if (!row[r].isFinite()) return false
+        }
+        return true
+    }
+
     fun refreshWorkBound(next: LpModel): Long {
         val changes = next.exactState?.projectedScalarChanges(source, next)
         if (changes != null) {
-            val bounds = changes.bounds.size.toLong()
-            val costs = changes.costs.size.toLong()
-            return 2L * bounds + costs + (if (applied) bounds + costs else 0L) +
-                (if (bounds > 0L) 2L * numVars else 0L) + (if (costs > 0L) numVars.toLong() else 0L)
+            val bounds = changes.bounds.size
+            val costs = changes.costs.size
+            val boundCopy = LpDoubleVector.updateCopyWorkBound(numVars, bounds)
+            val costCopy = LpDoubleVector.updateCopyWorkBound(numVars, costs)
+            return 2L * bounds + costs + (if (applied) bounds.toLong() + costs else 0L) +
+                2L * boundCopy + costCopy
         }
         return if (applied) 6L * next.m + 16L * next.numVars + 64L
         else 2L * next.m + 8L * next.numVars + 32L
@@ -149,158 +172,196 @@ internal class LpScalingView private constructor(
             return refreshTracked(next, changes)
         }
         var nextRhs = rhs
-        var nextCost = cost
-        var nextLower = lower
-        var nextUpper = upper
         var copied = 0L
+        val nextCost: LpDoubleVector
+        val nextLower: LpDoubleVector
+        val nextUpper: LpDoubleVector
+        val onCopy: (Int, Int) -> Unit = { leafValues, _ -> copied += leafValues }
         if (!applied) {
             for (i in rhs.indices) {
-                nextRhs = refreshedValue(rhs, nextRhs, i, next.rhsD(i), prefixOnly = true) { copied += it }
+                nextRhs = refreshedRhsValue(rhs, nextRhs, i, next.rhsD(i)) { copied += it }
             }
-            for (j in cost.indices) {
-                nextCost = refreshedValue(cost, nextCost, j, next.costD(j), prefixOnly = true) { copied += it }
-            }
-            for (j in lower.indices) {
-                nextLower = refreshedValue(lower, nextLower, j, next.lowerD(j), prefixOnly = true) { copied += it }
-            }
-            for (j in upper.indices) {
-                nextUpper = refreshedValue(upper, nextUpper, j, next.upperD(j), prefixOnly = true) { copied += it }
-            }
+            nextCost = cost.mapChanged(onCopy) { next.costD(it) }
+            nextLower = lower.mapChanged(onCopy) { next.lowerD(it) }
+            nextUpper = upper.mapChanged(onCopy) { next.upperD(it) }
         } else {
             if ((!numericalMode && projectionLostNonzero(next)) || !next.objConstantD.isFinite()) return null
             for (i in rhs.indices) {
                 val value = checkedScale(next.rhsD(i), rowExponents[i])
                 if (value.isNaN()) return null
-                nextRhs = refreshedValue(rhs, nextRhs, i, value, prefixOnly = true) { copied += it }
+                nextRhs = refreshedRhsValue(rhs, nextRhs, i, value) { copied += it }
             }
-            for (j in cost.indices) {
-                val costValue = checkedScale(next.costD(j), columnExponents[j])
-                if (costValue.isNaN()) return null
-                nextCost = refreshedValue(cost, nextCost, j, costValue, prefixOnly = true) { copied += it }
-                val lowerValue = if (next.hasFiniteLower(j)) {
-                    checkedScale(next.lowerD(j), -columnExponents[j])
-                } else {
-                    0.0
-                }
-                if (lowerValue.isNaN()) return null
-                nextLower = refreshedValue(lower, nextLower, j, lowerValue, prefixOnly = true) { copied += it }
-                val upperValue = if (next.hasFiniteUpper(j)) {
-                    checkedScale(next.upperD(j), -columnExponents[j])
-                } else {
-                    0.0
-                }
-                if (upperValue.isNaN()) return null
-                nextUpper = refreshedValue(upper, nextUpper, j, upperValue, prefixOnly = true) { copied += it }
-            }
+            nextCost = cost.mapChangedOrNull(onCopy) { checkedScale(next.costD(it), columnExponents[it]) }
+                ?: return null
+            nextLower = lower.mapChangedOrNull(onCopy) {
+                scaledBound(next.hasFiniteLower(it), next.lowerD(it), columnExponents[it])
+            } ?: return null
+            nextUpper = upper.mapChangedOrNull(onCopy) {
+                scaledBound(next.hasFiniteUpper(it), next.upperD(it), columnExponents[it])
+            } ?: return null
         }
-        return LpScalingView(
+        return refreshedView(
             next,
-            rowExponents,
-            columnExponents,
-            colPtr,
-            rowIdx,
-            colVal,
-            nextRhs,
-            nextCost,
-            nextLower,
-            nextUpper,
-            metrics.copy(
-                sourcePrimalResidual = 0.0,
-                sourceBoundViolation = 0.0,
-                sourceBasicDualResidual = 0.0,
-                work = vectorWork(next) + (if (applied) next.m.toLong() + next.numVars else 0L) + copied,
-            ),
-            version = version,
-            numericalMode = numericalMode,
+            NumericalVectors(nextRhs, nextCost, nextLower, nextUpper),
+            vectorWork(next) + (if (applied) next.m.toLong() + next.numVars else 0L) + copied,
         )
     }
 
+    private fun refreshedView(next: LpModel, vectors: NumericalVectors, work: Long): LpScalingView = LpScalingView(
+        next, rowExponents, columnExponents, matrix, vectors,
+        metrics.copy(
+            sourcePrimalResidual = 0.0,
+            sourceBoundViolation = 0.0,
+            sourceBasicDualResidual = 0.0,
+            work = work,
+        ),
+        numericalMode = numericalMode,
+        version = version,
+    )
+
     private fun refreshTracked(next: LpModel, changes: LpProjectedScalarChanges): LpScalingView? {
-        var nextCost = cost
+        if (applied && !next.objConstantD.isFinite()) return null
+        val boundColumns = changes.bounds
+        val costColumns = changes.costs
+        val vectors = if (applied) {
+            refreshScaledTracked(next, boundColumns, costColumns)
+        } else {
+            refreshUnscaledTracked(next, boundColumns, costColumns)
+        } ?: return null
+        val work = 2L * boundColumns.size + costColumns.size +
+            (if (applied) boundColumns.size.toLong() + costColumns.size else 0L) +
+            vectors.copied
+        return refreshedView(next, vectors.vectors, work)
+    }
+
+    private fun refreshUnscaledTracked(
+        next: LpModel,
+        boundColumns: IntArray,
+        costColumns: IntArray,
+    ): TrackedRefreshResult {
         var nextLower = lower
         var nextUpper = upper
-        if (applied && !next.objConstantD.isFinite()) return null
-        for (column in changes.bounds) {
-            val lowerValue = next.lowerD(column)
-            val upperValue = next.upperD(column)
-            if (applied) {
-                if (!numericalMode) {
-                    val bounds = requireNotNull(next.exactState).model.column(column).bounds
-                    if ((lowerValue == 0.0 && bounds.lower?.number?.value?.isZero == false) ||
-                        (upperValue == 0.0 && bounds.upper?.number?.value?.isZero == false)
-                    ) {
-                        return null
-                    }
-                }
-                val scaledLower = if (next.hasFiniteLower(column)) {
-                    checkedScale(lowerValue, -columnExponents[column])
-                } else {
-                    0.0
-                }
-                if (scaledLower.isNaN()) return null
-                val scaledUpper = if (next.hasFiniteUpper(column)) {
-                    checkedScale(upperValue, -columnExponents[column])
-                } else {
-                    0.0
-                }
-                if (scaledUpper.isNaN()) return null
-                nextLower = refreshedValue(lower, nextLower, column, scaledLower)
-                nextUpper = refreshedValue(upper, nextUpper, column, scaledUpper)
+        var nextCost = cost
+        var copied = 0L
+        val onCopy: (Int, Int) -> Unit = { leafValues, _ -> copied += leafValues }
+        val shared = next.doubleView
+        if (boundColumns.isNotEmpty()) {
+            val sharedLower = shared?.sharedLower
+            val sharedUpper = shared?.sharedUpper
+            if (sharedLower != null && sharedUpper != null) {
+                nextLower = sharedLower
+                nextUpper = sharedUpper
+            } else if (boundColumns.size == 1) {
+                val column = boundColumns[0]
+                nextLower = lower.with(column, next.lowerD(column), onCopy)
+                nextUpper = upper.with(column, next.upperD(column), onCopy)
             } else {
-                nextLower = refreshedValue(lower, nextLower, column, lowerValue)
-                nextUpper = refreshedValue(upper, nextUpper, column, upperValue)
+                val lowers = DoubleArray(boundColumns.size) { next.lowerD(boundColumns[it]) }
+                val uppers = DoubleArray(boundColumns.size) { next.upperD(boundColumns[it]) }
+                nextLower = lower.withSorted(boundColumns, lowers, onCopy)
+                nextUpper = upper.withSorted(boundColumns, uppers, onCopy)
             }
         }
-        for (column in changes.costs) {
-            val value = next.costD(column)
-            val scaled = if (applied) checkedScale(value, columnExponents[column]) else value
-            if (applied && scaled.isNaN()) return null
-            nextCost = refreshedValue(cost, nextCost, column, scaled)
+        if (costColumns.isNotEmpty()) {
+            val sharedCost = shared?.sharedCost
+            if (sharedCost != null && cost === source.doubleView?.sharedCost) {
+                nextCost = sharedCost
+            } else if (costColumns.size == 1) {
+                val column = costColumns[0]
+                nextCost = cost.with(column, next.costD(column), onCopy)
+            } else {
+                val costs = DoubleArray(costColumns.size) { next.costD(costColumns[it]) }
+                nextCost = cost.withSorted(costColumns, costs, onCopy)
+            }
         }
-        val work = 2L * changes.bounds.size + changes.costs.size +
-            (if (applied) changes.bounds.size.toLong() + changes.costs.size else 0L) +
-            copiedValues(cost, nextCost) + copiedValues(lower, nextLower) + copiedValues(upper, nextUpper)
-        return LpScalingView(
-            next, rowExponents, columnExponents, colPtr, rowIdx, colVal, rhs, nextCost, nextLower, nextUpper,
-            metrics.copy(
-                sourcePrimalResidual = 0.0,
-                sourceBoundViolation = 0.0,
-                sourceBasicDualResidual = 0.0,
-                work = work,
-            ),
-            version = version,
-            numericalMode = numericalMode,
-        )
+        return TrackedRefreshResult(NumericalVectors(rhs, nextCost, nextLower, nextUpper), copied)
+    }
+
+    private fun refreshScaledTracked(
+        next: LpModel,
+        boundColumns: IntArray,
+        costColumns: IntArray,
+    ): TrackedRefreshResult? {
+        var copied = 0L
+        val onCopy: (Int, Int) -> Unit = { leafValues, _ -> copied += leafValues }
+        val bounds = refreshScaledBounds(next, boundColumns, onCopy) ?: return null
+        val nextCost = refreshScaledCosts(next, costColumns, onCopy) ?: return null
+        return TrackedRefreshResult(NumericalVectors(rhs, nextCost, bounds.first, bounds.second), copied)
+    }
+
+    private fun refreshScaledBounds(
+        next: LpModel,
+        boundColumns: IntArray,
+        onCopy: (Int, Int) -> Unit,
+    ): Pair<LpDoubleVector, LpDoubleVector>? {
+        if (boundColumns.isEmpty()) return lower to upper
+        if (boundColumns.size == 1) {
+            val column = boundColumns[0]
+            val lowerValue = next.lowerD(column)
+            val upperValue = next.upperD(column)
+            if (!numericalMode && exactBoundLostNonzero(next, column, lowerValue, upperValue)) return null
+            val scaledLower = scaledBound(next.hasFiniteLower(column), lowerValue, columnExponents[column])
+            val scaledUpper = scaledBound(next.hasFiniteUpper(column), upperValue, columnExponents[column])
+            if (scaledLower.isNaN() || scaledUpper.isNaN()) return null
+            return lower.with(column, scaledLower, onCopy) to upper.with(column, scaledUpper, onCopy)
+        }
+        val count = boundColumns.size
+        val scaledLowers = DoubleArray(count)
+        val scaledUppers = DoubleArray(count)
+        for (pos in 0 until count) {
+            val column = boundColumns[pos]
+            val lowerValue = next.lowerD(column)
+            val upperValue = next.upperD(column)
+            if (!numericalMode && exactBoundLostNonzero(next, column, lowerValue, upperValue)) return null
+            val scaledLower = scaledBound(next.hasFiniteLower(column), lowerValue, columnExponents[column])
+            val scaledUpper = scaledBound(next.hasFiniteUpper(column), upperValue, columnExponents[column])
+            if (scaledLower.isNaN() || scaledUpper.isNaN()) return null
+            scaledLowers[pos] = scaledLower
+            scaledUppers[pos] = scaledUpper
+        }
+        return lower.withSorted(boundColumns, scaledLowers, onCopy) to
+            upper.withSorted(boundColumns, scaledUppers, onCopy)
+    }
+
+    private fun refreshScaledCosts(
+        next: LpModel,
+        costColumns: IntArray,
+        onCopy: (Int, Int) -> Unit,
+    ): LpDoubleVector? {
+        if (costColumns.isEmpty()) return cost
+        if (costColumns.size == 1) {
+            val column = costColumns[0]
+            val scaled = checkedScale(next.costD(column), columnExponents[column])
+            return if (scaled.isNaN()) null else cost.with(column, scaled, onCopy)
+        }
+        val count = costColumns.size
+        val scaledCosts = DoubleArray(count)
+        for (pos in 0 until count) {
+            val column = costColumns[pos]
+            val scaled = checkedScale(next.costD(column), columnExponents[column])
+            if (scaled.isNaN()) return null
+            scaledCosts[pos] = scaled
+        }
+        return cost.withSorted(costColumns, scaledCosts, onCopy)
     }
 
     companion object {
         fun create(model: LpModel, options: LpScalingOptions = LpScalingOptions()): LpScalingView {
             val numericalMode = options.numericalMode
             val conditioning = lpConditioning(model)
-            if (!options.enabled) {
-                return identity(
-                    model, conditioning, LpScalingDecline.DISABLED, eligible = false, numericalMode = numericalMode,
-                )
-            }
+            fun declined(decline: LpScalingDecline, eligible: Boolean = true, work: Long = 0L): LpScalingView =
+                identity(model, conditioning, decline, eligible, numericalMode, work)
+            if (!options.enabled) return declined(LpScalingDecline.DISABLED, eligible = false)
             if (conditioning.withinHighsNoScalingWindow) {
-                return identity(
-                    model, conditioning, LpScalingDecline.ALREADY_CONDITIONED, eligible = false,
-                    numericalMode = numericalMode,
-                )
+                return declined(LpScalingDecline.ALREADY_CONDITIONED, eligible = false)
             }
             val sourceValues = sourceMatrix(model)
             val entries = sourceValues?.values?.size?.toLong() ?: conditioning.entries.toLong()
             var work = matrixCopyWork(model, entries)
-            if (sourceValues == null) {
-                return identity(
-                    model, conditioning, LpScalingDecline.NONFINITE_SOURCE, eligible = true, work, numericalMode,
-                )
-            }
+            if (sourceValues == null) return declined(LpScalingDecline.NONFINITE_SOURCE, work = work)
             work += model.m.toLong() + model.numVars
             if (!numericalMode && projectionLostNonzero(model)) {
-                return identity(
-                    model, conditioning, LpScalingDecline.PROJECTION_LOSS, eligible = true, work, numericalMode,
-                )
+                return declined(LpScalingDecline.PROJECTION_LOSS, work = work)
             }
             val rowExponents = IntArray(model.m)
             val columnExponents = IntArray(model.numVars)
@@ -318,44 +379,27 @@ internal class LpScalingView private constructor(
             work += options.equilibrationPasses * (2L * entries + model.m + model.n) + entries
 
             val scaledValues = DoubleArray(sourceValues.values.size)
+            val scaledConditioning = LpConditioningScan(model.m)
             for (j in 0 until model.n) {
                 for (k in sourceValues.colPtr[j] until sourceValues.colPtr[j + 1]) {
                     val exponent = rowExponents[sourceValues.rowIdx[k]] + columnExponents[j]
                     val value = checkedScale(sourceValues.values[k], exponent)
-                    if (value.isNaN()) return identity(
-                        model,
-                        conditioning,
-                        LpScalingDecline.UNSAFE_TRANSFORM,
-                        eligible = true,
-                        work,
-                        numericalMode,
-                    )
+                    if (value.isNaN()) return declined(LpScalingDecline.UNSAFE_TRANSFORM, work = work)
                     scaledValues[k] = value
+                    scaledConditioning.add(sourceValues.rowIdx[k], value)
                 }
+                scaledConditioning.endColumn()
             }
             work += vectorWork(model)
             val vectors = scaledVectors(model, rowExponents, columnExponents)
-                ?: return identity(
-                    model, conditioning, LpScalingDecline.UNSAFE_TRANSFORM, eligible = true, work, numericalMode,
-                )
-            val after = conditioning(
-                model.n,
-                model.m,
-                sourceValues.colPtr,
-                sourceValues.rowIdx,
-                scaledValues,
-            )
+                ?: return declined(LpScalingDecline.UNSAFE_TRANSFORM, work = work)
+            val after = scaledConditioning.result()
             return LpScalingView(
                 model,
                 rowExponents,
                 columnExponents,
-                sourceValues.colPtr,
-                sourceValues.rowIdx,
-                scaledValues,
-                vectors.rhs,
-                vectors.cost,
-                vectors.lower,
-                vectors.upper,
+                NumericalMatrix(sourceValues.colPtr, sourceValues.rowIdx, scaledValues),
+                vectors,
                 LpScalingMetrics(
                     eligible = true,
                     applied = true,
@@ -386,55 +430,33 @@ internal class LpScalingView private constructor(
             model: LpModel,
             previous: LpScalingMetrics,
             numericalMode: Boolean = false,
-        ): LpScalingView {
-            val conditioning = lpConditioning(model)
-            return identity(
-                model, conditioning, LpScalingDecline.UPDATE_UNSAFE, eligible = previous.eligible,
-                numericalMode = numericalMode,
-            ).let {
-                LpScalingView(
-                    it.source,
-                    it.rowExponents,
-                    it.columnExponents,
-                    it.colPtr,
-                    it.rowIdx,
-                    it.colVal,
-                    it.rhs,
-                    it.cost,
-                    it.lower,
-                    it.upper,
-                    it.metrics.copy(fallbacks = previous.fallbacks + 1),
-                    numericalMode = numericalMode,
-                )
-            }
-        }
+        ): LpScalingView = identity(
+            model, lpConditioning(model), LpScalingDecline.UPDATE_UNSAFE, previous.eligible, numericalMode,
+            fallbacks = previous.fallbacks + 1,
+        )
 
         private fun identity(
             model: LpModel,
             conditioning: LpConditioning,
             decline: LpScalingDecline,
             eligible: Boolean,
+            numericalMode: Boolean,
             priorWork: Long = 0L,
-            numericalMode: Boolean = false,
+            fallbacks: Int = 0,
         ): LpScalingView {
             val matrix = sourceMatrixUnchecked(model)
-            val vectors = sourceVectors(model)
             val work = conditioningWork(model, conditioning) + priorWork +
                 matrixCopyWork(model, matrix.values.size.toLong()) + vectorWork(model)
             return LpScalingView(
                 model,
                 IntArray(model.m),
                 IntArray(model.numVars),
-                matrix.colPtr,
-                matrix.rowIdx,
-                matrix.values,
-                vectors.rhs,
-                vectors.cost,
-                vectors.lower,
-                vectors.upper,
+                matrix,
+                sourceVectors(model),
                 LpScalingMetrics(
                     eligible = eligible,
                     applied = false,
+                    fallbacks = fallbacks,
                     decline = decline,
                     beforeMatrixRatio = conditioning.matrixRatio,
                     beforeRowRatio = conditioning.rowRatio,
@@ -464,10 +486,12 @@ private class NumericalMatrix(val colPtr: IntArray, val rowIdx: IntArray, val va
 
 private class NumericalVectors(
     val rhs: DoubleArray,
-    val cost: DoubleArray,
-    val lower: DoubleArray,
-    val upper: DoubleArray,
+    val cost: LpDoubleVector,
+    val lower: LpDoubleVector,
+    val upper: LpDoubleVector,
 )
+
+private class TrackedRefreshResult(val vectors: NumericalVectors, val copied: Long)
 
 private fun sourceMatrix(model: LpModel): NumericalMatrix? {
     val matrix = sourceMatrixUnchecked(model)
@@ -494,21 +518,19 @@ private fun sourceMatrixUnchecked(model: LpModel): NumericalMatrix {
     return NumericalMatrix(pointers, rows, values)
 }
 
-private inline fun refreshedValue(
+private inline fun refreshedRhsValue(
     previous: DoubleArray,
     current: DoubleArray,
     index: Int,
     value: Double,
-    prefixOnly: Boolean = false,
     onCopy: (Int) -> Unit = {},
 ): DoubleArray {
     if (current[index].toRawBits() == value.toRawBits()) return current
     val next = if (current === previous) {
         // A dense refresh writes the remaining suffix, so only its already-visited prefix needs copying.
-        val copied = if (prefixOnly) index else previous.size
-        val allocated = if (prefixOnly) DoubleArray(previous.size) else previous.copyOf()
-        if (prefixOnly) previous.copyInto(allocated, endIndex = copied)
-        onCopy(copied)
+        val allocated = DoubleArray(previous.size)
+        previous.copyInto(allocated, endIndex = index)
+        onCopy(index)
         allocated
     } else {
         current
@@ -517,42 +539,37 @@ private inline fun refreshedValue(
     return next
 }
 
-private fun copiedValues(previous: DoubleArray, current: DoubleArray): Long =
-    if (previous === current) 0L else previous.size.toLong()
+private fun exactBoundLostNonzero(next: LpModel, column: Int, lowerValue: Double, upperValue: Double): Boolean {
+    val bounds = requireNotNull(next.exactState).model.column(column).bounds
+    return (lowerValue == 0.0 && bounds.lower?.number?.value?.isZero == false) ||
+        (upperValue == 0.0 && bounds.upper?.number?.value?.isZero == false)
+}
 
-private fun sourceVectors(model: LpModel): NumericalVectors = NumericalVectors(
-    DoubleArray(model.m) { model.rhsD(it) },
-    DoubleArray(model.numVars) { model.costD(it) },
-    DoubleArray(model.numVars) { model.lowerD(it) },
-    DoubleArray(model.numVars) { model.upperD(it) },
-)
+private fun sourceVectors(model: LpModel): NumericalVectors {
+    val dv = model.doubleView
+    return NumericalVectors(
+        DoubleArray(model.m) { model.rhsD(it) },
+        dv?.sharedCost ?: LpDoubleVector.build(model.numVars) { model.costD(it) },
+        dv?.sharedLower ?: LpDoubleVector.build(model.numVars) { model.lowerD(it) },
+        dv?.sharedUpper ?: LpDoubleVector.build(model.numVars) { model.upperD(it) },
+    )
+}
 
 private fun scaledVectors(model: LpModel, rowExponents: IntArray, columnExponents: IntArray): NumericalVectors? {
     if (!model.objConstantD.isFinite()) return null
     val rhs = DoubleArray(model.m)
-    val cost = DoubleArray(model.numVars)
-    val lower = DoubleArray(model.numVars)
-    val upper = DoubleArray(model.numVars)
     for (i in rhs.indices) {
         rhs[i] = checkedScale(model.rhsD(i), rowExponents[i])
         if (rhs[i].isNaN()) return null
     }
-    for (j in cost.indices) {
-        cost[j] = checkedScale(model.costD(j), columnExponents[j])
-        if (cost[j].isNaN()) return null
-        lower[j] = if (model.hasFiniteLower(j)) {
-            checkedScale(model.lowerD(j), -columnExponents[j])
-        } else {
-            0.0
-        }
-        if (lower[j].isNaN()) return null
-        upper[j] = if (model.hasFiniteUpper(j)) {
-            checkedScale(model.upperD(j), -columnExponents[j])
-        } else {
-            0.0
-        }
-        if (upper[j].isNaN()) return null
-    }
+    val cost = LpDoubleVector.buildOrNull(model.numVars) { checkedScale(model.costD(it), columnExponents[it]) }
+        ?: return null
+    val lower = LpDoubleVector.buildOrNull(model.numVars) {
+        scaledBound(model.hasFiniteLower(it), model.lowerD(it), columnExponents[it])
+    } ?: return null
+    val upper = LpDoubleVector.buildOrNull(model.numVars) {
+        scaledBound(model.hasFiniteUpper(it), model.upperD(it), columnExponents[it])
+    } ?: return null
     return NumericalVectors(rhs, cost, lower, upper)
 }
 
@@ -570,33 +587,9 @@ private fun projectionLostNonzero(model: LpModel): Boolean {
     return false
 }
 
-private fun conditioning(n: Int, m: Int, colPtr: IntArray, rowIdx: IntArray, values: DoubleArray): LpConditioning {
-    if (n == 0 || m == 0 || values.isEmpty()) return LpConditioning.EMPTY
-    val rowMin = DoubleArray(m) { Double.MAX_VALUE }
-    val rowMax = DoubleArray(m)
-    var minimum = Double.MAX_VALUE
-    var maximum = 0.0
-    var columnRatio = 1.0
-    for (j in 0 until n) {
-        var columnMin = Double.MAX_VALUE
-        var columnMax = 0.0
-        for (k in colPtr[j] until colPtr[j + 1]) {
-            val magnitude = abs(values[k])
-            if (magnitude == 0.0) continue
-            val row = rowIdx[k]
-            minimum = minOf(minimum, magnitude)
-            maximum = maxOf(maximum, magnitude)
-            columnMin = minOf(columnMin, magnitude)
-            columnMax = maxOf(columnMax, magnitude)
-            rowMin[row] = minOf(rowMin[row], magnitude)
-            rowMax[row] = maxOf(rowMax[row], magnitude)
-        }
-        if (columnMax > 0.0) columnRatio = maxOf(columnRatio, columnMax / columnMin)
-    }
-    var rowRatio = 1.0
-    for (i in 0 until m) if (rowMax[i] > 0.0) rowRatio = maxOf(rowRatio, rowMax[i] / rowMin[i])
-    return LpConditioning(minimum, maximum, rowRatio, columnRatio, values.size)
-}
+// A bound scales inversely to its column; an infinite one is stored as 0.
+private fun scaledBound(finite: Boolean, value: Double, columnExponent: Int): Double =
+    if (finite) checkedScale(value, -columnExponent) else 0.0
 
 private fun requireMapped(value: Double, exponent: Int): Double {
     val mapped = checkedScale(value, exponent)
@@ -634,7 +627,7 @@ private fun scalePowerOfTwo(value: Double, exponent: Int): Double {
     var remaining = exponent
     while (remaining != 0 && scaled.isFinite() && scaled != 0.0) {
         val step = remaining.coerceIn(-EXPONENT_STEP, EXPONENT_STEP)
-        scaled *= Double.fromBits((step + DOUBLE_EXPONENT_BIAS).toLong() shl DOUBLE_SIGNIFICAND_BITS)
+        scaled *= powerOfTwo(step)
         remaining -= step
     }
     return scaled
@@ -658,5 +651,3 @@ private fun scaleVersion(
 internal class LpScalingArithmeticException : ArithmeticException("unsafe scaled numerical mapping")
 
 private const val EXPONENT_STEP = 512
-private const val DOUBLE_EXPONENT_BIAS = 1023
-private const val DOUBLE_SIGNIFICAND_BITS = 52

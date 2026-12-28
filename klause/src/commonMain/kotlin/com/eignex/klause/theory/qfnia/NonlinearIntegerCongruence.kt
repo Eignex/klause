@@ -7,6 +7,9 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialFormula
+import com.eignex.klause.theory.qfnra.integerForm
+import com.eignex.klause.theory.qfnra.isPureInteger
+import com.eignex.klause.util.LocalCoordinates
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
@@ -20,13 +23,11 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.remainderOf
 import com.eignex.util.numbers.signum
-import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLong
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
@@ -42,6 +43,7 @@ private class IntRangeConstraint(
     val terms: List<Pair<Monomial, BigInt>>,
     val lower: BigInt,
     val upper: BigInt,
+    val excluded: Set<BigInt> = emptySet(),
 )
 
 private class ModTerm(val vars: IntArray, val exps: IntArray, val coeff: Int)
@@ -72,95 +74,66 @@ internal fun prepareIntegerCongruenceRefutation(
     condition: PolynomialCondition,
     arithmetic: PolynomialArithmetic,
     coupledBacktracking: Boolean = true,
-): Iterator<Boolean?> = sequence {
+): Iterator<Boolean?> = arithmetic.execution.iterator(sequence {
     if (atoms.isEmpty() || integerCoordinates.isEmpty()) {
         yield(false)
         return@sequence
     }
     val equations = ArrayList<IntEquation>()
     val bounds = LinkedHashMap<CanonicalExpression, Pair<BigInt?, BigInt?>>()
+    val forbidden = HashMap<CanonicalExpression, MutableSet<BigInt>>()
     for (atom in atoms) {
         arithmetic.step()
-        if (atom.relation == PolynomialRelation.NE) continue
-        if (!isPureInteger(atom.polynomial, integerCoordinates, arithmetic)) continue
-        val (constant, nonConst) = clearDenominators(atom.polynomial, arithmetic)
+        if (!atom.polynomial.isPureInteger(integerCoordinates, arithmetic)) continue
+        val form = atom.polynomial.integerForm(arithmetic)
+        val constant = form.constant
+        val nonConst = form.terms
+        val relation = atom.relation
         if (nonConst.isEmpty()) {
-            val violated = when (atom.relation) {
-                PolynomialRelation.EQ -> !constant.isZero()
-                PolynomialRelation.GE -> constant.signum() < 0
-                PolynomialRelation.GT -> constant.signum() <= 0
-                PolynomialRelation.LE -> constant.signum() > 0
-                PolynomialRelation.LT -> constant.signum() >= 0
-                PolynomialRelation.NE -> false
-            }
-            if (violated) {
+            if (!atom.holds(constant.signum())) {
                 arithmetic.step()
                 yield(true)
                 return@sequence
             }
             continue
         }
-        var content = BIG_ZERO
-        for ((_, coeff) in nonConst) {
+        val content = form.content(arithmetic)
+        val twoSided = relation == PolynomialRelation.EQ || relation == PolynomialRelation.NE
+        if (twoSided && content > BIG_ONE && !constant.remainderOf(content).isZero()) {
+            if (relation == PolynomialRelation.NE) continue
             arithmetic.step()
-            content = content.gcd(coeff.abs())
+            yield(true)
+            return@sequence
         }
-        if (atom.relation == PolynomialRelation.EQ) {
-            if (content > BIG_ONE && !constant.remainderOf(content).isZero()) {
-                arithmetic.step()
-                yield(true)
-                return@sequence
-            }
-            val dividedConstant = if (content > BIG_ONE) constant / content else constant
-            val dividedTerms = if (content > BIG_ONE) {
-                nonConst.map { (m, c) ->
+        // Canonicalize `constant + s * content * Q rel 0` with leading term of Q positive.
+        val flipped = nonConst.last().second.signum() < 0
+        val key = CanonicalExpression(if (relation == PolynomialRelation.EQ) {
+            val divided = dividedTerms(nonConst, content, arithmetic)
+            if (flipped) {
+                divided.map { (m, c) ->
                     arithmetic.step()
-                    m to (c / content)
+                    m to -c
                 }
-            } else nonConst
-            equations.add(IntEquation(dividedConstant, dividedTerms))
+            } else divided
+        } else {
+            nonConst.map { (m, c) ->
+                arithmetic.step()
+                val scaled = if (content > BIG_ONE) c / content else c
+                m to if (flipped) -scaled else scaled
+            }
+        })
+        val rhs = if (flipped) constant else -constant
+        if (relation == PolynomialRelation.NE) {
+            forbidden.getOrPut(key) { HashSet() }.add(rhs / content)
             yield(null)
             continue
         }
-        // Canonicalize `constant + s * content * Q rel 0` with leading term of Q positive.
-        val leadSign = nonConst.last().second.signum()
-        val canonicalTerms = nonConst.map { (m, c) ->
-            arithmetic.step()
-            val scaled = if (content > BIG_ONE) c / content else c
-            m to if (leadSign < 0) -scaled else scaled
-        }
-        val key = CanonicalExpression(canonicalTerms)
-        val prev = bounds[key]
-        var lo = prev?.first
-        var hi = prev?.second
-        val flipped = leadSign < 0
-        val rhs = if (flipped) constant else -constant
-        val effectiveRel = if (!flipped) atom.relation else when (atom.relation) {
-            PolynomialRelation.GE -> PolynomialRelation.LE
-            PolynomialRelation.GT -> PolynomialRelation.LT
-            PolynomialRelation.LE -> PolynomialRelation.GE
-            PolynomialRelation.LT -> PolynomialRelation.GT
-            PolynomialRelation.EQ, PolynomialRelation.NE -> atom.relation
-        }
-        when (effectiveRel) {
-            PolynomialRelation.GE -> {
-                val bound = BigFraction.of(rhs, content).ceilInteger()
-                if (lo == null || bound > lo) lo = bound
-            }
-            PolynomialRelation.GT -> {
-                val bound = BigFraction.of(rhs + BIG_ONE, content).ceilInteger()
-                if (lo == null || bound > lo) lo = bound
-            }
-            PolynomialRelation.LE -> {
-                val bound = BigFraction.of(rhs, content).floorInteger()
-                if (hi == null || bound < hi) hi = bound
-            }
-            PolynomialRelation.LT -> {
-                val bound = BigFraction.of(rhs - BIG_ONE, content).floorInteger()
-                if (hi == null || bound < hi) hi = bound
-            }
-            else -> Unit
-        }
+        val strict = if (relation == PolynomialRelation.GT || relation == PolynomialRelation.LT) BIG_ONE else BIG_ZERO
+        val greater = (relation == PolynomialRelation.GE || relation == PolynomialRelation.GT) != flipped
+        var lo = bounds[key]?.first
+        var hi = bounds[key]?.second
+        if (twoSided || greater) lo = tighterLower(lo, BigFraction.of(rhs + strict, content).ceilInteger())
+        if (twoSided || !greater) hi = tighterUpper(hi, BigFraction.of(rhs - strict, content).floorInteger())
         if (lo != null && hi != null && lo > hi) {
             arithmetic.step()
             yield(true)
@@ -169,10 +142,38 @@ internal fun prepareIntegerCongruenceRefutation(
         bounds[key] = lo to hi
         yield(null)
     }
+    for ((expr, _) in forbidden) {
+        if (expr.terms.size == 1) {
+            val (m, c) = expr.terms[0]
+            if (c == BIG_ONE && m.variableCount == 1 && m.degreeAt(0) == 1) {
+                val coord = m.variableAt(0)
+                val cLo = condition.lower[coord]?.ceilInteger()
+                val cHi = condition.upper[coord]?.floorInteger()
+                if (cLo != null || cHi != null) {
+                    val prev = bounds[expr]
+                    bounds[expr] = tighterLower(prev?.first, cLo) to tighterUpper(prev?.second, cHi)
+                }
+            }
+        }
+    }
     val ranges = ArrayList<IntRangeConstraint>()
     for ((expr, pair) in bounds) {
         arithmetic.step()
-        val (lo, hi) = pair
+        var lo = pair.first
+        var hi = pair.second
+        val excl = forbidden[expr]
+        if (excl != null) {
+            while (lo != null && lo in excl) {
+                arithmetic.step()
+                lo += BIG_ONE
+                if (hi != null && lo > hi) break
+            }
+            while (hi != null && hi in excl) {
+                arithmetic.step()
+                hi -= BIG_ONE
+                if (lo != null && lo > hi) break
+            }
+        }
         if (lo != null && hi != null) {
             if (lo > hi) {
                 arithmetic.step()
@@ -182,7 +183,7 @@ internal fun prepareIntegerCongruenceRefutation(
             if (lo == hi) {
                 equations.add(IntEquation(-lo, expr.terms))
             } else if (hi - lo < MAX_MODULUS) {
-                ranges.add(IntRangeConstraint(expr.terms, lo, hi))
+                ranges.add(IntRangeConstraint(expr.terms, lo, hi, excl ?: emptySet()))
             }
         }
     }
@@ -228,7 +229,7 @@ internal fun prepareIntegerCongruenceRefutation(
         }
     }
     yield(false)
-}.iterator()
+}.iterator())
 
 // Polynomial-time GCD, squeezed-inequality, and single-modulus residue propagation check for one Boolean region.
 internal fun refuteFastIntegerCongruence(
@@ -250,7 +251,7 @@ internal fun prepareFormulaCongruenceSimplification(
     integerCoordinates: Set<Int>,
     condition: PolynomialCondition,
     arithmetic: PolynomialArithmetic,
-): Iterator<PolynomialFormula?> = sequence {
+): Iterator<PolynomialFormula?> = arithmetic.execution.iterator(sequence {
     if (formula.atoms.isEmpty() || integerCoordinates.isEmpty()) {
         yield(formula)
         return@sequence
@@ -260,7 +261,7 @@ internal fun prepareFormulaCongruenceSimplification(
     for (atom in formula.atoms) {
         arithmetic.step()
         val canCheck = (atom.relation == PolynomialRelation.EQ || atom.relation == PolynomialRelation.NE) &&
-            isPureInteger(atom.polynomial, integerCoordinates, arithmetic)
+            atom.polynomial.isPureInteger(integerCoordinates, arithmetic)
         if (canCheck && refuteSinglePolynomialZero(atom.polynomial, condition, arithmetic)) {
             changed = true
             val constantRelation = if (atom.relation == PolynomialRelation.EQ) {
@@ -275,38 +276,28 @@ internal fun prepareFormulaCongruenceSimplification(
         yield(null)
     }
     yield(if (changed) formula.withAtoms(replacements, arithmetic) else formula)
-}.iterator()
+}.iterator())
 
 private fun refuteSinglePolynomialZero(
     polynomial: Polynomial,
     condition: PolynomialCondition,
     arithmetic: PolynomialArithmetic,
 ): Boolean {
-    val (constant, nonConst) = clearDenominators(polynomial, arithmetic)
-    if (nonConst.isEmpty()) {
+    val form = polynomial.integerForm(arithmetic)
+    val constant = form.constant
+    if (form.terms.isEmpty()) {
         if (!constant.isZero()) {
             arithmetic.step()
             return true
         }
         return false
     }
-    var content = BIG_ZERO
-    for ((_, coeff) in nonConst) {
-        arithmetic.step()
-        content = content.gcd(coeff.abs())
-    }
+    val content = form.content(arithmetic)
     if (content > BIG_ONE && !constant.remainderOf(content).isZero()) {
         arithmetic.step()
         return true
     }
-    val dividedConstant = if (content > BIG_ONE) constant / content else constant
-    val dividedTerms = if (content > BIG_ONE) {
-        nonConst.map { (m, c) ->
-            arithmetic.step()
-            m to (c / content)
-        }
-    } else nonConst
-    val equations = listOf(IntEquation(dividedConstant, dividedTerms))
+    val equations = listOf(IntEquation(constant / content, dividedTerms(form.terms, content, arithmetic)))
     val moduli = collectModuli(equations, emptyList(), arithmetic)
     for (m in moduli) {
         arithmetic.step()
@@ -325,45 +316,22 @@ private fun refuteSinglePolynomialZero(
     return false
 }
 
-private fun isPureInteger(
-    polynomial: Polynomial,
-    integerCoordinates: Set<Int>,
+private fun dividedTerms(
+    terms: List<Pair<Monomial, BigInt>>,
+    content: BigInt,
     arithmetic: PolynomialArithmetic,
-): Boolean {
-    for (variable in polynomial.variables) {
+): List<Pair<Monomial, BigInt>> = if (content > BIG_ONE) {
+    terms.map { (m, c) ->
         arithmetic.step()
-        if (variable !in integerCoordinates) return false
+        m to (c / content)
     }
-    return true
-}
+} else terms
 
-private fun clearDenominators(
-    polynomial: Polynomial,
-    arithmetic: PolynomialArithmetic,
-): Pair<BigInt, List<Pair<Monomial, BigInt>>> {
-    val terms = polynomial.terms
-    var lcm = BIG_ONE
-    for (term in terms) {
-        arithmetic.step()
-        if (term.coefficient.den != BIG_ONE) {
-            val g = lcm.gcd(term.coefficient.den)
-            lcm = (lcm / g) * term.coefficient.den
-        }
-    }
-    var constant = BIG_ZERO
-    val nonConst = ArrayList<Pair<Monomial, BigInt>>(terms.size)
-    for (term in terms) {
-        arithmetic.step()
-        val scale = if (lcm == term.coefficient.den) BIG_ONE else lcm / term.coefficient.den
-        val coeff = term.coefficient.num * scale
-        if (term.monomial == Monomial.ONE) {
-            constant = coeff
-        } else if (!coeff.isZero()) {
-            nonConst.add(term.monomial to coeff)
-        }
-    }
-    return constant to nonConst
-}
+private fun tighterLower(old: BigInt?, next: BigInt?): BigInt? =
+    if (old == null || (next != null && next > old)) next else old
+
+private fun tighterUpper(old: BigInt?, next: BigInt?): BigInt? =
+    if (old == null || (next != null && next < old)) next else old
 
 private fun collectModuli(
     equations: List<IntEquation>,
@@ -410,17 +378,7 @@ private fun prepareModSystem(
 ): PreparedModSystem? {
     val bigM = bigIntOf(m)
     val allMask = (1L shl m) - 1L
-    val varToLocal = MutableIntIntMap()
-    val localToVar = IntArrayList()
-    fun localVar(coord: Int): Int {
-        val existing = varToLocal.getOrDefault(coord, -1)
-        if (existing >= 0) return existing
-        val id = localToVar.size
-        localToVar.add(coord)
-        varToLocal.put(coord, id)
-        return id
-    }
-
+    val locals = LocalCoordinates()
     val varTermIndex = MutableIntIntMap()
     val eqVars = IntArrayList()
     val soleVars = IntArrayList()
@@ -442,7 +400,7 @@ private fun prepareModSystem(
             val vars = IntArray(monomial.variableCount)
             val exps = IntArray(monomial.variableCount)
             for (k in 0 until monomial.variableCount) {
-                val lv = localVar(monomial.variableAt(k))
+                val lv = locals.local(monomial.variableAt(k))
                 vars[k] = lv
                 exps[k] = monomial.degreeAt(k)
                 val prev = varTermIndex.getOrDefault(lv, -1)
@@ -493,9 +451,12 @@ private fun prepareModSystem(
         val widthInt = width.toLongExact().toInt()
         val startMod = modInt(range.lower, m, bigM)
         var allowed = 0L
+        val excluded = range.excluded
         for (offset in 0..widthInt) {
+            if (excluded.isNotEmpty() && (range.lower + bigIntOf(offset)) in excluded) continue
             allowed = allowed or (1L shl ((startMod + offset) % m))
         }
+        if (allowed == 0L) return null
         if (allowed == allMask) continue
         val constraint = buildConstraint(range.terms, allowed)
         if (constraint == null) {
@@ -505,6 +466,7 @@ private fun prepareModSystem(
         constraints.add(constraint)
     }
 
+    val localToVar = locals.coordinates
     val numVars = localToVar.size
     val domains = LongArray(numVars) { allMask }
     for (lv in 0 until numVars) {

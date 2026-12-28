@@ -158,6 +158,13 @@ internal sealed interface ProblemSource {
     data class External(val collection: ExternalCollection, val relPath: String) : ProblemSource
 }
 
+// The source as the corpus holds it, under any MPS transform.
+internal fun ProblemSource.untransformed(): ProblemSource = when (this) {
+    is ProblemSource.MpsFeasibility -> source.untransformed()
+    is ProblemSource.MpsRelaxation -> source.untransformed()
+    else -> this
+}
+
 internal fun corpus(relPath: String): ProblemSource.Vendored = ProblemSource.Vendored(
     "klause-bench/smoke-corpus/$relPath",
 )

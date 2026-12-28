@@ -2,13 +2,13 @@ package com.eignex.klause.solver.validation
 
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.toNonlinearOperator
-import com.eignex.klause.ir.LinearSourceExtension
-import com.eignex.klause.ir.LinearSourceIndicator
 import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.LinearSourceProblem
+import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceCircularFunction
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourceExponentialFunction
@@ -17,7 +17,6 @@ import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
-import com.eignex.klause.ir.holds
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MeasuredReal
 import com.eignex.util.numbers.BIG_ONE
@@ -38,47 +37,31 @@ internal fun checkNumericalSourceWitness(
     originals: List<BigFraction>,
     stop: ExecutionControl,
     quadratic: QuadraticSourceProblem? = null,
-): LinearSourceCheck {
-    if (stop()) return LinearSourceCheck.Declined
-    return try {
-        NumericalSourcePoint(source, originals, stop, quadratic).check()
-    } catch (ended: NumericalCheckEnded) {
-        if (stop()) LinearSourceCheck.Declined else ended.verdict
-    }
-}
-
-private class NumericalCheckEnded(val verdict: LinearSourceCheck) : Exception()
+): LinearSourceCheck =
+    if (stop()) LinearSourceCheck.Declined else NumericalSourcePoint(source, originals, stop, quadratic).check()
 
 @Suppress("TooManyFunctions")
 private class NumericalSourcePoint(
-    private val source: LinearSourceProblem,
+    source: LinearSourceProblem,
     private val originals: List<BigFraction>,
-    private val stop: ExecutionControl,
-    private val quadratic: QuadraticSourceProblem?,
+    stop: ExecutionControl,
+    quadratic: QuadraticSourceProblem?,
+) : ResidualPointCheck<MeasuredReal>(
+    source, originals.mapTo(ArrayList(source.variableValues.size), MeasuredReal::of), stop, quadratic,
 ) {
-    private val coordinates = originals.mapTo(ArrayList(source.variableValues.size), MeasuredReal::of)
     private val tolerance = source.semantics.effective.feasibilityTolerance
-    private val absolute = tolerance?.absolute?.measured ?: MeasuredReal.ZERO
-    private val relative = tolerance?.relative?.measured ?: MeasuredReal.ZERO
-    private val readsRelative = relative.measuredSign() > 0
-    private val relativeCoversAll = relative >= MeasuredReal.ONE
+    override val zero: MeasuredReal get() = MeasuredReal.ZERO
+    override val absolute = tolerance?.absolute?.measured ?: MeasuredReal.ZERO
+    override val relative = tolerance?.relative?.measured ?: MeasuredReal.ZERO
+    override val readsRelative = relative.measuredSign() > 0
     private var violation = 0.0
-    private var visits = 0
 
-    fun check(): LinearSourceCheck {
-        for (definition in quadratic?.definitions.orEmpty()) {
-            if (definition.result >= source.variableValues.size) break
-            visit()
-            check(definition.result == coordinates.size)
-            coordinates += evaluate(definition)
-        }
+    override fun decide(): LinearSourceCheck {
+        evaluateGraph()
         if (coordinates.size != source.variableValues.size) reject()
-        checkDeclarations()
-        val scaledRows = checkRows()
-        for (extension in source.extensions) {
-            visit()
-            record(violation(extension) ?: reject())
-        }
+        checkDeclarations(source.variableValues)
+        val scaledRows = checkRows(source.toleranceRowScale(stop) ?: decline())
+        checkExtensions()
         for (function in quadratic?.functions.orEmpty()) {
             visit()
             val result = coordinates[function.result]
@@ -95,7 +78,7 @@ private class NumericalSourcePoint(
                 }
                 sum.total()
             } else {
-                affine(obj.termValues, obj.constant.measured)
+                affine(obj.termValues, obj.constant)
             }
         }
         if (stop() || objective?.isReportable() == false) decline()
@@ -112,193 +95,92 @@ private class NumericalSourcePoint(
         return originals + lifted
     }
 
-    private fun checkDeclarations() {
-        for ((id, variable) in source.variableValues.withIndex()) {
-            visit()
-            val value = coordinates[id]
-            if (id < originals.size) {
-                if (variable.integer && !originals[id].isInteger) reject()
-                if (id in source.binaryColumns && !matches(value, 0.0) && !matches(value, 1.0)) reject()
+    // A lifted value is measured, so only an original one can be read as an integer.
+    override fun isDeclaredInteger(id: Int, binary: Boolean): Boolean = id >= originals.size ||
+        (originals[id].isInteger &&
+            (!binary || matches(coordinates[id], one = false) || matches(coordinates[id], one = true)))
+
+    override fun measure(row: LinearSourceRow): Pair<MeasuredReal, MeasuredReal> {
+        val activity = MeasuredReal.Sum()
+        val magnitude = MeasuredReal.Sum()
+        val cols = row.doubleColumns
+        val coeffs = row.doubleCoeffs
+        if (cols != null && coeffs != null) {
+            for (i in cols.indices) {
+                visit()
+                val coord = coordinates[cols[i]]
+                activity.addProduct(coeffs[i], coord)
+                if (readsRelative) magnitude.addProductMagnitude(coeffs[i], coord)
             }
-            record(bandMiss(value, variable.lower?.measured, variable.upper?.measured, MeasuredReal.ZERO, absolute)
-                ?: reject())
+        } else {
+            for (term in row.termValues) {
+                visit()
+                val coord = coordinates[term.column]
+                activity.addProduct(term.coefficient.measured, coord)
+                if (readsRelative) magnitude.addProductMagnitude(term.coefficient.measured, coord)
+            }
         }
+        return activity.total() to magnitude.total()
     }
 
-    private fun checkRows(): Map<Int, Int> {
-        val scale = source.toleranceRowScale(stop) ?: decline()
-        val scaledRows = LinkedHashMap<Int, Int>()
-        for ((id, row) in source.rowValues.withIndex()) {
-            visit()
-            if (row.indicator?.let(::isEnabled) == false) continue
-            val activity = MeasuredReal.Sum()
-            val magnitude = MeasuredReal.Sum()
-            val cols = row.doubleColumns
-            val coeffs = row.doubleCoeffs
-            if (cols != null && coeffs != null) {
-                for (i in cols.indices) {
-                    visit()
-                    val coord = coordinates[cols[i]]
-                    activity.addProduct(coeffs[i], coord)
-                    if (readsRelative) magnitude.addProductMagnitude(coeffs[i], coord)
-                }
-            } else {
-                for (term in row.termValues) {
-                    visit()
-                    val coord = coordinates[term.column]
-                    activity.addProduct(term.coefficient.measured, coord)
-                    if (readsRelative) magnitude.addProductMagnitude(term.coefficient.measured, coord)
-                }
-            }
-            val exponent = scale.exponent(id)
-            val floor = if (exponent == 0) absolute else absolute.scaled(-exponent)
-            val missed = bandMiss(activity.total(), row.lower?.measured, row.upper?.measured, magnitude.total(), floor)
-                ?: reject()
-            record(missed)
-            if (!(missed - absolute).isAtMostZero()) scaledRows[id] = exponent
-        }
-        return scaledRows
+    override fun rowSlack(exponent: Int): MeasuredReal = if (exponent == 0) absolute else absolute.scaled(-exponent)
+
+    override fun checkBand(
+        value: MeasuredReal,
+        lower: SemanticRational?,
+        upper: SemanticRational?,
+        magnitude: MeasuredReal,
+        floor: MeasuredReal,
+    ): Boolean {
+        val missed = bandMiss(value, lower?.measured, upper?.measured, magnitude, floor) ?: reject()
+        record(missed)
+        return !(missed - absolute).isAtMostZero()
     }
 
-    private fun isEnabled(guard: LinearSourceIndicator): Boolean =
-        matches(coordinates[guard.column], if (guard.whenOne) 1.0 else 0.0)
-
-    // Whether a value that reads no slack is exactly `target`.
-    private fun matches(value: MeasuredReal, target: Double): Boolean {
-        val difference = value - MeasuredReal.exact(target)
+    override fun matches(value: MeasuredReal, one: Boolean): Boolean {
+        val difference = value - if (one) MeasuredReal.ONE else MeasuredReal.ZERO
         return (difference.sign() ?: decline()) == 0
     }
 
     // Whether the error of an objective value is too small to matter to the binary64 number it is reported as.
     private fun MeasuredReal.isReportable(): Boolean = error <= MAX_OBJECTIVE_ERROR * maxOf(1.0, magnitude().hi)
 
-    // The amount `value` lies outside its band, or null when the slack does not cover it.
-    private fun bandMiss(
-        value: MeasuredReal,
-        lower: MeasuredReal?,
-        upper: MeasuredReal?,
-        magnitude: MeasuredReal,
-        floor: MeasuredReal,
-    ): MeasuredReal? {
-        val low = lower?.let { covered(it - value, slack(it, magnitude, floor)) ?: return null }
-        val high = upper?.let { covered(value - it, slack(it, magnitude, floor)) ?: return null }
-        return larger(low ?: MeasuredReal.ZERO, high ?: MeasuredReal.ZERO)
-    }
-
-    // The positive part of `miss` when `slack` covers it, or null when it certainly does not.
-    private fun covered(miss: MeasuredReal, slack: MeasuredReal): MeasuredReal? = when (miss.coveredBy(slack)) {
+    override fun covered(miss: MeasuredReal, slack: MeasuredReal): MeasuredReal? = when (miss.coveredBy(slack)) {
         true -> larger(miss, MeasuredReal.ZERO)
         false -> null
         null -> decline()
     }
 
-    private fun slack(bound: MeasuredReal, magnitude: MeasuredReal, floor: MeasuredReal): MeasuredReal =
-        if (!readsRelative) floor else larger(floor, relative * larger(bound.magnitude(), magnitude))
+    override fun constant(value: BigFraction): MeasuredReal = MeasuredReal.of(value)
+    override fun constant(value: SemanticRational): MeasuredReal = value.measured
+    override fun compare(left: MeasuredReal, right: MeasuredReal): Int = left.compareTo(right)
+    override fun negate(value: MeasuredReal): MeasuredReal = -value
+    override fun magnitudeOf(value: MeasuredReal): MeasuredReal = value.magnitude()
+    override fun add(left: MeasuredReal, right: MeasuredReal): MeasuredReal = left + right
+    override fun subtract(left: MeasuredReal, right: MeasuredReal): MeasuredReal = left - right
+    override fun multiply(left: MeasuredReal, right: MeasuredReal): MeasuredReal = left * right
+    override fun product(left: MeasuredReal, right: MeasuredReal): MeasuredReal = left * right
 
-    // The miss of `result = expected`, read as a row over both values.
-    private fun residual(result: MeasuredReal, expected: MeasuredReal): MeasuredReal? {
-        val miss = (result - expected).magnitude()
-        return covered(miss, slack(MeasuredReal.ZERO, result.magnitude() + expected.magnitude(), absolute))
+    override fun sum(values: List<MeasuredReal>): MeasuredReal {
+        val sum = MeasuredReal.Sum()
+        for (value in values) sum.add(value)
+        return sum.total()
     }
 
-    @Suppress("CyclomaticComplexMethod")
-    private fun violation(extension: LinearSourceExtension): MeasuredReal? = when (extension) {
-        is LinearSourceExtension.Logical -> if (holds(extension)) MeasuredReal.ZERO else null
-        is LinearSourceExtension.OrderedSet -> {
-            val miss = extension.requiredZeroSlack(MeasuredReal.ZERO, naturalOrder(),
-                { coordinates[it].magnitude() }, ::visited) ?: decline()
-            covered(miss, absolute)
-        }
-        is LinearSourceExtension.SemiRange -> {
-            val value = coordinates[extension.column]
-            smallest(listOfNotNull(
-                bandMiss(value, extension.lower?.measured, extension.upper?.measured, MeasuredReal.ZERO, absolute),
-                covered(value.magnitude(), absolute),
-            ))
-        }
-        is LinearSourceExtension.Complementarity -> complementarity(extension)
-        is LinearSourceExtension.Extremum -> {
-            val values = extension.operands.mapTo(ArrayList(extension.operands.size + 1)) { operand ->
-                visit()
-                if (operand.negated) -coordinates[operand.column] else coordinates[operand.column]
-            }
-            extension.constant?.let { values += it.measured }
-            residual(coordinates[extension.result], extremum(values, extension.maximum))
-        }
-        is LinearSourceExtension.AbsoluteSum -> {
-            val norm = MeasuredReal.Sum()
-            for (column in extension.operands) {
-                visit()
-                norm.add(coordinates[column].magnitude())
-            }
-            residual(coordinates[extension.result], norm.total())
-        }
-        is LinearSourceExtension.NonzeroCount -> {
-            val count = extension.operands.count { column ->
-                visit()
-                !matches(coordinates[column], 0.0)
-            }
-            residual(coordinates[extension.result], MeasuredReal.exact(count.toDouble()))
-        }
-        is LinearSourceExtension.Piecewise -> piecewise(extension)
-        is LinearSourceExtension.BooleanFold -> {
-            val decisive = extension.operands.any { column ->
-                visit()
-                matches(coordinates[column], 0.0) == extension.conjunction
-            }
-            val result = coordinates[extension.result]
-            val holds = matches(result, if (decisive == extension.conjunction) 0.0 else 1.0)
-            if (holds) MeasuredReal.ZERO else null
-        }
-    }
+    override fun sign(value: MeasuredReal): Int? = value.sign()
 
-    private fun complementarity(extension: LinearSourceExtension.Complementarity): MeasuredReal? {
-        val value = coordinates[extension.column]
-        val activity = coordinates[extension.body]
-        fun branch(bound: MeasuredReal, endpoint: MeasuredReal, wrongSign: MeasuredReal): MeasuredReal? {
-            val atBound = covered(endpoint, slack(bound, MeasuredReal.ZERO, absolute)) ?: return null
-            val signed = if (relativeCoversAll) larger(wrongSign, MeasuredReal.ZERO)
-            else covered(wrongSign, absolute) ?: return null
-            return larger(atBound, signed)
-        }
-        return smallest(listOfNotNull(
-            branch(MeasuredReal.ZERO, MeasuredReal.ZERO, activity.magnitude()),
-            extension.lower?.measured?.let { branch(it, value - it, -activity) },
-            extension.upper?.measured?.let { branch(it, it - value, activity) },
-        ))
-    }
+    // A comparison reads no slack and so takes the rounding of cancelled terms as zero.
+    override fun comparand(value: LinearSourcePredicate.Affine): MeasuredReal =
+        sum(value.terms, MeasuredReal.of(value.constant)).settled()
 
-    private fun piecewise(extension: LinearSourceExtension.Piecewise): MeasuredReal? {
-        val input = coordinates[extension.input]
-        val result = coordinates[extension.result]
-        return smallest(extension.segments.mapNotNull { segment ->
-            visit()
-            val outside = bandMiss(input, segment.lower?.let(MeasuredReal::of), segment.upper?.let(MeasuredReal::of),
-                MeasuredReal.ZERO, absolute) ?: return@mapNotNull null
-            val expected = MeasuredReal.of(segment.slope) * input + MeasuredReal.of(segment.offset)
-            residual(result, expected)?.let { larger(it, outside) }
-        })
-    }
-
-    // The truth of a predicate, which has no slack; undecided when rounding leaves a comparison open.
-    private fun holds(extension: LinearSourceExtension.Logical): Boolean = extension.predicateValue(
-        stopped = ::visited,
-        comparison = { node, _ -> comparand(node.difference).sign()?.let(node.relation::holds) },
-        distinct = { node, _ -> distinct(node) },
-    ) ?: decline()
-
-    private fun distinct(node: LinearSourcePredicate.Distinct): Boolean? {
-        val ordered = node.operands.map(::comparand).sorted()
+    override fun distinct(node: LinearSourcePredicate.Distinct): Boolean? {
+        val ordered = node.operands.map { comparand(it) }.sorted()
         val signs = ordered.zipWithNext { left, right -> MeasuredReal.Sum().add(right).add(-left).settled().sign() }
         return if (signs.any { it == 0 }) false else if (signs.any { it == null }) null else true
     }
 
-    // A side of a comparison, which reads no slack and so takes the rounding of cancelled terms as zero.
-    private fun comparand(value: LinearSourcePredicate.Affine): MeasuredReal =
-        sum(value.terms, MeasuredReal.of(value.constant)).settled()
-
-    private fun affine(terms: List<LinearSourceTerm>, constant: MeasuredReal): MeasuredReal =
-        sum(terms, constant).total()
+    override fun affine(terms: List<LinearSourceTerm>, constant: SemanticRational): MeasuredReal =
+        sum(terms, constant.measured).total()
 
     private fun sum(terms: List<LinearSourceTerm>, constant: MeasuredReal): MeasuredReal.Sum {
         val sum = MeasuredReal.Sum().add(constant)
@@ -309,15 +191,10 @@ private class NumericalSourcePoint(
         return sum
     }
 
-    private fun evaluate(definition: QuadraticSourceDefinition): MeasuredReal = when (definition) {
-        is QuadraticSourceDefinition.Product -> coordinates[definition.left] * coordinates[definition.right]
-        is QuadraticSourceDefinition.Affine -> affine(definition.terms, definition.constant.measured)
+    override fun reciprocal(value: MeasuredReal): MeasuredReal = if (value.isZero()) reject() else value.reciprocal()
+
+    override fun irrational(definition: QuadraticSourceDefinition.Irrational): MeasuredReal = when (definition) {
         is QuadraticSourceDefinition.PrincipalRoot -> root(coordinates[definition.radicand])
-        is QuadraticSourceDefinition.Reciprocal -> {
-            val argument = coordinates[definition.argument]
-            if (argument.isZero()) reject()
-            argument.reciprocal()
-        }
         is QuadraticSourceDefinition.Exponential ->
             image(NonlinearOperator.Exp, coordinates[definition.argument])
         is QuadraticSourceDefinition.Logarithm -> {
@@ -336,10 +213,6 @@ private class NumericalSourcePoint(
                 negativeZero(definition.negativeZeroAbscissa)),
                 coordinates[definition.ordinate], coordinates[definition.abscissa])
         }
-        is QuadraticSourceDefinition.Selection ->
-            coordinates[if (holds(definition.condition)) definition.whenTrue else definition.whenFalse]
-        is QuadraticSourceDefinition.Extremum ->
-            extremum(definition.operands.map(coordinates::get), definition.maximum)
     }
 
     private fun evaluate(function: SourceNumericalFunction): MeasuredReal = when (function) {
@@ -414,36 +287,16 @@ private class NumericalSourcePoint(
     }
 
     // The extreme of measured values lies within the largest of their errors of the measured extreme.
-    private fun extremum(values: List<MeasuredReal>, maximum: Boolean): MeasuredReal {
-        val best = if (maximum) values.reduce(::larger) else values.reduce { left, right ->
-            if (left <= right) left else right
+    override fun extremum(values: List<MeasuredReal>, maximum: Boolean): MeasuredReal {
+        val best = values.reduce { left, right ->
+            if (if (maximum) left >= right else left <= right) left else right
         }
         val error = values.maxOf { it.error }
         return if (error == best.error) best else best + MeasuredReal.within(-error, error)
     }
 
-    private fun larger(left: MeasuredReal, right: MeasuredReal): MeasuredReal =
-        if (left >= right) left else right
-
-    private fun smallest(values: List<MeasuredReal>): MeasuredReal? =
-        values.minOrNull()
-
-    private fun record(missed: MeasuredReal) {
+    override fun record(missed: MeasuredReal) {
         val upper = missed.upper
         if (!(upper <= violation)) violation = upper
     }
-
-    private fun visit() {
-        stop.charge(1L)
-        if (++visits % NUMERICAL_POINT_POLL_BATCH == 0 && stop()) decline()
-    }
-
-    private fun visited(): Boolean {
-        visit()
-        return false
-    }
-
-    private fun reject(): Nothing = throw NumericalCheckEnded(LinearSourceCheck.Rejected)
-
-    private fun decline(): Nothing = throw NumericalCheckEnded(LinearSourceCheck.Declined)
 }

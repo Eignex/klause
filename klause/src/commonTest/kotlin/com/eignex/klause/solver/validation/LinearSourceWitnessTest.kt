@@ -68,6 +68,22 @@ class LinearSourceWitnessTest {
     }
 
     @Test
+    fun `a point between crossed row sides should report the larger miss`() {
+        val source = LinearSourceProblem(
+            listOf(LinearSourceVariable("x", false)),
+            listOf(sourceRow(0 to 1L, lower = 5L, upper = 0L)),
+            semantics = SourceSemantics(
+                SourceFormat.MPS,
+                feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ofLong(10L)),
+            ).resolve(),
+        )
+
+        val result = checkLinearSourceWitness(source, listOf(BigFraction.ofLong(3)), ExecutionControl.Never)
+
+        assertEquals(BigFraction.ofLong(3), assertIs<LinearSourceCheck.Accepted>(result).witness.violation)
+    }
+
+    @Test
     fun `an accepted point should list the exponents of only the rows it misses beyond the absolute tolerance`() {
         val large = SemanticRational.ofLong(30_000_000_000L)
         val source = LinearSourceProblem(
@@ -210,21 +226,6 @@ class LinearSourceWitnessTest {
     }
 
     @Test
-    fun `accounting should not change the source cancellation batch`() {
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false)),
-            listOf(LinearSourceRow(List(128) { LinearSourceTerm(0, SemanticRational.ONE) })),
-        )
-        var charged = 0L
-        val stop = ExecutionControl(Cancellation { charged >= 1L }, WorkMeter { charged += it })
-
-        val result = checkLinearSourceWitness(source, listOf(BigFraction.ZERO), stop)
-
-        assertIs<LinearSourceCheck.Declined>(result)
-        assertEquals(64L, charged)
-    }
-
-    @Test
     fun `cancellation should precede rejecting a point from a short batch`() {
         val source = LinearSourceProblem(listOf(LinearSourceVariable("x", true)), emptyList())
         var cancelled = false
@@ -233,38 +234,6 @@ class LinearSourceWitnessTest {
         val result = checkLinearSourceWitness(source, listOf(BigFraction.ofLong(2).reciprocal()), stop)
 
         assertIs<LinearSourceCheck.Declined>(result)
-    }
-
-    @Test
-    fun `unmetered point checks should retain every original source work charge`() {
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false)),
-            listOf(LinearSourceRow(List(128) { LinearSourceTerm(0, SemanticRational.ONE) })),
-            LinearSourceObjective(List(2) { LinearSourceTerm(0, SemanticRational.ONE) }),
-        )
-        var charged = 0L
-        val stop = ExecutionControl(accounting = WorkMeter { units -> charged += units })
-
-        checkLinearSourceWitness(source, listOf(BigFraction.ZERO), stop)
-
-        assertEquals(132L, charged)
-    }
-
-    @Test
-    fun `unmetered point checks should batch external predicate polls`() {
-        val source = LinearSourceProblem(
-            listOf(LinearSourceVariable("x", false)),
-            listOf(LinearSourceRow(List(128) { LinearSourceTerm(0, SemanticRational.ONE) })),
-        )
-        var polls = 0
-        val stop = ExecutionControl {
-            polls++
-            false
-        }
-
-        checkLinearSourceWitness(source, listOf(BigFraction.ZERO), stop)
-
-        assertTrue(polls in 2..8)
     }
 
     @Test

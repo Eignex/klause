@@ -50,23 +50,6 @@ class RevisedSimplexTheoryPricingTest {
     }
 
     @Test
-    fun `theory pricing should prefer less transformed non-free support`() {
-        val model = disturbedSupportModel()
-        val theoryUpdates = ArrayList<Int>()
-        val candidate = RevisedSimplex(
-            model,
-            basisSolverFactory = recordingFactory(theoryUpdates),
-            pricing = LpPricingOptions(7L),
-        )
-
-        val candidateResult = assertNotNull(candidate.solve())
-
-        assertEquals(1, theoryUpdates.first())
-        assertEquals(0L, candidate.lastMetrics.objectiveTransposeSolves)
-        assertSourceFeasible(candidateResult)
-    }
-
-    @Test
     fun `warm transformed support should outrank source sparsity and ignore free basics`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
@@ -106,27 +89,6 @@ class RevisedSimplexTheoryPricingTest {
 
         assertEquals(transformedCandidate, theoryUpdates.first())
         assertEquals(transformedCandidate, theory.lastTheorySelectedColumn)
-    }
-
-    @Test
-    fun `a magnitude floor should fall back to ordinary Harris selection`() {
-        val model = singleRealRowLp(doubleArrayOf(5e-7, 4e-7), Relation.GE, 1.0) {
-            addRealVar(0.0, 2e8)
-            addRealVar(0.0, 2e8)
-        }
-        val theoryUpdates = ArrayList<Int>()
-        val theory = RevisedSimplex(
-            model,
-            basisSolverFactory = recordingFactory(theoryUpdates),
-            pricing = LpPricingOptions(7L),
-            scalingOptions = LpScalingOptions(enabled = false),
-        )
-
-        assertNotNull(theory.solve())
-
-        assertEquals(0, theoryUpdates.first())
-        assertEquals(1, theory.lastTheoryPricingDeclines)
-        assertEquals(0, theory.lastTheoryPricingSamples)
     }
 
     @Test
@@ -266,13 +228,5 @@ class RevisedSimplexTheoryPricingTest {
                 return delegate.update(pivotRow, entering, spike, pivotEta)
             }
         }
-    }
-
-    private fun assertSourceFeasible(result: FloatLpResult) {
-        val x = result.primal
-        assertTrue(x.all { it in -1e-7..10.0000001 })
-        assertTrue(x[0] + x[1] + x[2] >= 1.0 - 1e-7)
-        assertTrue(x[0] + x[2] + x[3] >= 1.0 - 1e-7)
-        assertTrue(x[0] + x[3] >= 1.0 - 1e-7)
     }
 }

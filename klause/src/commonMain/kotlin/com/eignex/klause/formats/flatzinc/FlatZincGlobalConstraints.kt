@@ -29,7 +29,7 @@ import com.eignex.util.numbers.addExactOrNull
 internal fun FlatZincCompiler.emitAllDifferentExceptZero(c: FznConstraint) {
     expectArity(c, 1)
     val vars = evalIntVarArray(c.args[0])
-    emitAllDifferentExcept(vars, longArrayOf(0))
+    emitAllDifferentCore(vars, exceptSet = longArrayOf(0), boundsConsistent = false)
 }
 
 private fun FlatZincCompiler.intVarUnionBounds(vars: IntArray): Pair<Long, Long>? {
@@ -42,10 +42,6 @@ private fun FlatZincCompiler.intVarUnionBounds(vars: IntArray): Pair<Long, Long>
         if (d.max > hi) hi = d.max
     }
     return lo to hi
-}
-
-private fun FlatZincCompiler.emitAllDifferentExcept(vars: IntArray, except: LongArray) {
-    emitAllDifferentCore(vars, exceptSet = except, boundsConsistent = false)
 }
 
 private fun FlatZincCompiler.emitAllDifferentCore(vars: IntArray, exceptSet: LongArray, boundsConsistent: Boolean) {
@@ -184,18 +180,18 @@ internal fun FlatZincCompiler.emitTable(c: FznConstraint) {
     expectArity(c, 2)
     val xs = evalIntVarArray(c.args[0])
     val tuples = evalIntConstArrayLong(c.args[1])
-    if (xs.isEmpty()) {
-        if (tuples.isNotEmpty()) failHere("table: tuple table must be empty when variable array is empty")
-        unsupportedHere("table: empty variable array cannot distinguish empty from nonempty row sets")
+    if (hasTableRows("table", xs.size, tuples.size)) factors.add(Table(xs, tuples))
+}
+
+// An empty table posts a contradiction in place of the factor.
+internal fun FlatZincCompiler.hasTableRows(name: String, arity: Int, cells: Int): Boolean {
+    if (arity == 0) {
+        if (cells != 0) failHere("$name: tuple table must be empty when variable array is empty")
+        unsupportedHere("$name: empty variable array cannot distinguish empty from nonempty row sets")
     }
-    if (tuples.isEmpty()) {
-        postFalseFactor()
-        return
-    }
-    if (tuples.size % xs.size != 0) {
-        failHere("table: tuples length ${tuples.size} is not a multiple of arity ${xs.size}")
-    }
-    factors.add(Table(xs, tuples))
+    if (cells % arity != 0) failHere("$name: tuples length $cells is not a multiple of arity $arity")
+    if (cells == 0) postFalseFactor()
+    return cells != 0
 }
 
 internal fun FlatZincCompiler.emitDiffn(c: FznConstraint, nonStrict: Boolean) {
@@ -656,24 +652,11 @@ internal fun FlatZincCompiler.emitCountEq(c: FznConstraint) {
     val xs = evalIntVarArray(c.args[0])
     val value = evalIntConst(c.args[1])
     val (countConst, countVar) = resolveLongConstOrVar(c.args[2])
-    if (xs.isEmpty()) {
-        if (countVar >= 0) factors.add(Linear(intArrayOf(1), intArrayOf(countVar), LinearOp.EQ, 0))
-        else if (countConst != 0L) postFalseFactor()
-        return
-    }
-    if (countVar < 0 && countConst !in 0L..xs.size.toLong()) {
-        postFalseFactor()
-    } else if (countVar >= 0) {
-        factors.add(GlobalCardinality(xs = xs, cover = longArrayOf(value), countVars = intArrayOf(countVar)))
-    } else {
-        factors.add(
-            GlobalCardinality(
-                xs = xs,
-                cover = longArrayOf(value),
-                countLow = intArrayOf(countConst.toInt()),
-                countHigh = intArrayOf(countConst.toInt()),
-            ),
-        )
+    val cover = longArrayOf(value)
+    when {
+        countVar >= 0 -> postGccVars(xs, cover, intArrayOf(countVar), closed = false)
+        countConst !in 0L..xs.size.toLong() -> postFalseFactor()
+        else -> intArrayOf(countConst.toInt()).let { postGccBounds(xs, cover, it, it, closed = false) }
     }
 }
 

@@ -21,21 +21,6 @@ import kotlin.test.assertTrue
 
 class LabSelectionsTest {
     @ParameterizedTest
-    @ValueSource(strings = [
-        "klause-reference", "klause-reference-ls", "klause-reference-bt", "klause-reference-parallel",
-    ])
-    fun `klause reference recipes select reference v3 at sixty seconds`(name: String) {
-        val recipe = BenchProtocol.json.parseToJsonElement(Files.readString(Path.of("lab/recipes/$name.json")))
-            .jsonObject.getValue("bench").jsonObject
-        val parameters = recipe.getValue("request").jsonObject.getValue("parameters").jsonObject
-            .mapValues { it.value.jsonPrimitive.content }
-
-        assertEquals(listOf(mapOf("set" to "reference-v3")), LabSettings(parameters).selections, name)
-        assertEquals("60000", parameters["timeout-ms"], name)
-        assertEquals(0, recipe.getValue("referenceFilters").jsonObject.size, name)
-    }
-
-    @ParameterizedTest
     @ValueSource(strings = ["reference", "reference-cvc5"])
     fun `reference recipes include every ground SMT sweep suite`(name: String) {
         val recipe = BenchProtocol.json.parseToJsonElement(Files.readString(Path.of("lab/recipes/$name.json")))
@@ -91,13 +76,6 @@ class LabSelectionsTest {
     }
 
     @Test
-    fun `independent catalog selections retain their order and selectors`() {
-        val settings = LabSettings(mapOf("selections" to """[{"suite":"a","max":"2"},{"set":"frozen"}]"""))
-
-        assertEquals(listOf(mapOf("suite" to "a", "max" to "2"), mapOf("set" to "frozen")), settings.selections)
-    }
-
-    @Test
     fun `input only planner has no solver platform requirements and cannot execute`(@TempDir output: Path) {
         val settings = LabSettings(mapOf("input-only" to "true"))
         assertEquals(emptySet(), settings.resources().requiredTags)
@@ -115,7 +93,9 @@ class LabSelectionsTest {
     @Test
     fun `committed recipes use the repository manifest and supported request controls`() {
         Files.list(Path.of("lab/recipes")).use { files ->
-            files.filter { it.toString().endsWith(".json") }.forEach { file ->
+            val recipes = files.filter { it.toString().endsWith(".json") }.toList()
+            assertTrue(recipes.isNotEmpty())
+            for (file in recipes) {
                 val recipe = BenchProtocol.json.parseToJsonElement(Files.readString(file)).jsonObject
                 val bench = recipe.getValue("bench").jsonObject
                 val parameters = bench.getValue("request").jsonObject.getValue("parameters").jsonObject

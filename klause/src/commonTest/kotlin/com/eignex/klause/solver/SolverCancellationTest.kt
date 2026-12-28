@@ -27,12 +27,13 @@ class SolverCancellationTest {
         val lifetime = ExecutionControl.Never.withLifetime(scope.polynomial)
         val first = lifetime.forInvocation(ExecutionControl.Never)
         PolynomialArithmetic(first).multiply(Polynomial.ONE, Polynomial.ONE)
+        val spent = scope.work
         val paused = lifetime.forInvocation(ExecutionControl { true })
 
         assertFailsWith<PolynomialInterrupted> {
             PolynomialArithmetic(paused).multiply(Polynomial.ONE, Polynomial.ONE)
         }
-        assertEquals(2L, scope.work)
+        assertEquals(spent, scope.work)
         val resumed = lifetime.forInvocation(ExecutionControl.Never)
         assertFailsWith<PolynomialInterrupted> {
             PolynomialArithmetic(resumed).multiply(Polynomial.ONE, Polynomial.ONE)

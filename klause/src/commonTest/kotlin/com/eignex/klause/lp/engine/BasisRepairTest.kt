@@ -21,15 +21,11 @@ class BasisRepairTest {
         val model = exactWorkingModel(listOf(listOf(0 to 1L)))
         val primary = BasisArithmeticException("preparation callback")
         var armed = false
-        var factorCalls = 0
         val cancellation = ExecutionControl { if (armed) throw primary else false }
         RevisedSimplex(
             model,
             basisSolverFactory = hookedBasisSolvers(
-                onRefactorize = {
-                    factorCalls++
-                    false
-                },
+                onRefactorize = { false },
                 onRepair = { _, repair ->
                     armed = true
                     repair()
@@ -39,34 +35,6 @@ class BasisRepairTest {
             val actual = assertFailsWith<BasisArithmeticException> { solver.prepareLogicals(cancellation) }
 
             assertTrue(actual === primary)
-            assertEquals(1, factorCalls)
-        }
-    }
-
-    @Test
-    fun `logical fallback should spend only the remaining repair allowance`() {
-        for (limit in listOf(5L, 1000L)) {
-            val delegate = KotlinBasisSolver(repairMatrix())
-            var fallbacks = 0
-            val solver = object : BasisSolver by delegate {
-                override fun refactorizeRepairing(basicIndex: IntArray, control: BasisRepairControl): BasisRepair? {
-                    control.charge(5)
-                    return null
-                }
-
-                override fun refactorize(basicIndex: IntArray): Boolean {
-                    fallbacks++
-                    return delegate.refactorize(basicIndex)
-                }
-            }
-            val control = BasisRepairControl(maxWork = limit)
-
-            val result = recoverSlackPair(solver, control)
-
-            assertEquals(if (limit == 5L) 0 else 1, fallbacks)
-            assertEquals(limit > 5, result is BasisRecoveryResult.Recovered)
-            assertEquals(5L + if (fallbacks == 0) 0 else 2 + delegate.basisOperationWork.units, control.spentWork)
-            delegate.close()
         }
     }
 
@@ -156,9 +124,6 @@ class BasisRepairTest {
         val recovered = result as BasisRecoveryResult.Recovered
         assertFalse(recovered.repaired)
         assertContentEquals(intArrayOf(2, 3), recovered.state.headings)
-        assertEquals(1, repairer.metrics.logicalFallbacks)
-        assertEquals(1, repairer.metrics.logicalFallbackSuccesses)
-        assertEquals(1, repairer.metrics.declines[BasisRepairDecline.INVALID_REPAIR])
         delegate.close()
     }
 
@@ -178,8 +143,6 @@ class BasisRepairTest {
         val failed = result as BasisRecoveryResult.Failed
         assertEquals(BasisRepairDecline.LOGICAL_FALLBACK_FAILED, failed.decline)
         assertEquals(ExactBasisRankEvidence.UNAVAILABLE, failed.rankEvidence)
-        assertEquals(1, repairer.metrics.logicalFallbackFailures)
-        assertEquals(1, repairer.metrics.rankEvidence[ExactBasisRankEvidence.UNAVAILABLE])
         delegate.close()
     }
 

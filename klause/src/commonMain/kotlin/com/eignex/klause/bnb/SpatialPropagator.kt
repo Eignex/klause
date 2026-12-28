@@ -11,6 +11,7 @@ import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
@@ -329,52 +330,8 @@ internal object SpatialPropagator {
                 }
             }
         }
-        val effLower: Double
-        val effUpper: Double
-        if (!row.readsSlack || (row.rowAbsTol <= 0.0 && row.rowRelTol <= 0.0)) {
-            effLower = row.lower
-            effUpper = row.upper
-        } else if (row.rowRelTol >= 1.0) {
-            effLower = if (row.strictLower) row.lower else Double.NEGATIVE_INFINITY
-            effUpper = if (row.strictUpper) row.upper else Double.POSITIVE_INFINITY
-        } else if (row.rowRelTol > 0.0 && !magFinite) {
-            if (m == 1) {
-                effLower = if (row.lower.isFinite() && !row.strictLower) {
-                    singleTermRelaxedLowerDouble(row.lower, row.rowAbsTol, row.rowRelTol)
-                } else {
-                    row.lower
-                }
-                effUpper = if (row.upper.isFinite() && !row.strictUpper) {
-                    singleTermRelaxedUpperDouble(row.upper, row.rowAbsTol, row.rowRelTol)
-                } else {
-                    row.upper
-                }
-            } else {
-                effLower = if (row.strictLower) row.lower else Double.NEGATIVE_INFINITY
-                effUpper = if (row.strictUpper) row.upper else Double.POSITIVE_INFINITY
-            }
-        } else {
-            effLower = if (row.lower.isFinite() && !row.strictLower) {
-                val relSlack = if (row.rowRelTol > 0.0) {
-                    (row.rowRelTol * maxOf(abs(row.lower), maxMag)).nextUp()
-                } else {
-                    0.0
-                }
-                outwardAddLower(row.lower, -maxOf(row.rowAbsTol, relSlack))
-            } else {
-                row.lower
-            }
-            effUpper = if (row.upper.isFinite() && !row.strictUpper) {
-                val relSlack = if (row.rowRelTol > 0.0) {
-                    (row.rowRelTol * maxOf(abs(row.upper), maxMag)).nextUp()
-                } else {
-                    0.0
-                }
-                outwardAddUpper(row.upper, maxOf(row.rowAbsTol, relSlack))
-            } else {
-                row.upper
-            }
-        }
+        val effLower = row.relaxedLower(maxMag, magFinite)
+        val effUpper = row.relaxedUpper(maxMag, magFinite)
         // Check row activity feasibility (including strict boundary violations).
         if (infHiCount == 0 && effLower.isFinite() &&
             (totalHi < effLower || (row.strictLower && totalHi == effLower))
@@ -562,45 +519,26 @@ internal object SpatialPropagator {
                     return SpatialPropagationResult.Conflict(op.result)
                 }
 
-                if (skipSeries) {
-                    val staticDom = exactStaticArgDomain(op.operator, argBoxes, boxes[op.result])
-                    if (staticDom == null) {
-                        return SpatialPropagationResult.Conflict(op.arguments.firstOrNull() ?: op.result)
+                val images = if (skipSeries) {
+                    exactStaticArgDomain(op.operator, argBoxes, boxes[op.result])
+                } else {
+                    try {
+                        NonlinearFunctionTable.backwardExact(
+                            op.operator, argBoxes, boxes[op.result], arithmetic, terms,
+                        )
+                    } catch (_: com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit) {
+                        continue
                     }
-                    for (k in op.arguments.indices) {
-                        val argCol = op.arguments[k]
-                        val nextArg = tightenDiscreteExact(graph.columns[argCol].kind, staticDom[k])
-                        if (nextArg.isEmpty) {
-                            return SpatialPropagationResult.Conflict(argCol)
-                        }
-                        if (isExactTightening(boxes[argCol], nextArg, SPATIAL_MIN_EXACT_IMPROVEMENT)) {
-                            boxes[argCol] = nextArg
-                            touched[argCol] = true
-                            markOpsDirty(argCol, excludeOp = opIdx)
-                            enqueue(argCol)
-                        }
-                    }
-                    continue
                 }
-
-                val bwd = try {
-                    NonlinearFunctionTable.backwardExact(
-                        op.operator, argBoxes, boxes[op.result], arithmetic, terms,
-                    )
-                } catch (_: com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit) {
-                    continue
-                }
-                if (bwd == null) {
+                if (images == null) {
                     return SpatialPropagationResult.Conflict(op.arguments.firstOrNull() ?: op.result)
                 }
                 for (k in op.arguments.indices) {
                     val argCol = op.arguments[k]
-                    val roundedArg = roundExactBoxOutward(bwd[k], arithmetic, maxExactBoundBits, exactRoundingBits)
-                    val nextArg = tightenDiscreteExact(
-                        graph.columns[argCol].kind,
-                        boxes[argCol].intersect(roundedArg),
+                    val image = if (skipSeries) images[k] else boxes[argCol].intersect(
+                        roundExactBoxOutward(images[k], arithmetic, maxExactBoundBits, exactRoundingBits),
                     )
-                    if (!narrow(argCol, nextArg, opIdx)) {
+                    if (!narrow(argCol, tightenDiscreteExact(graph.columns[argCol].kind, image), opIdx)) {
                         return SpatialPropagationResult.Conflict(argCol)
                     }
                 }
@@ -680,6 +618,32 @@ internal object SpatialPropagator {
         }
         return -1
     }
+
+    private val SpatialLinearRow.isRelaxed: Boolean
+        get() = readsSlack && (rowAbsTol > 0.0 || rowRelTol > 0.0)
+
+    // A relative tolerance over an unbounded activity leaves only a single term to relax against.
+    private fun SpatialLinearRow.slackIsUnbounded(magFinite: Boolean): Boolean =
+        rowRelTol >= 1.0 || (rowRelTol > 0.0 && !magFinite && columns.size != 1)
+
+    private fun SpatialLinearRow.relaxedLower(maxMag: Double, magFinite: Boolean): Double = when {
+        !isRelaxed || strictLower -> lower
+        slackIsUnbounded(magFinite) -> Double.NEGATIVE_INFINITY
+        !lower.isFinite() -> lower
+        rowRelTol > 0.0 && !magFinite -> singleTermRelaxedLowerDouble(lower, rowAbsTol, rowRelTol)
+        else -> outwardAddLower(lower, -slackAt(lower, maxMag))
+    }
+
+    private fun SpatialLinearRow.relaxedUpper(maxMag: Double, magFinite: Boolean): Double = when {
+        !isRelaxed || strictUpper -> upper
+        slackIsUnbounded(magFinite) -> Double.POSITIVE_INFINITY
+        !upper.isFinite() -> upper
+        rowRelTol > 0.0 && !magFinite -> singleTermRelaxedUpperDouble(upper, rowAbsTol, rowRelTol)
+        else -> outwardAddUpper(upper, slackAt(upper, maxMag))
+    }
+
+    private fun SpatialLinearRow.slackAt(bound: Double, maxMag: Double): Double =
+        maxOf(rowAbsTol, if (rowRelTol > 0.0) (rowRelTol * maxOf(abs(bound), maxMag)).nextUp() else 0.0)
 
     private fun singleTermRelaxedLowerDouble(lo: Double, absTol: Double, relTol: Double): Double {
         val byAbs = outwardAddLower(lo, -absTol)

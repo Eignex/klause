@@ -38,7 +38,7 @@ internal class MipNumericalExpressionCapture(
     fun objective(tree: MipExpressionTree, base: LinearSourceObjective): LinearSourceObjective =
         when (val expression = value(tree)) {
             is Value.Constant -> {
-                val constant = BigFraction.of(base.constant.numerator, base.constant.denominator) + expression.value
+                val constant = base.constant.fraction() + expression.value
                 LinearSourceObjective(base.termValues, SemanticRational.fromFraction(constant), base.sense)
             }
             is Value.Column -> {

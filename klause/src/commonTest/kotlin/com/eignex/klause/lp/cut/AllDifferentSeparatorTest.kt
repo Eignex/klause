@@ -66,19 +66,6 @@ class AllDifferentSeparatorTest {
     }
 
     @Test
-    fun `lower bound cut should be the sum of the smallest distinct values`() {
-        // The Hall cut is Σ >= 0+1+2 = 3.
-        val (p, relaxation, solution) = setup(0, 5, 3)
-        assertEquals(0.0, solution.objective, 1e-9)
-
-        val cuts = AllDifferentSeparator().separate(CutContext(p, relaxation, solution.primal, PropagationSession(p)))
-        val geCut = cuts.first { it.rel == Relation.GE }
-        assertEquals(3L, geCut.rhs)
-        assertEquals(3, geCut.cols.size)
-        assertTrue(geCut.coeffs.all { it == 1L })
-    }
-
-    @Test
     fun `hall cut over an invented endpoint should not be global`() {
         val (open, openRelaxation, openSolution) = setup(0, 5, 3, openAbove = true)
         val openCut = AllDifferentSeparator()

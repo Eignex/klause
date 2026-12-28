@@ -12,6 +12,7 @@ import com.eignex.klause.presolve.closeOpenBounds
 import com.eignex.klause.presolve.retainedCoordinates
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.PlannedSearch
 import com.eignex.klause.solver.open.OpenBranching
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.OpenTheorySolveState
@@ -19,6 +20,7 @@ import com.eignex.klause.solver.open.SourceWitnessAssembler
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.bindOpenTheoryWork
 import com.eignex.klause.solver.open.withSourceSemantics
+import com.eignex.klause.solver.open.withStats
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.backendName
@@ -142,12 +144,7 @@ internal class OpenTheoryEngine(
     // One feasibility round against the caller's solve-wide `state`.
     internal fun solve(params: TheoryParams, state: OpenTheorySolveState): OpenTheoryResult {
         val result = solvePrepared(params, state)
-        val stats = result.stats.copy(smt = state.smt.snapshot())
-        return when (result) {
-            is OpenTheoryResult.Sat -> result.copy(stats = stats)
-            is OpenTheoryResult.Unsat -> result.copy(stats = stats)
-            is OpenTheoryResult.Unknown -> result.copy(stats = stats)
-        }.withSourceSemantics(sourceSemantics)
+        return result.withStats(result.stats.copy(smt = state.smt.snapshot())).withSourceSemantics(sourceSemantics)
     }
 
     private fun solvePrepared(params: TheoryParams, state: OpenTheorySolveState): OpenTheoryResult =

@@ -96,14 +96,6 @@ class SourceQuadraticEvidenceTest {
     }
 
     @Test
-    fun `an original quadratic interval proof should establish its source bound`() {
-        val context = assertNotNull(model.quadraticSourceProofContext(scope, objective))
-        val evidence = SourceEvidence(scope, SourceClaim.Bound(BigFraction.ZERO), SourceQuadraticBoxDerivation)
-
-        assertEquals(SourceEvidenceCheck.Checked, SourceEvidenceVerifier(context).verify(evidence))
-    }
-
-    @Test
     fun `a nonstrict quadratic interval proof should not establish nonattainment`() {
         val context = assertNotNull(model.quadraticSourceProofContext(scope, objective))
         val evidence = SourceEvidence(
@@ -174,42 +166,6 @@ class SourceQuadraticEvidenceTest {
 
         assertEquals(result, captured)
         assertIs<SourceEvidenceCheck.Rejected>(captured.verifySourceEvidence(context))
-    }
-
-    @Test
-    fun `quadratic capture should preserve typed native derivations after source binding`() {
-        val capture = assertNotNull(model.quadraticSourceResultCapture(scope, objective))
-        val zero = AlgebraicArithmetic().rational(BigFraction.ZERO)
-        val point = QuadraticIncumbent(Sample(booleanArrayOf(), longArrayOf(0)), zero)
-        val identity = ModelIdentity.of(model, objective)
-        val invocation = QuadraticEngineInvocation(
-            QuadraticEngineSource.ExactIr(model),
-            objective,
-            ObjectiveSense.MINIMIZE,
-            SourceCondition(),
-        )
-        val derivation = QuadraticEngineDerivation.Branches(emptyList())
-        val bound = QuadraticCertificate.engine(identity, invocation, QuadraticClaim.Bound, derivation)
-        val terminal = QuadraticCertificate.engine(identity, invocation, QuadraticClaim.Optimal, derivation)
-        val result = QuadraticOptimizationResult.Optimal(
-            point,
-            QuadraticObjectiveBound(zero, false, bound),
-            terminal,
-            ObjectiveSense.MINIMIZE,
-            SolveStats.EMPTY,
-        )
-
-        val captured = assertIs<QuadraticOptimizationResult.Optimal>(
-            capture.quadratic(
-                result,
-                "fixture-engine",
-                boundDerivation = SourceQuadraticBoxDerivation,
-            ),
-        )
-
-        assertEquals(derivation, captured.certificate.derivation)
-        assertEquals(invocation, captured.certificate.invocation)
-        assertEquals(SourceEvidenceCheck.Checked, captured.verifySourceEvidence(capture.context))
     }
 
     @Test

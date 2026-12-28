@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.ir.intdomain.boundRestrictionWork
+import com.eignex.klause.presolve.PresolveShared.fitsHalfLong
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RowGcds
 import com.eignex.klause.util.ceilDivLong
@@ -73,8 +74,6 @@ internal data class RowSweepOptions(
 // Bool/Int bound tightening, GCD reduction with bounded-integer coefficient clamping, and
 // Diophantine modular tightening in one fused visit.
 internal object MatrixRowSweep {
-    private const val HALF_LONG_LIMIT = 1L shl 31
-
     fun sweep(
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
@@ -85,15 +84,15 @@ internal object MatrixRowSweep {
         if (control.presolveStopped()) return MatrixPassResult.INTERRUPTED
 
         val savedCursor = cursor.copy()
-        val slotLogStart = matrix.changeLog.slotLogSize
-        val boolLogStart = matrix.changeLog.boolColLogSize
-        val intLogStart = matrix.changeLog.intColLogSize
-        val realLogStart = matrix.changeLog.realColLogSize
+        val start = matrix.syncedCursor()
+
+        fun changedSinceStart(): Boolean = matrix.infeasible ||
+            !matrix.changeLog.unchangedSince(start, bools = true, ints = true, reals = true)
 
         fun interruptedSweep(): MatrixPassResult {
             cursor.restoreFrom(savedCursor)
             return MatrixPassResult(
-                changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
+                changed = changedSinceStart(),
                 infeasible = matrix.infeasible,
                 interrupted = true,
             )
@@ -114,7 +113,6 @@ internal object MatrixRowSweep {
             }
 
             fun enqueue(slot: Int) {
-                if (!matrix.isLive(slot)) return
                 if (!isSweepSlot(matrix, slot)) return
                 ensureCapacity(slot)
                 if (queued[slot] || visitCounts[slot] >= options.maxRevisitsPerRow) return
@@ -243,8 +241,7 @@ internal object MatrixRowSweep {
             }
 
             // Watch cursor tracks mutations caused during this sweep so newly dirtied rows cascade to fixpoint.
-            val watch = MatrixChangeCursor()
-            matrix.syncCursor(watch)
+            val watch = matrix.syncedCursor()
 
             var head = 0
             while ((head < queue.size || pinnedBoolHead < pinnedBoolQueue.size) && !matrix.infeasible) {
@@ -274,31 +271,20 @@ internal object MatrixRowSweep {
 
             matrix.syncCursor(cursor)
             return MatrixPassResult(
-                changed = hasChangedSince(matrix, slotLogStart, boolLogStart, intLogStart, realLogStart),
+                changed = changedSinceStart(),
                 infeasible = matrix.infeasible,
                 interrupted = false,
             )
         }
     }
 
-    private fun isSweepSlot(matrix: PresolveMatrix, slot: Int): Boolean {
+    fun isSweepSlot(matrix: PresolveMatrix, slot: Int): Boolean {
+        if (!matrix.isLive(slot)) return false
         if (matrix.isRow(slot)) return true
         val factor = matrix.factorOrNull(slot) ?: return false
         if (factor is Clause) return false
         return matrix.isIndicatorSlot(slot) || factor.linearForm != null
     }
-
-    private fun hasChangedSince(
-        matrix: PresolveMatrix,
-        slotStart: Int,
-        boolStart: Int,
-        intStart: Int,
-        realStart: Int,
-    ): Boolean = matrix.infeasible ||
-        matrix.changeLog.slotLogSize > slotStart ||
-        matrix.changeLog.boolColLogSize > boolStart ||
-        matrix.changeLog.intColLogSize > intStart ||
-        matrix.changeLog.realColLogSize > realStart
 
     private sealed interface RowOutcome {
         data object Infeasible : RowOutcome
@@ -481,7 +467,7 @@ internal object MatrixRowSweep {
         val columns = matrix.columns
         val n = row.size
         if (row.hasLower && row.hasUpper && row.lower > row.upper) {
-            return handleViolatedRow(matrix, row, scan)
+            return settleRow(matrix, row, holds = false, scan)
         }
 
         var minSum = 0L
@@ -521,9 +507,9 @@ internal object MatrixRowSweep {
 
         if (row.excluded) {
             val vacuous = (infMinCount == 0 && minSum > row.lower) || (infMaxCount == 0 && maxSum < row.lower)
-            if (vacuous) return handleVacuousRow(matrix, row, scan)
+            if (vacuous) return settleRow(matrix, row, holds = true, scan)
             if (infMinCount == 0 && infMaxCount == 0 && minSum == row.lower && maxSum == row.lower) {
-                return handleViolatedRow(matrix, row, scan)
+                return settleRow(matrix, row, holds = false, scan)
             }
             return RowOutcome.Keep(row)
         }
@@ -531,13 +517,13 @@ internal object MatrixRowSweep {
         val lowerViolated = row.hasLower && infMaxCount == 0 && maxSum < row.lower
         val upperViolated = row.hasUpper && infMinCount == 0 && minSum > row.upper
         if (lowerViolated || upperViolated) {
-            return handleViolatedRow(matrix, row, scan)
+            return settleRow(matrix, row, holds = false, scan)
         }
 
         val lowerVacuous = !row.hasLower || (infMinCount == 0 && minSum >= row.lower)
         val upperVacuous = !row.hasUpper || (infMaxCount == 0 && maxSum <= row.upper)
         if (lowerVacuous && upperVacuous) {
-            return handleVacuousRow(matrix, row, scan)
+            return settleRow(matrix, row, holds = true, scan)
         }
 
         if (!row.isUnconditional) return RowOutcome.Keep(row)
@@ -566,10 +552,6 @@ internal object MatrixRowSweep {
             (upperHolds && tightenSide(isUpper = false, maxSum, termMax, infMaxCount, infMaxIdx))
         return if (upperHolds && lowerHolds) RowOutcome.Keep(outRow) else RowOutcome.Infeasible
     }
-
-    // Whether the source tolerance alone (without row equilibration) admits non-exact integers.
-    private fun MatrixColumns.toleranceAdmitsIntegers(): Boolean =
-        semantics.relaxesRows(0) && (absTolerance >= 0.5 || relTolerance > 0.0)
 
     // Whether the Bool or Int term [ref] has a finite end on the given side.
     private fun MatrixColumns.hasEnd(ref: Int, lower: Boolean): Boolean = Term.isBool(ref) ||
@@ -735,7 +717,7 @@ internal object MatrixRowSweep {
         if (!row.excluded && lower != null && upper != null) {
             val cmp = numbers.compare(lower, upper)
             if (cmp > 0 || (cmp == 0 && (row.lowerStrict || row.upperStrict))) {
-                return handleViolatedRow(matrix, row, scan)
+                return settleRow(matrix, row, holds = false, scan)
             }
         }
         val min = ActivityEnd(numbers, row.size)
@@ -753,8 +735,8 @@ internal object MatrixRowSweep {
         if (row.excluded) {
             return when {
                 (minToLower != null && minToLower > 0) || (maxToLower != null && maxToLower < 0) ->
-                    handleVacuousRow(matrix, row, scan)
-                minToLower == 0 && maxToLower == 0 -> handleViolatedRow(matrix, row, scan)
+                    settleRow(matrix, row, holds = true, scan)
+                minToLower == 0 && maxToLower == 0 -> settleRow(matrix, row, holds = false, scan)
                 else -> RowOutcome.Keep(row)
             }
         }
@@ -762,13 +744,13 @@ internal object MatrixRowSweep {
         val maxToUpper = max.compareTo(upper)
         val lowerViolated = maxToLower != null && (maxToLower < 0 || (row.lowerStrict && maxToLower == 0))
         val upperViolated = minToUpper != null && (minToUpper > 0 || (row.upperStrict && minToUpper == 0))
-        if (lowerViolated || upperViolated) return handleViolatedRow(matrix, row, scan)
+        if (lowerViolated || upperViolated) return settleRow(matrix, row, holds = false, scan)
 
         val lowerVacuous = lower == null ||
             (minToLower != null && (minToLower > 0 || (!row.lowerStrict && minToLower == 0)))
         val upperVacuous = upper == null ||
             (maxToUpper != null && (maxToUpper < 0 || (!row.upperStrict && maxToUpper == 0)))
-        if (lowerVacuous && upperVacuous) return handleVacuousRow(matrix, row, scan)
+        if (lowerVacuous && upperVacuous) return settleRow(matrix, row, holds = true, scan)
 
         if (!row.isUnconditional) return RowOutcome.Keep(row)
 
@@ -854,8 +836,8 @@ internal object MatrixRowSweep {
         val effUpperScale = maxOf(upperDivScale, equilScale)
         if (!effLowerScale.isFinite() || !effUpperScale.isFinite()) return RowOutcome.Keep(row)
 
-        val min = NumericalEnd(n)
-        val max = NumericalEnd(n)
+        val min = RowActivityEnd(n)
+        val max = RowActivityEnd(n)
         for (k in 0 until n) {
             if ((k and (ROW_SWEEP_POLL_STRIDE - 1)) == 0 && scan.poll()) return RowOutcome.Interrupted
             val ref = row.refs[k]
@@ -876,7 +858,7 @@ internal object MatrixRowSweep {
 
         if (row.excluded) {
             if (!lo.isFinite()) return RowOutcome.Keep(row)
-            return if (least > lo || greatest < lo) handleVacuousRow(matrix, row, scan) else RowOutcome.Keep(row)
+            return if (least > lo || greatest < lo) settleRow(matrix, row, holds = true, scan) else RowOutcome.Keep(row)
         }
 
         val absTol = columns.absTolerance
@@ -899,19 +881,19 @@ internal object MatrixRowSweep {
         } else {
             leastFeasible > hi + (upperSlack + relTol * min.magnitude)
         }
-        if (lowerViolated || upperViolated) return handleViolatedRow(matrix, row, scan)
+        if (lowerViolated || upperViolated) return settleRow(matrix, row, holds = false, scan)
 
         // Vacuousness uses zero slack so nominal constraints are never weakened.
         val lowerVacuous = !hasLo || if (row.lowerStrict) least > lo else least >= lo
         val upperVacuous = !hasHi || if (row.upperStrict) greatest < hi else greatest <= hi
-        if (lowerVacuous && upperVacuous) return handleVacuousRow(matrix, row, scan)
+        if (lowerVacuous && upperVacuous) return settleRow(matrix, row, holds = true, scan)
 
         if (!row.isUnconditional || !canRefuteRel) return RowOutcome.Keep(row)
 
         val remainder = DoubleArray(4)
 
         // A lower side is tightened as the upper side of the negated row, whose rounding mirrors it exactly.
-        fun tightenSide(end: NumericalEnd, bound: Double, slack: Double, isUpper: Boolean): Boolean {
+        fun tightenSide(end: RowActivityEnd, bound: Double, slack: Double, isUpper: Boolean): Boolean {
             val sign = if (isUpper) 1.0 else -1.0
             for (k in end.tightenable) {
                 if (matrix.infeasible) return false
@@ -940,88 +922,6 @@ internal object MatrixRowSweep {
         }
         val dropsSide = hasLo && hasHi && (lowerVacuous || upperVacuous)
         return RowOutcome.Keep(if (dropsSide) row.withoutSide(dropLower = lowerVacuous) else row)
-    }
-
-    // One end of a row's activity in binary64, with the summed term magnitudes and real column bound slacks
-    // that its rounding error and source-feasible envelope grow with.
-    private class NumericalEnd(size: Int) {
-        private val terms = DoubleArray(size)
-        private val boundSlacks = DoubleArray(size)
-        private var sum = 0.0
-        private var boundSlackSum = 0.0
-        private var infCount = 0
-        private var infIdx = -1
-        var magnitude = 0.0
-            private set
-
-        private val overflows: Boolean get() = !sum.isFinite() || !magnitude.isFinite() || !boundSlackSum.isFinite()
-
-        fun add(k: Int, term: Double, boundSlack: Double) {
-            if (term.isFinite()) {
-                terms[k] = term
-                boundSlacks[k] = boundSlack
-                sum += term
-                magnitude += abs(term)
-                boundSlackSum += boundSlack
-            } else {
-                infCount++
-                infIdx = k
-            }
-        }
-
-        // This end moved outward by its rounding error, or infinite when it has no finite sum.
-        fun outward(gamma: Double, sign: Double): Double {
-            if (infCount > 0 || overflows) return sign * Double.POSITIVE_INFINITY
-            return sum + sign * (gamma * magnitude + RELAXED_ROUNDING_ERROR_FLOOR)
-        }
-
-        // This end moved outward by both rounding error and every finite real column's bound slack.
-        fun outwardWithBoundSlack(gamma: Double, sign: Double): Double {
-            if (infCount > 0 || overflows) return sign * Double.POSITIVE_INFINITY
-            return sum + sign * (boundSlackSum * (1.0 + gamma) + gamma * magnitude + RELAXED_ROUNDING_ERROR_FLOOR)
-        }
-
-        // The terms that the others leave a finite remainder for.
-        val tightenable: IntRange
-            get() = when {
-                overflows || infCount > 1 -> IntRange.EMPTY
-                infCount == 1 -> infIdx..infIdx
-                else -> terms.indices
-            }
-
-        // Writes [sumWithout, magWithout, slackWithout, errMag] for all terms except k.
-        // Recomputes directly when term k dominates the sum or bound-slack sum (at most twice per row, so O(n)
-        // total across the row), eliminating catastrophic cancellation when a real column carries a huge bound.
-        fun remainderWithout(k: Int, out: DoubleArray) {
-            if (infCount == 1) {
-                out[0] = sum
-                out[1] = magnitude
-                out[2] = boundSlackSum
-                out[3] = magnitude
-                return
-            }
-            if (abs(terms[k]) <= 0.5 * magnitude && boundSlacks[k] <= 0.5 * boundSlackSum) {
-                out[0] = sum - terms[k]
-                out[1] = (magnitude - abs(terms[k])).coerceAtLeast(0.0)
-                out[2] = (boundSlackSum - boundSlacks[k]).coerceAtLeast(0.0)
-                out[3] = magnitude
-                return
-            }
-            var s = 0.0
-            var m = 0.0
-            var b = 0.0
-            for (j in terms.indices) {
-                if (j == k) continue
-                val t = terms[j]
-                s += t
-                m += abs(t)
-                b += boundSlacks[j]
-            }
-            out[0] = s
-            out[1] = m
-            out[2] = b
-            out[3] = m
-        }
     }
 
     private fun tightenNumericalTerm(
@@ -1055,16 +955,11 @@ internal object MatrixRowSweep {
         return !matrix.infeasible
     }
 
-    private fun handleViolatedRow(matrix: PresolveMatrix, row: MatrixRow, scan: PresolveScan): RowOutcome {
-        if (row.isUnconditional) return RowOutcome.Infeasible
-        matrix.pinBool(row.activator, false, scan)
-        return if (matrix.infeasible) RowOutcome.Infeasible else RowOutcome.Tombstone
-    }
-
-    private fun handleVacuousRow(matrix: PresolveMatrix, row: MatrixRow, scan: PresolveScan): RowOutcome {
-        if (row.isUnconditional) return RowOutcome.Tombstone
-        matrix.pinBool(row.activator, true, scan)
-        return if (matrix.infeasible) RowOutcome.Infeasible else RowOutcome.Tombstone
+    // Settles a row whose comparison [holds] for every value its columns admit, or for none.
+    private fun settleRow(matrix: PresolveMatrix, row: MatrixRow, holds: Boolean, scan: PresolveScan): RowOutcome {
+        if (!row.isUnconditional) matrix.pinBool(row.activator, holds, scan)
+        val infeasible = if (row.isUnconditional) !holds else matrix.infeasible
+        return if (infeasible) RowOutcome.Infeasible else RowOutcome.Tombstone
     }
 
     // --- Rule (c): GCD reduction and bounded-integer / knapsack coefficient clamping ---
@@ -1300,17 +1195,9 @@ internal object MatrixRowSweep {
             if (mod <= 1L) continue
             val ref = row.refs[j]
             if (Term.isBool(ref)) {
-                val boolVar = Lit.variable(Term.lit(ref))
-                val ok0 = 0L == root
-                val ok1 = (1L % mod) == root
-                if (!ok0 && !ok1) {
-                    matrix.markInfeasible()
-                    return true
-                }
-                if (!ok0) matrix.pinBool(boolVar, true, scan)
-                else if (!ok1) matrix.pinBool(boolVar, false, scan)
-                if (matrix.infeasible) return true
-                continue
+                if (pinAdmitted(matrix, ref, admitsFalse = root == 0L, admitsTrue = root == 1L % mod, scan)) continue
+                matrix.markInfeasible()
+                return true
             }
             val v = Term.intVar(ref)
             val spanCap = matrix.tuning.domainCarveSpanCap
@@ -1318,8 +1205,8 @@ internal object MatrixRowSweep {
             val live = dom?.spanOrNull(spanCap)
             val curLo = if (columns.hasIntLower(v)) columns.intLower(v) else null
             val curHi = if (columns.hasIntUpper(v)) columns.intUpper(v) else null
-            val nextLo = curLo?.let { addExactOrNull(it, floorMod(root - floorMod(it, mod), mod)) }
-            val nextHi = curHi?.let { addExactOrNull(it, -floorMod(floorMod(it, mod) - root, mod)) }
+            val nextLo = curLo?.let { addExactOrNull(it, (root - it.mod(mod)).mod(mod)) }
+            val nextHi = curHi?.let { addExactOrNull(it, -(it.mod(mod) - root).mod(mod)) }
             val loChanged = curLo != null && (nextLo == null || nextLo > curLo)
             val hiChanged = curHi != null && (nextHi == null || nextHi < curHi)
             if (dom != null && live == null && (loChanged || hiChanged)) {
@@ -1358,7 +1245,7 @@ internal object MatrixRowSweep {
                     val end = minOf(scanned + ROW_SWEEP_POLL_STRIDE, updatedLive.size)
                     for (k in scanned until end) {
                         val x = updatedLive.valueAt(k)
-                        if (floorMod(x, mod) != root) remove.add(x)
+                        if (x.mod(mod) != root) remove.add(x)
                     }
                     scan.charge((end - scanned).toLong())
                     if (scan.isCancelled()) return false
@@ -1373,16 +1260,9 @@ internal object MatrixRowSweep {
         return true
     }
 
-    private fun fitsHalfLong(v: Long): Boolean = v > -HALF_LONG_LIMIT && v < HALF_LONG_LIMIT
-
-    private fun floorMod(x: Long, m: Long): Long {
-        val r = x % m
-        return if (r < 0L) r + m else r
-    }
-
     // Solves a * x = b (mod m) as x = root (mod mod), or returns null when unsolvable.
     private fun solveCongruence(a: Long, b: Long, m: Long): Pair<Long, Long>? {
-        val aMod = floorMod(a, m)
+        val aMod = a.mod(m)
         var oldR = aMod
         var r = m
         var oldS = 1L
@@ -1397,14 +1277,18 @@ internal object MatrixRowSweep {
             s = tS
         }
         val g = oldR
-        val bMod = floorMod(b, m)
+        val bMod = b.mod(m)
         if (g == 0L || bMod % g != 0L) return null
         val mod = m / g
-        val sMod = floorMod(oldS, mod)
+        val sMod = oldS.mod(mod)
         val root = (sMod * ((bMod / g) % mod)) % mod
         return root to mod
     }
 }
+
+// Whether the source tolerance alone (without row equilibration) admits non-exact integers.
+internal fun MatrixColumns.toleranceAdmitsIntegers(): Boolean =
+    semantics.relaxesRows(0) && (absTolerance >= 0.5 || relTolerance > 0.0)
 
 // The largest x with `x <= rhs + relTol * |x|`, rounded outward.
 internal fun adjustForRelTol(rhs: Double, relTol: Double): Double {

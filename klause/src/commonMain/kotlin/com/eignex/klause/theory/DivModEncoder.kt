@@ -3,8 +3,6 @@ package com.eignex.klause.theory
 import com.eignex.klause.factor.arithmetic.DivMod
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.SourceIntId
-import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.lowering.polynomialRow
 import com.eignex.klause.lowering.wideDivModRows
 
 internal fun divModEncoder(factor: DivMod, target: EncodingTarget): Encoder = when {
@@ -14,18 +12,7 @@ internal fun divModEncoder(factor: DivMod, target: EncodingTarget): Encoder = wh
             null
         }
         EncodingTarget.POLYNOMIAL -> Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
-            encoding.polynomial(
-                PolynomialRealFormula.And(
-                    wideDivModRows(view as DivMod).map { row ->
-                        polynomialRow(
-                            row,
-                            { encoding.integer(SourceIntId(it)) },
-                            { encoding.real(SourceRealId(it)) },
-                            encoding::conditional,
-                        )
-                    },
-                ),
-            )
+            encoding.polynomial(PolynomialRealFormula.And(wideDivModRows(view as DivMod).map(encoding::polynomialRow)))
             null
         }
         else -> Encoder(EncoderSupport.UNSUPPORTED)

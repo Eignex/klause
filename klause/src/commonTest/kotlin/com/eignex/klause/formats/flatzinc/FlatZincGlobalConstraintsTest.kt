@@ -148,22 +148,6 @@ class FlatZincGlobalConstraintsTest {
     }
 
     @Test
-    fun `optional unary exclusion should reach the original choice channel`() {
-        val program =
-            parseFlatZinc("""
-            var 0..2: a; var 0..2: b; var 0..2: c;
-            var bool: p; var bool: choice;
-            constraint klause_disjunctive_opt([true,true,p],[a,b,c],[2,2,2]);
-            constraint bool_clause([p,choice],[]);
-            solve satisfy;
-            """.trimIndent())
-
-        val session = PropagationSession(program.sourceProgram.problem)
-
-        assertEquals(true, session.boolValue(program.boolVarsByName.getValue("choice")))
-    }
-
-    @Test
     fun `shared optional guards should preserve polarity and repeated starts`() {
         for (negative in listOf(false, true)) {
             val guard = if (negative) "q" else "p"

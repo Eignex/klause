@@ -20,6 +20,7 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.reifiedRealRow
 import com.eignex.klause.solver.pipeline.linear.search
+import com.eignex.klause.solver.pipeline.linear.theory
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ClauseSearchComponent
 import com.eignex.klause.solver.search.ComponentResult
@@ -107,26 +108,6 @@ class QfLiraSolverHintsTest {
 
             assertEquals(true, hints.preferredBool(0))
             assertEquals(false, hints.preferredBool(2))
-        }
-    }
-
-    @Test
-    fun `interrupted integer point preparation should retain its registration debit`() {
-        var stopped = false
-        var charged = 0L
-        val stop = object : ExecutionControl() {
-            override fun isCancelled(): Boolean = stopped
-            override val accounting: WorkMeter get() = WorkMeter {
-                charged += it
-                stopped = true
-            }
-        }
-        ExactLiraSearchComponent(partialModel()).use { component ->
-            assertNull(component.partialPointHints(stop, defaultOpening = true))
-
-            assertTrue(charged > 0L)
-            assertTrue(stopped)
-            assertEquals(false, component.partialPointHintAvailable())
         }
     }
 
@@ -315,30 +296,6 @@ class QfLiraSolverHintsTest {
 
             assertNull(hints.preferredBool(0))
             assertNull(session.boolValue(0))
-        }
-    }
-
-    @Test
-    fun `containing cancellation should withhold hints under a separate theory token`() {
-        for (integerOnly in listOf(false, true)) {
-            var cancelled = false
-            val model = if (integerOnly) partialModel() else cappedAtZero()
-            ExactLiraSearchComponent(model).use { component ->
-                val hints = component.pointHints(defaultOpening = integerOnly)
-                component.useSolveStop(ExecutionControl.Never)
-                val session = SearchSession(
-                    listOf(component),
-                    cancellation = ExecutionControl { cancelled },
-                    atoms = SearchAtomRegistry(model.numBoolVars),
-                )
-                assertIs<ComponentResult.Consistent>(session.initialize())
-                assertEquals(!integerOnly, hints.preferredBool(0))
-
-                cancelled = true
-
-                assertNull(hints.preferredBool(0))
-                assertNull(session.boolValue(0))
-            }
         }
     }
 

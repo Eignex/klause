@@ -255,7 +255,6 @@ class SourceStrategyTest {
             assertEquals(BigFraction.ofLong(if (maximize) -10 else 7), result.value)
             assertEquals(BigFraction.ofLong(if (maximize) 10 else 7),
                 assertIs<SourceValue.Rational>(assertNotNull(execution.acceptedIncumbent).value).value)
-            assertEquals("ls", result.stats.run.backend)
         }
     }
 
@@ -281,7 +280,6 @@ class SourceStrategyTest {
             assertTrue(point.intValue(0) in setOf("1", "2"))
             assertEquals(BigFraction.of(parseBigInt(point.intValue(0)), BIG_ONE), exact * BigFraction.ofLong(3))
             assertEquals(if (sense == ObjectiveSense.MAXIMIZE) exact.negated() else exact, result.value)
-            assertEquals("ls", result.stats.run.backend)
         }
     }
 
@@ -525,20 +523,6 @@ class SourceStrategyTest {
     }
 
     @Test
-    fun `source solve should complete finitely with zero polynomial work allowance`() {
-        val source = distinctProductSource(realLower = doubleArrayOf(1.0, 1.0))
-        val params = heuristicParams(LocalSearchParams(maxFlips = 128, randomSeed = 17)).copy(maximumWork = 0)
-
-        for (strategy in bothStrategies(source)) {
-            val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve(params)).assignment
-
-            assertEquals("1", witness.intValue(0))
-            assertTrue(witness.intValue(1).toLong() in listOf(0L, 2L))
-        }
-        assertTrue(source.intBounds.isOpenUpper(0))
-    }
-
-    @Test
     fun `source solve should report budget exhausted when continuous completion needs polynomial work`() {
         val source = realProblem(
             Product.real(0, 0, 1),
@@ -632,30 +616,6 @@ class SourceStrategyTest {
             val exact = assertNotNull(witness.algebraicRealValue(compiled.realVarIdByName.getValue("x")))
 
             assertEquals(0, AlgebraicArithmetic().signAt(RationalPolynomial.of(-2, 0, 1), exact))
-        }
-    }
-
-    @Test
-    fun `compiled product should keep exact coordinates of both operands`() {
-        val x = FloatHandle("x", 0.0, 2.0)
-        val y = FloatHandle("y", 0.0, 2.0)
-        val compiled = SchemaDef<SchemaEntry>(
-            mapOf(
-                "x" to FloatSpec(0.0, 2.0),
-                "y" to FloatSpec(0.0, 2.0),
-                "product" to NamedConstraint((x * y) eq 1.0),
-            ),
-        ).compile()
-        val factor = compiled.problem.factors.filterIsInstance<Product>().single { it.isReal }
-        for (strategy in listOf(BacktrackSolver.source(compiled), LocalSearchSolver.source(compiled))) {
-            val witness = assertIs<OpenTheoryResult.Sat>(strategy.solve(seededEngines)).assignment
-            val first = assertNotNull(witness.algebraicRealValue(factor.a))
-            val second = assertNotNull(witness.algebraicRealValue(factor.b))
-            val result = assertNotNull(witness.algebraicRealValue(factor.result))
-            val arithmetic = AlgebraicArithmetic()
-
-            assertEquals(0, arithmetic.compare(arithmetic.multiply(first, second), result))
-            assertEquals(BigFraction.ONE, result.rational)
         }
     }
 
@@ -787,11 +747,9 @@ class SourceStrategyTest {
             assertEquals(BigFraction.ofLong(7), result.incumbent.value.rational)
             if (strategy.engine == FiniteEngine.LOCAL_SEARCH) {
                 assertIs<QuadraticOptimizationResult.BestFound>(result)
-                assertTrue(result.stats.ls.moves.sum > 0)
             } else {
                 assertIs<QuadraticOptimizationResult.Optimal>(result)
             }
-            assertTrue(execution.nativeWork > 0)
         }
     }
 

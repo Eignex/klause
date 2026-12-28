@@ -22,18 +22,14 @@ internal class AbsInvariant(private val operand: Int, private val result: Int) :
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val input = state.assignment.intValue(operand)
         val output = state.assignment.intValue(result)
-        fun propose(variable: Int, value: Long) {
-            if (value != state.assignment.intValue(variable) && value in state.rootDomains[variable] &&
-                score(state, variable, value) <= score(state)
-            ) {
-                sink.addChannelingIntSet(state, variable, value)
-            }
-        }
-        if (input != Long.MIN_VALUE) propose(result, abs(input))
+        val current = score(state)
+        if (input != Long.MIN_VALUE) sink.propose(state, result, abs(input), current)
         if (output >= 0L) {
-            propose(operand, output)
-            if (output != 0L) propose(operand, -output)
+            sink.propose(state, operand, output, current)
+            if (output != 0L) sink.propose(state, operand, -output, current)
         }
-        if (operand == result && input < 0L) propose(operand, state.rootDomains[operand].clamp(0L))
+        if (operand == result && input < 0L) {
+            sink.propose(state, operand, state.rootDomains[operand].clamp(0L), current)
+        }
     }
 }

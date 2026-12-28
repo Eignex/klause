@@ -8,11 +8,14 @@ import kotlin.random.Random
 /**
  * Largest regret first (MiniZinc's `max_regret`): the free variable with the greatest gap between the two
  * smallest values in its domain. Free bools have regret `1`. Ties keep the earliest variable (bools
- * precede ints). Domain-only, unlike the objective-weighted [MaxRegret], so it applies to satisfaction too.
+ * precede ints). Domain-only, so it applies to satisfaction too.
  */
 object DomainMaxRegret : VariableSelector {
     override fun fresh() = this
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? =
-        pickByDomainMetric(session, maximize = true, boolScore = 1L) { saturatedSub(it.higher(it.min), it.min) }
+        session.highestOpenVariable(boolScore = { 1L }) {
+            val d = session.intDomain(it)
+            saturatedSub(d.higher(d.min), d.min)
+        }
 }

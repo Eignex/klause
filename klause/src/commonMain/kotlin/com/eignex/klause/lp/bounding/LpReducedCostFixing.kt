@@ -35,6 +35,7 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.pollStop
+import com.eignex.klause.util.toLongOrNull
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
@@ -148,8 +149,7 @@ private fun LpEngine.applyRowBounds(
         val result = when {
             bool && ((threshold < minimum && certificate.upper) ||
                 (threshold > maximum && !certificate.upper)) -> {
-                sink.lp.observePrune()
-                LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+                sink.observeBoundPrune()
                 return true
             }
             bool -> session.implyBool(variable, !certificate.upper)
@@ -159,8 +159,7 @@ private fun LpEngine.applyRowBounds(
             else -> session.implyIntAtLeast(variable, threshold)
         }
         if (result is PropagationResult.Unsat) {
-            sink.lp.observePrune()
-            LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+            sink.observeBoundPrune()
             return true
         }
         if (learn) lpNogoods?.let { pool ->
@@ -180,8 +179,7 @@ private fun LpEngine.applyRowBounds(
             }
             if (learned is PropagationResult.Unsat
             ) {
-                sink.lp.observePrune()
-                LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+                sink.observeBoundPrune()
                 return true
             }
         }
@@ -189,6 +187,13 @@ private fun LpEngine.applyRowBounds(
         onFix()
     }
     return false
+}
+
+internal fun SolveStatsSink.observeBoundPrune(
+    observer: LpCertificationObserver = lp.certificationObserver(LpRoute.NODE),
+) {
+    lp.observePrune()
+    LpClaim.BOUND.consumed(observer)
 }
 
 internal inline fun observeNodeFixing(sink: SolveStatsSink, phase: LpSolvePhase, body: () -> Boolean): Boolean {
@@ -333,46 +338,30 @@ internal fun LpEngine.applySparseReducedCostFixing(
         // The gap was checked non-negative above, so dMax ≥ 0 and a fixing never crosses its own minimizing endpoint.
         // An unassigned Boolean's endpoint lies in its live [0, 1], so only an integer whose live domain tightened past
         // the certificate's endpoint can empty here.
+        // A positive reduced cost is minimized at the certificate model's lower endpoint, a negative one at its upper.
+        val upper = sign > 0
+        val threshold = try {
+            if (upper) addExact(endpoint, dMax) else subExact(endpoint, dMax)
+        } catch (_: CheckedLongOverflowException) {
+            continue
+        }
+        if (if (upper) threshold >= liveMax else threshold <= liveMin) continue
+        if (canLearn && !isBool && (if (upper) threshold < liveMin else threshold > liveMax)) {
+            // A bound crossing the live opposite one refutes the node; its reason and that opposite bound's literal,
+            // both false now, form the clause.
+            val opposite = if (upper) session.boundGeLit(varId, threshold + 1L, positive = false)
+            else session.boundLeLit(varId, threshold - 1L, positive = false)
+            nodeConflictClause = reasonSupport.reasonFor(col) + opposite
+            sink.observeBoundPrune()
+            return true
+        }
         val res = when {
-            // A positive reduced cost is minimized at the certificate model's lower endpoint.
-            sign > 0 -> {
-                val hi = try {
-                    addExact(endpoint, dMax)
-                } catch (_: CheckedLongOverflowException) {
-                    continue
-                }
-                if (hi >= liveMax) continue
-                if (canLearn && !isBool && hi < liveMin) {
-                    return emptiedDomain(sink, reasonSupport, col, session.boundGeLit(varId, hi + 1L, positive = false))
-                }
-                when {
-                    isBool && canLearn -> session.implyBoolWithPremises(varId, false, reasonSupport.premisesFor(col))
-                    isBool -> session.implyBool(varId, false)
-                    canLearn -> session.implyIntAtMostWithPremises(varId, hi, reasonSupport.premisesFor(col))
-                    else -> session.implyIntAtMost(varId, hi)
-                }
-            }
-
-            // A negative reduced cost is minimized at the certificate model's upper endpoint.
-            sign < 0 -> {
-                val lo = try {
-                    subExact(endpoint, dMax)
-                } catch (_: CheckedLongOverflowException) {
-                    continue
-                }
-                if (lo <= liveMin) continue
-                if (canLearn && !isBool && lo > liveMax) {
-                    return emptiedDomain(sink, reasonSupport, col, session.boundLeLit(varId, lo - 1L, positive = false))
-                }
-                when {
-                    isBool && canLearn -> session.implyBoolWithPremises(varId, true, reasonSupport.premisesFor(col))
-                    isBool -> session.implyBool(varId, true)
-                    canLearn -> session.implyIntAtLeastWithPremises(varId, lo, reasonSupport.premisesFor(col))
-                    else -> session.implyIntAtLeast(varId, lo)
-                }
-            }
-
-            else -> continue
+            isBool && canLearn -> session.implyBoolWithPremises(varId, !upper, reasonSupport.premisesFor(col))
+            isBool -> session.implyBool(varId, !upper)
+            upper && canLearn -> session.implyIntAtMostWithPremises(varId, threshold, reasonSupport.premisesFor(col))
+            upper -> session.implyIntAtMost(varId, threshold)
+            canLearn -> session.implyIntAtLeastWithPremises(varId, threshold, reasonSupport.premisesFor(col))
+            else -> session.implyIntAtLeast(varId, threshold)
         }
         if (!cutUseObserved) {
             observeCutUse(relaxation, cert, "REDUCED_COST_PROPAGATION")
@@ -380,8 +369,7 @@ internal fun LpEngine.applySparseReducedCostFixing(
         }
         if (res is PropagationResult.Unsat) {
             nodeLearned = res.learnedClause as? LearnedConstraint
-            sink.lp.observePrune()
-            LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+            sink.observeBoundPrune()
             return true
         }
         sink.lp.observeFix()
@@ -395,20 +383,6 @@ internal fun LpEngine.applySparseReducedCostFixing(
 internal fun LpEngine.heldCutoffImplies(improvingMax: BigFraction): Boolean {
     val held = heldObjectiveCutoff
     return !held.isNaN() && BigFraction.ofLong(held.toLong() - 1L) <= improvingMax
-}
-
-// A fixing whose bound crosses the live opposite bound refutes the node; its reason and the [opposite] bound literal,
-// both false now, form the clause.
-private fun LpEngine.emptiedDomain(
-    sink: SolveStatsSink,
-    reasons: ReducedCostFixingReasons,
-    col: Int,
-    opposite: Int,
-): Boolean {
-    nodeConflictClause = reasons.reasonFor(col) + opposite
-    sink.lp.observePrune()
-    LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
-    return true
 }
 
 internal fun LpEngine.singleObjectiveCeiling(
@@ -601,9 +575,7 @@ internal fun enclosingCutoff(bound: Double): BigFraction? {
 internal fun enclosingIntegralCutoff(bound: Double): Long? {
     if (!bound.isFinite()) return null
     val enclosed = if (abs(bound) >= MAX_EXACT_INTEGER_DOUBLE) bound.nextUp() else bound
-    val ceiling = ceil(enclosed)
-    if (!ceiling.isFinite() || ceiling < Long.MIN_VALUE.toDouble() || ceiling >= Long.MAX_VALUE.toDouble()) return null
-    return ceiling.toLong()
+    return ceil(enclosed).toLongOrNull()
 }
 
 internal fun LpEngine.sourceObjectiveCutoff(

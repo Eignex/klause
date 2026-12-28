@@ -4,6 +4,7 @@ import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
+import com.eignex.klause.lp.engine.ModelCut
 import com.eignex.klause.util.ExecutionControl
 import kotlin.math.abs
 

@@ -18,6 +18,7 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.shl
 import com.eignex.util.numbers.toLongExact
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
@@ -77,7 +78,9 @@ class GuardedIntegerSourceTest {
         assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
 
         assertEquals(1L, shared.intUpperBound(4))
-        assertTrue((native.learnedLifecycle()["learningIntegerConsumed"] ?: 0L) > 0L)
+        shared.popTo(0)
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(9, 11)))
+        assertEquals(2L, shared.intUpperBound(4))
     }
 
     @Test
@@ -115,11 +118,11 @@ class GuardedIntegerSourceTest {
         val cp = CpSearchComponent(native, intArrayOf(4, 7))
         val shared = startedSession(1, cp, decisions = listOf(SearchDecision.Bool(guard)))
         assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(4, 2)))
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
 
         assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
 
         assertEquals(1L, shared.intUpperBound(4))
-        assertTrue((native.learnedLifecycle()["learningIntegerConsumed"] ?: 0L) > 0L)
     }
 
     @Test
@@ -184,13 +187,41 @@ class GuardedIntegerSourceTest {
     }
 
     @Test
-    fun `distinct signed guards should withhold arithmetic resolution`() {
-        for (right in listOf(Lit.make(0, false), Lit.make(1, true))) {
-            val left = atMostRow(intArrayOf(0, 1), longArrayOf(1, 1), 3, guard = Lit.make(0, true))
-            val other = atMostRow(intArrayOf(1, 2), longArrayOf(-1, 1), 3, guard = right)
+    fun `complementary signed guards should withhold arithmetic resolution`() {
+        val left = atMostRow(intArrayOf(0, 1), longArrayOf(1, 1), 3, guard = Lit.make(0, true))
+        val other = atMostRow(intArrayOf(1, 2), longArrayOf(-1, 1), 3, guard = Lit.make(0, false))
 
-            assertNull(left.resolve(other, 1))
-        }
+        assertNull(left.resolve(other, 1))
+    }
+
+    @Test
+    fun `distinct non complementary guards should combine and refute a lone unassigned guard`() {
+        val g0 = Lit.make(0, true)
+        val g1 = Lit.make(1, true)
+        val left = atMostRow(intArrayOf(0, 1), longArrayOf(1, 1), 3, guard = g0)
+        val right = atMostRow(intArrayOf(1, 2), longArrayOf(-1, 1), 2, guard = g1)
+
+        val combined = assertNotNull(left.resolve(right, 1))
+
+        assertContentEquals(intArrayOf(g0, g1), combined.guards)
+        assertEquals(5L, combined.bound.toLongExact())
+        assertTrue(atMostRow(intArrayOf(0, 2), longArrayOf(1, 1), 5, guard = g0).subsumes(combined))
+        assertFalse(combined.subsumes(atMostRow(intArrayOf(0, 2), longArrayOf(1, 1), 5, guard = g0)))
+
+        val native = PropagationSession(Problem(2, 3,
+            arrayOf(IntDomain(0, 10), IntDomain(0, 10), IntDomain(0, 10)),
+            emptyArray()), pbLearning = false).apply { enableIntegerRowLearning() }
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(combined, lbd = 2))
+        assertIs<PropagationResult.Implied>(native.pinBool(0, true))
+        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(0, 4))
+        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(2, 2))
+        assertEquals(false, native.boolValue(1))
+
+        native.popToLevel(0)
+        assertIs<PropagationResult.Implied>(native.pinBool(0, false))
+        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(0, 4))
+        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(2, 2))
+        assertNull(native.boolValue(1))
     }
 
     @Test

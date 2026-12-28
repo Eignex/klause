@@ -91,7 +91,7 @@ private inline fun PropagationState.captureMark(visit: () -> Unit): PropagationS
 // bookkeeping is cleared: callers mark and undo only between propagation cycles, when it is idle.
 internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
     pendingFiniteMutation = null
-    replayVarUndo(mark.undoSize)
+    replayVarUndo(mark.undoSize, mayRetractRoot = mark.ltdvSize == 0)
     undo.truncateTo(mark.undoSize)
     restoreReversibleCells(mark.revSize)
     boolPinOrder.truncateTo(mark.pinOrderSize)
@@ -130,36 +130,52 @@ internal fun PropagationState.undoTo(mark: PropagationState.LevelMark) {
     currentFactor = -1
 }
 
+internal fun interface VariableUndoListener {
+    fun onVariable(encoded: Int)
+}
+
 // The replay passes of `undoTo` are separate functions: each is a loop over its own log, and one body holding
 // them all is compiled again on-stack for each loop a long backjump enters.
-private fun PropagationState.replayVarUndo(undoSize: Int) {
+private fun PropagationState.replayVarUndo(undoSize: Int, mayRetractRoot: Boolean) {
     // Pickers re-insert unassigned variables into their order heap (bool id `v`, int id `numBoolVars + v`).
     // Captured once so the no-listener case stays a single null check.
-    val unassigned = unassignListener
+    val unassigned = primitiveUnassignListener
     val retracting = retractingListener
     val parities = attachedParities
+    val native = nativeEngine
+    if (native != null && problem.numIntVars == 0 && undo.isPureBool &&
+        assignments.denseTruth != null && booleanReasons.denseLevels != null && booleanReasons.denseFactors != null &&
+        parities == null && retracting == null
+    ) {
+        replayPureBoolNativeUndo(undoSize, mayRetractRoot, native, unassigned)
+        return
+    }
     val pins = assignments
     val reasons = booleanReasons
     val history = boundHistory
     val numBool = problem.numBoolVars
+    val phaseSink = flatBoolPhaseSink
     var i = undo.size - 1
     while (i >= undoSize) {
         when (val tag = undo.tagAt(i)) {
             0 -> { // bool pin — prior state is always unassigned
                 val v = undo.variableAt(i)
-                retracting?.invoke(v)
+                if (phaseSink != null && pins.assignedAt(v)) {
+                    phaseSink[v] = if (pins.valueAt(v)) 2 else 1
+                }
+                retracting?.onVariable(v)
                 if (parities != null) {
                     for (p in parities.indices) parities[p].onBoolUnassigned(v)
                 }
                 val reason = reasons.factorAt(v)
-                if (nativeEngine != null && reasons.levelAt(v) == 0) nativeEngine.onRootPinRetracted(reason)
-                if (reason != -1) {
+                if (native != null && mayRetractRoot && reasons.levelAt(v) == 0) native.onRootPinRetracted(reason)
+                if (reason >= baseFactorCount || reason < -1) {
                     recheckRetractedLearning(reason)
                     noteLearnedBoolReason(reason, -1)
                 }
                 pins.clear(v)
                 reasons.clear(v)
-                unassigned?.invoke(v)
+                unassigned?.onVariable(v)
             }
 
             1, 2 -> replayIntVarUndo(i, tag, numBool, history, retracting, unassigned)
@@ -170,22 +186,61 @@ private fun PropagationState.replayVarUndo(undoSize: Int) {
     }
 }
 
+private fun PropagationState.replayPureBoolNativeUndo(
+    undoSize: Int,
+    mayRetractRoot: Boolean,
+    native: NativeSatState,
+    unassigned: VariableUndoListener?,
+) {
+    val truth = checkNotNull(assignments.denseTruth)
+    val levels = checkNotNull(booleanReasons.denseLevels)
+    val factors = checkNotNull(booleanReasons.denseFactors)
+    val binAnts = booleanReasons.denseBinaryAntecedents
+    val phaseSink = flatBoolPhaseSink
+    val baseCount = baseFactorCount
+    val reasons = booleanReasons
+    val clearPremises = reasons.hasPremises
+    val clearPositions = reasons.tracksPositions
+    var cleared = 0
+    undo.forEachBoolReversedFrom(undoSize) { v ->
+        val saved = truth[v]
+        if (saved != 0.toByte()) {
+            if (phaseSink != null) phaseSink[v] = saved
+            truth[v] = 0
+            cleared++
+        }
+        val reason = factors[v]
+        if (mayRetractRoot && levels[v] == 0) native.onRootPinRetracted(reason)
+        if (reason >= baseCount || reason < -1) {
+            recheckRetractedLearning(reason)
+            noteLearnedBoolReason(reason, -1)
+        }
+        levels[v] = -1
+        factors[v] = -1
+        binAnts?.set(v, -1)
+        if (clearPremises) reasons.clearPremiseAt(v)
+        if (clearPositions) reasons.clearPositionAt(v)
+        unassigned?.onVariable(v)
+    }
+    if (cleared > 0) assignments.decrementAssignedCount(cleared)
+}
+
 private fun PropagationState.replayIntVarUndo(
     i: Int,
     tag: Int,
     numBool: Int,
     history: BoundHistory,
-    retracting: ((Int) -> Unit)?,
-    unassigned: ((Int) -> Unit)?,
+    retracting: VariableUndoListener?,
+    unassigned: VariableUndoListener?,
 ) {
     when (tag) {
         1 -> { // int change — restore the full recorded prior int-var state
             val v = undo.variableAt(i)
-            retracting?.invoke(numBool + v)
+            retracting?.onVariable(numBool + v)
             recheckRetractedLearning(intMinReason[v])
             recheckRetractedLearning(intMaxReason[v])
             history.popMove(v)
-            unassigned?.invoke(numBool + v)
+            unassigned?.onVariable(numBool + v)
             intDomains[v] = requireNotNull(undo.domain[i])
             intLevel[v] = undo.level[i]
             intMinLevel[v] = undo.minLvl[i]
@@ -201,8 +256,8 @@ private fun PropagationState.replayIntVarUndo(
 
         2 -> { // interior carve — re-insert the carved value
             val v = undo.variableAt(i)
-            retracting?.invoke(numBool + v)
-            unassigned?.invoke(numBool + v)
+            retracting?.onVariable(numBool + v)
+            unassigned?.onVariable(numBool + v)
             intDomains[v] = intDomains[v].includeInteriorValue(undo.carved[i])
             intLevel[v] = undo.level[i]
             intMinLevel[v] = undo.minLvl[i]

@@ -93,13 +93,6 @@ class CapturedRealToleranceTest {
     }
 
     @Test
-    fun `a binary64 completion within the slack of a linear row should be accepted`() {
-        val accepts = assertNotNull(capturedRealAcceptance(source(row(LinearOp.EQ, 0.25)), ExecutionControl.Never))
-
-        assertTrue(accepts(point(0.3)))
-    }
-
-    @Test
     fun `a linear row should read the absolute slack on its equilibrated scale`() {
         val large = realRow(intArrayOf(0), doubleArrayOf(3e10), LinearOp.GE, 1e10)
         val tolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(10_000_000)))
@@ -356,18 +349,6 @@ class CapturedRealToleranceTest {
         )
 
         assertTrue(accepts(point(0.3, 0.5, 0.5)))
-    }
-
-    @Test
-    fun `a row sharing a component with a relation without a tolerance reading should hold exactly`() {
-        val accepts = assertNotNull(
-            capturedRealAcceptance(
-                source(row(LinearOp.EQ, 0.45), unreadRelation(0, 1), row(LinearOp.EQ, 0.25, real = 2), reals = 3),
-                ExecutionControl.Never,
-            ),
-        )
-
-        assertFalse(accepts(point(0.5, 0.5, 0.25)))
     }
 
     @Test

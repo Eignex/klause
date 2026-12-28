@@ -64,44 +64,53 @@ interface ResumableSearch : ResumableHandle {
      * Returns the terminal verdict if the search completed during this slice, otherwise `null`. A search
      * exhausted under an external bound reports [MinimizeResult.BestFound] or [MinimizeResult.Unknown] with
      * [TerminationReason.SearchExhausted]. After a verdict, [isDone] is `true` and further calls return it.
+     *
+     * A non-negative [sliceNodes] also ends the slice after that many search nodes, if that comes before
+     * [sliceMillis]. A node budget makes the pause point reproducible; pass [Long.MAX_VALUE] for [sliceMillis] to
+     * rely on it alone. ExecutionControl is cooperative, so atomic engine work can overrun a slice.
      */
     fun runSlice(
         global: ExecutionControl,
         sliceMillis: Long,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = runSlice(global, sliceMillis, sliceNodes = -1L, onIncumbent)
-
-    /**
-     * As [runSlice], but ending the slice after [sliceNodes] search nodes when [sliceNodes] is non-negative, or
-     * after [sliceMillis] if that comes first. A node budget makes the pause point reproducible; pass
-     * [Long.MAX_VALUE] for [sliceMillis] to rely on it alone. ExecutionControl is cooperative, so atomic engine
-     * work can overrun a slice.
-     */
-    fun runSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
+        sliceNodes: Long = -1L,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult?
 }
 
-// A pause ends the current slice while preserving traversal and unfinished completions.
-internal interface SlicePausableSearch : ResumableSearch {
+// What one slice may spend. A handle reads the limits it counts: null instructions follow from the nodes, and a null
+// exchange rate is the handle's own.
+internal class SliceAllowance(
+    val global: ExecutionControl,
+    val millis: Long,
+    val nodes: Long = -1L,
+    val instructions: Long? = null,
+    val instructionsPerWork: Double? = null,
+    val pause: Cancellation = Cancellation.Never,
+) {
+    // The limit of a handle that counts one unit for nodes and instructions alike.
+    val units: Long get() = (instructions ?: nodes).let { if (it < 0L) Long.MAX_VALUE else it }
+}
+
+internal interface AllowanceSearch : ResumableSearch {
     override fun runSlice(
         global: ExecutionControl,
         sliceMillis: Long,
         sliceNodes: Long,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = runSliceWithPause(global, sliceMillis, sliceNodes, Cancellation.Never, onIncumbent)
+    ): MinimizeResult? = runSlice(SliceAllowance(global, sliceMillis, sliceNodes), onIncumbent)
 
-    fun runSliceWithPause(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult?
+    fun runSlice(allowance: SliceAllowance, onIncumbent: (MinimizeResult.WithSample) -> Unit): MinimizeResult?
 }
+
+// A search that takes no allowance keeps its millisecond and node limits.
+internal fun ResumableSearch.runWithin(
+    allowance: SliceAllowance,
+    onIncumbent: (MinimizeResult.WithSample) -> Unit,
+): MinimizeResult? = if (this is AllowanceSearch) runSlice(allowance, onIncumbent)
+else runSlice(allowance.global, allowance.millis, allowance.nodes, onIncumbent)
+
+// Honours a pause, which ends the current slice while preserving traversal and unfinished completions.
+internal interface SlicePausableSearch : AllowanceSearch
 
 internal interface ReseedGuard {
     val canReseed: Boolean
@@ -149,34 +158,29 @@ interface ResumableSolve : ResumableHandle {
 }
 
 internal interface InstructionSlicedSolve : ResumableSolve, InstructionSliced {
-    fun runInstructionSlice(global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long): SolveResult?
+    override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
+        runSlice(SliceAllowance(global, sliceMillis, sliceNodes))
 
-    fun runScheduledSlice(
-        global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
-        instructionsPerWork: Double,
-    ): SolveResult? = runInstructionSlice(global, sliceMillis, sliceInstructions)
+    fun runSlice(allowance: SliceAllowance): SolveResult?
 }
 
 internal interface IncumbentBootstrapSearch : ResumableSearch {
     val bootstrapPending: Boolean
 }
 
-internal interface InstructionSlicedSearch : ResumableSearch, InstructionSliced {
-    fun runScheduledSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceWork: Long,
-        instructionsPerWork: Double,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = runInstructionSlice(global, sliceMillis, sliceInstructions, onIncumbent)
+internal interface InstructionSlicedSearch : AllowanceSearch, InstructionSliced
 
-    fun runInstructionSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult?
+// Offers `units` as instructions when they are counted so and the search counts them, and as nodes otherwise.
+internal fun ResumableSearch.runUnits(
+    global: ExecutionControl,
+    millis: Long,
+    units: Long,
+    asInstructions: Boolean,
+    onIncumbent: (MinimizeResult.WithSample) -> Unit,
+): MinimizeResult? = if (asInstructions && this is InstructionSlicedSearch) {
+    runSlice(SliceAllowance(global, millis, instructions = units), onIncumbent)
+} else {
+    runSlice(global, millis, units, onIncumbent)
 }
 
 /** A [Solver] that can hand out a [ResumableSolve], such as [com.eignex.klause.backtrack.BacktrackSolver]
@@ -207,8 +211,15 @@ internal interface RepairSearch : AutoCloseable {
         cancellation: ExecutionControl): Sample? = repairStep(assumptions, decisionBudget, cutoff, cancellation).sample
 
     fun repairStep(
-        assumptions: Assumptions, decisionBudget: Long, cutoff: Double, cancellation: ExecutionControl,
+        assumptions: Assumptions,
+        decisionBudget: Long,
+        cutoff: Double,
+        cancellation: ExecutionControl,
+        workBudget: Long = -1L,
     ): RepairSearchStep {
+        if (workBudget >= 0L) {
+            return runBoundedRepairStep(this, assumptions, decisionBudget, cutoff, cancellation, workBudget)
+        }
         begin(assumptions, decisionBudget, cutoff, cancellation)
         while (true) {
             val step = runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L)
@@ -217,6 +228,39 @@ internal interface RepairSearch : AutoCloseable {
     }
 
     override fun close() {}
+}
+
+private fun runBoundedRepairStep(
+    search: RepairSearch,
+    assumptions: Assumptions,
+    decisionBudget: Long,
+    cutoff: Double,
+    cancellation: ExecutionControl,
+    workBudget: Long,
+): RepairSearchStep {
+    if (workBudget == 0L) {
+        val reason = if (cancellation()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted
+        return RepairSearchStep(null, reason)
+    }
+    val workBefore = search.work
+    var workExhausted = false
+    val control = cancellation or ExecutionControl {
+        ((search.work - workBefore).coerceAtLeast(0L) >= workBudget).also { if (it) workExhausted = true }
+    }
+    search.begin(assumptions, decisionBudget, cutoff, control)
+    val remaining = (workBudget - (search.work - workBefore).coerceAtLeast(0L)).coerceAtLeast(0L)
+    if (remaining == 0L || control()) {
+        val reason = if (cancellation()) TerminationReason.Cancelled else TerminationReason.BudgetExhausted
+        return RepairSearchStep(null, reason)
+    }
+    val step = search.runSlice(control, Long.MAX_VALUE, remaining)
+    val reason = when {
+        step.reason == null -> TerminationReason.BudgetExhausted
+        step.reason == TerminationReason.Cancelled && workExhausted && !cancellation() ->
+            TerminationReason.BudgetExhausted
+        else -> step.reason
+    }
+    return if (reason == step.reason) step else step.copy(reason = reason)
 }
 
 internal data class RepairSearchStep(val sample: Sample?, val reason: TerminationReason?)

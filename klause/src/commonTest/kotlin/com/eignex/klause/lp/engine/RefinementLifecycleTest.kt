@@ -42,9 +42,8 @@ class RefinementLifecycleTest {
 
                 assertEquals(if (rounds == 64) LpVerdict.FEASIBLE else LpVerdict.ATTAINED_OPTIMUM, result.verdict,
                     result.refinement.toString())
-                val metrics = assertNotNull(result.refinement)
-                assertEquals(rounds, metrics.rounds)
-                assertEquals(if (rounds == 64) LpRefinementDecline.ROUNDS else null, metrics.decline)
+                assertEquals(if (rounds == 64) LpRefinementDecline.ROUNDS else null,
+                    assertNotNull(result.refinement).decline)
                 assertNull(result.continuation)
             }
         }
@@ -73,37 +72,6 @@ class RefinementLifecycleTest {
                     assertNull(result.bound)
                 }
             }
-        }
-    }
-
-    @Test
-    fun `correction headings should not replace preferred source factors`() {
-        val state = singleRealRowLp(doubleArrayOf(1.0), Relation.LE, 1.0) {
-            addRealVar(0.0, 2.0, cost = -1.0)
-        }.authorityState()
-        val model = assertNotNull(state.toWorkingModel())
-        val basis = Basis(intArrayOf(1), arrayOf(VarStatus.AT_LOWER, VarStatus.BASIC))
-        val cache = ExactBasisCache()
-        assertNotNull(verifyExactBasis(model, basis, cache = cache).witness)
-        LpScopedSolver(state).use { owner ->
-            val result = refineLp(
-                model,
-                LpRefinementRequest(owner, owner.refinementCache, LpRefinementLimits()),
-                doubleArrayOf(0.0),
-                doubleArrayOf(0.0),
-                basis,
-                preferBasis = true,
-                preferredBasisCache = cache,
-            )
-            val retained = verifyExactBasis(model, basis, cache = cache)
-
-            assertEquals(BigFraction.MINUS_ONE, assertNotNull(result.witness).objective)
-            assertEquals(result.witness.objective, assertNotNull(result.bound).value)
-            assertTrue(result.metrics.rounds > 0)
-            assertEquals(1, result.metrics.luReuse)
-            assertEquals(0, result.metrics.luFactories)
-            assertEquals(1, retained.metrics.reuse)
-            assertEquals(0, retained.metrics.factoryCalls)
         }
     }
 

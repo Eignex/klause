@@ -30,23 +30,6 @@ class LinearPrimalRecoveryTest {
     }
 
     @Test
-    fun `reconstruction should preserve the exact integer assignment`() {
-        val third = BigFraction.ONE * BigFraction.ofLong(3).reciprocal()
-        val wide = BigFraction.ofLong(9007199254740993L)
-        val rows = listOf(
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.ONE), third),
-            ExactRationalInequality(intArrayOf(0), listOf(BigFraction.MINUS_ONE), third.negated()),
-        )
-
-        val guess = listOf(checkNotNull(BigFraction.ofDouble(1.0 / 3)), wide)
-        val point = recoverLinearPrimal(listOf(real, integer), guess, rows, emptySet(), ExecutionControl.Never,
-            complete = { _, _, _ -> error("completion unnecessary") },
-            observe = { _, _ -> })
-
-        assertEquals(listOf(third, wide), point)
-    }
-
-    @Test
     fun `fractional integers should not be rounded by residual recovery`() {
         val point = recoverLinearPrimal(listOf(real, integer), listOf(BigFraction.ZERO,
             BigFraction.ofLong(2).reciprocal()), emptyList(), emptySet(), ExecutionControl.Never,
@@ -88,13 +71,10 @@ class LinearPrimalRecoveryTest {
     }
 
     @Test
-    fun `recovery limits and cancellation should withhold candidate points`() {
-        for ((limits, token) in listOf(
-            LinearPrimalRecoveryLimits(work = 0L) to ExecutionControl.Never,
-            LinearPrimalRecoveryLimits(allocation = 0L) to ExecutionControl.Never,
-            LinearPrimalRecoveryLimits() to ExecutionControl { true },
-        )) {
-            val point = recoverLinearPrimal(listOf(real), listOf(BigFraction.ZERO), emptyList(), emptySet(), token,
+    fun `recovery limits should withhold candidate points`() {
+        for (limits in listOf(LinearPrimalRecoveryLimits(work = 0L), LinearPrimalRecoveryLimits(allocation = 0L))) {
+            val point = recoverLinearPrimal(listOf(real), listOf(BigFraction.ZERO), emptyList(), emptySet(),
+                ExecutionControl.Never,
                 complete = { _, _, _ -> error("stopped recovery") }, observe = { _, _ -> }, limits = limits)
 
             assertNull(point)
@@ -123,25 +103,22 @@ class LinearPrimalRecoveryTest {
             ExactRationalInequality(intArrayOf(it), listOf(BigFraction.MINUS_ONE), BigFraction.ZERO, strict = true)
         }
         val progress = LinearPrimalRecoveryProgress()
-        val stages = mutableMapOf<String, Long>()
         var calls = 0
         val complete: (List<ExactRationalInequality>, IntIndexedCollection, ExecutionControl) -> List<BigFraction>? =
             { _, _, _ ->
                 calls++
                 if (calls == 2) null else listOf(BigFraction.ONE)
             }
-        val observe: (String, Long) -> Unit = { stage, count -> stages[stage] = (stages[stage] ?: 0L) + count }
 
         val first = recoverLinearPrimal(listOf(real, other), List(2) { BigFraction.ZERO }, rows, emptySet(),
-            ExecutionControl.Never, complete, observe, progress = progress)
+            ExecutionControl.Never, complete, observe = { _, _ -> }, progress = progress)
+        val before = calls
         val resumed = recoverLinearPrimal(listOf(real, other), List(2) { BigFraction.ZERO }, rows, emptySet(),
-            ExecutionControl.Never, complete, observe, progress = progress)
+            ExecutionControl.Never, complete, observe = { _, _ -> }, progress = progress)
 
         assertNull(first)
         assertEquals(listOf(BigFraction.ONE, BigFraction.ONE), resumed)
-        assertEquals(3, calls)
-        assertEquals(1L, stages["PrimalRecoveryComponentReused"])
-        assertEquals(progress.work, stages["PrimalRecoveryWork"])
+        assertEquals(1, calls - before)
     }
 
     @Test

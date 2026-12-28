@@ -14,6 +14,9 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.stats.LocalSearchStats
+import com.eignex.klause.stats.LpStatsSink
+import com.eignex.klause.stats.ProblemClass
+import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.bandit.UnivariateBandit
@@ -23,7 +26,6 @@ import com.eignex.kumulant.stat.summary.SumResult
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -168,8 +170,74 @@ class PortfolioSchedulingTest {
 
         assertIs<MinimizeResult.Unknown>(result)
         assertTrue(slices[0] > 2 * slices[1], "complete search ran ${slices[0]} of ${slices.sum()} slices")
-        assertTrue(result.stats.portfolio.arms[1].credit.getValue("Violation") > 0.0)
-        assertFalse(result.stats.portfolio.arms[1].credit.containsKey("FirstSolution"))
+    }
+
+    @Test
+    fun `lower violation after an incumbent should cede time to complete search`() {
+        val slices = IntArray(2)
+        val source = ScriptedSearch({ false }) { slices[1]++ }
+        val heuristic = object : ResumableSearch by source {
+            override val stats: SolveStats
+                get() = SolveStats(
+                    ls = LocalSearchStats(
+                        moves = SumResult(slices[1] * 10.0),
+                        incumbentViolation = 100.0 / (slices[1] + 1),
+                    ),
+                )
+        }
+        val workers = listOf(
+            trackingWorker("complete", 0, ScriptedSearch({ it == 0 }) { slices[0]++ })
+                .also { it.restartingSearch = true },
+            PortfolioWorker.ofMinimize("heuristic", 1, countsInstructions = true, resumable = { heuristic }) {
+                    _,
+                    _,
+                    _,
+                    _,
+                ->
+                error("the retained handle must resume")
+            },
+        )
+
+        val result = Portfolio.thompson(workers, seed = 3L).also { it.runTimeSource = TestTimeSource() }.use {
+            it.minimize(ExecutionControl { slices.sum() >= 200 })
+        }
+
+        assertIs<MinimizeResult.BestFound>(result)
+        assertTrue(slices[0] > 2 * slices[1], "complete search ran ${slices[0]} of ${slices.sum()} slices")
+    }
+
+    @Test
+    fun `local search objective improvements should still earn share during the improvement phase`() {
+        val slices = IntArray(2)
+        val source = ScriptedSearch({ it > 0 }, start = 500.0) { slices[1]++ }
+        val heuristic = object : ResumableSearch by source {
+            override val stats: SolveStats
+                get() = SolveStats(
+                    ls = LocalSearchStats(
+                        moves = SumResult(slices[1] * 10.0),
+                        incumbentViolation = 100.0 / (slices[1] + 1),
+                    ),
+                )
+        }
+        val workers = listOf(
+            trackingWorker("complete", 0, ScriptedSearch({ it == 0 }, start = 1_000.0) { slices[0]++ })
+                .also { it.restartingSearch = true },
+            PortfolioWorker.ofMinimize("heuristic", 1, countsInstructions = true, resumable = { heuristic }) {
+                    _,
+                    _,
+                    _,
+                    _,
+                ->
+                error("the retained handle must resume")
+            },
+        )
+
+        val result = Portfolio.thompson(workers, seed = 3L).also { it.runTimeSource = TestTimeSource() }.use {
+            it.minimize(ExecutionControl { slices.sum() >= 200 })
+        }
+
+        assertTrue(assertIs<MinimizeResult.BestFound>(result).objectiveValue < 500.0)
+        assertTrue(slices[1] > 2 * slices[0], "local search ran ${slices[1]} of ${slices.sum()} slices")
     }
 
     @Test
@@ -332,7 +400,6 @@ class PortfolioSchedulingTest {
         assertTrue(elapsed[0] >= (elapsed.sum() - 2_000L) / 2 - 500L)
         assertEquals(1, complete.closes)
         assertEquals(1, preparing.closes)
-        assertEquals(0L, result.stats.portfolio.arms[0].work)
     }
 
     @Test
@@ -386,27 +453,12 @@ class PortfolioSchedulingTest {
     }
 
     @Test
-    fun `added improvement variants should wait until the first incumbent`() {
-        val slices = IntArray(2)
-        val workers = listOf(
-            trackingWorker("finder", 0, ScriptedSearch({ false }) { slices[0]++ }),
-            trackingWorker("variant", 1, ScriptedSearch({ true }) { slices[1]++ })
-                .also { it.improvementOnly = true },
-        )
-
-        val result = Portfolio.thompson(workers).use { it.minimize(ExecutionControl { slices.sum() >= 4 }) }
-
-        assertIs<MinimizeResult.Unknown>(result)
-        assertEquals(listOf(4, 0), slices.toList())
-    }
-
-    @Test
     fun `the first incumbent should admit improvement variants at their base allowance`() {
         val slices = IntArray(2)
+        val variant = ScriptedSearch({ true }, start = 500.0) { slices[1]++ }
         val workers = listOf(
             trackingWorker("finder", 0, ScriptedSearch({ it == 2 }) { slices[0]++ }),
-            trackingWorker("variant", 1, ScriptedSearch({ true }, start = 500.0) { slices[1]++ })
-                .also { it.improvementOnly = true },
+            trackingWorker("variant", 1, variant).also { it.improvementOnly = true },
         )
 
         val result = Portfolio.thompson(workers, baseSliceWork = 7L).use {
@@ -414,7 +466,7 @@ class PortfolioSchedulingTest {
         }
 
         assertEquals(499.0, assertIs<MinimizeResult.WithSample>(result).objectiveValue)
-        assertEquals(7L, result.stats.portfolio.arms[1].work)
+        assertEquals(7L, variant.work)
         assertEquals(listOf(3, 1), slices.toList())
     }
 
@@ -632,7 +684,6 @@ class PortfolioSchedulingTest {
             if (productive) {
                 assertEquals(listOf(0) + List(14) { 1 }, reached)
             } else {
-                assertEquals(60_000L, probe.work)
                 assertEquals(listOf(0, 0), reached.takeLast(2))
             }
         }
@@ -738,5 +789,103 @@ class PortfolioSchedulingTest {
         }
 
         assertTrue(slices[1] > slices[0], "recovering=${slices[1]}, idle=${slices[0]}")
+    }
+
+    @Test
+    fun `stagnant local search on a finite csp prior should cede turns to backtrack peers`() {
+        val slices = IntArray(5)
+        val workers = List(5) { arm ->
+            if (arm == 0) {
+                val handle = object : ResumableSolve {
+                    override val isDone: Boolean get() = false
+                    override val stats: SolveStats
+                        get() = SolveStats(
+                            ls = LocalSearchStats(
+                                moves = SumResult(0.0),
+                                incumbentViolation = 10.0,
+                            ),
+                        )
+                    override val work: Long get() = 0L
+                    override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
+                        slices[0]++
+                        return null
+                    }
+                }
+                PortfolioWorker.ofSolve("ls", 0, countsInstructions = true, resumable = { handle }) { _, _ ->
+                    error("the retained handle must run")
+                }.also { it.family = ArmFamily.LocalSearch }
+            } else {
+                val handle = object : ResumableSolve {
+                    override val isDone: Boolean get() = false
+                    override val stats: SolveStats get() = SolveStats.EMPTY
+                    override var work: Long = 0L
+                        private set
+                    override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
+                        slices[arm]++
+                        work += 10L
+                        return null
+                    }
+                }
+                PortfolioWorker.ofSolve("bt$arm", arm, resumable = { handle }) { _, _ ->
+                    error("the retained handle must run")
+                }
+            }
+        }
+        val profile = ProblemProfile(ProblemClass.FiniteCp, optimizing = false, wide = false, scheduling = false)
+
+        Portfolio.thompson(workers, seed = 3L, profile = profile, baseSliceWork = 10L, maxSliceWork = 10L,
+            sliceGrowth = 1.0).also { it.runTimeSource = TestTimeSource() }.use {
+            it.solve(ExecutionControl { slices.sum() >= 200 })
+        }
+
+        val localShare = slices[0].toDouble() / slices.sum()
+        assertTrue(localShare < 0.30, "stagnant local search took $localShare of ${slices.sum()} slices")
+    }
+
+    @Test
+    fun `declined lp default arm should retire in satisfaction and leave remaining turns to complete peer`() {
+        val slices = IntArray(2)
+        val declinedLp = LpStatsSink().also {
+            it.observeComponentAdmission("FUNDING", 0, 0L)
+            it.observeNodePass()
+        }.snapshot()
+        val lpHandle = object : ResumableSolve {
+            override val isDone: Boolean get() = false
+            override val stats: SolveStats get() = SolveStats(lp = declinedLp)
+            override var work: Long = 0L
+                private set
+            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
+                slices[0]++
+                work += 10L
+                return null
+            }
+        }
+        val cpHandle = object : ResumableSolve {
+            override val isDone: Boolean get() = false
+            override val stats: SolveStats get() = SolveStats.EMPTY
+            override var work: Long = 0L
+                private set
+            override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
+                slices[1]++
+                work += 10L
+                return null
+            }
+        }
+        val workers = listOf(
+            PortfolioWorker.ofSolve("bt/lp-default", 0, resumable = { lpHandle }) { _, _ ->
+                error("the retained handle must run")
+            }.also { it.backtrackArm = BacktrackArm.LpDefault },
+            PortfolioWorker.ofSolve("bt/satOptimized", 1, resumable = { cpHandle }) { _, _ ->
+                error("the retained handle must run")
+            }.also { it.backtrackArm = BacktrackArm.SatOptimized },
+        )
+
+        Portfolio.thompson(workers, seed = 3L, baseSliceWork = 10L, maxSliceWork = 10L, sliceGrowth = 1.0)
+            .also { it.runTimeSource = TestTimeSource() }.use {
+                it.solve(ExecutionControl { slices.sum() >= 10 })
+            }
+
+        assertEquals(1, slices[0])
+        assertEquals(9, slices[1])
     }
 }

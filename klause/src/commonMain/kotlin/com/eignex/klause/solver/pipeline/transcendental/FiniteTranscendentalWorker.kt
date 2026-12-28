@@ -2,16 +2,14 @@ package com.eignex.klause.solver.pipeline.transcendental
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.engine.Session
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SolverParams
 import com.eignex.klause.localsearch.CandidateCompletion
 import com.eignex.klause.localsearch.Completion
 import com.eignex.klause.localsearch.LocalSearchSolver
-import com.eignex.klause.localsearch.LocalSearchTuning
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.alns.Alns
 import com.eignex.klause.meta.alns.BacktrackRepair
@@ -30,13 +28,16 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.DeepeningSolve
+import com.eignex.klause.solver.pipeline.polynomial.NonlinearRealWorkerAdapter.Companion.downgradeHeuristic
 import com.eignex.klause.solver.pipeline.polynomial.PolynomialAlnsSolve
 import com.eignex.klause.solver.pipeline.polynomial.WITNESS_ITERATIONS
 import com.eignex.klause.solver.pipeline.polynomial.solveDeepening
+import com.eignex.klause.solver.pipeline.polynomial.withinInstructions
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedTranscendentalModel
 import com.eignex.klause.solver.plan.arm
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.validation.FinitePointCheck
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.transcendental.TranscendentalCheckResult
@@ -57,16 +58,14 @@ internal class FiniteTranscendentalWorker(
     private val root: TranscendentalCondition,
     private val cancellation: ExecutionControl,
     private val capture: (TranscendentalWitness) -> Sample,
-    private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
     private val strategy = params.strategy
     private val finite = model.finite.bake(model.finiteProjections, cancellation)
 
     // The transcendental route decides exact semantics, so its LP deductions are certified exactly.
     private fun exactBacktrack() = BacktrackSolver(
-        finite, LpSolveContext.Production.copy(tuning = lpEngineTuning), tuning = backtrackTuning,
+        finite, LpSolveContext.Production.copy(tuning = tuning.lpEngine), tuning = tuning.backtrack,
     )
     private val pointCheck = FinitePointCheck(finite)
     private val finiteIntegers = model.finiteIntegerIds.withIndex().associate { (local, source) ->
@@ -203,15 +202,7 @@ internal class FiniteTranscendentalWorker(
             override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
                 run.runSlice(global, sliceMillis, sliceNodes)?.publishSource()
 
-            override fun runInstructionSlice(
-                global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
-            ): SolveResult? = run.runInstructionSlice(global, sliceMillis, sliceInstructions)?.publishSource()
-
-            override fun runScheduledSlice(
-                global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
-                instructionsPerWork: Double,
-            ): SolveResult? = run.runScheduledSlice(global, sliceMillis, sliceInstructions, sliceWork,
-                instructionsPerWork)?.publishSource()
+            override fun runSlice(allowance: SliceAllowance): SolveResult? = run.runSlice(allowance)?.publishSource()
         }
     }
 
@@ -255,12 +246,12 @@ internal class FiniteTranscendentalWorker(
             TranscendentalCheckResult.Unknown -> Completion.Undecided(work = 1)
         }
     }
-    private fun localSearch() = LocalSearchSolver(finite, completion = completion).withTuning(localSearchTuning)
+    private fun localSearch() = LocalSearchSolver(finite, completion = completion).withTuning(tuning.localSearch)
     private val objective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
 
     fun solve(engine: FiniteEngine): SolveResult = when (engine) {
         FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> solvePasses(backtrack, exactBacktrack()::solve)
-        FiniteEngine.LOCAL_SEARCH -> heuristic(localSearch().solve(local)).publishSource()
+        FiniteEngine.LOCAL_SEARCH -> downgradeHeuristic(localSearch().solve(local)).publishSource()
         FiniteEngine.ALNS -> alns(cancellation)
         FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
     }
@@ -274,7 +265,7 @@ internal class FiniteTranscendentalWorker(
         ).bindEvidence(identity)
         ExecutionStrategy.LOCAL_SEARCH -> PortfolioWorker.of(
             "${strategy.labelPrefix}+finite-functions", strategy.arm, localSearch().session().publishingSource(), local,
-            withInstructionBudget = { p, units -> p.copy(maxInstructions = minOf(units, p.maxInstructions ?: units)) })
+            withInstructionBudget = { p, units -> p.withinInstructions(units) })
             .bindEvidence(identity, provesResults = false)
         ExecutionStrategy.ALNS -> {
             val inner = localSearch()
@@ -295,17 +286,10 @@ internal class FiniteTranscendentalWorker(
         val result = inner.session().use { session ->
             Alns(inner, session = session, backtrack = exactBacktrack(), backtrackParams = repair,
                 repairOperators = BacktrackRepair.Defaults, maxIterations = WITNESS_ITERATIONS)
-                .minimize(objective, local.copy(cancellation = cancellation or stop,
-                    maxInstructions = instructions?.let { minOf(it, local.maxInstructions ?: it) }
-                        ?: local.maxInstructions))
+                .minimize(objective, local.copy(cancellation = cancellation or stop).withinInstructions(instructions))
         }
         return result.assignment?.let { SolveResult.Sat(it, result.stats).publishSource() }
             ?: SolveResult.Unknown((result as? MinimizeResult.Unknown)?.reason
                 ?: TerminationReason.BudgetExhausted, result.stats)
-    }
-
-    private fun heuristic(result: SolveResult): SolveResult = when (result) {
-        is SolveResult.Unsat -> SolveResult.Unknown(TerminationReason.BudgetExhausted, result.stats)
-        else -> result
     }
 }

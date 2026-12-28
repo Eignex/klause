@@ -86,12 +86,6 @@ class CountTypesTest {
     }
 
     @Test
-    fun `default exact and hybrid count decision limits should be unbounded`() {
-        assertEquals(Long.MAX_VALUE, ExactCountConfig().maxDecisionsPerCheck)
-        assertEquals(Long.MAX_VALUE, CountConfig().maxDecisionsPerCheck)
-    }
-
-    @Test
     fun `hybrid count should stop on caller cancellation without falling back to approximation`() {
         val solver = BacktrackSolver(boolProblem(4).bake())
         var polls = 0

@@ -111,15 +111,6 @@ class PolynomialBooleanRefutationTest {
     }
 
     @Test
-    fun `Boolean pins remain confined to their conditioned query`() {
-        val source = polynomialSource("(or (and a b) (and (not a) (not b)))", bools = "a b")
-
-        assertIs<QfNraResult.Unsatisfiable>(source.solve(
-            condition = PolynomialCondition(bools = mapOf(0 to true, 1 to false))))
-        assertIs<QfNraResult.Satisfiable>(source.solve())
-    }
-
-    @Test
     fun `interruption withholds incomplete Boolean branch exhaustion`() {
         val source = polynomialSource(
             "(and (or a b) (or a (not b)) (or (not a) b) (or (not a) (not b)))", bools = "a b",

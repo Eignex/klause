@@ -60,37 +60,6 @@ class ConflictAnalyzerTest {
     }
 
     @Test
-    fun `a factor conflict should count its seed by arithmetic source`() {
-        for (arithmetic in listOf(false, true)) {
-            val session = if (arithmetic) {
-                PropagationSession(doublingProblem())
-                    .also { assertIs<PropagationResult.Implied>(it.pinIntAtMost(2, 7)) }
-            } else {
-                PropagationSession(clauses(2, intArrayOf(Lit.make(0, false), Lit.make(1, true)),
-                    intArrayOf(Lit.make(0, false), Lit.make(1, false))))
-            }
-
-            assertIs<PropagationResult.Unsat>(if (arithmetic) session.pinIntAtLeast(0, 2) else session.pinBool(0, true))
-
-            val counts = session.learnedLifecycle()
-            assertEquals(if (arithmetic) listOf(1L, 0L) else listOf(0L, 1L),
-                listOf(counts["learningAnalysisArithmeticSeeds"] ?: 0L, counts["learningAnalysisFactorSeeds"] ?: 0L))
-        }
-    }
-
-    @Test
-    fun `an external conflict clause should count as a clause seed`() {
-        val state = PropagationState(Problem(2, 0, emptyArray(), emptyArray()), Assumptions.None)
-        state.currentLevel = 1
-        assertTrue(state.pinBool(0, true))
-        assertTrue(state.pinBool(1, true))
-
-        state.conflictAnalyzer.analyzeConflictClause(intArrayOf(Lit.make(0, false), Lit.make(1, false)))
-
-        assertEquals(1L, state.analysisClauseSeeds)
-    }
-
-    @Test
     fun `a decision against an implied pin should learn nothing`() {
         for (explained in listOf(true, false)) {
             val clause = if (explained) {
@@ -231,27 +200,6 @@ class ConflictAnalyzerTest {
     private fun varsOf(literals: IntArray): Set<Int> = literals.map { Lit.variable(it) }.toSet()
 
     @Test
-    fun `PB enablement without source Booleans should preserve clause analysis and work`() {
-        for (integerLearning in listOf(false, true)) {
-            val results = listOf(false, true).map { pbLearning ->
-                val state = atomGeState(intArrayOf(1, 2), pbLearning = pbLearning)
-                state.integerRowLearning = integerLearning
-                state.currentLevel = 2
-                val factor = state.addLearnedClause(Clause(intArrayOf(negAtom(0), negAtom(1))), lbd = 2)
-                val before = state.work
-
-                val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(state.conflictAnalyzer.analyze(factor))
-
-                assertEquals(setOf(negAtom(0), negAtom(1)), learned.literals.toSet())
-                assertEquals(1, learned.backjumpLevel)
-                assertTrue(learned.asserting)
-                state.work - before
-            }
-            assertEquals(results[0], results[1])
-        }
-    }
-
-    @Test
     fun `PB enablement without source Booleans should retain containing cancellation`() {
         val state = atomGeState(intArrayOf(1, 2), pbLearning = true)
         state.currentLevel = 2
@@ -261,21 +209,6 @@ class ConflictAnalyzerTest {
 
         assertIs<ConflictAnalyzer.AnalysisResult.NotApplicable>(result)
         assertTrue(state.runCancelled)
-    }
-
-    @Test
-    fun `1UIP analysis should learn an asserting atom clause backjumping to the lower level`() {
-        val state = atomGeState(intArrayOf(1, 2))
-        state.currentLevel = 2
-        val fid = state.addLearnedClause(Clause(intArrayOf(negAtom(0), negAtom(1))), lbd = 2)
-
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(state.conflictAnalyzer.analyze(fid))
-        assertEquals(setOf(0, 1), varsOf(learned.literals))
-        assertTrue(learned.literals.all { Lit.variable(it) >= state.problem.numBoolVars })
-        assertTrue(learned.literals.all { !Lit.isPositive(it) })
-        assertEquals(1, learned.backjumpLevel)
-        assertEquals(2, learned.lbd)
-        assertTrue(learned.asserting)
     }
 
     @Test
@@ -319,5 +252,52 @@ class ConflictAnalyzerTest {
             learned.literals.count { levelOf(state, Lit.variable(it)) == 2 },
         )
         assertTrue(!learned.asserting)
+    }
+
+    @Test
+    fun `native pure boolean resolution should learn minimized 1UIP across consecutive conflicts`() {
+        val problem = clauses(
+            6,
+            intArrayOf(Lit.make(0, false), Lit.make(1, true)),
+            intArrayOf(Lit.make(2, false), Lit.make(3, true)),
+            intArrayOf(Lit.make(2, false), Lit.make(4, true)),
+            intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(3, false), Lit.make(4, false)),
+            intArrayOf(Lit.make(5, false), Lit.make(0, true)),
+            intArrayOf(Lit.make(5, false), Lit.make(1, false)),
+        )
+        val session = PropagationSession(problem, nativeSat = true)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        val first = assertIs<PropagationResult.Unsat>(session.pinBool(2, true))
+        val firstLearned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(first.learnedClause)
+        assertEquals(setOf(Lit.make(0, false), Lit.make(2, false)), firstLearned.literals.toSet())
+        assertEquals(1, firstLearned.backjumpLevel)
+        assertTrue(firstLearned.asserting)
+
+        session.popToLevel(0)
+        val second = assertIs<PropagationResult.Unsat>(session.pinBool(5, true))
+        val secondLearned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(second.learnedClause)
+        assertEquals(setOf(Lit.make(5, false)), secondLearned.literals.toSet())
+        assertEquals(0, secondLearned.backjumpLevel)
+        assertTrue(secondLearned.asserting)
+    }
+
+    @Test
+    fun `enabling position tracking after native pins should backfill earlier trail positions`() {
+        val problem = clauses(
+            4,
+            intArrayOf(Lit.make(0, false), Lit.make(1, true)),
+            intArrayOf(Lit.make(1, false), Lit.make(2, true)),
+        )
+        val session = PropagationSession(problem, nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        val state = session.explanationState
+
+        state.enableBoolPositionTracking()
+
+        val pos0 = state.booleanReasons.positionAt(0)
+        val pos1 = state.booleanReasons.positionAt(1)
+        val pos2 = state.booleanReasons.positionAt(2)
+        assertTrue(pos0 < pos1 && pos1 < pos2)
     }
 }

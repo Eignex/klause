@@ -77,6 +77,11 @@ internal class SearchTrail {
         }
     }
 
+    fun literalTruth(literal: Int): Int {
+        val packed = packedAssignment(literal ushr 1)
+        return if (packed < 0L) -1 else (packed.toInt() xor literal) and 1
+    }
+
     fun isFalseLiteral(literal: Int): Boolean = rawBoolValue(literal ushr 1) == (literal and 1)
 
     fun boolValue(variable: Int): Boolean? = when (rawBoolValue(variable)) {
@@ -180,12 +185,8 @@ internal class SearchTrail {
         premise: SearchAtomPremise,
         context: SearchContext,
         source: SearchComponent? = null,
-    ): ComponentResult {
-        val before = intFacts[decision.intVariable()]
-        val result = updateIntFact(decision, premise, context)
-        if (result !is ComponentResult.Consistent || intFacts[decision.intVariable()] == before) return result
+    ): ComponentResult = recordIntFact(decision, premise, context, premise) {
         pendingAssertions.addLast(PendingSearchAssertion(decision, source))
-        return ComponentResult.Consistent
     }
 
     fun updateIntFact(
@@ -193,39 +194,42 @@ internal class SearchTrail {
         lowerPremise: SearchAtomPremise,
         context: SearchContext,
         upperPremise: SearchAtomPremise = lowerPremise,
+    ): ComponentResult = recordIntFact(decision, lowerPremise, context, upperPremise) {}
+
+    private inline fun recordIntFact(
+        decision: SearchDecision,
+        lowerPremise: SearchAtomPremise,
+        context: SearchContext,
+        upperPremise: SearchAtomPremise,
+        onChange: () -> Unit,
     ): ComponentResult {
         val variable = decision.intVariable()
         val prior = intFacts[variable]
-        val values = when (decision) {
-            is SearchDecision.IntAtMost -> IntFact(prior?.lower, minOf(prior?.upper ?: Long.MAX_VALUE, decision.upper))
-
-            is SearchDecision.IntAtLeast -> IntFact(maxOf(prior?.lower ?: Long.MIN_VALUE, decision.lower), prior?.upper)
-
-            is SearchDecision.IntEqual -> IntFact(
-                maxOf(prior?.lower ?: Long.MIN_VALUE, decision.value),
-                minOf(prior?.upper ?: Long.MAX_VALUE, decision.value),
-            )
-
+        var lower = prior?.lower
+        var upper = prior?.upper
+        when (decision) {
+            is SearchDecision.IntAtMost -> upper = minOf(upper ?: Long.MAX_VALUE, decision.upper)
+            is SearchDecision.IntAtLeast -> lower = maxOf(lower ?: Long.MIN_VALUE, decision.lower)
+            is SearchDecision.IntEqual -> {
+                lower = maxOf(lower ?: Long.MIN_VALUE, decision.value)
+                upper = minOf(upper ?: Long.MAX_VALUE, decision.value)
+            }
             is SearchDecision.Bool, is SearchDecision.Theory -> error("only integer decisions carry integer facts")
         }
-        val candidate = values.copy(
-            lowerPremise = if (values.lower == prior?.lower) {
-                prior?.lowerPremise ?: SearchAtomPremise.Unavailable
-            } else {
-                lowerPremise
-            },
-            upperPremise = if (values.upper == prior?.upper) {
-                prior?.upperPremise ?: SearchAtomPremise.Unavailable
-            } else {
-                upperPremise
-            },
+        val changedLower = lower != prior?.lower
+        val changedUpper = upper != prior?.upper
+        if (!changedLower && !changedUpper) return ComponentResult.Consistent
+        val candidate = IntFact(
+            lower,
+            upper,
+            if (changedLower) lowerPremise else prior?.lowerPremise ?: SearchAtomPremise.Unavailable,
+            if (changedUpper) upperPremise else prior?.upperPremise ?: SearchAtomPremise.Unavailable,
         )
         if (candidate.lower != null && candidate.upper != null && candidate.lower > candidate.upper) {
             return ComponentResult.Conflict(
                 context.explainAtoms(SearchAtomPremise.All(listOf(candidate.lowerPremise, candidate.upperPremise))),
             )
         }
-        if (candidate == prior) return ComponentResult.Consistent
         val changedAtLevel = priorIntFactsAtLevel[decisionLevel]
             ?: MutableIntObjectMap<IntFact?>().also { priorIntFactsAtLevel[decisionLevel] = it }
         if (!changedAtLevel.containsKey(variable)) {
@@ -233,6 +237,7 @@ internal class SearchTrail {
             intFactEntries++
         }
         intFacts.put(variable, candidate)
+        onChange()
         return ComponentResult.Consistent
     }
 
@@ -300,11 +305,11 @@ internal class SearchTrail {
         is SearchDecision.Bool, is SearchDecision.Theory -> error("only integer decisions carry an integer variable")
     }
 
-    private data class IntFact(
+    private class IntFact(
         val lower: Long?,
         val upper: Long?,
-        val lowerPremise: SearchAtomPremise = SearchAtomPremise.Unavailable,
-        val upperPremise: SearchAtomPremise = SearchAtomPremise.Unavailable,
+        val lowerPremise: SearchAtomPremise,
+        val upperPremise: SearchAtomPremise,
     )
 
     private companion object {

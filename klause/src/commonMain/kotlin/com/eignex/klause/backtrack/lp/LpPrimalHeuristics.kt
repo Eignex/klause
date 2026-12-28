@@ -7,8 +7,6 @@ import com.eignex.klause.lp.bounding.LpEngine
 import com.eignex.klause.lp.bounding.LpNodeOverhead
 import com.eignex.klause.lp.bounding.LpRootPointDisposition
 import com.eignex.klause.lp.bounding.LpRootPointStage
-import com.eignex.klause.lp.bounding.LpRounding
-import com.eignex.klause.lp.bounding.MutableExecutionControl
 import com.eignex.klause.lp.bounding.PendingRootSolve
 import com.eignex.klause.lp.bounding.RootComponentRounding
 import com.eignex.klause.lp.bounding.RootRoundingStage
@@ -27,7 +25,6 @@ import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.primal.LpRoundingMode
 import com.eignex.klause.lp.primal.PumpPinOutcome
 import com.eignex.klause.lp.primal.pinTowardLp
-import com.eignex.klause.lp.primal.pinnedDiscreteLeaf
 import com.eignex.klause.lp.primal.pumpColTarget
 import com.eignex.klause.lp.primal.pumpTargetKey
 import com.eignex.klause.lp.primal.runFeasibilityPump
@@ -35,16 +32,17 @@ import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.SessionDomains
+import com.eignex.klause.lp.relaxation.modelUnder
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.time.TimeMark
 import kotlin.time.TimeSource
-import com.eignex.klause.lp.primal.pinIntTowardLp as sharedPinIntTowardLp
 
 internal fun LpEngine.lpRoundingProbe(
     objective: LinearObjective,
@@ -167,7 +165,7 @@ internal fun LpEngine.lpRoundingProbe(
                 RootRoundingStage.DOWN -> guidance.roundingComplete = true
             }
         }
-        fun propose(stage: RootRoundingStage, rounding: LpRounding, seed: Sample? = null): Sample? {
+        fun propose(stage: RootRoundingStage, rounding: LpRoundingMode, seed: Sample? = null): Sample? {
             if (cancellation()) {
                 rootRoundingInterrupted = true
                 return null
@@ -269,9 +267,9 @@ internal fun LpEngine.lpRoundingProbe(
                     target
                 } else null
                 val rounding = when (stage) {
-                    RootRoundingStage.NEAREST, RootRoundingStage.SEED -> LpRounding.NEAREST
-                    RootRoundingStage.UP -> LpRounding.UP
-                    RootRoundingStage.DOWN -> LpRounding.DOWN
+                    RootRoundingStage.NEAREST, RootRoundingStage.SEED -> LpRoundingMode.NEAREST
+                    RootRoundingStage.UP -> LpRoundingMode.UP
+                    RootRoundingStage.DOWN -> LpRoundingMode.DOWN
                 }
                 propose(stage, rounding, activeSeed)?.let { return it }
                 primalPropagationWork += session.work - previousWork
@@ -322,35 +320,16 @@ internal fun LpEngine.lpRoundingProbe(
 internal fun LpEngine.pinToward(
     session: PropagationSession,
     relaxation: LpRelaxation,
-    rounding: LpRounding = LpRounding.NEAREST,
+    rounding: LpRoundingMode = LpRoundingMode.NEAREST,
     targetOf: (col: Int) -> Double?,
 ): Sample? = pinTowardLp(
     problem = problem,
     session = session,
     relaxation = relaxation,
-    rounding = rounding.toPrimalMode(),
+    rounding = rounding,
     integralityTolerance = lpIntegralityTolerance(solveContext.feasibilityTolerance),
     targetOf = targetOf,
 )
-
-internal fun pinnedLeaf(session: PropagationSession): Sample? = pinnedDiscreteLeaf(session)
-
-// A conflicting pin reverts before trying the other side of the LP value; interruption restores the last
-// complete fixpoint and withholds the proposal.
-internal fun pinIntTowardLp(
-    session: PropagationSession,
-    v: Int,
-    lp: Double?,
-    lo: Long,
-    hi: Long,
-    rounding: LpRounding,
-): Boolean = sharedPinIntTowardLp(session, v, lp, lo, hi, rounding.toPrimalMode())
-
-private fun LpRounding.toPrimalMode(): LpRoundingMode = when (this) {
-    LpRounding.NEAREST -> LpRoundingMode.NEAREST
-    LpRounding.UP -> LpRoundingMode.UP
-    LpRounding.DOWN -> LpRoundingMode.DOWN
-}
 
 // Feasibility pump for when root rounding fails: alternate between an LP solution and its rounding,
 // re-solving under an L1-distance objective toward the rounding. The distance is linear only for targets at
@@ -639,18 +618,7 @@ private fun LpEngine.preparePumpObjective(
                 }
             }
         }
-        val columns = IntArray(model.n) { it }
-        val coefficients = LongArray(model.n) { column ->
-            val variable = base.colVarId[column]
-            when {
-                base.colIsBool[column] && base.boolColOf[variable] == column ->
-                    objective.boolWeightValues.getOrElse(variable) { 0L }
-                !base.colIsBool[column] && base.intColOf[variable] == column ->
-                    objective.intCoefficientValues.getOrElse(variable) { 0L }
-                else -> 0L
-            }
-        }
-        val rebound = model.withRowObjective(columns, coefficients)
+        val rebound = base.modelUnder(objective)
         if (cancellation()) {
             outcome = "CANCELLED"
             return null

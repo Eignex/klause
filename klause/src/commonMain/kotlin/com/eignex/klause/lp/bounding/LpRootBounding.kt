@@ -23,7 +23,6 @@ import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.certifyLpIntegerBoundOnly
 import com.eignex.klause.lp.engine.hasIntegralObjective
-import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -31,6 +30,8 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
+import com.eignex.klause.util.MutableExecutionControl
+import com.eignex.klause.util.lowerBoundDouble
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction
@@ -133,9 +134,7 @@ private fun LpEngine.retainedRootLpRelaxationBound(
             else -> null
         }
         if (declined != null) {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.QUERY_CALL, declined, relaxation.model)
-            }
+            observeRootPoint(LpRootPointStage.QUERY_CALL, declined, relaxation.model)
             sink.lp.observePrimalPhase("ROOT_QUERY_STOP", rootQueryStopView(), 0L)
             observeStage("QUERY_LOOP_STOPPED")
             return Double.NaN
@@ -143,9 +142,7 @@ private fun LpEngine.retainedRootLpRelaxationBound(
         observeStage("AT_NUMERICAL_QUERY")
         beginRootPointQuery(relaxation.model)
         val attempt = solveNode(relaxation.model, null, cancellation)
-        if (rootPointObservationEnabled) {
-            endRootPointQuery(relaxation.model, attempt?.second, propagator.floatTermination)
-        }
+        endRootPointQuery(relaxation.model, attempt?.second, propagator.floatTermination)
         if (attempt == null) {
             observeRootWork(propagator.lastMetrics.copy(preparationOps = 0L))
             observeStage("QUERY_DECLINED_${propagator.floatTermination?.name ?: "NO_TERMINATION"}")
@@ -360,6 +357,7 @@ private fun LpEngine.retainedRootLowerBound(
         val cert = FloatDeductionCertificate.of(
             model, duals, null, FloatNodeView(model, cancellation),
             feasibilityTolerance = solveContext.feasibilityTolerance,
+            onWork = { work -> noteNodeOverhead(work) },
         ) ?: return null
         return if (cancellation.pollStop()) null else cert.roundedLowerBound
     }

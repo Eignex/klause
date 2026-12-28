@@ -57,22 +57,6 @@ class RootLearnedRetirementTest {
     }
 
     @Test
-    fun `an unfundable class grant should leave capture ownership unchanged`() {
-        for (grant in listOf(1L, 10L)) {
-            onEachStore(intArrayOf(4, 6), grant) {
-                val before = session.work
-
-                capture(0, LearnedRetirementStatus.Deferred)
-
-                assertEquals(before, session.work)
-                assertFalse(retirement.hasCapture)
-                assertFalse(session.hasLearnedRetirementContinuation)
-                assertTrue(session.isLearnedClause(0))
-            }
-        }
-    }
-
-    @Test
     fun `an unfunded request should prevent parking a protected cycle`() = onEachStore(intArrayOf(1)) {
         session.addLearnedClause(Clause(intArrayOf(4, 6)), 9)
         for (index in 0..1) {

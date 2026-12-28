@@ -36,16 +36,20 @@ internal object JointRepairLpCapture {
     private const val FINITE_ROUTE = "com.eignex.klause.solver.pipeline.finite."
     private const val NEIGHBORHOOD = "com.eignex.klause.solver.neighborhood."
 
-    private fun tuning(name: String): Any = Class.forName("com.eignex.klause.$name").getConstructor().newInstance()
-
-    fun inspect(options: Map<String, String>, bytes: ByteArray, out: File) {
+    fun inspect(
+        options: Map<String, String>,
+        bytes: ByteArray,
+        out: File,
+        stopControl: ExecutionControl? = null,
+        activeControl: ExecutionControl? = null,
+    ) {
         val timeout = options["timeout-ms"]?.toLong() ?: 30_000L
         val limit = options["captures"]?.toInt() ?: 4
         require(timeout in 1L..30_000L && limit in 1..4)
         require(bytes.size <= 1_048_576 && sha256(bytes) == options.getValue("sha256"))
         out.mkdirs()
         out.resolve("source.mps").writeBytes(bytes)
-        val stop = ExecutionControl.after(timeout.milliseconds)
+        val stop = stopControl ?: ExecutionControl.after(timeout.milliseconds)
         val source = requireNotNull(Mps.parse(bytes.decodeToString()).toLinearSourceProblem(cancellation = stop))
         val seed = options.getValue("seed").toLong()
         val invocation = SourceSetup.prepare(SourceSetupRequest(SourceAttachment(source, ProblemSettings()),
@@ -65,13 +69,14 @@ internal object JointRepairLpCapture {
         val captureContext = companion.javaClass.declaredMethods.single { it.name == "captureContext" }
             .apply { isAccessible = true }
         val context = requireNotNull(captureContext.invoke(companion, model, objective, stop))
-        val active = stop or ExecutionControl.after(4_000.milliseconds)
+        val active = stop or (activeControl ?: ExecutionControl.after(4_000.milliseconds))
         val params = TheoryParams(timeout = active, randomSeed = seed + 9,
             sourceLpWorkLimit = 500_000_000L, sourceLpAllocationLimit = 256L * 1024 * 1024)
         val policy = Class.forName("com.eignex.klause.lp.SparseSourceLpPolicy").getConstructor().newInstance()
-        val owner = Class.forName(NEIGHBORHOOD + "JointLinearRepair").constructors.single { it.parameterCount == 15 }
+        val owner = Class.forName(NEIGHBORHOOD + "JointLinearRepair").constructors.single { it.parameterCount == 14 }
             .newInstance(model, context, objective, params, policy, true, { null }, active, null, null, true,
-                null, null, tuning("bnb.BnbTuning"), tuning("lp.engine.LpEngineTuning"))
+                null, null,
+                Class.forName("com.eignex.klause.solver.source.EngineTuning").getConstructor().newInstance())
         val window = ConditionWindow(limit)
         val authority = requireNotNull(field(owner, "authority"))
         val budget = requireNotNull(field(owner, "budget"))

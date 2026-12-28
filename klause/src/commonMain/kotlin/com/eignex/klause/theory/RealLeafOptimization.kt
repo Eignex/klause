@@ -10,7 +10,6 @@ import com.eignex.klause.lp.ExactComparison
 import com.eignex.klause.lp.ExactWitness
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.CertifiedLpResult
-import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpEntry
@@ -20,9 +19,6 @@ import com.eignex.klause.lp.engine.ExactLpObjective
 import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpCertificationGrant
-import com.eignex.klause.lp.engine.LpCertificationObserver
-import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactOptimization
 import com.eignex.klause.lp.engine.LpExactState
@@ -31,15 +27,14 @@ import com.eignex.klause.lp.engine.LpRefinementRequest
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpSolveCursor
-import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.engine.MeteredCertificationObserver
 import com.eignex.klause.lp.engine.certifyLpResult
 import com.eignex.klause.lp.engine.optimizeFeasibleExactLp
 import com.eignex.klause.lp.exactComparison
 import com.eignex.klause.simplex.exact.ContinuationDecline
 import com.eignex.klause.simplex.exact.ContinuationStop
-import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.validation.RealCompletionOptimization
@@ -416,7 +411,8 @@ internal class RealLeafOptimization(
             val result = try {
                 certifyLpResult(
                     model, proposal.first, proposal.second, token,
-                    observer = Metered(::chargeCell), policy = context.certificationPolicy, refinement = refinement,
+                    observer = MeteredCertificationObserver(::chargeCell),
+                    policy = context.certificationPolicy, refinement = refinement,
                     claim = LpClaim.ATTAINED_OPTIMUM,
                     reconstructionLimits = context.reconstructionLimits(
                         model, remainingWork, funding.remainingAllocation,
@@ -567,21 +563,6 @@ internal class RealLeafOptimization(
         var total = BigFraction.ZERO
         for (k in row.columns.indices) total += row.coefficients[k] * point[row.columns[k]]
         return total
-    }
-
-    private class Metered(private val charge: (Long, Long) -> Unit) : LpCertificationObserver {
-        override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-            if (cost is LpCertifierCost.Metered) charge(cost.work, cost.allocation)
-        }
-
-        override fun observeExactInput(accepted: Boolean) = Unit
-
-        // The solve's own work is read from the solver once it returns.
-        override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
-
-        override fun observeBasisVerification(metrics: ExactBasisMetrics) = charge(metrics.work, metrics.allocation)
-
-        override fun observeContinuation(metrics: ExactContinuationMetrics) = charge(metrics.work, metrics.allocation)
     }
 }
 

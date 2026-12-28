@@ -157,6 +157,15 @@ interface SearchBrancher : SearchComponent {
     fun nextBranch(context: SearchContext): List<SearchDecision>?
 }
 
+// These components observe changes through shared state and peer callbacks. Their assertion callback
+// is a no-op, but they still participate in initialization, propagation and leaf checks.
+internal interface NonAssertingComponent
+
+internal abstract class NonAssertingBrancher : SearchBrancher, SearchBranchProposal, NonAssertingComponent {
+    final override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
+        ComponentResult.Consistent
+}
+
 /** A component that can exclude the model it contributed after the caller consumes it. */
 interface SearchModelBlocker : SearchComponent {
     /** Post a permanent root-level exclusion for the current model. */
@@ -379,6 +388,8 @@ internal interface SearchTraversalPolicy {
     val nodePolicy: SearchNodePolicy
 
     val pauseBeforeDecision: () -> Boolean get() = { false }
+
+    val restartBeforeBranch: () -> Boolean get() = { false }
 
     val lifecycle: SearchRunLifecycle
 

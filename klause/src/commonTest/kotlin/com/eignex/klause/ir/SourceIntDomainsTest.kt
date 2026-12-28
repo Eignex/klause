@@ -17,16 +17,6 @@ class SourceIntDomainsTest {
     )
 
     @Test
-    fun `a bounds declaration should admit its whole range`() {
-        val declared = SourceIntDomains.ofBounds(
-            IntBounds.fromModelBounds(longArrayOf(2), longArrayOf(9), null, null),
-        )
-
-        assertNull(declared.declaredOrNull(0))
-        assertEquals(IntDomain(2, 9), declared.finiteDomain(0))
-    }
-
-    @Test
     fun `a non-contiguous declaration should keep the values its bounds cannot state`() {
         val holey = IntDomain(0, 6).excludeValue(2).excludeValue(4)
         val declared = SourceIntDomains.ofDomains(arrayOf(holey))

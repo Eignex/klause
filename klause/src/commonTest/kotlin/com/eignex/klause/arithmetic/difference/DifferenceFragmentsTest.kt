@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
@@ -29,10 +30,11 @@ class DifferenceFragmentsTest {
 
     private fun diff(a: Int, b: Int, op: LinearOp, c: Int) = Linear(intArrayOf(1, -1), intArrayOf(a, b), op, c)
 
-    @Test
-    fun `unconditional difference row should become an unguarded edge`() {
-        val f = assertNotNull(frag(listOf(diff(0, 1, LinearOp.LE, 3)), 2))
-        assertEquals(1, f.edges.count { it.guard == DifferenceEdge.ALWAYS })
+    private fun isContradictory(fragment: DifferenceFragment): Boolean {
+        val engine = assertNotNull(DifferenceEngine.create(fragment, fragment.longScale(), ExecutionControl.Never))
+        return fragment.edges.indices.any {
+            engine.activateEdge(it, 0, ExecutionControl.Never) is DifferenceActivation.Conflict
+        }
     }
 
     @Test
@@ -89,15 +91,9 @@ class DifferenceFragmentsTest {
     }
 
     @Test
-    fun `contradictory difference pair should form a negative cycle`() {
-        val f = assertNotNull(frag(listOf(diff(0, 1, LinearOp.LE, -1), diff(1, 0, LinearOp.LE, -1)), 2))
-        assertEquals(Potentials.Infeasible, f.graph().potentials())
-    }
-
-    @Test
     fun `equality should contribute edges in both directions`() {
         val f = assertNotNull(frag(listOf(diff(0, 1, LinearOp.EQ, 2), diff(0, 1, LinearOp.LE, 1)), 2))
-        assertEquals(Potentials.Infeasible, f.graph().potentials())
+        assertTrue(isContradictory(f))
     }
 
     @Test

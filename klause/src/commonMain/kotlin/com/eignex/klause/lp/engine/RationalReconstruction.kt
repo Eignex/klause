@@ -137,8 +137,60 @@ internal fun reconstructionDenominator(
     }
 }
 
+// 30-bit fixed-point mantissa of sqrt(10/11), preserving the 11/10 per-round correction growth without
+// forming multi-thousand-bit BigFraction powers. Products stay within 60 bits of signed Long.
+private const val DENOMINATOR_DECAY_SHIFT: Int = 30
+private const val DENOMINATOR_DECAY_UNIT: Long = 1L shl DENOMINATOR_DECAY_SHIFT
+private const val DENOMINATOR_DECAY_HALF: Long = 1L shl (DENOMINATOR_DECAY_SHIFT - 1)
+private const val DENOMINATOR_DECAY_MANTISSA: Long = 1_023_772_306L
+
 internal fun nextReconstructionRound(round: Int): Int = (round.toLong() * 6L / 5L + 1L)
     .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+private fun normalizeFixedDecay(product: Long): Long =
+    if (product < DENOMINATOR_DECAY_HALF) product shl 1 else product
+
+// Decays a denominator bound by (10/11)^(steps / 2) in O(log steps) fixed-point arithmetic, clamped at floor.
+internal fun decayReconstructionDenominator(
+    denominator: BigInt,
+    steps: Int,
+    meter: ReconstructionMeter,
+    floor: BigInt = LpEngineTuning.DEFAULT.reconstructionFloor,
+): BigInt {
+    require(denominator.signum() > 0 && steps >= 0)
+    if (steps == 0 || denominator <= floor) return maxOf(floor, denominator)
+    val bitLimit = denominator.magnitudeBitLength().toLong()
+    var resMantissa = DENOMINATOR_DECAY_UNIT
+    var resShift = 0L
+    var baseMantissa = DENOMINATOR_DECAY_MANTISSA
+    var baseShift = 0L
+    var remaining = steps
+    while (remaining > 0 && resShift < bitLimit) {
+        meter.step()
+        if ((remaining and 1) != 0) {
+            val raw = (resMantissa * baseMantissa) ushr DENOMINATOR_DECAY_SHIFT
+            resShift += baseShift + if (raw < DENOMINATOR_DECAY_HALF) 1L else 0L
+            resMantissa = normalizeFixedDecay(raw)
+        }
+        remaining = remaining ushr 1
+        if (remaining > 0 && resShift < bitLimit) {
+            val raw = (baseMantissa * baseMantissa) ushr DENOMINATOR_DECAY_SHIFT
+            baseShift += baseShift + if (raw < DENOMINATOR_DECAY_HALF) 1L else 0L
+            baseMantissa = normalizeFixedDecay(raw)
+            if (baseShift >= bitLimit) resShift = bitLimit
+        }
+    }
+    return if (resShift >= bitLimit) {
+        floor
+    } else {
+        val shifted = meter.integer(denominator shr resShift.toInt())
+        if (shifted <= floor) {
+            floor
+        } else {
+            maxOf(floor, meter.integer((shifted * bigIntOf(resMantissa)) shr DENOMINATOR_DECAY_SHIFT))
+        }
+    }
+}
 
 internal fun reconstructExactVector(
     values: List<BigFraction>,
@@ -202,6 +254,12 @@ private fun reconstructLongVector(
     return parts.toList()
 }
 
+private fun lcm(a: BigInt, b: BigInt): BigInt = when {
+    b == BIG_ONE || a == b -> a
+    a == BIG_ONE -> b
+    else -> a / a.gcd(b) * b
+}
+
 private fun reconstructBigVector(
     values: List<BigFraction>,
     denominator: BigInt,
@@ -213,31 +271,35 @@ private fun reconstructBigVector(
     var common = BIG_ONE
     for (value in values) {
         meter.fraction(value)
-        var n = value.num.abs()
+        val magnitude = value.num.abs()
+        var n = magnitude
         var d = value.den
         var p0 = BIG_ZERO
         var p1 = BIG_ONE
         var q0 = BIG_ONE
         var q1 = BIG_ZERO
         while (!d.isZero()) {
-            val a = meter.integer(n / d)
-            val p = meter.integer(a * p1 + p0)
-            val q = meter.integer(a * q1 + q0)
+            // A reduced input ends at divisor one. Its final convergent is the input itself.
+            val last = d == BIG_ONE
+            val a = meter.integer(if (last) n else n / d)
+            val p = meter.integer(if (last) magnitude else a * p1 + p0)
+            val q = meter.integer(if (last) value.den else a * q1 + q0)
             if (q > denominator) break
             p0 = p1
             p1 = p
             q0 = q1
             q1 = q
-            val rest = meter.integer(n.remainderOf(d))
+            val rest = meter.integer(if (last) BIG_ZERO else n.remainderOf(d))
             n = d
             d = rest
         }
-        common = meter.integer(common / common.gcd(q1) * q1)
+        common = meter.integer(lcm(common, q1))
         if (common > denominator) {
             meter.vectorRejection = ReconstructionVectorRejection(common, denominator)
             return null
         }
-        parts += meter.fraction(BigFraction.of(if (value.signum() < 0) -p1 else p1, q1))
+        val part = if (d.isZero()) value else BigFraction.of(if (value.signum() < 0) -p1 else p1, q1)
+        parts += meter.fraction(part)
     }
     return parts.toList()
 }

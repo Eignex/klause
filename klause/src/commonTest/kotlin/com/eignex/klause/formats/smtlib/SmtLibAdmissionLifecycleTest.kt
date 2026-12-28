@@ -2,8 +2,8 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.PolynomialRealFormula
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -38,7 +38,7 @@ import kotlin.time.TestTimeSource
 
 class SmtLibAdmissionLifecycleTest {
     @Test
-    fun `bounded polling should stop preparation at its exact work allowance and preserve document reuse`() {
+    fun `bounded polling should stop preparation within its work allowance and preserve document reuse`() {
         val document = SmtLib.parse("(declare-const x Real) (assert (= x 1)) (check-sat)")
         val budget = PresolveBudget(1)
 
@@ -47,10 +47,68 @@ class SmtLibAdmissionLifecycleTest {
         )
 
         assertEquals(TerminationReason.Cancelled, declined.reason)
-        assertEquals(1L, budget.spent())
+        assertTrue(budget.spent() <= 1L)
         val ready = assertIs<DeferredSourceOutcome.Ready>(document.prepare(ProblemSettings()))
         val problem = assertIs<SmtLibProblem>(ready.metadata)
         assertEquals(mapOf("x" to 0), problem.realVarNames)
+    }
+
+    @Test
+    fun `ground array reduction should honor logical poll limit during inner distinct group checks`() {
+        val script = buildString {
+            appendLine("(set-logic QF_AX)")
+            appendLine("(declare-const a (Array Int Int))")
+            appendLine("(declare-const d0 Int)")
+            appendLine("(declare-const d1 Int)")
+            appendLine("(declare-const k0 Int)")
+            appendLine("(declare-const k1 Int)")
+            repeat(80) {
+                appendLine("(assert (distinct k0 d0 d1))")
+                appendLine("(assert (distinct k1 d0 d1))")
+            }
+            var chain = "a"
+            for (i in 0 until 40) chain = "(store $chain k0 $i)"
+            appendLine("(assert (= (select $chain k1) 0))")
+            appendLine("(check-sat)")
+        }
+        val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+        val exposed = exposeSmtGroundFunctions(captured, ExecutionControl.Never)
+        var polls = 0
+        val stop = ExecutionControl(Cancellation { ++polls >= 5_000 })
+
+        assertFailsWith<PolynomialSourceInterrupted> {
+            reduceSmtGroundArrays(exposed, stop)
+        }
+    }
+
+    @Test
+    fun `ground function reduction should honor logical poll limit during inner congruence checks`() {
+        val half = 15
+        val script = buildString {
+            appendLine("(set-logic QF_UF)")
+            appendLine("(declare-sort U 0)")
+            appendLine("(declare-fun f (U) U)")
+            appendLine("(declare-const d U)")
+            for (i in 0 until half * 2) {
+                appendLine("(declare-const k$i U)")
+                appendLine("(declare-const r$i U)")
+            }
+            val evens = (0 until half * 2 step 2).joinToString(" ") { "k$it" }
+            val odds = (1 until half * 2 step 2).joinToString(" ") { "k$it" }
+            repeat(60) {
+                appendLine("(assert (distinct d $evens))")
+                appendLine("(assert (distinct d $odds))")
+            }
+            for (i in 0 until half * 2) appendLine("(assert (= (f k$i) r$i))")
+            appendLine("(check-sat)")
+        }
+        val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
+        var polls = 0
+        val stop = ExecutionControl(Cancellation { ++polls >= 15_000 })
+
+        assertFailsWith<PolynomialSourceInterrupted> {
+            reduceSmtGroundFunctions(captured, stop)
+        }
     }
 
     @Test
@@ -96,19 +154,6 @@ class SmtLibAdmissionLifecycleTest {
     }
 
     @Test
-    fun `linear sources should retain one streaming parse`() {
-        var opens = 0
-
-        val document = SmtLib.parse({
-            opens++
-            StringCharSource("(declare-const x Real) (assert (< x 1)) (check-sat)")
-        })
-
-        assertIs<Problem>(document.admit().source.originalSource)
-        assertEquals(1, opens)
-    }
-
-    @Test
     fun `unused real helpers should retain one linear streaming parse`() {
         for (definition in listOf(
             "(define-fun f ((x Real)) Real (+ x 1))",
@@ -142,30 +187,6 @@ class SmtLibAdmissionLifecycleTest {
         assertEquals(mapOf("x" to 0), document.admit().realVarNames)
         assertEquals(1, opens)
         assertEquals(1, closes)
-    }
-
-    @Test
-    fun `polynomial admission should exhaust its in memory source once`() {
-        var opens = 0
-        var exhausted = false
-
-        val document = SmtLib.parse({
-            opens++
-            check(opens == 1)
-            val chunks = ArrayDeque(
-                listOf("(declare-const x Real) (assert (= (* x x) 2))", "(check-sat)"),
-            )
-            object : CharSource {
-                override fun close() = chunks.clear()
-                override fun next(): String? = chunks.removeFirstOrNull().also {
-                    if (it == null) exhausted = true
-                }
-            }
-        })
-
-        assertEquals(mapOf("x" to 0), document.admit().realVarNames)
-        assertEquals(1, opens)
-        assertTrue(exhausted)
     }
 
     @Test

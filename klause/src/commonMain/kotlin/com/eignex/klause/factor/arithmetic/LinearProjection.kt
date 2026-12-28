@@ -67,14 +67,7 @@ internal fun Linear.scoringView(domains: Array<IntDomain>? = null): Invariant = 
     is LinearStorage.Float64 -> FloatLinearInvariant.ofFloatStorage(this, s)
 
     is LinearStorage.Int64, is LinearStorage.Wide -> {
-        val bigInterval = if (isRange) {
-            when (s) {
-                is LinearStorage.Int64 -> s.toBigInterval()
-                is LinearStorage.Wide -> checkNotNull(s.intervalOrNull)
-            }
-        } else {
-            null
-        }
+        val bigInterval = if (isRange) bigIntervalOrNull else null
         when {
             realVars.isNotEmpty() -> FloatLinearInvariant.ofExactMixed(this, bigInterval)
 
@@ -99,15 +92,8 @@ internal fun Linear.scoringView(domains: Array<IntDomain>? = null): Invariant = 
 
 // Leaf-exact discrete propagator for implied rows and rows containing Boolean terms.
 private class ExactDiscreteLinearPropagator(private val factor: Linear) : Propagator {
-    private val bigInterval: LinearRowSet.Interval<BigInt>? = if (factor.isRange) {
-        when (val s = factor.storage) {
-            is LinearStorage.Int64 -> s.toBigInterval()
-            is LinearStorage.Wide -> checkNotNull(s.intervalOrNull)
-            is LinearStorage.Float64 -> null
-        }
-    } else {
-        null
-    }
+    private val bigInterval: LinearRowSet.Interval<BigInt>? =
+        if (factor.isRange) factor.bigIntervalOrNull else null
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         if (factor.isImplied) {

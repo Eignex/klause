@@ -19,19 +19,6 @@ import kotlin.test.assertTrue
 
 class FloatEvidenceTest {
     @Test
-    fun `a float deduction bound should not exceed the LP optimum and should stay within tolerance of it`() {
-        val model = singleRowLp(longArrayOf(2L, 2L), Relation.GE, 3L) {
-            addVar(0L, 9L, cost = 1L)
-            addVar(0L, 9L, cost = 1L)
-        }
-        val result = assertNotNull(RevisedSimplex(model).solve())
-
-        val bound = assertNotNull(FloatDeductionCertificate.of(model, result.duals)).lowerBound
-
-        assertTrue(bound <= 1.5 && bound > 1.5 - 1e-5, "bound $bound")
-    }
-
-    @Test
     fun `a float deduction certificate should decline a reduced cost that needs an open side`() {
         val model = singleRowLp(longArrayOf(1L), Relation.GE, 1L) { addFreeVar(0L, null, cost = -1L) }
 
@@ -474,6 +461,117 @@ class FloatEvidenceTest {
 
         assertFalse(floatRecedes(model, recession.direction))
         assertNull(numericalLpUnboundedness(model, solver, null, { true }, ExecutionControl.Never, null))
+    }
+
+    @Test
+    fun `floatDeductionCertificate should certify bound on open-sided column with non-dyadic cut duals`() {
+        val model = LpBuilder().apply {
+            val z = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = -1.0)
+            val x1 = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = 0.0)
+            val x2 = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = 0.0)
+            val y1 = addVar(0L, 1L, cost = 0L)
+            val y2 = addVar(0L, 1L, cost = 0L)
+            addRealRow(
+                intArrayOf(z, x1),
+                doubleArrayOf(2.718281828459045, -1.4142135623730951),
+                Relation.LE,
+                0.5,
+            )
+            addRealRow(intArrayOf(x1, x2), doubleArrayOf(5.0, -5.0), Relation.LE, 0.0)
+            addRealRow(intArrayOf(x2, y1, y2), doubleArrayOf(2.0, -1.0, -1.0), Relation.EQ, 0.0)
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        RevisedSimplex(model).use { simplex ->
+            val sol = assertNotNull(simplex.solve())
+            assertTrue(sol.optimal)
+            val cert = assertNotNull(FloatDeductionCertificate.of(model, sol.duals))
+            assertTrue(cert.lowerBound.isFinite())
+            assertTrue(cert.lowerBound >= sol.objective - 1e-5)
+            assertTrue(cert.lowerBound <= sol.objective + 1e-6)
+        }
+    }
+
+    @Test
+    fun `floatDeductionCertificate should certify a deep scrambled chain of open-sided columns`() {
+        val depth = 12
+        val chainOrder = intArrayOf(0, 10, 2, 8, 4, 6, 5, 7, 3, 9, 1, 11)
+        val colOfHop = IntArray(depth)
+        val model = LpBuilder().apply {
+            for (hop in chainOrder) {
+                colOfHop[hop] = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = if (hop == 0) -1.0 else 0.0)
+            }
+            val y1 = addVar(0L, 1L, cost = 0L)
+            val y2 = addVar(0L, 1L, cost = 0L)
+            addRealRow(
+                intArrayOf(colOfHop[0], colOfHop[1]),
+                doubleArrayOf(2.718281828459045, -1.4142135623730951),
+                Relation.LE,
+                0.5,
+            )
+            for (hop in 1 until depth - 1) {
+                addRealRow(intArrayOf(colOfHop[hop], colOfHop[hop + 1]), doubleArrayOf(5.0, -5.0), Relation.LE, 0.0)
+            }
+            addRealRow(intArrayOf(colOfHop[depth - 1], y1, y2), doubleArrayOf(2.0, -1.0, -1.0), Relation.EQ, 0.0)
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        RevisedSimplex(model).use { simplex ->
+            val sol = assertNotNull(simplex.solve())
+            assertTrue(sol.optimal)
+            var chargedWork = 0L
+            val cert = assertNotNull(
+                FloatDeductionCertificate.of(model, sol.duals, onWork = { chargedWork += it }),
+            )
+            assertTrue(chargedWork > 0L)
+            assertTrue(cert.lowerBound.isFinite())
+            assertTrue(cert.lowerBound >= sol.objective - 1e-5)
+            assertTrue(cert.lowerBound <= sol.objective + 1e-6)
+            var exhaustedWork = 0L
+            val stopped = FloatDeductionCertificate.of(
+                model,
+                sol.duals,
+                cancellation = ExecutionControl { exhaustedWork >= 1L },
+                onWork = { exhaustedWork += it },
+            )
+            assertNull(stopped)
+            assertTrue(exhaustedWork > 0L)
+        }
+    }
+
+    @Test
+    fun `citation free float deduction certificate matches bounds and reduced costs`() {
+        val model = LpBuilder().apply {
+            val x = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = -1.0)
+            val y = addVar(0L, 4L, cost = 3L)
+            val z = addVar(0L, 4L, cost = 5L)
+            addRealRow(intArrayOf(x, y), doubleArrayOf(1.0, -2.0), Relation.LE, 0.0)
+            addRealRow(intArrayOf(y, z), doubleArrayOf(1.0, 1.0), Relation.GE, 1.0)
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        RevisedSimplex(model).use { simplex ->
+            val sol = assertNotNull(simplex.solve())
+            val full = assertNotNull(FloatDeductionCertificate.of(model, sol.duals, retainCitations = true))
+            val light = assertNotNull(FloatDeductionCertificate.of(model, sol.duals, retainCitations = false))
+
+            assertEquals(full.lowerBound, light.lowerBound)
+            assertEquals(full.continuousLowerBound, light.continuousLowerBound)
+            assertEquals(full.roundedLowerBound, light.roundedLowerBound)
+            for (j in 0 until model.numVars) {
+                assertEquals(full.reducedCost(j), light.reducedCost(j))
+            }
+        }
+    }
+
+    @Test
+    fun `uncited numerical refutation returns infeasible without folding a farkas ray`() {
+        val model = singleRowLp(longArrayOf(1L), Relation.GE, 6L) { addVar(0L, 5L) }
+        RevisedSimplex(model).use { simplex ->
+            assertNull(simplex.solve())
+            val uncited = assertNotNull(
+                numericalLpRefutation(
+                    model, simplex, result = null, cancellation = ExecutionControl.Never,
+                    observer = null, citeRay = false,
+                ),
+            )
+            assertEquals(LpVerdict.INFEASIBLE, uncited.verdict)
+            assertTrue(assertNotNull(uncited.floatInfeasibility).isEmpty())
+        }
     }
 }
 

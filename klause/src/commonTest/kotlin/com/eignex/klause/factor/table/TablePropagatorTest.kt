@@ -64,9 +64,11 @@ class TablePropagatorTest {
         }
         val problem = intProblem(Table(intArrayOf(0, 1, 2), tuples), *Array(3) { IntDomain(0, 2) })
 
-        PropagationReasonOracle.assertReasonsImply(problem, "indexed-delta") { state ->
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "indexed-delta") { state ->
             state.setInt(0, 0) && state.excludeIntValue(1, 1)
         }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
     }
 
     @Test
@@ -216,18 +218,6 @@ class TablePropagatorTest {
             assertEquals(expected, (0L..14L).filter { it in model.domains[0] })
             assertEquals(domain, problem.intDomainOrNull(0))
         }
-    }
-
-    @Test
-    fun `sparse unary supports should fold without walking their span`() {
-        val problem = intProblem(Table(intArrayOf(0), longArrayOf(1_000_000, 0, 0)), IntDomain(0, 1_000_000))
-
-        val model = LocalSearchModel.of(problem.bake())
-
-        assertEquals(2L, model.domains[0].valueCount)
-        assertEquals(0L, model.domains[0].min)
-        assertEquals(1_000_000L, model.domains[0].max)
-        assertTrue(500_000L !in model.domains[0])
     }
 
     @Test
@@ -399,9 +389,11 @@ class TablePropagatorTest {
             IntDomain(0, 1), SurvivorsDomain(0, 130, longArrayOf(0, 63, 64, 130)),
         )
 
-        PropagationReasonOracle.assertReasonsImply(problem, "interval words") { state ->
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "interval words") { state ->
             state.excludeIntValue(1, 63) && state.tightenIntMin(0, 1)
         }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
     }
 
     @Test
@@ -520,5 +512,116 @@ class TablePropagatorTest {
             state.tightenIntMin(0, 3) && state.tightenIntMax(1, 2) && state.excludeIntValue(0, 3)
         }
         assertEquals(Outcome.CONFLICT, c)
+    }
+
+    @Test
+    fun `wide wildcard support should survive overflowing interval span with a hole`() {
+        val domain = IntDomain(Long.MIN_VALUE, 0L).excludeValue(-1L)
+        val problem = intProblem(
+            Table(
+                xs = intArrayOf(0, 1),
+                tuples = longArrayOf(Long.MIN_VALUE, 1L),
+                hi = longArrayOf(Long.MAX_VALUE, 1L),
+            ),
+            domain,
+            IntDomain(1L, 1L),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+
+        val conflict = state.runToFixpoint(allFactors = true)
+
+        assertNull(conflict)
+        assertEquals(domain, state.intDomains[0])
+        assertEquals(IntDomain(1L, 1L), state.intDomains[1])
+    }
+
+    @Test
+    fun `historical explanation should treat overflowing wildcard cell with a hole as live`() {
+        val problem = intProblem(
+            Table(
+                xs = intArrayOf(0, 1, 2),
+                tuples = longArrayOf(Long.MIN_VALUE, 1L, 0L, 0L, 0L, 1L),
+                hi = longArrayOf(Long.MAX_VALUE, 1L, 0L, 0L, 0L, 1L),
+            ),
+            IntDomain(Long.MIN_VALUE, 0L),
+            IntDomain(0L, 1L),
+            IntDomain(0L, 1L),
+        )
+        val state = rootPropagatedState(problem)
+        state.levelToDecisionVar.add(problem.numBoolVars)
+        state.currentLevel = 1
+        check(state.excludeIntValue(0, -1L) && state.setInt(1, 0L))
+
+        assertNull(state.runToFixpoint(allFactors = false))
+        assertEquals(IntDomain(1L, 1L), state.intDomains[2])
+        val cited = state.citedAtoms(state.intMinAntecedents[2])
+
+        assertEquals(listOf(Triple(1, AtomKind.LE, 0L)), cited)
+    }
+
+    @Test
+    fun `wide partial interval cell should tighten bounds without enumerating its span`() {
+        val upper = 1_000_000_000_000L
+        val problem = intProblem(
+            Table(
+                xs = intArrayOf(0, 1),
+                tuples = longArrayOf(0L, 0L),
+                hi = longArrayOf(0L, upper),
+            ),
+            IntDomain(0L, 0L),
+            IntDomain(0L, upper + 1L),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        var polls = 0
+
+        val conflict = state.runToFixpoint(allFactors = true, cancellation = ExecutionControl { ++polls >= 1_000 })
+
+        assertNull(conflict)
+        assertFalse(state.runCancelled)
+        assertEquals(IntDomain(0L, upper), state.intDomains[1])
+    }
+
+    @Test
+    fun `wide interval supports should prune unsupported values over sparse domains and Long endpoints`() {
+        val mid = 500_000_000_000L
+        val members = longArrayOf(Long.MIN_VALUE, 0L, mid, Long.MAX_VALUE - 1L, Long.MAX_VALUE)
+        val problem = intProblem(
+            Table(
+                xs = intArrayOf(0, 1),
+                tuples = longArrayOf(0L, 0L, 0L, Long.MAX_VALUE - 1L),
+                hi = longArrayOf(0L, mid - 1L, 0L, Long.MAX_VALUE),
+            ),
+            IntDomain(0L, 0L),
+            SurvivorsDomain(Long.MIN_VALUE, Long.MAX_VALUE, members),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        var polls = 0
+
+        val conflict = state.runToFixpoint(allFactors = true, cancellation = ExecutionControl { ++polls >= 1_000 })
+
+        assertNull(conflict)
+        assertFalse(state.runCancelled)
+        assertEquals(listOf(0L, Long.MAX_VALUE - 1L, Long.MAX_VALUE), members.filter { it in state.intDomains[1] })
+    }
+
+    @Test
+    fun `wide interval supports should prune interior holes after bounds narrow to walkable span`() {
+        val problem = intProblem(
+            Table(
+                xs = intArrayOf(0, 1),
+                tuples = longArrayOf(0L, 15L, 0L, 10L),
+                hi = longArrayOf(0L, 17L, 0L, 12L),
+            ),
+            IntDomain(0L, 0L),
+            IntDomain(0L, 1_000_000_000_000L),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+
+        val conflict = state.runToFixpoint(allFactors = true)
+
+        assertNull(conflict)
+        assertEquals(listOf(10L, 11L, 12L, 15L, 16L, 17L), (10L..17L).filter { it in state.intDomains[1] })
+        assertEquals(10L, state.intDomains[1].min)
+        assertEquals(17L, state.intDomains[1].max)
     }
 }

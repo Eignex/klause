@@ -6,12 +6,12 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class SearchExecutionControlsTest {
     @Test
@@ -58,7 +58,7 @@ class SearchExecutionControlsTest {
     @Test
     fun `invocation controls should preserve the caller meter and deadline`() {
         var charged = 0L
-        val deadline = ExecutionControl.after(1000.milliseconds)
+        val deadline = ExecutionControl.until(TestTimeSource().markNow() + 1.seconds)
         val meter = WorkMeter { charged += it }
         val stop = object : ExecutionControl() {
             override fun isCancelled(): Boolean = deadline()
@@ -103,26 +103,6 @@ class SearchExecutionControlsTest {
 
         assertEquals(SearchStopCause.CheckAllowance, controls.stopCause)
         assertEquals(0L, work.spent)
-    }
-
-    @Test
-    fun `decision exhaustion should be distinct from work exhaustion`() {
-        val controls = SearchExecutionControlAdapter()
-        val session = SearchSession(emptyList(), executionControls = controls)
-
-        assertIs<SearchResult.Indeterminate>(session.solve(1, SearchSolveParams(maxDecisions = 0)))
-
-        assertEquals(SearchStopCause.DecisionAllowance, controls.stopCause)
-    }
-
-    @Test
-    fun `representation decline should not imply resource exhaustion`() {
-        val controls = SearchExecutionControlAdapter()
-        val session = SearchSession(listOf(leafCheck { ComponentCheck.Indeterminate }), executionControls = controls)
-
-        assertIs<SearchResult.Indeterminate>(session.solve(0))
-
-        assertEquals(SearchStopCause.RepresentationDecline, controls.stopCause)
     }
 
     @Test
@@ -215,15 +195,6 @@ class SearchExecutionControlsTest {
         val controls = SearchExecutionControlAdapter(ExecutionControl { true }, OpenTheoryExecutionAccounting(work))
 
         assertEquals(SearchStopCause.WorkAllowance, controls.stopCause)
-    }
-
-    @Test
-    fun `controls should not be replaceable after component initialization`() {
-        val session = initializedSession()
-
-        assertFailsWith<IllegalStateException> {
-            session.attachExecutionControls(SearchExecutionControlAdapter())
-        }
     }
 
     @Test

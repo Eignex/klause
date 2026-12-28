@@ -106,7 +106,6 @@ class ReconstructedCertificateTest {
         assertEquals(third, x)
         assertEquals(third, result.bound?.value)
         assertTrue(result.complementary)
-        assertTrue(result.metrics.attempts > 0)
     }
 
     @Test
@@ -169,33 +168,6 @@ class ReconstructedCertificateTest {
     }
 
     @Test
-    fun `zero right hand sides should reduce checked dual work`() {
-        val zero = ExactLpNumber.of(0L)
-        val one = ExactLpNumber.of(1L)
-        for (weight in listOf(BigFraction.ONE, BigFraction.of(BIG_ONE shl 128, BIG_ONE))) {
-            val results = listOf(0L, 1L).map { rhs ->
-                val source = ExactLpModel(
-                    listOf(List(32) { ExactLpEntry(it, one) }),
-                    List(32) { ExactLpNumber.of(rhs) },
-                    listOf(exactColumn(0L, 1L)) + List(32) { exactColumn(0L) },
-                    List(32) { ExactLpRow() },
-                    ExactLpObjective(List(33) { zero }),
-                )
-
-                val result = certifyLpBoundOnly(assertNotNull(LpExactState(source).toWorkingModel()),
-                    DoubleArray(32) { -weight.toDouble() }, ReconstructionLimits(maxAttempts = 0))
-
-                val bound = assertNotNull(result.bound)
-                assertEquals(weight * BigFraction.ofLong(-32L * rhs), bound.value)
-                assertEquals((0 until 32).toList(), assertNotNull(bound.support).rows.map { it.first })
-                result
-            }
-
-            assertTrue(results[0].metrics.work < results[1].metrics.work)
-        }
-    }
-
-    @Test
     fun `zero selected endpoints should preserve strict source support`() {
         for (cost in listOf(BigFraction.ONE, BigFraction.of(BIG_ONE shl 128, BIG_ONE))) {
             val source = exactModel(
@@ -231,27 +203,6 @@ class ReconstructedCertificateTest {
             val rejection = assertNotNull(result.metrics.dualRejection)
             assertEquals(0, rejection.column)
             assertTrue(rejection.upper)
-        }
-    }
-
-    @Test
-    fun `missing bound sides should reject before unrelated endpoint arithmetic`() {
-        for ((bits, limit) in listOf(70 to 128, 130 to 192)) {
-            val weight = ExactLpNumber.of(BigFraction.of(BIG_ONE shl bits, BIG_ONE) + BigFraction.ONE)
-            val source = exactModel(
-                listOf(exactColumn(weight, weight), exactColumn(0L)),
-                objective = ExactLpObjective(listOf(weight, ExactLpNumber.of(-1L))),
-            )
-
-            val result = certifyLpBoundOnly(assertNotNull(LpExactState(source).toWorkingModel()), doubleArrayOf(),
-                ReconstructionLimits(maxBits = limit, maxAttempts = 0))
-
-            assertNull(result.bound)
-            assertEquals(ReconstructionDecline.CANDIDATE, result.metrics.decline)
-            val rejection = assertNotNull(result.metrics.dualRejection)
-            assertEquals(1, rejection.column)
-            assertTrue(rejection.upper)
-            assertEquals(BigFraction.MINUS_ONE, rejection.reduced)
         }
     }
 
@@ -336,32 +287,6 @@ class ReconstructedCertificateTest {
     }
 
     @Test
-    fun `fractional activities should retain the original proof allowance`() {
-        val zero = ExactLpNumber.of(0L)
-        val rhs = ExactLpNumber.of(BigFraction.of(bigIntOf(3L), bigIntOf(2L)))
-        val source = ExactLpModel(
-            listOf(exactEntries(1L)),
-            listOf(rhs),
-            List(2) { exactColumn(0L) },
-            listOf(ExactLpRow()),
-            ExactLpObjective(List(2) { zero }),
-        )
-        val model = assertNotNull(LpExactState(source).toWorkingModel())
-        val primal = doubleArrayOf(0.5)
-        val rational = reconstructCertificate(
-            model, primal, limits = ReconstructionLimits(maxBits = 63), claim = LpClaim.FEASIBLE_COMPLETION,
-        )
-        val witness = assertNotNull(rational.witness)
-
-        val result = reconstructCertificate(
-            model, primal, claim = LpClaim.FEASIBLE_COMPLETION,
-            limits = ReconstructionLimits(maxWork = rational.metrics.work, maxAllocation = rational.metrics.allocation),
-        )
-
-        assertEquals(witness.primal, result.witness?.primal)
-    }
-
-    @Test
     fun `strict equality should be a bound but never a feasible point`() {
         val zero = ExactLpNumber.of(0L)
         val source = exactModel(listOf(ExactLpColumn(ExactLpBounds(ExactLpSide(zero, strict = true)))))
@@ -419,19 +344,6 @@ class ReconstructedCertificateTest {
         assertNull(result.conflict)
         assertNotNull(result.metrics.vectorRejection)
         assertEquals(ReconstructionDecline.CANDIDATE, result.metrics.decline)
-    }
-
-    @Test
-    fun `ray reconstruction should retain the containing work allowance`() {
-        val model = independentDenominators(0L)
-        val ray = doubleArrayOf(-1.0 / 65521.0, -1.0 / 65497.0)
-        val binary = reconstructCertificate(model, ray = ray, limits = ReconstructionLimits(maxAttempts = 0))
-
-        val result = reconstructCertificate(model, ray = ray,
-            limits = ReconstructionLimits(maxWork = binary.metrics.work, maxAttempts = 1))
-
-        assertNull(result.conflict)
-        assertEquals(ReconstructionDecline.WORK, result.metrics.decline)
     }
 
     @Test
@@ -541,6 +453,26 @@ class ReconstructedCertificateTest {
         assertEquals(listOf(origin + third), assertNotNull(result.witness).primal)
         assertEquals(origin + third, assertNotNull(result.bound).value)
         assertTrue(result.complementary)
+    }
+
+    @Test
+    fun `tiny defect reconstruction should reach the floor without blowing up correction bits`() {
+        val tiny = BigFraction.of(BIG_ONE, BIG_ONE shl 180)
+        val candidate = BigFraction.of(BIG_ONE, BIG_ONE shl 25)
+        val source = exactModel(
+            listOf(exactColumn(0L, 1L, integral = false), exactColumn(0L, 0L, integral = false)),
+            matrix = listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(tiny)))),
+            rhs = longArrayOf(0L),
+        )
+
+        val result = reconstructRationalCertificate(
+            assertNotNull(LpExactState(source).toWorkingModel()),
+            primal = listOf(candidate),
+            limits = ReconstructionLimits(maxBits = 512),
+        )
+
+        assertEquals(listOf(BigFraction.ZERO), assertNotNull(result.witness).primal)
+        assertNull(result.metrics.decline)
     }
 
     // The ray of the two reciprocals cancels the structural column.

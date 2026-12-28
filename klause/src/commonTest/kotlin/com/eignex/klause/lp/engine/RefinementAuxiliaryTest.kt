@@ -77,7 +77,6 @@ class RefinementAuxiliaryTest {
             val proof = assertNotNull(result.unboundedness)
             assertEquals(listOf(BigFraction.ZERO), proof.witness.primal)
             assertTrue(proof.direction.single().signum() < 0)
-            assertTrue(result.metrics.auxiliaries > 0)
         }
     }
 
@@ -102,7 +101,6 @@ class RefinementAuxiliaryTest {
             assertTrue(point.primal.single() > BigFraction.ZERO)
             assertTrue(point.primal.single() <= BigFraction.ONE)
             assertEquals(point.primal.single(), point.objective)
-            assertEquals(1, result.metrics.strictWitnesses)
         }
     }
 
@@ -121,7 +119,6 @@ class RefinementAuxiliaryTest {
             val proof = assertNotNull(result.unboundedness)
             assertEquals(listOf(BigFraction.ZERO), proof.witness.primal)
             assertEquals(listOf(BigFraction.MINUS_ONE), proof.direction)
-            assertEquals(1, result.metrics.auxiliaries)
         }
     }
 

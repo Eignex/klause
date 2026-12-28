@@ -8,21 +8,33 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.overlapsRange
+import com.eignex.klause.lowering.SetLayout
+import com.eignex.klause.lowering.addClause
+import com.eignex.klause.lowering.addEquivalence
+import com.eignex.klause.lowering.addKnownClause
+import com.eignex.klause.lowering.assertInInterval
+import com.eignex.klause.lowering.assertSetEquality
+import com.eignex.klause.lowering.assertSubset
+import com.eignex.klause.lowering.forEachMember
+import com.eignex.klause.lowering.literal
+import com.eignex.klause.lowering.reifyInInterval
 import com.eignex.klause.lowering.reifyLinear
-import com.eignex.klause.lowering.tseitinAnd
+import com.eignex.klause.lowering.reifyOrOfLits
+import com.eignex.klause.lowering.reifySetEquality
+import com.eignex.klause.lowering.reifySubset
 import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
-internal fun FlatZincCompiler.resolveSetVar(e: FznExpr): SetVarLayout = when (e) {
-    is FznExpr.Ident -> setVarsByName[e.name] ?: run {
+internal fun FlatZincCompiler.resolveSetVar(e: FznExpr): SetLayout = when (e) {
+    is FznExpr.Ident -> setVarsByName[e.name]?.layout ?: run {
         val members = resolveSetLiteral(e)
         materialisePinnedSetLayout(e.name, members)
     }
 
     is FznExpr.ArrayAccess -> when (val arr = arrays[e.name]) {
-        is FlatZincArray.SetVars -> arr.layouts[arrayOffset(arr.layouts.size, e.index, e.name)]
+        is FlatZincArray.SetVars -> arr.layouts[arrayOffset(arr.layouts.size, e.index, e.name)].layout
 
         is FlatZincArray.IntSetParam -> {
             val set = arr.values[arrayOffset(arr.values.size, e.index, e.name)]
@@ -42,8 +54,8 @@ internal fun FlatZincCompiler.resolveSetVar(e: FznExpr): SetVarLayout = when (e)
 }
 
 // `name` is the source text for diagnostics; a constant set declares no variable.
-private fun FlatZincCompiler.materialisePinnedSetLayout(name: String, members: IntArray): SetVarLayout =
-    pinnedSetLayout(name, if (members.isEmpty()) intArrayOf(0) else members, members)
+private fun FlatZincCompiler.materialisePinnedSetLayout(name: String, members: IntArray): SetLayout =
+    pinnedSetLayout(name, if (members.isEmpty()) intArrayOf(0) else members, members).layout
 
 internal fun FlatZincCompiler.pinnedSetLayout(name: String, universe: IntArray, members: IntArray): SetVarLayout {
     val layout = SetVarLayout(name, universe, IntArray(universe.size) { newBool() })
@@ -190,7 +202,7 @@ private fun FlatZincCompiler.emitSetInIntervals(
     }
     if (starts.size == 1) {
         if (rExpr == null) {
-            emitInSingleInterval(xVar, dom, starts[0], ends[0])
+            assertInInterval(xVar, dom, starts[0], ends[0])
         } else {
             reifyInInterval(xVar, dom, starts[0], ends[0], resolveBoolLit(rExpr))
         }
@@ -204,49 +216,7 @@ private fun FlatZincCompiler.emitSetInIntervals(
     }
 }
 
-private fun FlatZincCompiler.emitInSingleInterval(xVar: Int, dom: IntDomain, lo: Long, hi: Long) {
-    if (lo == hi) {
-        factors.add(Linear(longArrayOf(1L), intArrayOf(xVar), LinearOp.EQ, lo))
-        return
-    }
-    if (lo > dom.min) factors.add(Linear(longArrayOf(1L), intArrayOf(xVar), LinearOp.GE, lo))
-    if (hi < dom.max) factors.add(Linear(longArrayOf(1L), intArrayOf(xVar), LinearOp.LE, hi))
-}
-
-private fun FlatZincCompiler.reifyInInterval(xVar: Int, dom: IntDomain, lo: Long, hi: Long): Int = when {
-    lo == hi -> reifyLinear(longArrayOf(1L), intArrayOf(xVar), LinearOp.EQ, lo)
-
-    lo <= dom.min -> reifyLinear(longArrayOf(1L), intArrayOf(xVar), LinearOp.LE, hi)
-
-    hi >= dom.max -> reifyLinear(longArrayOf(1L), intArrayOf(xVar), LinearOp.GE, lo)
-
-    else -> tseitinAnd(
-        listOf(
-            reifyLinear(longArrayOf(1L), intArrayOf(xVar), LinearOp.GE, lo),
-            reifyLinear(longArrayOf(1L), intArrayOf(xVar), LinearOp.LE, hi),
-        ),
-    )
-}
-
-private fun FlatZincCompiler.reifyInInterval(xVar: Int, dom: IntDomain, lo: Long, hi: Long, target: Int) {
-    when {
-        lo == hi -> factors.add(Linear.reified(target, longArrayOf(1L), intArrayOf(xVar), LinearOp.EQ, lo))
-
-        lo <= dom.min -> factors.add(Linear.reified(target, longArrayOf(1L), intArrayOf(xVar), LinearOp.LE, hi))
-
-        hi >= dom.max -> factors.add(Linear.reified(target, longArrayOf(1L), intArrayOf(xVar), LinearOp.GE, lo))
-
-        else -> tseitinAnd(
-            listOf(
-                reifyLinear(longArrayOf(1L), intArrayOf(xVar), LinearOp.GE, lo),
-                reifyLinear(longArrayOf(1L), intArrayOf(xVar), LinearOp.LE, hi),
-            ),
-            target,
-        )
-    }
-}
-
-private fun FlatZincCompiler.emitSetInConst(xConst: Long, layout: SetVarLayout, rExpr: FznExpr?) {
+private fun FlatZincCompiler.emitSetInConst(xConst: Long, layout: SetLayout, rExpr: FznExpr?) {
     val inRange = xConst in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()
     val member = if (inRange) layout.literal(xConst.toInt()) else null
     if (rExpr == null) {
@@ -257,7 +227,7 @@ private fun FlatZincCompiler.emitSetInConst(xConst: Long, layout: SetVarLayout, 
     if (member == null) addClause(Lit.negate(r)) else addEquivalence(r, member)
 }
 
-private fun FlatZincCompiler.emitSetInVarInt(xVar: Int, layout: SetVarLayout, rExpr: FznExpr?) {
+private fun FlatZincCompiler.emitSetInVarInt(xVar: Int, layout: SetLayout, rExpr: FznExpr?) {
     val membershipLits = IntArrayList()
     val domain = intDomains[xVar]
     layout.forEachMember { v, inSet ->
@@ -285,52 +255,14 @@ internal fun FlatZincCompiler.emitSetSubset(c: FznConstraint, reified: Boolean) 
     expectArity(c, if (reified) 3 else 2)
     val s = resolveSetVar(c.args[0])
     val t = resolveSetVar(c.args[1])
-    if (!reified) {
-        s.forEachMember { e, inS -> addKnownClause(Lit.negate(inS), t.literal(e)) }
-        return
-    }
-    val r = resolveBoolLit(c.args[2])
-    val auxes = IntArrayList(s.elements.size)
-    s.forEachMember { e, inS ->
-        val inT = t.literal(e)
-        val aux = Lit.make(newBool(), true)
-        auxes.add(aux)
-        if (inT == null) {
-            addEquivalence(aux, Lit.negate(inS))
-        } else {
-            addClause(Lit.negate(aux), Lit.negate(inS), inT)
-            addClause(inS, aux)
-            addClause(Lit.negate(inT), aux)
-        }
-    }
-    reifyAndOfLits(auxes.toIntArray(), r)
-}
-
-// r ↔ ⋀ lits.
-internal fun FlatZincCompiler.reifyAndOfLits(lits: IntArray, r: Int) {
-    factors.add(Clause(lits.map { Lit.negate(it) }.toIntArray() + intArrayOf(r)))
-    for (l in lits) addClause(Lit.negate(r), l)
-}
-
-// r ↔ ⋁ lits.
-internal fun FlatZincCompiler.reifyOrOfLits(lits: IntArray, r: Int) {
-    addClause(Lit.negate(r), *lits)
-    for (l in lits) addClause(Lit.negate(l), r)
+    if (reified) reifySubset(s, t, resolveBoolLit(c.args[2])) else assertSubset(s, t)
 }
 
 internal fun FlatZincCompiler.emitSetEq(c: FznConstraint, reified: Boolean) {
     expectArity(c, if (reified) 3 else 2)
     val s = resolveSetVar(c.args[0])
     val t = resolveSetVar(c.args[1])
-    if (!reified) {
-        s.forEachMember { e, inS ->
-            val inT = t.literal(e)
-            if (inT == null) addClause(Lit.negate(inS)) else addEquivalence(inS, inT)
-        }
-        excludeOutside(t, s)
-        return
-    }
-    emitSetEqChannel(s, t, resolveBoolLit(c.args[2]))
+    if (reified) reifySetEquality(s, t, resolveBoolLit(c.args[2])) else assertSetEquality(s, t)
 }
 
 internal fun FlatZincCompiler.emitSetNe(c: FznConstraint, reified: Boolean) {
@@ -341,12 +273,12 @@ internal fun FlatZincCompiler.emitSetNe(c: FznConstraint, reified: Boolean) {
     val eqLit = Lit.make(newBool(), true)
     if (r != null) addClause(r, eqLit)
     addKnownClause(r?.let(Lit::negate), Lit.negate(eqLit))
-    emitSetEqChannel(s, t, eqLit)
+    reifySetEquality(s, t, eqLit)
 }
 
-internal fun FlatZincCompiler.resolveSetVarArray(e: FznExpr): List<SetVarLayout> = when (e) {
+internal fun FlatZincCompiler.resolveSetVarArray(e: FznExpr): List<SetLayout> = when (e) {
     is FznExpr.Ident -> when (val a = arrays[e.name]) {
-        is FlatZincArray.SetVars -> a.layouts
+        is FlatZincArray.SetVars -> a.layouts.map { it.layout }
 
         is FlatZincArray.IntSetParam -> a.values.mapIndexed { i, set ->
             val elemName = "${e.name}[${i + 1}]"
@@ -365,7 +297,7 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
     expectArity(c, if (reified) 3 else 2)
     val s = resolveSetVar(c.args[0])
     val t = resolveSetVar(c.args[1])
-    val universe = (s.elements.toSet() + t.elements.toSet()).sorted().toIntArray()
+    val universe = (s.universe.toSet() + t.universe.toSet()).sorted().toIntArray()
     if (universe.isEmpty()) {
         if (reified) {
             val r = resolveBoolLit(c.args[2])
@@ -419,8 +351,8 @@ internal fun FlatZincCompiler.emitSetLex(c: FznConstraint, strict: Boolean, reif
 }
 
 // `lo`, below every element, stands for the maximum of the empty set.
-private fun FlatZincCompiler.setMaximum(set: SetVarLayout, lo: Int, hi: Int): Int {
-    val channels = IntArrayList(set.elements.size)
+private fun FlatZincCompiler.setMaximum(set: SetLayout, lo: Int, hi: Int): Int {
+    val channels = IntArrayList(set.universe.size)
     set.forEachMember { elem, present ->
         val channel = newInt(lo.toLong(), hi.toLong())
         channels.add(channel)
@@ -457,9 +389,9 @@ private fun FlatZincCompiler.postLastElementOrder(inS: Int?, inT: Int?, ordered:
     }
 }
 
-private fun FlatZincCompiler.strictOrder(s: SetVarLayout, t: SetVarLayout, ordered: Int): Int {
+private fun FlatZincCompiler.strictOrder(s: SetLayout, t: SetLayout, ordered: Int): Int {
     val equal = Lit.make(newBool(), true)
-    emitSetEqChannel(s, t, equal)
+    reifySetEquality(s, t, equal)
     val strict = Lit.make(newBool(), true)
     addClause(Lit.negate(strict), ordered)
     addClause(Lit.negate(strict), Lit.negate(equal))

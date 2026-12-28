@@ -8,8 +8,10 @@ import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.Paths
 
+private val isWindows: Boolean
+    get() = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
+
 internal actual fun defaultMiniZincDir(): String {
-    val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
     if (isWindows) {
         val appData = System.getenv("APPDATA")?.takeIf { it.isNotBlank() }
         if (appData != null) return "$appData\\MiniZinc"
@@ -27,7 +29,6 @@ internal actual fun detectSelfExecutablePath(): String? {
     }.getOrNull()
     if (jarFile != null && jarFile.isFile) {
         val distRoot = jarFile.parentFile?.parentFile
-        val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
         val launcherName = if (isWindows) "klause-cli.bat" else "klause-cli"
         val launcher = distRoot?.resolve("bin/$launcherName")
         if (launcher != null && launcher.isFile && (isWindows || launcher.canExecute())) {
@@ -39,7 +40,6 @@ internal actual fun detectSelfExecutablePath(): String? {
 
 private fun findOnPath(): String? {
     val rawPath = System.getenv("PATH") ?: return null
-    val isWindows = System.getProperty("os.name").orEmpty().startsWith("Windows", ignoreCase = true)
     val names = if (isWindows) {
         listOf("klause.exe", "klause.bat", "klause-cli.bat")
     } else {

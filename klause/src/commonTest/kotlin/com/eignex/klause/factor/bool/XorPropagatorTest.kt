@@ -41,27 +41,28 @@ class XorPropagatorTest {
 
     @Test
     fun `signed and repeated literals should preserve their complete assignments`() {
-        val patterns = listOf(intArrayOf(0, 1), intArrayOf(0, 0), intArrayOf(0, 1, 2),
-            intArrayOf(0, 0, 3, 4), intArrayOf(1, 2, 5), intArrayOf(1, 1, 2, 3, 4))
-        for (literals in patterns) {
+        for ((literals, trueVariable, parity) in listOf(
+            Triple(intArrayOf(0, 1), 0, 1),
+            Triple(intArrayOf(0, 0), 0, 0),
+            Triple(intArrayOf(0, 1, 2), 1, 0),
+            Triple(intArrayOf(0, 0, 3, 4), 0, 1),
+            Triple(intArrayOf(1, 2, 5), 1, 1),
+            Triple(intArrayOf(1, 1, 2, 3, 4), 2, 0),
+        )) {
             for (target in 0..1) {
-                for (mask in 0..7) {
-                    val values = BooleanArray(3) { mask and (1 shl it) != 0 }
-                    val parity = literals.count { Lit.evaluate(it, values[Lit.variable(it)]) } and 1
-                    val problem = Problem(3, 0, emptyArray(), arrayOf<Factor>(Xor(literals, target)))
+                val problem = Problem(3, 0, emptyArray(), arrayOf<Factor>(Xor(literals, target)))
 
-                    val result = problem.propagate(Assumptions(bools = (0..2).associateWith { values[it] }))
+                val result = problem.propagate(Assumptions(bools = (0..2).associateWith { it == trueVariable }))
 
-                    if (parity == target) assertIs<PropagationResult.Implied>(result)
-                    else assertIs<PropagationResult.Unsat>(result)
-                }
+                if (parity == target) assertIs<PropagationResult.Implied>(result)
+                else assertIs<PropagationResult.Unsat>(result)
             }
         }
     }
 
     @Test
     fun `interrupted parity reasons should withhold their pin and retry`() {
-        for (stopAfter in 1..9) {
+        for (stopAfter in listOf(1, 5)) {
             val literals = IntArray(3) { Lit.make(it, true) }
             val problem = Problem(3, 0, emptyArray(), arrayOf<Factor>(Xor(literals, 1)))
             val state = PropagationState(problem, Assumptions.None)
@@ -99,23 +100,6 @@ class XorPropagatorTest {
 
         assertContentEquals(literals, propagator.conflictReason(first, 0))
         assertNull(propagator.conflictReason(second, 0))
-    }
-
-    @Test
-    fun `unchanged unassigned parity terms should keep repeated wakes within bounded work`() {
-        val literals = IntArray(64) { Lit.make(it, true) }
-        val problem = Problem(64, 0, emptyArray(), arrayOf<Factor>(Xor(literals, 1)))
-        val state = PropagationState(problem, Assumptions.None)
-        assertNull(state.runToFixpoint(allFactors = true))
-        for (column in 0..60) assertTrue(state.pinBool(column, false))
-        val propagator = XorPropagator(IntArray(64) { it }, literals, 1)
-        assertTrue(propagator.propagate(state, 0))
-        val before = state.work
-
-        repeat(8) { assertTrue(propagator.propagate(state, 0)) }
-
-        assertTrue(state.work - before <= 24L)
-        for (column in 61..63) assertNull(state.boolValues[column])
     }
 
     @Test

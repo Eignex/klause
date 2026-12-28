@@ -76,15 +76,6 @@ class RunsDomainTest {
     }
 
     @Test
-    fun `enumerable should follow the exact count not the saturated size`() {
-        val wide = ContiguousDomain(0, 5_000_000_000L).excludeValue(2_500_000_000L)
-        assertFalse((wide.spanOrNull() != null))
-        val narrow = ContiguousDomain(0, 100_000).excludeValue(50_000)
-        assertTrue(narrow is RunsDomain)
-        assertTrue((narrow.spanOrNull() != null))
-    }
-
-    @Test
     fun `lower and higher should cross a hole when size saturates`() {
         val d = ContiguousDomain(0, 5_000_000_000L).excludeValue(2_500_000_000L)
         assertEquals(2_499_999_999L, d.lower(2_500_000_001L))

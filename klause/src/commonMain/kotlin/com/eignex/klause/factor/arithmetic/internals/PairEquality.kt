@@ -9,18 +9,16 @@ import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.LAZY_PAYLOAD
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.propagation.currentBoundLiteral
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.lazyReasonSlots
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
@@ -53,6 +51,9 @@ private fun pairHoleLazyReason(
     out[LAZY_PAYLOAD + 3] = srcVal.toInt()
     return out
 }
+
+// Whether `a + b` reaches `sum` without wrapping.
+private fun fitsWord(a: Long, b: Long, sum: Long): Boolean = (a xor sum) and (b xor sum) >= 0L
 
 // Advisory per-search state stored in `state.refPayloadStore[factorId]` for a 2-variable equality/offset:
 // - `hasValue`/`value`: cached x-value witnessing `x ∈ D(x)` and its image `y ∈ D(y)` (re-validated on every wake).
@@ -93,57 +94,14 @@ internal class PairEquality(
         onEmpty: (xBelowY: Boolean) -> R,
         onOverlap: (loX: Long, hiX: Long, yLoReaches: Boolean, yHiReaches: Boolean) -> R,
     ): R {
-        val yLo: Long
-        val yLoValid: Boolean
-        if (sameSign) {
-            val v = subExactOrNull(offset, dy.max)
-            if (v == null) {
-                if (dy.max < 0L) return onEmpty(true)
-                yLo = Long.MIN_VALUE
-                yLoValid = false
-            } else {
-                if (v > dx.max) return onEmpty(true)
-                yLo = v
-                yLoValid = true
-            }
-        } else {
-            val v = addExactOrNull(dy.min, offset)
-            if (v == null) {
-                if (offset > 0L) return onEmpty(true)
-                yLo = Long.MIN_VALUE
-                yLoValid = false
-            } else {
-                if (v > dx.max) return onEmpty(true)
-                yLo = v
-                yLoValid = true
-            }
-        }
-
-        val yHi: Long
-        val yHiValid: Boolean
-        if (sameSign) {
-            val v = subExactOrNull(offset, dy.min)
-            if (v == null) {
-                if (dy.min > 0L) return onEmpty(false)
-                yHi = Long.MAX_VALUE
-                yHiValid = false
-            } else {
-                if (v < dx.min) return onEmpty(false)
-                yHi = v
-                yHiValid = true
-            }
-        } else {
-            val v = addExactOrNull(dy.max, offset)
-            if (v == null) {
-                if (offset < 0L) return onEmpty(false)
-                yHi = Long.MAX_VALUE
-                yHiValid = false
-            } else {
-                if (v < dx.min) return onEmpty(false)
-                yHi = v
-                yHiValid = true
-            }
-        }
+        val yLo = if (sameSign) offset - dy.max else dy.min + offset
+        val yLoValid = if (sameSign) fitsWord(yLo, dy.max, offset) else fitsWord(dy.min, offset, yLo)
+        val xBelowY = if (yLoValid) yLo > dx.max else if (sameSign) dy.max < 0L else offset > 0L
+        if (xBelowY) return onEmpty(true)
+        val yHi = if (sameSign) offset - dy.min else dy.max + offset
+        val yHiValid = if (sameSign) fitsWord(yHi, dy.min, offset) else fitsWord(dy.max, offset, yHi)
+        val xAboveY = if (yHiValid) yHi < dx.min else if (sameSign) dy.min > 0L else offset < 0L
+        if (xAboveY) return onEmpty(false)
 
         val loX = if (yLoValid && yLo > dx.min) yLo else dx.min
         val hiX = if (yHiValid && yHi < dx.max) yHi else dx.max
@@ -459,34 +417,13 @@ internal class PairEquality(
         val historical = atTrail >= 0 && state.undoLogging
         val dx = if (historical) state.domainAt(x, atTrail) else state.intDomains[x]
         val dy = if (historical) state.domainAt(y, atTrail) else state.intDomains[y]
-        val rootX = state.rootDomains[x]
         val rootY = state.rootDomains[y]
-        val out = IntArrayList()
-        val seen = IntHashSet()
-        fun addLit(lit: Int) {
-            if (lit != Lit.NONE && seen.add(lit)) out.add(lit)
-        }
-        if (extraLit != null) addLit(extraLit)
-        fun citeXMin() {
-            if (dx.min > rootX.min) addLit(Lit.make(state.atomVarGe(x, dx.min), false))
-        }
-        fun citeXMax() {
-            if (dx.max < rootX.max) addLit(Lit.make(state.atomVarLe(x, dx.max), false))
-        }
-        fun citeYLoInX() {
-            if (sameSign) {
-                if (dy.max < rootY.max) addLit(Lit.make(state.atomVarLe(y, dy.max), false))
-            } else {
-                if (dy.min > rootY.min) addLit(Lit.make(state.atomVarGe(y, dy.min), false))
-            }
-        }
-        fun citeYHiInX() {
-            if (sameSign) {
-                if (dy.min > rootY.min) addLit(Lit.make(state.atomVarGe(y, dy.min), false))
-            } else {
-                if (dy.max < rootY.max) addLit(Lit.make(state.atomVarLe(y, dy.max), false))
-            }
-        }
+        val cited = ReasonLiterals()
+        if (extraLit != null) cited.add(extraLit)
+        fun citeX(upper: Boolean) = cited.add(state.currentBoundLiteral(x, upper, dx))
+        fun citeY(upper: Boolean) = cited.add(state.currentBoundLiteral(y, upper, dy))
+
+        // With equal signs the least x follows the greatest y.
         val yLoAtRoot = if (sameSign) dy.max >= rootY.max else dy.min <= rootY.min
         val yHiAtRoot = if (sameSign) dy.min <= rootY.min else dy.max >= rootY.max
 
@@ -495,32 +432,30 @@ internal class PairEquality(
             dy,
             onEmpty = { xBelowY ->
                 if (xBelowY) {
-                    citeXMax()
-                    citeYLoInX()
+                    citeX(upper = true)
+                    citeY(upper = sameSign)
                 } else {
-                    citeXMin()
-                    citeYHiInX()
+                    citeX(upper = false)
+                    citeY(upper = !sameSign)
                 }
             },
             onOverlap = { loX, hiX, yLoReaches, yHiReaches ->
                 if (loX == dx.min) {
-                    if (dx.min > rootX.min && (!yLoReaches || !yLoAtRoot)) citeXMin()
+                    if (!yLoReaches || !yLoAtRoot) citeX(upper = false)
                 } else {
-                    citeYLoInX()
+                    citeY(upper = sameSign)
                 }
                 if (hiX == dx.max) {
-                    if (dx.max < rootX.max && (!yHiReaches || !yHiAtRoot)) citeXMax()
+                    if (!yHiReaches || !yHiAtRoot) citeX(upper = true)
                 } else {
-                    citeYHiInX()
+                    citeY(upper = !sameSign)
                 }
                 val loY = if (sameSign) offset - hiX else loX - offset
                 val hiY = if (sameSign) offset - loX else hiX - offset
-                citeOverlapHoles(
-                    state, historical, atTrail, dx, dy, rootX, rootY, loX, hiX, loY, hiY, ::addLit,
-                )
+                citeOverlapHoles(state, historical, atTrail, dx, dy, loX, hiX, loY, hiY, cited)
             },
         )
-        return if (out.isEmpty()) null else out.toIntArray()
+        return cited.literalsOrNull()
     }
 
     @Suppress("LongParameterList")
@@ -530,57 +465,35 @@ internal class PairEquality(
         atTrail: Int,
         dx: IntDomain,
         dy: IntDomain,
-        rootX: IntDomain,
-        rootY: IntDomain,
         loX: Long,
         hiX: Long,
         loY: Long,
         hiY: Long,
-        addLit: (Int) -> Unit,
+        cited: ReasonLiterals,
     ) {
+        val rootX = state.rootDomains[x]
+        val rootY = state.rootDomains[y]
         fun inX(v: Long): Boolean = if (historical) state.inDomainAt(x, v, atTrail, dx) else v in dx
         fun inY(v: Long): Boolean = if (historical) state.inDomainAt(y, v, atTrail, dy) else v in dy
-        if (dx !== rootX && dx.holeCount > 0L) {
-            val xMembers = rootX.spanOrNull(dx.holeCount)
-            if (xMembers != null) {
-                xMembers.forEachValue { vx ->
-                    state.checkFiniteWork()
-                    if (vx in loX..hiX && !inX(vx) && yOf(vx) in rootY) {
-                        addLit(Lit.make(state.atomVarEq(x, vx), true))
-                    }
-                }
-            } else {
-                dx.forEachHoleInRange(loX, hiX) { vx ->
-                    state.checkFiniteWork()
-                    if (!inX(vx) && vx in rootX && yOf(vx) in rootY) {
-                        addLit(Lit.make(state.atomVarEq(x, vx), true))
-                    }
-                }
+        fun citeX(vx: Long) {
+            state.checkFiniteWork()
+            if (vx in loX..hiX && !inX(vx) && vx in rootX && yOf(vx) in rootY) {
+                cited.add(Lit.make(state.atomVarEq(x, vx), true))
             }
         }
-        if (dy !== rootY && dy.holeCount > 0L) {
-            val yMembers = rootY.spanOrNull(dy.holeCount)
-            if (yMembers != null) {
-                yMembers.forEachValue { vy ->
-                    state.checkFiniteWork()
-                    if (vy in loY..hiY && !inY(vy)) {
-                        val vx = xOf(vy)
-                        if (inX(vx) && vx in rootX) {
-                            addLit(Lit.make(state.atomVarEq(y, vy), true))
-                        }
-                    }
-                }
-            } else {
-                dy.forEachHoleInRange(loY, hiY) { vy ->
-                    state.checkFiniteWork()
-                    if (!inY(vy) && vy in rootY) {
-                        val vx = xOf(vy)
-                        if (inX(vx) && vx in rootX) {
-                            addLit(Lit.make(state.atomVarEq(y, vy), true))
-                        }
-                    }
-                }
+        fun citeY(vy: Long) {
+            state.checkFiniteWork()
+            if (vy in loY..hiY && !inY(vy) && vy in rootY && inX(xOf(vy)) && xOf(vy) in rootX) {
+                cited.add(Lit.make(state.atomVarEq(y, vy), true))
             }
+        }
+        if (dx !== rootX && dx.holeCount > 0L) {
+            val members = rootX.spanOrNull(dx.holeCount)
+            if (members != null) members.forEachValue { citeX(it) } else dx.forEachHoleInRange(loX, hiX) { citeX(it) }
+        }
+        if (dy !== rootY && dy.holeCount > 0L) {
+            val members = rootY.spanOrNull(dy.holeCount)
+            if (members != null) members.forEachValue { citeY(it) } else dy.forEachHoleInRange(loY, hiY) { citeY(it) }
         }
     }
 

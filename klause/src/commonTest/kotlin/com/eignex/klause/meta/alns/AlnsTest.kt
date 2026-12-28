@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.Optimizer
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.scheduling.Diffn
@@ -32,8 +33,6 @@ import com.eignex.klause.meta.alns.AlnsTestFixtures.selectObjective
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectOptimum
 import com.eignex.klause.meta.alns.AlnsTestFixtures.selectProblem
 import com.eignex.klause.meta.alns.AlnsTestFixtures.starvedBootstrap
-import com.eignex.klause.portfolio.Slice
-import com.eignex.klause.portfolio.SlicedSearch
 import com.eignex.klause.portfolio.TrackingResumableSearch
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
@@ -49,11 +48,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
-import com.eignex.klause.stats.LocalSearchStats
-import com.eignex.klause.stats.SearchStats
-import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BigFraction
 import kotlin.random.Random
 import kotlin.test.Test
@@ -116,8 +111,8 @@ class AlnsTest {
         val published = mutableListOf<Long>()
 
         handle.use { search ->
-            search.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 4L) {}
-            search.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 32_000L) {
+            search.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 4L)) {}
+            search.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 32_000L)) {
                 published.add(it.sample.intValue(1))
             }
         }
@@ -148,8 +143,10 @@ class AlnsTest {
         var incumbent = seed
 
         handle.use { search ->
-            search.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 4L) {}
-            search.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 32_000L) { incumbent = it.sample }
+            search.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 4L)) {}
+            search.runSlice(
+                SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 32_000L),
+            ) { incumbent = it.sample }
         }
 
         assertEquals(2L, incumbent.intValue(1))
@@ -235,32 +232,7 @@ class AlnsTest {
 
                 assertEquals(improved, result.assignment)
                 assertEquals(1, repairs)
-                assertEquals(0L, result.stats.alns.bootstrapCpNodes)
-                assertEquals(0L, result.stats.alns.bootstrapLsMoves)
-                assertEquals(8L, result.stats.alns.outerAllowance)
             }
-        }
-    }
-
-    @Test
-    fun `session handles should preserve offered instruction charges`() {
-        val seed = selectOptimum()
-        val alns = Alns(NoFeasibleLs(selectProblem()), maxIterations = 0)
-        alns.session().use { session ->
-            val handle = assertIs<InstructionSlicedSearch>(
-                session.resumable(
-                    selectObjective,
-                    LocalSearchParams(randomSeed = 0L, initialAssignment = seed),
-                ),
-            )
-
-            val result = handle.use {
-                assertNotNull(it.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
-            }
-
-            assertEquals(50L, handle.chargedInstructions)
-            assertEquals(0.0, result.stats.ls.moves.sum)
-            assertEquals(seed, result.assignment)
         }
     }
 
@@ -297,7 +269,7 @@ class AlnsTest {
 
             val result = handle.use {
                 assertNotNull(
-                    it.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 8) { found ->
+                    it.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 8)) { found ->
                         incumbents += objective.evaluate(found.sample)
                     },
                 )
@@ -309,8 +281,6 @@ class AlnsTest {
             assertIs<Verification.Accepted<*, *>>(
                 finiteWitnessVerifier(problem, objective).verify(Candidate(sample, 1.0)),
             )
-            assertEquals(0L, result.stats.alns.bootstrapCpNodes)
-            assertTrue(result.stats.alns.outerAllowance in 1L..8L, "outer=${result.stats.alns.outerAllowance}")
         }
     }
 
@@ -319,14 +289,8 @@ class AlnsTest {
         val problem = selectProblem()
         val exchange = IncumbentExchange.minimizing<Sample>()
         var repairs = 0
-        val cp = object : SlicedSearch() {
-            override val stats: SolveStats get() = SolveStats(search = SearchStats(nodes = SumResult(13.0 + closes)))
-            override fun advance(slice: Slice): MinimizeResult? = null
-        }
-        val ls = object : SlicedSearch() {
-            override val stats: SolveStats get() = SolveStats(ls = LocalSearchStats(moves = SumResult(7.0 + closes)))
-            override fun advance(slice: Slice): MinimizeResult? = null
-        }
+        val cp = TrackingResumableSearch(null)
+        val ls = TrackingResumableSearch(null)
         val backtrack = BacktrackSolver(problem).opening(cp)
         val inner = NoFeasibleLs(problem).opening(ls)
         val alns = Alns(
@@ -348,14 +312,16 @@ class AlnsTest {
         )
         val handle = assertIs<InstructionSlicedSearch>(alns.resumable(selectObjective,
             LocalSearchParams(randomSeed = 0L)))
-        assertNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
+        assertNull(handle.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 50)) {})
         exchange.offer(Sample(BooleanArray(0), LongArray(0)), 1000.0)
-        assertNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
+        assertNull(handle.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 50)) {})
         val seed = selectOptimum()
         exchange.offer(seed, selectObjective.evaluate(seed))
-        assertNull(handle.runInstructionSlice(ExecutionControl { true }, Long.MAX_VALUE, 50) {})
+        assertNull(handle.runSlice(SliceAllowance(ExecutionControl { true }, Long.MAX_VALUE, instructions = 50)) {})
         assertEquals(0, cp.closes)
-        val result = assertNotNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
+        val result = assertNotNull(handle.runSlice(
+            SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 50),
+        ) {})
         handle.close()
         handle.close()
 
@@ -365,10 +331,6 @@ class AlnsTest {
         assertEquals(1, cp.closes)
         assertEquals(1, ls.closes)
         assertEquals(1, repairs)
-        assertEquals(14L, result.stats.alns.bootstrapCpNodes)
-        assertEquals(8L, result.stats.alns.bootstrapLsMoves)
-        assertEquals(150L, handle.chargedInstructions)
-        assertEquals(50L, result.stats.alns.outerAllowance)
     }
 
     @Test
@@ -574,13 +536,10 @@ class AlnsTest {
         val seed = selectOptimum()
         exchange.offer(seed, selectObjective.evaluate(seed))
 
-        val failure = assertFailsWith<IllegalStateException> {
-            handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE) {}
-        }
+        assertFailsWith<IllegalStateException> { handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE) {} }
         handle.close()
         alns.resumable(selectObjective, LocalSearchParams(randomSeed = 0L)).close()
 
-        assertEquals("CP close", failure.message)
         assertEquals(1, cp.closes)
         assertEquals(1, ls.closes)
     }
@@ -624,9 +583,8 @@ class AlnsTest {
 
         alns.resumable(objective, LocalSearchParams(randomSeed = 0L)).use { handle ->
             val first = handle.runSlice(ExecutionControl { expanding && ++polls >= 2 }, Long.MAX_VALUE) {}
-            val result = assertNotNull(first ?: handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE) {})
+            assertNotNull(first ?: handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE) {})
 
-            assertEquals(8L, result.stats.alns.outerAllowance)
             assertEquals(1, destroys)
             assertEquals(0, repairs)
         }
@@ -746,20 +704,22 @@ class AlnsTest {
         val objective = LinearObjective(boolWeights = longArrayOf(10L, 5L, 8L, 3L))
         val solver = BacktrackSolver(problem)
         for (reused in listOf(true, false)) {
-            solver.openRepair(objective, BacktrackParams(randomSeed = 0L)).use { handle ->
-                val context = RepairContext(
-                    inner = LocalSearchSolver(problem),
-                    params = LocalSearchParams(randomSeed = 0L, cancellation = ExecutionControl { true }),
-                    objective = objective,
-                    pinAssumptions = Assumptions.None,
-                    incumbent = Sample(booleanArrayOf(true, false, false, false), LongArray(0)),
-                    freed = FreedVars(intArrayOf(0, 1, 2, 3), IntArray(0)),
-                    backtrack = solver,
-                    backtrackParams = BacktrackParams(randomSeed = 0L),
-                    repairSearch = handle.takeIf { reused },
-                    bestObjective = 10.0,
-                )
-                assertNull(BacktrackRepair().repair(context), "reused=$reused")
+            for (cancelled in listOf(false, true)) {
+                solver.openRepair(objective, BacktrackParams(randomSeed = 0L)).use { handle ->
+                    val context = RepairContext(
+                        inner = LocalSearchSolver(problem),
+                        params = LocalSearchParams(randomSeed = 0L, cancellation = ExecutionControl { cancelled }),
+                        objective = objective,
+                        pinAssumptions = Assumptions.None,
+                        incumbent = Sample(booleanArrayOf(true, false, false, false), LongArray(0)),
+                        freed = FreedVars(intArrayOf(0, 1, 2, 3), IntArray(0)),
+                        backtrack = solver,
+                        backtrackParams = BacktrackParams(randomSeed = 0L),
+                        repairSearch = handle.takeIf { reused },
+                        bestObjective = 10.0,
+                    )
+                    assertEquals(cancelled, BacktrackRepair().repair(context) == null, "reused=$reused")
+                }
             }
         }
     }

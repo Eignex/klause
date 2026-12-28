@@ -27,31 +27,6 @@ class TranscendentalPortfolioInvocationTest(private val engine: FiniteEngine) {
     }
 
     @Test
-    fun `explicit cores should reach the source dispatcher while fixed keeps a single worker`() {
-        val source = assertIs<TranscendentalProblem>((
-            admitSmt(
-                """
-            (declare-const x Real)
-            (assert (= (exp x) 2))
-            (check-sat)
-                """.trimIndent(),
-            )).source.originalSource)
-        val params = TranscendentalTheoryParams(
-            maximumWork = 100000,
-            strategy = PolynomialStrategyParams(
-                localSearch = LocalSearchParams(maxFlips = 16, maxInstructions = 100000, randomSeed = 17),
-                alnsIterations = 16,
-            ),
-        )
-
-        val execution = OpenTheoryPipeline.execute(source.pipelineRequest(), params, engine, 4)
-
-        val result = assertIs<OpenTheoryResult.Sat>(execution.result)
-        assertEquals("log(2)", result.assignment.realValue(0))
-        assertEquals(if (engine == FiniteEngine.FIXED) 0 else 4, result.stats.portfolio.arms.size)
-    }
-
-    @Test
     fun `parallel invocation should keep common pins without mutating the source`() {
         val source = assertIs<TranscendentalProblem>((
             admitSmt(

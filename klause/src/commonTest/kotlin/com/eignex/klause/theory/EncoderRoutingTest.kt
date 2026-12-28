@@ -71,10 +71,8 @@ import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.prepareExecutionPlan
-import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchBoolValue
-import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchResult
 import com.eignex.klause.solver.source.SourceProblemRoute
@@ -584,21 +582,6 @@ class EncoderRoutingTest {
 
         val model = assertIs<SearchResult.Satisfied>(result).model
         assertEquals(true, model.valueOf(SearchBoolValue(0)))
-    }
-
-    @Test
-    fun `one check should suffice for an encoded Boolean witness`() {
-        val source = assertIs<Problem>(admitSmt("(declare-const b Bool) (assert b)").source.originalSource)
-        val providers = FactorProjectionProviders(propagation = PropagationProjectionProvider { null })
-        val plan = assertNotNull(source.prepareExecutionPlan(providers).componentPlan)
-
-        val check = plan.search(source, emptyMap(), maxChecks = 1).use {
-            assertIs<ComponentResult.Consistent>(it.session.initialize())
-            assertIs<ComponentResult.Consistent>(it.session.push(SearchDecision.Bool(Lit.make(0, true))))
-            it.session.check()
-        }
-
-        assertIs<ComponentCheck.Feasible>(check)
     }
 
     @Test

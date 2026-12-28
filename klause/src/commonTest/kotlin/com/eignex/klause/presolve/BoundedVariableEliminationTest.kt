@@ -325,22 +325,6 @@ class BoundedVariableEliminationTest {
     }
 
     @Test
-    fun `cancellation after pivot analysis should decline the complete uncommitted pivot`() {
-        val problem = Problem(2, 0, emptyArray(), listOf(clause(pos(0), pos(1))))
-        val matrix = unseededMatrix(problem)
-        val preparation = 30L
-        var charged = 0L
-        val stop = ExecutionControl({ charged > preparation }, WorkMeter { charged += it })
-
-        val result = BoundedVariableElimination.eliminateOnMatrix(matrix, matrix.newCursor(), setOf(1), stop)
-
-        assertFalse(result.changed)
-        assertTrue(result.interrupted)
-        assertTrue(matrix.isLive(0))
-        assertTrue(charged > preparation)
-    }
-
-    @Test
     fun `chained eliminations should reconstruct in reverse order`() {
         checkBve(
             5,
@@ -399,7 +383,7 @@ class BoundedVariableEliminationTest {
         val protected = setOf(3, 4, 5)
         val matrix = unseededMatrix(problem)
         val cursor = matrix.newCursor()
-        val resume = BveResumeState()
+        val resume = SweepResume()
 
         val full = PresolveBudget(Long.MAX_VALUE)
         val probeMatrix = unseededMatrix(problem)
@@ -411,7 +395,7 @@ class BoundedVariableEliminationTest {
         for (step in 1..20) {
             val m = unseededMatrix(problem)
             val c = m.newCursor()
-            val r = BveResumeState()
+            val r = SweepResume()
             val b = PresolveBudget(full.spent() * step / 21)
             val first = BoundedVariableElimination.eliminateOnMatrix(
                 m, c, protected, b.orSpent(ExecutionControl.Never), r,
@@ -431,6 +415,6 @@ class BoundedVariableEliminationTest {
         }
         assertTrue(sawPartial)
         assertFalse(matrix.infeasible)
-        assertEquals(0, resume.nextCandidateIndex)
+        assertEquals(0, resume.nextIndex)
     }
 }

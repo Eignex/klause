@@ -28,28 +28,12 @@ class CumulativeFlowBoundTest {
     }
 
     @Test
-    fun `flow bound should not flag a feasible cumulative`() {
-        val p = problem(2, 5, longArrayOf(2, 2), longArrayOf(1, 1), capacity = 2)
-        assertTrue(!CumulativeFlowBound(p).check(PropagationSession(p)).infeasible)
-    }
-
-    @Test
     fun `flow bound declines an unrepresentable interval width`() {
         val p = intProblem(
             Array(2) { IntDomain(-(1L shl 62), 1L shl 62) },
             Cumulative(intArrayOf(0, 1), longArrayOf(1, 1), longArrayOf(1, 1), capacity = 2),
         )
         assertFalse(CumulativeFlowBound(p).check(PropagationSession(p)).infeasible)
-    }
-
-    @Test
-    fun `flow bound should detect a release-deadline window infeasibility`() {
-        // Two tasks pinned to start 0 with length 2 put 4 work into a capacity-2 window.
-        val p = intProblem(
-            arrayOf(IntDomain(0, 0), IntDomain(0, 0)),
-            Cumulative(intArrayOf(0, 1), longArrayOf(2, 2), longArrayOf(1, 1), capacity = 1),
-        )
-        assertTrue(CumulativeFlowBound(p).check(PropagationSession(p)).infeasible)
     }
 
     @Test

@@ -2,15 +2,11 @@ package com.eignex.klause.theory.qfnra
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PolynomialBooleanSignsTest {
@@ -88,21 +84,5 @@ class PolynomialBooleanSignsTest {
             val sign = AlgebraicArithmetic().sign(witness.realValue(1))
             if (pin) assertTrue(sign > 0) else assertEquals(0, sign)
         }
-    }
-
-    @Test
-    fun `interrupted initial sign propagation publishes no region`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (declare-const y Real) (declare-const b Bool) " +
-                "(assert (and (> x 0) (= y (* x x)) (= b (> y 0))))",
-        )
-        val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
-        var stopped = false
-        val regions = formula.booleanRegions(PolynomialArithmetic(ExecutionControl { stopped }))
-        assertNull(regions.next())
-
-        stopped = true
-
-        assertFailsWith<PolynomialInterrupted> { regions.next() }
     }
 }

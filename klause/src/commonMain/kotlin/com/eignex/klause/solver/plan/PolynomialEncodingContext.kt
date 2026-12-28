@@ -10,7 +10,6 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.ToleranceRowScale
 import com.eignex.klause.lowering.PolynomialRealLowering
-import com.eignex.klause.lowering.polynomialRow
 import com.eignex.klause.solver.validation.marginRow
 import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.theory.EncoderDecline
@@ -19,6 +18,7 @@ import com.eignex.klause.theory.EncodingConditions
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.TheoryEncoding
 import com.eignex.klause.theory.TheoryRealId
+import com.eignex.klause.theory.polynomialRow
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -96,7 +96,7 @@ internal class PolynomialEncodingContext(
     fun strictRow(margin: BigFraction, scale: ToleranceRowScale?): EncoderDecline? {
         if (scale == null) return EncoderDecline.RESOURCE
         val row = (factor as Linear).marginRow(strictRowMargin(margin, scale, sourceFactorIndex))
-        polynomial(polynomialRow(row, { integer(SourceIntId(it)) }, { real(SourceRealId(it)) }, this::conditional))
+        polynomial(polynomialRow(row))
         return null
     }
 

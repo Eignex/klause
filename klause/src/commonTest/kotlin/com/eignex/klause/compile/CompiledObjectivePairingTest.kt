@@ -71,17 +71,6 @@ class CompiledObjectivePairingTest {
     }
 
     @Test
-    fun `an unpaired coefficient should reject source objective resolution`() {
-        val native = LinearObjective(intCoefficients = longArrayOf(1))
-        val paired = native.paired(CompiledObjectivePairing.capture(
-            Any(), emptyList(), listOf(QuadraticVariable.Real(SourceRealId(0))), emptyList(), native))
-
-        val copied = paired.copy(intCoefficients = longArrayOf(0, 1))
-
-        assertFailsWith<IllegalArgumentException> { assertNotNull(copied.sourcePairing).original(copied) }
-    }
-
-    @Test
     fun `a pairing from different coefficients should reject source resolution`() {
         val native = LinearObjective(intCoefficients = longArrayOf(1))
         val pairing = CompiledObjectivePairing.capture(

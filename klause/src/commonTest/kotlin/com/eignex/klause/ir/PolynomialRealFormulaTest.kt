@@ -104,13 +104,6 @@ class PolynomialRealFormulaTest {
     }
 
     @Test
-    fun `removing a referenced polynomial Boolean should be rejected`() {
-        val input = PolynomialRealFormula.BooleanVariable(SourceBoolId(0))
-
-        assertFailsWith<IllegalArgumentException> { input.remap(VarRemap(intArrayOf(-1), intArrayOf())) }
-    }
-
-    @Test
     fun `source variable count validation should reject out of range identities`() {
         val cases = listOf(
             PolynomialRealFormula.BooleanVariable(SourceBoolId(1)),

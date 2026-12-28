@@ -2,16 +2,12 @@ package com.eignex.klause.solver.pipeline.transcendental
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.localsearch.LocalSearchTuning
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.family
@@ -20,6 +16,8 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.finiteIntegers
+import com.eignex.klause.solver.execution.TheoryTraversal
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
@@ -39,17 +37,14 @@ import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.SharedTranscendentalModel
 import com.eignex.klause.solver.plan.arm
-import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchBranchAttemptObserver
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchDecisionBudget
 import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRun
 import com.eignex.klause.solver.search.SearchRunEvent
-import com.eignex.klause.solver.search.SearchSession
-import com.eignex.klause.solver.search.SearchSolveParams
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
@@ -65,8 +60,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.toLongExact
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
@@ -78,10 +71,7 @@ internal class TranscendentalWorkerAdapter(
     private val engine: FiniteEngine,
     private val binding: EngineInvocation? = null,
     private val composition: SharedTranscendentalModel? = null,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) : AutoCloseable, ExactNeighborhoodCompletion {
     private val started = TimeSource.Monotonic.markNow()
     private val external = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -94,7 +84,7 @@ internal class TranscendentalWorkerAdapter(
         return nativeService ?: TranscendentalTheoryService(
             source, external, params.maximumWork, params.maximumBits,
             PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells),
-            bnbTuning, lpEngineTuning,
+            tuning.bnb, tuning.lpEngine,
         ).also {
             nativeService = it
         }
@@ -108,7 +98,7 @@ internal class TranscendentalWorkerAdapter(
     private val finiteCompletion: FiniteTranscendentalWorker? by lazy {
         composition?.let {
             FiniteTranscendentalWorker(
-                it, service, params, root, stop, ::capture, localSearchTuning, backtrackTuning, lpEngineTuning,
+                it, service, params, root, stop, ::capture, tuning,
             )
         }
     }
@@ -239,28 +229,16 @@ internal class TranscendentalWorkerAdapter(
             private var end = Long.MAX_VALUE
             private val lifetime = stop or controls.cancellation or ExecutionControl { global() }
             private var component: TranscendentalSearchComponent? = null
-            private var session: SearchSession? = null
             private var run: SearchRun? = null
 
             private fun openTraversal(rootUnknown: Boolean = false) {
                 component = TranscendentalSearchComponent(
                     source, service, condition, depth, rootUnknown, precision = precision,
                 )
-                session = SearchSession(
-                    listOf(requireNotNull(component)),
-                    cancellation = lifetime,
-                    branchers = listOf(requireNotNull(component)),
-                    atoms = SearchAtomRegistry(source.boolCount),
-                )
-                run = requireNotNull(session).openRun(
-                    source.boolCount,
-                    SearchSolveParams(minOf(controls.maxDecisions, controls.maxInstructions ?: Long.MAX_VALUE)),
-                    decisionBudget = SearchDecisionBudget {
-                        if (nodeBudget?.allowance?.exhausted() == true) false else {
-                            nodeBudget?.allowance?.spend()
-                            true
-                        }
-                    },
+                run = TheoryTraversal(
+                    requireNotNull(component), source.boolCount, lifetime,
+                    minOf(controls.maxDecisions, controls.maxInstructions ?: Long.MAX_VALUE), nodeBudget,
+                ).openRun(
                     observer = object : SearchBranchAttemptObserver {
                         override fun onAttempt(decision: SearchDecision, context: SearchContext) {
                             branchObserver?.onAttempt(decision, context)
@@ -336,7 +314,6 @@ internal class TranscendentalWorkerAdapter(
                 if (closed) return
                 closed = true
                 run = null
-                session = null
                 component = null
                 global = ExecutionControl.Never
                 deadline = ExecutionControl.Never
@@ -397,10 +374,7 @@ internal class TranscendentalWorkerAdapter(
         val approximate = DoubleArray(reals.size) { id ->
             service.approximate(reals[id])
         }
-        val finite = if (integers.all { it.fitsLong() }) {
-            LongArray(integers.size) { integers[it].toLongExact() }
-        } else longArrayOf()
-        return Sample(witness.bools, finite,
+        return Sample(witness.bools, finiteIntegers(integers),
             approximate, exactInts = integers, symbolicReals = reals,
             exactReals = reals.mapNotNull { it.rational }.takeIf { it.size == reals.size },
             algebraicReals = reals.mapNotNull { it.algebraic }.takeIf { it.size == reals.size }).also { sample ->

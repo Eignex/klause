@@ -52,28 +52,6 @@ class CliInvocationStatsTest {
     }
 
     @Test
-    fun `declared theory and reported backend should stay distinct from the selected pipeline`() {
-        val model = Problem.of(
-            0,
-            0,
-            emptyArray(),
-            emptyList(),
-            numRealVars = 1,
-            realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
-            realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
-        )
-        val context = RunContext(CliOptions(engine = "cp"))
-        val pipeline = sourceSolvable(model, null, false, context, { "" }, { "" }).rendering
-
-        val pairs = cliInvocationStats(RunContext(), pipeline)
-            .pairs(SolveStats(run = RunStats(backend = "mixed"))).toMap()
-
-        assertEquals("open-theory", pairs["solvePipeline"])
-        assertEquals("exact_lra", pairs["declaredTheoryRoute"])
-        assertEquals("mixed", pairs["reportedBackend"])
-    }
-
-    @Test
     fun `a positive tolerance polynomial should declare a numerical theory route`() {
         val source = """
             var 0.0..1.0: x; var float: y;

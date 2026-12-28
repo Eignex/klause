@@ -24,18 +24,18 @@ internal class ElementInvariant(
         val idxVal = state.assignment.intValue(idx)
         if (idxVal < first || idxVal > first + arr.size - 1L) return true
         val p = (idxVal - first).toInt()
-        val ev = if (arrIsVars) state.assignment.intValue(arr[p].toInt()) else arr[p]
-        return state.assignment.intValue(result) != ev
+        return state.assignment.intValue(result) != entry(state, p)
     }
+
+    private fun entry(state: LocalSearchState, position: Int): Long =
+        if (arrIsVars) state.assignment.intValue(arr[position].toInt()) else arr[position]
 
     override fun violationDegree(state: LocalSearchState, factorId: Int): Int {
         val len = arr.size
         val idxVal = state.assignment.intValue(idx)
         val resultVal = state.assignment.intValue(result)
         val cap = state.violationSoftCap
-        return elementDegreeAt(idxVal, resultVal, len, indexOffset, cap) { pos ->
-            if (arrIsVars) state.assignment.intValue(arr[pos].toInt()) else arr[pos]
-        }
+        return elementDegreeAt(idxVal, resultVal, len, indexOffset, cap) { entry(state, it) }
     }
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
@@ -46,21 +46,11 @@ internal class ElementInvariant(
         val newResult = if (intVar == result) newValue else curResult
         val cap = state.violationSoftCap
         val newDeg = elementDegreeAt(newIdx, newResult, len, indexOffset, cap) { pos ->
-            if (arrIsVars && arr[pos].toInt() == intVar) {
-                newValue
-            } else if (arrIsVars) {
-                state.assignment.intValue(arr[pos].toInt())
-            } else {
-                arr[pos]
-            }
+            if (arrIsVars && arr[pos].toInt() == intVar) newValue else entry(state, pos)
         }
-        val oldDeg = elementDegreeAt(curIdx, curResult, len, indexOffset, cap) { pos ->
-            if (arrIsVars) state.assignment.intValue(arr[pos].toInt()) else arr[pos]
-        }
+        val oldDeg = elementDegreeAt(curIdx, curResult, len, indexOffset, cap) { entry(state, it) }
         return newDeg - oldDeg
     }
-
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int = 0
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val len = arr.size
@@ -70,12 +60,7 @@ internal class ElementInvariant(
         val idxDom = state.rootDomains[idx]
         val resultVal = state.assignment.intValue(result)
         val inRange = idxVal in first..last
-        val ev = if (inRange) {
-            val p = (idxVal - first).toInt()
-            if (arrIsVars) state.assignment.intValue(arr[p].toInt()) else arr[p]
-        } else {
-            Long.MIN_VALUE
-        }
+        val ev = if (inRange) entry(state, (idxVal - first).toInt()) else Long.MIN_VALUE
         if (inRange && resultVal == ev) return
 
         if (inRange) {
@@ -90,8 +75,7 @@ internal class ElementInvariant(
         }
         var firstMatch = -1
         for (p in 0 until len) {
-            val evp = if (arrIsVars) state.assignment.intValue(arr[p].toInt()) else arr[p]
-            if (evp == resultVal) {
+            if (entry(state, p) == resultVal) {
                 val cand = indexOffset.toLong() + p
                 if (cand != idxVal && cand in idxDom && sink.addElementIndexSet(state, idx, cand)) {
                     firstMatch = p
@@ -121,10 +105,8 @@ internal class ElementInvariant(
             val position = state.intPayload[factorId]
             state.intPayload[factorId] = if (position + 1 == arr.size) 0 else position + 1
             if (position == firstMatch) continue
-            val entry = arr[position]
-            val value = if (arrIsVars) state.assignment.intValue(entry.toInt()) else entry
             val target = indexOffset.toLong() + position
-            if (value != resultVal || target == idxVal || target !in state.rootDomains[idx]) continue
+            if (entry(state, position) != resultVal || target == idxVal || target !in state.rootDomains[idx]) continue
             alternatives.addElementIndexSet(state, idx, target)
             attempts++
             if (attempts >= ELEMENT_MAX_EXTRA_REPAIRS) return

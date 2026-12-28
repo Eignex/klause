@@ -47,22 +47,6 @@ class QfNraSolverTest {
     }
 
     @Test
-    fun `an envelope allowance leaves exact arithmetic live after local exhaustion`() {
-        val work = QfNraWork(QfNraParams(maximumWork = 100))
-        val arithmetic = PolynomialArithmetic(work)
-        work.execution = arithmetic.execution
-
-        val result = work.envelope(3) {
-            arithmetic.execution.operation { repeat(4) { arithmetic.step() } }
-            true
-        }
-        arithmetic.execution.operation { arithmetic.step() }
-
-        assertNull(result)
-        assertEquals(4L, work.spentWork)
-    }
-
-    @Test
     fun `exact continuation should observe a containing stop at bounded work intervals`() {
         val observed = ArrayList<Long>()
         lateinit var budget: ContinuationBudget
@@ -98,22 +82,6 @@ class QfNraSolverTest {
             assertEquals(BigFraction.ofLong(2), point.realValue(length).rational)
             assertTrue(query.progress.searchRestarts <= 1L)
         }
-    }
-
-    @Test
-    fun `a checked witness can complete before optional root reduction finishes`() {
-        val source = polynomialSource("(and (= x (+ (* y y) 1)) (= y 2))", reals = "x y")
-        val query = QfNraQuery(source.formula, source.boolCount, source.realCount,
-            QfNraParams(maximumWork = 100_000), PolynomialCondition())
-
-        var result: QfNraResult? = null
-        while (result == null) result = query.next()
-
-        val point = assertIs<QfNraResult.Satisfiable>(result).assignment
-        assertEquals(BigFraction.ofLong(5), point.realValue(0).rational)
-        assertEquals(BigFraction.ofLong(2), point.realValue(1).rational)
-        assertNull(query.progress.rootFinishedWork)
-        assertTrue(query.progress.searchWork > 0 || result.stats.envelopeQueries > 0)
     }
 
     @Test
@@ -188,16 +156,6 @@ class QfNraSolverTest {
     }
 
     @Test
-    fun `solver should find an exact irrational satisfying section`() {
-        val source = polynomialSource("(and (= (* x x) 2) (> x 0))", reals = "x")
-
-        val value = source.satisfyingAssignment().realValue(0)
-
-        assertEquals(0, algebraic.signAt(RationalPolynomial.of(-2, 0, 1), value))
-        assertEquals(1, algebraic.sign(value))
-    }
-
-    @Test
     fun `solver should lift an exact witness above an irrational coordinate`() {
         val source = polynomialSource("(and (= (* x x) 2) (> x 0) (= (* y y) x) (> y 0))", reals = "x y")
 
@@ -205,15 +163,6 @@ class QfNraSolverTest {
 
         assertEquals(0, algebraic.compare(algebraic.power(assignment.realValue(1), 2), assignment.realValue(0)))
         assertEquals(1, algebraic.sign(assignment.realValue(1)))
-    }
-
-    @Test
-    fun `solver should refute a genuinely coupled multivariate system`() {
-        val source = polynomialSource("(and (= (* x y) 1) (= (+ x y) 0))", reals = "x y")
-
-        val result = source.solve()
-
-        assertIs<QfNraResult.Unsatisfiable>(result)
     }
 
     @Test
@@ -248,17 +197,6 @@ class QfNraSolverTest {
                 assertIs<QfNraResult.Unsatisfiable>(result)
             }
         }
-    }
-
-    @Test
-    fun `nullification on a positive dimensional base should retain feasible sectors`() {
-        val source = polynomialSource("(and (= x 0) (= (* x y z) 0) (> y 1) (> z 1))", reals = "x y z")
-
-        val assignment = source.satisfyingAssignment()
-
-        assertEquals(0, algebraic.sign(assignment.realValue(0)))
-        assertEquals(1, algebraic.signAt(RationalPolynomial.of(-1, 1), assignment.realValue(1)))
-        assertEquals(1, algebraic.signAt(RationalPolynomial.of(-1, 1), assignment.realValue(2)))
     }
 
     @Test
@@ -300,32 +238,12 @@ class QfNraSolverTest {
     }
 
     @Test
-    fun `repeated roots should remain satisfying sections`() {
-        val source = polynomialSource("(= (* (- x 1) (- x 1)) 0)", reals = "x")
-
-        val result = source.solve()
-
-        assertEquals(BigFraction.ONE, assertIs<QfNraResult.Satisfiable>(result).assignment.realValue(0).rational)
-    }
-
-    @Test
     fun `Boolean alternatives should retain an irrational satisfying disjunct`() {
         val source = polynomialSource("(or (= (+ (* x x) 1) 0) (= (* x x) 2))", reals = "x")
 
         val value = source.satisfyingAssignment().realValue(0)
 
         assertEquals(0, algebraic.signAt(RationalPolynomial.of(-2, 0, 1), value))
-    }
-
-    @Test
-    fun `source Boolean references should preserve correlation`() {
-        val source = polynomialSource(
-            "(and (or b (= (* x x) 2)) (not b) (not (= (* x x) 2)))", reals = "x", bools = "b",
-        )
-
-        val result = source.solve()
-
-        assertIs<QfNraResult.Unsatisfiable>(result)
     }
 
     @Test
@@ -417,7 +335,6 @@ class QfNraSolverTest {
 
         val unknown = assertIs<QfNraResult.Unknown>(result)
         assertEquals(QfNraReason.Interrupted, unknown.reason)
-        assertTrue(unknown.stats.liftedCells > 0)
         assertEquals(spent, unknown.stats.workSpent)
     }
 

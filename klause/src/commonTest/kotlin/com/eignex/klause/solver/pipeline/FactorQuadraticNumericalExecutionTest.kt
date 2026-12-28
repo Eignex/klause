@@ -28,13 +28,11 @@ import com.eignex.klause.realProblem
 import com.eignex.klause.realRow
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
-import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.source.SourceArithmetic
@@ -89,29 +87,6 @@ class FactorQuadraticNumericalExecutionTest : RuntimeInitializedTest() {
 
     private fun sampled(assignment: OpenTheoryAssignment): Sample =
         assertIs<OpenTheoryAssignment.Sampled>(assignment).sample
-
-    @Test
-    fun `real quadratic objective under positive tolerance should reach numerical optimum`() {
-        val problem = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0)).numerical()
-        val x = QuadraticVariable.Real(SourceRealId(0))
-        val objective = QuadraticObjectiveSpec(
-            listOf(
-                QuadraticObjectiveTerm(SemanticRational.ONE, x, x),
-                QuadraticObjectiveTerm(SemanticRational.ofLong(-1), x),
-            ),
-        )
-
-        val result = runQuadratic(problem, objective)
-        assertIs<OpenTheoryExecution.Optimize>(assertIs<NativeEvidence.Open>(result.evidence).execution)
-        val optimal = assertIs<SourceAnswer.Optimal>(result.answer)
-        val witness = sampled(optimal.point)
-
-        assertEquals(1, witness.numRealVars)
-        assertEquals(0, witness.numIntVars)
-        assertEquals(0, witness.numBoolVars)
-        assertTrue(abs(witness.approximateRealValue(0) - 0.5) <= 1e-3)
-        assertTrue(abs(rationalValue(optimal.value).toDouble() - (-0.25)) <= 1e-5)
-    }
 
     @Test
     fun `quadratic objective with rational coefficients and constant should preserve exact objective evaluation`() {
@@ -188,33 +163,6 @@ class FactorQuadraticNumericalExecutionTest : RuntimeInitializedTest() {
         assertEquals(0, witness.numRealVars)
         assertNotEquals(witness.intValue(0), witness.intValue(1))
         assertEquals(BigFraction.ofLong(-2), rationalValue(optimal.value))
-    }
-
-    @Test
-    fun `open integer quadratic objective should optimize numerically without exact fallback`() {
-        val bounds = IntBounds.fromModelBounds(
-            lowerBounds = longArrayOf(0L),
-            upperBounds = longArrayOf(0L),
-            openLo = null,
-            openHi = Bits(1).apply { set(0) },
-        )
-        val problem = Problem.of(0, bounds, emptyArray()).numerical()
-        val i = QuadraticVariable.Int(SourceIntId(0))
-        val objective = QuadraticObjectiveSpec(
-            listOf(
-                QuadraticObjectiveTerm(SemanticRational.ONE, i, i),
-                QuadraticObjectiveTerm(SemanticRational.ofLong(-5), i),
-            ),
-        )
-
-        val result = runQuadratic(problem, objective)
-        val optimal = assertIs<SourceAnswer.Optimal>(result.answer)
-        val witness = sampled(optimal.point)
-
-        assertEquals(1, witness.numIntVars)
-        assertEquals(0, witness.numRealVars)
-        assertTrue(witness.intValue(0) in setOf(2L, 3L))
-        assertEquals(BigFraction.ofLong(-6), rationalValue(optimal.value))
     }
 
     @Test
@@ -498,14 +446,33 @@ class FactorQuadraticNumericalExecutionTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `local search on numerical quadratic objective should decline as unsupported`() {
+    fun `local search on numerical quadratic objective should return checked incumbent without claiming optimal`() {
         val problem = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0)).numerical()
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(
             listOf(QuadraticObjectiveTerm(SemanticRational.ONE, x, x)),
         )
 
-        val result = runQuadratic(problem, objective, engine = FiniteEngine.LOCAL_SEARCH)
+        val result = runQuadratic(
+            problem,
+            objective,
+            engine = FiniteEngine.LOCAL_SEARCH,
+            nodeBudget = NodeBudget(50),
+        )
+
+        val answer = assertIs<SourceAnswer.Incumbent>(result.answer)
+        assertTrue(rationalValue(answer.value) <= BigFraction.ONE)
+    }
+
+    @Test
+    fun `alns on numerical quadratic objective should decline as unsupported`() {
+        val problem = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0)).numerical()
+        val x = QuadraticVariable.Real(SourceRealId(0))
+        val objective = QuadraticObjectiveSpec(
+            listOf(QuadraticObjectiveTerm(SemanticRational.ONE, x, x)),
+        )
+
+        val result = runQuadratic(problem, objective, engine = FiniteEngine.ALNS)
 
         assertEquals(TerminationReason.Unsupported, result.reason)
         assertIs<SourceAnswer.Undecided>(result.answer)

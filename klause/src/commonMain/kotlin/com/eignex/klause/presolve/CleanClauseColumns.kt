@@ -72,3 +72,20 @@ internal fun PresolveMatrix.cleanClauseColumns(
     }
     return result(interrupted = false)
 }
+
+// Meters clause elimination and polls its stop every `CLAUSE_SCAN_POLL_MASK + 1` visits. With `pollEveryMeteredVisit`
+// a metered control is polled at each visit, so a pass overspends its slice by at most one visit.
+internal class ClauseWork(private val control: ExecutionControl, private val pollEveryMeteredVisit: Boolean) {
+    private var visits = 0
+    var stopped = false
+        private set
+
+    fun visit(): Boolean {
+        if (stopped) return false
+        visits++
+        control.charge(DEFAULT_PASS_WORK_WEIGHT)
+        val due = (visits and CLAUSE_SCAN_POLL_MASK) == 0 || (pollEveryMeteredVisit && control.accounting != null)
+        if (due && control()) stopped = true
+        return !stopped
+    }
+}

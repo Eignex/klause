@@ -26,3 +26,29 @@ internal const val CONGRUENCE_INITIAL_QUANTUM: Long = 4_096L
 // Share of node CAD work (`cadWork / CONGRUENCE_WORK_SHARE_DIVISOR`) granted to resume an unfinished modular refuter
 // alongside CAD, bounding modular overhead while ensuring every finite modular search completes given enough budget.
 internal const val CONGRUENCE_WORK_SHARE_DIVISOR: Long = 4L
+
+// Initial work quantum for cheap nonlinear-integer interval and divisibility refutation before interleaving its
+// retained worklist alongside CAD funded from solve work; exceeding pauses without dropping pending deductions.
+internal const val INTEGER_INTERVAL_INITIAL_QUANTUM: Long = 4_096L
+
+// Share of node CAD work (`cadWork / INTEGER_INTERVAL_WORK_SHARE_DIVISOR`) granted to resume an unfinished interval
+// refuter alongside CAD, bounding overhead while letting every pending propagation finish given enough budget.
+internal const val INTEGER_INTERVAL_WORK_SHARE_DIVISOR: Long = 4L
+
+// Finite domain width at or below which every unit bound tightening enters the priority worklist immediately;
+// smaller moves on wider or open domains move to a deferred worklist drained after priority propagation under
+// solve-funded work quanta so slow-drift chains do not starve large moves and no deduction is dropped.
+internal const val INTEGER_INTERVAL_EXACT_SPAN: Long = 64L
+internal const val INTEGER_INTERVAL_REENQUEUE_SHIFT: Int = 3
+
+// Widest integer bound bit length maintained by cheap nonlinear-integer interval propagation;
+// wider bounds widen to unbounded and fall through to exact LP and CAD without losing soundness.
+internal const val INTEGER_INTERVAL_MAX_BITS: Int = 512
+
+// Widest finite integer domain width scanned exhaustively for exact divisors of a nonzero constant in factorable
+// integer equations; wider domains retain the exact `|v|^e <= |c|` bound without losing deductions.
+internal const val INTEGER_DIVISOR_SCAN_SPAN: Long = 64L
+
+// Highest monomial power inverted by exact integer root extraction in cheap nonlinear-integer interval propagation;
+// higher powers skip root inversion and fall through to exact CAD.
+internal const val INTEGER_ROOT_MAX_DEGREE: Int = 64

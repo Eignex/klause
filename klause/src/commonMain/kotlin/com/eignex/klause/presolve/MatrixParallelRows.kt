@@ -6,6 +6,7 @@ import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.impliedLinearRows
@@ -13,6 +14,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.equalityIsIndivisible
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.collections.MutableLongObjectMap
 import com.eignex.util.hash.splitmix64
 import com.eignex.util.numbers.BIG_ONE
@@ -64,7 +66,7 @@ internal class MatrixParallelRows {
     private val reifiedRows = HashMap<ReifiedRowKey, Int>()
 
     // Two-tier shallowKey -> structuralKey deduplication for non-linear Factor slots (including Clauses).
-    private val shallowSingle = MutableLongObjectMap<Int>()
+    private val shallowSingle = MutableLongIntMap()
     private val shallowMulti = MutableLongObjectMap<HashMap<StructuralKey, Int>>()
 
     // Per-slot indexed state for O(1) retraction when a slot is modified or tombstoned.
@@ -361,9 +363,10 @@ internal class MatrixParallelRows {
         }
 
         // Pure Clauses stay out of linear buckets; LinearForm.Disjunction has empty impliedLinearRows.
-        val offers = ArrayList<SlotRecord.Bucketed<*, *>>(1)
-
-        if (factor !is Clause) {
+        val offers: List<SlotRecord.Bucketed<*, *>> = if (factor is Clause) {
+            emptyList()
+        } else {
+            val list = ArrayList<SlotRecord.Bucketed<*, *>>(1)
             val implied = factor.impliedLinearRows
             if (implied.isNotEmpty()) {
                 val droppable = factor.linearForm is LinearForm.Conjunction && implied.size == 1
@@ -376,9 +379,10 @@ internal class MatrixParallelRows {
                     if (mRow.size == 0) continue
                     val offer = bucketRow(matrix, mRow, slot, droppable, realDroppable = false, scan)
                     if (matrix.infeasible) return true
-                    if (offer != null) offers.add(offer) else if (scan.stopped) return false
+                    if (offer != null) list.add(offer) else if (scan.stopped) return false
                 }
             }
+            list
         }
 
         indexedSlots.put(slot, SlotRecord.NonLinearRec(factor, sk, offers))
@@ -427,17 +431,27 @@ internal class MatrixParallelRows {
     // --- Two-tier non-linear duplicate registration ---
 
     private fun shallowKey(f: Factor, scan: PresolveScan): Long {
+        if (f is Clause && !f.tautological) {
+            val lits = f.literals
+            var vsum = 0L
+            scan.charge(workWeight * (1L + lits.size))
+            for (lit in lits) {
+                vsum += splitmix64(Lit.variable(lit).toLong() or BOOL_VAR_MARK)
+            }
+            return vsum * 31L + lits.size
+        }
         var vsum = 0L
         scan.charge(workWeight)
-        for (v in f.intVars) {
+        val vars = f.variables
+        for (v in vars.ints) {
             scan.charge(workWeight)
             vsum += splitmix64(v.toLong())
         }
-        for (v in f.boolVars) {
+        for (v in vars.boolVars) {
             scan.charge(workWeight)
             vsum += splitmix64(v.toLong() or BOOL_VAR_MARK)
         }
-        for (r in f.variables.reals) {
+        for (r in vars.reals) {
             scan.charge(workWeight)
             vsum += splitmix64(r.toLong() or REAL_VAR_MARK)
         }
@@ -445,8 +459,62 @@ internal class MatrixParallelRows {
     }
 
     private fun fullKey(factor: Factor, scan: PresolveScan): StructuralKey {
-        scan.charge(workWeight * (1L + factor.structuralKeyWeight))
+        val weight = if (factor is Clause && !factor.tautological) factor.literals.size else factor.structuralKeyWeight
+        scan.charge(workWeight * (1L + weight))
         return factor.structuralKey()
+    }
+
+    private fun sameShortClause(a: Clause, b: Clause): Boolean {
+        val la = a.literals
+        val lb = b.literals
+        if (la.size != lb.size) return false
+        if (la.contentEquals(lb)) return true
+        return when (la.size) {
+            2 -> la[0] == lb[1] && la[1] == lb[0]
+            3 -> sameTriple(la[0], la[1], la[2], lb[0], lb[1], lb[2])
+            else -> false
+        }
+    }
+
+    @Suppress("LongParameterList")
+    private fun sameTriple(x0: Int, x1: Int, x2: Int, y0: Int, y1: Int, y2: Int): Boolean {
+        var a0 = x0
+        var a1 = x1
+        var a2 = x2
+        if (a0 > a1) {
+            val t = a0
+            a0 = a1
+            a1 = t
+        }
+        if (a1 > a2) {
+            val t = a1
+            a1 = a2
+            a2 = t
+        }
+        if (a0 > a1) {
+            val t = a0
+            a0 = a1
+            a1 = t
+        }
+        var b0 = y0
+        var b1 = y1
+        var b2 = y2
+        if (b0 > b1) {
+            val t = b0
+            b0 = b1
+            b1 = t
+        }
+        if (b1 > b2) {
+            val t = b1
+            b1 = b2
+            b2 = t
+        }
+        if (b0 > b1) {
+            val t = b0
+            b0 = b1
+            b1 = t
+        }
+        return a0 == b0 && a1 == b1 && a2 == b2
     }
 
     private fun registerNonLinearP1(
@@ -465,8 +533,8 @@ internal class MatrixParallelRows {
             multi[fk] = slot
             return true
         }
-        val singleSlot = shallowSingle[sk]
-        if (singleSlot == null || !matrix.isLive(singleSlot)) {
+        val singleSlot = shallowSingle.getOrDefault(sk, ABSENT_SLOT)
+        if (singleSlot == ABSENT_SLOT || !matrix.isLive(singleSlot)) {
             shallowSingle.put(sk, slot)
             return true
         }
@@ -474,6 +542,13 @@ internal class MatrixParallelRows {
         if (singleFactor == null) {
             shallowSingle.put(sk, slot)
             return true
+        }
+        if (singleFactor is Clause && factor is Clause && sameShortClause(singleFactor, factor)) {
+            val w1 = if (!singleFactor.tautological) singleFactor.literals.size else singleFactor.structuralKeyWeight
+            val w2 = if (!factor.tautological) factor.literals.size else factor.structuralKeyWeight
+            scan.charge(workWeight * (2L + w1 + w2))
+            scan.poll()
+            return false
         }
         val singleKey = fullKey(singleFactor, scan)
         val fKey = fullKey(factor, scan)
@@ -495,7 +570,7 @@ internal class MatrixParallelRows {
             } else if (multi.isEmpty()) {
                 shallowMulti.remove(sk)
             }
-        } else if (shallowSingle[sk] == slot) {
+        } else if (shallowSingle.getOrDefault(sk, ABSENT_SLOT) == slot) {
             shallowSingle.remove(sk)
         }
     }
@@ -1220,10 +1295,10 @@ internal class MatrixParallelRows {
             for (j in entries.indices) {
                 if (i == j || dropFlags[j]) continue
                 val other = entries[j]
-                if (!lowerDominated && other.hasLower && dominatesLowerNumerical(other, cand, relTolZero)) {
+                if (!lowerDominated && other.hasLower && dominatesNumerical(other, cand, upper = false, relTolZero)) {
                     lowerDominated = true
                 }
-                if (!upperDominated && other.hasUpper && dominatesUpperNumerical(other, cand, relTolZero)) {
+                if (!upperDominated && other.hasUpper && dominatesNumerical(other, cand, upper = true, relTolZero)) {
                     upperDominated = true
                 }
                 if (lowerDominated && upperDominated) break
@@ -1390,74 +1465,47 @@ internal class MatrixParallelRows {
         else -> a.slot < b.slot
     }
 
-    // Returns true if entry `a`'s upper side is at least as tight as `b`'s upper side in both nominal and slack bands.
-    private fun dominatesUpperNumerical(a: DoubleEntry, b: DoubleEntry, relTolZero: Boolean): Boolean {
+    // Returns true if one side of entry `a` is at least as tight as the same side of `b` in both nominal and slack
+    // bands. A lower side is read as the upper side of the negated row, which mirrors every rounding exactly.
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private fun dominatesNumerical(a: DoubleEntry, b: DoubleEntry, upper: Boolean, relTolZero: Boolean): Boolean {
+        val aBound = if (upper) a.upper else -a.lower
+        val bBound = if (upper) b.upper else -b.lower
+        val aSlack = if (upper) a.upperSlack else a.lowerSlack
+        val bSlack = if (upper) b.upperSlack else b.lowerSlack
+        val aStrict = if (upper) a.upperStrict else a.lowerStrict
+        val bStrict = if (upper) b.upperStrict else b.lowerStrict
         if (a.absScale == b.absScale) {
-            if (!relTolZero && !a.upperStrict && b.upperStrict) return false
-            val tighter = a.upper < b.upper || (a.upper == b.upper && (a.upperStrict || !b.upperStrict))
+            if (!relTolZero && !aStrict && bStrict) return false
+            val tighter = aBound < bBound || (aBound == bBound && (aStrict || !bStrict))
             if (!tighter) return false
-            val sameSlack = a.upperSlack == b.upperSlack
+            val sameSlack = aSlack == bSlack
             val slackOk = when {
-                a.upper == b.upper -> a.upperSlack < b.upperSlack || (sameSlack && (a.upperStrict || !b.upperStrict))
+                aBound == bBound -> aSlack < bSlack || (sameSlack && (aStrict || !bStrict))
                 sameSlack && relTolZero -> true
                 else -> {
-                    val aTolUp = addUp(a.upper, a.upperSlack)
-                    val bTolDown = addDown(b.upper, b.upperSlack)
-                    aTolUp < bTolDown || (aTolUp == bTolDown && (a.upperStrict || !b.upperStrict))
+                    val aTolUp = addUp(aBound, aSlack)
+                    val bTolDown = addDown(bBound, bSlack)
+                    aTolUp < bTolDown || (aTolUp == bTolDown && (aStrict || !bStrict))
                 }
             }
             if (!slackOk) return false
-            if (a.upper == b.upper && sameSlack && a.upperStrict == b.upperStrict) {
-                return winsTie(a, b, a.hasLower.compareTo(b.hasLower))
+            if (aBound == bBound && sameSlack && aStrict == bStrict) {
+                val rank = if (upper) a.hasLower.compareTo(b.hasLower) else a.hasUpper.compareTo(b.hasUpper)
+                return winsTie(a, b, rank)
             }
             return true
         }
         if (!relTolZero) return false
-        val aNomUp = divUp(a.upper, a.absScale)
-        val bNomDown = divDown(b.upper, b.absScale)
+        val aNomUp = divUp(aBound, a.absScale)
+        val bNomDown = divDown(bBound, b.absScale)
         if (aNomUp > bNomDown) return false
-        if (aNomUp == bNomDown && b.upperStrict && !a.upperStrict) return false
-        val aTolUp = divUp(addUp(a.upper, a.upperSlack), a.absScale)
-        val bTolDown = divDown(addDown(b.upper, b.upperSlack), b.absScale)
+        if (aNomUp == bNomDown && bStrict && !aStrict) return false
+        val aTolUp = divUp(addUp(aBound, aSlack), a.absScale)
+        val bTolDown = divDown(addDown(bBound, bSlack), b.absScale)
         if (aTolUp > bTolDown) return false
-        if (aTolUp == bTolDown && b.upperStrict && !a.upperStrict) return false
-        if (aNomUp == bNomDown && aTolUp == bTolDown && a.upperStrict == b.upperStrict) {
-            return winsTie(a, b, a.absScale.compareTo(b.absScale))
-        }
-        return true
-    }
-
-    private fun dominatesLowerNumerical(a: DoubleEntry, b: DoubleEntry, relTolZero: Boolean): Boolean {
-        if (a.absScale == b.absScale) {
-            if (!relTolZero && !a.lowerStrict && b.lowerStrict) return false
-            val tighter = a.lower > b.lower || (a.lower == b.lower && (a.lowerStrict || !b.lowerStrict))
-            if (!tighter) return false
-            val sameSlack = a.lowerSlack == b.lowerSlack
-            val slackOk = when {
-                a.lower == b.lower -> a.lowerSlack < b.lowerSlack || (sameSlack && (a.lowerStrict || !b.lowerStrict))
-                sameSlack && relTolZero -> true
-                else -> {
-                    val aTolDown = subDown(a.lower, a.lowerSlack)
-                    val bTolUp = subUp(b.lower, b.lowerSlack)
-                    aTolDown > bTolUp || (aTolDown == bTolUp && (a.lowerStrict || !b.lowerStrict))
-                }
-            }
-            if (!slackOk) return false
-            if (a.lower == b.lower && sameSlack && a.lowerStrict == b.lowerStrict) {
-                return winsTie(a, b, a.hasUpper.compareTo(b.hasUpper))
-            }
-            return true
-        }
-        if (!relTolZero) return false
-        val aNomDown = divDown(a.lower, a.absScale)
-        val bNomUp = divUp(b.lower, b.absScale)
-        if (aNomDown < bNomUp) return false
-        if (aNomDown == bNomUp && b.lowerStrict && !a.lowerStrict) return false
-        val aTolDown = divDown(subDown(a.lower, a.lowerSlack), a.absScale)
-        val bTolUp = divUp(subUp(b.lower, b.lowerSlack), b.absScale)
-        if (aTolDown < bTolUp) return false
-        if (aTolDown == bTolUp && b.lowerStrict && !a.lowerStrict) return false
-        if (aNomDown == bNomUp && aTolDown == bTolUp && a.lowerStrict == b.lowerStrict) {
+        if (aTolUp == bTolDown && bStrict && !aStrict) return false
+        if (aNomUp == bNomDown && aTolUp == bTolDown && aStrict == bStrict) {
             return winsTie(a, b, a.absScale.compareTo(b.absScale))
         }
         return true
@@ -1598,6 +1646,7 @@ internal class MatrixParallelRows {
     }
 
     companion object {
+        private const val ABSENT_SLOT = -1
         private const val BOOL_VAR_MARK = 1L shl 40
         private const val REAL_VAR_MARK = 1L shl 41
 
@@ -1623,18 +1672,16 @@ internal class MatrixParallelRows {
             }
         }
 
-        private fun subUp(a: Double, b: Double): Double = addUp(a, -b)
-
         private fun subDown(a: Double, b: Double): Double = addDown(a, -b)
 
         private fun divUp(num: Double, den: Double): Double {
             val q = MatrixColumns.normalizeZero(num / den)
-            return if (isExactDoubleDivision(num, den, q)) q else q.nextUp()
+            return if (isExactQuotient(num, den, q)) q else q.nextUp()
         }
 
         private fun divDown(num: Double, den: Double): Double {
             val q = MatrixColumns.normalizeZero(num / den)
-            return if (isExactDoubleDivision(num, den, q)) q else q.nextDown()
+            return if (isExactQuotient(num, den, q)) q else q.nextDown()
         }
     }
 }

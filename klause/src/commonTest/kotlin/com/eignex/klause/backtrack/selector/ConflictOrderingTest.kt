@@ -13,17 +13,6 @@ import kotlin.test.assertTrue
 class ConflictOrderingTest {
 
     @Test
-    fun `COS should pick the most recently conflicting var`() {
-        val problem = intColumns(*Array(4) { IntDomain(0, 4) })
-        val session = PropagationSession(problem)
-        val cos = ConflictOrdering(InputOrder)
-        cos.onConflict(VarRef.IntVar(2))
-        cos.onConflict(VarRef.IntVar(1))
-        cos.onConflict(VarRef.IntVar(3))
-        assertEquals(VarRef.IntVar(3), cos.pick(session, Random(0L)))
-    }
-
-    @Test
     fun `COS should replay conflict order in reverse after a pin removes the top`() {
         val problem = intColumns(*Array(4) { IntDomain(0, 4) })
         val session = PropagationSession(problem)

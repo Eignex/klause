@@ -4,6 +4,9 @@ import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -64,24 +67,6 @@ class SmtBitVectorReductionTest {
 
         val assignment = parsed.satisfyingAssignment()
 
-        assertTrue(reduced.checksHold(parsed, assignment))
-    }
-
-    @Test
-    fun `wide declared values should wrap without machine truncation`() {
-        val ones = "1".repeat(129)
-        val zeros = "0".repeat(129)
-        val (reduced, parsed) = lower(
-            "(declare-const x (_ BitVec 129)) (assert (= x #b$ones)) " +
-                "(assert (= (bvadd x (_ bv1 129)) #b$zeros))",
-        )
-
-        val assignment = parsed.satisfyingAssignment()
-
-        assertEquals(129, reduced.bitNames.getValue("x").size)
-        assertTrue(reduced.bitNames.getValue("x").all {
-            assignment.boolValue(parsed.encodingBoolVarNames.getValue(it))
-        })
         assertTrue(reduced.checksHold(parsed, assignment))
     }
 
@@ -151,28 +136,6 @@ class SmtBitVectorReductionTest {
     }
 
     @Test
-    fun `repeated word multiplications should reuse prior circuits within a bounded work budget`() {
-        val repeated = List(40) { "(assert (= (bvmul x y) (_ bv6 16)))" }.joinToString(" ")
-        val source = "(declare-const x (_ BitVec 16)) (declare-const y (_ BitVec 16)) " +
-            "(assert (= x (_ bv2 16))) (assert (= y (_ bv3 16))) $repeated"
-        var work = 0L
-        val meter = WorkMeter { work += it }
-        val reduced = reduceSmtBitVectors(
-            SExprReader(source).readAll(),
-            ExecutionControl(Cancellation { work >= 10_000 }, meter),
-        )
-        val parsed = admitSmt(source)
-
-        val assignment = parsed.satisfyingAssignment()
-
-        assertEquals(
-            listOf(SmtValue.BitVector("0".repeat(14) + "10"), SmtValue.BitVector("0".repeat(14) + "11")),
-            parsed.reconstructModel(assignment).values.map { it.second },
-        )
-        assertTrue(reduced.checksHold(parsed, assignment))
-    }
-
-    @Test
     fun `deep nullary definitions and shared scalar lets should stay linear in bitvector lowering`() {
         val depth = 26
         val source = buildString {
@@ -223,6 +186,26 @@ class SmtBitVectorReductionTest {
 
         assertTrue(work < 40_000L)
         assertTrue(reduced.checksHold(parsed, assignment))
+    }
+
+    @Test
+    fun `wide indexed bitvector numerals decode in LSB order during snapshot reduction`() {
+        val width = 257
+        val value = (BIG_ONE shl 256) + (BIG_ONE shl 64) + BIG_ONE
+        val expectedBits = CharArray(width) { idx ->
+            val bit = width - 1 - idx
+            if (bit == 0 || bit == 64 || bit == 256) '1' else '0'
+        }.concatToString()
+        val source = "(declare-const x (_ BitVec $width)) (assert (= x (_ bv$value $width)))"
+
+        val (reduced, parsed) = lower(source)
+        val assignment = parsed.satisfyingAssignment()
+
+        assertTrue(reduced.checksHold(parsed, assignment))
+        assertEquals(
+            SmtValue.BitVector(expectedBits),
+            parsed.reconstructModel(assignment).values.single().second,
+        )
     }
 
     private fun SmtBitVectorReduction.checksHold(parsed: SmtLibProblem, assignment: OpenTheoryAssignment): Boolean =

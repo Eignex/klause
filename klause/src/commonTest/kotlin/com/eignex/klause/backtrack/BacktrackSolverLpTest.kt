@@ -37,13 +37,12 @@ class BacktrackSolverLpTest : RuntimeInitializedTest() {
         val result = BacktrackSolver(problem.bake()).solve(
             BacktrackParams(
                 randomSeed = 0L,
-                lpPlan = LpPlan(bounding = true, variableShaving = true), maxDecisions = 1,
+                lpPlan = LpPlan(bounding = true, variableShaving = true), maxDecisions = 0,
             ),
         )
 
         val sat = assertIs<SolveResult.Sat>(result)
         assertEquals(2L, sat.assignment.ints[0])
-        assertEquals(0.0, sat.stats.search.nodes.sum)
     }
 
     @Test

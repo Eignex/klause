@@ -13,13 +13,14 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.lp.statesBothBounds
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.LocalCoordinates
 import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.siftHeapDown
+import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
-import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntLongMap
-import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
@@ -545,39 +546,27 @@ private class BqpMinHeap(initialCapacity: Int) {
             nodes = nodes.copyOf(next)
             keys = keys.copyOf(next)
         }
-        var idx = size++
-        while (idx > 0) {
-            val parent = (idx - 1) ushr 1
-            if (keys[parent] <= key) break
-            nodes[idx] = nodes[parent]
-            keys[idx] = keys[parent]
-            idx = parent
-        }
-        nodes[idx] = node
-        keys[idx] = key
+        nodes[size] = node
+        keys[size] = key
+        siftHeapUp(size++, ::precedes, ::swap)
     }
 
     fun pop(): Int {
         val top = nodes[0]
-        val lastIdx = --size
-        if (lastIdx > 0) {
-            val node = nodes[lastIdx]
-            val key = keys[lastIdx]
-            var idx = 0
-            val half = lastIdx ushr 1
-            while (idx < half) {
-                var child = (idx shl 1) + 1
-                val right = child + 1
-                if (right < lastIdx && keys[right] < keys[child]) child = right
-                if (key <= keys[child]) break
-                nodes[idx] = nodes[child]
-                keys[idx] = keys[child]
-                idx = child
-            }
-            nodes[idx] = node
-            keys[idx] = key
-        }
+        swap(0, --size)
+        siftHeapDown(0, size, ::precedes, ::swap)
         return top
+    }
+
+    private fun precedes(a: Int, b: Int): Boolean = keys[a] < keys[b]
+
+    private fun swap(a: Int, b: Int) {
+        val node = nodes[a]
+        nodes[a] = nodes[b]
+        nodes[b] = node
+        val key = keys[a]
+        keys[a] = keys[b]
+        keys[b] = key
     }
 }
 
@@ -813,41 +802,36 @@ internal fun extractFiniteQuadraticProducts(
     }
 
     // 5. Build BQP graph from binary-binary off-diagonal products.
-    val colToVertex = MutableIntIntMap()
-    val vertexCols = IntArrayList()
-    val bqpEdges = ArrayList<BqpEdge>()
-    val edgeSeen = MutableLongIntMap()
+    val bqpGraph = BqpGraphBuilder()
     for (entry in pairMap.values) {
         if (entry.colA == entry.colB) continue
         if (!isBinary[entry.colA] || !isBinary[entry.colB]) continue
-        val u = colToVertex.getOrDefault(entry.colA, -1).let { existing ->
-            if (existing >= 0) existing else vertexCols.size.also {
-                vertexCols.add(entry.colA)
-                colToVertex.put(entry.colA, it)
-            }
-        }
-        val v = colToVertex.getOrDefault(entry.colB, -1).let { existing ->
-            if (existing >= 0) existing else vertexCols.size.also {
-                vertexCols.add(entry.colB)
-                colToVertex.put(entry.colB, it)
-            }
-        }
-        val lo = minOf(u, v)
-        val hi = maxOf(u, v)
-        val key = (lo.toLong() shl 32) or (hi.toLong() and 0xFFFF_FFFFL)
-        if (!edgeSeen.containsKey(key)) {
-            edgeSeen.put(key, bqpEdges.size)
-            val cu = if (u < v) entry.ca else entry.cb
-            val cv = if (u < v) entry.cb else entry.ca
-            bqpEdges.add(BqpEdge(lo, hi, entry.wCol, entry.sign, cu, cv, entry.c0))
-        }
+        bqpGraph.add(entry.colA, entry.colB, entry.wCol, entry.sign, entry.ca, entry.cb, entry.c0)
     }
     return FiniteQuadraticProducts(
         canonicalCol = canonical,
         isBinaryCol = isBinary,
-        bqpGraph = BqpProductGraph(vertexCols.toIntArray(), bqpEdges),
+        bqpGraph = bqpGraph.build(),
         productMap = pairMap,
     )
+}
+
+// Numbers binary columns as vertices in the order they appear and keeps the first product of each pair.
+internal class BqpGraphBuilder {
+    private val vertices = LocalCoordinates()
+    private val edges = ArrayList<BqpEdge>()
+    private val seen = LongHashSet()
+
+    fun add(a: Int, b: Int, wCol: Int, sign: Long = 1L, ca: Long = 0L, cb: Long = 0L, c0: Long = 0L) {
+        val u = vertices.local(a)
+        val v = vertices.local(b)
+        val lo = minOf(u, v)
+        val hi = maxOf(u, v)
+        if (!seen.add((lo.toLong() shl 32) or hi.toLong())) return
+        edges.add(BqpEdge(lo, hi, wCol, sign, if (u < v) ca else cb, if (u < v) cb else ca, c0))
+    }
+
+    fun build(): BqpProductGraph = BqpProductGraph(vertices.coordinates.toIntArray(), edges)
 }
 
 internal class BqpCutSeparator : CutSeparator {
@@ -884,30 +868,6 @@ private fun cutSignature(cols: IntArray, coeffs: LongArray, rhs: Long): String =
     for (i in cols.indices) append(':').append(cols[i]).append(',').append(coeffs[i])
 }
 
-private fun bqpCutCosine(a: BqpCut, b: BqpCut): Double {
-    var i = 0
-    var j = 0
-    var dot = 0.0
-    var normA = 0.0
-    var normB = 0.0
-    val ac = a.columns
-    val av = a.coefficients
-    val bc = b.columns
-    val bv = b.coefficients
-    for (k in av.indices) normA += av[k].toDouble() * av[k].toDouble()
-    for (k in bv.indices) normB += bv[k].toDouble() * bv[k].toDouble()
-    val denom = sqrt(normA * normB)
-    if (denom <= 0.0) return 0.0
-    while (i < ac.size && j < bc.size) {
-        when {
-            ac[i] < bc[j] -> i++
-            bc[j] < ac[i] -> j++
-            else -> {
-                dot += av[i].toDouble() * bv[j].toDouble()
-                i++
-                j++
-            }
-        }
-    }
-    return dot / denom
-}
+private fun bqpCutCosine(a: BqpCut, b: BqpCut): Double = sparseCosine(
+    a.columns, b.columns, { a.coefficients[it].toDouble() }, { b.coefficients[it].toDouble() },
+)

@@ -17,6 +17,16 @@ sealed interface SmtTermSort {
     /** Exact mathematical reals. */
     data object Real : SmtTermSort
 
+    /** Fixed-width bitvector sort of positive [width] bits. */
+    data class BitVector(
+        /** Bit width (must be positive). */
+        val width: kotlin.Int,
+    ) : SmtTermSort {
+        init {
+            require(width > 0) { "bitvector width must be positive, got $width" }
+        }
+    }
+
     /** Ground uninterpreted sort (with optional ground sort arguments). */
     data class Uninterpreted(
         /** Canonical sort constructor name. */
@@ -101,6 +111,21 @@ sealed interface SmtTermValue {
         /** Assigned exact rational value. */
         val value: BigFraction,
     ) : SmtTermValue
+
+    /** Fixed-width bitvector value in most-significant-bit-first binary form. */
+    data class BitVector(
+        /** Binary digits `'0'`/`'1'` in most-significant-bit order. */
+        val bits: String,
+    ) : SmtTermValue {
+        init {
+            require(bits.isNotEmpty() && bits.all { it == '0' || it == '1' }) {
+                "bitvector value must be a non-empty binary string"
+            }
+        }
+
+        /** Bit width of this value. */
+        val width: kotlin.Int get() = bits.length
+    }
 
     /** Uninterpreted sort equivalence-class representative. */
     data class Uninterpreted(
@@ -194,15 +219,15 @@ class SmtTermModel internal constructor(
     /** All datatype selector terms recorded in the session up to this check. */
     val datatypeSelectors: List<SmtDatatypeSelectorEntry> = emptyList(),
     private val datatypeRepValues: Map<Int, SmtTermValue.Datatype> = emptyMap(),
+    private val termBitLiterals: Array<IntArray?> = emptyArray(),
+    private val arrayCanonicalReps: IntArray = IntArray(0),
 ) {
     /** Boolean truth value assigned to a `Bool`-sorted [term]. */
     fun boolValue(term: SmtTerm): Boolean {
         require(term.sort == SmtTermSort.Bool) { "expected Bool term, got ${term.sort}" }
         val lit = termBoolLiteral[term.id]
         require(lit >= 0) { "term ${term.id} has no Boolean literal" }
-        val variable = lit ushr 1
-        val assigned = if (variable < boolValues.size) boolValues[variable] else false
-        return if ((lit and 1) == 0) assigned else !assigned
+        return boolValues.truth(lit)
     }
 
     /** Exact integer value assigned to an `Int`-sorted [term]. */
@@ -219,10 +244,23 @@ class SmtTermModel internal constructor(
         return termAffineEvaluator(term.id) ?: error("no exact real value for term ${term.id}")
     }
 
+    /** Bitstring (MSB-first `'0'`/`'1'`) assigned to a `BitVector`-sorted [term]. */
+    fun bitVectorValue(term: SmtTerm): String {
+        require(term.sort is SmtTermSort.BitVector) { "expected BitVector term, got ${term.sort}" }
+        val bits = termBitLiterals.getOrNull(term.id)
+            ?: error("term ${term.id} has no bitvector literals")
+        return boolValues.bitString(bits)
+    }
+
     /** Canonical congruence equivalence-class representative for [term], or `-1` when not in EUF. */
     fun representative(term: SmtTerm): Int {
         val ccNode = termCcNode[term.id]
         return if (ccNode >= 0 && ccNode < congruence.termCount) congruence.representative(ccNode) else -1
+    }
+
+    private fun canonicalArrayRepresentative(term: SmtTerm): Int {
+        val rep = representative(term)
+        return if (rep in arrayCanonicalReps.indices) arrayCanonicalReps[rep] else rep
     }
 
     /** True when [a] and [b] evaluate to the same value in this model. */
@@ -232,7 +270,14 @@ class SmtTermModel internal constructor(
             SmtTermSort.Bool -> boolValue(a) == boolValue(b)
             SmtTermSort.Int -> intValue(a) == intValue(b)
             SmtTermSort.Real -> realValue(a) == realValue(b)
-            is SmtTermSort.Uninterpreted, is SmtTermSort.Array, is SmtTermSort.Datatype -> {
+            is SmtTermSort.BitVector -> bitVectorValue(a) == bitVectorValue(b)
+            is SmtTermSort.Array -> {
+                val repA = canonicalArrayRepresentative(a)
+                val repB = canonicalArrayRepresentative(b)
+                repA >= 0 && repA == repB
+            }
+
+            is SmtTermSort.Uninterpreted, is SmtTermSort.Datatype -> {
                 val repA = representative(a)
                 val repB = representative(b)
                 repA >= 0 && repA == repB
@@ -253,8 +298,9 @@ class SmtTermModel internal constructor(
         SmtTermSort.Bool -> SmtTermValue.Bool(boolValue(term))
         SmtTermSort.Int -> SmtTermValue.Int(intValue(term))
         SmtTermSort.Real -> SmtTermValue.Real(realValue(term))
+        is SmtTermSort.BitVector -> SmtTermValue.BitVector(bitVectorValue(term))
         is SmtTermSort.Uninterpreted -> SmtTermValue.Uninterpreted(s, representative(term))
-        is SmtTermSort.Array -> SmtTermValue.Array(s, representative(term))
+        is SmtTermSort.Array -> SmtTermValue.Array(s, canonicalArrayRepresentative(term))
         is SmtTermSort.Datatype -> datatypeValue(term)
     }
 
@@ -302,3 +348,13 @@ data class SmtIncrementalQueryControls(
     /** Deterministic per-query work limit (`0L` when unlimited). */
     val workLimit: Long = 0L,
 )
+
+// The truth of a literal under the values by variable. A variable beyond them is false.
+internal fun BooleanArray.truth(literal: Int): Boolean {
+    val variable = literal ushr 1
+    return (variable < size && this[variable]) == ((literal and 1) == 0)
+}
+
+// Most significant bit first, from literals with the least significant one first.
+internal fun BooleanArray.bitString(bits: IntArray): String =
+    CharArray(bits.size) { if (truth(bits[bits.lastIndex - it])) '1' else '0' }.concatToString()

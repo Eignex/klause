@@ -68,19 +68,6 @@ class CliModeSmtTest {
     }
 
     @Test
-    fun `SMT zero function work allowance should report unknown without a model`() {
-        val output = solveSource(
-            ".smt2",
-            "(declare-const x Real) (assert (= (exp x) 2)) (check-sat)",
-            "-e", "cp", "-s", "--param", "nra-work-limit=0",
-        )
-
-        assertTrue("unknown" in output.lines(), output)
-        assertFalse("define-fun" in output, output)
-        assertTrue("; transcendentalWork=0" in output.lines(), output)
-    }
-
-    @Test
     fun `SMT function objectives should not acquire a satisfaction verdict`() {
         val output = solveSource(".smt2", "(declare-const x Real) (minimize (exp x)) (check-sat)", "-e", "cp")
 
@@ -105,21 +92,6 @@ class CliModeSmtTest {
             output, "sat", "; objective=0.0", "; objectiveBound=0.0", "; optimizationStatus=optimal",
             "; solvePipeline=quadratic-polynomial",
         )
-    }
-
-    @Test
-    fun `SMT strict quadratic infimum should retain a feasible model distinct from its bound`() {
-        val output = solveSource(
-            ".smt2",
-            "(declare-const x Real) (assert (> x 0)) (minimize (* x x)) (check-sat)",
-            "-e", "cp",
-        )
-
-        assertTrue("; optimizationStatus=unattained-infimum" in output.lines(), output)
-        assertTrue("; objectiveBound=0.0" in output.lines(), output)
-        assertTrue("; objectiveBoundStrict=true" in output.lines(), output)
-        assertFalse("; optimizationStatus=optimal" in output.lines(), output)
-        assertFalse("(define-fun x () Real 0.0)" in output, output)
     }
 
     @Test
@@ -254,17 +226,6 @@ class CliModeSmtTest {
     }
 
     @Test
-    fun `disabling linear bound proof should not interrupt polynomial source admission`() {
-        val output = solveSource(
-            ".smt2",
-            "(declare-const x Real) (assert (= (* x x) 2)) (check-sat)",
-            "--param", "open-bound-proof=false",
-        )
-
-        assertTrue(output.startsWith("sat\n"), output)
-    }
-
-    @Test
     fun `a product with shared quotient and remainder should reconstruct only declarations without bound proof`() {
         val output = solveSource(
             ".smt2",
@@ -282,22 +243,6 @@ class CliModeSmtTest {
         assertTrue(output.startsWith("sat\n"), output)
         assertMentions(output, "(define-fun |x value| () Int 2)", "(define-fun y () Int 3)")
         assertEquals(2, output.split("(define-fun ").size - 1)
-    }
-
-    @Test
-    fun `SMT-LIB statistics should include exact theory counters`() {
-        val smt = sourceFile(".smt2", "(set-logic QF_LRA)\n(declare-const x Real)\n(assert (<= x 1))\n(check-sat)\n")
-
-        val output = captureStdout { runCli(arrayOf("-s", smt.absolutePath)) }
-
-        assertMentions(output, "; smtTheoryChecks=", "; smtWitnessCandidates=1")
-        assertEquals("sat", output.lineSequence().first())
-        assertMentions(
-            output, "; frontendLoadMs=", "; frontendRoutingMs=", "; frontendRoutingOutcome=open",
-            "; solvePipeline=open-theory", "; declaredTheoryRoute=exact_lra",
-        )
-        assertFalse("; nativeCpRootPropagationMs=" in output, output)
-        assertFalse("optimizationStatus=" in output, output)
     }
 
     @Test

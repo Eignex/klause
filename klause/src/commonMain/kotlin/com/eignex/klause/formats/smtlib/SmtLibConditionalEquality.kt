@@ -10,6 +10,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
+import com.eignex.klause.lowering.constantLit
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.reifyLinear
 import com.eignex.klause.lowering.trueLit
@@ -273,9 +274,7 @@ internal class SmtLibConditionalEquality(private val workLimit: Int = CONDITIONA
                     val definition = source?.let { definitions[it] }
                     when {
                         cached != null -> literals.addLast(cached)
-                        term.coeffs.isEmpty() -> literals.addLast(
-                            if (term.constant == value) builder.trueLit() else Lit.negate(builder.trueLit()),
-                        )
+                        term.coeffs.isEmpty() -> literals.addLast(builder.constantLit(term.constant == value))
                         source != null && definition?.image?.contains(value) == false -> {
                             val literal = Lit.negate(builder.trueLit())
                             equalities[Key(source, value)] = literal

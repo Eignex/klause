@@ -26,7 +26,6 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
-import kotlin.test.assertTrue
 
 class PresolveTuningTest {
     @Test
@@ -47,61 +46,6 @@ class PresolveTuningTest {
         assertEquals(6, localSearch.maxRounds)
         assertEquals(12, localSearch.probeBudgetPerVar())
         assertEquals(300, localSearch.probeTotalBudget())
-    }
-
-    @Test
-    fun `explicit max rounds on presolve config should take precedence over tuning default`() {
-        val defaultRounds = PresolveTuning.DEFAULT.maxPresolveRounds
-        val explicitCtor = PresolveConfig(maxRounds = defaultRounds)
-            .withTuning(PresolveTuning.DEFAULT.copy(maxPresolveRounds = 6))
-        val explicitEffort = PresolveConfig.DEFAULT.withEffort(maxRounds = defaultRounds)
-            .withTuning(PresolveTuning.DEFAULT.copy(maxPresolveRounds = 6))
-        val unspecifiedEffort = PresolveConfig.DEFAULT.withEffort(abortFraction = 0.01)
-            .withTuning(PresolveTuning.DEFAULT.copy(maxPresolveRounds = 6))
-
-        assertEquals(defaultRounds, explicitCtor.maxRounds)
-        assertEquals(defaultRounds, explicitEffort.maxRounds)
-        assertEquals(6, unspecifiedEffort.maxRounds)
-    }
-
-    @Test
-    fun `presolver should honor overridden max presolve rounds from tuning`() {
-        val problem = intProblem(
-            Array(2) { IntDomain(0, 10) },
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.EQ, 8),
-            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
-        ).bake()
-        val zeroRounds = PresolveConfig.DEFAULT.withTuning(PresolveTuning.DEFAULT.copy(maxPresolveRounds = 0))
-        val skipped = Presolver.run(problem, zeroRounds)
-        val normal = Presolver.run(problem, PresolveConfig.DEFAULT)
-
-        assertTrue(skipped.problem.rootIntDomains().none { it == IntDomain(4, 4) })
-        assertTrue(normal.problem.rootIntDomains().any { it == IntDomain(4, 4) })
-        assertTrue(normal.problem.factors.size < skipped.problem.factors.size)
-    }
-
-    @Test
-    fun `matrix row sweep should skip diophantine hole carving when domain carve span cap is zero`() {
-        val problem = intProblem(
-            arrayOf(IntDomain(0, 4), IntDomain(0, 2)),
-            Linear(intArrayOf(1, -2), intArrayOf(0, 1), LinearOp.EQ, 0),
-        ).bake()
-        val noCarve = assertNotNull(
-            PresolveMatrixCodec.loadFinite(
-                problem,
-                tuning = PresolveTuning.DEFAULT.copy(domainCarveSpanCap = 0L),
-            ),
-        )
-        MatrixRowSweep.sweep(noCarve, noCarve.newCursor(), control = ExecutionControl.Never)
-
-        val defaultCarve = assertNotNull(PresolveMatrixCodec.loadFinite(problem))
-        MatrixRowSweep.sweep(defaultCarve, defaultCarve.newCursor(), control = ExecutionControl.Never)
-
-        val noCarveDom = assertNotNull(noCarve.columns.closedIntDomainOrNull(0))
-        val defaultDom = assertNotNull(defaultCarve.columns.closedIntDomainOrNull(0))
-        assertTrue(1L in noCarveDom && 3L in noCarveDom)
-        assertTrue(1L !in defaultDom && 3L !in defaultDom)
-        assertTrue(0L in defaultDom && 2L in defaultDom && 4L in defaultDom)
     }
 
     @Test

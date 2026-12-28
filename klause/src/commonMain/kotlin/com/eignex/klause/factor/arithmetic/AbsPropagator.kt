@@ -8,8 +8,10 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.absenceLiteral
 import com.eignex.klause.propagation.antecedentsAcrossHoles
+import com.eignex.klause.propagation.boundReason
+import com.eignex.klause.propagation.currentBoundLiteral
+import com.eignex.klause.propagation.mergeReasons
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
 
 internal class AbsPropagator(private val operand: Int, private val result: Int) : Propagator {
@@ -21,22 +23,22 @@ internal class AbsPropagator(private val operand: Int, private val result: Int) 
         state.propagatorFailures.remove(this)
         if (operand == result) {
             if (!state.tightenIntMin(operand, 0L)) {
-                return fail(state, null, boundLit(state, operand, upper = true))
+                return fail(state, null, state.currentBoundLiteral(operand, upper = true))
             }
             return true
         }
         if (!state.tightenIntMin(result, 0L)) {
-            return fail(state, null, boundLit(state, result, upper = true))
+            return fail(state, null, state.currentBoundLiteral(result, upper = true))
         }
         val rMax = state.intDomains[result].max
         val opDom = state.intDomains[operand]
         if (-rMax > opDom.min || rMax < opDom.max) {
-            val rMaxAnt = boundReason(state, result, upper = true)
+            val rMaxAnt = state.boundReason(result, upper = true)
             if (-rMax > opDom.min && !state.tightenIntMin(operand, -rMax, rMaxAnt)) {
-                return fail(state, rMaxAnt, boundLit(state, operand, upper = true))
+                return fail(state, rMaxAnt, state.currentBoundLiteral(operand, upper = true))
             }
             if (rMax < state.intDomains[operand].max && !state.tightenIntMax(operand, rMax, rMaxAnt)) {
-                return fail(state, rMaxAnt, boundLit(state, operand, upper = false))
+                return fail(state, rMaxAnt, state.currentBoundLiteral(operand, upper = false))
             }
         }
         val input = state.intDomains[operand]
@@ -46,27 +48,27 @@ internal class AbsPropagator(private val operand: Int, private val result: Int) 
         if (lower > state.intDomains[result].min) {
             val lowerAnt = lowerBoundReason(state, input, lower)
             if (!state.tightenIntMin(result, lower, lowerAnt)) {
-                return fail(state, lowerAnt, boundLit(state, result, upper = true))
+                return fail(state, lowerAnt, state.currentBoundLiteral(result, upper = true))
             }
         }
         val upper = maxOf(abs(input.min), abs(input.max))
         if (upper < state.intDomains[result].max) {
             val upperAnt = upperBoundReason(state, input, upper)
             if (!state.tightenIntMax(result, upper, upperAnt)) {
-                return fail(state, upperAnt, boundLit(state, result, upper = false))
+                return fail(state, upperAnt, state.currentBoundLiteral(result, upper = false))
             }
         }
         val output = state.intDomains[result]
         if (input.min >= 0L && output.min > input.min) {
-            val ant = signReverseReason(state, input, output, nonNegative = true)
+            val ant = signReverseReason(state, input, nonNegative = true)
             if (!state.tightenIntMin(operand, output.min, ant)) {
-                return fail(state, ant, boundLit(state, operand, upper = true))
+                return fail(state, ant, state.currentBoundLiteral(operand, upper = true))
             }
         }
         if (input.max <= 0L && -output.min < input.max) {
-            val ant = signReverseReason(state, input, output, nonNegative = false)
+            val ant = signReverseReason(state, input, nonNegative = false)
             if (!state.tightenIntMax(operand, -output.min, ant)) {
-                return fail(state, ant, boundLit(state, operand, upper = false))
+                return fail(state, ant, state.currentBoundLiteral(operand, upper = false))
             }
         }
         return filterDomainValues(state)
@@ -103,8 +105,8 @@ internal class AbsPropagator(private val operand: Int, private val result: Int) 
     }
 
     private fun lowerBoundReason(state: PropagationState, input: IntDomain, lower: Long): IntArray? = when {
-        input.min >= lower -> boundReason(state, operand, upper = false)
-        input.max <= -lower -> boundReason(state, operand, upper = true)
+        input.min >= lower -> state.boundReason(operand, upper = false)
+        input.max <= -lower -> state.boundReason(operand, upper = true)
         else -> state.antecedentsAcrossHoles(operand, -(lower - 1L)..(lower - 1L), null)
     }
 
@@ -115,24 +117,14 @@ internal class AbsPropagator(private val operand: Int, private val result: Int) 
         return pairOrNull(loLit, hiLit)
     }
 
-    private fun signReverseReason(
-        state: PropagationState,
-        input: IntDomain,
-        output: IntDomain,
-        nonNegative: Boolean,
-    ): IntArray? {
+    private fun signReverseReason(state: PropagationState, input: IntDomain, nonNegative: Boolean): IntArray? {
         val opRoot = state.rootDomains[operand]
         val opLit = if (nonNegative) {
             if (opRoot.min < 0L) Lit.make(state.atomVarGe(operand, input.min), false) else Lit.NONE
         } else {
             if (opRoot.max > 0L) Lit.make(state.atomVarLe(operand, input.max), false) else Lit.NONE
         }
-        val resLit = if (output.min > state.rootDomains[result].min) {
-            Lit.make(state.atomVarGe(result, output.min), false)
-        } else {
-            Lit.NONE
-        }
-        return pairOrNull(opLit, resLit)
+        return pairOrNull(opLit, state.currentBoundLiteral(result, upper = false))
     }
 
     // Non-null empty array for root-entailed exclusions so edge carves still chain the variable's prior bound.
@@ -152,21 +144,6 @@ internal class AbsPropagator(private val operand: Int, private val result: Int) 
         }
     }
 
-    private fun boundLit(state: PropagationState, v: Int, upper: Boolean): Int {
-        val d = state.intDomains[v]
-        val root = state.rootDomains[v]
-        return when {
-            upper && d.max < root.max -> Lit.make(state.atomVarLe(v, d.max), false)
-            !upper && d.min > root.min -> Lit.make(state.atomVarGe(v, d.min), false)
-            else -> Lit.NONE
-        }
-    }
-
-    private fun boundReason(state: PropagationState, v: Int, upper: Boolean): IntArray? {
-        val lit = boundLit(state, v, upper)
-        return if (lit == Lit.NONE) null else intArrayOf(lit)
-    }
-
     private fun pairOrNull(first: Int, second: Int): IntArray? = when {
         first != Lit.NONE && second != Lit.NONE -> intArrayOf(first, second)
         first != Lit.NONE -> intArrayOf(first)
@@ -174,27 +151,11 @@ internal class AbsPropagator(private val operand: Int, private val result: Int) 
         else -> null
     }
 
-    private fun fail(state: PropagationState, premises: IntArray?, extraLit: Int): Boolean {
-        state.propagatorFailures[this] = when {
-            extraLit == Lit.NONE -> premises ?: emptyIntArray()
-            premises == null || premises.isEmpty() -> intArrayOf(extraLit)
-            premises.contains(extraLit) -> premises
-            else -> premises + extraLit
-        }
-        return false
-    }
+    private fun fail(state: PropagationState, premises: IntArray?, extraLit: Int): Boolean =
+        fail(state, premises, if (extraLit == Lit.NONE) null else intArrayOf(extraLit))
 
     private fun fail(state: PropagationState, premises: IntArray?, extra: IntArray?): Boolean {
-        state.propagatorFailures[this] = when {
-            extra == null || extra.isEmpty() -> premises ?: emptyIntArray()
-            premises == null || premises.isEmpty() -> extra
-            else -> {
-                val out = IntArrayList(premises.size + extra.size)
-                for (lit in premises) out.add(lit)
-                for (lit in extra) if (!out.contains(lit)) out.add(lit)
-                out.toIntArray()
-            }
-        }
+        state.propagatorFailures[this] = mergeReasons(premises, extra) ?: emptyIntArray()
         return false
     }
 }

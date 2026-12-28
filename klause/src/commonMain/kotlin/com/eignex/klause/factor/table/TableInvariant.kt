@@ -6,12 +6,12 @@ import com.eignex.klause.factor.table.internals.TableLsState
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.floorOrNull
 import com.eignex.klause.ir.randomValue
-import com.eignex.klause.localsearch.ChannelingSink
 import com.eignex.klause.localsearch.LOCAL_SEARCH_OPERATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.SteppedIntInvariant
 import com.eignex.klause.localsearch.attemptMoves
+import com.eignex.klause.localsearch.jointParts
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
@@ -82,23 +82,9 @@ internal class TableInvariant(
 
     private fun queueTupleMove(state: LocalSearchState, parts: List<Move.IntSet>, sink: MoveSink): Boolean {
         if (parts.isEmpty() || parts.any { !sink.allowsInt(it.varId) }) return false
-        val first = parts[0]
-        val coordinated = ChannelingSink(first.varId, first.newValue)
-        // Counter-shifts must preserve the chosen support row, including its unchanged coordinates.
-        for (variable in xs) coordinated.pin(variable)
-        for (i in 1 until parts.size) coordinated.add(parts[i])
-        for (coordinate in parts) {
-            val channeling = state.synthesizeChannelingMove(coordinate.varId, coordinate.newValue)
-            if (channeling is Move.Compound) {
-                for (part in channeling.parts) {
-                    if (part is Move.BoolFlip) coordinated.addIndicatorFlip(part.varId)
-                }
-            }
-        }
-        coordinated.carryBinaryChannels(state, sink)
-        val move = coordinated.toMove()
         val before = sink.size
-        sink.addCompound(if (move is Move.Compound) move.parts else listOf(move))
+        // Counter-shifts must preserve the chosen support row, including its unchanged coordinates.
+        sink.addCompound(jointParts(state, parts, held = xs, eligibility = sink))
         return sink.size > before
     }
 
@@ -148,11 +134,10 @@ internal class TableInvariant(
         return s.probeMinimum() - before
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val s = state.refPayload[factorId] as TableLsState
         val newVal = state.assignment.intValue(intVar)
-        if (newVal == oldValue) return 0
-        val before = s.minDist
+        if (newVal == oldValue) return
         val index = supportCache.supports {}
         if (index == null) {
             tableRescanForChange(
@@ -162,7 +147,6 @@ internal class TableInvariant(
         } else {
             indexedChange(s, index, intVar, oldValue, newVal)
         }
-        return s.minDist - before
     }
 
     private fun indexedChange(
@@ -198,8 +182,7 @@ internal class TableInvariant(
             for (row in 0 until numTuples) {
                 var delta = 0
                 for (column in columns) {
-                    delta += (if (tableCellContains(tuples, hi, arity, row, column, newValue)) 0 else 1) -
-                        (if (tableCellContains(tuples, hi, arity, row, column, oldValue)) 0 else 1)
+                    delta += cellDistanceChange(tuples, hi, row * arity + column, oldValue, newValue)
                     if (++work == LOCAL_SEARCH_OPERATION_BATCH) {
                         yield(Unit)
                         work = 0
@@ -216,6 +199,12 @@ internal class TableInvariant(
             }
         }
     }
+}
+
+private fun cellDistanceChange(tuples: LongArray, hi: LongArray?, index: Int, old: Long, new: Long): Int {
+    val lower = tuples[index]
+    val upper = hi?.get(index) ?: lower
+    return (if (new in lower..upper) 0 else 1) - (if (old in lower..upper) 0 else 1)
 }
 
 @Suppress("LongParameterList") // per-column rescan needs the full table view plus the interval bounds
@@ -238,9 +227,7 @@ internal fun tableRescanForChange(
     if (col >= 0) {
         for (row in 0 until numTuples) {
             poll()
-            val miss = if (tableCellContains(tuples, hi, arity, row, col, newV)) 0 else 1
-            val was = if (tableCellContains(tuples, hi, arity, row, col, oldV)) 0 else 1
-            val d = s.dist[row] + miss - was
+            val d = s.dist[row] + cellDistanceChange(tuples, hi, row * arity + col, oldV, newV)
             if (commit) s.setDistance(row, d)
             if (d < minD) minD = d
         }
@@ -251,9 +238,7 @@ internal fun tableRescanForChange(
             var d = s.dist[row]
             for (c in cols) {
                 poll()
-                val miss = if (tableCellContains(tuples, hi, arity, row, c, newV)) 0 else 1
-                val was = if (tableCellContains(tuples, hi, arity, row, c, oldV)) 0 else 1
-                d += miss - was
+                d += cellDistanceChange(tuples, hi, row * arity + c, oldV, newV)
             }
             if (commit) s.setDistance(row, d)
             if (d < minD) minD = d

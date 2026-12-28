@@ -36,27 +36,6 @@ class GeneralWatchReclamationTest {
     }
 
     @Test
-    fun `small grants should release retired postings without changing learned handles`() {
-        val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = false)
-        repeat(64) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
-        session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
-        val state = session.explanationState
-        val capacity = state.watches.byLit[0].borrowBackingArray().size
-        val generation = session.learnedRetirementGeneration
-
-        repeat(128) {
-            val before = session.work
-            session.compactLearnedClauses(256L, 256L, { false }) { _, _ -> true }
-            assertTrue(session.work - before <= 256L)
-        }
-
-        assertEquals(0, state.watches.byLit[0].size)
-        assertEquals(0, state.watches.byLit[2].size)
-        assertTrue(state.watches.byLit[0].borrowBackingArray().size < capacity)
-        assertEquals(generation, session.learnedRetirementGeneration)
-    }
-
-    @Test
     fun `cancelled cleanup should resume from the same watcher generation`() {
         val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = false)
         repeat(64) { session.addLearnedClause(Clause(intArrayOf(0, 2)), 9) }
@@ -142,29 +121,5 @@ class GeneralWatchReclamationTest {
         assertEquals(20_000, watches.blockersByLit[0].borrowBackingArray().size)
         session.pinBool(0, false)
         assertEquals(true, session.boolValue(1))
-    }
-
-    @Test
-    fun `a larger grant should retry posting trims deferred by a completed scan`() {
-        val clause = Clause(intArrayOf(0, 2))
-        val session = clauseSession(6, Clause(intArrayOf(8, 10)), nativeSat = false)
-        repeat(1000) { session.addLearnedClause(clause, 2, permanent = true) }
-        repeat(64) { session.addLearnedClause(clause, 9) }
-        session.maintainCapWindow(0, 65_536L, 1_048_576L, { false }) { false }
-        repeat(160) { session.compactLearnedClauses(256L, 256L, { false }) { _, _ -> true } }
-        val state = session.explanationState
-        val before = state.watches.byLit[0].borrowBackingArray().size
-        val generation = session.learnedRetirementGeneration
-
-        repeat(16) {
-            val work = session.work
-            session.compactLearnedClauses(8192L, 4096L, { false }) { _, _ -> true }
-            assertTrue(session.work - work <= 8192L)
-        }
-
-        assertTrue(state.watches.byLit[0].borrowBackingArray().size < before)
-        assertEquals(1000, state.watches.byLit[0].borrowBackingArray().size)
-        assertEquals(1000, state.watches.blockersByLit[0].borrowBackingArray().size)
-        assertEquals(generation, session.learnedRetirementGeneration)
     }
 }

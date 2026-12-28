@@ -4,7 +4,6 @@ import com.eignex.klause.localsearch.CircuitScoring
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.attemptMoves
-import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 
 internal class CircuitInvariant(succ: IntArray, n: Int, scoring: CircuitScoring) :
@@ -70,11 +69,7 @@ internal class CircuitInvariant(succ: IntArray, n: Int, scoring: CircuitScoring)
                 val si = effective[i]
                 val sj = effective[j]
                 if (si < 0 || sj < 0) continue
-                val di = state.rootDomains[succ[i]]
-                val dj = state.rootDomains[succ[j]]
-                if (sj.toLong() !in di || si.toLong() !in dj) continue
-                sink.addCompound(listOf(Move.IntSet(succ[i], sj.toLong()), Move.IntSet(succ[j], si.toLong())))
-                swapsAdded++
+                if (proposeArcs(state, sink, intArrayOf(i, sj, j, si))) swapsAdded++
             }
         }
     }

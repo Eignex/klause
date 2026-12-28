@@ -133,8 +133,7 @@ internal class DiffnPropagator(
 
     override fun explain(state: PropagationState, factorId: Int, payload: IntArray, atTrail: Int, atLevel: Int) =
         Region(state, atTrail, atLevel, payload[0] and 1 == 0, payload[0] and EXPANDED != 0).apply {
-            val bound = (payload[3].toLong() shl 32) or (payload[4].toLong() and 0xFFFFFFFFL)
-            moved(payload[1], lower = payload[2] == 1, bound = bound)
+            moved(payload[1], lower = payload[2] == 1, bound = unpack(payload, 3))
         }.literals()
 
     // Rectangle origins and compulsory parts as of `atTrail` along one axis (`xAxis` primary), with the literals a
@@ -519,45 +518,7 @@ internal class DiffnPropagator(
         expanded: Boolean,
         i: Int,
     ): Boolean {
-        val primary = if (xAxis) x else y
-        val orthogonal = if (xAxis) y else x
-        val pMaxArr = scratch.max(xAxis)
-        val pEndArr = scratch.end(xAxis)
-        val oMaxArr = scratch.max(!xAxis)
-        val oEndArr = scratch.end(!xAxis)
-        val pPoint = pMaxArr[i]
-        val oPoint = oMaxArr[i]
-        val oneMinusW = 1L - scratch.size(xAxis)[i]
-        val oneMinusH = 1L - scratch.size(!xAxis)[i]
-        val movingPrimary = if (expanded && primary.hasEndBounds) liveAffineEnd(state, primary, i) else null
-        val movingOrthogonal = if (expanded && orthogonal.hasEndBounds) liveAffineEnd(state, orthogonal, i) else null
-        val movingPEnd = movingPrimary?.let { linkedEndCell(state, it) } ?: Long.MIN_VALUE
-        val movingOEnd = movingOrthogonal?.let { linkedEndCell(state, it) } ?: Long.MIN_VALUE
-        val cands = scratch.candidates
-        val candCount = scratch.candCount
-        for (k in 0 until candCount) {
-            state.finiteWork.check()
-            val j = cands[k]
-            if (j == i) continue
-            val pEndJ = pEndArr[j]
-            if (pEndJ < pPoint) continue
-            val pMaxJ = pMaxArr[j]
-            val pEntry = if (movingPrimary != null && movingPEnd >= pMaxJ) {
-                Long.MIN_VALUE
-            } else {
-                saturatedAdd(pMaxJ, oneMinusW)
-            }
-            if (pEntry > pPoint || pEntry > pEndJ) continue
-            val oEndJ = oEndArr[j]
-            if (oEndJ < oPoint) continue
-            val oMaxJ = oMaxArr[j]
-            val oEntry = if (movingOrthogonal != null && movingOEnd >= oMaxJ) {
-                Long.MIN_VALUE
-            } else {
-                saturatedAdd(oMaxJ, oneMinusH)
-            }
-            if (oEntry <= oPoint && oEntry <= oEndJ) return true
-        }
+        forEachObstacle(state, scratch, xAxis, expanded, i) { _, _, _, _ -> return true }
         return false
     }
 
@@ -567,6 +528,39 @@ internal class DiffnPropagator(
         xAxis: Boolean,
         expanded: Boolean,
         i: Int,
+    ) {
+        val pMinI = scratch.min(xAxis)[i]
+        val pMaxI = scratch.max(xAxis)[i]
+        val entries = scratch.entries
+        val ends = scratch.ends
+        val oStarts = scratch.orthogonalStarts
+        val oEnds = scratch.orthogonalEnds
+        var m = 0
+        var touchesMin = false
+        var touchesMax = false
+        forEachObstacle(state, scratch, xAxis, expanded, i) { pEntry, pEnd, oEntry, oEnd ->
+            entries[m] = pEntry
+            ends[m] = pEnd
+            oStarts[m] = oEntry
+            oEnds[m] = oEnd
+            m++
+            if (pEntry <= pMinI) touchesMin = true
+            if (pEnd >= pMaxI) touchesMax = true
+        }
+        scratch.obstacleCount = m
+        scratch.touchesMin = touchesMin
+        scratch.touchesMax = touchesMax
+    }
+
+    // Visits the origins of `i` that each candidate box blocks, as an interval per axis, where both intervals meet the
+    // origin ranges of `i`.
+    private inline fun forEachObstacle(
+        state: PropagationState,
+        scratch: DiffnScratch,
+        xAxis: Boolean,
+        expanded: Boolean,
+        i: Int,
+        visit: (pEntry: Long, pEnd: Long, oEntry: Long, oEnd: Long) -> Unit,
     ) {
         val primary = if (xAxis) x else y
         val orthogonal = if (xAxis) y else x
@@ -586,13 +580,6 @@ internal class DiffnPropagator(
         val movingOEnd = movingOrthogonal?.let { linkedEndCell(state, it) } ?: Long.MIN_VALUE
         val cands = scratch.candidates
         val candCount = scratch.candCount
-        val entries = scratch.entries
-        val ends = scratch.ends
-        val oStarts = scratch.orthogonalStarts
-        val oEnds = scratch.orthogonalEnds
-        var m = 0
-        var touchesMin = false
-        var touchesMax = false
         for (k in 0 until candCount) {
             state.finiteWork.check()
             val j = cands[k]
@@ -615,17 +602,8 @@ internal class DiffnPropagator(
                 saturatedAdd(oMaxJ, oneMinusH)
             }
             if (oEntry > oMaxI || oEntry > oEndJ) continue
-            entries[m] = pEntry
-            ends[m] = pEndJ
-            oStarts[m] = oEntry
-            oEnds[m] = oEndJ
-            m++
-            if (pEntry <= pMinI) touchesMin = true
-            if (pEndJ >= pMaxI) touchesMax = true
+            visit(pEntry, pEndJ, oEntry, oEndJ)
         }
-        scratch.obstacleCount = m
-        scratch.touchesMin = touchesMin
-        scratch.touchesMax = touchesMax
     }
 
     private fun failStuck(state: PropagationState, xAxis: Boolean, expanded: Boolean, i: Int): Boolean {
@@ -650,8 +628,7 @@ internal class DiffnPropagator(
                 .apply { moved(i, lower, bound) }.literals()
         }
         val flags = (if (xAxis) 0 else 1) or (if (expanded) EXPANDED else 0)
-        val payload = intArrayOf(flags, i, if (lower) 1 else 0, (bound ushr 32).toInt(), bound.toInt())
-        return state.lazyReason(payload)
+        return state.lazyReason(packed(flags, i, if (lower) 1 else 0, bound))
     }
 
     @Suppress("LongParameterList")

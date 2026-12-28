@@ -566,39 +566,19 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         componentBlocks.update(blocks.toDouble())
     }
 
-    fun snapshot(): LpStats {
-        val node = routeMetrics[LpRoute.NODE.ordinal].snapshot()
-        val standalone = routeMetrics[LpRoute.STANDALONE.ordinal].snapshot()
-        val component = routeMetrics[LpRoute.COMPONENT.ordinal].snapshot(standaloneComponents)
-        val root = routeMetrics[LpRoute.ROOT.ordinal].snapshot()
-        return snapshot(node, standalone, component, root)
-    }
-
-    private fun snapshot(
-        node: LpRouteSolveStats, standalone: LpRouteSolveStats, component: LpRouteSolveStats, root: LpRouteSolveStats,
-    ): LpStats = LpStats(
+    fun snapshot(): LpStats = LpStats(
         phases = phaseSnapshot(),
         nodePasses = SumResult(nodePasses.toDouble()),
-        standalonePasses = standalone.passes,
-        componentPasses = component.passes,
-        rootPasses = root.passes,
-        standalonePivots = standalone.pivots,
-        standaloneWorkOps = standalone.workOps,
-        componentPivots = component.pivots,
-        componentWorkOps = component.workOps,
-        rootPivots = root.pivots,
-        rootWorkOps = root.workOps,
-        standaloneRoute = standalone,
-        componentRoute = component,
-        rootRoute = root,
+        nodeRoute = routeMetrics[LpRoute.NODE.ordinal].snapshot(),
+        standaloneRoute = routeMetrics[LpRoute.STANDALONE.ordinal].snapshot(),
+        componentRoute = routeMetrics[LpRoute.COMPONENT.ordinal].snapshot(standaloneComponents),
+        rootRoute = routeMetrics[LpRoute.ROOT.ordinal].snapshot(),
         solves = solves.read(),
         pruned = pruned.read(),
         infeasible = infeasible.read(),
         rootBound = rootBound,
         ms = ms,
         fixed = fixed.read(),
-        pivots = node.pivots,
-        workOps = node.workOps,
         overheadOps = SumResult(overheadOpsTotal.toDouble()),
         workAllowanceSpent = workAllowanceSpent,
         demoted = demoted,
@@ -611,22 +591,8 @@ internal class LpStatsSink(private val probeRoute: LpRoute = LpRoute.NODE) {
         cutActive = cutActive.read(),
         rootReducedCostFixes = SumResult(rootReducedCostFixes.toDouble()),
         backjumps = backjumps.read(),
-        seeded = node.warmStartHits,
-        refactorizations = SumResult(routeMetrics[LpRoute.NODE.ordinal].refactorizations.toDouble()),
-        warmStartAttempts = node.warmStartAttempts,
-        warmStartHits = node.warmStartHits,
-        initialRefactorizations = node.initialRefactorizations,
-        warmStartRefactorizations = node.warmStartRefactorizations,
-        singularRecoveryRefactorizations = node.singularRecoveryRefactorizations,
-        updateLimitRefactorizations = node.updateLimitRefactorizations,
-        backendRequestedRefactorizations = node.backendRequestedRefactorizations,
-        reconcileRecoveryRefactorizations = node.reconcileRecoveryRefactorizations,
-        numericalRecoveryRefactorizations = node.numericalRecoveryRefactorizations,
-        primalRefactorizations = node.primalRefactorizations,
         componentSplits = componentSplits.read(),
         componentBlocks = componentBlocks.read(),
-        singularRefactorizations = node.singularRefactorizations,
-        smallPivotBails = node.smallPivotBails,
         rootMatrixMinValue = rootMatrixMinValue,
         rootMatrixMaxValue = rootMatrixMaxValue,
         rootRowRatio = rootRowRatio,
@@ -696,11 +662,6 @@ private class LpRouteSolveStatsSink(private val node: Boolean = false) {
     fun observeWork(ops: Long) {
         if (ops > 0L) workOps += ops
     }
-
-    val refactorizations: Long
-        get() = initialRefactorizations + warmStartRefactorizations + singularRecoveryRefactorizations +
-            updateLimitRefactorizations + backendRequestedRefactorizations + reconcileRecoveryRefactorizations +
-            numericalRecoveryRefactorizations + primalRefactorizations
 
     // Adds [other] in integer units: merging two snapshots would round each count to a double first.
     fun snapshot(other: LpRouteSolveStatsSink? = null) = LpRouteSolveStats(

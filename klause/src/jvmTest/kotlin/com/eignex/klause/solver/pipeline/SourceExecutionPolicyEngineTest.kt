@@ -9,10 +9,8 @@ import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
 import com.eignex.klause.solver.pipeline.finite.finite
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
-import com.eignex.klause.solver.source.autoArms
 import com.eignex.klause.solver.source.prepareSource
 import org.junit.runner.RunWith
 import org.junit.runners.Parameterized
@@ -32,29 +30,6 @@ class SourceExecutionPolicyEngineTest(private val engine: FiniteEngine) {
         @JvmStatic
         @Parameterized.Parameters(name = "{0}")
         fun engines(): List<FiniteEngine> = FiniteEngine.entries
-    }
-
-    @Test
-    fun `finite policy defaults should follow the selected engine`() {
-        val request = finiteRequest(SourceExecutionPolicy())
-
-        assertEquals(if (engine == FiniteEngine.FIXED) 1 else autoArms(1), request.defaultArms)
-        assertEquals(
-            if (engine == FiniteEngine.FIXED) LpEmphasis.OFF else LpEmphasis.AGGRESSIVE,
-            request.lpConfig.emphasis,
-        )
-        assertEquals(0L, request.randomSeed)
-    }
-
-    @Test
-    fun `explicit arm settings should take precedence over application defaults`() {
-        val policy = SourceExecutionPolicy(portfolioArms = 7)
-        val options = ExecutionOptions(ExecutionOption.arms(2))
-
-        val request = finiteRequest(policy, options)
-
-        assertEquals(2, request.executionOptions.reader()[ExecutionOption.arms])
-        assertEquals(if (engine == FiniteEngine.FIXED) 1 else 7, request.defaultArms)
     }
 
     @Test

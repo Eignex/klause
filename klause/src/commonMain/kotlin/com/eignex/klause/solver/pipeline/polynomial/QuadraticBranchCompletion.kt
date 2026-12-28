@@ -3,12 +3,10 @@ package com.eignex.klause.solver.pipeline.polynomial
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.QuadraticObjectiveSpec
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.objective.evaluateExact
@@ -17,14 +15,12 @@ import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.open.PolynomialTheoryRequest
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.result.QuadraticIncumbent
-import com.eignex.klause.theory.qfnra.PolynomialBooleanCondition
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraAssignment
-import com.eignex.klause.theory.qfnra.polynomialPointFixings
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
-import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 
 internal sealed interface QuadraticBranchResult {
@@ -46,22 +42,12 @@ internal class QuadraticBranchCompletion(
     private val sense: ObjectiveSense,
     private val params: PolynomialTheoryParams,
     private val native: QuadraticNativeScope,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
     private val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
     private val arithmetic = PolynomialArithmetic(native.polynomial, limits)
     val algebraic = AlgebraicArithmetic(arithmetic)
-    private var fixedPoints: Map<Int, BigFraction>? = null
-
-    fun pointFixings(step: () -> Unit = arithmetic::step): Map<Int, BigFraction> =
-        fixedPoints ?: polynomialPointFixings(model.service.formula, step).also { fixedPoints = it }
-
-    fun conditionedPointFixings(
-        bools: Map<Int, Boolean>, step: () -> Unit = arithmetic::step,
-    ): Map<Int, BigFraction> = if (bools.isEmpty()) pointFixings(step) else polynomialPointFixings(
-        PolynomialBooleanCondition.apply(model.service.formula, bools, step), step,
-    )
+    val pointFixings = PolynomialPointFixings(model.service.formula)
 
     fun check(
         finite: Sample,
@@ -74,12 +60,6 @@ internal class QuadraticBranchCompletion(
         proposed: PolynomialCondition,
         cancellation: ExecutionControl,
     ): RetainedArithmeticCursor<QuadraticBranchResult> {
-        fun token(parent: ExecutionControl): ExecutionControl = object : ExecutionControl(parent) {
-            override fun isCancelled(): Boolean = parent() || cancellation()
-            override fun deadline() = parent.deadline()?.let { outer ->
-                cancellation.deadline()?.let { inner -> minOf(outer, inner) } ?: outer
-            } ?: cancellation.deadline()
-        }
         val expression = objective.polynomialFor(finite).let {
             if (sense == ObjectiveSense.MINIMIZE) it else PolynomialExpression.Product(listOf(
                 PolynomialExpression.Constant.of(bigIntOf(-1)), it,
@@ -87,10 +67,9 @@ internal class QuadraticBranchCompletion(
         }
         return boundQuadraticCondition(
             model.service.formula, expression, model.service.boolCount, model.service.realCount, proposed, limits,
-            native, token(native.polynomial), token(native.numerical),
-            { step -> conditionedPointFixings(proposed.bools, step) },
-            bnbTuning = bnbTuning,
-            lpEngineTuning = lpEngineTuning,
+            native, JoinedStop(native.polynomial) { cancellation }, JoinedStop(native.numerical) { cancellation },
+            pointFixings,
+            tuning = tuning,
         ) { result, searched, algebraic ->
             when (result) {
                 is QuadraticRelaxationResult.Minimum -> {

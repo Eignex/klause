@@ -154,7 +154,7 @@ kotlin {
         commonMain {
             kotlin.srcDir(generateEmbeddedMznLib)
             dependencies {
-                implementation("com.eignex:util:0.0.1-ci.51061822401.1-20261222.125446-1")
+                implementation("com.eignex:util:0.0.1-ci.52283702635.1-20261228.112117-1")
                 implementation(project(":klause"))
                 implementation("co.touchlab:kermit:2.1.0")
                 implementation("com.github.ajalt.clikt:clikt:5.2.1")
@@ -175,6 +175,9 @@ val cliTierJvmOpt = "-XX:TieredStopAtLevel=1"
 // output goes, so training and launch both silence its log tags.
 val aotCacheName = "klause-cli.aot"
 val aotLogJvmOpt = "-Xlog:aot*=off,cds*=off"
+// Flight Recorder startup adds `jdk.jfr` to the root module set; include it during training and launch so
+// the archived module graph matches recorded and ordinary runs alike.
+val aotModulesJvmOpt = "--add-modules=jdk.jfr"
 val aotTrainingCorpus = rootProject.layout.projectDirectory.dir("klause-bench/smoke-corpus")
 val smtTrainingCases = listOf(
     listOf("smtlib/lra-scoped-near-parallel.smt2"),
@@ -277,9 +280,7 @@ fun recordCache(taskName: String, directory: String, cases: List<List<String>>) 
     inputs.property("trainingCases", cases)
     // Training runs tiny smoke cases; cap the heap and clear inherited JVM option env vars so the training JVM
     // and its `-XX:AOTMode=create` child do not each reserve a multi-gigabyte build heap in constrained containers.
-    // Starting a recording adds jdk.jfr to the module graph. Training and both launchers must agree
-    // on that graph or HotSpot discards the linked classes when a recording is requested.
-    jvmArgs(cliTierJvmOpt, aotLogJvmOpt, "-Xmx512m", "--add-modules=jdk.jfr")
+    jvmArgs(cliTierJvmOpt, aotModulesJvmOpt, aotLogJvmOpt, "-Xmx512m")
     jvmArgumentProviders += CommandLineArgumentProvider {
         listOf("-XX:AOTCacheOutput=${cache.get().asFile.absolutePath}")
     }

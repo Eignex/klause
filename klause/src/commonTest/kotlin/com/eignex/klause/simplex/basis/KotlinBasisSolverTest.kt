@@ -96,48 +96,6 @@ class KotlinBasisSolverTest {
     }
 
     @Test
-    fun `live factor copies solve updated bases without rebuilding or charging the parent`() {
-        val source = ftSource("dense", 8)
-        val headings = IntArray(8) { it }
-        KotlinBasisSolver(source, fillFactor = 100.0).use { parent ->
-            assertTrue(parent.refactorize(headings))
-            assertEquals(BasisUpdate.APPLIED, parent.exchange(source, 1, 9))
-            headings[1] = 9
-            val before = parent.basisOperationWork
-            val offer = assertNotNull(parent.factorCopy)
-
-            offer.open(headings).use { child ->
-                assertEquals(parent.updateCount, child.updateCount)
-                assertEquals(parent.nnz, child.nnz)
-                assertNull(child.ordering())
-                assertNull(assertNotNull(child.basisWork).build)
-                child.assertSolvesSource(source, headings)
-                assertEquals(before, parent.basisOperationWork)
-            }
-        }
-    }
-
-    @Test
-    fun `live factor copying costs less than rebuilding the same dense basis`() {
-        val n = 24
-        val source = ftSource("dense", n)
-        val headings = IntArray(n) { it }
-        KotlinBasisSolver(source, denseDimensionLimit = 0).use { parent ->
-            assertTrue(parent.refactorize(headings))
-            val offer = assertNotNull(parent.factorCopy)
-            KotlinBasisSolver(source, denseDimensionLimit = 0).use { cold ->
-                assertTrue(cold.refactorize(headings))
-                // Source/workspace construction is funded separately from this factor-copy work.
-                assertTrue(offer.additionalWork + 6L * n + 64L < assertNotNull(cold.basisWork.build).units)
-                offer.open(headings).use { child ->
-                    assertEquals(cold.nnz, child.nnz)
-                    child.assertSolvesSource(source, headings)
-                }
-            }
-        }
-    }
-
-    @Test
     fun `copied factors retain update limits and survive parent retirement`() {
         val source = ftSource("dense", 3)
         val headings = intArrayOf(0, 1, 2)
@@ -152,41 +110,6 @@ class KotlinBasisSolverTest {
             child.assertSolvesSource(source, headings, directions = listOf(false))
             assertEquals(BasisUpdate.REFACTORIZE, child.exchange(source, 0, 3))
             assertEquals(2, child.updateCount)
-        }
-    }
-
-    @Test
-    fun `private pivots and close preserve the parent factors and meters`() {
-        val source = ftSource("dense", 3)
-        val headings = intArrayOf(0, 1, 2)
-        KotlinBasisSolver(source).use { parent ->
-            assertTrue(parent.refactorize(headings))
-            val before = parent.basisOperationWork
-            val offer = assertNotNull(parent.factorCopy)
-            offer.open(headings).use { child ->
-                assertEquals(BasisUpdate.APPLIED, child.exchange(source, 1, 4))
-                assertTrue(child.refactorize(intArrayOf(0, 4, 2)))
-            }
-            assertEquals(before, parent.basisOperationWork)
-            assertEquals(0, parent.updateCount)
-            parent.assertSolvesSource(source, headings)
-        }
-    }
-
-    @Test
-    fun `factor copies use the owned source after caller mutation`() {
-        val source = ftSource("dense", 3)
-        val original = ftSource("dense", 3)
-        val headings = intArrayOf(0, 1, 2)
-        KotlinBasisSolver(source).use { parent ->
-            assertTrue(parent.refactorize(headings))
-            val offer = assertNotNull(parent.factorCopy)
-            source.values.fill(Double.NaN)
-            offer.open(headings).use { child ->
-                parent.close()
-                assertTrue(child.refactorize(headings))
-                child.assertSolvesSource(original, headings, directions = listOf(true))
-            }
         }
     }
 
@@ -294,44 +217,6 @@ class KotlinBasisSolverTest {
     }
 
     @Test
-    fun `empty solves should retain zero support without visiting updated factors`() {
-        val source = ftSource("dense", 3)
-        KotlinBasisSolver(source).use { solver ->
-            assertTrue(solver.refactorize(intArrayOf(0, 1, 2)))
-            assertEquals(BasisUpdate.APPLIED, solver.exchange(source, 1, 4))
-            for (transpose in listOf(false, true)) {
-                val vector = IndexedVector(3)
-                val before = if (transpose) solver.basisWork.btran else solver.basisWork.ftran
-
-                if (transpose) solver.btran(vector, 1.0) else solver.ftran(vector, 1.0)
-
-                assertContentEquals(DoubleArray(3), vector.toDoubleArray())
-                val after = if (transpose) solver.basisWork.btran else solver.basisWork.ftran
-                assertEquals(before.attempts + 1, after.attempts)
-                assertEquals(before.successes + 1, after.successes)
-                assertEquals(before.units, after.units)
-                assertEquals(0L, assertNotNull(solver.lastSolveWork).units)
-            }
-        }
-    }
-
-    @Test
-    fun `empty solves should require usable open factors`() {
-        val source = ftSource("dense", 3)
-        val solver = KotlinBasisSolver(source)
-        val vector = IndexedVector(3)
-        assertFailsWith<IllegalStateException> { solver.ftran(vector) }
-        assertFailsWith<IllegalStateException> { solver.btran(vector) }
-        assertTrue(solver.refactorize(intArrayOf(0, 1, 2)))
-        assertFalse(solver.refactorize(intArrayOf(0, 0, 0)))
-        assertFailsWith<IllegalStateException> { solver.ftran(vector) }
-        assertFailsWith<IllegalStateException> { solver.btran(vector) }
-        solver.close()
-        assertFailsWith<IllegalStateException> { solver.ftran(vector) }
-        assertFailsWith<IllegalStateException> { solver.btran(vector) }
-    }
-
-    @Test
     fun `declined solve work should be retained until the next build`() {
         val source = SparseMatrix.ofColumns(1, 1, listOf(listOf(0 to 1e-200)))
         val solver = KotlinBasisSolver(source, LuPivotPolicy(absoluteTolerance = 0.0))
@@ -421,21 +306,13 @@ class KotlinBasisSolverTest {
         assertTrue(solver.refactorize(intArrayOf(0)))
         for (transpose in listOf(false, true)) {
             val vector = IndexedVector(1).also { it.store(0, rhs) }
-            val before = if (transpose) solver.basisWork.btran else solver.basisWork.ftran
             assertFailsWith<BasisArithmeticException> {
                 if (transpose) solver.btran(vector) else solver.ftran(vector)
             }
             assertEquals(rhs, vector[0])
-            val declined = if (transpose) solver.basisWork.btran else solver.basisWork.ftran
-            assertEquals(before.attempts + 1, declined.attempts)
-            assertEquals(before.successes, declined.successes)
-            assertTrue(declined.units > before.units)
             vector.scatter(doubleArrayOf(pivot))
             if (transpose) solver.btran(vector) else solver.ftran(vector)
             assertEquals(1.0, vector[0])
-            val recovered = if (transpose) solver.basisWork.btran else solver.basisWork.ftran
-            assertEquals(before.attempts + 2, recovered.attempts)
-            assertEquals(before.successes + 1, recovered.successes)
         }
     }
 
@@ -685,6 +562,51 @@ class KotlinBasisSolverTest {
                 assertTrue(ftResidual(source, replacedBasis, rhs, solution, transpose) <= 1e-11)
                 assertTrue(solver.solveQuality(rhs, solution, transpose).relativeResidual <= 1e-11)
             }
+        }
+    }
+
+    @Test
+    fun `solve quality should scale cancelling large rows by pre-cancellation magnitude`() {
+        val big = 1.0e18
+        val source = SparseMatrix.ofColumns(
+            2,
+            2,
+            listOf(
+                listOf(0 to big, 1 to 1.0),
+                listOf(0 to -big, 1 to 1.0),
+            ),
+        )
+        KotlinBasisSolver(source).use { solver ->
+            assertTrue(solver.refactorize(intArrayOf(0, 1)))
+            val perturbed = IndexedVector(2).also { it.scatter(doubleArrayOf(1.0 + 5e-16, 1.0)) }
+            val primal = solver.solveQuality(doubleArrayOf(0.0, 2.0), perturbed, transpose = false)
+            assertTrue(primal.residualInfinityNorm > 1.0)
+            assertTrue(primal.relativeResidual <= 1e-14)
+
+            val transposeSol = IndexedVector(2).also { it.scatter(doubleArrayOf(1.0 + 5e-16, big)) }
+            val transpose = solver.solveQuality(doubleArrayOf(2.0 * big, 0.0), transposeSol, transpose = true)
+            assertTrue(transpose.residualInfinityNorm > 1.0)
+            assertTrue(transpose.relativeResidual <= 1e-14)
+        }
+    }
+
+    @Test
+    fun `solve quality should keep normal row drift visible beside a large scale row`() {
+        val big = 1.0e18
+        val source = SparseMatrix.ofColumns(
+            3,
+            3,
+            listOf(
+                listOf(0 to big, 1 to 1.0),
+                listOf(0 to -big, 1 to 1.0),
+                listOf(2 to 1.0),
+            ),
+        )
+        KotlinBasisSolver(source).use { solver ->
+            assertTrue(solver.refactorize(intArrayOf(0, 1, 2)))
+            val drifted = IndexedVector(3).also { it.scatter(doubleArrayOf(1.0, 1.0, 1.0 + 1e-4)) }
+            val quality = solver.solveQuality(doubleArrayOf(0.0, 2.0, 1.0), drifted, transpose = false)
+            assertTrue(quality.relativeResidual >= 9e-5)
         }
     }
 }

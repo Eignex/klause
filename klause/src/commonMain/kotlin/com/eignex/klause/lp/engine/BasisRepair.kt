@@ -249,33 +249,15 @@ internal fun normalizeBasisState(
     val normalized = Array(bounds.size) { column ->
         if (basic[column]) VarStatus.BASIC else normalizeNonbasicStatus(statuses[column], bounds[column])
     }
-    if (normalized.indices.any { column ->
-            (normalized[column] == VarStatus.BASIC) != basic[column] ||
-                !statusValidForBounds(normalized[column], bounds[column])
-        }
-    ) {
-        return null
-    }
     return EngineBasisState(headings, normalized, ownerColumns, ownerUnitRows)
 }
 
 private fun normalizeNonbasicStatus(status: VarStatus, bounds: BasisBoundState): VarStatus = when {
-    status == VarStatus.FIXED && bounds.fixed -> VarStatus.FIXED
-    status == VarStatus.AT_LOWER && bounds.hasLower -> VarStatus.AT_LOWER
-    status == VarStatus.AT_UPPER && bounds.hasUpper -> VarStatus.AT_UPPER
-    status == VarStatus.FREE && !bounds.hasLower && !bounds.hasUpper -> VarStatus.FREE
+    status != VarStatus.BASIC && status.fits(bounds.hasLower, bounds.hasUpper) { bounds.fixed } -> status
     bounds.fixed -> VarStatus.FIXED
     bounds.hasLower -> VarStatus.AT_LOWER
     bounds.hasUpper -> VarStatus.AT_UPPER
     else -> VarStatus.FREE
-}
-
-private fun statusValidForBounds(status: VarStatus, bounds: BasisBoundState): Boolean = when (status) {
-    VarStatus.BASIC -> true
-    VarStatus.AT_LOWER -> bounds.hasLower
-    VarStatus.AT_UPPER -> bounds.hasUpper
-    VarStatus.FIXED -> bounds.fixed
-    VarStatus.FREE -> !bounds.hasLower && !bounds.hasUpper
 }
 
 internal fun LpModel.basisBoundStates(numericalMode: Boolean = false): Array<BasisBoundState> =

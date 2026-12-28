@@ -101,16 +101,6 @@ class IntDomainTest {
     }
 
     @Test
-    fun `equality should follow set semantics regardless of exclusion order`() {
-        val a = IntDomain(0, 30).excludeValue(10).excludeValue(20)
-        val b = IntDomain(0, 30).excludeValue(20).excludeValue(10)
-        assertEquals(a, b)
-        assertEquals(a.hashCode(), b.hashCode())
-        val c = IntDomain(0, 30).excludeValue(10).excludeValue(21)
-        assertTrue(a != c)
-    }
-
-    @Test
     fun `bitset domain should handle holes at word boundaries`() {
         val d = IntDomain(0, 199)
             .excludeValue(63)

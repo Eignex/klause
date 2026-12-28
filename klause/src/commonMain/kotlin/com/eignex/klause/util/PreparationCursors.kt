@@ -2,9 +2,12 @@ package com.eignex.klause.util
 
 // Preparation cursors return null while work remains and their result once it is done. `awaitResult` is inline so that
 // awaiting inside a loop allocates no continuation per call.
-internal suspend inline fun <T : Any, R : Any> SequenceScope<R?>.awaitResult(cursor: Iterator<T?>): T {
+internal suspend inline fun <T : Any, R : Any> SequenceScope<R?>.awaitResult(cursor: Iterator<T?>): T =
+    awaitNext { cursor.next() }
+
+internal suspend inline fun <T : Any, R : Any> SequenceScope<R?>.awaitNext(next: () -> T?): T {
     while (true) {
-        cursor.next()?.let { return it }
+        next()?.let { return it }
         yield(null)
     }
 }

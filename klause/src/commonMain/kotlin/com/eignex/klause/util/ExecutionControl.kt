@@ -128,7 +128,7 @@ private class AccountingExecutionControl(val stop: ExecutionControl, owner: Exec
 private class OrExecutionControl(owner: ExecutionControl, private val other: ExecutionControl) :
     ExecutionControl(owner) {
     val predicates: Array<ExecutionControl> = combineStops(owner, other)
-    private val end = earlier(owner.deadline(), other.deadline())
+    private val end = earlierDeadline(owner.deadline(), other.deadline())
     override val admission: ArithmeticWorkSource? get() {
         val selected = super.admission ?: return null
         val identity = selected.quotaOwner ?: return selected
@@ -164,13 +164,19 @@ private class OrExecutionControl(owner: ExecutionControl, private val other: Exe
     }
 }
 
-private fun earlier(first: ComparableTimeMark?, second: ComparableTimeMark?): ComparableTimeMark? = if (first == null) {
-    second
-} else if (second == null || first <= second) {
-    first
-} else {
-    second
+internal fun earlierDeadline(first: ComparableTimeMark?, second: ComparableTimeMark?): ComparableTimeMark? = when {
+    first == null -> second
+    second == null -> first
+    first is TimeSource.Monotonic.ValueTimeMark && second is TimeSource.Monotonic.ValueTimeMark ->
+        if (first <= second) first else second
+    else -> if (-first.elapsedNow() <= -second.elapsedNow()) first else second
 }
+
+private fun sameSourceNoLaterThan(first: ComparableTimeMark, second: ComparableTimeMark): Boolean =
+    first === second || (
+        first is TimeSource.Monotonic.ValueTimeMark && second is TimeSource.Monotonic.ValueTimeMark &&
+            first <= second
+        )
 
 private fun stopRoot(control: ExecutionControl): ExecutionControl {
     var root = control
@@ -195,11 +201,11 @@ internal fun ExecutionControl.includingStop(other: ExecutionControl): ExecutionC
     }
     val end = deadline()
     val otherEnd = other.deadline()
-    val deadlineCovered = otherEnd == null || (end != null && end <= otherEnd)
+    val deadlineCovered = otherEnd == null || (end != null && sameSourceNoLaterThan(end, otherEnd))
     val own = stopRoot(this)
     val containing = stopRoot(other)
     if (deadlineCovered && containsStop(own, containing)) return this
-    if ((end == null || (otherEnd != null && otherEnd <= end)) &&
+    if ((end == null || (otherEnd != null && sameSourceNoLaterThan(otherEnd, end))) &&
         workScheduled == other.workScheduled && stopPolling === other.stopPolling && containsStop(containing, own)
     ) {
         return other.withAccounting(this)
@@ -212,7 +218,7 @@ internal fun ExecutionControl.includingStop(other: ExecutionControl): ExecutionC
         var joined = this
         for (index in overlap until count) joined = joined or required[index]
         val joinedEnd = joined.deadline()
-        if (otherEnd == null || (joinedEnd != null && joinedEnd <= otherEnd)) return joined
+        if (otherEnd == null || (joinedEnd != null && sameSourceNoLaterThan(joinedEnd, otherEnd))) return joined
     }
     return this or other
 }
@@ -243,10 +249,15 @@ private fun combineStops(owner: ExecutionControl, other: ExecutionControl): Arra
     val secondSize = second?.size ?: if (right === ExecutionControl.Never) 0 else 1
     val last = first?.lastOrNull() ?: left
     val next = second?.firstOrNull() ?: right
-    val merge = firstSize > 0 && secondSize > 0 && last is DeadlineExecutionControl && next is DeadlineExecutionControl
+    val merge = firstSize > 0 && secondSize > 0 &&
+        last is MonotonicDeadlineExecutionControl && next is MonotonicDeadlineExecutionControl
     return Array(firstSize + secondSize - if (merge) 1 else 0) { index ->
         if (merge && index == firstSize - 1) {
-            if ((last as DeadlineExecutionControl).end <= (next as DeadlineExecutionControl).end) last else next
+            if ((last as MonotonicDeadlineExecutionControl).end <= (next as MonotonicDeadlineExecutionControl).end) {
+                last
+            } else {
+                next
+            }
         } else if (index < firstSize) {
             first?.get(index) ?: left
         } else {

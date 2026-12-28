@@ -35,7 +35,7 @@ internal fun SmtDatatypes.cardinality(sort: SmtSort, cap: Int, cancellation: Exe
 internal fun smtUnobservedSelectorInterpretation(registry: SmtDatatypes, name: String, argumentSort: SmtSort,
     resultSort: SmtSort, values: SmtModelValues): SmtValue.Function? {
     val current = registry.snapshot(values.cancellation, values::checkpoint)
-    val operator = current.resolve(polynomialSymbol(name), listOf(argumentSort), resultSort) ?: return null
+    val operator = current.resolve(smtSymbol(name), listOf(argumentSort), resultSort) ?: return null
     if (operator.selector == null) return null
     val default = SmtDatatypeTermGenerator(current, 1, values).values(resultSort).first()
     return SmtValue.Function(listOf(argumentSort), emptyList(), default)
@@ -75,7 +75,7 @@ internal fun finishSmtGroundDatatypes(input: SmtReduction, cancellation: Executi
             if (instance == null) commands += command else {
                 val name = (command.items[1] as SExpr.Atom).text
                 coordinates += SmtDatatypeCoordinate(name, instance.sort)
-                commands += form("declare-const", SExpr.Atom(name), SExpr.Atom("Int"))
+                commands += smtForm("declare-const", SExpr.Atom(name), SExpr.Atom("Int"))
             }
         } else commands += command
     }
@@ -86,8 +86,8 @@ internal fun finishSmtGroundDatatypes(input: SmtReduction, cancellation: Executi
         cancellation.polynomialSourceCheckpoint(1)
         val cardinality = cardinalities.of(sort)
         if (cardinality != null) {
-            constraints += form("assert", form("and", form("<=", SExpr.Atom("0"), SExpr.Atom(name)),
-                form("<", SExpr.Atom(name), SExpr.Atom(cardinality.toString()))))
+            constraints += smtForm("assert", smtForm("and", smtForm("<=", SExpr.Atom("0"), SExpr.Atom(name)),
+                smtForm("<", SExpr.Atom(name), SExpr.Atom(cardinality.toString()))))
         }
     }
     commands.addAll(commands.firstQueryPosition(), constraints)
@@ -95,7 +95,7 @@ internal fun finishSmtGroundDatatypes(input: SmtReduction, cancellation: Executi
     val context = SmtDatatypeModelContext(state, coordinates.toList(), groups)
     val usedNames = HashSet<String>()
     (input.commands + input.original?.commands.orEmpty())
-        .forEachAtom({ cancellation.polynomialSourceCheckpoint(1) }) { usedNames += polynomialSymbol(it.text) }
+        .forEachAtom({ cancellation.polynomialSourceCheckpoint(1) }) { usedNames += smtSymbol(it.text) }
     val recipes = LinkedHashMap<String, SmtReconstruction>()
     var nextTable = 0
     for (group in coordinates.groupBy { groups.getValue(it.sort) }.values) {
@@ -574,4 +574,3 @@ private fun datatypeValueDepth(root: SmtValue, step: () -> Unit): Int {
 
 private fun SmtModelValues.equivalent(left: SmtValue, right: SmtValue): Boolean =
     equal(left, right) ?: throw SmtSourceCheckingUnavailable()
-private fun form(head: String, vararg args: SExpr): SExpr.SList = SExpr.SList(listOf(SExpr.Atom(head)) + args)

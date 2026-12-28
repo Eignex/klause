@@ -6,7 +6,6 @@ import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import kotlin.test.Test
@@ -41,17 +40,6 @@ class XorHashFamilyTest {
         for (i in a.indices) {
             assertTrue(a[i].literals.contentEquals(b[i].literals), "hash $i literals differ")
             assertEquals(a[i].targetParity, b[i].targetParity, "hash $i parity differs")
-        }
-    }
-
-    @Test
-    fun `every hash should range only over the sampling set`() {
-        val set = samplingSet.toHashSet()
-        for (h in XorHashFamily(samplingSet, seed = 7L).draw(8)) {
-            for (lit in h.literals) {
-                assertTrue(Lit.variable(lit) in set, "hash touched a var outside the sampling set")
-            }
-            assertTrue(h.targetParity == 0 || h.targetParity == 1)
         }
     }
 

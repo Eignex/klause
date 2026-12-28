@@ -55,10 +55,7 @@ internal class DivModInvariant(private val relation: DivMod) : RescoredInvariant
         val outputs = relation.outputs(bigIntOf(a), b)
         val changes = linkedMapOf<Int, Long>()
         fun candidate(variable: Int, value: BigInt) {
-            if (!value.fitsLong()) return
-            val target = value.toLongExact()
-            if (target !in state.rootDomains[variable] || target == state.assignment.intValue(variable)) return
-            if (score(state, variable, target) <= current) sink.addChannelingIntSet(state, variable, target)
+            if (value.fitsLong()) sink.propose(state, variable, value.toLongExact(), current)
         }
         if (outputs != null) {
             candidate(relation.quotient, outputs.first)

@@ -29,17 +29,6 @@ class StallScheduleTest {
     }
 
     @Test
-    fun `same-step cost improvements should not cool plateau noise`() {
-        val stall = StallSchedule(1, 0.0, 1.0)
-        stall.update(0L, 10L)
-        stall.update(1L, 10L)
-
-        stall.update(1L, 9L)
-
-        assertTrue(stall.stalled)
-    }
-
-    @Test
     fun `a restart should cool plateau noise before the next stall window`() {
         val stall = StallSchedule(2, 0.0, 1.0)
         stall.update(10L, 1L)

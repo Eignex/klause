@@ -1,6 +1,5 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BIG_ZERO
@@ -14,18 +13,12 @@ import com.eignex.util.numbers.unaryMinus
 internal fun reduceSmtArithmetic(input: SmtReduction, cancellation: ExecutionControl): SmtReduction =
     SmtArithmeticReducer(input, cancellation).reduce()
 
-private class SmtArithmeticReducer(private val input: SmtReduction, private val cancellation: ExecutionControl) {
+private class SmtArithmeticReducer(private val input: SmtReduction, cancellation: ExecutionControl) :
+    SmtTermWalk<SmtArithmeticReducer.Term, SmtSort>(cancellation) {
+    data class Term(val expression: SExpr, val id: Int)
     private data class Division(val numerator: SExpr, val denominator: SExpr, val quotient: SExpr,
         val remainder: SExpr?, val activation: String?)
     private data class Key(val operator: String, val arguments: List<Int>, val activation: String? = null)
-    private sealed interface Frame {
-        class Evaluate(val expression: SExpr, val activation: String?) : Frame
-        class Combine(val expression: SExpr.SList, val activation: String?) : Frame
-        class Let(val names: List<String>, val body: SExpr, val activation: String?) : Frame
-        class PopLocals(val names: List<String>) : Frame
-        class IteCondition(val expression: SExpr.SList, val activation: String?) : Frame
-        class IteCombine(val condition: SExpr, val conditionId: Int, val activation: String?) : Frame
-    }
     private val used = HashSet<String>()
     private val declarations = ArrayList<SExpr>()
     private val obligations = ArrayList<SExpr>()
@@ -42,7 +35,7 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
     private var exponentialName: String? = null
     private var logarithmName: String? = null
     private var identity = 0
-    private var active: String? = null
+    private val active: String? get() = guard?.let(::name)
     private var guardPartials = false
     private val constants = SmtArithmeticConstants(cancellation)
     private val fixings = LinkedHashMap<String, SExpr>()
@@ -52,18 +45,18 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
         collectFixings()
         for (declaration in input.declarations) {
             step()
-            used += polynomialSymbol(declaration.name)
+            used += smtSymbol(declaration.name)
         }
         for (name in input.privateBindings.keys) {
             step()
-            used += polynomialSymbol(name)
+            used += smtSymbol(name)
         }
         input.commands.forEachNode(::step) { node ->
             when (node) {
-                is SExpr.Atom -> used += polynomialSymbol(node.text)
+                is SExpr.Atom -> used += smtSymbol(node.text)
                 is SExpr.SList -> {
                     val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
-                    if (head?.let(::polynomialSymbol) == "log") guardPartials = true
+                    if (head?.let(::smtSymbol) == "log") guardPartials = true
                 }
             }
         }
@@ -106,104 +99,44 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
         return input.copy(commands = commands, checks = input.checks + checks, privateBindings = interpretations)
     }
 
-    private fun rewrite(root: SExpr): SExpr {
-        val work = ArrayDeque<Frame>()
-        val values = ArrayDeque<SExpr>()
-        val ids = ArrayDeque<Int>()
-        val localStacks = HashMap<String, ArrayDeque<Pair<SExpr, Int>>>()
-        work.addLast(Frame.Evaluate(root, null))
-        while (work.isNotEmpty()) {
-            step()
-            when (val frame = work.removeLast()) {
-                is Frame.Evaluate -> when (val node = frame.expression) {
-                    is SExpr.Atom -> {
-                        val symbol = fixingSymbol(node)
-                        val bound = symbol?.let { localStacks[it]?.lastOrNull() }
-                        if (bound != null) {
-                            values.addLast(bound.first)
-                            ids.addLast(bound.second)
-                        } else {
-                            val value = symbol?.let(fixings::get) ?: node
-                            values.addLast(value)
-                            ids.addLast(atomIds.getOrPut(node.text) { nextNode++ })
-                        }
-                    }
-                    is SExpr.SList -> when {
-                        (node.items.firstOrNull() as? SExpr.Atom)?.text == "let" ->
-                            scheduleLet(node, frame.activation, work)
-                        (unqualified(node.items.first()) as? SExpr.Atom)?.text == "ite" -> {
-                            work.addLast(Frame.IteCondition(node, frame.activation))
-                            work.addLast(Frame.Evaluate(node.items[1], frame.activation))
-                        }
-                        else -> {
-                            work.addLast(Frame.Combine(node, frame.activation))
-                            node.items.drop(1).asReversed().forEach {
-                                work.addLast(Frame.Evaluate(it, frame.activation))
-                            }
-                        }
-                    }
-                }
-                is Frame.Let -> {
-                    val boundValues = List(frame.names.size) { values.removeLast() }.reversed()
-                    val boundIds = List(frame.names.size) { ids.removeLast() }.reversed()
-                    work.addLast(Frame.PopLocals(frame.names))
-                    for (index in frame.names.indices) {
-                        localStacks.getOrPut(frame.names[index]) { ArrayDeque() }
-                            .addLast(boundValues[index] to boundIds[index])
-                    }
-                    work.addLast(Frame.Evaluate(frame.body, frame.activation))
-                }
-                is Frame.PopLocals -> {
-                    for (index in frame.names.lastIndex downTo 0) {
-                        val name = frame.names[index]
-                        val stack = localStacks[name] ?: continue
-                        stack.removeLast()
-                        if (stack.isEmpty()) localStacks.remove(name)
-                    }
-                }
-                is Frame.IteCondition -> {
-                    val condition = values.removeLast()
-                    val conditionId = ids.removeLast()
-                    val whenTrue = activation(frame.activation, condition)
-                    val whenFalse = activation(frame.activation, form("not", condition))
-                    work.addLast(Frame.IteCombine(condition, conditionId, frame.activation))
-                    work.addLast(Frame.Evaluate(frame.expression.items[3], whenFalse))
-                    work.addLast(Frame.Evaluate(frame.expression.items[2], whenTrue))
-                }
-                is Frame.IteCombine -> {
-                    val whenFalse = values.removeLast()
-                    val whenTrue = values.removeLast()
-                    val falseId = ids.removeLast()
-                    val trueId = ids.removeLast()
-                    values.addLast(form("ite", frame.condition, whenTrue, whenFalse))
-                    ids.addLast(nodeIds.getOrPut(Key("ite", listOf(frame.conditionId, trueId, falseId),
-                        frame.activation)) { nextNode++ })
-                }
-                is Frame.Combine -> {
-                    val node = frame.expression
-                    val args = List(node.items.size - 1) { values.removeLast() }.reversed()
-                    val arguments = List(node.items.size - 1) { ids.removeLast() }.reversed()
-                    val (value, id) = combine(node, args, arguments, frame.activation)
-                    values.addLast(value)
-                    ids.addLast(id)
-                }
-            }
+    private fun rewrite(root: SExpr): SExpr = evaluate(root).expression
+
+    override fun literal(node: SExpr.Atom): Term? = if (fixingSymbol(node) == null) term(node, node) else null
+
+    override fun unbound(node: SExpr.Atom): Term = term(node, fixingSymbol(node)?.let(fixings::get) ?: node)
+
+    private fun term(node: SExpr.Atom, value: SExpr): Term = Term(value, atomIds.getOrPut(node.text) { nextNode++ })
+
+    override fun application(node: SExpr.SList) {
+        val first = node.items.first()
+        if ((first as? SExpr.Atom)?.text == "as" && node.items.size == 3) {
+            schedule(node.items[1])
+        } else if ((unqualified(first) as? SExpr.Atom)?.text == "ite") {
+            conditional(node)
+        } else {
+            withOperands(node.items.drop(1)) { push(combine(node, it)) }
         }
-        return values.single()
     }
 
-    private fun combine(
-        node: SExpr.SList,
-        args: List<SExpr>,
-        arguments: List<Int>,
-        activation: String?,
-    ): Pair<SExpr, Int> {
+    private fun conditional(node: SExpr.SList) = withOperands(listOf(node.items[1])) { (condition) ->
+        val whenTrue = activation(condition.expression)
+        val whenFalse = activation(form("not", condition.expression))
+        defer {
+            val (yes, no) = pop(2)
+            push(Term(form("ite", condition.expression, yes.expression, no.expression),
+                nodeIds.getOrPut(Key("ite", listOf(condition.id, yes.id, no.id), active)) { nextNode++ }))
+        }
+        schedule(node.items[3], whenFalse)
+        schedule(node.items[2], whenTrue)
+    }
+
+    private fun combine(node: SExpr.SList, operands: List<Term>): Term {
+        val args = operands.map { it.expression }
         val identifier = unqualified(node.items.first())
-        val head = if (identifier is SExpr.Atom) SExpr.Atom(polynomialSymbol(identifier.text))
+        val head = if (identifier is SExpr.Atom) SExpr.Atom(smtSymbol(identifier.text))
         else identifier
-        val name = (head as? SExpr.Atom)?.text?.let(::polynomialSymbol)
-        val key = Key(name ?: head.toString(), arguments, activation)
-        active = activation
+        val name = (head as? SExpr.Atom)?.text?.let(::smtSymbol)
+        val key = Key(name ?: head.toString(), operands.map { it.id }, active)
         val value = cache.getOrPut(key) {
             constants.fold(name ?: "", args) ?: when (name) {
                 "div" -> args.reduce { a, b -> divide(a, b, remainder = false) }
@@ -215,34 +148,12 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
                 "**" -> power(args[0], args[1])
                 else -> if (head is SExpr.SList && head.items.size == 3 &&
                     (head.items[0] as? SExpr.Atom)?.text == "_" &&
-                    (head.items[1] as? SExpr.Atom)?.text?.let(::polynomialSymbol) == "divisible") {
+                    (head.items[1] as? SExpr.Atom)?.text?.let(::smtSymbol) == "divisible") {
                     form("=", divide(args.single(), head.items[2], remainder = true), zero)
                 } else SExpr.SList(listOf(head) + args)
             }
         }
-        return value to nodeIds.getOrPut(key) { nextNode++ }
-    }
-
-    private fun scheduleLet(
-        node: SExpr.SList,
-        activation: String?,
-        work: ArrayDeque<Frame>,
-    ) {
-        if (node.items.size != 3) smtUnsupported("malformed let")
-        val bindings = (node.items[1] as? SExpr.SList)?.items ?: smtUnsupported("malformed let bindings")
-        val pairs = bindings.map {
-            val pair = it as? SExpr.SList ?: smtUnsupported("malformed let binding")
-            if (pair.items.size != 2) smtUnsupported("malformed let binding")
-            pair
-        }
-        val names = pairs.map { pair ->
-            val binder = pair.items[0] as? SExpr.Atom ?: smtUnsupported("malformed let binder")
-            polynomialSymbol(binder.text)
-        }
-        work.addLast(Frame.Let(names, node.items[2], activation))
-        for (pair in pairs.asReversed()) {
-            work.addLast(Frame.Evaluate(pair.items[1], activation))
-        }
+        return Term(value, nodeIds.getOrPut(key) { nextNode++ })
     }
 
     private fun collectFixings() {
@@ -254,7 +165,7 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
                 "declare-const", "declare-fun" -> {
                     val sort = (command.items.lastOrNull() as? SExpr.Atom)?.text ?: continue
                     val spelling = (command.items[1] as SExpr.Atom).text
-                    if (sort in setOf("Int", "Real", "Bool")) scalarNames[polynomialSymbol(spelling)] = spelling to sort
+                    if (sort in setOf("Int", "Real", "Bool")) scalarNames[smtSymbol(spelling)] = spelling to sort
                 }
                 "assert" -> work.addLast(command.items[1])
             }
@@ -325,19 +236,19 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
 
     private fun fixingSymbol(expression: SExpr): String? {
         val spelling = (expression as? SExpr.Atom)?.text ?: return null
-        if (spelling.startsWith('|')) return polynomialSymbol(spelling)
+        if (spelling.startsWith('|')) return smtSymbol(spelling)
         if (spelling in setOf("true", "false") || spelling.startsWith('#')) return null
         val parts = spelling.split('.')
         if (parts.size in 1..2 && parts.all { it.isNotEmpty() && it.all { digit -> digit in '0'..'9' } }) return null
-        return polynomialSymbol(spelling)
+        return smtSymbol(spelling)
     }
 
-    private fun activation(parent: String?, condition: SExpr): String? {
+    private fun activation(condition: SExpr): SExpr? {
         if (!guardPartials) return null
-        val guard = fresh("Bool")
-        val value = if (parent == null) condition else form("ite", SExpr.Atom(parent), condition, SExpr.Atom("false"))
-        obligations += form("=", guard, value)
-        return name(guard)
+        val activation = fresh("Bool")
+        val value = guard?.let { form("ite", it, condition, SExpr.Atom("false")) } ?: condition
+        obligations += form("=", activation, value)
+        return activation
     }
 
     private fun oblige(expression: SExpr) {
@@ -501,7 +412,6 @@ private class SmtArithmeticReducer(private val input: SmtReduction, private val 
     }
 
     private fun absolute(value: SExpr): SExpr = form("ite", form("<", value, zero), form("-", value), value)
-    private fun step() = cancellation.polynomialSourceCheckpoint(1)
     private fun form(operator: String, vararg arguments: SExpr): SExpr =
         SExpr.SList(listOf(SExpr.Atom(operator)) + arguments)
     private val zero = SExpr.Atom("0")

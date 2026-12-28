@@ -1,23 +1,18 @@
 package com.eignex.klause.solver.pipeline.linear
 
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.bnb.linear.NumericalLinearModel
 import com.eignex.klause.bnb.linear.NumericalLinearSearch
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.Xor
-import com.eignex.klause.ir.LinearForm
-import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lowering.LinearSourceView
 import com.eignex.klause.lp.SourceLpFunding
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.exactForm
 import com.eignex.klause.lp.relaxation.provesUnboundedWithinTolerance
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.presolve.PreparedSource
@@ -42,11 +37,13 @@ import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.objective
 import com.eignex.klause.solver.plan.projectBlocks
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.source.workingGapTolerance
 import com.eignex.klause.solver.validation.ExactRealPoint
 import com.eignex.klause.solver.validation.LinearSourceCheck
+import com.eignex.klause.solver.validation.checkExactRealRows
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
 import com.eignex.klause.stats.SolveStats
@@ -59,8 +56,7 @@ internal fun executeNumericalOpenLinear(
     request: OpenTheoryRequest,
     params: TheoryParams,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): OpenTheoryExecution {
     val linear = invocation.linearSource
     val model = linear?.view?.model ?: request.preparedPlan.sourceModel ?: request.model
@@ -121,7 +117,7 @@ internal fun executeNumericalOpenLinear(
             val composed = publication.execute {
                 composeOpenBlocks(request, layout, retained, blocks, values, publication) { index, controls ->
                     numericalLinearSearch(
-                        invocation, request, controls, null, blocks[index], null, bnbTuning, lpTuning,
+                        invocation, request, controls, null, blocks[index], null, tuning,
                     )
                 }.withSourceSemantics(invocation.source.semantics)
             }.mapComponentStats {
@@ -131,13 +127,7 @@ internal fun executeNumericalOpenLinear(
                 composed.evidence.recessionDirection != null
             ) {
                 val rawDir = checkNotNull(composed.evidence.recessionDirection)
-                val mapped = linear.view.columns.map { reference ->
-                    when {
-                        Term.isBool(reference) -> BigFraction.ZERO
-                        Term.isReal(reference) -> rawDir[Term.realVar(reference)]
-                        else -> rawDir[model.numRealVars + Term.intVar(reference)]
-                    }
-                }
+                val mapped = linear.view.sourceDirection(rawDir, model.numRealVars)
                 OpenTheoryExecution.Optimize(
                     composed.result,
                     composed.evidence.copy(recessionDirection = mapped),
@@ -149,7 +139,7 @@ internal fun executeNumericalOpenLinear(
         }
     }
     return numericalLinearSearch(
-        invocation, request, retained, onAccepted, null, prepared, bnbTuning, lpTuning,
+        invocation, request, retained, onAccepted, null, prepared, tuning,
     ).mapComponentStats {
         it.copy(presolve = presolveStats)
     }
@@ -162,8 +152,7 @@ private fun numericalLinearSearch(
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
     block: IndependentSourceProjection?,
     prepared: PreparedSource?,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): OpenTheoryExecution {
     val semantics = invocation.source.semantics
     val policy = checkNotNull(semantics.effective.feasibilityTolerance)
@@ -237,13 +226,7 @@ private fun numericalLinearSearch(
         return liftedReals + liftedInts
     }
     fun originalDirection(direction: List<BigFraction>): List<BigFraction> =
-        checkNotNull(linear).view.columns.map { reference ->
-            when {
-                Term.isBool(reference) -> BigFraction.ZERO
-                Term.isReal(reference) -> direction[Term.realVar(reference)]
-                else -> direction[originalProblem.numRealVars + Term.intVar(reference)]
-            }
-        }
+        checkNotNull(linear).view.sourceDirection(direction, originalProblem.numRealVars)
     fun checkedRay(sample: Sample, direction: List<BigFraction>, checking: ExecutionControl): Boolean {
         val lifted = liftSample(sample)
         val liftedDir = liftDirection(direction) ?: return false
@@ -271,14 +254,14 @@ private fun numericalLinearSearch(
     val numericalContext = LpSolveContext.finite(
         numerical = true,
         feasibilityTolerance = policy.simplexFeasibilityTolerance(),
-        tuning = lpTuning.engine,
+        tuning = tuning.lp.engine,
     )
     return publication.execute {
         LinearAuthorityInvocation(source.context, params, funding = funding,
             gapTolerance = tolerance, useSourceGap = false, solveContext = { numericalContext },
             numerical = { budget, publish ->
-                NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish, bnbTuning)
-            }, bnbTuning = bnbTuning, lpTuning = lpTuning).use { search ->
+                NumericalLinearSearch(source, budget, tolerance, ::accepted, ::checkedRay, publish, tuning.bnb)
+            }, bnbTuning = tuning.bnb, lpTuning = tuning.lp).use { search ->
             val result = search.run { sample, workingValue ->
                 if (request.objective != null) {
                     val value = if (request.maximize) workingValue.negated() else workingValue
@@ -341,7 +324,7 @@ private fun checksOriginalDiscreteFactors(
 ): Boolean {
     val exactReals = lifted.exactReals ?: return false
     val point = ExactRealPoint(lifted, exactReals)
-    for (factor in original.factors) {
+    for ((id, factor) in original.factors.withIndex()) {
         if (stop()) return false
         when (factor) {
             is Clause -> if (factor.literals.none { Lit.evaluate(it, lifted.boolValue(Lit.variable(it))) }) return false
@@ -358,28 +341,22 @@ private fun checksOriginalDiscreteFactors(
             }
             else -> {
                 if (factor.variables.reals.isNotEmpty()) continue
-                if (factor is Linear && factor.isImplied &&
-                    !Lit.evaluate(factor.activatorLit, lifted.boolValue(Lit.variable(factor.activatorLit)))
-                ) {
-                    continue
-                }
-                val form = (if (factor is Linear && factor.isImplied) factor.guardedForm else factor.linearForm)
-                    ?: return false
-                if (form is LinearForm.Relaxation) return false
-                fun holds(row: LinearRow): Boolean {
-                    val active = row.activator == LinearRow.ALWAYS || lifted.boolValue(row.activator)
-                    return row.exactForm(original.numRealVars).comparison(active, lifted::boolValue).holdsAt(point)
-                }
-                when (form) {
-                    is LinearForm.Conjunction -> if (!form.rows.all(::holds)) return false
-                    is LinearForm.Disjunction -> if (!form.rows.any(::holds)) return false
-                    is LinearForm.Relaxation -> return false
-                }
+                if (checkExactRealRows(id, factor, point, ExecutionControl.Never) != null) return false
             }
         }
     }
     return true
 }
+
+// Working reals come first in [direction], then the integers; a Boolean column never moves.
+private fun LinearSourceView.sourceDirection(direction: List<BigFraction>, reals: Int): List<BigFraction> =
+    columns.map { reference ->
+        when {
+            Term.isBool(reference) -> BigFraction.ZERO
+            Term.isReal(reference) -> direction[Term.realVar(reference)]
+            else -> direction[reals + Term.intVar(reference)]
+        }
+    }
 
 private fun ExecutionControl.retainStop(): ExecutionControl {
     val owner = this

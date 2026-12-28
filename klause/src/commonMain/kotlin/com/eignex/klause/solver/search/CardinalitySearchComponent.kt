@@ -316,77 +316,56 @@ class CardinalitySearchComponent(cardinalities: Iterable<Cardinality>) : SearchC
 
     private fun buildAntecedents(id: Int): IntArray {
         val c = deductionCard[id]
-        val toTrue = deductionToTrue[id] == 1
         val cutoff = deductionCutoff[id]
-        val wanted = !toTrue
-        val negated = !toTrue
-        val lits = literals[c]
-        var distinct = 0
-        var lastOut = -1
-        for (lit in lits) {
-            val v = Lit.variable(lit)
-            val pos = varTrailPos[v]
-            if (pos < 0 || pos >= cutoff) continue
-            if (Lit.evaluate(lit, varState[v].toInt() == 1) == wanted) {
-                val emitted = if (negated) Lit.negate(lit) else lit
-                if (distinct == 0 || emitted != lastOut) {
-                    lastOut = emitted
-                    distinct++
-                }
-            }
+        return falsifiedLiterals(c, whenTrue = deductionToTrue[id] == 0, limit = literals[c].size) { v ->
+            if (varTrailPos[v] in 0 until cutoff) varState[v] else UNASSIGNED
         }
-        if (distinct == 0) return emptyIntArray()
-        val out = IntArray(distinct)
-        var w = 0
-        for (lit in lits) {
-            val v = Lit.variable(lit)
-            val pos = varTrailPos[v]
-            if (pos < 0 || pos >= cutoff) continue
-            if (Lit.evaluate(lit, varState[v].toInt() == 1) == wanted) {
-                val emitted = if (negated) Lit.negate(lit) else lit
-                if (w == 0 || out[w - 1] != emitted) out[w++] = emitted
-            }
-        }
-        return out
     }
 
     // Trimmed to the max + 1 violating literals so the shorter clause enters learning.
-    private fun violatedAbove(c: Int): IntArray =
-        assignedLiterals(c, wanted = true, negated = true, limit = maxs[c] + 1)
+    private fun violatedAbove(c: Int): IntArray = assignedLiterals(c, whenTrue = true, limit = maxs[c] + 1)
 
     private fun violatedBelow(c: Int): IntArray =
-        assignedLiterals(c, wanted = false, negated = false, limit = literals[c].size - mins[c] + 1)
+        assignedLiterals(c, whenTrue = false, limit = literals[c].size - mins[c] + 1)
 
-    // A complementary pair cannot both be wanted, so the result is never a tautology.
-    private fun assignedLiterals(c: Int, wanted: Boolean, negated: Boolean, limit: Int): IntArray {
+    private fun assignedLiterals(c: Int, whenTrue: Boolean, limit: Int): IntArray {
         val context = session()
+        return falsifiedLiterals(c, whenTrue, limit) { v ->
+            when (context.boolValue(v)) {
+                true -> 1
+                false -> 0
+                null -> UNASSIGNED
+            }
+        }
+    }
+
+    // The false literals over the first `limit` members that hold when `whenTrue`, or fail otherwise.
+    // A complementary pair cannot both be wanted, so the result is never a tautology.
+    private inline fun falsifiedLiterals(c: Int, whenTrue: Boolean, limit: Int, stateOf: (Int) -> Byte): IntArray {
         val lits = literals[c]
         var matched = 0
         var distinct = 0
         var lastOut = -1
         for (lit in lits) {
             if (matched == limit) break
-            val value = context.boolValue(Lit.variable(lit)) ?: continue
-            if (Lit.evaluate(lit, value) == wanted) {
-                matched++
-                val emitted = if (negated) Lit.negate(lit) else lit
-                if (distinct == 0 || emitted != lastOut) {
-                    lastOut = emitted
-                    distinct++
-                }
+            val state = stateOf(Lit.variable(lit))
+            if (state == UNASSIGNED || Lit.evaluate(lit, state.toInt() == 1) != whenTrue) continue
+            matched++
+            val emitted = if (whenTrue) Lit.negate(lit) else lit
+            if (distinct == 0 || emitted != lastOut) {
+                lastOut = emitted
+                distinct++
             }
         }
+        if (distinct == 0) return emptyIntArray()
         val out = IntArray(distinct)
-        matched = 0
         var w = 0
         for (lit in lits) {
-            if (matched == limit) break
-            val value = context.boolValue(Lit.variable(lit)) ?: continue
-            if (Lit.evaluate(lit, value) == wanted) {
-                matched++
-                val emitted = if (negated) Lit.negate(lit) else lit
-                if (w == 0 || out[w - 1] != emitted) out[w++] = emitted
-            }
+            if (w == distinct) break
+            val state = stateOf(Lit.variable(lit))
+            if (state == UNASSIGNED || Lit.evaluate(lit, state.toInt() == 1) != whenTrue) continue
+            val emitted = if (whenTrue) Lit.negate(lit) else lit
+            if (w == 0 || out[w - 1] != emitted) out[w++] = emitted
         }
         return out
     }

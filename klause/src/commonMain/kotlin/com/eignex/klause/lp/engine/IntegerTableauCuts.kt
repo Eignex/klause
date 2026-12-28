@@ -83,6 +83,10 @@ internal interface TableauRowReader {
 
     // False on an arithmetic failure.
     fun read(slot: Int, row: DoubleArray): Boolean
+
+    // Solves `Bᵀ·row = rhs` in source units for a sparse basis-slot right-hand side (`slots(k) -> values(k)`).
+    // False when unsupported or on an arithmetic failure.
+    fun solveTranspose(slots: IntArray, values: DoubleArray, count: Int, row: DoubleArray): Boolean = false
 }
 
 // Opened at the first fractional row, so an optimum without one pays no validity check.
@@ -128,12 +132,6 @@ internal fun integerTableauCuts(
     val gomory = ArrayList<Cut>()
     val mir = ArrayList<Cut>()
     val tableauRow = DoubleArray(m)
-    var reader: TableauRowReader? = null
-    var liveOpened = false
-    var fresh: FreshTableauRows? = null
-    var freshDeclined = false
-    var liveRows = 0
-    var freshRows = 0
     var extractionWork = 0L
     var gomoryWork = 0L
     var mirWork = 0L
@@ -152,6 +150,7 @@ internal fun integerTableauCuts(
         mirWork = saturatedAdd(mirWork, work)
         request.charge(work)
     }
+    val feed = TableauRowFeed(model, basis, live, cancellation, ::charge)
     try {
         for (i in 0 until m) {
             if (gomory.size >= request.gomoryCuts && mir.size >= request.mirCuts) break
@@ -161,44 +160,7 @@ internal fun integerTableauCuts(
             if (cancellation()) break
 
             val extraction = TimeSource.Monotonic.markNow()
-            var read = false
-            if (!liveOpened) {
-                liveOpened = true
-                reader = live?.open(::charge)
-                if (cancellation()) {
-                    extractionNanos += extraction.elapsedNow().inWholeNanoseconds
-                    break
-                }
-            }
-            reader?.let {
-                charge(it.rowWork)
-                if (cancellation()) {
-                    extractionNanos += extraction.elapsedNow().inWholeNanoseconds
-                    break
-                }
-                read = it.read(i, tableauRow)
-                if (read) liveRows++ else reader = null
-            }
-            if (!read) {
-                if (fresh == null && !freshDeclined) {
-                    fresh = FreshTableauRows.create(model, basis, ::charge)
-                    freshDeclined = fresh == null
-                    if (cancellation()) {
-                        extractionNanos += extraction.elapsedNow().inWholeNanoseconds
-                        break
-                    }
-                }
-                read = fresh?.let { rows ->
-                    charge(rows.rowWork)
-                    if (cancellation()) {
-                        extractionNanos += extraction.elapsedNow().inWholeNanoseconds
-                        break
-                    }
-                    rows.read(i, tableauRow)
-                } == true
-                if (read) freshRows++
-            }
-            if (!read) {
+            if (feed.read(i, tableauRow) == null) {
                 extractionNanos += extraction.elapsedNow().inWholeNanoseconds
                 break
             }
@@ -228,11 +190,65 @@ internal fun integerTableauCuts(
             }
         }
     } finally {
-        fresh?.close()
+        feed.close()
     }
-    val metrics = TableauCutMetrics(liveRows, freshRows, if (fresh != null) 1 else 0, if (freshDeclined) 1 else 0,
+    val metrics = TableauCutMetrics(feed.liveRows, feed.freshRows, feed.factorizations, feed.declinedFactorizations,
         extractionWork, extractionNanos, gomoryNanos, mirNanos, gomoryWork, mirWork)
     return TableauCuts(gomory, mir, metrics)
+}
+
+// Serves rows from `live` until it fails on one, then from a single fresh factorization of `basis`. Both open on the
+// first row that needs them.
+private class TableauRowFeed(
+    private val model: LpModel,
+    private val basis: Basis,
+    private val live: TableauRowSource?,
+    private val cancellation: ExecutionControl,
+    private val charge: (Long) -> Unit,
+) : AutoCloseable {
+    private var reader: TableauRowReader? = null
+    private var liveOpened = false
+    private var fresh: FreshTableauRows? = null
+    private var freshDeclined = false
+    var liveRows = 0
+        private set
+    var freshRows = 0
+        private set
+    val factorizations: Int get() = if (fresh != null) 1 else 0
+    val declinedFactorizations: Int get() = if (freshDeclined) 1 else 0
+
+    // The factorization that gave the row, or null when neither does or the read was cancelled.
+    @Suppress("ReturnCount")
+    fun read(slot: Int, row: DoubleArray): TableauRowReader? {
+        if (!liveOpened) {
+            liveOpened = true
+            reader = live?.open(charge)
+            if (cancellation()) return null
+        }
+        reader?.let {
+            charge(it.rowWork)
+            if (cancellation()) return null
+            if (it.read(slot, row)) {
+                liveRows++
+                return it
+            }
+            reader = null
+        }
+        if (fresh == null && !freshDeclined) {
+            fresh = FreshTableauRows.create(model, basis, charge)
+            freshDeclined = fresh == null
+            if (cancellation()) return null
+        }
+        val rows = fresh ?: return null
+        charge(rows.rowWork)
+        if (cancellation() || !rows.read(slot, row)) return null
+        freshRows++
+        return rows
+    }
+
+    override fun close() {
+        fresh?.close()
+    }
 }
 
 // Column t of the float basis B is basicVars(t), possibly a slack.
@@ -246,6 +262,26 @@ private class FreshTableauRows private constructor(
 
     override fun read(slot: Int, row: DoubleArray): Boolean {
         unit.unit(slot)
+        try {
+            solver.btran(unit, expectedDensity = 1.0)
+        } catch (_: ArithmeticException) {
+            return false
+        }
+        unit.gather(row)
+        return row.all { it.isFinite() }
+    }
+
+    override fun solveTranspose(slots: IntArray, values: DoubleArray, count: Int, row: DoubleArray): Boolean {
+        unit.clear()
+        for (k in 0 until count) {
+            val v = values[k]
+            if (!v.isFinite()) return false
+            if (v != 0.0) unit.store(slots[k], v)
+        }
+        if (unit.count == 0) {
+            row.fill(0.0)
+            return true
+        }
         try {
             solver.btran(unit, expectedDensity = 1.0)
         } catch (_: ArithmeticException) {
@@ -583,20 +619,8 @@ private fun tableauProvenance(
     return TableauCutProvenance(model, columns, rows, divisor, mir)
 }
 
-// One generalized Gomory Mixed-Integer (GMI) cut in structural column coordinates:
-// `Σ coefficients(t)·x(columns(t)) <= rhs`.
-internal class MixedTableauCut(
-    val columns: IntArray,
-    val coefficients: DoubleArray,
-    val rhs: Double,
-    val efficacy: Double,
-    val global: Boolean,
-    val exactCoefficients: List<BigFraction>? = null,
-    val exactRhs: BigFraction? = null,
-)
-
 internal class MixedTableauCuts(
-    val cuts: List<MixedTableauCut>,
+    val cuts: List<ModelCut>,
     val metrics: TableauCutMetrics = TableauCutMetrics(),
 ) {
     companion object {
@@ -661,12 +685,10 @@ internal fun mixedIntegerTableauCuts(
     val slotOrder = argsortBy(fracSlots.size) { a, b -> fracDist[a].compareTo(fracDist[b]) }
 
     // Build a row-major view once for O(nnz(row)) slack back-substitution and row integrality flags.
-    val csr = MixedRowIndex.build(model, exactModel, numericalMode) ?: return MixedTableauCuts.EMPTY
+    val csr = MixedRowIndex.build(model, exactModel)
     var extractionWork = 0L
     var extractionNanos = 0L
     var gomoryNanos = 0L
-    var liveRows = 0
-    var freshRows = 0
     fun noteWork(w: Long) {
         extractionWork = saturatedAdd(extractionWork, w)
         charge(w)
@@ -674,13 +696,18 @@ internal fun mixedIntegerTableauCuts(
     noteWork(csr.totalEntries.toLong() + m + n)
     if (cancellation()) return MixedTableauCuts.EMPTY
 
-    val out = ArrayList<MixedTableauCut>(minOf(maxCuts, fracSlots.size))
+    val out = ArrayList<ModelCut>(minOf(maxCuts, fracSlots.size))
     val tableauRow = DoubleArray(m)
-    var reader: TableauRowReader? = null
-    var liveOpened = false
-    var fresh: FreshTableauRows? = null
-    var freshDeclined = false
+    val feed = TableauRowFeed(model, basis, live, ExecutionControl.Never, ::noteWork)
     val scratch = if (numericalMode) MixedNumericalScratch(n, m) else null
+    val basicSlotOf = if (numericalMode) {
+        IntArray(n) { -1 }.also { slots ->
+            for (slot in 0 until m) {
+                val v = basis.basicVars[slot]
+                if (v < n) slots[v] = slot
+            }
+        }
+    } else null
     try {
         for (ordIdx in slotOrder) {
             if (out.size >= maxCuts || cancellation()) break
@@ -688,29 +715,9 @@ internal fun mixedIntegerTableauCuts(
             val bvar = basis.basicVars[slot]
 
             val extraction = TimeSource.Monotonic.markNow()
-            var read = false
-            if (!liveOpened) {
-                liveOpened = true
-                reader = live?.open(::noteWork)
-            }
-            reader?.let {
-                noteWork(it.rowWork)
-                read = it.read(slot, tableauRow)
-                if (read) liveRows++ else reader = null
-            }
-            if (!read) {
-                if (fresh == null && !freshDeclined) {
-                    fresh = FreshTableauRows.create(model, basis, ::noteWork)
-                    freshDeclined = fresh == null
-                }
-                read = fresh?.let { rows ->
-                    noteWork(rows.rowWork)
-                    rows.read(slot, tableauRow)
-                } == true
-                if (read) freshRows++
-            }
+            val reader = feed.read(slot, tableauRow)
             extractionNanos += extraction.elapsedNow().inWholeNanoseconds
-            if (!read || cancellation()) break
+            if (reader == null || cancellation()) break
 
             val rounding = TimeSource.Monotonic.markNow()
             val cut = if (numericalMode) {
@@ -722,9 +729,14 @@ internal fun mixedIntegerTableauCuts(
                     rho = tableauRow,
                     csr = csr,
                     scratch = checkNotNull(scratch),
+                    basicSlotOf = checkNotNull(basicSlotOf),
                     globalBoundsOnly = globalBoundsOnly,
                     minEfficacy = effectiveMinEfficacy,
                     charge = ::noteWork,
+                    solveDelta = { slots, values, count, delta ->
+                        noteWork(reader.rowWork)
+                        !cancellation() && reader.solveTranspose(slots, values, count, delta)
+                    },
                 )
             } else {
                 deriveExactGmiCut(
@@ -745,18 +757,31 @@ internal fun mixedIntegerTableauCuts(
             if (cut != null) out.add(cut)
         }
     } finally {
-        fresh?.close()
+        feed.close()
     }
     val metrics = TableauCutMetrics(
-        liveRows = liveRows,
-        freshRows = freshRows,
-        factorizations = if (fresh != null) 1 else 0,
-        declinedFactorizations = if (freshDeclined) 1 else 0,
+        liveRows = feed.liveRows,
+        freshRows = feed.freshRows,
+        factorizations = feed.factorizations,
+        declinedFactorizations = feed.declinedFactorizations,
         extractionWork = extractionWork,
         extractionNanos = extractionNanos,
         gomoryNanos = gomoryNanos,
     )
     return MixedTableauCuts(out, metrics)
+}
+
+// A column with a finite side is shifted from the side the basis seats it on, else from the side nearer its value.
+private inline fun shiftsFromUpper(
+    status: VarStatus,
+    hasLower: Boolean,
+    hasUpper: Boolean,
+    upperIsNearer: () -> Boolean,
+): Boolean = when {
+    status == VarStatus.AT_UPPER && hasUpper -> true
+    status == VarStatus.AT_LOWER && hasLower -> false
+    hasLower && hasUpper -> upperIsNearer()
+    else -> hasUpper
 }
 
 private class MixedRowIndex(
@@ -768,13 +793,20 @@ private class MixedRowIndex(
     val rowEligible: BooleanArray,
     val totalEntries: Int,
 ) {
+    fun activity(row: Int, point: DoubleArray): Double {
+        var activity = 0.0
+        for (k in rowPtr[row] until rowPtr[row + 1]) activity += values[k] * point[colIdx[k]]
+        return activity
+    }
+
     companion object {
-        fun build(model: LpModel, exactModel: ExactLpModel?, numericalMode: Boolean): MixedRowIndex? {
+        // The rows of `exactModel`, or of `model` when it is null.
+        fun build(model: LpModel, exactModel: ExactLpModel?): MixedRowIndex {
             val m = model.m
             val n = model.n
             val counts = IntArray(m)
             val rowIntegral = BooleanArray(m) { r ->
-                if (!numericalMode && exactModel != null) {
+                if (exactModel != null) {
                     exactModel.rhs(r).value.isInteger
                 } else {
                     val b = model.rhsD(r)
@@ -783,26 +815,11 @@ private class MixedRowIndex(
             }
             var total = 0
             for (j in 0 until n) {
-                val isInt = if (!numericalMode && exactModel != null) {
-                    exactModel.column(j).integral
-                } else {
-                    !model.colContinuous[j]
-                }
-                if (!numericalMode && exactModel != null) {
-                    for (e in exactModel.columnEntries(j)) {
-                        if (e.number.value.isZero) continue
-                        counts[e.row]++
-                        total++
-                        if (!isInt || !e.number.value.isInteger) rowIntegral[e.row] = false
-                    }
-                } else {
-                    model.forEachInColumnD(j) { r, v ->
-                        if (v != 0.0) {
-                            counts[r]++
-                            total++
-                            if (!isInt || v != floor(v)) rowIntegral[r] = false
-                        }
-                    }
+                val isInt = exactModel?.column(j)?.integral ?: !model.colContinuous[j]
+                model.forEachNonzero(exactModel, j) { r, v, exact ->
+                    counts[r]++
+                    total++
+                    if (!isInt || !(exact?.isInteger ?: (v == floor(v)))) rowIntegral[r] = false
                 }
             }
             val rowPtr = IntArray(m + 1)
@@ -810,24 +827,13 @@ private class MixedRowIndex(
             val cursor = rowPtr.copyOf(m)
             val colIdx = IntArray(total)
             val values = DoubleArray(total)
-            val exactValues = if (!numericalMode && exactModel != null) Array(total) { BigFraction.ZERO } else null
+            val exactValues = if (exactModel != null) Array(total) { BigFraction.ZERO } else null
             for (j in 0 until n) {
-                if (!numericalMode && exactModel != null) {
-                    for (e in exactModel.columnEntries(j)) {
-                        if (e.number.value.isZero) continue
-                        val pos = cursor[e.row]++
-                        colIdx[pos] = j
-                        values[pos] = e.number.approximation
-                        checkNotNull(exactValues)[pos] = e.number.value
-                    }
-                } else {
-                    model.forEachInColumnD(j) { r, v ->
-                        if (v != 0.0) {
-                            val pos = cursor[r]++
-                            colIdx[pos] = j
-                            values[pos] = v
-                        }
-                    }
+                model.forEachNonzero(exactModel, j) { r, v, exact ->
+                    val pos = cursor[r]++
+                    colIdx[pos] = j
+                    values[pos] = v
+                    if (exact != null) checkNotNull(exactValues)[pos] = exact
                 }
             }
             val rowEligible = BooleanArray(m) { r ->
@@ -840,6 +846,21 @@ private class MixedRowIndex(
                 active && !model.rowStrict[r] && !strictSlack && hasSide && model.rhsD(r).isFinite()
             }
             return MixedRowIndex(rowPtr, colIdx, values, exactValues, rowIntegral, rowEligible, total)
+        }
+    }
+}
+
+private inline fun LpModel.forEachNonzero(
+    exactModel: ExactLpModel?,
+    column: Int,
+    action: (row: Int, value: Double, exact: BigFraction?) -> Unit,
+) {
+    if (exactModel == null) {
+        forEachInColumnD(column) { row, value -> if (value != 0.0) action(row, value, null) }
+    } else {
+        for (entry in exactModel.columnEntries(column)) {
+            val number = entry.number
+            if (!number.value.isZero) action(entry.row, number.approximation, number.value)
         }
     }
 }
@@ -862,22 +883,24 @@ private class MixedNumericalScratch(n: Int, m: Int) {
     val slackSeat = DoubleArray(m)
     val slackFixed = BooleanArray(m)
     val slackAlpha = DoubleArray(m)
+    val nudgeSlots = IntArray(m)
+    val nudgeValues = DoubleArray(m)
+    val deltaRho = DoubleArray(m)
+    var bLo = 0.0
+    var bHi = 0.0
+    var allRowsGlobal = true
 }
 
-@Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
-private fun deriveNumericalGmiCut(
+// Accumulates directed binary64 enclosures `[aLo(j), aHi(j)] = Σ_r rho(r) * A(r, j)` and `[bLo, bHi]` over
+// eligible active rows. Caller must ensure `scratch.touched` is clean.
+@Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "ReturnCount")
+private fun accumulateTableauEnclosures(
     model: LpModel,
-    basis: Basis,
-    primal: DoubleArray,
-    bvar: Int,
     rho: DoubleArray,
     csr: MixedRowIndex,
     scratch: MixedNumericalScratch,
-    globalBoundsOnly: Boolean,
-    minEfficacy: Double,
     charge: (Long) -> Unit,
-): MixedTableauCut? {
-    val n = model.n
+): Boolean {
     val m = model.m
     scratch.activeRows.clear()
     var allRowsGlobal = true
@@ -886,7 +909,7 @@ private fun deriveNumericalGmiCut(
     var bTouched = false
     for (r in 0 until m) {
         val w = rho[r]
-        if (!w.isFinite()) return null
+        if (!w.isFinite()) return false
         if (abs(w) <= NEGLIGIBLE_DUAL || !csr.rowEligible[r]) {
             rho[r] = 0.0
             continue
@@ -896,7 +919,7 @@ private fun deriveNumericalGmiCut(
         val rhsR = model.rhsD(r)
         if (rhsR != 0.0) {
             val p = w * rhsR
-            if (!p.isFinite()) return null
+            if (!p.isFinite()) return false
             val pLo = p.nextDown()
             val pHi = p.nextUp()
             bLo = if (!bTouched) pLo else (bLo + pLo).nextDown()
@@ -904,9 +927,11 @@ private fun deriveNumericalGmiCut(
             bTouched = true
         }
     }
-    if (scratch.activeRows.isEmpty() || !bLo.isFinite() || !bHi.isFinite()) return null
+    if (scratch.activeRows.isEmpty() || !bLo.isFinite() || !bHi.isFinite()) return false
+    scratch.bLo = bLo
+    scratch.bHi = bHi
+    scratch.allRowsGlobal = allRowsGlobal
 
-    // Accumulate exact binary64 enclosures [aLo(j), aHi(j)] = Σ_r rho(r) * A(r, j) over active rows.
     scratch.touchedCols.clear()
     var visited = 0L
     for (idx in 0 until scratch.activeRows.size) {
@@ -918,10 +943,7 @@ private fun deriveNumericalGmiCut(
         for (k in start until end) {
             val j = csr.colIdx[k]
             val p = w * csr.values[k]
-            if (!p.isFinite()) {
-                clearTouched(scratch)
-                return null
-            }
+            if (!p.isFinite()) return false
             val pLo = p.nextDown()
             val pHi = p.nextUp()
             if (!scratch.touched[j]) {
@@ -936,51 +958,118 @@ private fun deriveNumericalGmiCut(
         }
     }
     charge(visited + scratch.activeRows.size)
+    return true
+}
 
+// Populates slack shift sides for every active row. Returns `1` when negating `rho` reduces negative non-fixed
+// slack weights, `0` otherwise, or `-1` when any slack has inconsistent or absent finite bounds.
+@Suppress("CyclomaticComplexMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
+private fun prepareSlackShifts(
+    model: LpModel,
+    basis: Basis,
+    primal: DoubleArray,
+    rho: DoubleArray,
+    csr: MixedRowIndex,
+    scratch: MixedNumericalScratch,
+): Int {
+    var negPos = 0
+    var negNeg = 0
+    for (idx in 0 until scratch.activeRows.size) {
+        val r = scratch.activeRows[idx]
+        val sc = model.slackCol(r)
+        val hasLo = model.hasFiniteLower(sc)
+        val hasHi = model.hasFiniteUpper(sc)
+        val lo = if (hasLo) model.lowerD(sc) else Double.NEGATIVE_INFINITY
+        val hi = if (hasHi) model.upperD(sc) else Double.POSITIVE_INFINITY
+        if (hasLo && hasHi && lo > hi) return -1
+        if (hasLo && hasHi && lo == hi) {
+            scratch.slackFixed[r] = true
+            scratch.slackSeat[r] = lo
+            scratch.slackShiftUpper[r] = false
+            continue
+        }
+        scratch.slackFixed[r] = false
+        if (!hasLo && !hasHi) return -1
+        val useUpper = shiftsFromUpper(basis.status[sc], hasLo, hasHi) {
+            val sVal = model.rhsD(r) - csr.activity(r, primal)
+            abs(hi - sVal) < abs(sVal - lo)
+        }
+        scratch.slackShiftUpper[r] = useUpper
+        scratch.slackSeat[r] = if (useUpper) hi else lo
+        val effW = if (useUpper) -rho[r] else rho[r]
+        if (effW < 0.0) negPos++ else if (effW > 0.0) negNeg++
+    }
+    return if (negNeg < negPos) 1 else 0
+}
+
+// Shifts every touched structural column and active slack to nonnegative `z >= 0`; returns `Double.NaN` on failure.
+@Suppress("CyclomaticComplexMethod", "ReturnCount")
+private fun shiftTouchedColumns(
+    model: LpModel,
+    basis: Basis,
+    primal: DoubleArray,
+    rho: DoubleArray,
+    scratch: MixedNumericalScratch,
+): Double {
+    var shiftedRhs = scratch.bHi
+    for (idx in 0 until scratch.touchedCols.size) {
+        val j = scratch.touchedCols[idx]
+        if (!shiftColumn(model, basis, primal, j, scratch)) return Double.NaN
+        if (scratch.colFreeInt[j]) {
+            if (scratch.aLo[j] != scratch.aHi[j] || scratch.aLo[j] != floor(scratch.aLo[j])) return Double.NaN
+            scratch.shiftedCoeff[j] = scratch.aLo[j]
+            continue
+        }
+        val seat = scratch.shiftSeat[j]
+        if (seat != 0.0) {
+            val p1 = (scratch.aLo[j] * seat).nextDown()
+            val p2 = (scratch.aHi[j] * seat).nextDown()
+            shiftedRhs = (shiftedRhs - minOf(p1, p2)).nextUp()
+        }
+        scratch.shiftedCoeff[j] = when {
+            scratch.colFixed[j] -> 0.0
+            scratch.shiftUpper[j] -> -scratch.aHi[j]
+            else -> scratch.aLo[j]
+        }
+        if (!shiftedRhs.isFinite() || !scratch.shiftedCoeff[j].isFinite()) return Double.NaN
+    }
+    for (idx in 0 until scratch.activeRows.size) {
+        val r = scratch.activeRows[idx]
+        val seat = scratch.slackSeat[r]
+        if (seat != 0.0) {
+            shiftedRhs = minusProductUp(shiftedRhs, rho[r], seat)
+            if (!shiftedRhs.isFinite()) return Double.NaN
+        }
+    }
+    return shiftedRhs
+}
+
+@Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
+private fun deriveNumericalGmiCut(
+    model: LpModel,
+    basis: Basis,
+    primal: DoubleArray,
+    bvar: Int,
+    rho: DoubleArray,
+    csr: MixedRowIndex,
+    scratch: MixedNumericalScratch,
+    basicSlotOf: IntArray,
+    globalBoundsOnly: Boolean,
+    minEfficacy: Double,
+    charge: (Long) -> Unit,
+    solveDelta: ((IntArray, DoubleArray, Int, DoubleArray) -> Boolean)? = null,
+): ModelCut? {
+    val m = model.m
     try {
+        if (!accumulateTableauEnclosures(model, rho, csr, scratch, charge)) return null
         if (!scratch.touched[bvar]) return null
         val bMid = 0.5 * (scratch.aLo[bvar] + scratch.aHi[bvar])
         if (!bMid.isFinite() || abs(bMid - 1.0) > TABLEAU_BASIC_RESIDUAL_LIMIT) return null
 
         // Choose orientation σ ∈ {+1, -1} minimizing non-fixed slacks with negative shifted coefficients.
-        var negPos = 0
-        var negNeg = 0
-        for (idx in 0 until scratch.activeRows.size) {
-            val r = scratch.activeRows[idx]
-            val sc = model.slackCol(r)
-            val hasLo = model.hasFiniteLower(sc)
-            val hasHi = model.hasFiniteUpper(sc)
-            val lo = if (hasLo) model.lowerD(sc) else Double.NEGATIVE_INFINITY
-            val hi = if (hasHi) model.upperD(sc) else Double.POSITIVE_INFINITY
-            if (hasLo && hasHi && lo > hi) return null
-            if (hasLo && hasHi && lo == hi) {
-                scratch.slackFixed[r] = true
-                scratch.slackSeat[r] = lo
-                scratch.slackShiftUpper[r] = false
-                continue
-            }
-            scratch.slackFixed[r] = false
-            val useUpper = when {
-                basis.status[sc] == VarStatus.AT_UPPER && hasHi -> true
-                basis.status[sc] == VarStatus.AT_LOWER && hasLo -> false
-                hasLo && hasHi -> {
-                    var rowAct = 0.0
-                    for (k in csr.rowPtr[r] until csr.rowPtr[r + 1]) {
-                        rowAct += csr.values[k] * primal[csr.colIdx[k]]
-                    }
-                    val sVal = model.rhsD(r) - rowAct
-                    abs(hi - sVal) < abs(sVal - lo)
-                }
-                hasHi -> true
-                hasLo -> false
-                else -> return null
-            }
-            scratch.slackShiftUpper[r] = useUpper
-            scratch.slackSeat[r] = if (useUpper) hi else lo
-            val effW = if (useUpper) -rho[r] else rho[r]
-            if (effW < 0.0) negPos++ else if (effW > 0.0) negNeg++
-        }
-        val flipSign = negNeg < negPos
+        val flipDecision = prepareSlackShifts(model, basis, primal, rho, csr, scratch)
+        if (flipDecision < 0) return null
+        val flipSign = flipDecision > 0
         if (flipSign) {
             for (idx in 0 until scratch.activeRows.size) {
                 val r = scratch.activeRows[idx]
@@ -992,65 +1081,76 @@ private fun deriveNumericalGmiCut(
                 scratch.aLo[j] = -scratch.aHi[j]
                 scratch.aHi[j] = -oldLo
             }
-            val oldBLo = bLo
-            bLo = -bHi
-            bHi = -oldBLo
+            val oldBLo = scratch.bLo
+            scratch.bLo = -scratch.bHi
+            scratch.bHi = -oldBLo
         }
 
         // Shift touched structural columns and active slacks to nonnegative z >= 0.
-        var shiftedRhs = bHi
-        for (idx in 0 until scratch.touchedCols.size) {
-            val j = scratch.touchedCols[idx]
-            if (!shiftColumn(model, basis, primal, j, scratch)) return null
-            if (scratch.colFreeInt[j]) {
-                if (scratch.aLo[j] != scratch.aHi[j] || scratch.aLo[j] != floor(scratch.aLo[j])) return null
-                scratch.shiftedCoeff[j] = scratch.aLo[j]
-                continue
+        var shiftedRhs = shiftTouchedColumns(model, basis, primal, rho, scratch)
+        if (!shiftedRhs.isFinite()) return null
+
+        // When an open-sided basic column (infinite span) cancels to zero mathematically, its directed enclosure
+        // straddles zero and produces a tiny negative shifted coefficient that cannot be relaxed over a finite span.
+        // Nudge `rho` via `Bᵀ·delta = d` so each such basic column moves strictly positive in shifted z-space, then
+        // recompute all directed enclosures from scratch on the updated `rho` so soundness never relies on `delta`.
+        if (solveDelta != null) {
+            var nudgeCount = 0
+            for (idx in 0 until scratch.touchedCols.size) {
+                val j = scratch.touchedCols[idx]
+                if (j == bvar || scratch.colFixed[j] || scratch.colFreeInt[j] || scratch.colSpan[j].isFinite()) {
+                    continue
+                }
+                val sc = scratch.shiftedCoeff[j]
+                if (sc >= 0.0 || sc <= -TABLEAU_CUT_MIN_COEFF) continue
+                val slot = basicSlotOf[j]
+                if (slot < 0) continue
+                val err = maxOf(-sc, scratch.aHi[j] - scratch.aLo[j])
+                val bump = (err * OPEN_COLUMN_NUDGE_FACTOR).coerceIn(OPEN_COLUMN_MIN_NUDGE, OPEN_COLUMN_MAX_NUDGE)
+                scratch.nudgeSlots[nudgeCount] = slot
+                scratch.nudgeValues[nudgeCount] = if (scratch.shiftUpper[j]) -bump else bump
+                nudgeCount++
             }
-            val seat = scratch.shiftSeat[j]
-            if (seat != 0.0) {
-                val p1 = (scratch.aLo[j] * seat).nextDown()
-                val p2 = (scratch.aHi[j] * seat).nextDown()
-                shiftedRhs = (shiftedRhs - minOf(p1, p2)).nextUp()
-            }
-            scratch.shiftedCoeff[j] = when {
-                scratch.colFixed[j] -> 0.0
-                scratch.shiftUpper[j] -> -scratch.aHi[j]
-                else -> scratch.aLo[j]
-            }
-            if (!shiftedRhs.isFinite() || !scratch.shiftedCoeff[j].isFinite()) return null
-        }
-        for (idx in 0 until scratch.activeRows.size) {
-            val r = scratch.activeRows[idx]
-            val seat = scratch.slackSeat[r]
-            if (seat != 0.0) {
-                shiftedRhs = (shiftedRhs - (rho[r] * seat).nextDown()).nextUp()
-                if (!shiftedRhs.isFinite()) return null
+            if (nudgeCount > 0 && solveDelta(scratch.nudgeSlots, scratch.nudgeValues, nudgeCount, scratch.deltaRho)) {
+                var allFinite = true
+                for (r in 0 until m) {
+                    if (!(rho[r] + scratch.deltaRho[r]).isFinite()) {
+                        allFinite = false
+                        break
+                    }
+                }
+                if (allFinite) {
+                    for (r in 0 until m) rho[r] += scratch.deltaRho[r]
+                    clearTouched(scratch)
+                    if (!accumulateTableauEnclosures(model, rho, csr, scratch, charge)) return null
+                    if (!scratch.touched[bvar]) return null
+                    val expectedBasic = if (flipSign) -1.0 else 1.0
+                    val nextMid = 0.5 * (scratch.aLo[bvar] + scratch.aHi[bvar])
+                    if (!nextMid.isFinite() || abs(nextMid - expectedBasic) > TABLEAU_BASIC_RESIDUAL_LIMIT) {
+                        return null
+                    }
+                    if (prepareSlackShifts(model, basis, primal, rho, csr, scratch) < 0) return null
+                    shiftedRhs = shiftTouchedColumns(model, basis, primal, rho, scratch)
+                    if (!shiftedRhs.isFinite()) return null
+                }
             }
         }
 
         // Apply MIR rounding to Σ shiftedCoeff(j) z_j + Σ slackCoeff(r) z_{n+r} <= shiftedRhs.
-        val floorB = floor(shiftedRhs)
-        if (!floorB.isFinite() || abs(floorB) > TABLEAU_CUT_MAX_COEFF) return null
-        val f0 = shiftedRhs - floorB
-        if (f0 <= TABLEAU_CUT_MIN_FRACTIONAL_PART || f0 >= 1.0 - TABLEAU_CUT_MIN_FRACTIONAL_PART) return null
-        val oneMinusF0Up = (1.0 - f0).nextUp()
-        val oneMinusF0Down = (1.0 - f0).nextDown()
-        if (oneMinusF0Down <= TABLEAU_CUT_MIN_FRACTIONAL_PART) return null
-
+        val rounding = NumericalRounding.of(shiftedRhs, TABLEAU_CUT_MAX_COEFF, TABLEAU_CUT_MIN_FRACTIONAL_PART)
+            ?: return null
         for (idx in 0 until scratch.touchedCols.size) {
             val j = scratch.touchedCols[idx]
             val alpha = when {
                 scratch.colFixed[j] -> 0.0
                 scratch.colFreeInt[j] -> scratch.shiftedCoeff[j]
-                !model.colContinuous[j] -> mirIntDown(scratch.shiftedCoeff[j], f0, oneMinusF0Up)
-                else -> mirContDown(scratch.shiftedCoeff[j], oneMinusF0Down)
+                else -> rounding.round(scratch.shiftedCoeff[j], integral = !model.colContinuous[j])
             }
             if (!alpha.isFinite()) return null
             scratch.gamma[j] = alpha
         }
 
-        var rhsZ = floorB
+        var rhsZ = rounding.rhs
         for (idx in 0 until scratch.activeRows.size) {
             val r = scratch.activeRows[idx]
             if (scratch.slackFixed[r]) {
@@ -1062,11 +1162,7 @@ private fun deriveNumericalGmiCut(
             val slackInt = csr.rowIntegral[r] &&
                 (!model.hasFiniteLower(sc) || model.lowerD(sc) == floor(model.lowerD(sc))) &&
                 (!model.hasFiniteUpper(sc) || model.upperD(sc) == floor(model.upperD(sc)))
-            val alphaS = if (slackInt) {
-                mirIntDown(sCoeff, f0, oneMinusF0Up)
-            } else {
-                mirContDown(sCoeff, oneMinusF0Down)
-            }
+            val alphaS = rounding.round(sCoeff, slackInt)
             if (!alphaS.isFinite()) return null
             scratch.slackAlpha[r] = alphaS
             if (alphaS == 0.0) continue
@@ -1121,68 +1217,42 @@ private fun deriveNumericalGmiCut(
         }
 
         // Clean tiny coefficients in z-space and unshift back to x-space.
-        val outCols = IntArrayList(scratch.touchedCols.size)
-        val outVals = ArrayList<Double>(scratch.touchedCols.size)
-        var unshiftedRhs = rhsZ
-        var lhs = 0.0
-        var normSq = 0.0
         var maxAbs = 0.0
-        var minAbs = Double.POSITIVE_INFINITY
         for (idx in 0 until scratch.touchedCols.size) {
             val j = scratch.touchedCols[idx]
-            if (scratch.colFixed[j]) continue
             val g = scratch.gamma[j]
-            if (g == 0.0) continue
-            if (!scratch.colFreeInt[j]) {
-                if (g > 0.0 && g <= TABLEAU_CUT_MIN_COEFF) continue
-                if (g < 0.0 && g > -TABLEAU_CUT_MIN_COEFF) {
-                    val span = scratch.colSpan[j]
-                    if (!span.isFinite()) return null
-                    unshiftedRhs = (unshiftedRhs - (g * span).nextDown()).nextUp()
-                    if (!unshiftedRhs.isFinite()) return null
-                    continue
-                }
+            if (!scratch.colFixed[j] && abs(g) >= TABLEAU_CUT_MIN_COEFF) {
+                maxAbs = maxOf(maxAbs, abs(g))
             }
-            val coeffX = if (scratch.shiftUpper[j]) -g else g
-            val seat = scratch.shiftSeat[j]
-            if (!scratch.colFreeInt[j] && seat != 0.0) {
-                unshiftedRhs = if (scratch.shiftUpper[j]) {
-                    (unshiftedRhs - (g * seat).nextDown()).nextUp()
-                } else {
-                    (unshiftedRhs + (g * seat).nextUp()).nextUp()
-                }
+        }
+        val openNegFloor = if (maxAbs > 0.0) {
+            maxOf(
+                TABLEAU_CUT_MIN_COEFF,
+                (maxAbs / (TABLEAU_CUT_MAX_DYNAMISM * TABLEAU_CUT_OPEN_NEG_DYNAMISM_HEADROOM)).nextUp(),
+            )
+        } else {
+            TABLEAU_CUT_MIN_COEFF
+        }
+        val cut = NumericalCutRow(rhsZ, primal, scratch.touchedCols.size)
+        for (idx in 0 until scratch.touchedCols.size) {
+            val j = scratch.touchedCols[idx]
+            var g = scratch.gamma[j]
+            if (scratch.colFixed[j] || g == 0.0) continue
+            if (!scratch.colFreeInt[j] && g < 0.0 && g > -TABLEAU_CUT_MIN_COEFF &&
+                !scratch.colSpan[j].isFinite() && openNegFloor <= TABLEAU_CUT_OPEN_NEG_WEAKEN_CAP
+            ) {
+                // Weakening a tiny negative coefficient on z >= 0 (making it more negative) soundly relaxes
+                // `<= rhs` even when `z` has no finite upper bound, keeping cut dynamism within limits.
+                g = -openNegFloor
             }
-            if (!coeffX.isFinite() || !unshiftedRhs.isFinite()) return null
-            val absC = abs(coeffX)
-            if (absC > maxAbs) maxAbs = absC
-            if (absC < minAbs) minAbs = absC
-            outCols.add(j)
-            outVals.add(coeffX)
-            lhs += coeffX * primal[j]
-            normSq += coeffX * coeffX
+            val carried = if (scratch.colFreeInt[j]) {
+                cut.add(j, g)
+            } else {
+                cut.addShifted(j, g, scratch.shiftUpper[j], scratch.shiftSeat[j], scratch.colSpan[j])
+            }
+            if (!carried) return null
         }
-        if (outCols.isEmpty()) return null
-        if (maxAbs > TABLEAU_CUT_MAX_COEFF || minAbs < TABLEAU_CUT_MIN_COEFF ||
-            maxAbs / minAbs > TABLEAU_CUT_MAX_DYNAMISM
-        ) {
-            return null
-        }
-        val norm = sqrt(normSq)
-        if (norm <= 0.0 || !norm.isFinite()) return null
-        val efficacy = (lhs - unshiftedRhs) / norm
-        if (!efficacy.isFinite() || efficacy <= minEfficacy) return null
-
-        val rawCols = outCols.toIntArray()
-        val order = argsortBy(rawCols.size) { a, b -> rawCols[a].compareTo(rawCols[b]) }
-        val sortedCols = IntArray(rawCols.size) { rawCols[order[it]] }
-        val sortedVals = DoubleArray(rawCols.size) { outVals[order[it]] }
-        return MixedTableauCut(
-            columns = sortedCols,
-            coefficients = sortedVals,
-            rhs = unshiftedRhs,
-            efficacy = efficacy,
-            global = globalBoundsOnly && allRowsGlobal,
-        )
+        return cut.finish(minEfficacy, globalBoundsOnly && scratch.allRowsGlobal)
     } finally {
         clearTouched(scratch)
     }
@@ -1224,39 +1294,19 @@ private fun shiftColumn(
         return true
     }
     scratch.colFixed[j] = false
-    val useUpper = when {
-        basis.status[j] == VarStatus.AT_UPPER && hasHi -> true
-        basis.status[j] == VarStatus.AT_LOWER && hasLo -> false
-        hasLo && hasHi -> abs(hi - primal[j]) < abs(primal[j] - lo)
-        hasHi -> true
-        hasLo -> false
-        else -> {
-            if (!isInt) return false
-            scratch.colFreeInt[j] = true
-            scratch.shiftUpper[j] = false
-            scratch.shiftSeat[j] = 0.0
-            return true
-        }
+    if (!hasLo && !hasHi) {
+        if (!isInt) return false
+        scratch.colFreeInt[j] = true
+        scratch.shiftUpper[j] = false
+        scratch.shiftSeat[j] = 0.0
+        return true
     }
+    val useUpper = shiftsFromUpper(basis.status[j], hasLo, hasHi) { abs(hi - primal[j]) < abs(primal[j] - lo) }
     scratch.colFreeInt[j] = false
     scratch.shiftUpper[j] = useUpper
     scratch.shiftSeat[j] = if (useUpper) hi else lo
     return true
 }
-
-private fun mirIntDown(a: Double, f0: Double, oneMinusF0Up: Double): Double {
-    val fl = floor(a)
-    val frac = a - fl
-    return if (frac > f0) {
-        val extra = ((frac - f0).nextDown().coerceAtLeast(0.0) / oneMinusF0Up).nextDown()
-        if (extra > 0.0) (fl + extra).nextDown() else fl
-    } else {
-        fl
-    }
-}
-
-private fun mirContDown(a: Double, oneMinusF0Down: Double): Double =
-    if (a < 0.0) (a / oneMinusF0Down).nextDown() else 0.0
 
 @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
 private fun deriveExactGmiCut(
@@ -1271,7 +1321,7 @@ private fun deriveExactGmiCut(
     minEfficacy: Double,
     maxExactBits: Int,
     charge: (Long) -> Unit,
-): MixedTableauCut? {
+): ModelCut? {
     val exactVals = csr.exactValues ?: return null
     val m = model.m
     val n = model.n
@@ -1344,12 +1394,8 @@ private fun deriveExactGmiCut(
         val spec = exactModel.column(j)
         val cb = spec.bounds
         if (cb.lower?.strict == true || cb.upper?.strict == true) return false
-        val lo = cb.lower?.number?.value?.let { b ->
-            if (spec.integral) b.ceilLongOrNull()?.let(BigFraction::ofLong) else b
-        }
-        val hi = cb.upper?.number?.value?.let { b ->
-            if (spec.integral) b.floorLongOrNull()?.let(BigFraction::ofLong) else b
-        }
+        val lo = spec.inwardLower()
+        val hi = spec.inwardUpper()
         if (lo != null && hi != null && lo > hi) return false
         colShifted[j] = true
         if (lo != null && hi != null && lo == hi) {
@@ -1358,17 +1404,13 @@ private fun deriveExactGmiCut(
             shiftSeat[j] = lo
             return true
         }
-        val useUpper = when {
-            basis.status[j] == VarStatus.AT_UPPER && hi != null -> true
-            basis.status[j] == VarStatus.AT_LOWER && lo != null -> false
-            lo != null && hi != null -> abs(hi.toDouble() - primal[j]) < abs(primal[j] - lo.toDouble())
-            hi != null -> true
-            lo != null -> false
-            else -> {
-                if (!spec.integral) return false
-                colFreeInt[j] = true
-                return true
-            }
+        if (lo == null && hi == null) {
+            if (!spec.integral) return false
+            colFreeInt[j] = true
+            return true
+        }
+        val useUpper = shiftsFromUpper(basis.status[j], lo != null, hi != null) {
+            abs(checkNotNull(hi).toDouble() - primal[j]) < abs(primal[j] - checkNotNull(lo).toDouble())
         }
         val seat = if (useUpper) checkNotNull(hi) else checkNotNull(lo)
         if (seat.maxBitLength() > maxExactBits) return false
@@ -1413,18 +1455,10 @@ private fun deriveExactGmiCut(
             if (shiftedRhs.maxBitLength() > maxExactBits) return null
             continue
         }
-        val useUpper = when {
-            basis.status[sc] == VarStatus.AT_UPPER && hi != null -> true
-            basis.status[sc] == VarStatus.AT_LOWER && lo != null -> false
-            lo != null && hi != null -> {
-                var rowAct = 0.0
-                for (k in csr.rowPtr[r] until csr.rowPtr[r + 1]) rowAct += csr.values[k] * primal[csr.colIdx[k]]
-                val sVal = model.rhsD(r) - rowAct
-                abs(hi.toDouble() - sVal) < abs(sVal - lo.toDouble())
-            }
-            hi != null -> true
-            lo != null -> false
-            else -> return null
+        if (lo == null && hi == null) return null
+        val useUpper = shiftsFromUpper(basis.status[sc], lo != null, hi != null) {
+            val sVal = model.rhsD(r) - csr.activity(r, primal)
+            abs(checkNotNull(hi).toDouble() - sVal) < abs(sVal - checkNotNull(lo).toDouble())
         }
         val seat = if (useUpper) checkNotNull(hi) else checkNotNull(lo)
         if (seat.maxBitLength() > maxExactBits) return null
@@ -1434,32 +1468,15 @@ private fun deriveExactGmiCut(
         if (shiftedRhs.maxBitLength() > maxExactBits) return null
     }
 
-    val floorBLong = shiftedRhs.floorLongOrNull() ?: return null
-    val floorB = BigFraction.ofLong(floorBLong)
-    val f0 = shiftedRhs - floorB
-    if (f0 <= BigFraction.ZERO || f0 >= BigFraction.ONE || f0.maxBitLength() > maxExactBits) return null
-    val oneMinusF0Inv = (BigFraction.ONE - f0).reciprocal()
-    if (oneMinusF0Inv.maxBitLength() > maxExactBits) return null
-
-    fun exactMir(a: BigFraction, integral: Boolean): BigFraction? {
-        val res = if (integral) {
-            val flLong = a.floorLongOrNull() ?: return null
-            val fl = BigFraction.ofLong(flLong)
-            val frac = a - fl
-            if (frac > f0) fl + (frac - f0) * oneMinusF0Inv else fl
-        } else {
-            if (a.signum() < 0) a * oneMinusF0Inv else BigFraction.ZERO
-        }
-        return res.takeIf { it.maxBitLength() <= maxExactBits }
-    }
+    val rounding = ExactRounding.of(shiftedRhs, maxExactBits) ?: return null
 
     val gamma = HashMap<Int, BigFraction>(shiftedCol.size * 2)
     for ((j, a) in shiftedCol) {
-        val alpha = if (colFreeInt[j]) a else exactMir(a, exactModel.column(j).integral) ?: return null
+        val alpha = if (colFreeInt[j]) a else rounding.round(a, exactModel.column(j).integral) ?: return null
         if (!alpha.isZero) gamma[j] = alpha
     }
 
-    var rhsZ = floorB
+    var rhsZ = rounding.rhs
     for (idx in 0 until activeRows.size) {
         val r = activeRows[idx]
         if (slackFixed[r]) continue
@@ -1470,7 +1487,7 @@ private fun deriveExactGmiCut(
         val slackInt = csr.rowIntegral[r] &&
             (cb.lower == null || cb.lower.number.value.isInteger) &&
             (cb.upper == null || cb.upper.number.value.isInteger)
-        val alphaS = exactMir(sCoeff, slackInt) ?: return null
+        val alphaS = rounding.round(sCoeff, slackInt) ?: return null
         if (alphaS.isZero) continue
 
         var bHat = exactModel.rhs(r).value
@@ -1499,44 +1516,10 @@ private fun deriveExactGmiCut(
         }
     }
 
-    val outCols = IntArrayList(gamma.size)
-    val outExact = ArrayList<BigFraction>(gamma.size)
-    val outVals = ArrayList<Double>(gamma.size)
-    var unshiftedRhs = rhsZ
-    var lhs = 0.0
-    var normSq = 0.0
+    val cut = ExactCutRow(rhsZ, primal, maxExactBits)
     for ((j, g) in gamma) {
-        if (g.isZero || colFixed[j]) continue
-        val coeffX = if (shiftUpper[j]) g.negated() else g
-        if (!colFreeInt[j]) {
-            val seat = checkNotNull(shiftSeat[j])
-            unshiftedRhs = if (shiftUpper[j]) unshiftedRhs - g * seat else unshiftedRhs + g * seat
-            if (unshiftedRhs.maxBitLength() > maxExactBits) return null
-        }
-        val coeffD = coeffX.toDouble()
-        if (!coeffD.isFinite() || coeffD == 0.0) return null
-        outCols.add(j)
-        outExact.add(coeffX)
-        outVals.add(coeffD)
-        lhs += coeffD * primal[j]
-        normSq += coeffD * coeffD
+        if (colFixed[j]) continue
+        if (!cut.addShifted(j, g, shiftUpper[j], shiftSeat[j] ?: BigFraction.ZERO)) return null
     }
-    if (outCols.isEmpty()) return null
-    val rhsD = unshiftedRhs.toDouble()
-    val norm = sqrt(normSq)
-    if (!rhsD.isFinite() || norm <= 0.0 || !norm.isFinite()) return null
-    val efficacy = (lhs - rhsD) / norm
-    if (!efficacy.isFinite() || efficacy <= minEfficacy) return null
-
-    val rawCols = outCols.toIntArray()
-    val order = argsortBy(rawCols.size) { a, b -> rawCols[a].compareTo(rawCols[b]) }
-    return MixedTableauCut(
-        columns = IntArray(rawCols.size) { rawCols[order[it]] },
-        coefficients = DoubleArray(rawCols.size) { outVals[order[it]] },
-        rhs = rhsD,
-        efficacy = efficacy,
-        global = globalBoundsOnly && allRowsGlobal,
-        exactCoefficients = List(rawCols.size) { outExact[order[it]] },
-        exactRhs = unshiftedRhs,
-    )
+    return cut.finish(minEfficacy, globalBoundsOnly && allRowsGlobal)
 }

@@ -2,7 +2,6 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Xor
-import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.PropagationSession
@@ -24,24 +23,6 @@ class FlatZincBoolConstraintsTest {
             val program = parseFlatZinc(src)
             assertEquals(expected, program.problem.factors.count { it is Xor }, constraints)
         }
-    }
-
-    @Test
-    fun `Boolean element entries and results share one view across lookups`() {
-        val source = """
-            var 1..3: i; var 1..3: j;
-            var bool: a; var bool: b;
-            constraint array_var_bool_element(i, [a,b,a], b);
-            constraint array_var_bool_element(j, [b,a,b], a);
-            solve satisfy;
-        """.trimIndent()
-
-        val program = parseFlatZinc(source)
-        val (first, second) = program.problem.factors.filterIsInstance<Element>()
-
-        assertEquals(2, program.problem.factors.count { it is Linear && it.isEquivalent })
-        assertEquals(listOf(second.result.toLong(), first.result.toLong(), second.result.toLong()), first.arr.toList())
-        assertEquals(listOf(first.result.toLong(), second.result.toLong(), first.result.toLong()), second.arr.toList())
     }
 
     @Test

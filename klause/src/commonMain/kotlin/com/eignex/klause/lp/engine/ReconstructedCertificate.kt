@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.exact.ExactSimplexBound
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.subExactOrNull
@@ -17,7 +18,7 @@ private class ReconstructedPoint(
 
 private class ReconstructedDual(
     val value: BigFraction,
-    val reduced: List<BigFraction>,
+    val selectedCosts: List<BigFraction>,
     val selected: List<ExactSimplexBound>,
     val strict: Boolean,
 )
@@ -132,9 +133,30 @@ private class ReconstructionVerifier(
         return result
     }
 
-    fun dual(multipliers: List<BigFraction>, ray: Boolean): ReconstructedDual? {
+    private fun reducedCost(column: Int, cost: BigFraction, y: List<BigFraction>): BigFraction {
+        if (column >= a.n) {
+            val multiplier = y[column - a.n]
+            if (multiplier.isZero) {
+                meter.step()
+                return cost
+            }
+            // Logical columns form the identity. Charge the coefficient and product in matrix order.
+            meter.fraction(BigFraction.ONE)
+            return minus(cost, meter.fraction(multiplier))
+        }
+        var reduced = cost
+        val entries = a.matrix[column]
+        for (i in entries.indices) {
+            val (row, coefficient) = entries[i]
+            val multiplier = y[row]
+            if (multiplier.isZero) meter.step() else reduced = minus(reduced, times(multiplier, from(coefficient)))
+        }
+        return reduced
+    }
+
+    fun dual(y: List<BigFraction>, ray: Boolean): ReconstructedDual? {
         meter.storage((a.m.toLong() + a.size) * 48L)
-        val y = multipliers.map { from(it) }
+        for (i in y.indices) from(y[i])
         var value = if (ray) from(BigFraction.ZERO) else from(a.constant)
         if (!a.hasOpenStructuralBounds) {
             for (i in y.indices) {
@@ -142,14 +164,12 @@ private class ReconstructionVerifier(
                 else value = plus(value, times(y[i], from(a.rhs[i])))
             }
         }
-        val reduced = ArrayList<BigFraction>(a.size)
+        // Only a nonzero reduced cost cites a bound and participates in the complementarity check.
+        val selectedCosts = ArrayList<BigFraction>()
         val selected = ArrayList<ExactSimplexBound>()
         var strict = false
         for (j in 0 until a.size) {
-            var d = if (ray) from(BigFraction.ZERO) else from(a.costs[j])
-            for ((row, coefficient) in a.matrix[j]) {
-                if (y[row].isZero) meter.step() else d = minus(d, times(y[row], from(coefficient)))
-            }
+            val d = reducedCost(j, from(if (ray) BigFraction.ZERO else a.costs[j]), y)
             val sign = sign(d)
             if (sign != 0) {
                 val upper = sign < 0
@@ -162,30 +182,32 @@ private class ReconstructionVerifier(
                     else value = plus(value, times(d, from(side.number.value)))
                 }
                 selected += ExactSimplexBound(j, upper)
+                selectedCosts += d
                 strict = strict || side.strict
             }
-            reduced += meter.fraction(d)
+            meter.fraction(d)
         }
         if (a.hasOpenStructuralBounds) {
             for (i in y.indices) {
                 if (y[i].isZero || a.rhs[i].isZero) meter.step()
                 else value = plus(value, times(y[i], from(a.rhs[i])))
             }
-            for (cited in selected) {
+            for (i in selected.indices) {
                 meter.step()
+                val cited = selected[i]
                 val side = requireNotNull(
                     if (cited.upper) a.bounds[cited.column].upper else a.bounds[cited.column].lower,
                 )
                 if (side.number.value.isZero) meter.step()
-                else value = plus(value, times(reduced[cited.column], from(side.number.value)))
+                else value = plus(value, times(selectedCosts[i], from(side.number.value)))
             }
         }
         if (!ray) value = plus(times(value, reciprocal(from(a.scale))), from(a.external))
-        return ReconstructedDual(meter.fraction(value), reduced, selected.toList(), strict)
+        return ReconstructedDual(meter.fraction(value), selectedCosts, selected, strict)
     }
 }
 
-private fun classifyPointRejection(column: Int, structuralColumns: Int, strictEndpoint: Boolean): LpPointRejection =
+internal fun classifyPointRejection(column: Int, structuralColumns: Int, strictEndpoint: Boolean): LpPointRejection =
     if (strictEndpoint) {
         if (column < structuralColumns) {
             LpPointRejection.STRICT_COLUMN_ENDPOINT
@@ -266,10 +288,11 @@ private class ReconstructionRun(
         val x = point ?: return false
         val y = dual ?: return false
         if (x.witness.objective != y.value) return false
-        for (side in y.selected) {
+        for (i in y.selected.indices) {
+            val side = y.selected[i]
             val endpoint = requireNotNull(if (side.upper) a.bounds[side.column].upper else a.bounds[side.column].lower)
             val movement = meter.fraction(x.coordinates[side.column] - endpoint.number.value)
-            if (!meter.fraction(y.reduced[side.column] * movement).isZero) return false
+            if (!meter.fraction(y.selectedCosts[i] * movement).isZero) return false
         }
         complementary = true
         return true
@@ -320,21 +343,18 @@ private class ReconstructionRun(
         meter.step(a.size.toLong())
         if (basis == null || basis.status.size != a.size || basis.basicVars.size != a.m) return false
         meter.storage(a.size.toLong() * 16L)
-        val basic = BooleanArray(a.size)
-        for (column in basis.basicVars) {
-            if (column !in basic.indices || basic[column]) return false
-            basic[column] = true
-        }
-        return basic.indices.all { basic[it] == (basis.status[it] == VarStatus.BASIC) }
+        return headingsMatchStatuses(basis.basicVars, basis.status)
     }
 
     private fun endpoint(j: Int, status: VarStatus): BigFraction? {
         meter.step()
         val b = a.bounds[j]
         return when (status) {
-            VarStatus.AT_LOWER -> b.lower?.number?.value
-            VarStatus.AT_UPPER -> b.upper?.number?.value
-            VarStatus.FIXED -> if (b.fixed) b.lower?.number?.value else null
+            VarStatus.AT_LOWER -> b.lower?.takeUnless { compactPoint && it.strict }?.number?.value
+            VarStatus.AT_UPPER -> b.upper?.takeUnless { compactPoint && it.strict }?.number?.value
+            VarStatus.FIXED -> if (b.fixed) {
+                b.lower?.takeUnless { compactPoint && (it.strict || b.upper?.strict == true) }?.number?.value
+            } else null
             VarStatus.FREE -> if (b.lower == null && b.upper == null) BigFraction.ZERO else null
             VarStatus.BASIC -> null
         }
@@ -490,8 +510,7 @@ private fun reconstructCandidates(
         ) {
             var violation = if (goal == ReconstructionGoal.BOUND) null else
                 reconstructionViolation(authority, x, y ?: rho, ray = y == null && rho != null, meter)
-            var correction = BigFraction.ofLong(2L)
-            var previous: BigInt? = null
+            var scheduledDenominator: BigInt? = null
             var round = 0
             for (attempt in 0 until limits.maxAttempts) {
                 val repairBasis = goal == ReconstructionGoal.BOUND &&
@@ -506,18 +525,16 @@ private fun reconstructCandidates(
                 val defect = violation ?: reconstructionViolation(authority, x, y ?: rho,
                     ray = y == null && rho != null, meter).also { violation = it }
                 meter.phase = ReconstructionPhase.SCHEDULE
-                val denominator = if (defect.isZero) {
+                val denominator = scheduledDenominator ?: (if (defect.isZero) {
                     tuning.reconstructionFloor
                 } else {
                     reconstructionDenominator(
                         defect,
-                        correction,
+                        BigFraction.ofLong(2L),
                         meter,
                         tuning.reconstructionFloor,
                     )
-                }
-                if (denominator == previous) break
-                previous = denominator
+                }).also { scheduledDenominator = it }
                 if (!repairBasis) meter.attempts++
                 if (x != null) {
                     reconstructExactVector(x, denominator, meter)?.let { current.point(it) }
@@ -554,16 +571,19 @@ private fun reconstructCandidates(
                 }
                 if (current.attained() || current.conflict != null ||
                     (goal == ReconstructionGoal.BOUND && current.bound != null) ||
-                    (goal == ReconstructionGoal.POINT && current.point != null)
+                    (goal == ReconstructionGoal.POINT && current.point != null) ||
+                    denominator <= tuning.reconstructionFloor ||
+                    attempt + 1 >= limits.maxAttempts ||
+                    round == Int.MAX_VALUE
                 ) break
                 val next = nextReconstructionRound(round)
-                repeat(
+                meter.phase = ReconstructionPhase.SCHEDULE
+                scheduledDenominator = decayReconstructionDenominator(
+                    denominator,
                     next - round,
-                ) {
-                    correction = meter.fraction(
-                        correction * BigFraction.of(11L, 10L),
-                    )
-                }
+                    meter,
+                    tuning.reconstructionFloor,
+                )
                 round = next
             }
         }

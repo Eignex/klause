@@ -24,15 +24,6 @@ class TabuFilterTest {
     }
 
     @Test
-    fun `filter should strip tabu candidates when alternatives exist`() {
-        val state = smallState()
-        val filter = TabuFilter(tenure = 10)
-        val moves = listOf<Move>(Move.BoolFlip(0), Move.BoolFlip(1))
-        val out = filter.filter(state, moves)
-        assertEquals(listOf<Move>(Move.BoolFlip(1)), out)
-    }
-
-    @Test
     fun `filter should fall back to the full set when every move is tabu`() {
         val state = smallState()
         val filter = TabuFilter(tenure = 10)

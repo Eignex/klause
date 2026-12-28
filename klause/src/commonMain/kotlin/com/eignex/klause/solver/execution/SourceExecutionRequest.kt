@@ -64,43 +64,19 @@ class SourceExecutionRequest private constructor(
 ) {
     internal fun withPortfolioRootPointObserver(
         observer: (String, LpRootPointObservation) -> Unit,
-    ): SourceExecutionRequest {
-        require(invocation.request.engine == FiniteEngine.MIXED &&
-            invocation.executionKind == SourceExecutionKind.FINITE && !prepareOnly) {
-            "root point observation requires mixed finite source execution"
-        }
-        return withObservers(observers.copy(onRootPoint = observer))
-    }
+    ): SourceExecutionRequest = observingMixed("root point", observers.copy(onRootPoint = observer))
 
     internal fun withPortfolioLpQueryObserver(
         observer: (String, Double?, LpQueryObservation) -> Unit,
-    ): SourceExecutionRequest {
-        require(invocation.request.engine == FiniteEngine.MIXED &&
-            invocation.executionKind == SourceExecutionKind.FINITE && !prepareOnly) {
-            "LP query observation requires mixed finite source execution"
-        }
-        return withObservers(observers.copy(onLpQuery = observer))
-    }
+    ): SourceExecutionRequest = observingMixed("LP query", observers.copy(onLpQuery = observer))
 
     internal fun withPortfolioGuidanceObserver(
         observer: (String, PooledGuidanceObservation) -> Unit,
-    ): SourceExecutionRequest {
-        require(invocation.request.engine == FiniteEngine.MIXED &&
-            invocation.executionKind == SourceExecutionKind.FINITE && !prepareOnly) {
-            "guidance observation requires mixed finite source execution"
-        }
-        return withObservers(observers.copy(onGuidance = observer))
-    }
+    ): SourceExecutionRequest = observingMixed("guidance", observers.copy(onGuidance = observer))
 
     internal fun withPortfolioJointRepairObserver(
         observer: (String, Long, JointRepairObservation) -> Unit,
-    ): SourceExecutionRequest {
-        require(invocation.request.engine == FiniteEngine.MIXED &&
-            invocation.executionKind == SourceExecutionKind.FINITE && !prepareOnly) {
-            "joint repair observation requires mixed finite source execution"
-        }
-        return withObservers(observers.copy(onJointRepair = observer))
-    }
+    ): SourceExecutionRequest = observingMixed("joint repair", observers.copy(onJointRepair = observer))
 
     internal fun withPortfolioSessionObserver(
         observer: (String, PropagationSession) -> Unit,
@@ -110,6 +86,14 @@ class SourceExecutionRequest private constructor(
             "native session observation requires single-core finite portfolio execution"
         }
         return withObservers(observers.copy(onSession = observer))
+    }
+
+    private fun observingMixed(kind: String, observers: PortfolioObservers): SourceExecutionRequest {
+        require(invocation.request.engine == FiniteEngine.MIXED &&
+            invocation.executionKind == SourceExecutionKind.FINITE && !prepareOnly) {
+            "$kind observation requires mixed finite source execution"
+        }
+        return withObservers(observers)
     }
 
     private fun withObservers(observers: PortfolioObservers): SourceExecutionRequest =

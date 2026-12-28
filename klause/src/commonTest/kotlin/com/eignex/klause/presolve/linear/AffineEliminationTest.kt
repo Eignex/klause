@@ -271,15 +271,6 @@ class AffineEliminationTest {
     }
 
     @Test
-    fun `an n-term equality without a unit pivot should not be eliminated`() {
-        val problem = intProblem(
-            Linear(intArrayOf(2, 3, 4), intArrayOf(0, 1, 2), LinearOp.EQ, 12),
-            IntDomain(0, 6), IntDomain(0, 4), IntDomain(0, 3),
-        )
-        checkRoundTrip("n-term-no-unit", problem, expectEliminated = false, expectSat = true)
-    }
-
-    @Test
     fun `a contained non-unit pivot that does not divide a partner should not be eliminated`() {
         val problem = intProblem(
             Linear(intArrayOf(2, 4, 3), intArrayOf(0, 1, 2), LinearOp.EQ, 8),

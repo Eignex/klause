@@ -25,10 +25,8 @@ class ObjectiveShaping {
 
     internal var proposalLeafCursor: Int = 0
 
-    private var objIntVarsCache: IntArray? = null
-    private var objIntVarsFor: Objective? = null
-    private var objBoolVarsCache: IntArray? = null
-    private var objBoolVarsFor: Objective? = null
+    private val intVarsCache = ObjectiveVariables()
+    private val boolVarsCache = ObjectiveVariables()
 
     /**
      * Int decision variables the [objective] depends on: nonzero-coefficient vars of a [LinearObjective], leaf vars
@@ -36,50 +34,40 @@ class ObjectiveShaping {
      * Objective descent concentrates structural moves on them.
      */
     val objectiveIntVars: IntArray
-        get() {
-            val obj = objective ?: return emptyIntArray()
-            val cached = objIntVarsCache
-            if (cached != null && objIntVarsFor === obj) return cached
-            val computed = computeObjectiveIntVars(obj)
-            objIntVarsCache = computed
-            objIntVarsFor = obj
-            return computed
+        get() = intVarsCache.of(objective) { obj ->
+            when (obj) {
+                is LinearObjective -> nonzeroPositions(obj.intCoefficientValues)
+                is FunctionalObjective -> obj.leafVars.copyOf()
+                is ScoredObjectiveGuide -> obj.intVars
+                else -> emptyIntArray()
+            }
         }
 
     // Nonzero-weight Boolean variables of a LinearObjective, cached once per objective so ObjectiveSeed never scans
     // zero-weight columns on every feasible step.
     internal val objectiveBoolVars: IntArray
-        get() {
-            val obj = objective ?: return emptyIntArray()
-            val cached = objBoolVarsCache
-            if (cached != null && objBoolVarsFor === obj) return cached
-            val computed = computeObjectiveBoolVars(obj)
-            objBoolVarsCache = computed
-            objBoolVarsFor = obj
-            return computed
+        get() = boolVarsCache.of(objective) { obj ->
+            if (obj is LinearObjective) nonzeroPositions(obj.boolWeightValues) else emptyIntArray()
         }
+}
 
-    private fun computeObjectiveIntVars(obj: Objective): IntArray = when (obj) {
-        is LinearObjective -> {
-            val out = IntArrayList()
-            for (v in obj.intCoefficientValues.indices) if (obj.intCoefficientValues[v] != 0L) out.add(v)
-            IntArray(out.size) { out[it] }
+private fun nonzeroPositions(values: LongArray): IntArray {
+    val out = IntArrayList()
+    for (v in values.indices) if (values[v] != 0L) out.add(v)
+    return out.toIntArray()
+}
+
+// The variables read off one objective, computed once until the objective changes.
+private class ObjectiveVariables {
+    private var source: Objective? = null
+    private var variables: IntArray = emptyIntArray()
+
+    inline fun of(objective: Objective?, compute: (Objective) -> IntArray): IntArray {
+        if (objective == null) return emptyIntArray()
+        if (source !== objective) {
+            variables = compute(objective)
+            source = objective
         }
-
-        is FunctionalObjective -> obj.leafVars.copyOf()
-
-        is ScoredObjectiveGuide -> obj.intVars
-
-        else -> emptyIntArray()
-    }
-
-    private fun computeObjectiveBoolVars(obj: Objective): IntArray = when (obj) {
-        is LinearObjective -> {
-            val out = IntArrayList()
-            for (v in obj.boolWeightValues.indices) if (obj.boolWeightValues[v] != 0L) out.add(v)
-            IntArray(out.size) { out[it] }
-        }
-
-        else -> emptyIntArray()
+        return variables
     }
 }

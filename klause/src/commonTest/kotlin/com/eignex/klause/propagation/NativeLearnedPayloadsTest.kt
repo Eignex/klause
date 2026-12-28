@@ -9,35 +9,41 @@ import kotlin.test.assertTrue
 
 class NativeLearnedPayloadsTest {
     @Test
-    fun `cached nonadjacent payload pages should remain readable without a cold lookup`() {
-        val payloads = NativeLearnedPayloads()
-        repeat(192) { payloads.add(intArrayOf(it, -it)) }
-        payloads[64]
-        payloads[128]
-        val budget = ReclamationPreparation(0L, 256L, { false }, {})
+    fun `a slab whose next doubling exceeds the array range should grow to the requested length`() {
+        val current = 1_500_000_000
 
-        val values = payloads.usingBudget(budget) {
-            listOf(payloads[64].toList(), payloads[128].toList())
-        }
-
-        assertEquals(listOf(listOf(64, -64), listOf(128, -128)), values)
-        assertEquals(0L, budget.work)
+        assertEquals(current + 1, NativeLearnedPayloads.slabCapacityFor(current, current + 1))
     }
 
     @Test
-    fun `cached absent payload pages should remain absent without another lookup`() {
+    fun `admission should reject a combined live span outside the array range`() {
         val payloads = NativeLearnedPayloads()
-        repeat(128) { payloads.add(intArrayOf(it)) }
-        assertEquals(0, payloads.length(128))
-        assertEquals(0, payloads.length(192))
-        val budget = ReclamationPreparation(0L, 256L, { false }, {})
+        payloads.add(intArrayOf(2))
 
-        val lengths = payloads.usingBudget(budget) {
-            listOf(payloads.length(128), payloads.length(192))
-        }
+        assertFailsWith<IllegalArgumentException> { payloads.admissionWork(Int.MAX_VALUE) }
+    }
 
-        assertEquals(listOf(0, 0), lengths)
-        assertEquals(0L, budget.work)
+    @Test
+    fun `admission should price repacking when only the unreclaimed span exceeds the array range`() {
+        val payloads = NativeLearnedPayloads()
+        payloads.add(intArrayOf(2))
+        payloads.add(intArrayOf(4))
+        payloads.release(0)
+
+        val price = payloads.pageFor(1).growthWork(2, Int.MAX_VALUE - 1)
+
+        assertTrue(price > 0L)
+    }
+
+    @Test
+    fun `remapping should defer when survivors from two pages cannot share a slab`() {
+        val payloads = NativeLearnedPayloads()
+        repeat(65) { payloads.add(intArrayOf(it)) }
+        payloads.pageFor(64).lengths[0] = Int.MAX_VALUE
+        val retained = BooleanArray(65) { it == 0 || it == 64 }
+        val budget = ReclamationPreparation(Long.MAX_VALUE, Long.MAX_VALUE, { false }, {})
+
+        assertFailsWith<ReclamationPreparation.Deferred> { payloads.prepareRetainedRemap(budget, retained) }
     }
 
     @Test
@@ -123,35 +129,6 @@ class NativeLearnedPayloadsTest {
     }
 
     @Test
-    fun `a revived queued page should survive later directory cleanup`() {
-        val payloads = NativeLearnedPayloads()
-        repeat(192) { payloads.add(intArrayOf(0, 2)) }
-        val source = payloads[128]
-        for (index in 64..127) payloads.release(index)
-        payloads.move(128, 64)
-
-        payloads.sweepDirectory(ReclamationPreparation(24L, 256L, { false }, {}))
-
-        assertContentEquals(source, payloads[64])
-        assertEquals(0, payloads.length(128))
-    }
-
-    @Test
-    fun `releasing absent slots should preserve an empty queued page until funded unlink`() {
-        val payloads = NativeLearnedPayloads()
-        repeat(64) { payloads.add(intArrayOf(0, 2)) }
-        for (index in 1..63) payloads.release(index)
-        payloads.release(0)
-
-        payloads.release(63)
-
-        assertFalse(sweepFinished(payloads::sweepDirectory))
-        payloads.sweepDirectory(ReclamationPreparation(1_000L, 256L, { false }, {}))
-        assertTrue(sweepFinished(payloads::sweepDirectory))
-        assertEquals(0, payloads.length(0))
-    }
-
-    @Test
     fun `absent-slot release should preserve a revived queued payload page`() {
         val payloads = NativeLearnedPayloads()
         repeat(192) { payloads.add(intArrayOf(0, 2)) }
@@ -165,24 +142,5 @@ class NativeLearnedPayloadsTest {
         assertContentEquals(survivor, payloads[64])
         assertEquals(0, payloads.length(127))
         assertEquals(0, payloads.length(128))
-    }
-
-    @Test
-    fun `prepare remap should defer when work or scratch cannot cover long moved clauses`() {
-        val payloads = NativeLearnedPayloads()
-        repeat(64) { payloads.add(intArrayOf(0, 2)) }
-        val longClause = IntArray(4096) { it }
-        repeat(4) { payloads.add(longClause) }
-        val retained = BooleanArray(68) { it >= 64 }
-
-        val tightScratch = ReclamationPreparation(10_000_000L, 64_000L, { false }, {})
-        assertFailsWith<ReclamationPreparation.Deferred> { payloads.prepareRetainedRemap(tightScratch, retained) }
-
-        val tightWork = ReclamationPreparation(100_000L, 10_000_000L, { false }, {})
-        assertFailsWith<ReclamationPreparation.Deferred> { payloads.prepareRetainedRemap(tightWork, retained) }
-
-        val funded = ReclamationPreparation(10_000_000L, 10_000_000L, { false }, {})
-        payloads.prepareRetainedRemap(funded, retained)
-        funded.ready()
     }
 }

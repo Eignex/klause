@@ -6,6 +6,7 @@ import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
+import com.eignex.klause.presolve.PresolveInvocation
 import com.eignex.klause.presolve.PresolvePipeline
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceMapping
@@ -18,6 +19,7 @@ import com.eignex.klause.presolve.presolvedModelSignature
 import com.eignex.klause.presolve.writtenBool
 import com.eignex.klause.presolve.writtenInt
 import com.eignex.klause.projection.FactorProjectionProviders
+import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
@@ -38,6 +40,7 @@ import com.eignex.klause.solver.plan.retainingLinearSource
 import com.eignex.klause.stats.PresolveInvocationOutcome
 import com.eignex.klause.stats.PresolveLane
 import com.eignex.klause.stats.PresolvePreparationStage
+import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.Bits
 import kotlin.time.Duration
@@ -117,6 +120,18 @@ internal object FinitePipeline {
             FiniteEngine.LOCAL_SEARCH, FiniteEngine.MIXED, FiniteEngine.ALNS ->
                 requestedConfig.withoutAutomaticObjectiveSymmetry()
         }
+        fun PresolveStats.describing(model: Problem, objective: LinearObjective?): PresolveStats = copy(
+            effort = config.effortStats(request.presolveBudget, start.elapsedNow()),
+            modelSignature = presolvedModelSignature(model, objective, infeasible),
+        )
+        fun unsearched(
+            model: Problem,
+            objective: LinearObjective?,
+            mapping: SourceMapping,
+            stats: PresolveStats,
+        ): FinitePipelinePreparation = FinitePipelinePreparation(
+            model, objective, { mapping.reconstructFrom(model, it) }, stats.describing(model, objective),
+        ).also { it.sourceMapping = mapping }
         // Source-safe presolve is the one phase before the plan, shared with the open lane. Running it
         // here and handing the result on is what keeps `PresolvePipeline.run` from repeating it.
         val prepared = PresolvePipeline.prepareSource(
@@ -136,23 +151,13 @@ internal object FinitePipeline {
                 PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.FINITE, prepared.problem,
                 request.solveCancellation,
             ) { token, observation ->
-                prepared.problem.prepareExecutionPlan(
-                    original = requireNotNull(request.preparedPlan.sourceModel),
-                    objective = request.preparedPlan.workingLinearObjective,
-                    maximize = request.preparedPlan.maximize,
-                    preferFinite = true,
-                    providers = request.preparedPlan.factorProjections?.providers ?: FactorProjectionProviders.Default,
-                    cancellation = token,
-                ).retainingLinearSource(request.preparedPlan)
-                    .retainingWeightedClauses(request.preparedPlan)
-                    .retainingCallerScore(request.preparedPlan)
-                    .withWorkingLinearObjective(
-                        (prepared.objective ?: request.objective)?.let {
-                            if (request.preparedPlan.maximize) it.negated() else it
-                        },
-                    ).also {
-                        if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted()
-                    }
+                prepared.problem.replan(
+                    request.preparedPlan,
+                    prepared.problem.projectionsBy(request.preparedPlan.finiteProviders),
+                    token,
+                ).withPresolvedObjective(
+                    prepared.objective ?: request.objective, request.preparedPlan.maximize, observation,
+                )
             }
         } else {
             request.preparedPlan
@@ -164,19 +169,10 @@ internal object FinitePipeline {
             (!prepared.infeasible && !plan.factorProjections.supportsPropagation)
         ) {
             val mapping = sourceMapping?.then(prepared.mapping) ?: prepared.mapping
-            val preparedObjective = prepared.objective ?: request.objective
-            return FinitePipelinePreparation(
-                prepared.problem,
-                preparedObjective,
-                { mapping.reconstructFrom(prepared.problem, it) },
-                prepared.snapshotStats(captureSignature = false).copy(
-                    effort = config.effortStats(request.presolveBudget, start.elapsedNow()),
-                    modelSignature = presolvedModelSignature(prepared.problem, preparedObjective, prepared.infeasible),
-                ),
-            ).also {
-                it.sourceMapping = mapping
-                it.executionPlan = sourcePlan
-            }
+            return unsearched(
+                prepared.problem, prepared.objective ?: request.objective, mapping,
+                prepared.snapshotStats(captureSignature = false),
+            ).also { it.executionPlan = sourcePlan }
         }
         plan.requireFullFiniteProjection(prepared.problem)
         val objective = prepared.objective ?: request.objective
@@ -209,17 +205,7 @@ internal object FinitePipeline {
             ) { token, observation ->
                 if (!projections.supportsPropagation) {
                     observation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
-                    unsupportedModelPlan = model.prepareExecutionPlan(
-                        original = requireNotNull(request.preparedPlan.sourceModel),
-                        objective = request.preparedPlan.workingLinearObjective,
-                        maximize = request.preparedPlan.maximize,
-                        preferFinite = true,
-                        providers = projections.providers,
-                        projections = projections,
-                        cancellation = token,
-                    ).retainingLinearSource(request.preparedPlan)
-                        .retainingWeightedClauses(request.preparedPlan)
-                        .retainingCallerScore(request.preparedPlan)
+                    unsupportedModelPlan = model.replan(request.preparedPlan, projections, token)
                     return@observePreparation null
                 }
                 val reuse = model is BakedProblem && model.reusesBake(projections.providers, projections)
@@ -241,21 +227,9 @@ internal object FinitePipeline {
             }
         }
         if (searchModel == null) {
-            val preparedObjective = outcome.objective ?: objective
-            return FinitePipelinePreparation(
-                outcome.problem,
-                preparedObjective,
-                { sourceToPresolved.reconstructFrom(outcome.problem, it) },
-                outcome.stats.copy(
-                    effort = config.effortStats(request.presolveBudget, start.elapsedNow()),
-                    modelSignature = presolvedModelSignature(
-                        outcome.problem, preparedObjective, outcome.stats.infeasible,
-                    ),
-                ),
-            ).also {
-                it.sourceMapping = sourceToPresolved
-                if (unsupportedModelPlan != null) it.executionPlan = unsupportedModelPlan
-            }
+            return unsearched(
+                outcome.problem, outcome.objective ?: objective, sourceToPresolved, outcome.stats,
+            ).also { if (unsupportedModelPlan != null) it.executionPlan = unsupportedModelPlan }
         }
         // Reconstruction overwrites an eliminated column, so its value in the engine's model never reaches the score.
         val bakedModel = if (request.solutionCoverage && searchModel is BakedProblem) {
@@ -288,29 +262,12 @@ internal object FinitePipeline {
             request.preparedPlan
         } else {
             val model = requireNotNull(finiteModel as? BakedProblem)
-            val providers = request.preparedPlan.factorProjections?.providers ?: FactorProjectionProviders.Default
-            val projections = model.factorProjections?.takeIf { it.providers === providers } ?: providers.prepare(model)
+            val projections = model.projectionsBy(request.preparedPlan.finiteProviders)
             request.presolveBudget.observePreparation(
                 PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.FINITE, model, request.solveCancellation,
             ) { token, observation ->
-                model.prepareExecutionPlan(
-                    original = requireNotNull(request.preparedPlan.sourceModel),
-                    objective = request.preparedPlan.workingLinearObjective,
-                    maximize = request.preparedPlan.maximize,
-                    preferFinite = true,
-                    providers = providers,
-                    projections = projections,
-                    cancellation = token,
-                ).retainingLinearSource(request.preparedPlan)
-                    .retainingWeightedClauses(request.preparedPlan)
-                    .retainingCallerScore(request.preparedPlan)
-                    .withWorkingLinearObjective(
-                        (outcome.objective ?: objective)?.let {
-                            if (request.preparedPlan.maximize) it.negated() else it
-                        },
-                    ).also {
-                        if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted()
-                    }
+                model.replan(request.preparedPlan, projections, token)
+                    .withPresolvedObjective(outcome.objective ?: objective, request.preparedPlan.maximize, observation)
             }
         }
         val finalObjective = outcome.objective ?: objective
@@ -319,11 +276,7 @@ internal object FinitePipeline {
             objective = finalObjective,
             reconstruct = if (mapping === outcome.mapping) outcome.reconstruct
             else { sample -> mapping.reconstructFrom(finiteModel, sample) },
-            presolve = outcome.stats.copy(
-                effort = config.effortStats(request.presolveBudget, start.elapsedNow()),
-                modelSignature = presolvedModelSignature(finiteModel, finalObjective, outcome.stats.infeasible),
-                components = layout?.stats,
-            ),
+            presolve = outcome.stats.describing(finiteModel, finalObjective).copy(components = layout?.stats),
             constructionBakeElapsed = (request.problem as? BakedProblem)?.bakeElapsed ?: Duration.ZERO,
         ).also {
             it.sourceMapping = mapping
@@ -351,6 +304,35 @@ private fun BakedProblem.withRebuiltColumnsPinned(mapping: SourceMapping): Baked
     val freeInts = ints.toIntArray()
     if (freeBools.isEmpty() && freeInts.isEmpty()) return this
     return BakedProblem.withPinnedColumns(this, freeBools, freeInts)
+}
+
+private val PreparedSourcePlan.finiteProviders: FactorProjectionProviders
+    get() = factorProjections?.providers ?: FactorProjectionProviders.Default
+
+private fun Problem.projectionsBy(providers: FactorProjectionProviders): PreparedFactorProjections =
+    (this as? BakedProblem)?.factorProjections?.takeIf { it.providers === providers } ?: providers.prepare(this)
+
+// The plan for this rewrite of the source of binding.
+private fun Problem.replan(
+    binding: PreparedSourcePlan,
+    projections: PreparedFactorProjections,
+    cancellation: ExecutionControl,
+): PreparedSourcePlan = prepareExecutionPlan(
+    original = requireNotNull(binding.sourceModel),
+    objective = binding.workingLinearObjective,
+    maximize = binding.maximize,
+    preferFinite = true,
+    providers = projections.providers,
+    projections = projections,
+    cancellation = cancellation,
+).retainingLinearSource(binding).retainingWeightedClauses(binding).retainingCallerScore(binding)
+
+private fun PreparedSourcePlan.withPresolvedObjective(
+    objective: LinearObjective?,
+    maximize: Boolean,
+    observation: PresolveInvocation?,
+): PreparedSourcePlan = withWorkingLinearObjective(objective?.let { if (maximize) it.negated() else it }).also {
+    if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted()
 }
 
 private fun PreparedSourcePlan.retainingWeightedClauses(sourcePlan: PreparedSourcePlan): PreparedSourcePlan =

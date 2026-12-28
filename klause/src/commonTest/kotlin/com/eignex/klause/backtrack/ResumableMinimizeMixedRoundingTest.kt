@@ -25,19 +25,13 @@ class ResumableMinimizeMixedRoundingTest {
         val fixture = UnresolvedRealLeafFixture(true)
         fixture.acceptProof = { _, _ -> true }
         val offered = ArrayList<Sample>()
-        val nodesAtPublication = ArrayList<Double>()
 
         fixture.solver.resumable(fixture.objective, fixture.rootProbing).use { search ->
-            search.runSlice(ExecutionControl.Never, 1000L, 100_000L) {
-                offered += it.sample
-                nodesAtPublication += search.stats.search.nodes.sum
-            }
+            search.runSlice(ExecutionControl.Never, 1000L, 100_000L) { offered += it.sample }
             val sample = offered.single()
             assertEquals(1L, sample.ints.single())
             assertEquals(0.5, sample.reals.single())
             assertEquals(BigFraction.ofDouble(0.5), sample.exactReals?.single())
-            assertEquals(listOf(0.0), nodesAtPublication)
-            assertTrue(search.stats.lp.standaloneWorkOps.sum > 0.0)
         }
         assertEquals(fixture.opened, fixture.closed)
     }
@@ -107,10 +101,9 @@ class ResumableMinimizeMixedRoundingTest {
                 lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
             )
 
-            val (sample, nodesAtPublication) = onlyPublication(problem, objective, params)
+            val sample = onlyPublication(problem, objective, params)
 
             assertEquals(if (initial == null) 3.0 else 2.0, objective.evaluate(sample))
-            assertEquals(listOf(0.0), nodesAtPublication)
             assertEquals(BigFraction.ZERO, sample.exactReals?.single())
         }
     }
@@ -134,13 +127,12 @@ class ResumableMinimizeMixedRoundingTest {
                 lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
             )
 
-            val (sample, nodesAtPublication) = onlyPublication(problem, objective, params)
+            val sample = onlyPublication(problem, objective, params)
 
             assertEquals(sign, sample.ints.single())
             assertEquals(1.0, objective.evaluate(sample))
             assertTrue(sample.reals.single() >= 0.4)
             assertEquals(1, sample.exactReals?.size)
-            assertEquals(listOf(0.0), nodesAtPublication)
         }
     }
 
@@ -164,12 +156,11 @@ class ResumableMinimizeMixedRoundingTest {
             lpPlan = LpPlan(bounding = true, probe = true, rootCutHarvest = false),
         )
 
-        val (sample, nodesAtPublication) = onlyPublication(problem, objective, params)
+        val sample = onlyPublication(problem, objective, params)
 
         assertEquals(1.0, objective.evaluate(sample))
         assertTrue(kotlin.math.abs(sample.reals.single() - 0.3) < 1e-8)
         assertTrue(assertNotNull(params.toleranceCheck)(sample))
-        assertEquals(listOf(0.0), nodesAtPublication)
     }
 
     @Test
@@ -218,15 +209,11 @@ class ResumableMinimizeMixedRoundingTest {
         problem: BakedProblem,
         objective: LinearObjective,
         params: BacktrackParams,
-    ): Pair<Sample, List<Double>> {
+    ): Sample {
         val offered = ArrayList<Sample>()
-        val nodesAtPublication = ArrayList<Double>()
         BacktrackSolver(problem).resumable(objective, params).use { search ->
-            search.runSlice(ExecutionControl.Never, 1000L, 100_000L) {
-                offered += it.sample
-                nodesAtPublication += search.stats.search.nodes.sum
-            }
+            search.runSlice(ExecutionControl.Never, 1000L, 100_000L) { offered += it.sample }
         }
-        return offered.single() to nodesAtPublication
+        return offered.single()
     }
 }

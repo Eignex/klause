@@ -8,8 +8,6 @@ import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceEvidenceVerifier
 import com.eignex.klause.evidence.SourceRevision
 import com.eignex.klause.factor.arithmetic.Product
-import com.eignex.klause.formats.smtlib.SmtLibPolynomial
-import com.eignex.klause.formats.smtlib.realSource
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.realProblem
@@ -86,24 +84,5 @@ class AffineObjectiveOperationTest {
 
         assertEquals(SourceEvidenceCheck.Checked, firstCheck)
         assertIs<SourceEvidenceCheck.Rejected>(nextCheck)
-    }
-
-    @Test
-    fun `a changed affine objective should open a distinct operation without rebinding an earlier request`() {
-        val source = SmtLibPolynomial.parse(
-            "(declare-const x Real) (assert (= (* x x) 2)) (check-sat)",
-        ).realSource()
-        val objective = LinearObjective(constant = 7, realCoefficients = doubleArrayOf(1.0))
-        val request = source.pipelineRequest().affineOperation(objective, ObjectiveSense.MINIMIZE)
-        val replacement = objective.copy(constant = 13)
-
-        val changed = request.affineOperation(replacement, ObjectiveSense.MAXIMIZE)
-
-        assertSame(objective, request.preparedPlan.objective)
-        assertSame(replacement, changed.preparedPlan.objective)
-        assertSame(request.problem, changed.problem)
-        assertSame(request.preparedPlan.originalSource, changed.preparedPlan.originalSource)
-        assertEquals(false, request.preparedPlan.maximize)
-        assertEquals(true, changed.preparedPlan.maximize)
     }
 }

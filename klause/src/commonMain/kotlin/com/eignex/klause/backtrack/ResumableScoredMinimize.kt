@@ -3,6 +3,7 @@ package com.eignex.klause.backtrack
 import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.engine.terminationReason
@@ -16,6 +17,7 @@ import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.cancelledWhen
+import com.eignex.klause.util.earlierDeadline
 import com.eignex.klause.util.followStopControl
 import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.suppressing
@@ -56,7 +58,7 @@ internal class ResumableScoredMinimize(
     )
     private val params = if (!pausable) params0 else params0.copy(
         cancellation = cancelledWhen(
-            { listOfNotNull(globalToken.deadline(), slice.deadline).minOrNull() },
+            { earlierDeadline(globalToken.deadline(), slice.deadline) },
             { globalToken.workScheduled() },
             { globalToken.stopPolling },
         ) { globalToken() || slice.expired() || slicePause.isCancelled() },
@@ -103,25 +105,22 @@ internal class ResumableScoredMinimize(
         }
     }
 
-    override fun runSliceWithPause(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
+    override fun runSlice(
+        allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
         repaidWork = 0L
         done?.let { return it }
         check(!closed) { "search is closed" }
-        if (pause.isCancelled()) return null
-        globalToken = (lifetimeToken or global).bindStopControl()
+        if (allowance.pause.isCancelled()) return null
+        globalToken = (lifetimeToken or allowance.global).bindStopControl()
         if (!traversal.hasRootOutcome) {
-            val admitted = slice.begin(sliceMillis, sliceNodes)
+            val admitted = slice.begin(allowance.millis, allowance.nodes)
             repaidWork = slice.repaidWork
             if (!admitted) return null
         }
         traversal.fixedCancellationCadence = slice.workBounded
-        slicePause = pause
+        slicePause = allowance.pause
         try {
             while (true) {
                 when (val event = runUntilEvent()) {

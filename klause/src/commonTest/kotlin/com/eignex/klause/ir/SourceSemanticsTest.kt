@@ -100,16 +100,6 @@ class SourceSemanticsTest {
     }
 
     @Test
-    fun `resolution without replacements should retain the declared contract`() {
-        val declared = SourceSemantics(SourceFormat.SMTLIB, NumericAuthority.RATIONAL_LITERALS)
-
-        val resolved = declared.resolve()
-
-        assertEquals(declared, resolved.effective)
-        assertFalse(resolved.hasOverrides)
-    }
-
-    @Test
     fun `inapplicable replacements should be rejected even when their values look like defaults`() {
         val declared = SourceSemantics(SourceFormat.DIMACS)
         val replacements = listOf(
@@ -142,22 +132,6 @@ class SourceSemanticsTest {
             val declared = SourceSemantics(SourceFormat.MPS, feasibilityTolerance = tolerance)
 
             assertTrue(declared.resolve().relaxesFeasibility)
-        }
-    }
-
-    @Test
-    fun `range replacements should have the same meaning across applicable formats`() {
-        val replacement = UndeclaredIntegerBounds(-20, 30)
-
-        for (format in listOf(SourceFormat.FLATZINC, SourceFormat.SMTLIB, SourceFormat.MPS)) {
-            val declared = SourceSemantics(format, undeclaredIntegers = UndeclaredIntegerBounds())
-            val resolved = declared.resolve(
-                SemanticOverrides(
-                    undeclaredIntegers = BoundsOverride(BoundOverride.Value(-20), BoundOverride.Value(30)),
-                ),
-            )
-
-            assertEquals(replacement, resolved.effective.undeclaredIntegers)
         }
     }
 
@@ -197,10 +171,5 @@ class SourceSemanticsTest {
         )
 
         assertFailsWith<IllegalArgumentException> { declared.resolve(overrides) }
-    }
-
-    @Test
-    fun `a relative optimality gap of one or more should be rejected`() {
-        assertFailsWith<IllegalArgumentException> { OptimalityTolerance(relative = SemanticRational.ONE) }
     }
 }

@@ -310,17 +310,10 @@ internal class ElementConstState(
     private fun supports(state: PropagationState, side: Int, values: LongArray, atTrail: Int): IntArray? {
         val out = ReasonLiterals()
         val v = if (side == RESULT) idx else result
-        val d = state.domainAt(v, atTrail)
         val root = state.rootDomains[v]
-        var belowCited = false
-        var aboveCited = false
+        val once = BoundOnce(state, v, atTrail, state.domainAt(v, atTrail))
         fun cite(k: Long) {
-            if (k !in root) return
-            when {
-                k < d.min -> if (belowCited) return else belowCited = true
-                k > d.max -> if (aboveCited) return else aboveCited = true
-            }
-            out.add(state.exclusionLiteral(v, k, atTrail, d))
+            if (k in root) once.cite(k, out)
         }
         for (value in values) {
             if (side == RESULT) {

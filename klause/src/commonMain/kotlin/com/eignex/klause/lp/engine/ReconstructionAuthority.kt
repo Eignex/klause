@@ -90,6 +90,9 @@ internal enum class LpPointRejection {
     LOGICAL_BOUND,
 }
 
+internal val LpPointRejection.isStrictEndpoint: Boolean
+    get() = this == LpPointRejection.STRICT_COLUMN_ENDPOINT || this == LpPointRejection.STRICT_LOGICAL_ENDPOINT
+
 internal enum class ReconstructionPhase { INPUT, POINT, DUAL, RAY, SUPPORT, VIOLATION, VECTOR, BASIS, SCHEDULE }
 
 internal data class ReconstructionDualRejection(
@@ -223,11 +226,15 @@ internal class ReconstructionMeter(
     private fun admitIntegerBits(bits: Int) {
         maxBits = maxOf(maxBits, bits)
         if (bits > limits.maxBits) throw ReconstructionStop(ReconstructionDecline.BITS)
-        if (bits > 128) {
+        if (shortensPollInterval(bits)) {
             admittedUntil -= bits.toLong() / Long.SIZE_BITS
         }
-        storage(32L + (bits.toLong() + 7L) / 8L)
+        storage(integerBytes(bits))
     }
+
+    private fun shortensPollInterval(bits: Int): Boolean = bits > 128
+
+    private fun integerBytes(bits: Int): Long = 32L + (bits.toLong() + 7L) / 8L
 
     fun accountExportedInteger(value: Long) {
         step()
@@ -243,9 +250,25 @@ internal class ReconstructionMeter(
     }
 
     fun fraction(value: BigFraction): BigFraction {
-        integerBits(value.numeratorBitLength())
-        integerBits(value.denominatorBitLength())
+        if (value.isZero) chargeFraction(0, 1)
+        else chargeFraction(value.numeratorBitLength(), value.denominatorBitLength())
         return value
+    }
+
+    private fun chargeFraction(numerator: Int, denominator: Int) {
+        val bits = maxOf(numerator, denominator)
+        val bytes = integerBytes(numerator) + integerBytes(denominator)
+        // Each integer costs one width check and one storage charge. Keep their order at any stop boundary.
+        if (admittedUntil - work >= 4L && !shortensPollInterval(bits) &&
+            bits <= limits.maxBits && bytes <= limits.maxAllocation - allocation
+        ) {
+            work += 4L
+            allocation += bytes
+            maxBits = maxOf(maxBits, bits)
+        } else {
+            integerBits(numerator)
+            integerBits(denominator)
+        }
     }
 
     fun admitFixedBits(bits: Int) {
@@ -351,9 +374,10 @@ internal class ReconstructionAuthority private constructor(
                 column.toList()
             }.also { source?.retainReconstructionColumns(it) }
         } else {
-            for (column in retained) {
+            for (j in retained.indices) {
                 meter.step()
-                for ((_, value) in column) admit(value)
+                val column = retained[j]
+                for (i in column.indices) admit(column[i].second)
             }
             retained
         }

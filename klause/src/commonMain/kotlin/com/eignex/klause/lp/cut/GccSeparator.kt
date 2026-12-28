@@ -3,9 +3,7 @@ package com.eignex.klause.lp.cut
 import com.eignex.klause.factor.global.GlobalCardinality
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
-import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
@@ -22,18 +20,7 @@ internal class GccSeparator : CutSeparator {
             if (factor !is GlobalCardinality || !factor.closed || factor.presents.isNotEmpty()) continue
             val xs = factor.xs
             if (xs.size < 2 || xs.size > ctx.tuning.maxGccVars) continue
-            val cols = IntArray(xs.size)
-            var ok = true
-            for (k in xs.indices) {
-                val c = ctx.relaxation.intColOf[xs[k]]
-                if (c < 0) {
-                    ok = false
-                    break
-                }
-                cols[k] = c
-            }
-            if (!ok) continue
-
+            val cols = ctx.intColumns(xs) ?: continue
             val bounds = sumBounds(factor, xs.size, ctx.session, ctx.tuning.maxGccValues) ?: continue
             // Constant windows make the cut global; count variables only while their live intervals are declared.
             val countVars = factor.countVars
@@ -42,30 +29,7 @@ internal class GccSeparator : CutSeparator {
             } else {
                 countVars != null && liveIntervalsAreDeclared(ctx, countVars)
             }
-            var lpSum = 0.0
-            for (c in cols) lpSum += ctx.primalOf(c)
-            val violationTolerance = cutViolationTolerance(ctx.feasibilityTolerance)
-            val violatedLow = lpSum < bounds[0] - violationTolerance
-            val violatedHigh = lpSum > bounds[1] + violationTolerance
-            if (violatedLow || violatedHigh) {
-                val terms = SparseLongRow.take(cols, LongArray(cols.size) { 1L })
-                if (violatedLow) {
-                    cuts.add(
-                        ctx.withIntervalPremises(
-                            Cut(terms, Relation.GE, bounds[0], global),
-                            countVars ?: intArrayOf(),
-                        ),
-                    )
-                }
-                if (violatedHigh) {
-                    cuts.add(
-                        ctx.withIntervalPremises(
-                            Cut(terms, Relation.LE, bounds[1], global),
-                            countVars ?: intArrayOf(),
-                        ),
-                    )
-                }
-            }
+            ctx.addViolatedSums(cols, bounds[0], bounds[1], global, countVars ?: intArrayOf(), cuts)
         }
         return cuts
     }

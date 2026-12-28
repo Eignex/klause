@@ -139,6 +139,13 @@ class ExecutionOption<T> private constructor(
         OPEN_BRANCHING(OpenBranching.entries.joinToString("|") { it.id }),
     }
 
+    private class Declaration<V>(private val kind: ValueKind) {
+        operator fun invoke(
+            id: String, category: ExecutionOptionCategory, description: String, default: String,
+            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
+        ): ExecutionOption<V> = ExecutionOption(id, kind, category, description, default, scope, *more)
+    }
+
     internal val allowance: Boolean get() = kind == ValueKind.ALLOWANCE
 
     /** Tuning and resource settings, separate from source declarations. */
@@ -154,53 +161,14 @@ class ExecutionOption<T> private constructor(
         private val CAT_LOCAL_SEARCH = ExecutionOptionCategory.LOCAL_SEARCH
         private val CAT_ARITHMETIC = ExecutionOptionCategory.ARITHMETIC
 
-        private fun bool(
-            id: String, category: ExecutionOptionCategory, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
-        ) =
-            ExecutionOption<Boolean>(id, ValueKind.BOOLEAN, category, description, default, scope, *more)
-
-        private fun int(
-            id: String, category: ExecutionOptionCategory, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
-        ) =
-            ExecutionOption<Int>(id, ValueKind.INT, category, description, default, scope, *more)
-
-        private fun long(
-            id: String, category: ExecutionOptionCategory, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
-        ) =
-            ExecutionOption<Long>(id, ValueKind.LONG, category, description, default, scope, *more)
-
-        private fun positive(
-            id: String, category: ExecutionOptionCategory, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
-        ) =
-            ExecutionOption<Long>(id, ValueKind.POSITIVE_LONG, category, description, default, scope, *more)
-
-        private fun double(
-            id: String, category: ExecutionOptionCategory, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
-        ) =
-            ExecutionOption<Double>(id, ValueKind.DOUBLE, category, description, default, scope, *more)
-
-        private fun string(
-            id: String, category: ExecutionOptionCategory, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
-        ) =
-            ExecutionOption<String>(id, ValueKind.STRING, category, description, default, scope, *more)
-
-        private fun allowance(
-            id: String, category: ExecutionOptionCategory, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
-        ) =
-            ExecutionOption<Long?>(id, ValueKind.ALLOWANCE, category, description, default, scope, *more)
-
-        private fun axis(
-            id: String, category: ExecutionOptionCategory, description: String, default: String,
-            scope: ExecutionOptionScope, vararg more: ExecutionOptionScope,
-        ) =
-            ExecutionOption<List<AxisToken>>(id, ValueKind.SCALAR_AXIS, category, description, default, scope, *more)
+        private val bool = Declaration<Boolean>(ValueKind.BOOLEAN)
+        private val int = Declaration<Int>(ValueKind.INT)
+        private val long = Declaration<Long>(ValueKind.LONG)
+        private val positive = Declaration<Long>(ValueKind.POSITIVE_LONG)
+        private val double = Declaration<Double>(ValueKind.DOUBLE)
+        private val string = Declaration<String>(ValueKind.STRING)
+        private val allowance = Declaration<Long?>(ValueKind.ALLOWANCE)
+        private val axis = Declaration<List<AxisToken>>(ValueKind.SCALAR_AXIS)
 
         /** Stop after supported source or finite preparation without constructing search workers. */
         val dryRunPresolve: ExecutionOption<Boolean> = bool(
@@ -554,7 +522,7 @@ class ExecutionOption<T> private constructor(
         /** The `arms` execution setting. */
         val arms: ExecutionOption<Int> = int(
             "arms", CAT_PORTFOLIO,
-            "Total portfolio arm pool size (overrides auto-tuning from -p).", "max(6, 2 * cores)",
+            "Total portfolio arm pool size (overrides auto-tuning from -p).", "max(6, cores + 2)",
             PORTFOLIO, ARM_COUNTS,
         )
 

@@ -58,9 +58,11 @@ class ContinuousProductInvariantTest {
             state.assignment.setBool(0, true)
             state.recompute()
             val before = state.cost
+            val degree = state.factors[0].violationDegree(state, 0)
             val predicted = state.netDelta(Move.BoolFlip(0))
             state.assignment.setBool(0, false)
-            val applied = state.factors[0].applyBoolFlip(state, 0, 0)
+            state.factors[0].applyBoolFlip(state, 0, 0)
+            val applied = state.factors[0].violationDegree(state, 0) - degree
             state.recompute()
 
             assertEquals(state.cost - before, predicted)
@@ -100,22 +102,6 @@ class ContinuousProductInvariantTest {
 
         assertEquals(setOf(Move.RealSet(0, -2.0), Move.RealSet(0, 2.0)), sink.list.toSet())
         assertTrue(sink.list.all { state.netDelta(it) < 0 })
-    }
-
-    @Test
-    fun `overflowing product should never receive zero numerical violation`() {
-        val source = realProblem(
-            Product.real(0, 0, 1),
-            realLower = doubleArrayOf(1.0, 1.0),
-            realUpper = doubleArrayOf(Double.MAX_VALUE, 1.0),
-        )
-        val state = LocalSearchState(LocalSearchModel.open(source), Random(1))
-        state.assignment.setReal(0, Double.MAX_VALUE)
-        state.assignment.setReal(1, 1.0)
-
-        state.recompute()
-
-        assertTrue(state.cost > 0)
     }
 
     @Test

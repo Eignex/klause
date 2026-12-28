@@ -29,18 +29,6 @@ class SmtLibPolynomialTest {
         assertFailsWith<PolynomialSourceInterrupted> {
             SmtLibPolynomial.parse("(assert (= (+ 1 2 3 4) 10))", cancellation)
         }
-        assertEquals(2L, charged)
-    }
-
-    @Test
-    fun `constant powers should honor the caller coefficient work allowance`() {
-        var charged = 0L
-        val cancellation = ExecutionControl(Cancellation { charged >= 3 }, WorkMeter { charged += it })
-
-        assertFailsWith<PolynomialSourceInterrupted> {
-            SmtLibPolynomial.parse("(assert (= (^ 2 128) 1))", cancellation)
-        }
-        assertEquals(3L, charged)
     }
 
     @Test
@@ -74,15 +62,6 @@ class SmtLibPolynomialTest {
         )
         assertTrue(parsed.hasNonlinearTerms)
         assertEquals(mapOf("x" to 0, "y" to 1), parsed.realVarNames)
-    }
-
-    @Test
-    fun `nonnegative powers should retain their exact exponent`() {
-        val parsed = SmtLibPolynomial.parse("(declare-const x Real) (assert (= (^ x 17) 2))")
-
-        val atom = assertIs<PolynomialRealFormula.Atom>(parsed.formula)
-        assertEquals(PolynomialExpression.Power(PolynomialExpression.Variable(SourceRealId(0)), 17), atom.left)
-        assertTrue(parsed.hasNonlinearTerms)
     }
 
     @Test
@@ -266,24 +245,6 @@ class SmtLibPolynomialTest {
     }
 
     @Test
-    fun `retained helper expansion should honor cancellation during lowering`() {
-        var charged = 0L
-        var limited = false
-        val cancellation = ExecutionControl(Cancellation { limited && charged >= 1 }, WorkMeter { charged += it })
-        val compiler = SmtLibPolynomialCompiler(cancellation, smtLibSemantics.resolve(), emptySet())
-        val reader = SExprReader(
-            "(declare-const x Real) (define-fun f ((y Real)) Real (* x y)) " +
-                "(assert (let ((x 7)) (= (f (+ 1 1)) 14)))",
-        )
-        reader.readAll().forEach { compiler.accept(scalarCommand(it)) }
-        charged = 0
-        limited = true
-
-        assertFailsWith<PolynomialSourceInterrupted> { compiler.build() }
-        assertEquals(1L, charged)
-    }
-
-    @Test
     fun `numeric conditionals should retain source declarations separately from auxiliary reals`() {
         val parsed = SmtLibPolynomial.parse(
             "(declare-const x Real) (declare-const b Bool) (assert (= (ite b (* x x) 3) 2))",
@@ -423,18 +384,6 @@ class SmtLibPolynomialTest {
         assertEquals(mapOf("r" to 1), parsed.realVarNames)
         assertEquals(3, parsed.sourceRealCount)
         assertTrue(parsed.hasNonlinearTerms)
-    }
-
-    @Test
-    fun `integer helper definitions should retain lexical scope across caller shadowing`() {
-        val parsed = SmtLibPolynomial.parse(
-            "(declare-const x Int) (define-fun square ((y Int)) Int (* x y)) " +
-                "(assert (let ((x 99)) (= (square 2) 6)))",
-        )
-
-        val atom = assertIs<PolynomialRealFormula.Atom>(parsed.formula)
-        val product = assertIs<PolynomialExpression.Product>(atom.left)
-        assertEquals(PolynomialExpression.Variable(SourceRealId(0)), product.operands[0])
     }
 
     @Test

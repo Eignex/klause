@@ -1,10 +1,6 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.arithmetic.real.ExactRealArithmetic
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
-import com.eignex.klause.arithmetic.transcendental.TranscendentalInterrupted
-import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
@@ -38,7 +34,17 @@ internal fun SourcePolynomialFunction.valueBounds(
     if (exact != null) return RationalInterval(exact, exact)
     if (stop()) return null
     if (decided == null) return evaluateBinary(argument, stop)
-    return refineOutwardBounds(argument, stop, decided) ?: binary
+    return refineBounds(stop, SOURCE_ENCLOSURE_INITIAL_TERMS, decided = decided) { arithmetic, terms ->
+        evaluate(
+            RationalEnclosure.point(argument),
+            RationalEnclosure.point(BigFraction.ZERO),
+            RationalEnclosure.point(BigFraction.ONE),
+            stop,
+            scalar = { RationalEnclosure.point(it) },
+            add = { a, b -> arithmetic.add(a, b).roundedOutward(terms, arithmetic) },
+            multiply = { a, b -> arithmetic.multiply(a, b).roundedOutward(terms, arithmetic) },
+        ) ?: return binary
+    } ?: binary
 }
 
 internal fun exactWitnessPower(base: BigFraction, degree: BigInt, stop: ExecutionControl): BigFraction? {
@@ -73,8 +79,8 @@ internal fun SourcePolynomialFunction.permitsRecession(
     val argument = base?.let(values::get) ?: BigFraction.ZERO
     val expected = evaluateExact(argument, stop) ?: return false
     val expectedStep = (coefficients[BIG_ONE] ?: BigFraction.ZERO) * baseStep
-    val absolute = tolerance?.absolute?.let { BigFraction.of(it.numerator, it.denominator) } ?: BigFraction.ZERO
-    val relative = tolerance?.relative?.let { BigFraction.of(it.numerator, it.denominator) } ?: BigFraction.ZERO
+    val absolute = tolerance?.absolute?.fraction() ?: BigFraction.ZERO
+    val relative = tolerance?.relative?.fraction() ?: BigFraction.ZERO
     return LinearRayValue(values[result], direction[result])
         .withinValueBand(LinearRayValue(expected, expectedStep), absolute, relative)
 }
@@ -101,57 +107,6 @@ private fun SourcePolynomialFunction.evaluateBinary(
         BigFraction::outwardInterval, FloatInterval::outwardSum, FloatInterval::outwardProduct) ?: return null
     return RationalInterval(requireNotNull(BigFraction.ofDouble(binary.lo)),
         requireNotNull(BigFraction.ofDouble(binary.hi)))
-}
-
-private fun SourcePolynomialFunction.refineOutwardBounds(
-    argument: BigFraction,
-    stop: ExecutionControl,
-    decided: (RationalInterval) -> Boolean,
-): RationalInterval? {
-    val arithmetic = TranscendentalArithmetic(stop)
-    var last: RationalInterval? = null
-    var terms = SOURCE_ENCLOSURE_INITIAL_TERMS
-    return try {
-        while (true) {
-            val precision = 3L * terms + 20L
-            val enclosed = evaluate(
-                RationalEnclosure.point(argument),
-                RationalEnclosure.point(BigFraction.ZERO),
-                RationalEnclosure.point(BigFraction.ONE),
-                stop,
-                scalar = { RationalEnclosure.point(it) },
-                add = { a, b -> arithmetic.add(a, b).outwardRound(precision, arithmetic) },
-                multiply = { a, b -> arithmetic.multiply(a, b).outwardRound(precision, arithmetic) },
-            ) ?: return null
-            val interval = RationalInterval(enclosed.lower, enclosed.upper)
-            last = interval
-            if (decided(interval) || terms > ExactRealArithmetic.MAX_ENCLOSURE_TERMS / 2) return interval
-            terms *= 2
-        }
-        @Suppress("UNREACHABLE_CODE")
-        last
-    } catch (_: TranscendentalInterrupted) {
-        null
-    } catch (_: TranscendentalResourceLimit) {
-        last
-    }
-}
-
-private fun RationalEnclosure.outwardRound(
-    precision: Long,
-    arithmetic: TranscendentalArithmetic,
-): RationalEnclosure {
-    fun round(value: BigFraction, upper: Boolean): BigFraction {
-        val numBits = value.numeratorBitLength()
-        val denBits = value.denominatorBitLength()
-        if (value.isZero || denBits <= precision) return value
-        val shift = precision + denBits - numBits
-        val grid = arithmetic.dyadicGrid(shift)
-        val scaled = arithmetic.multiply(value, grid)
-        val rounded = if (upper) scaled.ceil() else scaled.floor()
-        return arithmetic.divide(rounded, grid)
-    }
-    return RationalEnclosure(round(lower, upper = false), round(upper, upper = true))
 }
 
 private inline fun <T> SourcePolynomialFunction.evaluate(

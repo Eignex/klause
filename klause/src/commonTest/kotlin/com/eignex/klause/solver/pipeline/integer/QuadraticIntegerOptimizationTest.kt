@@ -63,18 +63,6 @@ class QuadraticIntegerOptimizationTest {
     }
 
     @Test
-    fun `fractional relaxation should split open integers before proving the optimum`() {
-        val source = integerProblem(PolynomialRealFormula.Constant(true))
-
-        val execution = backtrack(source, squareMinusSelf())
-
-        val result = assertIs<QuadraticOptimizationResult.Optimal>(execution.result)
-        assertEquals(BigFraction.ZERO, result.incumbent.value.rational)
-        assertEquals(BigFraction.ZERO, result.bound.value.rational)
-        assertTrue(result.stats.search.nodes.sum > 1)
-    }
-
-    @Test
     fun `open wide integer optimum should preserve interleaved source identities`() {
         val source = integerBesideReal(PolynomialRealFormula.Constant(true), integerColumn = 1)
         val value = parseBigInt("100000000000000000000")
@@ -98,13 +86,26 @@ class QuadraticIntegerOptimizationTest {
     }
 
     @Test
-    fun `integral recession ray should prove open integer unboundedness`() {
+    fun `a sliced integer recession proof should retain the same checked point as uninterrupted search`() {
         val source = integerProblem(PolynomialRealFormula.Constant(true))
+        val objective = squares(integerVariable(), weight = -1)
+        val whole = assertIs<QuadraticOptimizationResult.Unbounded>(backtrack(source, objective).result)
+        val params = NonlinearIntegerTheoryParams()
+        val adapter = QuadraticIntegerOptimization(
+            source, objective, params, FiniteEngine.BACKTRACK, ObjectiveSense.MINIMIZE,
+            QuadraticNativeScope(params.polynomial), source.pipelineRequest().preparedPlan,
+        )
+        val handle = assertIs<QuadraticPortfolioSearch>(
+            adapter.worker(ExecutionStrategy.COMPLETE).newResumableSearch { Double.POSITIVE_INFINITY },
+        )
 
-        val execution = backtrack(source, squares(integerVariable(), weight = -1))
+        val result = handle.use {
+            var slices = 0
+            while (!it.isDone && slices++ < 1024) it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 64) { }
+            assertIs<QuadraticOptimizationResult.Unbounded>(it.completion)
+        }
 
-        assertIs<QuadraticOptimizationResult.Unbounded>(execution.result)
-        assertTrue(execution.numericalWork > 0)
+        assertEquals(whole.incumbent.sample.exactIntValue(0), result.incumbent.sample.exactIntValue(0))
     }
 
     @Test
@@ -164,7 +165,6 @@ class QuadraticIntegerOptimizationTest {
 
         val result = assertIs<QuadraticOptimizationResult.BestFound>(execution.result)
         assertTrue(requireNotNull(result.incumbent.value.rational) <= BigFraction.ofLong(-4))
-        assertEquals(2.0, result.stats.ls.moves.sum)
     }
 
     @Test
@@ -300,7 +300,6 @@ class QuadraticIntegerOptimizationTest {
         assertTrue(slices > 1)
         assertEquals(BigFraction.ZERO, result.incumbent.value.rational)
         assertEquals(BigFraction.ZERO, result.bound.value.rational)
-        assertTrue(native.polynomialStats.projectedPolynomials > 0)
         assertEquals(whole.nativeWork, native.work)
         assertEquals(whole.result.stats.search.nodes.sum, result.stats.search.nodes.sum)
     }

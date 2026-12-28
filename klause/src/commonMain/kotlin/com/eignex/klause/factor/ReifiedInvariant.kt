@@ -5,7 +5,7 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
-import com.eignex.klause.localsearch.forEachCandidate
+import com.eignex.klause.localsearch.firstCandidate
 import com.eignex.util.collections.IntHashSet
 
 internal class ReifiedInvariant(
@@ -18,14 +18,6 @@ internal class ReifiedInvariant(
     private val bodyInts: IntArray = body.intVars
     private val bodyBoolSet: IntHashSet = IntHashSet(bodyBools.size).also { set ->
         for (v in bodyBools) set.add(v)
-    }
-
-    internal fun bodyHoldsNow(state: LocalSearchState, factorId: Int): Boolean =
-        !bodyInvariant.isViolated(state, factorId)
-
-    internal fun bodyResidualNow(state: LocalSearchState, factorId: Int, softCap: Int): Int {
-        val deg = bodyInvariant.violationDegree(state, factorId)
-        return minOf(deg, softCap)
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
@@ -49,11 +41,8 @@ internal class ReifiedInvariant(
         }
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val aux = state.assignment.boolValue(auxBoolVar)
-        return degreeChange(state, factorId, auxBefore = aux, auxAfter = aux) {
-            bodyInvariant.applyIntSet(state, factorId, intVar, oldValue)
-        }
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        bodyInvariant.applyIntSet(state, factorId, intVar, oldValue)
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -63,11 +52,8 @@ internal class ReifiedInvariant(
         }
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        val aux = state.assignment.boolValue(auxBoolVar)
-        return degreeChange(state, factorId, auxBefore = aux xor (boolVar == auxBoolVar), auxAfter = aux) {
-            if (boolVar in bodyBoolSet) bodyInvariant.applyBoolFlip(state, factorId, boolVar) else 0
-        }
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        if (boolVar in bodyBoolSet) bodyInvariant.applyBoolFlip(state, factorId, boolVar)
     }
 
     private inline fun degreeChange(
@@ -100,10 +86,7 @@ internal class ReifiedInvariant(
             for (v in bodyInts) {
                 state.checkScoringWork()
                 val cur = state.assignment.intValue(v)
-                var pick: Long? = null
-                state.rootDomains[v].forEachCandidate(state.rng, state.tuning.wideDomainDraws) { candidate ->
-                    if (pick == null && candidate != cur) pick = candidate
-                }
+                val pick = state.rootDomains[v].firstCandidate(state) { it != cur }
                 pick?.let { sink.addChannelingIntSet(state, v, it) }
             }
         }

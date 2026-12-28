@@ -26,15 +26,8 @@ import com.eignex.klause.stats.LpStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 
-/** [lpHarvestReporting]'s transformed [problem] paired with its report and LP telemetry. */
-class LpHarvestResult(
-    /** Problem after the root harvest's sound reductions. */
-    val problem: BakedProblem,
-    /** Reductions the root harvest contributed. */
-    val report: LpHarvestReport,
-    /** LP work spent by the root harvest, including a no-op harvest. */
-    val stats: LpStats = LpStats(),
-)
+// The problem after a root harvest, the reductions it contributed and the LP work it spent, a no-op harvest included.
+internal class LpHarvestResult(val problem: BakedProblem, val report: LpHarvestReport, val stats: LpStats)
 
 internal class LpRootInfeasibleResult(val infeasible: Boolean, val stats: LpStats)
 
@@ -51,16 +44,15 @@ internal fun lpRootInfeasibleReporting(
     lpTuning: LpTuning = LpTuning.DEFAULT,
 ): LpRootInfeasibleResult {
     val sink = SolveStatsSink(backend = "lp-root-feasibility", lpProbeRoute = LpRoute.ROOT)
-    val params = LpParams(
-        lpPlan = plan,
-        cancellation = cancellation,
-        randomSeed = randomSeed,
-    ).withTuning(lpTuning)
+    val params = rootParams(plan, cancellation, randomSeed, lpTuning)
     val infeasible = onRootEngine(problem, objective, params, sink, numericalLp, projections) { engine ->
         engine.rootLpInfeasibleNoBake(cancellation)
     } ?: false
     return LpRootInfeasibleResult(infeasible, sink.snapshot().lp)
 }
+
+private fun rootParams(plan: LpPlan, cancellation: ExecutionControl, randomSeed: Long?, tuning: LpTuning): LpParams =
+    LpParams(lpPlan = plan, cancellation = cancellation, randomSeed = randomSeed).withTuning(tuning)
 
 // Runs [body] on an engine for the root relaxation of [problem] once it is prepared. Null when cancelled first.
 private inline fun <T : Any> onRootEngine(
@@ -112,11 +104,7 @@ internal fun lpRootBoundsReporting(
     lpTuning: LpTuning = LpTuning.DEFAULT,
 ): LpRootBoundsResult {
     val sink = SolveStatsSink(backend = "lp-obbt", lpProbeRoute = LpRoute.ROOT)
-    val params = LpParams(
-        lpPlan = plan,
-        cancellation = cancellation,
-        randomSeed = randomSeed,
-    ).withTuning(lpTuning)
+    val params = rootParams(plan, cancellation, randomSeed, lpTuning)
     val shaved = onRootEngine(problem, objective, params, sink, numericalLp, projections) { engine ->
         engine.rootLpBoundsNoBake(cancellation, minimumSpan, maxFruitlessColumns)
     }.orEmpty()
@@ -153,37 +141,23 @@ internal fun lpRootBoundsReporting(
     )
 }
 
-/**
- * Fold the LP relaxation's proven reductions into [problem] permanently, sharing one root-LP build:
- *  - a certified-infeasible root relaxation turns [problem] into a proven contradiction;
- *  - [LpEngine.shaveVariableBounds] proves integer bounds tighter than declared;
- *  - [LpEngine.shaveObjectiveLb] proves a lower bound on a single ascending objective variable;
- *  - [LpEngine.redundantConstraintReductions] drops or narrows redundant rows and
- *    [LpEngine.impliedEqualities] appends implied equalities.
- *
- * As a `Problem -> Problem` transform, the tightened domains reach every backend and later presolve passes.
- * Every shaved bound is backed by an infeasibility proof, so only values no solution can take are removed.
- *
- * Reduced-cost fixing is not harvested: it is valid only relative to an incumbent, and a transform has no
- * channel to retain that incumbent, so folding it in could discard the optimum itself.
- *
- * Probes beyond root infeasibility need variable or objective shaving enabled and a relaxation within
- * the harvest relaxation cost cap; otherwise the result carries [problem] unchanged.
- * The report covers the harvest's own effect, isolated from the surrounding passes.
- */
-fun lpHarvestReporting(
-    problem: BakedProblem,
-    objective: LinearObjective,
-    plan: LpPlan,
-    bakeConfig: BakeConfig = BakeConfig.NONE,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-    randomSeed: Long? = null,
-    numericalLp: Boolean = false,
-): LpHarvestResult = lpHarvestInternal(
-    problem, objective, plan, bakeConfig, cancellation, randomSeed, numericalLp,
-)
-
-internal fun lpHarvestInternal(
+// Fold the LP relaxation's proven reductions into `problem` permanently, sharing one root-LP build:
+//  - a certified-infeasible root relaxation turns `problem` into a proven contradiction;
+//  - `LpEngine.shaveVariableBounds` proves integer bounds tighter than declared;
+//  - `LpEngine.shaveObjectiveLb` proves a lower bound on a single ascending objective variable;
+//  - `LpEngine.redundantConstraintReductions` drops or narrows redundant rows and
+//    `LpEngine.impliedEqualities` appends implied equalities.
+//
+// As a `Problem -> Problem` transform, the tightened domains reach every backend and later presolve passes.
+// Every shaved bound is backed by an infeasibility proof, so only values no solution can take are removed.
+//
+// Reduced-cost fixing is not harvested: it is valid only relative to an incumbent, and a transform has no
+// channel to retain that incumbent, so folding it in could discard the optimum itself.
+//
+// Probes beyond root infeasibility need variable or objective shaving enabled and a relaxation within
+// the harvest relaxation cost cap; otherwise the result carries `problem` unchanged.
+// The report covers the harvest's own effect, isolated from the surrounding passes.
+internal fun lpHarvestReporting(
     problem: BakedProblem,
     objective: LinearObjective,
     plan: LpPlan,
@@ -197,11 +171,7 @@ internal fun lpHarvestInternal(
     // runs far past the presolve budget, and the engine polls only the cancellation `LpParams` hands it.
     val sink = SolveStatsSink(backend = "lp-harvest", lpProbeRoute = LpRoute.ROOT)
     fun unchanged(report: LpHarvestReport = LpHarvestReport()) = LpHarvestResult(problem, report, sink.snapshot().lp)
-    val params = LpParams(
-        lpPlan = plan,
-        cancellation = cancellation,
-        randomSeed = randomSeed,
-    ).withTuning(lpTuning)
+    val params = rootParams(plan, cancellation, randomSeed, lpTuning)
     return onRootEngine(
         problem, objective, params, sink, numericalLp, problem.factorProjections, eagerSourcePreparation = true,
     ) { engine ->

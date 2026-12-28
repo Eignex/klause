@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.bool.internals.reifiedDegree
+import com.eignex.klause.factor.compressExcess
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.ir.IntegralConstants
 import com.eignex.klause.ir.LinearOp
@@ -295,11 +296,7 @@ internal class FloatLinearInvariant private constructor(
         val miss = shortfall(hi, lo, tol, u)
         if (miss == 0.0) return 0
         if (!miss.isFinite()) return compressViolation(Long.MAX_VALUE, softCap)
-        val units = ceil(miss / u)
-        return compressViolation(
-            if (units >= Long.MAX_VALUE.toDouble()) Long.MAX_VALUE else maxOf(1L, units.toLong()),
-            softCap,
-        )
+        return compressExcess(miss, u, softCap)
     }
 
     private fun degree(sum: CompensatedDoubleSum, active: Boolean, state: LocalSearchState): Int {
@@ -348,16 +345,11 @@ internal class FloatLinearInvariant private constructor(
         return degree(acc.candidate, active, state) - state.factorDegree[factorId]
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val c = intCoeff(intVar)
-        if (c == 0.0) return 0
-        val acc = sumOf(state, factorId)
-        val active = isActive(state)
-        val before = degree(acc.sum, active, state)
-        val oldTerm = c * oldValue.toDouble()
+        if (c == 0.0) return
         val newTerm = c * state.assignment.intValue(intVar).toDouble()
-        commitStep(state, factorId, acc, oldTerm, newTerm)
-        return degree(acc.sum, active, state) - before
+        commitStep(state, factorId, sumOf(state, factorId), c * oldValue.toDouble(), newTerm)
     }
 
     override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int {
@@ -372,16 +364,11 @@ internal class FloatLinearInvariant private constructor(
         return degree(acc.candidate, active, state) - state.factorDegree[factorId]
     }
 
-    override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double): Int {
+    override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double) {
         val c = realCoeff(realVar)
-        if (c == 0.0) return 0
-        val acc = sumOf(state, factorId)
-        val active = isActive(state)
-        val before = degree(acc.sum, active, state)
-        val oldTerm = c * oldValue
+        if (c == 0.0) return
         val newTerm = c * state.assignment.realValue(realVar)
-        commitStep(state, factorId, acc, oldTerm, newTerm)
-        return degree(acc.sum, active, state) - before
+        commitStep(state, factorId, sumOf(state, factorId), c * oldValue, newTerm)
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -397,15 +384,9 @@ internal class FloatLinearInvariant private constructor(
         }
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
         val (removed, added) = boolStep(state, boolVar, alreadyFlipped = true)
-        if (boolVar != activatorVar && removed == added) return 0
-        val acc = sumOf(state, factorId)
-        val activeNow = isActive(state)
-        val activeBefore = if (boolVar == activatorVar) !activeNow else activeNow
-        val before = degree(acc.sum, activeBefore, state)
-        if (removed != added) commitStep(state, factorId, acc, removed, added)
-        return degree(acc.sum, activeNow, state) - before
+        if (removed != added) commitStep(state, factorId, sumOf(state, factorId), removed, added)
     }
 
     private fun commitStep(
@@ -611,16 +592,14 @@ internal class FloatLinearInvariant private constructor(
         fun ofFloatStorage(factor: Linear, storage: LinearStorage.Float64): FloatLinearInvariant {
             val boolCount = factor.boolLits.size
             val boolCoeffs = DoubleArray(boolCount) { storage.discreteCoefficients.at(it) }
-            val rawIntCoeffs = DoubleArray(factor.vars.size) { storage.discreteCoefficients.at(boolCount + it) }
-            val rawRealCoeffs = storage.realCoefficients.toDoubleArray()
-            val (ints, intCoeffs) = coalesce(factor.vars, rawIntCoeffs)
-            val (reals, realCoeffs) = coalesce(factor.realVars, rawRealCoeffs)
+            val intCoeffs = DoubleArray(factor.vars.size) { storage.discreteCoefficients.at(boolCount + it) }
+            val realCoeffs = storage.realCoefficients.toDoubleArray()
             return FloatLinearInvariant(
                 boolLits = factor.boolLits,
                 boolCoeffs = boolCoeffs,
-                intVars = ints,
+                intVars = factor.vars,
                 intCoeffs = intCoeffs,
-                realVars = reals,
+                realVars = factor.realVars,
                 realCoeffs = realCoeffs,
                 op = if (storage.isRange) LinearOp.EQ else factor.op,
                 bound = if (storage.isRange) 0.0 else storage.primaryConstants.bound,
@@ -628,7 +607,7 @@ internal class FloatLinearInvariant private constructor(
                 reification = factor.reification,
                 activatorLit = factor.activatorLit,
                 interval = if (storage.isRange) storage.intervalOrNull else null,
-                toleranceMode = if (reals.isEmpty()) ToleranceMode.STRICT_ZERO else ToleranceMode.NUMERICAL,
+                toleranceMode = if (factor.realVars.isEmpty()) ToleranceMode.STRICT_ZERO else ToleranceMode.NUMERICAL,
             )
         }
 
@@ -652,10 +631,8 @@ internal class FloatLinearInvariant private constructor(
             }
             fun scaled(v: BigInt): Double = BigFraction.of(v, maximum).toDouble()
             val boolCoeffs = DoubleArray(boolCount) { scaled(constants.exactCoeff(it)) }
-            val rawIntCoeffs = DoubleArray(intCount) { scaled(constants.exactCoeff(boolCount + it)) }
-            val rawRealCoeffs = DoubleArray(realCount) { scaled(constants.exactCoeff(boolCount + intCount + it)) }
-            val (ints, intCoeffs) = coalesce(factor.vars, rawIntCoeffs)
-            val (reals, realCoeffs) = coalesce(factor.realVars, rawRealCoeffs)
+            val intCoeffs = DoubleArray(intCount) { scaled(constants.exactCoeff(boolCount + it)) }
+            val realCoeffs = DoubleArray(realCount) { scaled(constants.exactCoeff(boolCount + intCount + it)) }
             val scaledInterval = interval?.let {
                 LinearRowSet.Interval(
                     lower = it.lower?.let(::scaled),
@@ -667,9 +644,9 @@ internal class FloatLinearInvariant private constructor(
             return FloatLinearInvariant(
                 boolLits = factor.boolLits,
                 boolCoeffs = boolCoeffs,
-                intVars = ints,
+                intVars = factor.vars,
                 intCoeffs = intCoeffs,
-                realVars = reals,
+                realVars = factor.realVars,
                 realCoeffs = realCoeffs,
                 op = if (scaledInterval != null) LinearOp.EQ else factor.op,
                 bound = if (scaledInterval != null) 0.0 else scaled(constants.exactBound),
@@ -679,25 +656,6 @@ internal class FloatLinearInvariant private constructor(
                 interval = scaledInterval,
                 toleranceMode = ToleranceMode.EXACT_ROUNDING,
             )
-        }
-
-        private fun coalesce(vars: IntArray, coeffs: DoubleArray): Pair<IntArray, DoubleArray> {
-            if (vars.size <= 1) return vars to coeffs
-            val map = LinkedHashMap<Int, Double>(vars.size)
-            for (i in vars.indices) {
-                val v = vars[i]
-                map[v] = (map[v] ?: 0.0) + coeffs[i]
-            }
-            if (map.size == vars.size) return vars to coeffs
-            val outVars = IntArray(map.size)
-            val outCoeffs = DoubleArray(map.size)
-            var idx = 0
-            for ((v, c) in map) {
-                outVars[idx] = v
-                outCoeffs[idx] = c
-                idx++
-            }
-            return outVars to outCoeffs
         }
 
         private fun twoSumIntoCandidate(acc: FloatSum, delta1: Double, delta2: Double): Boolean {
@@ -731,24 +689,11 @@ internal class RealProductInvariant(
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int =
         if (intVar == intOperand) current(state, newValue) - state.factorDegree[factorId] else 0
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int =
-        if (intVar == intOperand) current(state) - current(state, oldValue) else 0
-
     override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int {
         val k = state.assignment.intValue(intOperand)
         val x = if (realVar == realOperand) newValue else state.assignment.realValue(realOperand)
         val y = if (realVar == result) newValue else state.assignment.realValue(result)
         return degree(k, x, y, state.violationSoftCap, state.realSolveTolerance) - state.factorDegree[factorId]
-    }
-
-    override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double): Int {
-        val k = state.assignment.intValue(intOperand)
-        val x = state.assignment.realValue(realOperand)
-        val y = state.assignment.realValue(result)
-        val oldX = if (realVar == realOperand) oldValue else x
-        val oldY = if (realVar == result) oldValue else y
-        return degree(k, x, y, state.violationSoftCap, state.realSolveTolerance) -
-            degree(k, oldX, oldY, state.violationSoftCap, state.realSolveTolerance)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

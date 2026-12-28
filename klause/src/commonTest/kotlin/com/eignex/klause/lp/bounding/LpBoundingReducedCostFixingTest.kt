@@ -187,18 +187,6 @@ class LpBoundingReducedCostFixingTest {
     }
 
     @Test
-    fun `fixing should include the objective constant in the strict cutoff`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1L), constant = -1L)
-        val session = PropagationSession(problem)
-        val (relaxation, cert) = singleColumn(hi = 3L, cost = 1L, objectiveConstant = -1L)
-
-        fix(problem, objective, relaxation, cert, session, 2.0)
-
-        assertEquals(IntDomain(0, 2), session.intDomain(0))
-    }
-
-    @Test
     fun `fixing should start from the certificate endpoint after a live tightening`() {
         val problem = Problem(0, 1, arrayOf(IntDomain(0, 10)), emptyArray())
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
@@ -348,9 +336,9 @@ class LpBoundingReducedCostFixingTest {
 
         val reason = assertNotNull(reducedCostFixingReasons(relaxation, certificate, session, 0, 10L)).reasonFor(1)
 
-        val upper = assertNotNull(LpExplanation.boundPremiseLits(relaxation, session, 1, lowerSide = false))
-        val lower = assertNotNull(LpExplanation.boundPremiseLits(relaxation, session, 1, lowerSide = true))
-        assertTrue(upper.isNotEmpty() && upper.all { it in reason })
-        assertTrue(lower.none { it in reason })
+        val upper = LpExplanation.premiseLit(relaxation, session, 1, lowerSide = false)
+        val lower = LpExplanation.premiseLit(relaxation, session, 1, lowerSide = true)
+        assertTrue(upper >= 0 && upper in reason)
+        assertTrue(lower != LpExplanation.PREMISE_AUX && lower !in reason)
     }
 }

@@ -23,7 +23,7 @@ internal fun readSmtCommands(source: CharSource): List<SExpr> = try {
 internal fun embeddedSmtObjectiveSense(commands: List<SExpr>): ObjectiveSense? {
     for (expression in commands) {
         val list = expression as? SExpr.SList ?: continue
-        val head = (list.items.firstOrNull() as? SExpr.Atom)?.text ?: continue
+        val head = list.headText ?: continue
         when (head) {
             "exit" -> return null
             "minimize" -> return ObjectiveSense.MINIMIZE
@@ -45,14 +45,23 @@ internal fun prepareSmtDocument(
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     return try {
         val captured = captureSmtSource(commands, cancellation)
+        cancellation.polynomialSourceCheckpoint(1)
         val polymorphic = reduceSmtPolymorphism(captured, cancellation)
+        cancellation.polynomialSourceCheckpoint(1)
         val datatypes = exposeSmtGroundDatatypes(polymorphic, cancellation)
+        cancellation.polynomialSourceCheckpoint(1)
         val exposed = if (needsSmtGroundExposure(datatypes, cancellation)) {
             exposeSmtGroundFunctions(datatypes, cancellation)
         } else datatypes
+        cancellation.polynomialSourceCheckpoint(1)
         val arrays = reduceSmtGroundArrays(exposed, cancellation)
-        val ground = reduceSmtGroundFunctions(finishSmtGroundDatatypes(arrays, cancellation), cancellation)
+        cancellation.polynomialSourceCheckpoint(1)
+        val finishedDatatypes = finishSmtGroundDatatypes(arrays, cancellation)
+        cancellation.polynomialSourceCheckpoint(1)
+        val ground = reduceSmtGroundFunctions(finishedDatatypes, cancellation)
+        cancellation.polynomialSourceCheckpoint(1)
         val reduction = lowerSmtBitVectors(ground, cancellation)
+        cancellation.polynomialSourceCheckpoint(1)
         val problem = lowerSmtReduction(
             reduction, unboundedIntLo, unboundedIntHi, settings, cancellation, semantics, boundCancellation,
         )
@@ -84,6 +93,7 @@ internal fun lowerSmtReduction(
     boundCancellation: ExecutionControl = cancellation,
     arithmeticReduced: Boolean = false,
 ): SmtLibProblem {
+    cancellation.polynomialSourceCheckpoint(1)
     val capture = SmtScalarCapture(reduction, cancellation)
     val result = try {
         if (reduction.original?.hasRealFunction == true) {
@@ -98,6 +108,7 @@ internal fun lowerSmtReduction(
                 .sourceProblem(semantics, settings)
         } catch (_: UnsupportedSmtException) {
             if (arithmeticReduced) throw factorFailure
+            cancellation.polynomialSourceCheckpoint(1)
             val arithmetic = reduceSmtArithmetic(reduction, cancellation)
             return lowerSmtReduction(arithmetic, unboundedIntLo, unboundedIntHi, settings,
                 cancellation, semantics, boundCancellation, arithmeticReduced = true)
@@ -141,6 +152,7 @@ private fun captureFactors(
         cancellation.polynomialSourceCheckpoint(1)
         builder.accept(command)
     }
+    cancellation.polynomialSourceCheckpoint(1)
     if (builder.objectiveSpec == null) return builder.build()
     val objective = try {
         captureSmtFormula(commands, cancellation, semantics, semanticDeclarations, objectiveOnly = true).also {

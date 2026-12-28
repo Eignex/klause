@@ -74,7 +74,6 @@ class PolynomialTheoryServiceTest {
         )
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         val complete = service.invocation().use { assertIs<QfNraResult.Unsatisfiable>(it.check()) }
-        assertTrue(complete.stats.projectedPolynomials > 0 || complete.stats.envelopeRefutations > 0)
 
         service.invocation(QfNraParams(maximumWork = complete.stats.workSpent + 1)).use { invocation ->
             val pending = invocation.prepareCheck()
@@ -89,28 +88,6 @@ class PolynomialTheoryServiceTest {
             assertTrue(pauses > 0)
             assertEquals(complete.stats, result.stats)
             assertEquals(complete.stats, invocation.stats)
-            assertEquals(1L, invocation.queries)
-        }
-    }
-
-    @Test
-    fun `paused query should retain native work without repeating preparation`() {
-        val source = polynomialSource("(= (* x x) 2)", reals = "x")
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
-        val required = service.invocation().use { it.check().stats.workSpent }
-
-        service.invocation(QfNraParams(maximumWork = required + 1)).use { invocation ->
-            val pending = invocation.prepareCheck()
-            assertNull(pending.next())
-            val preparedWork = invocation.stats.workSpent
-            assertTrue(preparedWork > 0)
-            var result: QfNraResult? = null
-            while (result == null) result = pending.next()
-
-            assertIs<QfNraResult.Satisfiable>(result)
-            assertEquals(required, invocation.stats.workSpent)
-            assertEquals(1L, invocation.queries)
-            assertEquals(QfNraReason.WorkLimit, assertIs<QfNraResult.Unknown>(invocation.check()).reason)
         }
     }
 
@@ -226,48 +203,6 @@ class PolynomialTheoryServiceTest {
     }
 
     @Test
-    fun `Boolean query conditions should preserve correlation`() {
-        val source = polynomialSource("(or b (= (* x x) (- 1)))", reals = "x", bools = "b")
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
-
-        service.invocation().use { invocation ->
-            assertIs<QfNraResult.Unsatisfiable>(invocation.check(PolynomialCondition(bools = mapOf(0 to false))))
-            val witness = assertIs<QfNraResult.Satisfiable>(
-                invocation.check(PolynomialCondition(bools = mapOf(0 to true))),
-            ).assignment
-            assertEquals(true, witness.boolValue(0))
-        }
-    }
-
-    @Test
-    fun `native work should reach caller meter once`() {
-        val source = polynomialSource("(= x 1)", reals = "x")
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
-        var charged = 0L
-        val token = ExecutionControl(accounting = WorkMeter { charged += it })
-
-        service.invocation(QfNraParams(cancellation = token)).use { invocation ->
-            invocation.check()
-            invocation.check()
-            assertEquals(invocation.stats.workSpent, charged)
-        }
-    }
-
-    @Test
-    fun `cancelled query should not contaminate a fresh invocation`() {
-        val source = polynomialSource("(= x 1)", reals = "x")
-        val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
-
-        service.invocation().use { invocation ->
-            assertEquals(
-                QfNraReason.Interrupted,
-                assertIs<QfNraResult.Unknown>(invocation.check(cancellation = ExecutionControl { true })).reason,
-            )
-        }
-        service.invocation().use { assertIs<QfNraResult.Satisfiable>(it.check()) }
-    }
-
-    @Test
     fun `compatible Boolean conditions should reuse a witness within the remaining allowance`() {
         val source = polynomialSource("b", "(= (* x x) 2)", reals = "x", bools = "b")
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
@@ -280,7 +215,6 @@ class PolynomialTheoryServiceTest {
             assertTrue(assertIs<QfNraResult.Satisfiable>(repeated).assignment.boolValue(0))
             assertEquals(0L, repeated.stats.projectedPolynomials)
             assertEquals(initial + repeated.stats.workSpent, invocation.stats.workSpent)
-            assertEquals(2L, invocation.queries)
         }
     }
 

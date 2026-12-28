@@ -66,11 +66,11 @@ internal fun analyzeSmtBindingUsage(
             }
             is BindingUsageFrame.Visit -> when (val node = frame.expression) {
                 is SExpr.Atom -> {
-                    val name = polynomialSymbol(node.text)
+                    val name = smtSymbol(node.text)
                     active[name]?.lastOrNull()?.let { it.uses++ }
                 }
                 is SExpr.SList -> {
-                    val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+                    val head = node.headText
                     when {
                         head == "let" && node.items.size == 3 && node.items[1] is SExpr.SList -> {
                             val pairs = (node.items[1] as SExpr.SList).items
@@ -81,7 +81,7 @@ internal fun analyzeSmtBindingUsage(
                                 val list = pair as? SExpr.SList ?: continue
                                 if (list.items.size != 2) continue
                                 val atom = list.items[0] as? SExpr.Atom ?: continue
-                                names += polynomialSymbol(atom.text)
+                                names += smtSymbol(atom.text)
                                 counters += BindingUseCounter()
                                 values += list.items[1]
                             }
@@ -98,9 +98,9 @@ internal fun analyzeSmtBindingUsage(
                                 val case = cases[index] as? SExpr.SList ?: continue
                                 if (case.items.size != 2) continue
                                 val patternVars = when (val pattern = case.items[0]) {
-                                    is SExpr.Atom -> listOf(polynomialSymbol(pattern.text))
+                                    is SExpr.Atom -> listOf(smtSymbol(pattern.text))
                                     is SExpr.SList -> pattern.items.drop(1).mapNotNull {
-                                        (it as? SExpr.Atom)?.text?.let(::polynomialSymbol)
+                                        (it as? SExpr.Atom)?.text?.let(::smtSymbol)
                                     }
                                 }
                                 if (patternVars.isEmpty()) {
@@ -136,10 +136,10 @@ internal fun analyzeSmtBindingUsage(
 internal fun isTrivialSmtValue(expression: SExpr): Boolean = when (expression) {
     is SExpr.Atom -> true
     is SExpr.SList -> {
-        val head = (expression.items.firstOrNull() as? SExpr.Atom)?.text
+        val head = expression.headText
         when {
             head == "_" && expression.items.size == 3 -> {
-                val numeral = (expression.items[1] as? SExpr.Atom)?.text?.let(::polynomialSymbol)
+                val numeral = (expression.items[1] as? SExpr.Atom)?.text?.let(::smtSymbol)
                 numeral != null && numeral.startsWith("bv") && numeral.length > 2 &&
                     numeral.drop(2).all { it in '0'..'9' }
             }
@@ -164,10 +164,10 @@ internal fun smtLiteralKey(expression: SExpr): String? = when (expression) {
         }
     }
     is SExpr.SList -> {
-        val head = (expression.items.firstOrNull() as? SExpr.Atom)?.text
+        val head = expression.headText
         when {
             head == "_" && expression.items.size == 3 -> {
-                val numeral = (expression.items[1] as? SExpr.Atom)?.text?.let(::polynomialSymbol)
+                val numeral = (expression.items[1] as? SExpr.Atom)?.text?.let(::smtSymbol)
                 val width = (expression.items[2] as? SExpr.Atom)?.text?.toIntOrNull()
                 if (numeral != null && width != null && width > 0 && numeral.startsWith("bv") &&
                     numeral.length > 2 && numeral.drop(2).all { it in '0'..'9' }
@@ -196,37 +196,21 @@ private fun parseUnsignedBase(digits: String, radix: Int): BigInt {
     return acc
 }
 
-internal fun smtSortContainsArray(root: SmtSort, step: () -> Unit): Boolean {
-    val pending = ArrayDeque<SmtSort>()
-    pending.addLast(root)
-    while (pending.isNotEmpty()) {
-        step()
-        when (val sort = pending.removeLast()) {
-            is SmtSort.Array -> return true
-            is SmtSort.Uninterpreted -> for (arg in sort.arguments) pending.addLast(arg)
-            else -> Unit
-        }
-    }
-    return false
-}
+internal fun smtSortContainsArray(root: SmtSort, step: () -> Unit): Boolean = root.anyPart(step) { it is SmtSort.Array }
 
-internal fun smtSortContainsAnyNamed(root: SmtSort, names: Set<String>, step: () -> Unit): Boolean {
-    if (names.isEmpty()) return false
+internal fun smtSortContainsAnyNamed(root: SmtSort, names: Set<String>, step: () -> Unit): Boolean =
+    names.isNotEmpty() && root.anyPart(step) {
+        it is SmtSort.Uninterpreted && smtSymbol(it.name) in names
+    }
+
+private inline fun SmtSort.anyPart(step: () -> Unit, holds: (SmtSort) -> Boolean): Boolean {
     val pending = ArrayDeque<SmtSort>()
-    pending.addLast(root)
+    pending.addLast(this)
     while (pending.isNotEmpty()) {
         step()
-        when (val sort = pending.removeLast()) {
-            is SmtSort.Array -> {
-                pending.addLast(sort.index)
-                pending.addLast(sort.element)
-            }
-            is SmtSort.Uninterpreted -> {
-                if (polynomialSymbol(sort.name) in names) return true
-                for (arg in sort.arguments) pending.addLast(arg)
-            }
-            else -> Unit
-        }
+        val sort = pending.removeLast()
+        if (holds(sort)) return true
+        pending.addAll(sort.children())
     }
     return false
 }

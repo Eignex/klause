@@ -26,6 +26,7 @@ internal class PartialLinearPropagation(
     private val model: Problem,
     private val rowIndex: StaticSourceRowIndex,
     private val bools: IntArray,
+    private val boolLevels: IntArray,
     private val coreProvider: () -> IncrementalLiraCore,
     private val lpProvider: () -> LpPropagator,
 ) {
@@ -48,40 +49,43 @@ internal class PartialLinearPropagation(
     }
 
     fun markBool(variable: Int) {
-        candidateIndex?.markBool(variable)
+        candidateIndex?.markBool(variable, bools)
     }
 
     fun markRetractedBool(variable: Int) {
         candidateIndex?.let { index ->
             val activated = index.byActivator[variable]
-            if (activated >= 0) index.pending.mark(activated)
-            index.markBool(variable)
+            if (activated >= 0 && index.deferredWhileAssigned[activated]) {
+                index.deferredWhileAssigned[activated] = false
+                index.rows.pending.mark(activated)
+            }
         }
     }
 
-    fun markChangedIntVar(variable: Int) {
+    fun markChangedIntVar(variable: Int, decisionLevel: Int) {
         candidateIndex?.let {
-            it.markColumn(model.numRealVars + variable)
+            it.markColumn(model.numRealVars + variable, decisionLevel, bools, boolLevels)
             it.markIntVar(variable)
         }
     }
 
     fun markAll() {
         candidateIndex?.let {
-            it.pending.all = true
-            it.guardedPending.all = rowIndex.indexGuardedDisjunctions.isNotEmpty()
+            it.rows.pending.all = true
+            it.deferredWhileAssigned.fill(false)
+            it.guarded.pending.all = rowIndex.indexGuardedDisjunctions.isNotEmpty()
         }
     }
 
     fun markGuardedAll() {
-        candidateIndex?.guardedPending?.all = rowIndex.indexGuardedDisjunctions.isNotEmpty()
+        candidateIndex?.guarded?.pending?.all = rowIndex.indexGuardedDisjunctions.isNotEmpty()
     }
 
     fun markComparison(ordered: ExactOrderedTerms, decisionLevel: Int) {
         val index = candidateIndex ?: return
         if (ordered.size == 0) return
         if (ordered.size == 1) {
-            index.markColumn(ordered.columnAt(0))
+            index.markColumn(ordered.columnAt(0), decisionLevel, bools, boolLevels)
             return
         }
         val core = coreProvider()
@@ -89,7 +93,7 @@ internal class PartialLinearPropagation(
             val state = lpProvider().state
             if (core.hasDeclaredFixed || state != null) {
                 stripFixed(ordered) { column ->
-                    core.isDeclaredFixed(column) || isStateRootFixed(state, column)
+                    core.isDeclaredFixed(column) || state?.isRootFixed(column) == true
                 }
             } else {
                 ordered
@@ -100,9 +104,9 @@ internal class PartialLinearPropagation(
             ordered
         }
         if (reduced.size == 1) {
-            index.markColumn(reduced.columnAt(0))
+            index.markColumn(reduced.columnAt(0), decisionLevel, bools, boolLevels)
         } else if (reduced.size > 1 && index.hasAffine) {
-            index.markAffine(canonicalDirection(reduced))
+            index.markAffine(normalizeSmtTerm(reduced).ordered, decisionLevel, bools, boolLevels)
         }
     }
 
@@ -115,6 +119,7 @@ internal class PartialLinearPropagation(
         completeTraversalObserved: Boolean,
         smtStats: SmtStatsSink?,
         acceptDecision: (SearchDecision, SearchContext) -> ComponentResult,
+        onPublishedIntBound: (Int, Boolean) -> Unit = { _, _ -> },
     ): ComponentResult? {
         var visited = 0
         var deductions = 0
@@ -129,11 +134,11 @@ internal class PartialLinearPropagation(
             val state = lp.state ?: return null
             val candidateList = candidateRows(operationAccounting, lpStop) ?: return null
             val index = if (incrementalSourceRows) ensureIndex(candidateList, core) else null
-            val fullCandidates = index == null || index.pending.all
-            val candidateCount = if (fullCandidates) candidateList.size else index.pending.size
+            val fullCandidates = index == null || index.rows.pending.all
+            val candidateCount = if (fullCandidates) candidateList.size else index.rows.pending.size
             var completedCandidates = true
             for (pos in 0 until candidateCount) {
-                val candPos = if (fullCandidates) pos else index.pending[pos]
+                val candPos = if (fullCandidates) pos else index.rows.pending[pos]
                 val prepared = candidateList[candPos]
                 operationAccounting?.charge(1)
                 if (lpStop.poll()) {
@@ -142,7 +147,12 @@ internal class PartialLinearPropagation(
                 }
                 visited++
                 val variable = prepared.row.activator
-                if (current.boolValue(variable) != null) continue
+                if (current.boolValue(variable) != null) {
+                    if (index != null && variable in boolLevels.indices && boolLevels[variable] != 0) {
+                        index.deferredWhileAssigned[candPos] = true
+                    }
+                    continue
+                }
                 val row = prepared.row
                 operationAccounting?.charge(row.size.toLong() + prepared.booleans.size)
                 if (prepared.booleans.any { it != variable && bools[it] == UNASSIGNED_BOOL }) continue
@@ -200,17 +210,17 @@ internal class PartialLinearPropagation(
                 deductions++
                 if (affine != null) affineDeductions++
             }
-            if (completedCandidates) index?.pending?.clear()
+            if (completedCandidates) index?.rows?.pending?.clear()
             if (terminal == null && !lpStop.poll() && rowIndex.indexGuardedDisjunctions.isNotEmpty()) {
-                val fullGuarded = index == null || index.guardedPending.all
+                val fullGuarded = index == null || index.guarded.pending.all
                 val guardedCount = if (fullGuarded) {
                     rowIndex.indexGuardedDisjunctions.size
                 } else {
-                    index.guardedPending.size
+                    index.guarded.pending.size
                 }
                 var completedGuarded = true
                 for (pos in 0 until guardedCount) {
-                    val guardedIdx = if (fullGuarded) pos else index.guardedPending[pos]
+                    val guardedIdx = if (fullGuarded) pos else index.guarded.pending[pos]
                     val guarded = rowIndex.indexGuardedDisjunctions[guardedIdx]
                     if (rowIndex.sourceAssertionLevels[guarded.preparedIndex] >= 0) continue
                     operationAccounting?.charge(1)
@@ -250,10 +260,11 @@ internal class PartialLinearPropagation(
                         completedGuarded = false
                         break
                     }
+                    onPublishedIntBound(guarded.intVar, guarded.value != lo)
                     indexDeductions++
                     if (affine != null) affineDeductions++
                 }
-                if (completedGuarded) index?.guardedPending?.clear()
+                if (completedGuarded) index?.guarded?.pending?.clear()
             }
             return terminal ?: ComponentResult.Consistent.takeIf { deductions + indexDeductions > 0 }
         } finally {
@@ -302,64 +313,26 @@ internal class PartialLinearPropagation(
     private fun ensureIndex(candidateList: List<PreparedSourceRow>, core: IncrementalLiraCore): CandidateIndex {
         candidateIndex?.let { return it }
         val columns = model.numRealVars + model.numIntVars
-        val byColumn = arrayOfNulls<IntArrayList>(columns)
-        val byAffine = HashMap<ExactOrderedTerms, IntArrayList>()
-        val byBool = arrayOfNulls<IntArrayList>(model.numBoolVars)
+        fun RowOccurrences.addTerms(row: Int, ordered: ExactOrderedTerms) =
+            add(row, ordered, if (core.hasDeclaredFixed) stripFixed(ordered, core::isDeclaredFixed) else ordered)
+        val rows = RowOccurrences(columns, model.numBoolVars, candidateList.size, all = true)
         val byActivator = IntArray(model.numBoolVars) { -1 }
+        val activators = IntArray(candidateList.size)
         for (idx in candidateList.indices) {
             val prepared = candidateList[idx]
             val activator = prepared.row.activator
+            activators[idx] = activator
             if (activator in byActivator.indices) byActivator[activator] = idx
-            val ordered = prepared.form.ordered
-            for (c in ordered.columns) {
-                if (c in byColumn.indices) {
-                    (byColumn[c] ?: IntArrayList().also { byColumn[c] = it }).add(idx)
-                }
-            }
-            val reduced = if (core.hasDeclaredFixed) stripFixed(ordered, core::isDeclaredFixed) else ordered
-            if (reduced.size > 1) {
-                byAffine.getOrPut(canonicalDirection(reduced)) { IntArrayList() }.add(idx)
-            }
-            for (b in prepared.booleans) {
-                if (b != activator && b in byBool.indices) {
-                    (byBool[b] ?: IntArrayList().also { byBool[b] = it }).add(idx)
-                }
-            }
+            rows.addTerms(idx, prepared.form.ordered)
+            for (b in prepared.booleans) if (b != activator) rows.addVariable(idx, b)
         }
-        val guardedByColumn = arrayOfNulls<IntArrayList>(columns)
-        val guardedByAffine = HashMap<ExactOrderedTerms, IntArrayList>()
-        val guardedByIntVar = arrayOfNulls<IntArrayList>(model.numIntVars)
-        for (idx in rowIndex.indexGuardedDisjunctions.indices) {
-            val guarded = rowIndex.indexGuardedDisjunctions[idx]
-            val intVar = guarded.intVar
-            if (intVar in guardedByIntVar.indices) {
-                (guardedByIntVar[intVar] ?: IntArrayList().also { guardedByIntVar[intVar] = it }).add(idx)
-            }
-            val ordered = rowIndex.preparedRows[guarded.preparedIndex].form.ordered
-            for (c in ordered.columns) {
-                if (c in guardedByColumn.indices) {
-                    (guardedByColumn[c] ?: IntArrayList().also { guardedByColumn[c] = it }).add(idx)
-                }
-            }
-            val reduced = if (core.hasDeclaredFixed) stripFixed(ordered, core::isDeclaredFixed) else ordered
-            if (reduced.size > 1) {
-                guardedByAffine.getOrPut(canonicalDirection(reduced)) { IntArrayList() }.add(idx)
-            }
+        val disjunctions = rowIndex.indexGuardedDisjunctions
+        val guarded = RowOccurrences(columns, model.numIntVars, disjunctions.size, all = disjunctions.isNotEmpty())
+        for (idx in disjunctions.indices) {
+            guarded.addVariable(idx, disjunctions[idx].intVar)
+            guarded.addTerms(idx, rowIndex.preparedRows[disjunctions[idx].preparedIndex].form.ordered)
         }
-        return CandidateIndex(
-            byColumn = byColumn,
-            byAffine = byAffine,
-            byBool = byBool,
-            byActivator = byActivator,
-            pending = PendingIndices(candidateList.size, all = true),
-            guardedByColumn = guardedByColumn,
-            guardedByAffine = guardedByAffine,
-            guardedByIntVar = guardedByIntVar,
-            guardedPending = PendingIndices(
-                rowIndex.indexGuardedDisjunctions.size,
-                all = rowIndex.indexGuardedDisjunctions.isNotEmpty(),
-            ),
-        ).also { candidateIndex = it }
+        return CandidateIndex(rows, guarded, byActivator, activators).also { candidateIndex = it }
     }
 
     private fun partialLinearInputs(
@@ -454,24 +427,6 @@ internal class PartialLinearPropagation(
         return ExactOrderedTerms(cols, coeffs)
     }
 
-    private fun isStateRootFixed(state: LpExactState?, column: Int): Boolean {
-        if (state == null) return false
-        val lower = state.activeSide(column, false)?.side ?: return false
-        val upper = state.activeSide(column, true)?.side ?: return false
-        return !lower.strict && !upper.strict && lower.number.value == upper.number.value &&
-            lower.premises == null && upper.premises == null
-    }
-
-    private fun canonicalDirection(ordered: ExactOrderedTerms): ExactOrderedTerms {
-        if (ordered.size <= 1) return ordered
-        val lead = ordered.coefficientAt(0)
-        if (lead == BigFraction.ONE) return ordered
-        if (lead == BigFraction.MINUS_ONE) return ordered.negated()
-        val inv = lead.reciprocal()
-        val scaled = List(ordered.size) { ordered.coefficientAt(it) * inv }
-        return ExactOrderedTerms(ordered.columns, scaled)
-    }
-
     private class ActiveSourceBounds(
         private val state: LpExactState,
         private val lp: LpPropagator,
@@ -489,55 +444,91 @@ internal class PartialLinearPropagation(
         }
     }
 
+    // The rows over each column, affine term and controlling variable, and those among them to visit again.
+    private class RowOccurrences(columns: Int, variables: Int, rows: Int, all: Boolean) {
+        private val byColumn = arrayOfNulls<IntArrayList>(columns)
+        private val byVariable = arrayOfNulls<IntArrayList>(variables)
+        private val byAffine = HashMap<ExactOrderedTerms, IntArrayList>()
+        val pending = PendingIndices(rows, all)
+        val hasAffine: Boolean get() = byAffine.isNotEmpty()
+
+        fun add(row: Int, ordered: ExactOrderedTerms, reduced: ExactOrderedTerms) {
+            for (column in ordered.columns) byColumn.addAt(column, row)
+            if (reduced.size > 1) {
+                byAffine.getOrPut(normalizeSmtTerm(reduced).ordered) { IntArrayList() }.add(row)
+            }
+        }
+
+        fun addVariable(row: Int, variable: Int) = byVariable.addAt(variable, row)
+
+        fun atColumn(column: Int): IntArrayList? = byColumn.getOrNull(column)
+
+        fun atVariable(variable: Int): IntArrayList? = byVariable.getOrNull(variable)
+
+        fun atAffine(key: ExactOrderedTerms): IntArrayList? = byAffine[key]
+
+        fun mark(rows: IntArrayList?) {
+            if (rows != null) for (i in 0 until rows.size) pending.mark(rows[i])
+        }
+
+        private fun Array<IntArrayList?>.addAt(index: Int, row: Int) {
+            if (index in indices) (this[index] ?: IntArrayList().also { this[index] = it }).add(row)
+        }
+    }
+
     private class CandidateIndex(
-        val byColumn: Array<IntArrayList?>,
-        val byAffine: HashMap<ExactOrderedTerms, IntArrayList>,
-        val byBool: Array<IntArrayList?>,
+        val rows: RowOccurrences,
+        val guarded: RowOccurrences,
         val byActivator: IntArray,
-        val pending: PendingIndices,
-        val guardedByColumn: Array<IntArrayList?>,
-        val guardedByAffine: HashMap<ExactOrderedTerms, IntArrayList>,
-        val guardedByIntVar: Array<IntArrayList?>,
-        val guardedPending: PendingIndices,
+        val activators: IntArray,
     ) {
-        val hasAffine: Boolean get() = byAffine.isNotEmpty() || guardedByAffine.isNotEmpty()
+        // Candidates skipped while their activator was assigned above root, so retraction re-queues them once.
+        val deferredWhileAssigned = BooleanArray(activators.size)
+        val hasAffine: Boolean get() = rows.hasAffine || guarded.hasAffine
 
-        fun markColumn(column: Int) {
-            if (column in byColumn.indices) {
-                byColumn[column]?.let { list ->
-                    for (i in 0 until list.size) pending.mark(list[i])
-                }
-            }
-            if (column in guardedByColumn.indices) {
-                guardedByColumn[column]?.let { list ->
-                    for (i in 0 until list.size) guardedPending.mark(list[i])
+        // Bounds asserted at a strictly lower level than an assigned activator survive its retraction, so record
+        // deferred re-evaluation for that activator without visiting it while assigned.
+        private fun markRelevant(
+            candidates: IntArrayList?,
+            decisionLevel: Int,
+            bools: IntArray,
+            boolLevels: IntArray,
+        ) {
+            if (candidates == null) return
+            for (i in 0 until candidates.size) {
+                val candidate = candidates[i]
+                val activator = activators[candidate]
+                if (activator !in bools.indices) continue
+                if (bools[activator] == UNASSIGNED_BOOL) {
+                    rows.pending.mark(candidate)
+                } else if (boolLevels[activator] > decisionLevel) {
+                    deferredWhileAssigned[candidate] = true
                 }
             }
         }
 
-        fun markAffine(key: ExactOrderedTerms) {
-            byAffine[key]?.let { list ->
-                for (i in 0 until list.size) pending.mark(list[i])
-            }
-            guardedByAffine[key]?.let { list ->
-                for (i in 0 until list.size) guardedPending.mark(list[i])
-            }
+        fun markColumn(column: Int, decisionLevel: Int, bools: IntArray, boolLevels: IntArray) {
+            markRelevant(rows.atColumn(column), decisionLevel, bools, boolLevels)
+            guarded.mark(guarded.atColumn(column))
         }
 
-        fun markBool(variable: Int) {
-            if (variable in byBool.indices) {
-                byBool[variable]?.let { list ->
-                    for (i in 0 until list.size) pending.mark(list[i])
+        fun markAffine(key: ExactOrderedTerms, decisionLevel: Int, bools: IntArray, boolLevels: IntArray) {
+            markRelevant(rows.atAffine(key), decisionLevel, bools, boolLevels)
+            guarded.mark(guarded.atAffine(key))
+        }
+
+        fun markBool(variable: Int, bools: IntArray) {
+            val candidates = rows.atVariable(variable) ?: return
+            for (i in 0 until candidates.size) {
+                val activator = activators[candidates[i]]
+                if (activator in bools.indices && bools[activator] == UNASSIGNED_BOOL) {
+                    rows.pending.mark(candidates[i])
                 }
             }
         }
 
         fun markIntVar(variable: Int) {
-            if (variable in guardedByIntVar.indices) {
-                guardedByIntVar[variable]?.let { list ->
-                    for (i in 0 until list.size) guardedPending.mark(list[i])
-                }
-            }
+            guarded.mark(guarded.atVariable(variable))
         }
     }
 

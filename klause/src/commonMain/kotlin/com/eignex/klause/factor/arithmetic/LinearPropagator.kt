@@ -45,15 +45,8 @@ internal class LinearPropagator private constructor(
 
     fun exactCoeff(k: Int): BigInt = wideCoeffsOrNull?.get(k) ?: bigIntOf(checkNotNull(compactCoeffs)[k])
 
-    // Propagation reads only bounds, so interior VALUE_REMOVED wakes are skipped. Terms are coalesced,
-    // so each variable is watched once.
-    override val initialIntEventWatches: IntArray = IntArray(vars.size * 2).also { out ->
-        var w = 0
-        for (v in vars) {
-            out[w++] = IntEvent.pack(v, IntEvent.LB_RAISED)
-            out[w++] = IntEvent.pack(v, IntEvent.UB_LOWERED)
-        }
-    }
+    // Propagation reads only bounds, so interior VALUE_REMOVED wakes are skipped.
+    override val initialIntEventWatches: IntArray = IntEvent.boundEventWatches(vars)
 
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         val compact = compactCoeffs

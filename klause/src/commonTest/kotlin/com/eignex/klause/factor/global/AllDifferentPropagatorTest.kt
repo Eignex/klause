@@ -6,6 +6,7 @@ import com.eignex.klause.factor.citedAtoms
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.AtomKind
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
@@ -14,13 +15,15 @@ import com.eignex.klause.propagation.factorAt
 import com.eignex.klause.propagation.mark
 import com.eignex.klause.propagation.propagate
 import com.eignex.klause.propagation.recordingState
+import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
-import kotlin.random.Random
+import com.eignex.klause.solution.DeducedRestrictions
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
+import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class AllDifferentPropagatorTest {
@@ -206,48 +209,41 @@ class AllDifferentPropagatorTest {
 
     @Test
     fun `alldifferent matching deductions should be implied by their reasons with and without an excepted zero`() {
-        for ((seed, lowest, excepted) in listOf(
-            Triple(0xAD01, 0L, longArrayOf()),
-            Triple(0xAD04, 1L, longArrayOf(0)),
-        )) {
-            val rng = Random(seed)
-            repeat(2) { iter ->
-                val n = 4
-                val problem = intProblem(
-                    AllDifferent(IntArray(n) { it }, exceptSet = excepted),
-                    *Array(n) { IntDomain(0, 4) },
-                )
-                val hall = (lowest..4L).shuffled(rng).take(2)
-                val members = (0 until n).shuffled(rng).take(if (iter % 2 == 0) 2 else 3)
-                val label = "alldiff except ${excepted.toList()}#$iter"
+        for ((excepted, hall) in listOf(longArrayOf() to listOf(1L, 3L), longArrayOf(0) to listOf(2L, 4L))) {
+            val problem = intProblem(
+                AllDifferent(IntArray(4) { it }, exceptSet = excepted),
+                *Array(4) { IntDomain(0, 4) },
+            )
+            for ((members, expected) in listOf(
+                listOf(0, 2) to Outcome.DEDUCTION,
+                listOf(0, 1, 2) to Outcome.CONFLICT,
+            )) {
+                val label = "except ${excepted.toList()} members $members"
                 val outcome = PropagationReasonOracle.assertReasonsImply(problem, label) { state ->
                     members.all { v -> (0L..4L).filter { it !in hall }.all { state.excludeIntValue(v, it) } }
                 }
 
-                assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome, label)
+                assertEquals(expected, outcome, label)
             }
         }
     }
 
     @Test
     fun `bounds-consistent alldifferent reasons should cover Hall deductions and conflicts`() {
-        val rng = Random(0xAD02)
-        repeat(2) { iter ->
-            val n = 4
-            val problem = intProblem(
-                AllDifferent(IntArray(n) { it }, boundsConsistent = true),
-                *Array(n) { IntDomain(0, 4) },
-            )
-            val lo = rng.nextInt(3).toLong()
-            val members = (0 until n).shuffled(rng).take(if (iter % 2 == 0) 2 else 3)
-            val outside = (0 until n).first { it !in members }
-            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "alldiff-bounds#$iter") { state ->
-                members.all { v ->
-                    state.tightenIntMin(v, lo) && state.tightenIntMax(v, lo + 1)
-                } && state.tightenIntMin(outside, lo)
+        val problem = intProblem(
+            AllDifferent(IntArray(4) { it }, boundsConsistent = true),
+            *Array(4) { IntDomain(0, 4) },
+        )
+        for ((members, expected) in listOf(
+            listOf(0, 2) to Outcome.DEDUCTION,
+            listOf(0, 1, 2) to Outcome.CONFLICT,
+        )) {
+            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "members $members") { state ->
+                members.all { v -> state.tightenIntMin(v, 1) && state.tightenIntMax(v, 2) } &&
+                    state.tightenIntMin(3, 1)
             }
 
-            assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome)
+            assertEquals(expected, outcome)
         }
     }
 
@@ -306,5 +302,89 @@ class AllDifferentPropagatorTest {
 
             assertEquals(if (conflict) Outcome.CONFLICT else Outcome.DEDUCTION, outcome)
         }
+    }
+
+    @Test
+    fun `sparse hall set over wide gap should prune endpoints and cite only carved root holes`() {
+        val far = 1_000_000_000_000L
+        val sparseTwo = intDomainFromSurvivors(longArrayOf(0L, far))
+        val sparseThree = intDomainFromSurvivors(longArrayOf(0L, 1L, far))
+        val rootSession = PropagationSession(
+            intProblem(AllDifferent(intArrayOf(0, 1, 2)), sparseTwo, sparseTwo, sparseThree),
+        )
+        assertEquals(IntDomain(1L, 1L), rootSession.intDomain(2))
+
+        val sparseFour = intDomainFromSurvivors(longArrayOf(0L, 1L, 2L, far))
+        val problem = intProblem(AllDifferent(intArrayOf(0, 1, 2)), sparseFour, sparseFour, sparseFour)
+        val state = recordingState(problem, level = 1)
+        check(
+            state.excludeIntValue(0, 1L) && state.excludeIntValue(0, 2L) &&
+                state.excludeIntValue(1, 1L) && state.excludeIntValue(1, 2L),
+        )
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        assertEquals(IntDomain(1L, 2L), state.intDomains[2])
+        val expected = setOf(
+            Triple(0, AtomKind.EQ, 1L),
+            Triple(0, AtomKind.EQ, 2L),
+            Triple(1, AtomKind.EQ, 1L),
+            Triple(1, AtomKind.EQ, 2L),
+        )
+        assertEquals(expected, state.citedAtoms(state.intMinAntecedents[2]).toSet())
+        assertEquals(expected, state.citedAtoms(state.intMaxAntecedents[2]).toSet())
+
+        val conflictState = recordingState(
+            intProblem(AllDifferent(intArrayOf(0, 1, 2)), sparseThree, sparseThree, sparseThree),
+            level = 1,
+        )
+        check(
+            conflictState.excludeIntValue(0, 1L) &&
+                conflictState.excludeIntValue(1, 1L) &&
+                conflictState.excludeIntValue(2, 1L),
+        )
+        conflictState.currentFactor = 0
+
+        assertFalse(conflictState.factorAt(0).propagate(conflictState, 0))
+        val conflictCited = conflictState.citedAtoms(conflictState.factorAt(0).conflictReason(conflictState, 0)).toSet()
+        assertEquals(
+            setOf(Triple(0, AtomKind.EQ, 1L), Triple(1, AtomKind.EQ, 1L), Triple(2, AtomKind.EQ, 1L)),
+            conflictCited,
+        )
+    }
+
+    @Test
+    fun `wide root domain restricted to sparse survivors should explain hall pruning without walking gaps`() {
+        val far = 1_000_000_000_000L
+        val problem = intProblem(
+            AllDifferent(intArrayOf(0, 1, 2)),
+            IntDomain(0L, far),
+            IntDomain(0L, far),
+            IntDomain(0L, far),
+        )
+        val state = PropagationState(problem, Assumptions.None)
+        check(state.restrictIntToSurvivors(0, longArrayOf(0L, far)))
+        check(state.restrictIntToSurvivors(1, longArrayOf(0L, far)))
+        check(state.restrictIntToSurvivors(2, longArrayOf(0L, 1L, far)))
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+        assertEquals(IntDomain(1L, 1L), state.intDomains[2])
+
+        val scopedSession = PropagationSession(problem)
+        val seed = PropagationResult.Implied(
+            boolKeys = intArrayOf(),
+            boolValues = booleanArrayOf(),
+            intKeys = intArrayOf(),
+            intValues = longArrayOf(),
+            deductions = DeducedRestrictions(
+                intSetKeys = intArrayOf(0, 1, 2),
+                intSetOffsets = intArrayOf(0, 2, 4, 7),
+                intSetValues = longArrayOf(0L, far, 0L, far, 0L, 1L, far),
+            ),
+        ).toAssumptions()
+
+        assertIs<PropagationResult.Implied>(scopedSession.seed(seed))
     }
 }

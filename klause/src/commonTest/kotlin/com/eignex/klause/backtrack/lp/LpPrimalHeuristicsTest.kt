@@ -14,9 +14,9 @@ import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.tableauEngineFactory
+import com.eignex.klause.lp.primal.pinnedDiscreteLeaf
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationProjectionProvider
 import com.eignex.klause.propagation.PropagationSession
@@ -121,40 +121,6 @@ class LpPrimalHeuristicsTest {
     }
 
     @Test
-    fun `primal fallback should open its dual solve with the remaining root allowance`() {
-        val problem = Problem(0, 1, arrayOf(IntDomain(0, 1)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val limits = ArrayList<Long>()
-        val factory = tableauEngineFactory { delegate, workLimit ->
-            limits += workLimit
-            object : TableauCutSolver by delegate {
-                private var spent = 0L
-                override val lastMetrics get() = LpSolveMetrics(workOps = spent)
-                override fun solvePrimal(warm: Basis?): FloatLpResult? {
-                    spent = 5_000L
-                    return null
-                }
-            }
-        }
-        val plan = LpPlan(bounding = true, rootMaxWork = 12_000L)
-        val sink = SolveStatsSink(backend = "primal-fallback")
-
-        LpEngine(
-            problem,
-            objective,
-            LpParams(lpPlan = plan, solveBudgetMillis = 4L),
-            sink,
-            LpSolveContext(factory),
-        ).use { engine ->
-            assertNotNull(engine.lpFeasibilityPump(objective, ExecutionControl.Never))
-        }
-
-        val assembly = assertNotNull(sink.snapshot().lp.phases["PRIMAL_LP_ASSEMBLY_ROOT"]).work
-        assertTrue(assembly > 0L)
-        assertEquals(listOf(12_000L - assembly, 7_000L - assembly), limits)
-    }
-
-    @Test
     fun `directed rounding should reuse its LP solve after a declined mixed proposal`() {
         val problem = realProblem(
             Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(-1.0), LinearOp.GE, 0.0),
@@ -241,7 +207,7 @@ class LpPrimalHeuristicsTest {
             session.pinBool(0, first)
             session.pinBool(1, false)
 
-            val leaf = pinnedLeaf(session)
+            val leaf = pinnedDiscreteLeaf(session)
 
             assertEquals(admitted, leaf != null)
         }

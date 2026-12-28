@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.factor.ReifiedFactor
-import com.eignex.klause.factor.bool.internals.ExactBooleanSum
 import com.eignex.klause.factor.bool.internals.PseudoBooleanTerms
 import com.eignex.klause.factor.bool.internals.coalescePbTerms
 import com.eignex.klause.factor.bool.internals.pseudoBooleanKey
@@ -23,10 +22,8 @@ import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.materializeKey
-import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.ExactIntSum
 import kotlin.concurrent.Volatile
 
 /**
@@ -44,12 +41,6 @@ class ReifiedPseudoBoolean private constructor(
     override val constants: IntegralConstants = terms.constants
     internal val sourceLiterals: IntArray get() = terms.sourceLiterals
     internal val sourceConstants: IntegralConstants get() = terms.sourceConstants
-
-    @Volatile
-    private var cachedExactBody: ExactBooleanSum? = null
-
-    private val exactBody: ExactBooleanSum
-        get() = cachedExactBody ?: ExactBooleanSum(constants, literals).also { cachedExactBody = it }
 
     /** Coefficients and bound with 64-bit constants, or null when any declared constant is wider. */
     val integerConstants: IntegerConstants? get() = constants as? IntegerConstants
@@ -107,19 +98,5 @@ class ReifiedPseudoBoolean private constructor(
             sink.boolVar(auxBoolVar)
             pseudoBooleanKey(sink, mapped.constants, mapped.literals, op)
         }
-    }
-
-    override fun holdsNow(state: LocalSearchState, factorId: Int): Boolean {
-        val body = exactBody
-        val sum = ExactIntSum()
-        body.sumInto(sum, state.assignment::boolValue)
-        return body.holds(sum, op)
-    }
-
-    override fun residualNow(state: LocalSearchState, factorId: Int, softCap: Int): Int {
-        val body = exactBody
-        val sum = ExactIntSum()
-        body.sumInto(sum, state.assignment::boolValue)
-        return body.degree(sum, ExactIntSum(), op, softCap)
     }
 }

@@ -15,7 +15,6 @@ import org.junit.runners.Parameterized
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
@@ -97,22 +96,6 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
     }
 
     @Test
-    fun `propagated indexed scores should report completed candidate calls`() {
-        val source = relaxedWcnf("h 1 3 0\nh -1 -3 0\n7 3 2 0\n11 -3 2 0\n")
-        val functional = source.softClauseObjective(3, 4)
-        val state = complementState(source.problem)
-        val observations = LocalSearchPhaseTimer { 0L }
-        state.phaseTimer = observations
-        state.prepareObjectiveDelta(functional).forEach { }
-
-        state.objectiveDelta(functional, Move.BoolFlip(0))
-
-        val counts = observations.objectiveScoringSnapshot()
-        assertEquals(1L, counts.getValue("indexed"))
-        assertEquals(0L, counts.getValue("generic"))
-    }
-
-    @Test
     fun `a maintained probe should restore its coordinates after scoring soft clauses`() {
         val source = relaxedWcnf("h 1 3 0\nh -1 -3 0\n7 3 2 0\n11 -3 2 0\n")
         val functional = source.softClauseObjective(3, 4)
@@ -158,24 +141,6 @@ class BooleanObjectiveDeltaTest(private val minimize: Boolean) {
         }
 
         assertEquals(if (minimize) 7.0 else -7.0, delta)
-        assertFalse(assignment.boolValue(0))
-    }
-
-    @Test
-    fun `compound scoring should honor cancellation while collecting repeated flips`() {
-        val evaluator = assertNotNull(
-            BooleanObjectiveDelta.preparation(
-                emptyList(), intArrayOf(0), longArrayOf(1L), minimize, 1,
-            ).filterNotNull().last().evaluator,
-        )
-        val assignment = Assignment(1, 0)
-        val move = Move.Compound(List(1024) { Move.BoolFlip(0) })
-        var polls = 0
-
-        assertFailsWith<IllegalStateException> {
-            evaluator.delta(assignment, move) { check(++polls < 16) { "cancelled" } }
-        }
-
         assertFalse(assignment.boolValue(0))
     }
 

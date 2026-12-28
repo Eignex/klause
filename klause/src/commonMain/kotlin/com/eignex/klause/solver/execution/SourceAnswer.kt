@@ -1,6 +1,7 @@
 package com.eignex.klause.solver.execution
 
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryResult
 
@@ -104,4 +105,10 @@ internal fun OpenTheoryResult.sourceAnswer(): SourceAnswer = when (this) {
     is OpenTheoryResult.Sat -> SourceAnswer.Satisfied(assignment)
     is OpenTheoryResult.Unsat -> SourceAnswer.Infeasible
     is OpenTheoryResult.Unknown -> SourceAnswer.Undecided()
+}
+
+internal fun SolveResult.openResult(): OpenTheoryResult = when (this) {
+    is SolveResult.Sat -> OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(assignment), stats)
+    is SolveResult.Unsat -> OpenTheoryResult.Unsat(stats)
+    is SolveResult.Unknown -> OpenTheoryResult.Unknown(reason, stats)
 }

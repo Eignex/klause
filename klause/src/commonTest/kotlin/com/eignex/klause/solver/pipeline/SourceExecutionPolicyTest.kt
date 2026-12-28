@@ -1,8 +1,6 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.config.PipelineConfigException
-import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.mps.Mps
 import com.eignex.klause.formats.mps.toLinearSourceProblem
@@ -23,39 +21,20 @@ import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.SourceExecutionPolicy
 import com.eignex.klause.solver.execution.SourceExecutionRequest
-import com.eignex.klause.solver.execution.SourceFiniteOptions
 import com.eignex.klause.solver.pipeline.finite.finite
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.prepareSource
-import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SourceExecutionPolicyTest {
-    @Test
-    fun `captured LP ceilings should retain source preparation policy`() {
-        for (mode in LpSourcePreparation.entries) {
-            for (applicationDefault in listOf(false, true)) {
-                val config = LpConfig(sourcePreparation = mode)
-                val policy = if (applicationDefault) SourceExecutionPolicy(portfolioLpCeiling = config)
-                else SourceExecutionPolicy(lpCeiling = config)
-
-                val resolved = policy.lpConfig(FiniteEngine.BACKTRACK)
-
-                assertEquals(mode, resolved.sourcePreparation)
-            }
-        }
-    }
-
     @Test
     fun `fixed execution should retain an explicit disabled LP preparation policy`() {
         val policy = SourceExecutionPolicy(lpCeiling = LpConfig.parse("off,preparation=disabled"))
@@ -66,31 +45,14 @@ class SourceExecutionPolicyTest {
     }
 
     @Test
-    fun `native formula sources should accept disabled preparation`() {
-        val sources = listOf(
-            "(declare-const x Real) (assert (= (* x x) 2))",
-            "(declare-const x Int) (assert (= (* x x) 2))",
-            "(declare-const x Real) (assert (= (sin x) 0))",
-        )
-        for (source in sources) {
-            val invocation = prepareSource(admitSmt(source).source)
-
-            val request = SourceExecutionRequest(invocation, ExecutionOptions(), presolveConfig = PresolveConfig.NONE)
-
-            assertSame(PresolveConfig.NONE, request.presolveConfig)
-        }
-    }
-
-    @Test
-    fun `native formula sources should explain unavailable individual reductions`() {
+    fun `native formula sources should reject unavailable individual reductions`() {
         val invocation = prepareSource(admitSmt("(declare-const x Int) (assert (= (* x x) 2))").source)
 
-        val failure = assertFailsWith<PipelineConfigException> {
+        assertFailsWith<PipelineConfigException> {
             SourceExecutionRequest(invocation, ExecutionOptions(),
                 presolveConfig = PresolveConfig.parse("off,+probe-open"))
         }
-
-        assertTrue("canonical factor model" in assertNotNull(failure.message))
+        SourceExecutionRequest(invocation, ExecutionOptions(), presolveConfig = PresolveConfig.parse("off"))
     }
 
     @Test
@@ -101,38 +63,6 @@ class SourceExecutionPolicyTest {
         overrides[LpTechnique.CUTS] = true
 
         assertFalse(assertNotNull(policy.lpCeiling).resolved(LpTechnique.CUTS))
-    }
-
-    @Test
-    fun `finite requests should retain containing controls and caller hooks`() {
-        val invocation = prepareSource(admitSmt("(declare-const b Bool) (assert b)").source)
-        val budget = NodeBudget(7)
-        val stop = ExecutionControl { true }
-        val events: (SearchEvent) -> Unit = {}
-        val policy = SourceExecutionPolicy(
-            lpCeiling = LpConfig.OFF,
-            portfolioArms = 3,
-        )
-        val request = SourceExecutionRequest(
-            invocation,
-            policy,
-            ExecutionOptions(ExecutionOption.seed(19L)),
-            nodeBudget = budget,
-            cancellation = stop,
-            finiteOptions = SourceFiniteOptions(onEvent = events),
-        )
-
-        val finite = request.finite()
-
-        assertSame(policy, request.policy)
-        assertSame(budget, finite.nodeBudget)
-        assertSame(events, finite.onEvent)
-        assertTrue(finite.cancellation.isCancelled())
-        assertEquals(19L, finite.randomSeed)
-        assertEquals(3, finite.defaultArms)
-        assertEquals(3, finite.executionOptions.reader()[ExecutionOption.arms])
-        assertEquals(LpEmphasis.OFF, finite.lpConfig.emphasis)
-        assertEquals(0L, budget.spent)
     }
 
     @Test

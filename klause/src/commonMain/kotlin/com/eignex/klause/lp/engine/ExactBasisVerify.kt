@@ -103,6 +103,7 @@ internal class ExactBasisVerification(
     val complementary: Boolean,
     val singularRank: Int?,
     val metrics: ExactBasisMetrics,
+    val pointRejection: LpPointRejection? = null,
 )
 
 private class CachedExactBasis(
@@ -248,22 +249,28 @@ internal fun verifyExactBasis(
     var complementary = false
     var decline: ExactBasisDecline? = null
     try {
-        val authority = ExactBasisAuthority(model, basis, meter)
+        val authority = ExactBasisAuthority(model, basis, meter, primalOnly = primalOnly && rayRow == null)
         if (rayRow != null && rayRow !in 0 until model.m) meter.stop(ExactBasisDecline.INVALID_BASIS)
         val cached = if (primalOnly) null else cache.find(authority)
         if (cached != null) meter.reuse++
         val factors = cached ?: cache.build(authority, primalOnly)
         if (rayRow == null) {
-            meter.phase = ExactBasisPhase.ASSEMBLY
-            val rhs = authority.primalRhs()
-            meter.phase = ExactBasisPhase.PRIMAL
-            val basics = factors.solve(authority, rhs, false, meter)
-            val primal = authority.sourcePrimal(basics)
-            // Publish this complete independent witness before BTRAN can exhaust the remaining budget.
-            val point = verifyBasisCandidates(model, authority, primal, null, null, meter)
-            witness = point.witness
-            point.metrics.decline?.takeUnless { !primalOnly && it == ReconstructionDecline.CANDIDATE }
-                ?.let { meter.stop(it) }
+            val primal = if (authority.hasStrictNonbasicSeat) {
+                null
+            } else {
+                meter.phase = ExactBasisPhase.ASSEMBLY
+                val rhs = authority.primalRhs()
+                meter.phase = ExactBasisPhase.PRIMAL
+                val basics = factors.solve(authority, rhs, false, meter)
+                val sourcePrimal = authority.sourcePrimal(basics)
+                // Publish this complete independent witness before BTRAN can exhaust the remaining budget.
+                val point = verifyBasisCandidates(model, authority, sourcePrimal, null, null, meter)
+                witness = point.witness
+                if (witness == null) meter.pointRejection = point.pointRejection
+                point.metrics.decline?.takeUnless { !primalOnly && it == ReconstructionDecline.CANDIDATE }
+                    ?.let { meter.stop(it) }
+                sourcePrimal
+            }
             if (!primalOnly) {
                 meter.phase = ExactBasisPhase.DUAL
                 val dual = factors.solve(authority, authority.costs, true, meter)
@@ -295,6 +302,7 @@ internal fun verifyExactBasis(
             integerRay = null
             complementary = false
             meter.singularRank = null
+            meter.pointRejection = null
         }
     }
     val result = ExactBasisVerification(
@@ -306,6 +314,7 @@ internal fun verifyExactBasis(
         complementary,
         meter.singularRank,
         meter.snapshot(decline),
+        pointRejection = meter.pointRejection.takeIf { witness == null && decline == ExactBasisDecline.CANDIDATE },
     )
     observeBasisVerification(result, rayRow, observer)
     return result

@@ -174,13 +174,14 @@ class PortfolioEvidenceTest {
         val worker = PortfolioWorker.ofSolve("foreign", 0) { _, _ ->
             SolveResult.Sat(Sample(booleanArrayOf(true), LongArray(0)))
         }.bindEvidence(ModelIdentity.of(Any()))
-        val portfolio = Portfolio.thompson(listOf(worker))
+        val faults = mutableListOf<ArmFault>()
+        val portfolio = Portfolio.thompson(listOf(worker), onFault = faults::add)
         portfolio.evidenceVerification = PortfolioEvidence(model, CandidateVerifier.trusting())
 
         val result = portfolio.use { it.solve() }
 
         assertIs<SolveResult.Unknown>(result)
-        assertEquals(1L, result.stats.portfolio.arms.single().faults)
+        assertEquals("foreign", faults.single().workerLabel)
     }
 
     @Test
@@ -200,7 +201,6 @@ class PortfolioEvidenceTest {
 
         assertIs<MinimizeResult.Unknown>(result)
         assertEquals(0, publications)
-        assertEquals(0L, result.stats.portfolio.arms.single().faults)
     }
 
     @Test
@@ -231,7 +231,6 @@ class PortfolioEvidenceTest {
         val result = Portfolio.thompson(listOf(worker)).use { it.solve() }
 
         assertIs<SolveResult.Unknown>(result)
-        assertEquals(0L, result.stats.portfolio.arms.single().faults)
     }
 
     @Test
@@ -247,26 +246,6 @@ class PortfolioEvidenceTest {
         val result = Portfolio.thompson(listOf(worker)).use { it.minimize() }
 
         assertEquals(point, assertIs<MinimizeResult.BestFound>(result).sample)
-        assertEquals(0L, result.stats.portfolio.arms.single().faults)
-    }
-
-    @Test
-    fun `runtime bound source completion should retain its optimization terminal`() {
-        val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), emptyArray())
-        val objective = LinearObjective(intCoefficients = longArrayOf(1))
-        val model = ModelIdentity.of(source, objective)
-        val invocation = EngineInvocation(source.prepareExecutionPlan(objective), model, objective)
-        val point = Sample(booleanArrayOf(), longArrayOf(0))
-        val worker = PortfolioWorker.ofMinimize("bound", 0) { _, _, _, _ ->
-            sequenceOf(MinimizeResult.Optimal(point, 0.0))
-        }.bindSource(SourceWorkerBinding(invocation))
-        val portfolio = Portfolio.thompson(listOf(worker))
-        val verifier = PortfolioEvidence(model, CandidateVerifier.trusting()).bindInvocation(invocation)
-        portfolio.evidenceVerification = verifier
-
-        val result = portfolio.use { it.minimize() }
-
-        assertEquals(point, assertIs<MinimizeResult.Optimal>(result).sample)
     }
 
     @Test

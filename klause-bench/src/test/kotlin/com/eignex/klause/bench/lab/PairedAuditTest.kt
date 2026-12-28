@@ -139,6 +139,20 @@ class PairedAuditTest {
     }
 
     @Test
+    fun `an unbounded optimization verdict is counted apart from an optimum`() {
+        val (base, candidate) = row()
+        val unbounded = candidate.with(
+            "record.stats",
+            buildJsonObject { put("optimizationStatus", "unbounded") },
+        )
+
+        val report = audit(listOf(base, unbounded))
+
+        assertEquals(mapOf("proven-unbounded" to 1), report.outcomes.getValue("candidate").native)
+        assertTrue(report.rows.single().outcomeDiffers)
+    }
+
+    @Test
     fun `checked witnesses and native proofs are counted apart`() {
         val (base, candidate) = row()
 

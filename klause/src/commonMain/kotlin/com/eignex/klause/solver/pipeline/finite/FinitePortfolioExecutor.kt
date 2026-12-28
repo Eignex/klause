@@ -1,21 +1,17 @@
 package com.eignex.klause.solver.pipeline.finite
 
-import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.backtrack.PooledGuidanceObservation
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.ir.WeightedClauseSource
-import com.eignex.klause.localsearch.LocalSearchTuning
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.bounding.LpTechnique
-import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.ArmFault
 import com.eignex.klause.portfolio.BacktrackArm
+import com.eignex.klause.portfolio.CompanionRole
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LINEAR_MIP_LP_SHARE
+import com.eignex.klause.portfolio.MAXSAT_CORE_SHARE
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioBuilder
 import com.eignex.klause.portfolio.PortfolioDiagnostics
@@ -28,25 +24,26 @@ import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.PortfolioScenario
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PreparedSourceHints
+import com.eignex.klause.portfolio.ProblemFacts
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.binaryIntegers
 import com.eignex.klause.portfolio.continuousMajority
 import com.eignex.klause.portfolio.problemProfileOf
 import com.eignex.klause.portfolio.scoreVerifier
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.execution.PortfolioObservers
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.IncumbentSource
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.ObjectiveScorer
 import com.eignex.klause.solver.objective.WeightedClauseObjective
 import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
@@ -76,26 +73,15 @@ internal fun FinitePipeline.portfolioExecutor(
     sourceHints: ((Set<ExecutionStrategy>) -> PreparedSourceHints?)? = null,
     numericalCompanions: FiniteNumericalOptions? = null,
     booleanProofTasks: Boolean? = false,
-    onLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
-    onGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
-    onJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
-    onSession: ((String, PropagationSession) -> Unit)? = null,
-    onRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
+    observers: PortfolioObservers = PortfolioObservers(),
     weightedSource: WeightedClauseSource? = null,
     scorer: ObjectiveScorer? = null,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): PortfolioInvocation {
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
         "portfolio-work requires a finite Boolean/integer source without numerical companions"
     }
-    val hardProfile = problemProfileOf(problem, scenario.kind == Kind.COP)
-    // A soft-only WCNF has clausal structure even though its hard model is empty.
-    val profile = if (problem.numFactors == 0 && (weightedSource?.numSoftClauses ?: 0) > 0) {
-        hardProfile.copy(problemClass = ProblemClass.Sat)
-    } else hardProfile
+    val profile = finiteProblemProfile(problem, scenario.kind == Kind.COP, weightedSource)
     val minimized = scorer?.objective ?: objective
     val identity = ModelIdentity.of(weightedSource ?: problem, minimized)
     val binding = EngineInvocation(preparedPlan, identity, minimized)
@@ -105,25 +91,26 @@ internal fun FinitePipeline.portfolioExecutor(
     }
     val companionArms = FiniteCompanionArms.assemble(problem, scenario, objective,
         FiniteCompanionControls(params = numericalCompanions?.params,
-            onJointRepair = onJointRepair,
+            onJointRepair = observers.onJointRepair,
             numericalRepairCheck = numericalCompanions?.numericalRepairCheck,
-            bnbTuning = bnbTuning,
-            lpTuning = lpTuning),
+            tuning = tuning),
         cancellation, onEvent)
     val finiteFactories = PortfolioBuilder.factories(
         problem, scenario, objective, null, null, onEvent,
-        profile, sourceHints, onLpQuery,
+        profile, sourceHints, observers.onLpQuery,
         acceptedIncumbents = companionArms.guidanceIncumbents?.let { canonical ->
             IncumbentSource { canonical.projected()?.takeIf { it.objective.isFinite() } }
         },
-        onGuidance = onGuidance, onSession = onSession, onRootPoint = onRootPoint,
+        onGuidance = observers.onGuidance,
+        onSession = observers.onSession,
+        onRootPoint = observers.onRootPoint,
         weightedSource = weightedSource,
         weightedCancellation = cancellation,
         scorer = scorer,
-        bnbTuning = bnbTuning,
-        localSearchTuning = localSearchTuning,
-        backtrackTuning = backtrackTuning,
-        lpTuning = lpTuning,
+        bnbTuning = tuning.bnb,
+        localSearchTuning = tuning.localSearch,
+        backtrackTuning = tuning.backtrack,
+        lpTuning = tuning.lp,
     ).map { factory ->
         PortfolioArmFactory(preparedPlan, factory.armId, factory.family, binding = { worker ->
             SourceWorkerBinding(
@@ -174,8 +161,23 @@ internal fun FinitePipeline.portfolioExecutor(
         objectiveBound = companionArms.objectiveBound,
     ) { workers ->
         val arms = workers.map { it.backtrackArm }
-        val proofShares = clausalProofShares(scenario, profile, arms)
-        val shares = if (proofShares.isEmpty()) {
+        val facts = ProblemFacts.of(
+            problem, profile, scenario.lpCeiling, objective, weightedSource, scorer, lpTuning = tuning.lp,
+        )
+        val wholeRun = clausalProofShares(scenario, profile, arms).orElse {
+            maxSatCoreShares(scenario, profile, workers).orElse {
+                linearMipLpShares(
+                    scenario,
+                    profile,
+                    facts,
+                    arms,
+                    problem.continuousMajority,
+                    problem.binaryIntegers,
+                    hasNumericalCompanion = workers.any { it.companionRole == CompanionRole.NumericalTraversal },
+                )
+            }
+        }
+        val finitePre = if (wholeRun.isEmpty()) {
             continuousLpShares(
                 scenario,
                 profile,
@@ -183,24 +185,47 @@ internal fun FinitePipeline.portfolioExecutor(
                 objective,
                 problem.continuousMajority,
                 problem.binaryIntegers,
-            )
+            ).orElse { booleanIncumbentShares(workers) }
         } else {
-            proofShares
+            DoubleArray(0)
         }
-        val finiteReserved = if (shares.isEmpty()) booleanIncumbentShares(workers) else shares
-        val reserved = companionArms.reserve(workers, finiteReserved)
+        val reservedPre = companionArms.reserve(workers, finitePre)
         val probes = if (scenario.engine == EngineMix.MIXED && scenario.kind == Kind.COP &&
-            scenario.btPool == null && scenario.lsPool == null && profile.realColumns && !scenario.explicitArms
+            scenario.btPool == null && scenario.lsPool == null && profile.realColumns &&
+            !facts.mixedIntegerLinear && !scenario.explicitArms
         ) {
             workers.indices.filter { arm -> arms[arm] == BacktrackArm.LpDefault }.toSet()
         } else {
             emptySet()
         }
         val probeWeights = companionArms.probeWeights(workers) ?: intArrayOf()
-        PortfolioInvocationPolicy(profile, reserved, reserveBeforeIncumbentOnly = true, probes = probes,
-            probeWeights = probeWeights)
+        PortfolioInvocationPolicy(
+            profile,
+            shares = wholeRun,
+            preIncumbentShares = reservedPre,
+            reserveBeforeIncumbentOnly = false,
+            probes = probes,
+            probeWeights = probeWeights,
+        )
     }
 }
+
+internal fun finiteProblemProfile(
+    problem: BakedProblem,
+    optimizing: Boolean,
+    weighted: WeightedClauseSource?,
+): ProblemProfile {
+    val profile = problemProfileOf(problem, optimizing)
+    // A soft-only WCNF has clausal structure even though its hard model is empty.
+    val softOnly = problem.numFactors == 0 && (weighted?.numSoftClauses ?: 0) > 0
+    return if (softOnly) profile.copy(problemClass = ProblemClass.Sat) else profile
+}
+
+internal val PortfolioScenario.customArms: Boolean
+    get() = btPool != null || lsPool != null || btEdit != null || annotationArm != null
+
+private fun soloShare(size: Int, arm: Int, share: Double): DoubleArray =
+    if (arm < 0) DoubleArray(0) else DoubleArray(size).also { it[arm] = share }
 
 internal fun booleanIncumbentShares(workers: List<PortfolioWorker>): DoubleArray {
     if (workers.none { it.auxiliaryProof }) return DoubleArray(0)
@@ -219,15 +244,12 @@ internal fun clausalProofShares(
     arms: List<BacktrackArm?>,
 ): DoubleArray {
     if (scenario.kind != Kind.CSP || scenario.engine != EngineMix.MIXED ||
-        profile.problemClass != ProblemClass.Sat || scenario.btPool != null || scenario.lsPool != null ||
-        scenario.btEdit != null || scenario.annotationArm != null
+        profile.problemClass != ProblemClass.Sat || scenario.customArms
     ) {
         return DoubleArray(0)
     }
-    val proof = arms.indexOf(BacktrackArm.ClausalBalanced)
-    if (proof < 0) return DoubleArray(0)
     // A refutation supplies no incumbent progress, so family rewards cannot identify its approaching proof.
-    return DoubleArray(arms.size).also { it[proof] = 0.98 }
+    return soloShare(arms.size, arms.indexOf(BacktrackArm.ClausalBalanced), 0.98)
 }
 
 internal fun continuousLpShares(
@@ -246,9 +268,47 @@ internal fun continuousLpShares(
     ) {
         return DoubleArray(0)
     }
-    val lp = arms.indexOf(BacktrackArm.LpDefault)
-    if (lp < 0) return DoubleArray(0)
     // LP is the complete arm that optimizes continuous objective columns. Its expensive first solves can
     // outweigh several cheap slices before it reaches a witness, so reserve time for that descent.
-    return DoubleArray(arms.size).also { it[lp] = 0.5 }
+    return soloShare(arms.size, arms.indexOf(BacktrackArm.LpDefault), 0.5)
 }
+
+internal fun maxSatCoreShares(
+    scenario: PortfolioScenario,
+    profile: ProblemProfile,
+    workers: List<PortfolioWorker>,
+): DoubleArray {
+    if (scenario.cores != 1 || scenario.kind != Kind.COP || scenario.engine != EngineMix.MIXED ||
+        profile.problemClass != ProblemClass.Sat || scenario.customArms
+    ) {
+        return DoubleArray(0)
+    }
+    val core = workers.indexOfFirst {
+        it.label == "bt/core-guided" && !it.auxiliaryProof && !it.improvementOnly
+    }
+    return soloShare(workers.size, core, MAXSAT_CORE_SHARE)
+}
+
+@Suppress("LongParameterList")
+internal fun linearMipLpShares(
+    scenario: PortfolioScenario,
+    profile: ProblemProfile,
+    facts: ProblemFacts,
+    arms: List<BacktrackArm?>,
+    continuousMajority: Boolean = false,
+    binaryIntegers: Boolean = false,
+    hasNumericalCompanion: Boolean = false,
+): DoubleArray {
+    if (hasNumericalCompanion || scenario.kind != Kind.COP || scenario.engine != EngineMix.MIXED ||
+        profile.problemClass == ProblemClass.Sat || scenario.btPool != null || scenario.lsPool != null
+    ) {
+        return DoubleArray(0)
+    }
+    if (!facts.integerLinear && !facts.mixedIntegerLinear && !facts.pseudoBooleanLinear) return DoubleArray(0)
+    if (facts.mixedIntegerLinear && continuousMajority && !binaryIntegers) return DoubleArray(0)
+    if (!LpConfig.AUTO.cappedUnder(scenario.lpCeiling).resolved(LpTechnique.BOUNDING)) return DoubleArray(0)
+    return soloShare(arms.size, arms.indexOf(BacktrackArm.LpDefault), LINEAR_MIP_LP_SHARE)
+}
+
+private inline fun DoubleArray.orElse(fallback: () -> DoubleArray): DoubleArray =
+    if (isNotEmpty()) this else fallback()

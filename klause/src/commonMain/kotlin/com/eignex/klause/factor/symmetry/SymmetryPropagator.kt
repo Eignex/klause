@@ -8,7 +8,6 @@ import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.MutableIntIntMap
 
 // At every search node enforces the lex-leader predicate `V ≤lex σ(V)` for each generator. The lex-minimum of
 // every orbit satisfies it for every group element, so each predicate is a sound symmetry break and at least one
@@ -65,12 +64,7 @@ internal class SymmetryPropagator(
         // Dynamic subgroup Schreier tree for `Orb_{<K_depth ∪ H_depth>}(depth)`.
         val dynSubgroupGens = ArrayList<IntArray>()
         val aOnlyIndices = IntArrayList()
-        val dynOrbit = IntArrayList()
-        val dynParentSlot = IntArrayList()
-        val dynEdgeGen = IntArrayList()
-        val dynSlotOf = MutableIntIntMap()
-        var dynBfsSlot = 0
-        var dynBfsGen = 0
+        val dynTree = SchreierTree()
 
         var pendingExtend: SymmetryStabilizerChain.PendingExtend? = null
         private val ticket = RevInt(state, 0)
@@ -105,12 +99,6 @@ internal class SymmetryPropagator(
             seenActive.clear()
             dynSubgroupGens.clear()
             aOnlyIndices.clear()
-            dynOrbit.clear()
-            dynParentSlot.clear()
-            dynEdgeGen.clear()
-            dynSlotOf.clear()
-            dynBfsSlot = 0
-            dynBfsGen = 0
             pendingExtend = null
             paused = false
         }
@@ -227,7 +215,7 @@ internal class SymmetryPropagator(
         val depth = cache.depth
         if (depth < cache.chain.emptyFrom) {
             val level = cache.chain.level(state, depth)
-            val orbit = level.orbit
+            val orbit = level.tree.orbit
             val kUnified = supportOrder[depth]
             val kBool = kUnified >= nInt
             val kVar = if (kBool) kUnified - nInt else kUnified
@@ -269,40 +257,13 @@ internal class SymmetryPropagator(
                 cache.dynSubgroupGens.add(levelGens[cache.innerIdx++])
             }
         }
-        cache.dynOrbit.clear()
-        cache.dynParentSlot.clear()
-        cache.dynEdgeGen.clear()
-        cache.dynSlotOf.clear()
-        cache.dynOrbit.add(depth)
-        cache.dynParentSlot.add(-1)
-        cache.dynEdgeGen.add(-1)
-        cache.dynSlotOf.put(depth, 0)
-        cache.dynBfsSlot = 0
-        cache.dynBfsGen = 0
+        cache.dynTree.rootAt(depth)
         cache.stage = SWEEP_DYN_BFS
         return true
     }
 
     private fun stepDynBfs(state: PropagationState, cache: OrbitCache): Boolean {
-        val gens = cache.dynSubgroupGens
-        while (cache.dynBfsSlot < cache.dynOrbit.size) {
-            val gamma = cache.dynOrbit[cache.dynBfsSlot]
-            while (cache.dynBfsGen < gens.size) {
-                state.checkFiniteWork()
-                val gIdx = cache.dynBfsGen
-                val image = gens[gIdx][gamma]
-                if (!cache.dynSlotOf.containsKey(image)) {
-                    val slot = cache.dynOrbit.size
-                    cache.dynOrbit.add(image)
-                    cache.dynParentSlot.add(cache.dynBfsSlot)
-                    cache.dynEdgeGen.add(gIdx)
-                    cache.dynSlotOf.put(image, slot)
-                }
-                cache.dynBfsGen++
-            }
-            cache.dynBfsGen = 0
-            cache.dynBfsSlot++
-        }
+        cache.dynTree.grow(state, cache.dynSubgroupGens)
         cache.cursorIdx = 1
         cache.stage = SWEEP_DYN_TIGHTEN_K
         return true
@@ -313,9 +274,9 @@ internal class SymmetryPropagator(
         val kUnified = supportOrder[depth]
         val kBool = kUnified >= nInt
         val kVar = if (kBool) kUnified - nInt else kUnified
-        while (cache.cursorIdx < cache.dynOrbit.size) {
+        while (cache.cursorIdx < cache.dynTree.orbit.size) {
             val slot = cache.cursorIdx
-            val jCompact = cache.dynOrbit[slot]
+            val jCompact = cache.dynTree.orbit[slot]
             if (cache.pendingExtend == null) {
                 state.checkFiniteWork()
                 if (!canTightenPair(state, kVar, kBool, jCompact)) {
@@ -345,9 +306,9 @@ internal class SymmetryPropagator(
         val kVar = if (kBool) kUnified - nInt else kUnified
         while (cache.cursorIdx < cache.aOnlyIndices.size) {
             val g = cache.activePerms[cache.aOnlyIndices[cache.cursorIdx]]
-            while (cache.innerIdx < cache.dynOrbit.size) {
+            while (cache.innerIdx < cache.dynTree.orbit.size) {
                 val slot = cache.innerIdx
-                val jCompact = g[cache.dynOrbit[slot]]
+                val jCompact = g[cache.dynTree.orbit[slot]]
                 if (cache.pendingExtend == null) {
                     state.checkFiniteWork()
                     if (jCompact == depth || !canTightenPair(state, kVar, kBool, jCompact)) {
@@ -377,8 +338,7 @@ internal class SymmetryPropagator(
             ?: SymmetryStabilizerChain.PendingExtend(slot, cache.chain.m).also { cache.pendingExtend = it }
         val built = cache.chain.advanceTreeProduct(
             state,
-            cache.dynParentSlot,
-            cache.dynEdgeGen,
+            cache.dynTree,
             cache.dynSubgroupGens,
             postPerm,
             ext,
@@ -465,20 +425,20 @@ internal class SymmetryPropagator(
         val kVar = if (kBool) kUnified - nInt else kUnified
         val kLo = lo(state, kVar, kBool)
         val level = cache.chain.level(state, depth)
-        while (cache.seedOrbitIdx < level.orbit.size) {
+        while (cache.seedOrbitIdx < level.tree.orbit.size) {
             val slot = cache.seedOrbitIdx
-            val gamma = level.orbit[slot]
+            val gamma = level.tree.orbit[slot]
             if (cache.pendingExtend == null) {
                 state.checkFiniteWork()
-                val parent = level.parentSlot[slot]
-                if (parent <= 0 || !isFixedTo(state, gamma, kLo) || isFixedTo(state, level.orbit[parent], kLo)) {
+                val parent = level.tree.parentSlot[slot]
+                if (parent <= 0 || !isFixedTo(state, gamma, kLo) || isFixedTo(state, level.tree.orbit[parent], kLo)) {
                     cache.seedOrbitIdx++
                     continue
                 }
             }
             val ext = cache.pendingExtend
                 ?: SymmetryStabilizerChain.PendingExtend(slot, cache.chain.m).also { cache.pendingExtend = it }
-            val u = cache.chain.advanceTreeProduct(state, level.parentSlot, level.edgeGen, level.gens, null, ext)
+            val u = cache.chain.advanceTreeProduct(state, level.tree, level.gens, null, ext)
             cache.pendingExtend = null
             addActivePerm(cache, u, gamma)
             cache.seedOrbitIdx++

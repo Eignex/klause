@@ -194,7 +194,7 @@ internal fun checkExactRealRelation(
     return checkExactRealRows(id, factor, point, cancellation)
 }
 
-private fun checkExactRealRows(
+internal fun checkExactRealRows(
     id: Int,
     factor: Factor,
     point: ExactRealPoint,

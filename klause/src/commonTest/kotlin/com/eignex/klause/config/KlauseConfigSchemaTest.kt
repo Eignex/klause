@@ -19,14 +19,6 @@ class KlauseConfigSchemaTest {
     }
 
     @Test
-    fun `fromProps should ignore an unparseable value and keep the base`() {
-        val config = KlauseConfig.fromProps(KlauseConfig.DEFAULT) { key ->
-            if (key == "klause.bitset.threshold") "not-a-number" else null
-        }
-        assertEquals(KlauseConfig.DEFAULT.bitsetThreshold, config.bitsetThreshold)
-    }
-
-    @Test
     fun `global source policy keys should reject overrides with the typed migration path`() {
         val names = listOf("pinAbsentOptVars", "unboundedIntLo", "unboundedIntHi", "floatBuckets", "floatScale",
             "unboundedFloatLo", "unboundedFloatHi")

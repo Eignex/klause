@@ -58,8 +58,7 @@ internal object FiniteRoute : SourceRouteExecutor<SourceProblemRoute.Finite> {
             if (invocation.requestsFiniteNumericalCompanions || invocation.requestsNumericalJointRepair) {
                 request.theory.boundTo(invocation)
             } else null,
-            request.observers.onLpQuery, request.observers.onGuidance, request.observers.onJointRepair,
-            request.observers.onSession, request.observers.onRootPoint)
+            request.observers)
         val answer = result.sourceAnswer(invocation, streamed)
         return SourceExecutionResult(invocation, answer, NativeEvidence.Finite(result))
     }
@@ -76,8 +75,8 @@ private fun FiniteSolveResult.sourceAnswer(invocation: PreparedSourceInvocation,
             SourceAnswer.Satisfied(OpenTheoryAssignment.Sampled(sample))
         } else SourceAnswer.Undecided()
     }
-    val bound = componentBound?.let { SourceBound(invocation.sourceValue(it), strict = false) }
-        ?: nativeObjectiveBound?.let {
+    val bound = evidence.componentBound?.let { SourceBound(invocation.sourceValue(it), strict = false) }
+        ?: evidence.nativeObjectiveBound?.let {
             SourceBound(invocation.sourceValue(it.value), (it.evidence.claim as? SourceClaim.Bound)?.strict == true)
         }
     val sample = completed.bestSample ?: return SourceAnswer.Undecided(bound)

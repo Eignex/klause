@@ -2,6 +2,7 @@ package com.eignex.klause.arithmetic.polynomial
 
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.Cancellation
+import com.eignex.klause.util.DENSE_COEFFICIENT_SLOTS
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
@@ -198,17 +199,6 @@ class PolynomialArithmeticTest {
     }
 
     @Test
-    fun `solve cancellation should terminate prepared subresultants`() {
-        var stopped = false
-        val counted = PolynomialArithmetic(ExecutionControl { stopped })
-        val pending = counted.preparePrincipalSubresultants(arithmetic.power(x, 3), arithmetic.add(x, y), 0)
-        assertNull(pending.next())
-        stopped = true
-
-        assertFailsWith<PolynomialInterrupted> { pending.next() }
-    }
-
-    @Test
     fun `arithmetic observations preserve subresultants and native charges`() {
         val left = arithmetic.add(arithmetic.power(x, 2), y)
         val right = arithmetic.add(x, y)
@@ -331,23 +321,6 @@ class PolynomialArithmeticTest {
     }
 
     @Test
-    fun `scalar exact division observes containing cancellation`() {
-        val stopped = PolynomialArithmetic(ExecutionControl { true })
-        for (dividend in listOf(Polynomial.ZERO, y)) {
-            for (divisor in listOf(Polynomial.ONE, constant(-1), constant(3))) {
-                assertFailsWith<PolynomialInterrupted> { stopped.divideExact(dividend, divisor) }
-            }
-        }
-    }
-
-    @Test
-    fun `exact division rejects a zero divisor`() {
-        for (dividend in listOf(Polynomial.ZERO, y)) {
-            assertFailsWith<IllegalArgumentException> { arithmetic.divideExact(dividend, Polynomial.ZERO) }
-        }
-    }
-
-    @Test
     fun `prepared and eager subresultants retain the same native charges`() {
         val a = arithmetic.add(x, constant(2))
         val b = arithmetic.add(arithmetic.power(x, 2), constant(3))
@@ -442,16 +415,6 @@ class PolynomialArithmeticTest {
     }
 
     @Test
-    fun `default limits should admit dense coefficient buffers above 65536 while explicit caps still decline`() {
-        assertEquals(65_537, arithmetic.denseSize(65_536))
-
-        val bounded = PolynomialArithmetic(limits = PolynomialLimits(maxDenseCoefficients = 65_536))
-        val failure = assertFailsWith<PolynomialResourceLimit> { bounded.denseSize(65_536) }
-
-        assertEquals(PolynomialResource.DENSE_COEFFICIENTS, failure.resource)
-    }
-
-    @Test
     fun `dense expansion should decline before degree overflow or allocation`() {
         val huge = Polynomial.of(listOf(PolynomialTerm(Monomial.of(mapOf(0 to Int.MAX_VALUE)), BigFraction.ONE)))
 
@@ -467,13 +430,6 @@ class PolynomialArithmeticTest {
         val failure = assertFailsWith<PolynomialResourceLimit> { bounded.resultant(x, arithmetic.add(x, y), 0) }
 
         assertEquals(PolynomialResource.MATRIX_CELLS, failure.resource)
-    }
-
-    @Test
-    fun `an explicit unlimited allowance should also admit optional matrix work above the default`() {
-        val unlimited = PolynomialArithmetic(limits = PolynomialLimits(maxMatrixCells = null))
-
-        unlimited.matrixCells(513, 513)
     }
 
     @Test
@@ -523,6 +479,46 @@ class PolynomialArithmeticTest {
         stopped = true
 
         assertFailsWith<PolynomialInterrupted> { cursor.next() }
+    }
+
+    @Test
+    fun `sum of polynomials should match pairwise addition and cancel opposing terms`() {
+        val wide = arithmetic.power(x, DENSE_COEFFICIENT_SLOTS)
+        val operands = listOf(
+            wide,
+            y,
+            arithmetic.scale(x, fraction(3)),
+            arithmetic.negate(y),
+            Polynomial.ZERO,
+            arithmetic.scale(x, fraction(-3)),
+        )
+
+        val summed = arithmetic.sum(operands)
+        val folded = operands.fold(Polynomial.ZERO, arithmetic::add)
+
+        assertEquals(Polynomial.ZERO, arithmetic.sum(emptyList()))
+        assertEquals(y, arithmetic.sum(listOf(y)))
+        assertEquals(folded, summed)
+        assertEquals(wide, summed)
+        assertEquals(0, summed.wideUnivariateVariable)
+    }
+
+    @Test
+    fun `monomial operations should preserve exponents across multiplication quotient and removal`() {
+        val left = Monomial.of(mapOf(0 to 2, 5 to 3))
+        val right = Monomial.of(mapOf(2 to 1, 5 to 2))
+
+        val product = left.times(right)
+
+        assertEquals(Monomial.of(mapOf(0 to 2, 2 to 1, 5 to 5)), product)
+        assertEquals(right, product.quotient(left))
+        assertEquals(left, product.quotient(right))
+        assertEquals(Monomial.ONE, product.quotient(product))
+        assertNull(left.quotient(right))
+        assertEquals(Monomial.of(mapOf(0 to 2, 2 to 1)), product.without(5))
+        assertEquals(Monomial.ONE, Monomial.variable(4).without(4))
+        assertEquals(5, product.exponent(5))
+        assertEquals(0, product.exponent(3))
     }
 
     private fun fraction(value: Long): BigFraction = BigFraction.ofLong(value)

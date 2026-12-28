@@ -115,25 +115,54 @@ internal const val CLEANUP_PRICING_TOLERANCE: Double = 1e-12
 // reads against the largest instead (binary64 / 64-bit scale floor).
 internal const val EXACT_DUAL_TERMS_FLOOR: Double = 5.421010862427522e-20
 
-// Error-free transformations: binary64 underflow floor (`1e-250`, well above `MIN_NORMAL ≈ 2.2e-308`) below
-// which Dekker two-product error terms may underflow, so the product counts as rounded.
-internal const val ERROR_FREE_PRODUCT_FLOOR: Double = 1e-250
-
 // Minimum tableau-cut violation score (fixed-node MIP A/B over 1e-5..1e-3, 3 seeds, tied verdicts and
 // objectives); effective floor also respects 10x simplex feasibility tolerance.
 internal const val DEFAULT_TABLEAU_MIN_VIOLATION: Double = 1e-4
 
-// Numerical mixed-integer GMI tableau cut conditioning bounds: match cut-pool coefficient range
-// (<=1e8 dynamism stays well inside binary64 precision above the 1e-7 feasibility tolerance), skip
-// near-integral RHS fractional parts below 1e-4, and require basic-row accuracy within 1e-4 of 1.
+// Conditioning bounds of a numerical mixed-integer cut row, from the tableau or from model rows: a coefficient range
+// of <=1e8 dynamism stays well inside binary64 precision above the 1e-7 feasibility tolerance. A tableau cut also
+// skips near-integral RHS fractional parts below 1e-4 and requires basic-row accuracy within 1e-4 of 1.
 internal const val TABLEAU_CUT_MIN_COEFF: Double = 1e-9
 internal const val TABLEAU_CUT_MAX_COEFF: Double = 1e9
 internal const val TABLEAU_CUT_MAX_DYNAMISM: Double = 1e8
 internal const val TABLEAU_CUT_MIN_FRACTIONAL_PART: Double = 1e-4
 internal const val TABLEAU_BASIC_RESIDUAL_LIMIT: Double = 1e-4
 
-// Relative residual tolerance triggering adaptive basis refactorization in RefactorPolicyConfig.
+// Open-sided column stabilization in numerical GMI tableau cuts (`deriveNumericalGmiCut`): when an open-sided
+// basic column cancels to zero mathematically, its directed binary64 enclosure `[aLo, aHi]` straddles zero and
+// leaves a tiny negative shifted coefficient that cannot be relaxed over an infinite span. Nudging `Bᵀ·ρ` by
+// `max(OPEN_COLUMN_NUDGE_FACTOR * err, OPEN_COLUMN_MIN_NUDGE)` (capped at `OPEN_COLUMN_MAX_NUDGE`, well below
+// `TABLEAU_CUT_MIN_FRACTIONAL_PART`) moves the enclosure strictly positive so MIR rounding maps it to zero.
+internal const val OPEN_COLUMN_NUDGE_FACTOR: Double = 16.0
+internal const val OPEN_COLUMN_MIN_NUDGE: Double = 1e-12
+internal const val OPEN_COLUMN_MAX_NUDGE: Double = 1e-6
+
+// Largest negative magnitude to which a residual tiny negative coefficient (`(-TABLEAU_CUT_MIN_COEFF, 0)`) on an
+// open-sided column may be weakened (making `alpha·z <= rhs` strictly looser for `z >= 0`) so cut dynamism stays
+// within `TABLEAU_CUT_MAX_DYNAMISM`. The headroom ratio reserves half of `TABLEAU_CUT_MAX_DYNAMISM` so unshifting
+// and subsequent cut normalization never push the weakened entry across the dynamism limit; values needing larger
+// weakening are rejected instead of distorting the cut.
+internal const val TABLEAU_CUT_OPEN_NEG_WEAKEN_CAP: Double = 1e-5
+internal const val TABLEAU_CUT_OPEN_NEG_DYNAMISM_HEADROOM: Double = 0.5
+
+// Target reduced-cost floor and cap when nudging float duals onto the finite side of an open-sided structural column
+// in `FloatDeductionCertificate`: the floor sits well above binary64 summation rounding (`~1e-15`) and well below
+// simplex feasibility (`1e-7`), and the cap scales with `feasibilityTolerance` (with 2x `target` headroom when
+// large objective scaling makes `OPEN_COLUMN_NUDGE_FACTOR * error` dominate) to reject genuine dual infeasibility.
+internal const val OPEN_DUAL_MIN_TARGET: Double = 1e-13
+internal fun openDualNudgeCap(feasibilityTolerance: Double, target: Double): Double =
+    maxOf(2.0 * target, 10.0 * feasibilityTolerance)
+
+// Relative residual tolerance triggering adaptive basis refactorization in RefactorPolicyConfig, and the ceiling
+// reached by adaptive backoff when fresh factorizations of an ill-conditioned basis exceed the base threshold
+// (stays strictly below TABLEAU_BASIC_RESIDUAL_LIMIT = 1e-4 so gross corruption always triggers recovery).
 internal const val DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE: Double = 1e-8
+internal const val DEFAULT_REFACTOR_MAX_RELATIVE_RESIDUAL_TOLERANCE: Double = 5e-5
+
+// Adaptive residual-backoff headroom: when a fresh (updateCount == 0) factorization itself exceeds the current
+// residual threshold, tolerance backs off by 4x per level (and 4x above the observed fresh residual, up to the
+// ceiling) so genuine update drift beyond 4x the fresh floor still triggers recovery before singularity.
+internal const val REFACTOR_RESIDUAL_BACKOFF_FACTOR: Double = 4.0
 
 // Minimum pivot magnitude in projected float elimination when proposing open-direction dual pivots; smaller pivots
 // are skipped and fall back to rational vector reconstruction.

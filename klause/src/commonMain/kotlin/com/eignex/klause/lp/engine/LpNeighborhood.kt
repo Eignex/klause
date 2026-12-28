@@ -23,6 +23,9 @@ internal class LpNeighborhood(
     val cols: IntArray,
 ) {
     fun colOf(j: Int): Int = checkNotNull(colMap) { "this restriction tracks columns via cols only" }[j]
+
+    fun parentColumn(local: Int, parentColumns: Int): Int =
+        if (local < cols.size) cols[local] else parentColumns + rows[local - cols.size]
 }
 
 // Built once in O(nnz) and shared across `columnNeighborhood` walks. Covers the exact state's nonzeros when present,
@@ -157,145 +160,95 @@ internal fun LpModel.restrictTo(
         }
     }
 
-    // CSC restricted to the taken columns × taken rows (a taken column's entries in dropped rows
-    // vanish with those rows).
-    val colPtr = IntArray(subN + 1)
-    for (c in 0 until subN) {
-        val j = takenCols[c]
-        var cnt = 0
-        for (k in csc.colPtr[j] until csc.colPtr[j + 1]) if (rowMap[csc.rowIdx[k]] >= 0) cnt++
-        colPtr[c + 1] = colPtr[c] + cnt
-    }
-    val nnz = colPtr[subN]
-    val rowIdxOut = IntArray(nnz)
-    val colVal = LongArray(nnz)
-    for (c in 0 until subN) {
-        val j = takenCols[c]
-        var w = colPtr[c]
-        for (k in csc.colPtr[j] until csc.colPtr[j + 1]) {
-            val r = rowMap[csc.rowIdx[k]]
-            if (r < 0) continue
-            rowIdxOut[w] = r
-            colVal[w] = csc.colVal[k]
-            w++
-        }
-    }
     val subVars = subN + subM
-    val cost = LongArray(subVars)
-    val lowerOut = LongArray(subVars)
-    val hasLowerOut = BooleanArray(subVars)
-    val upperOut = LongArray(subVars)
-    val hasUpperOut = BooleanArray(subVars)
-    val loShiftOut = LongArray(subN)
-    val tagOut = IntArray(subN)
-    val continuous = BooleanArray(subN)
-    var subObjConstant = 0L
-    for (c in 0 until subN) {
-        val j = takenCols[c]
-        lowerOut[c] = lower[j]
-        hasLowerOut[c] = hasLower[j]
-        upperOut[c] = upper[j]
-        hasUpperOut[c] = hasUpper[j]
-        loShiftOut[c] = loShift[j]
-        tagOut[c] = tag[j]
-        continuous[c] = colContinuous[j]
-        if (copyCosts) {
-            cost[c] = this.cost[j]
-            subObjConstant = addExact(subObjConstant, mulExact(this.cost[j], loShift[j]))
-        }
+    val taken = IntArray(subVars) { if (it < subN) takenCols[it] else slackCol(takenRows[it - subN]) }
+    val colPtr = restrictedOffsets(csc.colPtr, csc.rowIdx, takenCols, rowMap)
+    val colVal = LongArray(colPtr[subN])
+    val rowIdx = restrictedRows(csc.colPtr, csc.rowIdx, takenCols, rowMap, colPtr) { from, to ->
+        colVal[to] = csc.colVal[from]
     }
-    val rhsOut = LongArray(subM)
-    val flippedOut = LongArray(subM)
-    val globalOut = BooleanArray(subM)
-    val strictOut = BooleanArray(subM)
-    val premisesOut = arrayOfNulls<LpRowPremises?>(subM)
-    for (r in 0 until subM) {
-        val i = takenRows[r]
-        rhsOut[r] = rhs[i]
-        flippedOut[r] = flippedRhs[i]
-        globalOut[r] = rowGlobal[i]
-        strictOut[r] = rowStrict[i]
-        premisesOut[r] = rowPremises[i]
-        val slack = slackCol(i)
-        if (copyCosts) cost[subN + r] = this.cost[slack]
-        lowerOut[subN + r] = lower[slack]
-        hasLowerOut[subN + r] = hasLower[slack]
-        upperOut[subN + r] = upper[slack]
-        hasUpperOut[subN + r] = hasUpper[slack]
+    var subObjConstant = 0L
+    if (copyCosts) {
+        for (c in 0 until subN) {
+            subObjConstant = addExact(subObjConstant, mulExact(cost[taken[c]], loShift[taken[c]]))
+        }
     }
     val dv = doubleView?.let { view ->
         // The double view carries its own sparsity (real rows contribute entries the Long core lacks),
         // so it is restricted by its own pattern, not the Long side's layout.
-        val dColPtr = IntArray(subN + 1)
-        for (c in 0 until subN) {
-            val j = takenCols[c]
-            var cnt = 0
-            for (k in view.colPtr[j] until view.colPtr[j + 1]) if (rowMap[view.rowIdx[k]] >= 0) cnt++
-            dColPtr[c + 1] = dColPtr[c] + cnt
-        }
-        val dRowIdx = IntArray(dColPtr[subN])
+        val dColPtr = restrictedOffsets(view.colPtr, view.rowIdx, takenCols, rowMap)
         val dColVal = DoubleArray(dColPtr[subN])
-        for (c in 0 until subN) {
-            val j = takenCols[c]
-            var w = dColPtr[c]
-            for (k in view.colPtr[j] until view.colPtr[j + 1]) {
-                val r = rowMap[view.rowIdx[k]]
-                if (r < 0) continue
-                dRowIdx[w] = r
-                dColVal[w] = view.colVal[k]
-                w++
-            }
+        val dRowIdx = restrictedRows(view.colPtr, view.rowIdx, takenCols, rowMap, dColPtr) { from, to ->
+            dColVal[to] = view.colVal[from]
         }
-        val dLower = DoubleArray(subVars)
-        val dHasLower = BooleanArray(subVars)
-        val dUpper = DoubleArray(subVars)
-        val dHasUpper = BooleanArray(subVars)
-        val dLoShift = DoubleArray(subN)
-        val dCost = DoubleArray(subVars)
         var dObjConstant = 0.0
-        for (c in 0 until subN) {
-            val j = takenCols[c]
-            dLower[c] = view.lower[j]
-            dHasLower[c] = view.hasLower[j]
-            dUpper[c] = view.upper[j]
-            dHasUpper[c] = view.hasUpper[j]
-            dLoShift[c] = view.loShift[j]
-            if (copyCosts) {
-                dCost[c] = view.cost[j]
-                dObjConstant += view.cost[j] * view.loShift[j]
-            }
-        }
-        val dRhs = DoubleArray(subM)
-        for (r in 0 until subM) {
-            val i = takenRows[r]
-            dRhs[r] = view.rhs[i]
-            if (copyCosts) dCost[subN + r] = view.cost[n + i]
-            dLower[subN + r] = view.lower[n + i]
-            dHasLower[subN + r] = view.hasLower[n + i]
-            dUpper[subN + r] = view.upper[n + i]
-            dHasUpper[subN + r] = view.hasUpper[n + i]
-        }
+        if (copyCosts) for (c in 0 until subN) dObjConstant += view.cost[taken[c]] * view.loShift[taken[c]]
         LpDoubleView(
             colPtr = dColPtr, rowIdx = dRowIdx, colVal = dColVal,
-            rhs = dRhs, cost = dCost, upper = dUpper, hasUpper = dHasUpper,
-            objConstant = dObjConstant, loShift = dLoShift, inexactCoefficients = view.inexactCoefficients,
+            rhs = DoubleArray(subM) { view.rhs[takenRows[it]] },
+            cost = DoubleArray(subVars) { if (copyCosts) view.cost[taken[it]] else 0.0 },
+            upper = DoubleArray(subVars) { view.upper[taken[it]] },
+            hasUpper = BooleanArray(subVars) { view.hasUpper[taken[it]] },
+            objConstant = dObjConstant, loShift = DoubleArray(subN) { view.loShift[taken[it]] },
+            inexactCoefficients = view.inexactCoefficients,
             shifts = restrictedShifts(view.shifts, takenRows, takenCols, n),
-            lower = dLower, hasLower = dHasLower,
+            lower = DoubleArray(subVars) { view.lower[taken[it]] },
+            hasLower = BooleanArray(subVars) { view.hasLower[taken[it]] },
         )
     }
     val model = LpModel(
         n = subN, m = subM,
-        csc = Csc(colPtr, rowIdxOut, colVal),
-        rhs = rhsOut, cost = cost, upper = upperOut, hasUpper = hasUpperOut,
-        loShift = loShiftOut, objConstant = subObjConstant, sense = sense, tag = tagOut,
-        lower = lowerOut, hasLower = hasLowerOut,
-        rowGlobal = globalOut, rowStrict = strictOut, rowPremises = premisesOut,
-        flippedRhs = flippedOut,
-        colContinuous = continuous, doubleView = dv,
+        csc = Csc(colPtr, rowIdx, colVal),
+        rhs = LongArray(subM) { rhs[takenRows[it]] },
+        cost = LongArray(subVars) { if (copyCosts) cost[taken[it]] else 0L },
+        upper = LongArray(subVars) { upper[taken[it]] },
+        hasUpper = BooleanArray(subVars) { hasUpper[taken[it]] },
+        loShift = LongArray(subN) { loShift[taken[it]] }, objConstant = subObjConstant, sense = sense,
+        tag = IntArray(subN) { tag[taken[it]] },
+        lower = LongArray(subVars) { lower[taken[it]] },
+        hasLower = BooleanArray(subVars) { hasLower[taken[it]] },
+        rowGlobal = BooleanArray(subM) { rowGlobal[takenRows[it]] },
+        rowStrict = BooleanArray(subM) { rowStrict[takenRows[it]] },
+        rowPremises = Array(subM) { rowPremises[takenRows[it]] },
+        flippedRhs = LongArray(subM) { flippedRhs[takenRows[it]] },
+        colContinuous = BooleanArray(subN) { colContinuous[taken[it]] }, doubleView = dv,
     )
     // Hand a borrowed buffer back in the state it arrived in.
     if (rowMapScratch != null) for (r in 0 until subM) rowMap[takenRows[r]] = -1
     return LpNeighborhood(model, colMap, takenRows.toIntArray(), takenCols.toIntArray())
+}
+
+// Offsets of the taken columns over the taken rows: a taken column's entries in dropped rows vanish with those rows.
+private fun restrictedOffsets(colPtr: IntArray, rowIdx: IntArray, columns: IntArrayList, rowMap: IntArray): IntArray {
+    val offsets = IntArray(columns.size + 1)
+    for (c in 0 until columns.size) {
+        val j = columns[c]
+        var count = 0
+        for (k in colPtr[j] until colPtr[j + 1]) if (rowMap[rowIdx[k]] >= 0) count++
+        offsets[c + 1] = offsets[c] + count
+    }
+    return offsets
+}
+
+private inline fun restrictedRows(
+    colPtr: IntArray,
+    rowIdx: IntArray,
+    columns: IntArrayList,
+    rowMap: IntArray,
+    offsets: IntArray,
+    copy: (from: Int, to: Int) -> Unit,
+): IntArray {
+    val rows = IntArray(offsets[columns.size])
+    var next = 0
+    for (c in 0 until columns.size) {
+        for (k in colPtr[columns[c]] until colPtr[columns[c] + 1]) {
+            val row = rowMap[rowIdx[k]]
+            if (row < 0) continue
+            rows[next] = row
+            copy(k, next++)
+        }
+    }
+    return rows
 }
 
 private fun LpExactState.restrictTo(
@@ -346,13 +299,12 @@ internal fun LpNeighborhood.rebindExact(
     if (token()) return null
     val previous = model.exactState ?: return null
     val source = state.model
-    fun parentColumn(local: Int): Int = if (local < cols.size) cols[local] else source.n + rows[local - cols.size]
     projection?.reserve(model.numVars.toLong() + rows.size, 0L, matrix = false)
     var changed = false
     var boundsOnly = true
     for (local in 0 until model.numVars) {
         if (token.pollStop()) return null
-        val original = parentColumn(local)
+        val original = parentColumn(local, source.n)
         val column = source.column(original)
         val old = previous.model.column(local)
         val declared = previous.baseModel.column(local)
@@ -384,13 +336,13 @@ internal fun LpNeighborhood.rebindExact(
         List(rows.size) { LpRowIdentity(it.toLong(), null, active = state.rows.row(rows[it]).active) },
         rows.size - 1L,
     )
-    val columns = List(model.numVars) { source.column(parentColumn(it)) }
+    val columns = List(model.numVars) { source.column(parentColumn(it, source.n)) }
     // Checked origins and unchanged metadata let this owned column list preserve the other immutable witnesses.
     val rebound = if (boundsOnly) previous.baseModel.withBoundColumns(columns) else previous.baseModel.copy(
         rhs = rows.map { source.rhs(it) },
         columns = columns,
         rows = rows.map { source.row(it) },
-        objective = ExactLpObjective(List(model.numVars) { source.objective.cost(parentColumn(it)) }),
+        objective = ExactLpObjective(List(model.numVars) { source.objective.cost(parentColumn(it, source.n)) }),
     )
     val next = LpExactState(
         rebound,

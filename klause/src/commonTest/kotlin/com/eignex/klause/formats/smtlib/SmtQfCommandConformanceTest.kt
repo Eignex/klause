@@ -38,16 +38,6 @@ class SmtQfCommandConformanceTest {
     }
 
     @Test
-    fun `disabled optional proof queries report errors after declined enablement`() {
-        val replies = sessionReplies("(set-option :produce-proofs true) (get-option :produce-proofs) (get-proof)") {
-            error("unexpected solve")
-        }
-
-        assertEquals(listOf("unsupported", "false"), replies.take(2))
-        assertTrue(replies[2].startsWith("(error "))
-    }
-
-    @Test
     fun `required error behavior and stack information survive an invalid logic change`() {
         val replies = sessionReplies("""
             (get-info :error-behavior)

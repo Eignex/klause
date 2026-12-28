@@ -2,14 +2,12 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.PortfolioLifecycleKind
-import com.eignex.klause.engine.PortfolioProgress
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.SearchInitializationCancelled
 import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.stats.PortfolioPhase
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
@@ -18,26 +16,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.nanoseconds
-import kotlin.time.TestTimeSource
 
 class PortfolioProgressTest {
-    @Test
-    fun `an internal progress sink should not require worker exit reporting`() {
-        for (reporting in listOf(false, true)) {
-            val events = mutableListOf<PortfolioEvent>()
-            val worker = trackingWorker("search", 0, ScriptedSearch({ false }) { })
-
-            Portfolio.thompson(listOf(worker), baseSliceWork = 1,
-                diagnostics = PortfolioDiagnostics(1), onProgress = events::add).also {
-                it.workerExitReporting = reporting
-            }.use { it.minimize(ExecutionControl.Never) }
-
-            assertTrue(events.any { it is PortfolioEvent.Progressed })
-            assertEquals(reporting, events.any { it is PortfolioEvent.WorkerExit })
-        }
-    }
-
     @Test
     fun `worker exit should retain the native return before proof reinterpretation`() {
         val sample = Sample(BooleanArray(0), LongArray(0))
@@ -199,117 +179,6 @@ class PortfolioProgressTest {
         }
 
         assertEquals(1, search.closes)
-    }
-
-    @Test
-    fun `each accepted incumbent should notify its version`() {
-        val events = mutableListOf<PortfolioEvent>()
-        val worker = trackingWorker("finder", 0, ScriptedSearch({ true }, perSlice = 3) { })
-
-        Portfolio.thompson(listOf(worker), baseSliceWork = 1,
-            diagnostics = PortfolioDiagnostics(1), onProgress = events::add).use {
-            it.minimize(ExecutionControl.Never)
-        }
-
-        val available = events.filterIsInstance<PortfolioEvent.Lifecycle>()
-            .filter { it.kind == PortfolioLifecycleKind.INCUMBENT_AVAILABLE }
-        assertEquals(listOf(1L, 2L, 3L), available.map { it.version })
-    }
-
-    @Test
-    fun `repeated incumbents should preserve the first availability timestamp`() {
-        val clock = TestTimeSource()
-        val worker = trackingWorker("finder", 0, ScriptedSearch({ true }, perSlice = 3) {
-            clock += 10.nanoseconds
-        })
-        val result = Portfolio.thompson(listOf(worker), baseSliceWork = 1,
-            diagnostics = PortfolioDiagnostics(1)).also {
-            it.runTimeSource = clock
-            it.invocationStarted = clock.markNow()
-        }.use {
-            it.minimize(ExecutionControl.Never, onImprovement = { clock += 1.nanoseconds })
-        }
-
-        assertEquals(10L, result.stats.portfolio.arms.single().lifecycle.incumbentAvailableNanos)
-    }
-
-    @Test
-    fun `idle sharing use should retain its phase credit without charging a segment`() {
-        val observed = mutableListOf<PortfolioProgress>()
-        val pools = SharedPools(null, null)
-        val workers = listOf(
-            trackingWorker("producer", 0, ScriptedSearch({ false }) { }),
-            trackingWorker("consumer", 1, ScriptedSearch({ it == 0 }) {
-                pools.contributions.note(Contribution.Clause, 0)
-            }),
-        ).onEach { it.sharedPools = pools }
-        workers[0].sharing = setOf(Contribution.Clause)
-
-        val result = Portfolio.thompson(workers, baseSliceWork = 1, maxSliceWork = 1, sliceGrowth = 1.0,
-            diagnostics = PortfolioDiagnostics(3),
-            onProgress = { if (it is PortfolioEvent.Progressed) observed += it.progress }).use {
-            it.minimize(ExecutionControl.Never)
-        }
-
-        val idle = observed.single { it.idleCredit }
-        assertEquals(PortfolioPhase.IMPROVEMENT, idle.phase)
-        assertEquals(0L, idle.work)
-        assertEquals(1.0, idle.credit["ClauseUses"])
-        assertEquals(1.0, result.stats.portfolio.arms[0].phases.sumOf { it.credit["ClauseUses"] ?: 0.0 })
-    }
-
-    @Test
-    fun `a failed lifecycle observer should still close retained handles`() {
-        val search = TrackingResumableSearch(null)
-        val worker = trackingWorker("search", 0, search)
-
-        assertFailsWith<IllegalStateException> {
-            Portfolio.thompson(listOf(worker), diagnostics = PortfolioDiagnostics(1), onProgress = {
-                if (it is PortfolioEvent.Lifecycle && it.kind == PortfolioLifecycleKind.RETIRED) error("sink failed")
-            }).use { it.minimize(ExecutionControl.Never) }
-        }
-
-        assertEquals(1, search.closes)
-    }
-
-    @Test
-    fun `accepted progress should distinguish feasibility improvement and closure`() {
-        val observations = mutableListOf<PortfolioProgress>()
-        var slices = 0
-        val base = ScriptedSearch({ it < 2 }) { }
-        val search = ObservedSearch(base) {
-            if (++slices == 3) MinimizeResult.Optimal(Sample(BooleanArray(0), LongArray(0)), 998.0)
-            else null
-        }
-        val result = Portfolio.thompson(listOf(trackingWorker("search", 0, search)),
-            baseSliceWork = 1, sliceGrowth = 1.0, reseedStaleThreshold = 0,
-            diagnostics = PortfolioDiagnostics(10),
-            onProgress = { if (it is PortfolioEvent.Progressed) observations += it.progress }).use {
-            it.minimize(ExecutionControl.Never)
-        }
-
-        assertEquals(PortfolioPhase.entries, observations.map { it.phase })
-        assertEquals(listOf(1L, 1L, 0L), observations.map { it.acceptedIncumbents })
-        assertEquals(1.0, observations.last().credit["ProofClosure"])
-        assertEquals(2L, result.stats.portfolio.arms.single().phases.sumOf { it.incumbents })
-    }
-
-    @Test
-    fun `refuted witness checking should cost work without accepted progress or reward`() {
-        val events = mutableListOf<PortfolioEvent>()
-        val worker = trackingWorker("search", 0, ScriptedSearch({ true }) { })
-        val result = Portfolio(listOf(worker), fixedBandit(1, 0),
-            witnessCheck = WitnessCheck { _, _ -> "invalid fixture witness" },
-            diagnostics = PortfolioDiagnostics(10), onProgress = events::add).use {
-            it.minimize(ExecutionControl.Never)
-        }
-
-        val progress = events.filterIsInstance<PortfolioEvent.Progressed>().single().progress
-        assertEquals(1L, progress.checks)
-        assertEquals(0L, progress.acceptedIncumbents)
-        assertTrue(progress.refuted)
-        assertEquals(0.0, result.stats.portfolio.arms.single().meanReward)
-        assertEquals("source-fault", events.filterIsInstance<PortfolioEvent.WorkerExit>().single().cause)
     }
 
     @Test

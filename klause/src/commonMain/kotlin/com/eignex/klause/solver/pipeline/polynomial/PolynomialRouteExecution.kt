@@ -1,16 +1,12 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
-import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.SourceAnalyticFunction
 import com.eignex.klause.ir.SourceEuclideanNorm
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.Term
-import com.eignex.klause.localsearch.LocalSearchTuning
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
@@ -27,6 +23,7 @@ import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 import com.eignex.klause.solver.source.SourceArithmetic
@@ -68,22 +65,23 @@ internal fun executePolynomialRoute(
     nodeBudget: NodeBudget?,
     onLinearIncumbent: ((SourceIncumbentPublication) -> Unit)?,
     onQuadraticIncumbent: ((QuadraticIncumbentPublication) -> Unit)?,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning,
 ): PolynomialRouteExecution {
     val params = controls.boundTo(invocation)
     val model = original.resolvedModel().source
     if (invocation.arithmetic == SourceArithmetic.NUMERICAL) {
         val objective = invocation.workingLinearObjective
-        if (invocation.request.engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS) ||
+        if (invocation.request.engine == FiniteEngine.ALNS ||
             (invocation.operation == ExecutionOperation.OPTIMIZE && objective == null)
         ) {
             return PolynomialRouteExecution.Declined(TerminationReason.Unsupported, null)
         }
-        val backtrack = params.strategy.backtrack.withAssumptions(params.strategy.assumptions)
-        val hasAssumptions = !backtrack.assumptions.isEmpty || !backtrack.assumptions.deductions.isEmpty
+        val engine = invocation.request.engine
+        val backtrackAssumptions = params.strategy.backtrack.withAssumptions(params.strategy.assumptions).assumptions
+        val lsAssumptions = params.strategy.localSearch.withAssumptions(params.strategy.assumptions).assumptions
+        val hasAssumptions = !backtrackAssumptions.isEmpty || !backtrackAssumptions.deductions.isEmpty ||
+            ((engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.MIXED) &&
+                (!lsAssumptions.isEmpty || !lsAssumptions.deductions.isEmpty))
         val prepared = if (!hasAssumptions) {
             val protection = objective?.let { if (invocation.maximizeSourceObjective) it.negated() else it }
             original.prepareSource(
@@ -97,10 +95,16 @@ internal fun executePolynomialRoute(
         } else {
             PreparedSource.unchanged(model, presolveBudget)
         }
-        if (prepared.infeasible) return PolynomialRouteExecution.Refuted(prepared.stats)
+        if (prepared.infeasible) {
+            return if (invocation.request.engine == FiniteEngine.LOCAL_SEARCH) {
+                PolynomialRouteExecution.Declined(TerminationReason.BudgetExhausted, prepared.stats)
+            } else {
+                PolynomialRouteExecution.Refuted(prepared.stats)
+            }
+        }
         val onAccepted = forwardQuadraticIncumbent(onLinearIncumbent, onQuadraticIncumbent)
         val numerical = executeNumericalPolynomial(
-            invocation, original, prepared, params, nodeBudget, onAccepted, bnbTuning, lpTuning,
+            invocation, original, prepared, params, cores, nodeBudget, onAccepted, tuning,
         )
         val stats = prepared.stats
         return when (numerical) {
@@ -139,16 +143,14 @@ internal fun executePolynomialRoute(
     val optimization = when {
         quadratic != null -> OpenTheoryPipeline.minimize(
             prepared, quadratic, params, engine, sense, cores, onQuadraticIncumbent,
-            bnbTuning, backtrackTuning, lpTuning.engine,
+            tuning,
         )
         affine != null -> OpenTheoryPipeline.optimize(
             prepared, affine, params, engine, sense, cores, onQuadraticIncumbent,
-            bnbTuning, backtrackTuning, lpTuning.engine,
+            tuning,
         )
         else -> return PolynomialRouteExecution.Satisfaction(
-            executePolynomialWithBlocks(
-                prepared, params, engine, cores, bnbTuning, localSearchTuning, backtrackTuning, lpTuning,
-            ),
+            executePolynomialWithBlocks(prepared, params, engine, cores, tuning),
             source?.stats,
         )
     }

@@ -42,20 +42,16 @@ internal fun Problem.freeBooleanProbeCandidates(
     if (root !is PropagationResult.Implied || cancellation()) return intArrayOf()
     val start = startVar.coerceIn(0, numBoolVars)
     val candidates = IntArrayList()
-    for (variable in start until numBoolVars) {
-        if (stopped()) break
-        if (!live[variable] || pinned[variable] || root.boolValueOrNull(variable) != null) continue
-        candidates.add(variable)
-        if (candidates.size == maxCandidates) break
-    }
-    if (wrap && start > 0 && candidates.size < maxCandidates && !cancellation()) {
-        for (variable in 0 until start) {
-            if (stopped()) break
+    fun collect(variables: IntRange) {
+        for (variable in variables) {
+            if (stopped()) return
             if (!live[variable] || pinned[variable] || root.boolValueOrNull(variable) != null) continue
             candidates.add(variable)
-            if (candidates.size == maxCandidates) break
+            if (candidates.size == maxCandidates) return
         }
     }
+    collect(start until numBoolVars)
+    if (wrap && start > 0 && candidates.size < maxCandidates && !cancellation()) collect(0 until start)
     return candidates.toIntArray()
 }
 

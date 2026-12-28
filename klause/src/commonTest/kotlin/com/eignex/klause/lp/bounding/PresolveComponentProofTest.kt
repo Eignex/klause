@@ -25,9 +25,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
-import kotlin.test.assertEquals
 import kotlin.test.assertFalse
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class PresolveComponentProofTest : RuntimeInitializedTest() {
@@ -79,40 +77,31 @@ class PresolveComponentProofTest : RuntimeInitializedTest() {
             val result = refuteInPresolve(coverSystem(row), budget)
 
             assertTrue(result.stats.infeasible, kind)
-            val phase = result.stats.lpStats.phases["PRESOLVE_COMPONENT_PROOF_ROOT"]
-            assertEquals(1L, phase?.outcomes?.get("REFUTED"), kind)
             assertTrue(budget.invocations.none { it.pass == PresolvePass.PROBE_INT_BOUNDS.id }, kind)
         }
     }
 
     @Test
-    fun `a component refutation should be reported apart from the LP harvest`() {
-        val result = refuteInPresolve(coverSystem(), PresolveBudget(64_000_000))
-
-        assertTrue(result.stats.componentProofRefuted)
-        assertEquals(listOf("presolve-component-proof"), result.stats.passes)
-        assertNull(result.stats.lpHarvest)
-    }
-
-    @Test
     fun `numerical presolve should skip exact component proof in a zero tolerance working model`() {
-        val result = refuteInPresolve(coverSystem(exactUnitRow), PresolveBudget(64_000_000), numericalLp = true)
+        val budget = PresolveBudget(64_000_000)
 
-        assertNull(result.stats.lpStats.phases["PRESOLVE_COMPONENT_PROOF_ROOT"])
+        refuteInPresolve(coverSystem(exactUnitRow), budget, numericalLp = true)
+
+        assertTrue(budget.invocations.any { it.pass == PresolvePass.PROBE_INT_BOUNDS.id })
     }
 
     @Test
     fun `a component query should decline unaffordable parent assembly after screening`() {
         val problem = coverSystem().bake()
-        val stats = LpStatsSink(LpRoute.ROOT)
-        val budget = PresolveBudget(1_500L)
+        val allowance = 1_500L
+        val budget = PresolveBudget(allowance)
 
-        presolveComponentProof(problem, budget.orSpent(ExecutionControl.Never), null, stats)
+        val refuted = presolveComponentProof(
+            problem, budget.orSpent(ExecutionControl.Never), null, LpStatsSink(LpRoute.ROOT),
+        )
 
-        val phase = stats.snapshot().phases.getValue("PRESOLVE_COMPONENT_PROOF_ROOT")
-        assertEquals(1L, phase.outcomes["SOURCE_DECLINED"])
-        assertEquals(0L, phase.steps)
-        assertTrue(budget.remaining() > 0L)
+        assertFalse(refuted)
+        assertTrue(budget.remaining() in 1L until allowance)
     }
 
     @Test

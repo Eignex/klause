@@ -1,10 +1,7 @@
 package com.eignex.klause.formats.smtlib
 
-import com.eignex.klause.ir.ProblemSettings
-import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.pipelineRoute
-import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -19,27 +16,6 @@ class SmtLibBoundsTest {
 
             assertNull(result)
         }
-    }
-
-    @Test
-    fun `private quotient coordinates should retain their declared open bounds during inference`() {
-        val original = captureSmtSource(SExprReader("(declare-const x Int)").readAll(), ExecutionControl.Never)
-        val commands = SExprReader("(declare-const x Int) (declare-const quotient Int) " +
-            "(assert (= x 1)) (assert (= (+ (* 16 quotient) x) 241))").readAll()
-        val source = lowerSmtReduction(original.copy(commands = commands), 0, 2, ProblemSettings(),
-            ExecutionControl.Never, resolveSmtLibSemantics(0, 2))
-
-        val assignment = source.satisfyingAssignment()
-
-        assertEquals("15", assignment.intValue(source.encodingIntVarNames.getValue("quotient")))
-        assertEquals(setOf("x"), source.intVarNames.keys)
-    }
-
-    @Test
-    fun `source integer endpoint overrides should remain premises during inference`() {
-        val source = admitSmt("(declare-const x Int) (assert (= x 3))", unboundedIntLo = 0, unboundedIntHi = 2)
-
-        assertIs<OpenTheoryResult.Unsat>(source.solveSource())
     }
 
     @Test

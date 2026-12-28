@@ -149,6 +149,18 @@ internal class ExactLpObjective(
     override fun hashCode(): Int = listOf(costs, constant, scale, externalConstant, sense).hashCode()
 }
 
+// Scalar revisions share the immutable matrix. Appending rows creates a new cache.
+private class MatrixCache(matrix: List<List<ExactLpEntry>>) {
+    val reconstruction = AtomicReference<List<List<Pair<Int, BigFraction>>>?>(null)
+    val coefficientBits: Int by lazy {
+        var widest = 1
+        for (column in matrix) {
+            for (entry in column) widest = maxOf(widest, entry.number.value.maxBitLength())
+        }
+        widest
+    }
+}
+
 internal class ExactLpModel private constructor(
     private val matrix: List<List<ExactLpEntry>>,
     private val rightHandSide: List<ExactLpNumber>,
@@ -156,7 +168,8 @@ internal class ExactLpModel private constructor(
     private val rows: List<ExactLpRow>,
     val objective: ExactLpObjective,
     validateMatrix: Boolean,
-    private val reconstructionMatrix: AtomicReference<List<List<Pair<Int, BigFraction>>>?> = AtomicReference(null),
+    private val matrixCache: MatrixCache = MatrixCache(matrix),
+    private val appendLineage: RowAppendToken? = RowAppendToken(null, 0),
 ) {
     constructor(
         matrix: List<List<ExactLpEntry>>,
@@ -168,6 +181,7 @@ internal class ExactLpModel private constructor(
     val n: Int get() = matrix.size
     val m: Int get() = rows.size
     val numVars: Int get() = columns.size
+    val coefficientBits: Int get() = matrixCache.coefficientBits
     private var storageCache: LpLayoutStorage? = null
     val layoutStorage: LpLayoutStorage get() = storageCache ?: LpLayoutStorage.of(this).also { storageCache = it }
     val keySize: Long get() = layoutStorage.total
@@ -226,13 +240,18 @@ internal class ExactLpModel private constructor(
             ),
             // Existing columns are validated and immutable, and new entries follow them in row order.
             validateMatrix = false,
+            appendLineage = if (addedColumns.isEmpty() && addedRows.isNotEmpty() && appendLineage != null) {
+                appendLineage.child()
+            } else {
+                RowAppendToken(null, 0)
+            },
         )
     }
 
-    internal fun reconstructionColumns(): List<List<Pair<Int, BigFraction>>>? = reconstructionMatrix.load()
+    internal fun reconstructionColumns(): List<List<Pair<Int, BigFraction>>>? = matrixCache.reconstruction.load()
 
     internal fun retainReconstructionColumns(columns: List<List<Pair<Int, BigFraction>>>) {
-        reconstructionMatrix.compareAndSet(null, columns)
+        matrixCache.reconstruction.compareAndSet(null, columns)
     }
 
     fun copy(
@@ -252,7 +271,7 @@ internal class ExactLpModel private constructor(
             if (rows === this.rows) this.rows else rows.toList(),
             objective,
             false,
-            reconstructionMatrix,
+            matrixCache,
         ).also { it.storageCache = if (rows === this.rows) layoutStorage else layoutStorage.withRows(rows) }
     }
 
@@ -260,20 +279,30 @@ internal class ExactLpModel private constructor(
     // bound trail derives a state per search push this way; `copy`'s exact linear-time checks would cost every push.
     fun withBoundColumns(columns: List<ExactLpColumn>): ExactLpModel {
         require(columns.size == numVars)
-        return ExactLpModel(matrix, rightHandSide, columns, rows, objective, false, reconstructionMatrix).also {
+        return ExactLpModel(
+            matrix, rightHandSide, columns, rows, objective, false, matrixCache, appendLineage = null,
+        ).also {
             it.storageCache = layoutStorage
         }
     }
 
     fun withObjective(objective: ExactLpObjective): ExactLpModel {
         require(objective.size == numVars)
-        return ExactLpModel(matrix, rightHandSide, columns, rows, objective, false, reconstructionMatrix).also {
+        return ExactLpModel(
+            matrix, rightHandSide, columns, rows, objective, false, matrixCache, appendLineage,
+        ).also {
             it.storageCache = layoutStorage
         }
     }
 
     internal fun sharesRegion(other: ExactLpModel): Boolean = matrix === other.matrix &&
         rightHandSide === other.rightHandSide && columns === other.columns && rows === other.rows
+
+    internal fun isRowAppendDescendantOf(other: ExactLpModel): Boolean {
+        val current = appendLineage ?: return false
+        val ancestor = other.appendLineage ?: return false
+        return current.isDescendantOf(ancestor)
+    }
 
     fun recentered(origins: List<ExactLpNumber>): ExactLpModel {
         require(origins.size == n)
@@ -299,8 +328,7 @@ internal class ExactLpModel private constructor(
         } else {
             objective.withConstant(ExactLpNumber.of(constant))
         }
-        return ExactLpModel(matrix, rhs.toList(), columns.toList(), rows, nextObjective, false,
-            reconstructionMatrix).also {
+        return ExactLpModel(matrix, rhs.toList(), columns.toList(), rows, nextObjective, false, matrixCache).also {
             it.storageCache = layoutStorage
         }
     }

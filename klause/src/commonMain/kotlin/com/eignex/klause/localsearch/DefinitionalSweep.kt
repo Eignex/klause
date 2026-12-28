@@ -400,7 +400,13 @@ class DefinitionalSweep internal constructor(
             else -> (f as Linear).vars[if (index < outIdx) index else index + 1]
         }
 
-        private fun buildIntDef(v: Int, f: Factor, outIdx: Int, inverseRepair: Boolean): SweepNode.IntDef = when (f) {
+        // `outIdx` is the output's position in a linear row, the only definition that lists its output.
+        internal fun buildIntDef(
+            v: Int,
+            f: Factor,
+            outIdx: Int = -1,
+            inverseRepair: Boolean = false,
+        ): SweepNode.IntDef = when (f) {
             is Product -> SweepNode.IntDef(
                 FunctionalObjective.Times(v, FunctionalObjective.Operand.v(f.a), FunctionalObjective.Operand.v(f.b)),
                 intArrayOf(f.a, f.b),
@@ -684,11 +690,17 @@ class DefinitionalSweep internal constructor(
             override val intInputs: IntArray,
             internal val inverseRepair: Boolean = false,
         ) : SweepNode {
-            override val out: Int get() = node.out
+            override val out: Int = node.out
             override val outIsBool: Boolean get() = false
             override val boolInputs: IntArray get() = emptyIntArray()
-            override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long =
-                domains[node.out].clamp(node.compute { id -> assignment.intValue(id) })
+            override fun eval(assignment: Assignment, domains: Array<IntDomain>): Long {
+                val value = if (node is FunctionalObjective.Extreme) {
+                    node.extremum(assignment::intValue)
+                } else {
+                    node.compute { id -> assignment.intValue(id) }
+                }
+                return domains[out].clamp(value)
+            }
         }
 
         /** `out ↔ ⋀ ins` or `out ↔ ⋁ ins` over polarity-encoded [Lit] literals. */

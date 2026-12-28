@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.foldTree
@@ -39,16 +40,15 @@ internal fun needsSmtGroundExposure(input: SmtReduction, cancellation: Execution
     return false
 }
 
-private class SmtGroundFunctionReducer(private val input: SmtReduction, private val cancellation: ExecutionControl,
-    private val encodeUninterpreted: Boolean) {
-    private data class Term(val id: Int, val expression: SExpr, val sort: SmtSort? = null,
-        val partial: Boolean = false)
+private class SmtGroundFunctionReducer(private val input: SmtReduction, cancellation: ExecutionControl,
+    private val encodeUninterpreted: Boolean) : SmtTermWalk<SmtGroundFunctionReducer.Term, SmtSort>(cancellation) {
+    data class Term(val id: Int, val expression: SExpr, val sort: SmtSort? = null, val partial: Boolean = false)
     private data class NodeKey(val head: SExpr, val arguments: List<Int>)
     private data class ApplicationKey(val function: Int, val arguments: List<Int>)
     private data class Application(val function: Function, val arguments: List<String>, val result: String,
         val index: Int, val afterDeclaration: Int)
-    private data class Binding(val version: Int, val term: Term? = null, val function: Function? = null,
-        val macro: Macro? = null, val passthrough: SmtSourceDeclaration? = null)
+    private class FunctionBinding(val function: Function? = null, val passthrough: SmtSourceDeclaration? = null) :
+        SmtBinding<Term, SmtSort>()
     private class Function(val id: Int, val declaration: SmtSourceDeclaration, val declarationIndex: Int) {
         val applications = ArrayList<Application>()
         val activeApplications = ArrayList<Application>()
@@ -56,38 +56,22 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         val literalBuckets = Array(declaration.parameters.size) { HashMap<String, MutableList<Application>>() }
         val symbolicByPos = Array(declaration.parameters.size) { ArrayList<Application>() }
     }
-    private class Macro(val parameters: List<String>, val sorts: List<SmtSort>, val result: SmtSort,
-        val body: SExpr, val visibleVersion: Int, val usage: SmtBindingUsage)
-    private sealed interface Frame {
-        class Evaluate(val expression: SExpr, val usage: SmtBindingUsage) : Frame
-        class Combine(val head: SExpr, val count: Int, val function: Function?,
-            val passthrough: SmtSourceDeclaration? = null) : Frame
-        class Let(val names: List<String>, val body: SExpr, val usage: SmtBindingUsage,
-            val shared: BooleanArray?) : Frame
-        class PopLocals(val names: List<String>) : Frame
-        class RestoreScope(val version: Int, val locals: HashMap<String, ArrayDeque<Term>>) : Frame
-        class Call(val macro: Macro) : Frame
-        class Coerce(val sort: SmtSort) : Frame
-        class CacheNullary(val macro: Macro) : Frame
-        class DefinedArguments(val arguments: List<Term>) : Frame
-    }
 
     private val sortScope = SmtLibScope(cancellation, allowSolverSymbols = true)
     private val hasArrays = if (encodeUninterpreted) false else hasSmtArraySort(input, cancellation)
     private val datatypeNames = input.datatypes?.registry?.names.orEmpty()
     private val hasScopes = input.commands.any {
+        poll()
         (it as? SExpr.SList)?.polynomialHead() in setOf("push", "pop")
     }
-    private val bindings = HashMap<String, Binding>()
     private val functions = LinkedHashMap<String, Function>()
-    private val sourceBindings = input.bindings.associateByTo(LinkedHashMap()) { polynomialSymbol(it.key) }
+    private val sourceBindings = input.bindings.associateByTo(LinkedHashMap()) { smtSymbol(it.key) }
     private val privateBindings = input.privateBindings.toMutableMap()
     private val output = ArrayList<SExpr>()
     private val atoms = HashMap<String, Term>()
     private val nodes = HashMap<NodeKey, Term>()
     private val coordinateSorts = HashMap<Int, SmtSort>()
     private val capturedTerms = HashMap<Pair<Int, SmtSort>, Term>()
-    private val nullaryMacroCache = HashMap<Macro, Term>()
     private val ufParent = HashMap<String, String>()
     private val ufLiteral = HashMap<String, String>()
     private val distinctGroups = HashMap<String, MutableList<Int>>()
@@ -96,13 +80,11 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
     private val applications = HashMap<ApplicationKey, Term>()
     private val applicationOrder = ArrayList<Application>()
     private val identities = LinkedHashMap<SmtSort.Uninterpreted, MutableList<String>>()
-    private val usedNames = HashSet<String>()
-    private var hasLet = false
+    private val usedNames = collectNames(input.commands)
     private var nextTerm = 0
     private var nextName = 0
 
     fun reduce(): SmtReduction {
-        collectNames()
         for (expression in input.commands) {
             step()
             val command = expression as? SExpr.SList ?: smtUnsupported("expected SMT command")
@@ -112,25 +94,17 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                     if (!encodeUninterpreted) output += expression
                 }
                 "declare-const", "declare-fun" -> declare(command)
-                "define-fun" -> define(command)
+                "define-fun" -> define(command, sortScope::sourceSort)
                 "assert", "minimize", "maximize" -> {
-                    val value = evaluate(command.items[1], bindings.size)
+                    val value = evaluate(command.items[1])
                     if (command.polynomialHead() == "assert" && !hasScopes && functions.isNotEmpty()) {
                         recordTopLevelFacts(value.expression)
                     }
                     output += SExpr.SList(listOf(command.items[0], value.expression))
                 }
-                "check-sat-assuming" -> {
-                    val assumptions = command.items[1] as SExpr.SList
-                    val version = bindings.size
-                    val values = assumptions.items.map { evaluate(it, version).expression }
-                    output += SExpr.SList(listOf(command.items[0], SExpr.SList(values)))
-                }
-                "get-value" -> {
-                    val terms = command.items[1] as SExpr.SList
-                    val version = bindings.size
-                    output += SExpr.SList(listOf(command.items[0],
-                        SExpr.SList(terms.items.map { evaluate(it, version).expression })))
+                "check-sat-assuming", "get-value" -> {
+                    val terms = (command.items[1] as SExpr.SList).items.map { evaluate(it).expression }
+                    output += SExpr.SList(listOf(command.items[0], SExpr.SList(terms)))
                 }
                 else -> output += expression
             }
@@ -152,6 +126,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             }
         }
         val query = output.indexOfFirst {
+            poll()
             it is SExpr.SList &&
                 it.polynomialHead() in setOf("check-sat", "check-sat-assuming", "get-model", "exit")
         }
@@ -159,9 +134,12 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         output.addAll(firstQuery, bounds)
         output.addAll(firstQuery + bounds.size, lookups)
         for ((name, function) in functions) {
-            step()
+            poll()
             val declaration = function.declaration
-            val entries = function.applications.map { it.arguments.toList() to it.result }
+            val entries = function.applications.map {
+                poll()
+                it.arguments.toList() to it.result
+            }
             val original = sourceBindings[name]
             val recipe = GroundFunctionReconstruction((original?.declaration ?: declaration).parameters.toList(),
                 entries, defaults.getValue(function))
@@ -170,13 +148,12 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         }
         return input.copy(commands = output.toList(), bindings = sourceBindings.values.toList(),
             privateBindings = privateBindings.toMap(), checks = input.checks + functions.values.map { function ->
-                GroundFunctionCheck(function.applications.map { it.arguments.toList() to it.result })
+                poll()
+                GroundFunctionCheck(function.applications.map {
+                    poll()
+                    it.arguments.toList() to it.result
+                })
             })
-    }
-
-    private fun collectNames() = input.commands.forEachAtom(::step) {
-        if (it.text == "let") hasLet = true
-        usedNames += polynomialSymbol(it.text)
     }
 
     private fun declare(command: SExpr.SList) {
@@ -198,13 +175,13 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                         SExpr.SList(declaration.parameters.map(::sortExpression)),
                         sortExpression(declaration.result),
                     )
-                    bindings[name] = Binding(bindings.size, passthrough = declaration)
+                    bindings[name] = FunctionBinding(passthrough = declaration)
                     return
                 }
             }
             val function = Function(functions.size, declaration, output.size)
             functions[name] = function
-            bindings[name] = Binding(bindings.size, function = function)
+            bindings[name] = FunctionBinding(function)
             return
         }
         val term = if (encodeUninterpreted && declaration.result is SmtSort.Uninterpreted) {
@@ -221,179 +198,60 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             atom(declaration.name, declaration.result)
         }
         coordinateSorts[term.id] = declaration.result
-        bindings[name] = Binding(bindings.size, term = term)
+        bindings[name] = SmtBinding(term)
     }
 
-    private fun define(command: SExpr.SList) {
-        val parameters = command.items[2] as SExpr.SList
-        val names = parameters.items.map { (it as SExpr.SList).polynomialName(0) }
-        val sorts = parameters.items.map { sortScope.sourceSort((it as SExpr.SList).items[1]) }
-        val usage = if (hasLet || names.isNotEmpty()) {
-            analyzeSmtBindingUsage(command.items[4], names, ::step)
-        } else SmtBindingUsage.EMPTY
-        val macro = Macro(names, sorts, sortScope.sourceSort(command.items[3]), command.items[4],
-            bindings.size, usage)
-        bindings[command.polynomialName(1)] = Binding(bindings.size, macro = macro)
+    override fun literal(node: SExpr.Atom): Term? = if (lexicalLiteral(node.text)) atom(node.text) else null
+
+    override fun unbound(node: SExpr.Atom): Term = atom(node.text)
+
+    override fun application(node: SExpr.SList) {
+        val head = node.items.first()
+        val arguments = node.items.drop(1)
+        when ((head as? SExpr.Atom)?.text) {
+            "as" -> qualifiedConstant(node.items[1])
+            "_" -> push(intern(head, arguments.map(::literalTerm), smtBuiltinResultSort(node, emptyList())))
+            else -> applyOperator(head, arguments)
+        }
     }
 
-    private fun evaluate(root: SExpr, visibleVersion: Int): Term {
-        val work = ArrayDeque<Frame>()
-        val values = ArrayDeque<Term>()
-        var currentVersion = visibleVersion
-        var currentLocals = HashMap<String, ArrayDeque<Term>>()
-        fun pushLocals(names: List<String>, terms: List<Term>) {
-            for (index in names.indices) {
-                currentLocals.getOrPut(names[index]) { ArrayDeque() }.addLast(terms[index])
-            }
+    private fun qualifiedConstant(selected: SExpr) {
+        if (selected !is SExpr.Atom) return schedule(selected)
+        val name = smtSymbol(selected.text)
+        val bound = lookup(name)
+        if (bound != null) return push(bound)
+        val macro = visible(name)?.macro
+        if (macro != null) return callNullary(macro)
+        push(atom(name))
+    }
+
+    private fun applyOperator(head: SExpr, arguments: List<SExpr>) {
+        val binding = identifierName(head)?.let(::visible)
+        val macro = binding?.macro
+        if (macro != null) return call(macro, arguments)
+        val declared = binding as? FunctionBinding
+        val function = declared?.function
+        if (function != null) return withOperands(arguments) { push(apply(function, it)) }
+        val qualified = head is SExpr.SList && head.polynomialHead() == "as"
+        val selected = if (!encodeUninterpreted && binding == null && qualified) sortScope.sourceSort(head.items[2])
+        else null
+        val unqualified = unqualifiedIdentifier(head)
+        val identifier = when {
+            declared?.passthrough != null -> head
+            selected == SmtSort.Real -> expression("as", unqualified, SExpr.Atom("Real"))
+            else -> unqualified
         }
-        fun popLocals(names: List<String>) {
-            for (index in names.lastIndex downTo 0) {
-                val name = names[index]
-                val stack = currentLocals[name] ?: continue
-                stack.removeLast()
-                if (stack.isEmpty()) currentLocals.remove(name)
-            }
-        }
-        val rootUsage = if (hasLet) analyzeSmtBindingUsage(root, step = ::step) else SmtBindingUsage.EMPTY
-        work.addLast(Frame.Evaluate(root, rootUsage))
-        fun pop(count: Int): List<Term> = List(count) { values.removeLast() }.reversed()
-        while (work.isNotEmpty()) {
-            step()
-            when (val frame = work.removeLast()) {
-                is Frame.Evaluate -> when (val node = frame.expression) {
-                    is SExpr.Atom -> {
-                        val name = polynomialSymbol(node.text)
-                        val local = currentLocals[name]?.lastOrNull()
-                        val binding = binding(name, currentVersion)
-                        when {
-                            lexicalLiteral(node.text) -> values.addLast(atom(node.text))
-                            local != null -> values.addLast(local)
-                            binding?.term != null -> values.addLast(binding.term)
-                            binding?.macro != null -> {
-                                val cached = if (binding.macro.parameters.isEmpty()) {
-                                    nullaryMacroCache[binding.macro]
-                                } else null
-                                if (cached != null) values.addLast(cached) else {
-                                    if (binding.macro.parameters.isEmpty()) {
-                                        work.addLast(Frame.CacheNullary(binding.macro))
-                                    }
-                                    work.addLast(Frame.Coerce(binding.macro.result))
-                                    work.addLast(Frame.RestoreScope(currentVersion, currentLocals))
-                                    currentVersion = binding.macro.visibleVersion
-                                    currentLocals = HashMap()
-                                    work.addLast(Frame.Evaluate(binding.macro.body, binding.macro.usage))
-                                }
-                            }
-                            else -> values.addLast(atom(node.text))
-                        }
-                    }
-                    is SExpr.SList -> {
-                        val head = node.items.first()
-                        val name = identifierName(head)
-                        val syntax = (head as? SExpr.Atom)?.text
-                        if (syntax == "let") {
-                            val pairs = (node.items[1] as SExpr.SList).items.map { it as SExpr.SList }
-                            work.addLast(Frame.Let(pairs.map { it.polynomialName(0) }, node.items[2],
-                                frame.usage, frame.usage.sharedLetBindings(node)))
-                            for (pair in pairs.asReversed()) {
-                                work.addLast(Frame.Evaluate(pair.items[1], frame.usage))
-                            }
-                        } else if (syntax == "!") {
-                            work.addLast(Frame.Evaluate(node.items[1], frame.usage))
-                        } else if (syntax == "as") {
-                            val selected = node.items[1]
-                            val binding = identifierName(selected)?.let { binding(it, currentVersion) }
-                            when {
-                                binding?.term != null -> values.addLast(binding.term)
-                                binding?.macro != null -> {
-                                    val cached = if (binding.macro.parameters.isEmpty()) {
-                                        nullaryMacroCache[binding.macro]
-                                    } else null
-                                    if (cached != null) values.addLast(cached) else {
-                                        if (binding.macro.parameters.isEmpty()) {
-                                            work.addLast(Frame.CacheNullary(binding.macro))
-                                        }
-                                        work.addLast(Frame.Coerce(binding.macro.result))
-                                        work.addLast(Frame.RestoreScope(currentVersion, currentLocals))
-                                        currentVersion = binding.macro.visibleVersion
-                                        currentLocals = HashMap()
-                                        work.addLast(Frame.Evaluate(binding.macro.body, binding.macro.usage))
-                                    }
-                                }
-                                selected is SExpr.Atom -> values.addLast(atom(polynomialSymbol(selected.text)))
-                                else -> values.addLast(literalTerm(selected))
-                            }
-                        } else if (syntax == "_") {
-                            val indexedSort = smtBuiltinResultSort(node, emptyList())
-                            values.addLast(intern(head, node.items.drop(1).map { literalTerm(it) }, indexedSort))
-                        } else {
-                            val binding = name?.let { binding(it, currentVersion) }
-                            val qualified = head is SExpr.SList && head.polynomialHead() == "as"
-                            val selected = if (!encodeUninterpreted && binding == null && qualified)
-                                sortScope.sourceSort(head.items[2]) else null
-                            val unqualified = unqualifiedIdentifier(head)
-                            val identifier = when {
-                                binding?.passthrough != null -> head
-                                selected == SmtSort.Real -> expression("as", unqualified, SExpr.Atom("Real"))
-                                else -> unqualified
-                            }
-                            if (binding?.macro != null) work.addLast(Frame.Call(binding.macro))
-                            else work.addLast(Frame.Combine(identifier, node.items.size - 1,
-                                binding?.function, binding?.passthrough))
-                            for (argument in node.items.drop(1).asReversed()) {
-                                work.addLast(Frame.Evaluate(argument, frame.usage))
-                            }
-                        }
-                    }
-                }
-                is Frame.Let -> {
-                    val args = pop(frame.names.size).mapIndexed { index, term ->
-                        if (frame.shared?.getOrNull(index) == true) shareBinding(term) else term
-                    }
-                    work.addLast(Frame.DefinedArguments(args.filter { it.partial }))
-                    work.addLast(Frame.PopLocals(frame.names))
-                    pushLocals(frame.names, args)
-                    work.addLast(Frame.Evaluate(frame.body, frame.usage))
-                }
-                is Frame.PopLocals -> popLocals(frame.names)
-                is Frame.RestoreScope -> {
-                    currentVersion = frame.version
-                    currentLocals = frame.locals
-                }
-                is Frame.Call -> {
-                    val args = pop(frame.macro.parameters.size)
-                    val selected = args.indices.map { index ->
-                        val coerced = coerce(args[index], frame.macro.sorts[index])
-                        if (frame.macro.usage.sharedParams[index]) shareBinding(coerced) else coerced
-                    }
-                    work.addLast(Frame.DefinedArguments(args.filter { it.partial }))
-                    work.addLast(Frame.Coerce(frame.macro.result))
-                    work.addLast(Frame.RestoreScope(currentVersion, currentLocals))
-                    currentVersion = frame.macro.visibleVersion
-                    currentLocals = HashMap(frame.macro.parameters.size * 2)
-                    pushLocals(frame.macro.parameters, selected)
-                    work.addLast(Frame.Evaluate(frame.macro.body, frame.macro.usage))
-                }
-                is Frame.Combine -> {
-                    val args = pop(frame.count)
-                    values.addLast(if (frame.function == null) intern(frame.head, args, frame.passthrough?.result)
-                    else apply(frame.function, args))
-                }
-                is Frame.Coerce -> values.addLast(coerce(values.removeLast(), frame.sort))
-                is Frame.CacheNullary -> {
-                    val result = shareBinding(values.removeLast())
-                    if (!result.partial) nullaryMacroCache[frame.macro] = result
-                    values.addLast(result)
-                }
-                is Frame.DefinedArguments -> if (frame.arguments.isNotEmpty()) {
-                    val value = values.removeLast()
-                    val domains = frame.arguments.map { intern(SExpr.Atom("="), listOf(it, it)) }
-                    val condition = intern(SExpr.Atom("and"), domains)
-                    values.addLast(intern(SExpr.Atom("ite"), listOf(condition, value, value)))
-                }
-            }
-        }
-        return values.single()
+        withOperands(arguments) { push(intern(identifier, it, declared?.passthrough?.result)) }
+    }
+
+    override val retainsDomains: Boolean get() = true
+
+    override fun retain(value: Term, arguments: List<Term>): Term {
+        val partial = arguments.filter { it.partial }
+        if (partial.isEmpty()) return value
+        val domains = partial.map { intern(SExpr.Atom("="), listOf(it, it)) }
+        val condition = intern(SExpr.Atom("and"), domains)
+        return intern(SExpr.Atom("ite"), listOf(condition, value, value))
     }
 
     private fun literalTerm(root: SExpr): Term =
@@ -404,16 +262,15 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             }
         }
 
-    private fun binding(name: String, visibleVersion: Int): Binding? =
-        bindings[name]?.takeIf { it.version < visibleVersion }
+    override fun cacheable(value: Term): Boolean = !value.partial
 
-    private fun shareBinding(term: Term): Term {
-        if (term.partial || isTrivialSmtValue(term.expression)) return term
-        val sort = term.sort ?: return term
-        return capturedTerms.getOrPut(term.id to sort) {
+    override fun share(value: Term): Term {
+        if (value.partial || isTrivialSmtValue(value.expression)) return value
+        val sort = value.sort ?: return value
+        return capturedTerms.getOrPut(value.id to sort) {
             val captured = freshValue(sort)
-            output += groundCommand("assert", expression("=", captured.expression, term.expression))
-            if (!hasScopes) recordCaptureEquality((captured.expression as SExpr.Atom).text, term.expression)
+            output += groundCommand("assert", expression("=", captured.expression, value.expression))
+            if (!hasScopes) recordCaptureEquality((captured.expression as SExpr.Atom).text, value.expression)
             captured
         }
     }
@@ -450,14 +307,14 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
     }
 
     private fun recordCaptureEquality(freshName: String, rhs: SExpr) {
-        val freshKey = polynomialSymbol(freshName)
+        val freshKey = smtSymbol(freshName)
         val literal = smtLiteralKey(rhs)
         if (literal != null) {
             assignLiteral(freshKey, literal)
             return
         }
         val rhsAtom = (rhs as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral) ?: return
-        unionSymbols(freshKey, polynomialSymbol(rhsAtom))
+        unionSymbols(freshKey, smtSymbol(rhsAtom))
     }
 
     private fun ufFind(key: String): String {
@@ -465,6 +322,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         while (true) {
             val parent = ufParent[cur] ?: return cur
             if (parent == cur) return cur
+            step()
             val grand = ufParent[parent]
             if (grand != null && grand != parent) ufParent[cur] = grand
             cur = parent
@@ -496,6 +354,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         var i = 0
         var j = 0
         while (i < left.size && j < right.size) {
+            step()
             val a = left[i]
             val b = right[j]
             when {
@@ -514,8 +373,14 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                 }
             }
         }
-        while (i < left.size) merged.add(left[i++])
-        while (j < right.size) merged.add(right[j++])
+        while (i < left.size) {
+            step()
+            merged.add(left[i++])
+        }
+        while (j < right.size) {
+            step()
+            merged.add(right[j++])
+        }
         return merged
     }
 
@@ -535,22 +400,25 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         val pending = ArrayDeque<SExpr>()
         pending.addLast(root)
         while (pending.isNotEmpty()) {
+            step()
             val list = pending.removeLast() as? SExpr.SList ?: continue
             val head = (list.items.firstOrNull() as? SExpr.Atom)?.text ?: continue
             when {
                 head == "and" -> {
-                    step()
-                    for (index in list.items.lastIndex downTo 1) pending.addLast(list.items[index])
+                    for (index in list.items.lastIndex downTo 1) {
+                        poll()
+                        pending.addLast(list.items[index])
+                    }
                 }
                 head == "=" && list.items.size >= 3 -> {
                     var literal: String? = null
                     var firstSym: String? = null
                     for (index in 1 until list.items.size) {
+                        step()
                         val item = list.items[index]
                         if (literal == null) literal = smtLiteralKey(item)
                         val name = (item as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral) ?: continue
-                        val key = polynomialSymbol(name)
-                        step()
+                        val key = smtSymbol(name)
                         if (firstSym == null) firstSym = key else unionSymbols(firstSym, key)
                     }
                     if (literal != null && firstSym != null) assignLiteral(firstSym, literal)
@@ -559,6 +427,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                     var literals: MutableList<String>? = null
                     val symbols = ArrayList<String>()
                     for (index in 1 until list.items.size) {
+                        step()
                         val item = list.items[index]
                         val lit = smtLiteralKey(item)
                         if (lit != null) {
@@ -567,7 +436,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                             continue
                         }
                         val name = (item as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral) ?: continue
-                        symbols.add(polynomialSymbol(name))
+                        symbols.add(smtSymbol(name))
                     }
                     if (symbols.size >= 2) {
                         val groupId = nextDistinctGroup++
@@ -594,6 +463,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
                 }
                 head in STRICT_ORDER_OPS && list.items.size >= 3 -> {
                     for (index in 1 until list.items.lastIndex) {
+                        step()
                         recordInequality(list.items[index], list.items[index + 1])
                     }
                 }
@@ -604,8 +474,8 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
     private fun recordInequality(leftExpr: SExpr, rightExpr: SExpr) {
         val leftLit = smtLiteralKey(leftExpr)
         val rightLit = smtLiteralKey(rightExpr)
-        val leftSym = (leftExpr as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral)?.let(::polynomialSymbol)
-        val rightSym = (rightExpr as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral)?.let(::polynomialSymbol)
+        val leftSym = (leftExpr as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral)?.let(::smtSymbol)
+        val rightSym = (rightExpr as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral)?.let(::smtSymbol)
         when {
             leftSym != null && rightSym != null -> {
                 step()
@@ -627,7 +497,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
     private fun literalOf(symbolKey: String): String? = ufLiteral[ufFind(symbolKey)]
 
     private fun canonicalArgKey(name: String): String {
-        val root = ufFind(polynomialSymbol(name))
+        val root = ufFind(smtSymbol(name))
         return ufLiteral[root] ?: "s:$root"
     }
 
@@ -637,6 +507,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         var i = 0
         var j = 0
         while (i < leftGroups.size && j < rightGroups.size) {
+            step()
             val a = leftGroups[i]
             val b = rightGroups[j]
             if (a == b) return true
@@ -646,8 +517,8 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
     }
 
     private fun provablyDistinct(left: String, right: String): Boolean {
-        val leftRoot = ufFind(polynomialSymbol(left))
-        val rightRoot = ufFind(polynomialSymbol(right))
+        val leftRoot = ufFind(smtSymbol(left))
+        val rightRoot = ufFind(smtSymbol(right))
         if (leftRoot == rightRoot) return false
         val leftLit = ufLiteral[leftRoot]
         val rightLit = ufLiteral[rightRoot]
@@ -658,8 +529,8 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
     }
 
     private fun provablyEqual(left: String, right: String): Boolean {
-        val leftRoot = ufFind(polynomialSymbol(left))
-        val rightRoot = ufFind(polynomialSymbol(right))
+        val leftRoot = ufFind(smtSymbol(left))
+        val rightRoot = ufFind(smtSymbol(right))
         if (leftRoot == rightRoot) return true
         val leftLit = ufLiteral[leftRoot]
         return leftLit != null && leftLit == ufLiteral[rightRoot]
@@ -669,13 +540,16 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         val function = application.function
         val argumentNames = application.arguments
         val result = SExpr.Atom(application.result)
-        val canonicalKey = List(argumentNames.size) { index -> canonicalArgKey(argumentNames[index]) }
+        val canonicalKey = List(argumentNames.size) { index ->
+            step()
+            canonicalArgKey(argumentNames[index])
+        }
         val existing = function.canonicalApplications[canonicalKey]
         if (existing != null) {
             if (!provablyEqual(existing.result, application.result)) {
                 output += groundCommand("assert", expression("=", SExpr.Atom(existing.result), result))
                 if (!hasScopes) {
-                    unionSymbols(polynomialSymbol(existing.result), polynomialSymbol(application.result))
+                    unionSymbols(smtSymbol(existing.result), smtSymbol(application.result))
                 }
             }
             return
@@ -685,7 +559,8 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         var bestCount = function.activeApplications.size
         var bestLit: String? = null
         for (pos in argumentNames.indices) {
-            val lit = literalOf(polynomialSymbol(argumentNames[pos])) ?: continue
+            step()
+            val lit = literalOf(smtSymbol(argumentNames[pos])) ?: continue
             val bucketSize = function.literalBuckets[pos][lit]?.size ?: 0
             val count = bucketSize + function.symbolicByPos[pos].size
             if (count < bestCount) {
@@ -725,7 +600,8 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         }
         function.activeApplications += application
         for (pos in argumentNames.indices) {
-            val lit = literalOf(polynomialSymbol(argumentNames[pos]))
+            step()
+            val lit = literalOf(smtSymbol(argumentNames[pos]))
             if (lit != null) {
                 function.literalBuckets[pos].getOrPut(lit) { ArrayList() }.add(application)
             } else {
@@ -745,6 +621,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
             while (applicationIndex < applicationOrder.size &&
                 applicationOrder[applicationIndex].afterDeclaration == index
             ) {
+                poll()
                 val application = applicationOrder[applicationIndex]
                 if (application.function !in tables) emitPairwiseCongruence(application)
                 applicationIndex++
@@ -777,6 +654,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         val domains = SmtGroundFunctionDomains(output, identities, cancellation)
         val tables = LinkedHashMap<Function, SmtGroundFunctionTable>()
         for (function in functions.values) {
+            poll()
             val parameters = domains.parameters(function.declaration.parameters) ?: continue
             val entries = function.applications.associate { application ->
                 step()
@@ -787,6 +665,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
         }
         // A table's range follows from the source facts about its representative entries.
         val ranges = tables.keys.filterTo(HashSet()) { function ->
+            poll()
             domains.hasDomain(function.declaration.result) &&
                 tables.getValue(function).representativeResultsCovered(domains)
         }
@@ -823,7 +702,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
 
     private fun atom(text: String, sort: SmtSort? = null): Term {
         val literal = lexicalLiteral(text)
-        val key = if (literal) "literal:$text" else "symbol:${polynomialSymbol(text)}"
+        val key = if (literal) "literal:$text" else "symbol:${smtSymbol(text)}"
         return atoms.getOrPut(key) {
             Term(nextTerm++, SExpr.Atom(text), sort ?: sortScope.literalSort(text)
                 ?: smtBuiltinResultSort(SExpr.Atom(text), emptyList()))
@@ -833,17 +712,22 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, private 
     private fun intern(head: SExpr, args: List<Term>, explicitSort: SmtSort? = null): Term =
         nodes.getOrPut(NodeKey(head, args.map { it.id })) {
             val qualified = (head as? SExpr.SList)?.takeIf { it.polynomialHead() == "as" }
-            for (argument in args) argument.sort?.checkpointStructure(cancellation)
+            for (argument in args) {
+                val argSort = argument.sort
+                if (argSort != null) argSort.checkpointStructure(cancellation) else poll()
+            }
             val sort = explicitSort ?: if (args.all { it.sort != null }) smtBuiltinResultSort(head,
                 args.map { it.sort!! }, qualified?.let { sortScope.sourceSort(it.items[2]) }) else null
             Term(nextTerm++, SExpr.SList(listOf(head) + args.map { it.expression }),
                 sort, identifierName(head) == "log" || args.any { it.partial })
         }
 
-    private fun coerce(term: Term, sort: SmtSort): Term =
-        if (term.sort == SmtSort.Int && sort == SmtSort.Real) intern(SExpr.Atom("to_real"), listOf(term)) else term
+    override fun coerce(value: Term, sort: SmtSort): Term =
+        if (value.sort == SmtSort.Int && sort == SmtSort.Real) intern(SExpr.Atom("to_real"), listOf(value)) else value
 
-    private fun step() = cancellation.polynomialSourceCheckpoint(1)
+    override fun poll() {
+        if (cancellation()) throw PolynomialSourceInterrupted()
+    }
 }
 
 private val STRICT_ORDER_OPS = setOf("<", ">", "bvult", "bvugt", "bvslt", "bvsgt")
@@ -910,14 +794,14 @@ private fun freeSortBound(coordinate: SExpr.Atom, upper: SExpr): SExpr.SList = g
 private fun sortExpression(sort: SmtSort): SExpr = SExprReader(sort.toSmtLib()).readAll().single()
 
 private fun identifierName(identifier: SExpr): String? = when (identifier) {
-    is SExpr.Atom -> polynomialSymbol(identifier.text)
+    is SExpr.Atom -> smtSymbol(identifier.text)
     is SExpr.SList -> if ((identifier.items.firstOrNull() as? SExpr.Atom)?.text == "as") {
-        (identifier.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::polynomialSymbol)
+        (identifier.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::smtSymbol)
     } else null
 }
 
 private fun unqualifiedIdentifier(identifier: SExpr): SExpr = when (identifier) {
-    is SExpr.Atom -> SExpr.Atom(polynomialSymbol(identifier.text))
+    is SExpr.Atom -> SExpr.Atom(smtSymbol(identifier.text))
     is SExpr.SList -> if ((identifier.items.firstOrNull() as? SExpr.Atom)?.text == "as") {
         unqualifiedIdentifier(identifier.items[1])
     } else identifier

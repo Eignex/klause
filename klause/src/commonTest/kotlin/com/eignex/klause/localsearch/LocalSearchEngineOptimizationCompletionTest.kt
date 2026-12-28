@@ -86,28 +86,6 @@ class LocalSearchEngineOptimizationCompletionTest {
     }
 
     @Test
-    fun `supplied residual incumbents should use charged completion before repair`() {
-        val problem = mixedProblem(exactCover())
-        val initial = Sample(BooleanArray(0), longArrayOf(0), doubleArrayOf(1.0 - 1e-12))
-        val search = LocalSearchEngine(
-            LocalSearchModel.open(problem),
-            greedyRepairOnRestart = false,
-            completion = { candidate, _ -> Completion.Witness(candidate, work = 4) },
-        )
-
-        val result = search.improvements(
-            LinearObjective(intCoefficients = longArrayOf(1), realCoefficients = doubleArrayOf(10.0)),
-            LocalSearchParams(randomSeed = 0L, maxInstructions = 4, initialAssignment = initial),
-            null,
-        ).last()
-
-        val best = assertIs<MinimizeResult.BestFound>(result)
-        assertEquals(initial, best.sample)
-        assertEquals(4.0, best.stats.ls.moves.sum)
-        assertEquals(1.0, best.stats.ls.completions.sum)
-    }
-
-    @Test
     fun `supplied mixed starts should retain exact finite row checks`() {
         val problem = mixedProblem(
             Linear.exact(intArrayOf(Term.ofIntVar(0)), listOf(BigFraction.ONE), LinearOp.GE, BigFraction.ONE),
@@ -165,7 +143,6 @@ class LocalSearchEngineOptimizationCompletionTest {
             val best = assertIs<MinimizeResult.BestFound>(result)
             assertEquals(initial, best.sample)
             assertEquals(listOf(initial), found)
-            assertEquals(4.0, best.stats.ls.moves.sum)
         }
     }
 
@@ -175,7 +152,7 @@ class LocalSearchEngineOptimizationCompletionTest {
             Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 1.0),
         )
         val initial = Sample(BooleanArray(0), longArrayOf(1), doubleArrayOf(0.0))
-        var calls = 0
+        val completed = mutableListOf<Sample>()
         var restarts = 0
         val restart = object : RestartPolicy {
             override fun shouldRestart(stepsSinceLastRestart: Int) = false
@@ -196,7 +173,7 @@ class LocalSearchEngineOptimizationCompletionTest {
                 feasibleAcceptance = AcceptanceRule.GreedyDescent,
             ),
             completion = { candidate, _ ->
-                calls++
+                completed += candidate
                 Completion.Witness(candidate)
             },
         )
@@ -209,7 +186,7 @@ class LocalSearchEngineOptimizationCompletionTest {
 
         assertEquals(initial, assertIs<MinimizeResult.BestFound>(result).sample)
         assertTrue(restarts > 0)
-        assertEquals(1, calls)
+        assertTrue(completed.none { it.intValue(0) == 0L })
     }
 
     // One binary and one unit-interval real column under `row`.

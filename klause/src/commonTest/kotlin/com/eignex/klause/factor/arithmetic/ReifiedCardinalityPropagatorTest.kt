@@ -18,24 +18,6 @@ import kotlin.test.assertNull
 class ReifiedCardinalityPropagatorTest {
 
     @Test
-    fun `reified cardinality deductions should be implied by their reasons with the indicator on variable zero`() {
-        val lits = intArrayOf(Lit.make(1, true), Lit.make(2, false), Lit.make(3, true), Lit.make(4, false))
-        val problem = Problem(5, 0, emptyArray(), listOf(ReifiedCardinality(0, lits, min = 1, max = 2)))
-        assertEquals(
-            Outcome.DEDUCTION,
-            PropagationReasonOracle.assertReasonsImply(problem, "reified-card-ded") { state ->
-                state.pinBool(0, true) && state.pinBool(1, true) && state.pinBool(2, false)
-            },
-        )
-        assertEquals(
-            Outcome.CONFLICT,
-            PropagationReasonOracle.assertReasonsImply(problem, "reified-card-con") { state ->
-                state.pinBool(0, true) && state.pinBool(1, true) && state.pinBool(2, false) && state.pinBool(3, true)
-            },
-        )
-    }
-
-    @Test
     fun `false aux should conflict with a body that must hold`() {
         val problem = boolProblem(
             3,

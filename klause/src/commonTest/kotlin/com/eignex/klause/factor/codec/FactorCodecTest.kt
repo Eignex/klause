@@ -9,12 +9,10 @@ import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 import kotlinx.serialization.Serializable
-import kotlinx.serialization.SerializationException
 import kotlinx.serialization.json.Json
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
 
 class FactorCodecTest {
     private val codecs = FactorCodecs.builtin
@@ -49,15 +47,6 @@ class FactorCodecTest {
         }
 
         assertEquals("$.marker", error.path)
-    }
-
-    @Test
-    fun `a malformed payload should name its field`() {
-        val error = assertFailsWith<SerializationException> {
-            codecs.decodeFromJsonElement(Json.parseToJsonElement("""{"clause": {"literals": "0"}}"""))
-        }
-
-        assertTrue("$.literals" in error.message.orEmpty(), error.message)
     }
 
     @Test

@@ -59,15 +59,6 @@ internal object ExternalCollections {
         fetch = FetchMethod.Tarball,
     )
 
-    // 2022-2025 come from the curated main-track aggregates instead of the overlapping per-year archives.
-    private fun xcsp(year: Int, mb: Int) = ExternalCollection(
-        id = "xcsp3-$year",
-        url = "https://www.cril.univ-artois.fr/~lecoutre/compets/instancesXCSP${year % 100}.zip",
-        license = "XCSP3 competition (academic benchmarks)",
-        reason = "${mb}MB competition archive; fetched rather than vendored",
-        fetch = FetchMethod.Zip,
-    )
-
     private fun xcspAggregate(track: String, count: Int) = ExternalCollection(
         id = "xcsp3-${track.lowercase()}-22to25",
         url = "https://www.cril.univ-artois.fr/~lecoutre/compets/${track}22to25.zip",
@@ -78,13 +69,6 @@ internal object ExternalCollections {
 
     val xcsp3Cop = xcspAggregate("COP", 1000)
     val xcsp3Csp = xcspAggregate("CSP", 800)
-    val xcsp3Competition = listOf(
-        xcsp(2017, 102),
-        xcsp(2018, 69),
-        xcsp(2019, 136),
-        xcsp3Cop,
-        xcsp3Csp,
-    )
 
     private fun smtlibArchive(
         logic: String,

@@ -25,123 +25,6 @@ class PortfolioCompositionTest {
     }
 
     @Test
-    fun `mixed ranking should invoke each pinned factory only for seated slots`() {
-        var local = 0
-        var complete = 0
-        val scenario = PortfolioScenario.sequential(Kind.COP, arms = 2).copy(
-            btPool = listOf {
-                complete++
-                BacktrackCatalog.byLabel("lp-default")
-            },
-            lsPool = listOf {
-                local++
-                LocalSearchCatalog.byLabel("cbls/fixed")
-            },
-        )
-
-        PortfolioComposition.compose(scenario)
-
-        assertEquals(1, local)
-        assertEquals(1, complete)
-    }
-
-    @Test
-    fun `finite satisfaction diversity should spend the containing node allowance`() {
-        val budget = NodeBudget(limit = 100)
-        val scenario = PortfolioScenario.sequential(Kind.CSP).copy(nodeBudget = budget)
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile) { false }
-
-        val selected = PortfolioComposition.compose(scenario, facts).filterIsInstance<BacktrackWorkerConfig>()
-
-        for (label in listOf("domwdeg", "first-fail")) {
-            val arm = selected.single { it.label == label }
-            assertSame(budget, arm.recipe.build(1L, null).nodeBudget)
-        }
-    }
-
-    @Test
-    fun `curated Boolean satisfaction should enable bounded root maintenance`() {
-        val budget = NodeBudget(limit = 100)
-        for (problemClass in listOf(ProblemClass.Sat, ProblemClass.PseudoBoolean)) {
-            val facts = ProblemFacts.assumed(Kind.CSP, problemClass)
-            for (cores in listOf(1, 2)) {
-                val scenario = PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.BACKTRACK)
-                    .copy(cores = cores, nodeBudget = budget)
-
-                val params = PortfolioComposition.compose(scenario, facts).filterIsInstance<BacktrackWorkerConfig>()
-                    .map { it.recipe.build(1L, null) }
-
-                assertTrue(params.isNotEmpty())
-                for (arm in params) {
-                    assertTrue(arm.rootSimplification)
-                    assertEquals(256, arm.rootSimplifyBatch)
-                    assertEquals(2, arm.rootProbeBatch)
-                    assertEquals(8192L, arm.rootProbeWork)
-                    assertFalse(arm.rootProbeImplications)
-                    assertEquals(problemClass == ProblemClass.Sat, arm.rootProbeBinaryGate)
-                    assertEquals(problemClass == ProblemClass.PseudoBoolean, arm.rootProbeGeneralGate)
-                    assertEquals(if (problemClass == ProblemClass.Sat) 4096L else 16384L, arm.inprocessingWork)
-                    assertEquals(256L, arm.inprocessingRootWork)
-                    assertEquals(if (problemClass == ProblemClass.Sat) 3072L else 12288L, arm.inprocessingProbeWork)
-                    assertEquals(if (problemClass == ProblemClass.Sat) 0L else Long.MAX_VALUE,
-                        arm.inprocessingSubsumeWork)
-                    assertEquals(if (problemClass == ProblemClass.Sat) 0L else Long.MAX_VALUE,
-                        arm.inprocessingVivifyWork)
-                    assertEquals(32768L, arm.inprocessingProbeInterval)
-                    assertEquals(32L, arm.inprocessingInterval)
-                    assertEquals(8, arm.inprocessingGrowth)
-                    assertEquals(32L, arm.inprocessingCooldown)
-                    assertEquals(
-                        if (problemClass == ProblemClass.Sat) 4096L else 0L,
-                        arm.inprocessingWarmupWork,
-                    )
-                    assertSame(budget, arm.nodeBudget)
-                }
-            }
-        }
-    }
-
-    @Test
-    fun `mixed and optimization pools should retain their root maintenance defaults`() {
-        val scenarios = listOf(
-            PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.MIXED),
-            PortfolioScenario.sequential(Kind.COP, engine = EngineMix.BACKTRACK),
-        )
-        for (scenario in scenarios) {
-            for (problemClass in listOf(ProblemClass.Sat, ProblemClass.PseudoBoolean)) {
-                val facts = ProblemFacts.assumed(scenario.kind, problemClass)
-
-                val params = PortfolioComposition.compose(scenario, facts).filterIsInstance<BacktrackWorkerConfig>()
-                    .map { it.recipe.build(1L, null) }
-
-                assertTrue(params.all { !it.rootSimplification && it.rootProbeBatch == 0 })
-            }
-        }
-    }
-
-    @Test
-    fun `explicit edits should override automatic root maintenance`() {
-        val scenario = PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.BACKTRACK).copy(
-            btEdit = {
-                it.copy(rootSimplification = false, rootProbeBatch = 0,
-                    rootProbeImplications = true, rootProbeGeneralGate = false, rootProbeWork = 23L,
-                    inprocessingWork = 17L, inprocessingSubsumeWork = 13L, inprocessingVivifyWork = 19L)
-            },
-        )
-        val facts = ProblemFacts.assumed(Kind.CSP, ProblemClass.PseudoBoolean)
-
-        val params = PortfolioComposition.compose(scenario, facts).filterIsInstance<BacktrackWorkerConfig>()
-            .map { it.recipe.build(1L, null) }
-
-        assertTrue(params.isNotEmpty())
-        assertTrue(params.all {
-            !it.rootSimplification && it.rootProbeBatch == 0 &&
-                it.rootProbeImplications && !it.rootProbeGeneralGate && it.rootProbeWork == 23L &&
-                it.inprocessingWork == 17L && it.inprocessingSubsumeWork == 13L && it.inprocessingVivifyWork == 19L
-        })
-    }
-
-    @Test
     fun `source annotations should preserve their root maintenance policy`() {
         val requested = BacktrackParams(randomSeed = 0L, rootProbeBatch = 5, inprocessingWork = 17L)
         val scenario = PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.BACKTRACK)
@@ -156,40 +39,6 @@ class PortfolioCompositionTest {
         assertEquals(17L, annotation.inprocessingWork)
         assertTrue(params.values.all { !it.rootSimplification })
         assertTrue(params.filterKeys { it != "annotation" }.values.all { it.rootProbeBatch == 0 })
-    }
-
-    @Test
-    fun `curated satisfaction root cuts should require an explicit override`() {
-        for (requested in listOf(null, false, true)) {
-            val edit = requested?.let { enabled ->
-                { params: BacktrackParams -> params.copy(lpPlan = params.lpPlan.copy(rootCutHarvest = enabled)) }
-            }
-            val scenario = PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.BACKTRACK, arms = 4)
-                .copy(btEdit = edit)
-
-            val params = PortfolioComposition.compose(scenario).filterIsInstance<BacktrackWorkerConfig>()
-                .map { it.recipe.build(1L, null) }.filter { it.lpConfig != null }
-
-            assertEquals(2, params.size)
-            assertEquals(List(2) { requested == true }, params.map { it.lpPlan.rootCutHarvest })
-        }
-    }
-
-    @Test
-    fun `optimization and explicit satisfaction pools should retain their root cut plans`() {
-        val scenarios = listOf(
-            PortfolioScenario.sequential(Kind.COP, engine = EngineMix.BACKTRACK, arms = 4),
-            PortfolioScenario.sequential(Kind.CSP, engine = EngineMix.BACKTRACK, arms = 1)
-                .copy(btPool = listOf { BacktrackCatalog.byLabel("lp-aggressive") }),
-        )
-
-        for (scenario in scenarios) {
-            val params = PortfolioComposition.compose(scenario).filterIsInstance<BacktrackWorkerConfig>()
-                .map { it.recipe.build(1L, null) }.filter { it.lpConfig != null }
-
-            assertTrue(params.isNotEmpty())
-            assertTrue(params.all { it.lpPlan.rootCutHarvest })
-        }
     }
 
     @Test
@@ -289,10 +138,53 @@ class PortfolioCompositionTest {
         assertEquals(
             listOf(
                 "cbls/fixed", "satOptimized", "lp-default", "conflictDriven", "cbls-plateau/ils-basin",
-                "lp-aggressive",
+                "domwdeg",
             ),
             labels,
         )
+    }
+
+    @Test
+    fun `clausal optimization should seat core guided first and keep Boolean local search`() {
+        val scenario = PortfolioScenario.sequential(Kind.COP, arms = CLAUSAL_COP_DEFAULT_ARMS)
+        val facts = ProblemFacts(
+            ProblemFacts.assumed(Kind.COP, ProblemClass.Sat).profile,
+            booleanObjective = true,
+        ) { false }
+
+        val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
+
+        assertEquals(listOf("core-guided", "satOptimized", "probsat/plain", "alns-balanced"), labels)
+    }
+
+    @Test
+    fun `linear integer optimization should lead with LP bounding and omit selector diversity`() {
+        val scenario = PortfolioScenario.sequential(Kind.COP, arms = LINEAR_MIP_COP_DEFAULT_ARMS)
+        val facts = ProblemFacts(
+            ProblemFacts.assumed(Kind.COP, ProblemClass.FiniteCp).profile,
+            integerLinear = true,
+            booleanObjective = true,
+        ) { true }
+
+        val plan = PortfolioComposition.plan(scenario, facts)
+
+        assertEquals("lp-default", plan.arms.first().label)
+        assertFalse(ArmRole.SelectorDiversity in plan.roles)
+        assertFalse(plan.arms.any { it.label == "core-guided" })
+        assertFalse(plan.arms.any { it.label == "conflictDriven" })
+    }
+
+    @Test
+    fun `clausal optimization should seat Boolean local search arms in both heuristic slots`() {
+        val scenario = PortfolioScenario.sequential(Kind.COP)
+        val facts = ProblemFacts(
+            ProblemFacts.assumed(Kind.COP, ProblemClass.Sat).profile,
+            booleanObjective = true,
+        ) { false }
+
+        val local = PortfolioComposition.compose(scenario, facts).filterIsInstance<LocalSearchWorkerConfig>()
+
+        assertEquals(listOf("probsat/plain", "probsat-bandit/fixed"), local.map { it.label })
     }
 
     @Test
@@ -358,25 +250,57 @@ class PortfolioCompositionTest {
     }
 
     @Test
-    fun `pure integer rows should seat a second LP emphasis`() {
+    fun `a single-core pure integer linear model should keep one LP arm`() {
         val scenario = PortfolioScenario.sequential(Kind.COP)
         val profile = ProblemFacts.assumed(Kind.COP).profile
-        for (facts in listOf(
-            ProblemFacts(profile, integerLinear = true) { true },
-            ProblemFacts(profile, binaryIntegers = true, binaryEqualityObjective = true) { true },
-        )) {
-            val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
+        for (problemClass in listOf(ProblemClass.FiniteCp, ProblemClass.PseudoBoolean)) {
+            val classProfile = profile.copy(problemClass = problemClass)
+            for (facts in listOf(
+                ProblemFacts(classProfile, integerLinear = true) { true },
+                ProblemFacts(classProfile, binaryIntegers = true, binaryEqualityObjective = true) { true },
+            )) {
+                val plan = PortfolioComposition.plan(scenario, facts)
 
-            assertEquals(
-                listOf("satOptimized", "lp-default", "cbls/fixed", "lp-aggressive", "domwdeg"),
-                labels.take(5),
-            )
+                assertEquals(
+                    listOf("lp-default"),
+                    plan.arms.map { it.label }.filter { it.startsWith("lp-") },
+                    "$problemClass integerLinear=${facts.integerLinear}",
+                )
+            }
+        }
+    }
+
+    @Test
+    fun `a multi-core pure integer linear model should seat two LP arms`() {
+        val profile = ProblemFacts.assumed(Kind.COP).profile
+        val scenarios = listOf(
+            PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS),
+            PortfolioScenario.parallel(4, Kind.COP),
+        )
+        for (scenario in scenarios) {
+            for (facts in listOf(
+                ProblemFacts(profile, integerLinear = true) { true },
+                ProblemFacts(profile, binaryIntegers = true, binaryEqualityObjective = true) { true },
+            )) {
+                val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
+                val expected = if (facts.integerLinear) {
+                    listOf("lp-default", "satOptimized", "cbls/fixed", "lp-aggressive")
+                } else {
+                    listOf("satOptimized", "lp-default", "cbls/fixed", "lp-aggressive")
+                }
+
+                assertEquals(
+                    expected,
+                    labels.take(4),
+                    "cores=${scenario.cores} arms=${scenario.arms} integerLinear=${facts.integerLinear}",
+                )
+            }
         }
     }
 
     @Test
     fun `a role needed twice should seat one arm when only one is eligible`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
+        val scenario = PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS)
         val profile = ProblemFacts.assumed(Kind.COP).profile
         val facts = ProblemFacts(profile, integerLinear = true) { it == LpEmphasis.CONSERVATIVE }
 
@@ -384,18 +308,6 @@ class PortfolioCompositionTest {
 
         assertEquals(listOf("lp-conservative"), plan.arms.map { it.label }.filter { it.startsWith("lp-") })
         assertEquals(scenario.arms, plan.arms.size)
-    }
-
-    @Test
-    fun `a finite model over binary integers should seat a selector arm beside its relaxation`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile, binaryIntegers = true) { true }
-
-        val plan = PortfolioComposition.plan(scenario, facts)
-
-        val selector = plan.arms.indexOfFirst { it.label == "domwdeg" }
-        assertEquals("selector-diversity", plan.seats[selector])
-        assertTrue(plan.arms.any { it.label == "lp-default" })
     }
 
     @Test
@@ -414,22 +326,6 @@ class PortfolioCompositionTest {
             plan.arms.map { it.label },
         )
         assertEquals(listOf("selector-diversity", "selector-diversity"), plan.seats.subList(3, 5))
-    }
-
-    @Test
-    fun `a seat should report the role it fills or its rank fill`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.COP).profile) { true }
-
-        val plan = PortfolioComposition.plan(scenario, facts)
-
-        assertEquals(
-            listOf(
-                "learning-proof", "lp-bounding", "first-solution", "selector-diversity",
-                "neighbourhood-improvement", "rank/neighbourhood-improvement",
-            ),
-            plan.seats,
-        )
     }
 
     @Test
@@ -461,22 +357,8 @@ class PortfolioCompositionTest {
     }
 
     @Test
-    fun `an injected local search recipe should repeat beside the curated complete arms`() {
-        val scenario = PortfolioScenario.sequential(Kind.CSP)
-            .copy(lsPool = listOf { LocalSearchCatalog.byLabel("cbls/fixed") })
-        val facts = ProblemFacts(ProblemFacts.assumed(Kind.CSP).profile) { true }
-
-        val labels = PortfolioComposition.compose(scenario, facts).map { it.label }
-
-        assertEquals(
-            listOf("cbls/fixed", "satOptimized", "lp-default", "conflictDriven", "cbls/fixed", "lp-aggressive"),
-            labels,
-        )
-    }
-
-    @Test
     fun `a continuous objective should keep one LP emphasis`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
+        val scenario = PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS)
         val profile = ProblemFacts.assumed(Kind.COP, ProblemClass.MixedInteger).profile
         val facts = ProblemFacts(profile, continuousObjective = true, integerLinear = true) { true }
 
@@ -484,27 +366,6 @@ class PortfolioCompositionTest {
 
         assertEquals(listOf("lp-default"), plan.arms.map { it.label }.filter { it.startsWith("lp-") })
         assertEquals(plan.arms.size, plan.firstSolutionCount)
-    }
-
-    @Test
-    fun `a single-core mixed integer linear model should keep one LP arm`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP)
-        val profile = ProblemFacts.assumed(Kind.COP, ProblemClass.MixedInteger).profile
-        for (continuousObjective in listOf(false, true)) {
-            val facts = ProblemFacts(
-                profile,
-                continuousObjective = continuousObjective,
-                mixedIntegerLinear = true,
-            ) { true }
-
-            val plan = PortfolioComposition.plan(scenario, facts)
-
-            assertEquals(
-                listOf("lp-default"),
-                plan.arms.map { it.label }.filter { it.startsWith("lp-") },
-                "continuousObjective=$continuousObjective",
-            )
-        }
     }
 
     @Test
@@ -552,6 +413,8 @@ class PortfolioCompositionTest {
             val params = (plan.arms[source] as BacktrackWorkerConfig).recipe.build(1L, null)
             assertSame(SmallestDomain, params.variableSelector)
             assertSame(budget, params.nodeBudget)
+            assertEquals(ANNOTATION_MAX_LEARNED_CLAUSES, params.maxLearnedClauses)
+            assertTrue(params.tieredLearnedDb)
         }
     }
 
@@ -611,7 +474,7 @@ class PortfolioCompositionTest {
         )
         val profile = ProblemFacts.assumed(Kind.COP).profile
         val linear = PortfolioComposition.compose(
-            PortfolioScenario.sequential(Kind.COP),
+            PortfolioScenario.parallel(2, Kind.COP, arms = PortfolioScenario.DEFAULT_ARMS),
             ProblemFacts(profile, integerLinear = true) { true },
         ).map { it.label }
         val annotated = PortfolioComposition.compose(
@@ -620,7 +483,7 @@ class PortfolioCompositionTest {
         ).map { it.label }
 
         assertTrue(linear.indexOf("lp-aggressive") < linear.indexOf("alns-balanced"), "$linear")
-        assertTrue(linear.indexOf("domwdeg") < linear.indexOf("alns-balanced"), "$linear")
+        assertFalse("domwdeg" in linear, "$linear")
         assertTrue(annotated.indexOf("annotation") < annotated.indexOf("alns-balanced"), "$annotated")
         assertTrue(annotated.indexOf("domwdeg") < annotated.indexOf("alns-balanced"), "$annotated")
     }

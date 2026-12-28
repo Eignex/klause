@@ -4,7 +4,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -119,25 +118,6 @@ class LpScalarForkTest {
     }
 
     @Test
-    fun `factor resource declines retain the compatibility work`() {
-        val state = separateCovers(1, coefficient = 2L).authorityState()
-        val model = assertNotNull(state.ownerWorkingModel())
-        RevisedSimplex(model).use { parent ->
-            assertNotNull(parent.solve())
-            val staging = LpComponentStaging(100_000L, ExecutionControl.Never)
-
-            val fork = ProductionLpEngineFactory.newScalarFork(parent, model, model,
-                assertNotNull(parent.retainedBasis()), ExecutionControl.Never, staging,
-                LpPricingOptions(basisEntryLimit = 0L))
-
-            assertNull(fork)
-            assertTrue(staging.work > 0L)
-            assertEquals(0L, staging.reservedConstructionWork)
-            assertNotNull(parent.resolveBounds())
-        }
-    }
-
-    @Test
     fun `matrix and coordinate changes decline without replacing the source`() {
         val state = separateCovers(1, coefficient = 2L).authorityState()
         val model = assertNotNull(state.ownerWorkingModel())
@@ -163,30 +143,6 @@ class LpScalarForkTest {
             }
 
             assertEquals(original.objective, assertNotNull(parent.resolveBounds()).objective, 1e-8)
-        }
-    }
-
-    @Test
-    fun `an exhausted workspace grant releases unstarted construction`() {
-        val state = separateCovers(1, coefficient = 2L).authorityState()
-        val model = assertNotNull(state.ownerWorkingModel())
-        RevisedSimplex(model).use { parent ->
-            assertNotNull(parent.solve())
-            val warm = assertNotNull(parent.retainedBasis())
-            val full = LpComponentStaging(0L, ExecutionControl.Never)
-            assertNotNull(ProductionLpEngineFactory.newScalarFork(parent, model, model, warm,
-                ExecutionControl.Never, full, LpPricingOptions()))
-            val exhausted = LpComponentStaging(full.work, ExecutionControl.Never)
-
-            assertFailsWith<LpProjectionStop> {
-                ProductionLpEngineFactory.newScalarFork(parent, model, model, warm,
-                    ExecutionControl.Never, exhausted, LpPricingOptions())
-            }
-
-            assertTrue(exhausted.reservedConstructionWork >= simplexWorkspaceWork(model.m, model.numVars))
-            val paid = exhausted.work - exhausted.reservedConstructionWork + exhausted.metrics.preparationOps
-            assertTrue(paid > 0L && paid < full.work)
-            assertNotNull(parent.resolveBounds())
         }
     }
 

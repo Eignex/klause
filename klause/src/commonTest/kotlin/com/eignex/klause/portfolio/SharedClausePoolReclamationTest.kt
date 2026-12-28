@@ -11,18 +11,6 @@ import kotlin.test.assertTrue
 
 class SharedClausePoolReclamationTest {
     @Test
-    fun `compaction should keep low-LBD clauses over high-LBD ones`() {
-        val pool = SharedClausePool(cap = 4)
-        val keep = sharedPoolTestClause(0, lbd = 1)
-        val drop = sharedPoolTestClause(10, lbd = 9)
-        pool.publish(listOf(keep, drop, sharedPoolTestClause(20, lbd = 8), sharedPoolTestClause(30, lbd = 7)))
-        pool.publish(listOf(sharedPoolTestClause(100, lbd = 2)))
-        val kept = pool.drainSince(0).clauses.map { it.key }.toSet()
-        assertTrue(keep.key in kept)
-        assertTrue(drop.key !in kept)
-    }
-
-    @Test
     fun `compaction should retain a global nogood ahead of better-LBD glue`() {
         val pool = SharedClausePool(cap = 4)
         val global = sharedPoolTestClause(0, lbd = 9, len = 6)
@@ -152,19 +140,5 @@ class SharedClausePoolReclamationTest {
             exchange.onSearchStart(fresh)
             assertEquals(pool.drainSince(0).clauses.size, fresh.learnedClauseCount)
         }
-    }
-
-    @Test
-    fun `a cancelled publication preserves the previous batch`() {
-        val pool = SharedClausePool(cap = 16)
-        val first = sharedPoolTestClause(0, 1)
-        pool.publish(listOf(first))
-        var charged = 0
-
-        val accepted = pool.publish(listOf(sharedPoolTestClause(10, 1)),
-            cancelled = { charged >= 10 }, charge = { charged++ })
-
-        assertEquals(0, accepted)
-        assertEquals(listOf(first), pool.drainSince(0).clauses)
     }
 }

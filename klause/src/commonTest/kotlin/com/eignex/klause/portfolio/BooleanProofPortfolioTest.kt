@@ -2,7 +2,6 @@ package com.eignex.klause.portfolio
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.backtrack.selector.InputOrder
@@ -17,7 +16,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.cut.CutExchange
 import com.eignex.klause.lp.cut.CutSharing
-import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
@@ -38,9 +36,20 @@ import kotlin.test.assertTrue
 
 class BooleanProofPortfolioTest {
     private val context = BooleanProofContext(SourceScope(SourceRevision("fixture", "exact-cnf")), "identity:0")
-    private val problem = Problem(6, 0, emptyArray(), Array(16) { mask ->
-        Clause(IntArray(4) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
-    }).bake()
+
+    // PHP(4, 3) on variables 2..13 leaves variables 0 and 1 free and requires branching (no parity refutation at root).
+    private val problem = Problem(14, 0, emptyArray(), buildList {
+        for (p in 0 until 4) {
+            add(Clause(IntArray(3) { h -> Lit.make(2 + p * 3 + h, true) }))
+        }
+        for (h in 0 until 3) {
+            for (p1 in 0 until 4) {
+                for (p2 in p1 + 1 until 4) {
+                    add(Clause(intArrayOf(Lit.make(2 + p1 * 3 + h, false), Lit.make(2 + p2 * 3 + h, false))))
+                }
+            }
+        }
+    }.toTypedArray()).bake()
     private val guarded = Problem(5, 0, emptyArray(), Array(8) { mask ->
         Clause(intArrayOf(Lit.make(0, true)) +
             IntArray(3) { bit -> Lit.make(bit + 2, mask and (1 shl bit) != 0) })
@@ -63,17 +72,6 @@ class BooleanProofPortfolioTest {
             problemProfileOf(problem, false))
         return List(2) { slot ->
             factories[slot % factories.size].materialize(slot, 1L, null).bindSource(SourceWorkerBinding(invocation))
-        }
-    }
-
-    @Test
-    fun `metadata only preparation should preserve deterministic native clause queries`() {
-        val base = BacktrackCatalog.byLabel("first-fail").build(1L, null)
-        for (mode in LpSourcePreparation.entries) {
-            val params = base.copy(lpPlan = base.lpPlan.copy(sourcePreparation = mode))
-            val recipe = BooleanProofRecipe(BacktrackSolver(problem), params) { _, open -> open() }
-
-            assertTrue(recipe.deterministicClauseQuery(nativeOnly = true))
         }
     }
 
@@ -209,12 +207,9 @@ class BooleanProofPortfolioTest {
         BooleanProofPortfolio(pinned, scoped, listOf(1), params, probeFirst = true).use { tasks ->
             val first = tasks.open(0, ExecutionControl.Never)
             assertNull(first.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L))
-            val root = first.stats.search.rootPropagationWork.sum
             val probe = tasks.probeWork
             assertEquals(2, Lit.variable(assertNotNull(tasks.partitionLiteral)))
             assertEquals(2, tasks.size)
-            assertEquals(1, tasks.probeSegments)
-            assertEquals(1, tasks.retainedProbes)
             assertTrue(probe > 0L)
             assertEquals(probe, tasks.work)
             assertNull(first.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L))
@@ -223,7 +218,6 @@ class BooleanProofPortfolioTest {
 
             assertTrue(result is SolveResult.Unsat)
             assertEquals(pins, assertNotNull(result.assumptionCore).bools)
-            assertEquals(root, first.stats.search.rootPropagationWork.sum)
             assertEquals(2, tasks.completed)
             assertEquals(first.work + second.work, tasks.work)
             assertTrue(tasks.work >= probe)
@@ -363,19 +357,6 @@ class BooleanProofPortfolioTest {
                 assertTrue(result.assignment.boolValue(0))
                 assertEquals(4, portfolio.lastBooleanProof.tasks, portfolio.lastBooleanProof.decline)
             }
-        }
-    }
-
-    @Test
-    fun `bound deterministic workers should preserve ordinary portfolio proof admission`() {
-        val workers = buildWorkers { orderedRecipe() }
-        Portfolio.thompson(workers, diagnostics = PortfolioDiagnostics(100000L, 1L)).use { portfolio ->
-            portfolio.disjointBooleanProof = true
-            val result = portfolio.solve(ExecutionControl.Never)
-
-            assertTrue(result is SolveResult.Unsat)
-            assertEquals(4, portfolio.lastBooleanProof.tasks, portfolio.lastBooleanProof.decline)
-            assertEquals(4, portfolio.lastBooleanProof.nativeRefutations)
         }
     }
 

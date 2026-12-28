@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.boolProblem
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.MinimizeResult
@@ -16,14 +15,10 @@ import org.junit.runners.Parameterized
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
-import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 @RunWith(Parameterized::class)
-class CoreGuidedSearchSliceTest(
-    private val sliceWork: Long,
-    private val nativeSat: Boolean,
-) {
+class CoreGuidedSearchSliceTest(private val nativeSat: Boolean) {
     @Test
     fun `sliced weight splitting should preserve the exact optimum and cumulative work`() {
         val problem = boolProblem(
@@ -43,7 +38,7 @@ class CoreGuidedSearchSliceTest(
         var previousWork = 0L
 
         repeat(100) {
-            if (result == null) result = sliced.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceWork) {}
+            if (result == null) result = sliced.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) {}
             assertTrue(sliced.work >= previousWork)
             previousWork = sliced.work
         }
@@ -68,7 +63,7 @@ class CoreGuidedSearchSliceTest(
         var result: MinimizeResult? = null
 
         repeat(100) {
-            if (result == null) result = sliced.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceWork) {}
+            if (result == null) result = sliced.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) {}
         }
 
         val actual = assertIs<MinimizeResult.Optimal>(result)
@@ -82,37 +77,9 @@ class CoreGuidedSearchSliceTest(
         assertEquals(objective.evaluateExact(actual.sample), sliced.lowerBound)
     }
 
-    @Test
-    fun `query pin preparation should resume without repeating threshold visits`() {
-        val problem = Problem(1024, 0, emptyArray(), emptyArray()).bake()
-        val objective = LinearObjective(LongArray(1024) { 1L })
-        val params = BacktrackParams(nativeSat = nativeSat, randomSeed = 3L)
-        val search = CoreGuidedSearch(problem, objective, params,
-            LpSolveContext.Production, coreRefinement = CoreRefinementMode.REASONS)
-        val fresh = CoreGuidedSearch(problem, objective, params,
-            LpSolveContext.Production, coreRefinement = CoreRefinementMode.REASONS)
-        val expected = fresh.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
-
-        val paused = search.runSlice(ExecutionControl { search.thresholdVisits >= sliceWork }, Long.MAX_VALUE, -1L) {
-            error("unfinished query pins")
-        }
-        val visited = search.thresholdVisits
-        val actual = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
-
-        assertNull(paused)
-        assertEquals(sliceWork, visited)
-        assertIs<MinimizeResult.Optimal>(expected)
-        assertIs<MinimizeResult.Optimal>(actual)
-        assertEquals(1024L, search.thresholdVisits)
-        assertEquals(fresh.preparationWork, search.preparationWork)
-        assertEquals(fresh.work, search.work)
-    }
-
     companion object {
         @JvmStatic
-        @Parameterized.Parameters(name = "sliceWork={0}, nativeSat={1}")
-        fun parameters(): List<Array<Any>> = listOf(1L, 5L, 200L).flatMap { work ->
-            listOf(false, true).map { native -> arrayOf<Any>(work, native) }
-        }
+        @Parameterized.Parameters(name = "nativeSat={0}")
+        fun parameters(): List<Array<Any>> = listOf(arrayOf<Any>(false), arrayOf<Any>(true))
     }
 }

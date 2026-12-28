@@ -42,15 +42,34 @@ internal const val MAX_DUAL_SCALE_BITS: Int = 40
 internal const val MAX_EXACT_STATE_KEY_VALUES: Long = 4096L
 internal const val COMPACT_AUTHORITY_SCALAR_RADIUS: Int = 8
 
+// Residual quality sampling cadence (basis solves per check) and maximum adaptive backoff level (3 doublings:
+// 8 -> 16 -> 32 -> 64 solves per check, paired with 4x tolerance steps up to the ceiling). Exceeding the level
+// cap keeps sampling at the widest cadence and never suppresses non-finite or above-ceiling residuals.
+internal const val REFACTOR_RESIDUAL_SAMPLE_INTERVAL: Int = 8
+internal const val REFACTOR_MAX_RESIDUAL_BACKOFF_LEVEL: Int = 3
+
+// Work-flush and cancellation-poll batch during open-column dual repair in `FloatDeductionCertificate`; matches the
+// 256-step poll cadence used across simplex and retained-line scans.
+internal const val FLOAT_DUAL_REPAIR_POLL_BATCH: Int = 256
+
 // Every heuristic tuning constant of the LP engine, carried on LpSolveContext so lab sweeps can override individual
 // values via .copy(...) without touching defaults or adding public options. Float margin defaults live in
 // `FloatLpMargins.kt` so they can be read beside the engine tolerances.
 @Suppress("LongParameterList")
 internal data class LpEngineTuning(
-    // Updates folded into the basis before it is rebuilt; bounds fill and rounding drift.
-    val defaultRefactorUpdateLimit: Int = 64,
-    // Relative residual tolerance triggering adaptive basis refactorization (default in `FloatLpMargins.kt`).
+    // Updates folded into the basis before a routine UPDATE_LIMIT rebuild. Fixed-node multi-seed MIP A/B across
+    // 39 MIPLIB/OR-Lib instances cut root UPDATE_LIMIT refactors ~69% on large bases (`acc-tight5`) and improved
+    // proven optima (+6) while residual sampling, fill-growth (5x), and solve-work-growth (2x) triggers still
+    // rebuild earlier whenever accuracy or sparsity degrades.
+    val defaultRefactorUpdateLimit: Int = 200,
+    // Minimum basis update count at optimality on non-root child solves (depth > 0) before checking source
+    // primal/bound residuals for a single fresh basis recovery rebuild. Root and standalone solves with checked
+    // residuals verify on any updated basis (updates >= 1); 64 keeps short warm-started child LPs free of
+    // extra refactors while catching primal drift over longer chains up to defaultRefactorUpdateLimit (200).
+    val optimalResidualCheckMinUpdates: Int = 64,
+    // Relative residual tolerance and adaptive backoff ceiling for basis refactorization (`FloatLpMargins.kt`).
     val refactorRelativeResidualTolerance: Double = DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE,
+    val refactorMaxRelativeResidualTolerance: Double = DEFAULT_REFACTOR_MAX_RELATIVE_RESIDUAL_TOLERANCE,
     // Primal phases: blandStallBase activates Bland anti-cycling pivot order on stalls; primalRefreshInterval clears
     // carried basic values and duals and recomputes from basis factors; primalDevexMinRows skips Devex weight
     // allocation and updates on tiny models where plain pricing already finishes in a few pivots.
@@ -143,6 +162,23 @@ internal data class LpEngineTuning(
     // blocks are packed into block-diagonal groups.
     val maxComponentDeductionCacheBytes: Long = 8L * 1024L * 1024L,
     val maxUnadmittedComponentOwners: Int = 128,
+    // Pre-float retained exact-continuation backoff on sustained decline streaks.
+    // Threshold (4) tolerates brief transient misses before backing off 100%-declining streaks observed on strict
+    // QF_LRA queries; the exponential skip window (4..256) keeps amortized overhead under 1% while periodically
+    // re-probing and resetting immediately on any accepted result or fresh continuation tableau. Exceeding skips only
+    // the pre-float shortcut and falls through to the ordinary float solve and exact certification ladder.
+    val retainedFeasibilityBackoffThreshold: Int = 4,
+    val retainedFeasibilityBackoffInitial: Int = 4,
+    val retainedFeasibilityBackoffMax: Int = 256,
+    // Primal-only exact rational-basis backoff on repeated strict-endpoint rejections (STRICT_COLUMN_ENDPOINT or
+    // STRICT_LOGICAL_ENDPOINT) when float reconstruction has already rejected at a strict endpoint.
+    // Threshold (4) lets borderline rounding cases try exact basis factorization first before backing off sustained
+    // strict-endpoint streaks with an exponential skip window (4..256) that resets on any accepted basis witness.
+    // Exceeding skips only primal-only exact basis factorization on strict-endpoint candidates and falls through to
+    // strict-margin refinement and exact continuation.
+    val strictEndpointBasisBackoffThreshold: Int = 4,
+    val strictEndpointBasisBackoffInitial: Int = 4,
+    val strictEndpointBasisBackoffMax: Int = 256,
 ) {
     init {
         validateSimplex()
@@ -176,8 +212,12 @@ internal data class LpEngineTuning(
 
     private fun validateSimplex() {
         require(defaultRefactorUpdateLimit >= 1) { "defaultRefactorUpdateLimit must be positive" }
+        require(optimalResidualCheckMinUpdates >= 1) { "optimalResidualCheckMinUpdates must be positive" }
         require(refactorRelativeResidualTolerance.isFinite() && refactorRelativeResidualTolerance > 0.0) {
             "refactorRelativeResidualTolerance must be positive"
+        }
+        require(refactorMaxRelativeResidualTolerance.isFinite() && refactorMaxRelativeResidualTolerance > 0.0) {
+            "refactorMaxRelativeResidualTolerance must be positive"
         }
         require(blandStallBase >= 0) { "blandStallBase must be non-negative" }
         require(primalRefreshInterval >= 1) { "primalRefreshInterval must be positive" }
@@ -247,6 +287,16 @@ internal data class LpEngineTuning(
         require(maxTableauExactBits >= 1) { "maxTableauExactBits must be positive" }
         require(maxComponentDeductionCacheBytes >= 0L) { "maxComponentDeductionCacheBytes must be non-negative" }
         require(maxUnadmittedComponentOwners >= 1) { "maxUnadmittedComponentOwners must be positive" }
+        require(retainedFeasibilityBackoffThreshold >= 1) { "retainedFeasibilityBackoffThreshold must be positive" }
+        require(retainedFeasibilityBackoffInitial >= 1) { "retainedFeasibilityBackoffInitial must be positive" }
+        require(retainedFeasibilityBackoffMax >= retainedFeasibilityBackoffInitial) {
+            "retainedFeasibilityBackoffMax must be at least retainedFeasibilityBackoffInitial"
+        }
+        require(strictEndpointBasisBackoffThreshold >= 1) { "strictEndpointBasisBackoffThreshold must be positive" }
+        require(strictEndpointBasisBackoffInitial >= 1) { "strictEndpointBasisBackoffInitial must be positive" }
+        require(strictEndpointBasisBackoffMax >= strictEndpointBasisBackoffInitial) {
+            "strictEndpointBasisBackoffMax must be at least strictEndpointBasisBackoffInitial"
+        }
     }
 
     companion object {

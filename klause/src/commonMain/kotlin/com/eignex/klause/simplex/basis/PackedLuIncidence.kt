@@ -292,25 +292,35 @@ internal class PackedLuIncidence(private val n: Int, private val compactScratch:
         val newCap = growCapacity(colRows.size, minRequired)
         val newRows = IntArray(newCap)
         val newVals = DoubleArray(newCap)
-        var write = 0
-        for (j in 0 until n) {
-            val start = colStart[j]
-            val end = colEnd[j]
-            val len = end - start
-            if (len == 0) {
-                colStart[j] = 0
-                colEnd[j] = 0
-            } else {
-                colRows.copyInto(newRows, write, start, end)
-                colVals.copyInto(newVals, write, start, end)
-                colStart[j] = write
-                write += len
-                colEnd[j] = write
-            }
+        colTail = packLines(colStart, colEnd) { write, start, end ->
+            colRows.copyInto(newRows, write, start, end)
+            colVals.copyInto(newVals, write, start, end)
         }
         colRows = newRows
         colVals = newVals
-        colTail = write
+    }
+
+    // Lays the live lines out without gaps in the array [copied] writes to and returns the new tail.
+    private inline fun packLines(
+        starts: IntArray,
+        ends: IntArray,
+        copied: (write: Int, start: Int, end: Int) -> Unit,
+    ): Int {
+        var write = 0
+        for (line in 0 until n) {
+            val start = starts[line]
+            val end = ends[line]
+            if (end == start) {
+                starts[line] = 0
+                ends[line] = 0
+            } else {
+                copied(write, start, end)
+                starts[line] = write
+                write += end - start
+                ends[line] = write
+            }
+        }
+        return write
     }
 
     private fun compactColumns() {
@@ -371,23 +381,8 @@ internal class PackedLuIncidence(private val n: Int, private val compactScratch:
         }
         val newCap = growCapacity(rowCols.size, minRequired)
         val newCols = IntArray(newCap)
-        var write = 0
-        for (i in 0 until n) {
-            val start = rowStart[i]
-            val end = rowEnd[i]
-            val len = end - start
-            if (len == 0) {
-                rowStart[i] = 0
-                rowEnd[i] = 0
-            } else {
-                rowCols.copyInto(newCols, write, start, end)
-                rowStart[i] = write
-                write += len
-                rowEnd[i] = write
-            }
-        }
+        rowTail = packLines(rowStart, rowEnd) { write, start, end -> rowCols.copyInto(newCols, write, start, end) }
         rowCols = newCols
-        rowTail = write
     }
 
     private fun compactRows() {

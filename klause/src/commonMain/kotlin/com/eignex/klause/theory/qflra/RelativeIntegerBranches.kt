@@ -74,7 +74,7 @@ internal class RelativeIntegerBranches private constructor(
         context: SearchContext,
         stop: ExecutionControl,
     ): SearchTheoryAtom? {
-        if (graph.edges.size > MAX_DIFFERENCE_INDEX_EDGES - 2) return null
+        if (graph.edges.size > RELATIVE_BRANCH_MAX_EDGES - 2) return null
         stop.charge(graph.edges.size * 4L + graph.numNodes * RELATIVE_BRANCH_GRAPH_NODE_UNITS + 2L)
         if (stopped(context, stop)) return null
         val atom = SourceBoundAtom.integerSplit(context, listOf(
@@ -136,7 +136,7 @@ internal class RelativeIntegerBranches private constructor(
             sourceBools: Int,
             stop: ExecutionControl,
         ): RelativeIntegerBranches? {
-            if (source.edges.size > MAX_DIFFERENCE_INDEX_EDGES || !source.carriesAPotential() || stop()) return null
+            if (source.edges.size > RELATIVE_BRANCH_MAX_EDGES || !source.carriesAPotential() || stop()) return null
             val bounds = HashMap<Pair<Int, Int>, Long>()
             for (edge in source.edges) {
                 if (stop.stoppedAfter()) return null

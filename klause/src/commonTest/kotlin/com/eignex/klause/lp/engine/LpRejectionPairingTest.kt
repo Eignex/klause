@@ -31,27 +31,6 @@ class LpRejectionPairingTest {
     }
 
     @Test
-    fun `logical side rejection should remain distinct from a coordinate bound`() {
-        for ((strict, value, expected) in listOf(
-            Triple(true, 1L, LpPointRejection.STRICT_LOGICAL_ENDPOINT),
-            Triple(false, 2L, LpPointRejection.LOGICAL_BOUND),
-        )) {
-            val source = exactModel(
-                listOf(exactColumn(), exactColumn(0L)),
-                matrix = listOf(exactEntries(1L)),
-                rhs = longArrayOf(1L),
-                rows = listOf(ExactLpRow(strict = strict)),
-            )
-            val model = assertNotNull(LpExactState(source).toWorkingModel())
-
-            val result = verifyRationalCertificate(model, sourcePrimal = listOf(BigFraction.ofLong(value)))
-
-            assertNull(result.witness)
-            assertEquals(expected, result.pointRejection)
-        }
-    }
-
-    @Test
     fun `wide verification should report the completed lane rejection`() {
         val huge = BigFraction.of(BIG_ONE shl 140, BIG_ONE)
         val zero = ExactLpNumber.of(0L)

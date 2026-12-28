@@ -73,7 +73,20 @@ jobs:
         run: bash klause-bench/scripts/run-verified-gradle.sh --retry-buildsrc-metadata -Plint=false check -x :klause:linuxX64Test -x :klause-cli:linuxX64Test -x :klause:checkKotlinAbi koverXmlReport :klause-cli:installJvmDist :klause:stageLpProfileJvm
 
       - name: Start the installed JVM CLI
-        run: klause-cli/build/install/klause-cli-jvm/bin/klause-cli --version
+        run: |
+          cli=klause-cli/build/install/klause-cli-jvm/bin/klause-cli
+          "$cli" --version
+          ordinary_log=$(KLAUSE_CLI_OPTS='-XX:AOTMode=on -Xlog:aot=info' "$cli" --version 2>&1)
+          grep -q 'Opened AOT cache .*klause-cli\.aot' <<< "$ordinary_log"
+          grep -q 'Using AOT-linked classes: true' <<< "$ordinary_log"
+          jfr_file=$(mktemp --suffix=.jfr)
+          trap 'rm -f "$jfr_file"' EXIT
+          recorded_log=$(KLAUSE_CLI_OPTS="-XX:AOTMode=on -Xlog:aot=info -XX:FlightRecorderOptions=stackdepth=128 -XX:StartFlightRecording=filename=$jfr_file,settings=profile,jdk.ClassLoad#enabled=true,jdk.ClassLoad#threshold=0ms,dumponexit=true" "$cli" --version 2>&1)
+          grep -q 'Opened AOT cache .*klause-cli\.aot' <<< "$recorded_log"
+          grep -q 'Using AOT-linked classes: true' <<< "$recorded_log"
+          jfr_props=$("$JAVA_HOME/bin/jfr" print --events jdk.InitialSystemProperty "$jfr_file")
+          vm_info=$(grep -A1 'key = "java.vm.info"' <<< "$jfr_props")
+          grep -q 'sharing' <<< "$vm_info"
 
       - name: Verify Kotlin sources are unchanged
         if: always()

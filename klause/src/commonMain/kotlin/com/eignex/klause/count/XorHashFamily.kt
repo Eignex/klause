@@ -35,7 +35,7 @@ class XorHashFamily(
         require(m >= 0) { "m must be non-negative, was $m" }
         if (m == 0 || samplingSet.isEmpty()) return emptyList()
         val hashes = ArrayList<Xor>(m)
-        repeat(m) { hashes.add(drawOne()) }
+        repeat(m) { hashes.add(checkNotNull(drawNext(ExecutionControl.Never))) }
         return hashes
     }
 
@@ -52,23 +52,11 @@ class XorHashFamily(
             Xor(chosen.toIntArray(), parity)
         }
     }
-
-    private fun drawOne(): Xor {
-        val chosen = IntArrayList(samplingSet.size / 2 + 1)
-        for (v in samplingSet) {
-            if (rng.nextBoolean()) chosen.add(Lit.make(v, positive = true))
-        }
-        val parity = if (rng.nextBoolean()) 1 else 0
-        return Xor(chosen.toIntArray(), parity)
-    }
 }
 
 // The hashes form one GaussianXor system: Gauss-Jordan propagation is what makes enumerating a hashed cell
 // tractable, which per-hash Xor factors are not.
 internal fun BakedProblem.withHashes(hashes: List<Xor>): Problem {
     if (hashes.isEmpty()) return this
-    return withFactors(
-        newFactors = factors + GaussianXor(hashes),
-        newImpliedFactorMask = impliedFactorMask?.let { it + false },
-    )
+    return withAppendedFactors(listOf(GaussianXor(hashes)))
 }

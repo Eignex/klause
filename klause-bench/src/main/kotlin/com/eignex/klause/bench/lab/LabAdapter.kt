@@ -5,6 +5,7 @@ import com.eignex.klause.bench.catalog.Expected
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
+import com.eignex.klause.bench.catalog.untransformed
 import com.eignex.klause.bench.metric.HarnessTimings
 import com.eignex.klause.bench.metric.InstalledBuild
 import com.eignex.klause.bench.metric.InstanceClassifier
@@ -271,13 +272,8 @@ internal object KlauseLabSuite : BenchSuite {
 
     // Classifies local repo fixtures and already-materialized inputs without touching the network.
     private fun classifyLocal(ref: ProblemRef, inputs: List<BenchInput>): InstanceFeatures? {
-        fun unwrap(source: ProblemSource): ProblemSource = when (source) {
-            is ProblemSource.MpsFeasibility -> unwrap(source.source)
-            is ProblemSource.MpsRelaxation -> unwrap(source.source)
-            else -> source
-        }
         return runCatching {
-            when (val source = unwrap(ref.source)) {
+            when (val source = ref.source.untransformed()) {
                 is ProblemSource.Prepared ->
                     InstanceClassifier.classifyFile(ref.format, source.file, source.includes)
 

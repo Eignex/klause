@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
 
@@ -25,8 +26,14 @@ internal class SmtGroundFunctionDomains(commands: List<SExpr>, identities: Map<S
                 "=" -> if (conjunct.items.size == 3) memberships += listOf(conjunct)
             }
         }
-        for (domain in representatives.values) covered.addAll(domain)
-        for (membership in memberships) noteMembership(membership)
+        for (domain in representatives.values) {
+            poll()
+            covered.addAll(domain)
+        }
+        for (membership in memberships) {
+            poll()
+            noteMembership(membership)
+        }
     }
 
     fun parameters(sorts: List<SmtSort>): List<Set<String>>? {
@@ -88,10 +95,10 @@ internal class SmtGroundFunctionDomains(commands: List<SExpr>, identities: Map<S
             step()
             val conjunct = pending.removeLast() as? SExpr.SList ?: continue
             if (!visited.add(SmtExpressionIdentity(conjunct))) continue
-            val head = (conjunct.items.firstOrNull() as? SExpr.Atom)?.text ?: continue
+            val head = conjunct.headText ?: continue
             if (head == "and") {
                 for (index in conjunct.items.lastIndex downTo 1) {
-                    step()
+                    poll()
                     pending.addLast(conjunct.items[index])
                 }
             } else visit(head, conjunct)
@@ -99,6 +106,10 @@ internal class SmtGroundFunctionDomains(commands: List<SExpr>, identities: Map<S
     }
 
     private fun step() = cancellation.polynomialSourceCheckpoint(1)
+
+    private fun poll() {
+        if (cancellation()) throw PolynomialSourceInterrupted()
+    }
 }
 
 internal class SmtGroundFunctionTable private constructor(private val parameters: List<Set<String>>,
@@ -131,18 +142,26 @@ internal class SmtGroundFunctionTable private constructor(private val parameters
             // Coverage makes the final representative the remaining case.
             var value: SExpr = branch(representatives.last())
             for (representative in representatives.dropLast(1).asReversed()) {
-                val guard = form("=", SExpr.Atom(arguments[index]), SExpr.Atom(representative))
-                value = form("ite", guard, branch(representative), value)
+                poll()
+                val guard = smtForm("=", SExpr.Atom(arguments[index]), SExpr.Atom(representative))
+                value = smtForm("ite", guard, branch(representative), value)
             }
             val result = entries[arguments]?.let { SExpr.Atom(it) } ?: fresh()
-            output += form("assert", form("=", result, value))
+            output += smtForm("assert", smtForm("=", result, value))
             selected[arguments] = result
             return result
         }
-        for (arguments in entries.keys) lookup(arguments)
+        for (arguments in entries.keys) {
+            poll()
+            lookup(arguments)
+        }
     }
 
     private fun step() = cancellation.polynomialSourceCheckpoint(1)
+
+    private fun poll() {
+        if (cancellation()) throw PolynomialSourceInterrupted()
+    }
 
     companion object {
         fun create(parameters: List<Set<String>>, entries: Map<List<String>, String>,
@@ -170,5 +189,3 @@ private fun SExpr.binaryEquality(): Pair<String, String>? {
     val right = (items[2] as? SExpr.Atom)?.text ?: return null
     return left to right
 }
-
-private fun form(head: String, vararg args: SExpr): SExpr.SList = SExpr.SList(listOf(SExpr.Atom(head)) + args)

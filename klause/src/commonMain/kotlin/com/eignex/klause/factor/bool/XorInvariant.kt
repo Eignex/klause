@@ -37,13 +37,8 @@ internal class XorInvariant(
         return (if (willViolate) 1 else 0) - (if (wasViolated) 1 else 0)
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        val oldParity = state.intPayload[factorId]
-        val newParity = oldParity xor parityOf(boolVar)
-        state.intPayload[factorId] = newParity
-        val wasViolated = oldParity != targetParity
-        val nowViolated = newParity != targetParity
-        return (if (nowViolated) 1 else 0) - (if (wasViolated) 1 else 0)
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        state.intPayload[factorId] = state.intPayload[factorId] xor parityOf(boolVar)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

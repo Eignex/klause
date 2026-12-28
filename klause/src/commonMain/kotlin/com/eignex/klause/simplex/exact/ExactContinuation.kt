@@ -167,13 +167,18 @@ internal class ContinuationBudget(val limits: ExactContinuationLimits, val token
     }
 
     fun fraction(value: BigFraction): BigFraction {
+        chargeFraction(value)
+        return value
+    }
+
+    fun chargeFraction(value: BigFraction): Int {
         step()
         val bits = value.maxBitLength()
         if (bits > limits.maxBits) throw ContinuationStop(ContinuationDecline.BITS)
         // Compact BigFraction stores two Longs without BigInt allocation; wide adds two BigInts.
         val bytes = if (bits <= 63) 40L else 64L + (bits.toLong() + 7L) / 4L
         step(bytes = bytes)
-        return value
+        return bits
     }
 
     fun preflight(a: BigFraction, b: BigFraction) {
@@ -303,8 +308,8 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
     private fun validate(input: ExactContinuationInput, budget: ContinuationBudget) {
         if (normalizedScalarPeak > budget.limits.maxBits) throw ContinuationStop(ContinuationDecline.BITS)
         fun visit(value: BigFraction): BigFraction {
-            val bits = value.maxBitLength()
-            return budget.fraction(value).also { admitScalarPeak(bits) }
+            admitScalarPeak(budget.chargeFraction(value))
+            return value
         }
         budget.step()
         val limits = budget.limits
@@ -373,6 +378,24 @@ private class LaneResult(
     val statuses: List<ContinuationStatus>? = null,
 )
 
+private class IncrementalValues(
+    val primary: MutableList<BigFraction>,
+    val epsilon: MutableList<BigFraction>?,
+)
+
+private class CoordinateUpdate(
+    val target: MutableList<BigFraction>,
+    val newLeaving: BigFraction,
+    val newEnter: BigFraction,
+    val delta: BigFraction,
+    val scratch: Array<BigFraction?>,
+)
+
+private class PivotValueUpdate(
+    val primary: CoordinateUpdate,
+    val epsilon: CoordinateUpdate?,
+)
+
 // Bounded-variable feasibility simplex with Bland's smallest-index rule on both the leaving and entering choice
 // (R. G. Bland, "New finite pivoting rules for the simplex method", Math. Oper. Res. 2(2), 1977,
 // https://doi.org/10.1287/moor.2.2.103). Strict sides carry a symbolic infinitesimal as in B. Dutertre and
@@ -394,17 +417,23 @@ private class RationalContinuationLane(
     var position = 0
         private set
     private var ordered = false
-    private var conflictChecked = false
+    private var cachedValues: IncrementalValues? = null
+    private val dirtyConflict = BooleanArray(input.m) { true }
+    private val dirtyConflictRows = IntArray(input.m) { it }
+    private var dirtyConflictHead = 0
+    private var dirtyConflictCount = input.m
+    private val pivotModifiedRows = IntArray(input.m)
+    private val pivotUpdatedValues = arrayOfNulls<BigFraction>(input.m)
+    private var pivotUpdatedEpsilon: Array<BigFraction?>? = null
     val ready get() = position == input.m && ordered
     private var scalarPeak = 0
-        set(value) {
-            field = value
-            admitScalarPeak(value)
-        }
     val normalizedScalarPeak get() = scalarPeak
 
     init {
-        budget.step(input.m.toLong() * width, input.m.toLong() * width * 8L + input.total * 48L)
+        budget.step(
+            input.m.toLong() * width,
+            input.m.toLong() * width * 8L + input.total * 48L + input.m * 17L,
+        )
         headings = MutableList(input.m) { input.n + it }
         targetHeadings = BooleanArray(input.total).also { mask ->
             for (column in input.headings) mask[column] = true
@@ -443,39 +472,20 @@ private class RationalContinuationLane(
         budget.step(input.total.toLong() * 6L, input.total * 64L)
         val nextLower = input.lower.map { it?.let { value -> admit(value, budget) } }
         val nextUpper = input.upper.map { it?.let { value -> admit(value, budget) } }
-        val nextStatuses = statuses.mapIndexed { j, status ->
-            if (status == ContinuationStatus.BASIC) status else when {
-                input.lower[j] != null && input.lower[j] == input.upper[j] -> ContinuationStatus.FIXED
-                status == ContinuationStatus.UPPER && input.upper[j] != null -> ContinuationStatus.UPPER
-                input.lower[j] != null -> ContinuationStatus.LOWER
-                input.upper[j] != null -> ContinuationStatus.UPPER
-                else -> ContinuationStatus.FREE
-            }
-        }.toMutableList()
-        val nextSeats = nextStatuses.mapIndexed { j, status ->
-            when (status) {
-                ContinuationStatus.LOWER, ContinuationStatus.FIXED -> requireNotNull(nextLower[j])
-                ContinuationStatus.UPPER -> requireNotNull(nextUpper[j])
-                else -> BigFraction.ZERO
-            }
-        }.toMutableList()
-        val nextEpsilon = if (input.hasStrictSides) {
-            nextStatuses.mapIndexed { j, status ->
-                when {
-                    status == ContinuationStatus.LOWER && input.lowerIsStrict(j) -> BigFraction.ONE
-                    status == ContinuationStatus.UPPER && input.upperIsStrict(j) -> BigFraction.MINUS_ONE
-                    else -> BigFraction.ZERO
-                }
-            }.toMutableList()
-        } else null
         budget.step()
         this.input = input
         lower = nextLower
         upper = nextUpper
-        statuses = nextStatuses
-        seats = nextSeats
-        seatEpsilon = nextEpsilon
-        conflictChecked = false
+        statuses = MutableList(input.total) { j ->
+            val status = statuses[j]
+            val next = if (status == ContinuationStatus.BASIC) status else canonical(j)
+            val stays = status == ContinuationStatus.UPPER && next == ContinuationStatus.LOWER && input.upper[j] != null
+            if (stays) status else next
+        }
+        seats = MutableList(input.total) { j -> endpoint(j, statuses[j]) }
+        seatEpsilon = if (input.hasStrictSides) MutableList(input.total) { endpointEpsilon(it, statuses[it]) } else null
+        cachedValues = null
+        markAllConflictDirty()
     }
 
     fun advance(
@@ -525,11 +535,11 @@ private class RationalContinuationLane(
         }
         budget.phase = ContinuationPhase.FEASIBILITY
         while (true) {
-            val values = values(budget)
-            val epsilon = epsilonValues(budget)
-            val row = headings.indices.filter { violation(it, values, epsilon, budget) != 0 }
-                .minByOrNull { headings[it] }
-            if (row == null) {
+            val current = ensureValues(budget)
+            val values = current.primary
+            val epsilon = current.epsilon
+            val violated = firstViolation(values, epsilon, budget)
+            if (violated == null) {
                 return LaneResult(
                     materialize(values, epsilon, budget),
                     // Finite strict points need not sit at the original nonbasic endpoints.
@@ -537,7 +547,7 @@ private class RationalContinuationLane(
                     statuses = if (epsilon == null) statuses.toList() else null,
                 )
             }
-            val direction = violation(row, values, epsilon, budget)
+            val (row, direction) = violated
             val enter = entering(row, direction, budget)
             if (enter == null) return conflict(row, direction, budget)
             beforePivot()
@@ -546,22 +556,64 @@ private class RationalContinuationLane(
         }
     }
 
+    private fun markAllConflictDirty() {
+        dirtyConflict.fill(true)
+        for (row in 0 until input.m) dirtyConflictRows[row] = row
+        dirtyConflictHead = 0
+        dirtyConflictCount = input.m
+    }
+
+    private fun markConflictDirty(row: Int) {
+        if (dirtyConflict[row]) return
+        dirtyConflict[row] = true
+        val slot = dirtyConflictHead + dirtyConflictCount
+        dirtyConflictRows[if (slot < input.m) slot else slot - input.m] = row
+        dirtyConflictCount++
+    }
+
+    private fun ensureValues(budget: ContinuationBudget): IncrementalValues {
+        cachedValues?.let { return it }
+        val nextPrimary = rowValues(seats, budget) { table[it][width - 1] }
+        val nextEpsilon = seatEpsilon?.let { epsilon -> rowValues(epsilon, budget) { BigFraction.ZERO } }
+        return IncrementalValues(nextPrimary, nextEpsilon).also { cachedValues = it }
+    }
+
     private fun ensureNoConflict(budget: ContinuationBudget): LaneResult? {
-        if (conflictChecked) return null
-        findConflict(budget)?.let { return it }
-        conflictChecked = true
+        if (dirtyConflictCount == 0) return null
+        val current = ensureValues(budget)
+        val values = current.primary
+        val epsilon = current.epsilon
+        while (dirtyConflictCount > 0) {
+            budget.step()
+            val row = dirtyConflictRows[dirtyConflictHead]
+            val direction = violation(row, values, epsilon, budget)
+            if (direction != 0 && entering(row, direction, budget) == null) return conflict(row, direction, budget)
+            dirtyConflict[row] = false
+            dirtyConflictHead++
+            if (dirtyConflictHead == input.m) dirtyConflictHead = 0
+            dirtyConflictCount--
+        }
         return null
     }
 
-    private fun findConflict(budget: ContinuationBudget): LaneResult? {
-        val values = values(budget)
-        val epsilon = epsilonValues(budget)
+    private fun firstViolation(
+        values: List<BigFraction>,
+        epsilon: List<BigFraction>?,
+        budget: ContinuationBudget,
+    ): Pair<Int, Int>? {
+        var bestRow = -1
+        var bestHeading = Int.MAX_VALUE
+        var bestDirection = 0
         for (row in headings.indices) {
             budget.step()
             val direction = violation(row, values, epsilon, budget)
-            if (direction != 0 && entering(row, direction, budget) == null) return conflict(row, direction, budget)
+            if (direction != 0 && headings[row] < bestHeading) {
+                bestRow = row
+                bestHeading = headings[row]
+                bestDirection = direction
+            }
         }
-        return null
+        return if (bestRow >= 0) bestRow to bestDirection else null
     }
 
     private fun violation(
@@ -616,26 +668,31 @@ private class RationalContinuationLane(
         return null
     }
 
-    private fun values(budget: ContinuationBudget): List<BigFraction> =
-        rowValues(seats, budget) { table[it][width - 1] }
-
-    private fun epsilonValues(budget: ContinuationBudget): List<BigFraction>? =
-        seatEpsilon?.let { epsilon -> rowValues(epsilon, budget) { BigFraction.ZERO } }
-
     // Basic columns read off their rows, with every other column at its seat.
     private inline fun rowValues(
         seated: List<BigFraction>,
         budget: ContinuationBudget,
         constant: (Int) -> BigFraction,
-    ): List<BigFraction> {
-        budget.step(bytes = input.total * 8L)
+    ): MutableList<BigFraction> {
+        budget.step(input.total.toLong(), input.total * 12L)
+        val active = IntArray(input.total)
+        var activeCount = 0
+        for (j in 0 until input.total) {
+            if (statuses[j] != ContinuationStatus.BASIC && !seated[j].isZero) {
+                active[activeCount++] = j
+            }
+        }
         val result = seated.toMutableList()
         for (row in headings.indices) {
+            budget.step()
             var value = constant(row)
-            for (j in 0 until input.total) {
+            val tableRow = table[row]
+            for (k in 0 until activeCount) {
                 budget.step()
-                if (statuses[j] != ContinuationStatus.BASIC && !seated[j].isZero) {
-                    value = subtract(value, multiply(table[row][j], seated[j], budget), budget)
+                val j = active[k]
+                val entry = tableRow[j]
+                if (!entry.isZero) {
+                    value = subtract(value, multiply(entry, seated[j], budget), budget)
                 }
             }
             result[headings[row]] = value
@@ -713,39 +770,137 @@ private class RationalContinuationLane(
     private fun pivot(row: Int, enter: Int, seat: ContinuationStatus, budget: ContinuationBudget) {
         budget.step(input.m.toLong(), input.m.toLong() * 8L)
         val next = table.toMutableList()
-        val inverse = reciprocal(table[row][enter], budget)
-        budget.step(width.toLong(), width.toLong() * 8L)
         val sourcePivot = table[row]
-        val pivotRow = List(width) { j ->
-            val entry = sourcePivot[j]
-            if (entry.isZero) BigFraction.ZERO else multiply(entry, inverse, budget)
-        }
+        val pivotCoeff = sourcePivot[enter]
+        val unitPivot = pivotCoeff == BigFraction.ONE
+        val inverse = if (unitPivot) BigFraction.ONE else reciprocal(pivotCoeff, budget)
+        val pivotRow = if (unitPivot) sourcePivot else scaleRow(sourcePivot, inverse, budget)
         next[row] = pivotRow
+        val leaving = headings[row]
+        val valueUpdate = prepareValueUpdate(leaving, enter, seat, inverse, budget)
+        var modifiedCount = 0
         for (i in headings.indices) {
             budget.step()
-            if (i == row) continue
+            if (i == row) {
+                pivotModifiedRows[modifiedCount++] = row
+                continue
+            }
             val factor = table[i][enter]
             if (factor.isZero) continue
-            budget.step(width.toLong(), width.toLong() * 8L)
-            val sourceRow = table[i]
-            next[i] = List(width) { j ->
-                val pivotEntry = pivotRow[j]
-                if (pivotEntry.isZero) {
-                    sourceRow[j]
-                } else {
-                    subtract(sourceRow[j], multiply(factor, pivotEntry, budget), budget)
-                }
+            next[i] = eliminateRow(table[i], pivotRow, factor, budget)
+            if (valueUpdate != null) {
+                stageCoordinate(valueUpdate.primary, i, factor, budget)
+                valueUpdate.epsilon?.let { stageCoordinate(it, i, factor, budget) }
             }
+            pivotModifiedRows[modifiedCount++] = i
         }
         budget.step()
-        val leaving = headings[row]
         seats[leaving] = endpoint(leaving, seat)
         seatEpsilon?.set(leaving, endpointEpsilon(leaving, seat))
         statuses[leaving] = seat
         statuses[enter] = ContinuationStatus.BASIC
         headings[row] = enter
         table = next
-        conflictChecked = false
+        if (valueUpdate != null) {
+            publishCoordinate(valueUpdate.primary, leaving, enter, row, modifiedCount)
+            valueUpdate.epsilon?.let { publishCoordinate(it, leaving, enter, row, modifiedCount) }
+        }
+        if (dirtyConflictCount == 0) dirtyConflictHead = 0
+        for (k in 0 until modifiedCount) markConflictDirty(pivotModifiedRows[k])
+    }
+
+    private fun scaleRow(
+        source: List<BigFraction>,
+        inverse: BigFraction,
+        budget: ContinuationBudget,
+    ): List<BigFraction> {
+        budget.step(width.toLong(), width.toLong() * 8L)
+        return List(width) { j ->
+            val entry = source[j]
+            if (entry.isZero) BigFraction.ZERO else multiply(entry, inverse, budget)
+        }
+    }
+
+    private fun eliminateRow(
+        source: List<BigFraction>,
+        pivotRow: List<BigFraction>,
+        factor: BigFraction,
+        budget: ContinuationBudget,
+    ): List<BigFraction> {
+        budget.step(width.toLong(), width.toLong() * 8L)
+        return List(width) { j ->
+            val pivotEntry = pivotRow[j]
+            if (pivotEntry.isZero) source[j] else subtract(source[j], multiply(factor, pivotEntry, budget), budget)
+        }
+    }
+
+    private fun enteringDelta(
+        oldLeaving: BigFraction,
+        newLeaving: BigFraction,
+        inverse: BigFraction,
+        budget: ContinuationBudget,
+    ): BigFraction {
+        if (oldLeaving === newLeaving) return BigFraction.ZERO
+        val diff = subtract(oldLeaving, newLeaving, budget)
+        return if (diff.isZero) BigFraction.ZERO else multiply(diff, inverse, budget)
+    }
+
+    private fun prepareValueUpdate(
+        leaving: Int,
+        enter: Int,
+        seat: ContinuationStatus,
+        inverse: BigFraction,
+        budget: ContinuationBudget,
+    ): PivotValueUpdate? {
+        val current = cachedValues ?: return null
+        val newLeaving = endpoint(leaving, seat)
+        val delta = enteringDelta(current.primary[leaving], newLeaving, inverse, budget)
+        val newEnter = if (delta.isZero) current.primary[enter] else add(current.primary[enter], delta, budget)
+        val primary = CoordinateUpdate(current.primary, newLeaving, newEnter, delta, pivotUpdatedValues)
+        val epsilonTarget = current.epsilon ?: return PivotValueUpdate(primary, null)
+        val newLeavingEps = endpointEpsilon(leaving, seat)
+        val deltaEps = enteringDelta(epsilonTarget[leaving], newLeavingEps, inverse, budget)
+        val newEnterEps = if (deltaEps.isZero) {
+            epsilonTarget[enter]
+        } else {
+            add(epsilonTarget[enter], deltaEps, budget)
+        }
+        val epsScratch = pivotUpdatedEpsilon ?: run {
+            budget.step(bytes = input.m.toLong() * 8L)
+            arrayOfNulls<BigFraction>(input.m).also { pivotUpdatedEpsilon = it }
+        }
+        return PivotValueUpdate(
+            primary,
+            CoordinateUpdate(epsilonTarget, newLeavingEps, newEnterEps, deltaEps, epsScratch),
+        )
+    }
+
+    private fun stageCoordinate(
+        update: CoordinateUpdate,
+        row: Int,
+        factor: BigFraction,
+        budget: ContinuationBudget,
+    ) {
+        if (update.delta.isZero) return
+        update.scratch[row] = subtract(update.target[headings[row]], multiply(factor, update.delta, budget), budget)
+    }
+
+    private fun publishCoordinate(
+        update: CoordinateUpdate,
+        leaving: Int,
+        enter: Int,
+        pivotRow: Int,
+        modifiedCount: Int,
+    ) {
+        update.target[leaving] = update.newLeaving
+        update.target[enter] = update.newEnter
+        if (update.delta.isZero) return
+        for (k in 0 until modifiedCount) {
+            val r = pivotModifiedRows[k]
+            if (r == pivotRow) continue
+            update.scratch[r]?.let { update.target[headings[r]] = it }
+            update.scratch[r] = null
+        }
     }
 
     private fun canonical(j: Int): ContinuationStatus = when {
@@ -772,8 +927,11 @@ private class RationalContinuationLane(
     }
 
     private fun admit(value: BigFraction, budget: ContinuationBudget): BigFraction {
-        budget.fraction(value)
-        scalarPeak = maxOf(scalarPeak, value.maxBitLength())
+        val bits = budget.chargeFraction(value)
+        if (bits > scalarPeak) {
+            scalarPeak = bits
+            admitScalarPeak(bits)
+        }
         return value
     }
 

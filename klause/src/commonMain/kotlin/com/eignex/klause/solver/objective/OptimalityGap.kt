@@ -4,10 +4,9 @@ import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.util.AlgebraicReal
+import com.eignex.klause.util.ceilingDouble
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.ceil
-import kotlin.math.nextDown
-import kotlin.math.nextUp
 
 /**
  * An optimality gap that ends a minimization over a working objective. A working value `w` reads
@@ -108,20 +107,4 @@ internal fun OptimalityTolerance.gapAllowance(incumbent: BigFraction): BigFracti
     val magnitude = if (incumbent.signum() < 0) incumbent.negated() else incumbent
     val scaled = BigFraction.of(relative.numerator, relative.denominator) * magnitude
     return if (scaled > floor) scaled else floor
-}
-
-// Largest double at or below this value, so a rounded bound stays proved.
-internal fun BigFraction.floorDouble(): Double = -negated().ceilingDouble()
-
-// Smallest double at or above this value: infinite past the largest finite double, finite below the smallest one.
-internal fun BigFraction.ceilingDouble(): Double {
-    var value = toDouble()
-    if (value == Double.NEGATIVE_INFINITY) return -Double.MAX_VALUE
-    while (value.isFinite() && checkNotNull(BigFraction.ofDouble(value)) < this) value = value.nextUp()
-    if (!value.isFinite()) return value
-    while (true) {
-        val below = value.nextDown()
-        if (!below.isFinite() || checkNotNull(BigFraction.ofDouble(below)) < this) return value
-        value = below
-    }
 }

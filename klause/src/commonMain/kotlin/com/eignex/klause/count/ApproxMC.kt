@@ -31,36 +31,20 @@ internal object ApproxMC {
 
     private fun count(problem: BakedProblem, config: ApproxCountConfig): Estimate {
         val cancellation = config.cancellation
-        if (cancellation()) {
-            return Estimate(
-                Count(estimate = 0L, lower = 0L, upper = Long.MAX_VALUE, exact = false, confidence = 0.0),
-                Double.NEGATIVE_INFINITY,
-            )
-        }
+        if (cancellation()) return undecided(0L)
         val ctx = CellContext.resolve(problem, config.samplingSet, config.intSamplingSet, cancellation)
-        if (cancellation()) {
-            return Estimate(
-                Count(estimate = 0L, lower = 0L, upper = Long.MAX_VALUE, exact = false, confidence = 0.0),
-                Double.NEGATIVE_INFINITY,
-            )
-        }
+        if (cancellation()) return undecided(0L)
         val eps = config.epsilon
         val thresh = threshold(eps)
 
-        val base = cellCount(ctx, hashes = emptyList(), cap = thresh, cancellation = cancellation)
+        val base = ctx.countCell(hashes = emptyList(), cap = thresh, cancellation = cancellation)
         if (base.complete) {
             val c = base.count.toLong()
             val log2C = if (c > 0L) log2(c.toDouble()) else Double.NEGATIVE_INFINITY
             return Estimate(Count(estimate = c, lower = c, upper = c, exact = true, confidence = 1.0), log2C)
         }
 
-        if (!base.capped) {
-            val lo = base.count.toLong()
-            return Estimate(
-                Count(estimate = lo, lower = lo, upper = Long.MAX_VALUE, exact = false, confidence = 0.0),
-                Double.NEGATIVE_INFINITY,
-            )
-        }
+        if (!base.capped) return undecided(base.count.toLong())
         val t = iterationCount(config.delta)
         val baseSeed = config.seed ?: Random.Default.nextLong()
         val estimates = ArrayList<CoreResult>(t)
@@ -76,11 +60,7 @@ internal object ApproxMC {
         if (estimates.size < t) {
             // Dropping interrupted iterations changes both the sample size and its distribution, so
             // the requested confidence does not follow from the surviving cells.
-            val lo = base.count.toLong()
-            return Estimate(
-                Count(estimate = lo, lower = lo, upper = Long.MAX_VALUE, exact = false, confidence = 0.0),
-                Double.NEGATIVE_INFINITY,
-            )
+            return undecided(base.count.toLong())
         }
         val med = median(estimates)
         val estimate = scaleCellCount(med.cellCount, med.hashes)
@@ -93,6 +73,11 @@ internal object ApproxMC {
             log2Est,
         )
     }
+
+    private fun undecided(lower: Long) = Estimate(
+        Count(estimate = lower, lower = lower, upper = Long.MAX_VALUE, exact = false, confidence = 0.0),
+        Double.NEGATIVE_INFINITY,
+    )
 
     // Represents the exact unsaturated estimate `cellCount * 2^hashes` (`cellCount >= 1`, `hashes >= 0`).
     private class CoreResult(val cellCount: Int, val hashes: Int, val mStar: Int) : Comparable<CoreResult> {
@@ -131,7 +116,7 @@ internal object ApproxMC {
                 }
                 drawnHashes.add(next)
             }
-            val res = cellCount(ctx, drawnHashes.subList(0, m), cap = thresh, cancellation = cancellation)
+            val res = ctx.countCell(drawnHashes.subList(0, m), cap = thresh, cancellation = cancellation)
             cache.put(m, res)
             return res
         }

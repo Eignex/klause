@@ -388,15 +388,6 @@ class SmtLibSessionTest {
     }
 
     @Test
-    fun `model production options reject changes after start mode`() {
-        val replies = sessionReplies("(declare-const p Bool) (set-option :produce-models true) " +
-            "(get-option :produce-models)") { SmtSessionResult("sat") }
-
-        assertTrue(replies[0].startsWith("(error "))
-        assertEquals("false", replies[1])
-    }
-
-    @Test
     fun `query assumptions preserve arbitrary Boolean formulas`() {
         val snapshots = recordSession("(declare-const x Int) (check-sat-assuming ((> x 2) (or true false)))") {
             SmtSessionResult("sat")

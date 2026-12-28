@@ -1,21 +1,28 @@
 package com.eignex.klause.solver.pipeline.finite
 
 import com.eignex.klause.backtrack.BacktrackParams
+import com.eignex.klause.boolProblem
 import com.eignex.klause.config.PipelineConfigException
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.portfolio.BacktrackArm
 import com.eignex.klause.portfolio.BacktrackCatalog
+import com.eignex.klause.portfolio.CLAUSAL_COP_DEFAULT_ARMS
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
+import com.eignex.klause.portfolio.LINEAR_MIP_COP_DEFAULT_ARMS
+import com.eignex.klause.portfolio.LINEAR_MIP_LP_SHARE
 import com.eignex.klause.portfolio.LocalSearchCatalog
+import com.eignex.klause.portfolio.MAXSAT_CORE_SHARE
+import com.eignex.klause.portfolio.PortfolioBuilder
 import com.eignex.klause.portfolio.PortfolioScenario
+import com.eignex.klause.portfolio.ProblemFacts
+import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.source.BACKTRACK_OVERRIDE_KEYS
 import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.autoArms
-import com.eignex.klause.solver.source.backtrackOverride
 import com.eignex.klause.solver.source.buildPortfolioScenario
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
@@ -71,10 +78,80 @@ class PortfolioPlanTest {
     }
 
     @Test
-    fun `automatic sequential clausal satisfaction should use one arm per family`() {
-        val resolved = clausalDefaultScenario(satisfaction, clausal, autoArms(1), explicitArms = false)
+    fun `automatic sequential clausal and linear MIP optimization should tighten default pool sizes`() {
+        val clausalCop = clausal.copy(optimizing = true)
+        val clausalFacts = ProblemFacts(clausalCop, booleanObjective = true) { false }
+        val intMipProfile = ProblemProfile(ProblemClass.FiniteCp, optimizing = true, wide = false, scheduling = false)
+        val intMipFacts = ProblemFacts(intMipProfile, integerLinear = true) { true }
+        val nonLinearCpFacts = ProblemFacts(intMipProfile) { true }
 
-        assertEquals(2, resolved.arms)
+        assertEquals(
+            CLAUSAL_COP_DEFAULT_ARMS,
+            defaultOptimizationScenario(optimization, clausalCop, clausalFacts, autoArms(1), false).arms,
+        )
+        assertEquals(
+            LINEAR_MIP_COP_DEFAULT_ARMS,
+            defaultOptimizationScenario(optimization, intMipProfile, intMipFacts, autoArms(1), false).arms,
+        )
+        assertEquals(
+            PortfolioScenario.DEFAULT_ARMS,
+            defaultOptimizationScenario(optimization, intMipProfile, nonLinearCpFacts, autoArms(1), false).arms,
+        )
+        assertEquals(
+            PortfolioScenario.DEFAULT_ARMS,
+            defaultOptimizationScenario(optimization, clausalCop, clausalFacts, autoArms(1), true).arms,
+        )
+    }
+
+    @Test
+    fun `curated sequential MaxSAT optimization should reserve primary core guided share`() {
+        val model = boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false)))).bake()
+        val objective = LinearObjective(boolWeights = longArrayOf(1L, 2L))
+        val clausalCop = clausal.copy(optimizing = true)
+        val workers = PortfolioBuilder.build(
+            model,
+            optimization.copy(arms = CLAUSAL_COP_DEFAULT_ARMS),
+            objective,
+        )
+
+        try {
+            val shares = maxSatCoreShares(optimization.copy(arms = CLAUSAL_COP_DEFAULT_ARMS), clausalCop, workers)
+
+            assertEquals(listOf(MAXSAT_CORE_SHARE, 0.0, 0.0, 0.0), shares.toList())
+        } finally {
+            workers.forEach { it.close() }
+        }
+    }
+
+    @Test
+    fun `curated linear MIP optimization should reserve half the schedule for LP bounding`() {
+        val intMipProfile = ProblemProfile(ProblemClass.FiniteCp, optimizing = true, wide = false, scheduling = false)
+        val intMipFacts = ProblemFacts(intMipProfile, integerLinear = true) { true }
+        val mixedFacts = ProblemFacts(mixedInteger, mixedIntegerLinear = true) { true }
+        val pbFacts = ProblemFacts(
+            ProblemProfile(ProblemClass.PseudoBoolean, optimizing = true, wide = false, scheduling = false),
+            pseudoBooleanLinear = true,
+        ) { true }
+        val nonLinearFacts = ProblemFacts(intMipProfile) { true }
+
+        assertEquals(
+            listOf(0.0, LINEAR_MIP_LP_SHARE, 0.0),
+            linearMipLpShares(optimization, intMipProfile, intMipFacts, lpIdentities).toList(),
+        )
+        assertEquals(
+            listOf(0.0, LINEAR_MIP_LP_SHARE, 0.0),
+            linearMipLpShares(optimization, mixedInteger, mixedFacts, lpIdentities).toList(),
+        )
+        assertEquals(
+            listOf(0.0, LINEAR_MIP_LP_SHARE, 0.0),
+            linearMipLpShares(optimization, pbFacts.profile, pbFacts, lpIdentities).toList(),
+        )
+        assertTrue(
+            linearMipLpShares(
+                optimization, mixedInteger, mixedFacts, lpIdentities, hasNumericalCompanion = true,
+            ).isEmpty(),
+        )
+        assertTrue(linearMipLpShares(optimization, intMipProfile, nonLinearFacts, lpIdentities).isEmpty())
     }
 
     @Test
@@ -86,8 +163,8 @@ class PortfolioPlanTest {
             )
         }
         assertEquals(6, clausalDefaultScenario(satisfaction, clausal, autoArms(1), explicitArms = true).arms)
-        val pseudoBoolean = clausal.copy(problemClass = ProblemClass.PseudoBoolean)
-        assertEquals(6, clausalDefaultScenario(satisfaction, pseudoBoolean, autoArms(1), explicitArms = false).arms)
+        val finiteCp = clausal.copy(problemClass = ProblemClass.FiniteCp)
+        assertEquals(6, clausalDefaultScenario(satisfaction, finiteCp, autoArms(1), explicitArms = false).arms)
         assertEquals(
             12,
             clausalDefaultScenario(satisfaction.copy(arms = 12), clausal, 12, explicitArms = false).arms,
@@ -114,30 +191,6 @@ class PortfolioPlanTest {
     }
 
     @Test
-    fun `portfolio should resolve distinct slice schedules`() {
-        val controls = listOf(
-            emptyList<String>() to Triple(5_000L, 150_000L, 1.5),
-            listOf(
-                "portfolio.slice-work=1000",
-                "portfolio.slice-max-work=1000",
-                "portfolio.slice-growth=1",
-            ) to Triple(1_000L, 1_000L, 1.0),
-            listOf(
-                "portfolio.slice-work=20000",
-                "portfolio.slice-max-work=60000",
-                "portfolio.slice-growth=2",
-            ) to Triple(20_000L, 60_000L, 2.0),
-        )
-        for ((tuning, expected) in controls) {
-            val scenario = mixedOptimization(emptyList(), tuning = tuning)
-
-            assertEquals(expected, Triple(scenario.sliceWork, scenario.maxSliceWork, scenario.sliceGrowth))
-            val copied = scenario.copy(seed = 7L)
-            assertEquals(expected, Triple(copied.sliceWork, copied.maxSliceWork, copied.sliceGrowth))
-        }
-    }
-
-    @Test
     fun `portfolio should reject invalid slice schedules`() {
         for (tuning in listOf(
             listOf("portfolio.slice-work=0"),
@@ -159,13 +212,6 @@ class PortfolioPlanTest {
                 mixedOptimization(params)
             }
         }
-    }
-
-    @Test
-    fun `curated sequential continuous optimization should reserve LP descent time`() {
-        val shares = continuousLpShares(optimization, mixedInteger, lpIdentities, continuousObjective)
-
-        assertEquals(listOf(0.0, 0.5, 0.0), shares.toList())
     }
 
     @Test
@@ -226,34 +272,6 @@ class PortfolioPlanTest {
             LinearObjective(realCoefficients = doubleArrayOf(0.0)),
         )) {
             assertTrue(continuousLpShares(optimization, mixedInteger, identities, objective).isEmpty())
-        }
-    }
-
-    @Test
-    fun `root LP overrides should preserve independent node techniques`() {
-        val params = ExecutionOptions.parse(listOf("lp-root-cuts=false")).reader()
-        val edit = checkNotNull(backtrackOverride(params, allowSelectors = true))
-        val base = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true, cuts = true))
-
-        val edited = edit(base)
-        params.finish("backtrack", BACKTRACK_OVERRIDE_KEYS.joinToString())
-
-        assertFalse(edited.lpPlan.rootCutHarvest)
-        assertTrue(edited.lpPlan.cuts)
-        assertTrue(edited.lpPlan.bounding)
-    }
-
-    @Test
-    fun `portfolio reseeding should accept an off control and nonnegative thresholds`() {
-        for ((tuning, expected) in listOf(
-            emptyList<String>() to 3,
-            listOf("portfolio.reseed-stale-threshold=0") to 0,
-            listOf("portfolio.reseed-stale-threshold=2") to 2,
-            listOf("portfolio.reseed-stale-threshold=4") to 4,
-        )) {
-            val scenario = mixedOptimization(emptyList(), tuning = tuning)
-
-            assertEquals(expected, scenario.reseedStaleThreshold)
         }
     }
 

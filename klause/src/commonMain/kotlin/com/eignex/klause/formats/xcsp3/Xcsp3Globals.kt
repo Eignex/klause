@@ -20,9 +20,9 @@ import com.eignex.klause.ir.DefinitionHint
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.namedComparison
+import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.postValuePrecedence
 import com.eignex.klause.lowering.reifyLinear
-import com.eignex.klause.lowering.trueLit
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableLongIntMap
@@ -69,7 +69,7 @@ internal fun Compiler.Builder.element(e: XmlElement) {
     if (arr.isEmpty()) {
         indexEl?.let { singleTermVar(it.textContent) }
         valueText?.let { singleTermVar(it) }
-        factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        postFalse()
         return
     }
     // Omitting `<index>` makes the position existential (XCSP3 element membership).
@@ -160,7 +160,7 @@ internal fun Compiler.Builder.elementMatrix(e: XmlElement, matrix: XmlElement) {
         } else {
             val maxCols = constRows.maxOf { it.size }
             if (maxCols == 0) {
-                factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+                postFalse()
                 return
             }
             MatrixIndex(newAuxVar(0L, (constRows.size - 1).toLong()), newAuxVar(0L, (maxCols - 1).toLong()), 0, 0)
@@ -202,14 +202,8 @@ internal fun Compiler.Builder.elementVarMatrix(
     require(nCols > 0 && rows.all { it.size == nCols }) { "element: empty or ragged <matrix>" }
     val cells = rows.size.toLong() * nCols
     require(cells <= Int.MAX_VALUE) { "element: matrix is too large" }
-    if (domains[i].min < rowOff) factors.add(Linear(longArrayOf(1L), intArrayOf(i), LinearOp.GE, rowOff.toLong()))
-    if (domains[i].max > rowOff.toLong() + rows.size - 1L) {
-        factors.add(Linear(longArrayOf(1L), intArrayOf(i), LinearOp.LE, rowOff.toLong() + rows.size - 1L))
-    }
-    if (domains[j].min < colOff) factors.add(Linear(longArrayOf(1L), intArrayOf(j), LinearOp.GE, colOff.toLong()))
-    if (domains[j].max > colOff.toLong() + nCols - 1L) {
-        factors.add(Linear(longArrayOf(1L), intArrayOf(j), LinearOp.LE, colOff.toLong() + nCols - 1L))
-    }
+    restrict(i, rowOff.toLong(), rowOff.toLong() + rows.size - 1L)
+    restrict(j, colOff.toLong(), colOff.toLong() + nCols - 1L)
     val index = newAuxVar(0L, cells - 1L)
     definedVars.add(index)
     factors.add(
@@ -268,21 +262,15 @@ internal fun Compiler.Builder.channel(e: XmlElement) {
 // XCSP3 Semantics 33: each `xs[i]` is 0/1, with `xs[i] = 1 ⇔ v = i + start` and `v ∈ start..start + |xs| - 1`.
 internal fun Compiler.Builder.channelValue(xs: IntArray, v: Int, start: Int) {
     if (xs.isEmpty()) {
-        factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        postFalse()
         return
     }
-    val lo = start.toLong()
-    val hi = lo + xs.size - 1L
-    if (domains[v].min < lo) factors.add(Linear(longArrayOf(1L), intArrayOf(v), LinearOp.GE, lo))
-    if (domains[v].max > hi) factors.add(Linear(longArrayOf(1L), intArrayOf(v), LinearOp.LE, hi))
+    restrict(v, start.toLong(), start.toLong() + xs.size - 1L)
     for (i in xs.indices) {
-        val dom = domains[xs[i]]
-        if (dom.min < 0L) factors.add(Linear(longArrayOf(1L), intArrayOf(xs[i]), LinearOp.GE, 0L))
-        if (dom.max > 1L) factors.add(Linear(longArrayOf(1L), intArrayOf(xs[i]), LinearOp.LE, 1L))
+        restrict(xs[i], 0L, 1L)
         val selected = reifyLinear(longArrayOf(1L), intArrayOf(v), LinearOp.EQ, i.toLong() + start)
         val one = reifyLinear(intArrayOf(1), intArrayOf(xs[i]), LinearOp.EQ, 1)
-        factors.add(Clause(intArrayOf(Lit.negate(selected), one)))
-        factors.add(Clause(intArrayOf(selected, Lit.negate(one))))
+        postEquivalence(selected, one)
     }
     factors.add(Linear(IntArray(xs.size) { 1 }, xs, LinearOp.EQ, 1))
 }
@@ -322,7 +310,7 @@ internal fun Compiler.Builder.cumulative(e: XmlElement) {
     when {
         capVar == null && cap < 0L ->
             // Nonnegative heights keep usage >= 0 at every time point, so a negative upper bound is infeasible.
-            factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+            postFalse()
 
         capVar != null && domains[capVar].max < -cap ->
             // Effective capacity `capVar + cap` must stay >= 0, so a capacity domain below `-cap` is infeasible.
@@ -332,9 +320,7 @@ internal fun Compiler.Builder.cumulative(e: XmlElement) {
             val (effectiveCap, effectiveCapVar) = when {
                 capVar == null -> cap to -1
                 cap == 0L -> {
-                    if (domains[capVar].min < 0L) {
-                        factors.add(Linear(longArrayOf(1L), intArrayOf(capVar), LinearOp.GE, 0L))
-                    }
+                    restrict(capVar, 0L, Long.MAX_VALUE)
                     domains[capVar].max to capVar
                 }
                 else -> {
@@ -391,7 +377,7 @@ internal fun Compiler.Builder.circuit(e: XmlElement) {
     // XCSP3 `circuit` (Semantics 46) requires a single cycle of size > 1.
     if (rawSucc.size < 2) {
         sizeEl?.let { singleTermVar(it.textContent.trim()) }
-        factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        postFalse()
         return
     }
     val succ = if (offset == 0) {
@@ -569,8 +555,7 @@ internal fun Compiler.Builder.allEqual(e: XmlElement) {
 }
 
 internal fun Compiler.Builder.minMax(e: XmlElement, max: Boolean) {
-    val vars = requireNotNull(e.child("list")).textContent.splitWhitespace()
-        .flatMap { tok -> expandNames(tok).map { termVar(it) } }.toIntArray()
+    val vars = listVars(e)
     requireAnySelectionRank(e)
     val index = e.child("index")
     val condition = e.child("condition")?.textContent?.trim()
@@ -589,10 +574,7 @@ internal fun Compiler.Builder.minMax(e: XmlElement, max: Boolean) {
     if (condition != null && target == null) postCondition(intArrayOf(1), intArrayOf(m), condition)
 }
 
-internal fun Compiler.Builder.equalityTarget(condText: String): Int? {
-    val (opTok, rhs) = splitCondition(condText)
-    return if (opTok == "eq" && rhs.toLongOrNull() == null) ref(rhs) else null
-}
+internal fun Compiler.Builder.equalityTarget(condText: String): Int? = equalityTargetName(condText)?.let { ref(it) }
 
 internal fun Compiler.Builder.cardinality(e: XmlElement) {
     val vars = listVars(e)
@@ -602,7 +584,7 @@ internal fun Compiler.Builder.cardinality(e: XmlElement) {
             ?: throw UnsupportedXcsp3Exception("cardinality: non-constant <values>")
         ).widenToLong()
     // XCSP3 defaults `closed` to true, forbidding values outside <values> unless closed="false".
-    val closed = cardinalityClosed(e, valuesEl)
+    val closed = statedBoolean(e, valuesEl, "cardinality", "closed") ?: true
     val occursText = requireNotNull(e.child("occurs")).textContent.trim()
     val occTokens = occursText.splitWhitespace()
     val exact = parseInts(occursText)
@@ -670,7 +652,7 @@ internal fun Compiler.Builder.binPacking(e: XmlElement) {
     when {
         // `Σ size[i]·[list[i]=b] = loads[b]`
         loadsEl != null -> {
-            val loadNames = loadsEl.textContent.splitWhitespace().flatMap { expandNames(it) }
+            val loadNames = listNames(loadsEl.textContent)
             val loadVars = IntArray(loadNames.size) { termVar(loadNames[it]) }
             val coefficients = LongArray(sizes.size + 1) { if (it < sizes.size) sizes[it].toLong() else -1L }
             for (b in loadVars.indices) {
@@ -687,7 +669,7 @@ internal fun Compiler.Builder.binPacking(e: XmlElement) {
             val limits = parseInts(e.child("limits")?.textContent)
                 ?: throw UnsupportedXcsp3Exception("binPacking: non-constant <limits>")
             if (limits.any { it < 0 } && sizes.all { it >= 0 }) {
-                factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+                postFalse()
                 return
             }
             val binStart = offset.toLong()
@@ -722,7 +704,7 @@ internal fun Compiler.Builder.binPacking(e: XmlElement) {
                 if (s < 0) throw UnsupportedXcsp3Exception("binPacking: negative sizes are unsupported")
             }
             if (cap < 0L) {
-                factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+                postFalse()
                 return
             }
             factors.add(BinPacking(items, LongArray(sizes.size) { sizes[it].toLong() }, cap))
@@ -766,7 +748,7 @@ internal fun Compiler.Builder.distinctCountVar(vars: IntArray, except: Set<Int> 
 // With no `<values>`, the chain runs over the sorted union of the variables' domain values.
 internal fun Compiler.Builder.precedence(e: XmlElement) {
     val valuesEl = e.child("values")
-    val covered = precedenceCovered(e, valuesEl)
+    val covered = statedBoolean(e, valuesEl, "precedence", "covered") ?: false
     // The list may be a <list> child or, in the symmetry-breaking shorthand, direct content.
     val vars = refList(listText(e))
     val values = parseInts(valuesEl?.textContent)
@@ -782,7 +764,7 @@ internal fun Compiler.Builder.precedence(e: XmlElement) {
     factors.postValuePrecedence(vars, chain)
     if (covered && chain.isNotEmpty()) {
         if (vars.isEmpty()) {
-            factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+            postFalse()
         } else {
             val last = chain.last()
             val eqLast = IntArray(vars.size) { reifyLinear(longArrayOf(1L), intArrayOf(vars[it]), LinearOp.EQ, last) }
@@ -791,33 +773,14 @@ internal fun Compiler.Builder.precedence(e: XmlElement) {
     }
 }
 
-private fun cardinalityClosed(element: XmlElement, valuesEl: XmlElement): Boolean {
-    val standard = parseBooleanAttr(valuesEl.attr("closed"), "cardinality", "closed")
-    val legacy = parseBooleanAttr(element.attr("closed"), "cardinality", "closed")
-    if (standard != null && legacy != null && standard != legacy) {
-        throw UnsupportedXcsp3Exception("cardinality: conflicting closed attributes")
+private fun statedBoolean(element: XmlElement, child: XmlElement?, constraint: String, attribute: String): Boolean? =
+    statedAttribute(element, child, constraint, attribute) { text ->
+        when {
+            text.equals("true", ignoreCase = true) -> true
+            text.equals("false", ignoreCase = true) -> false
+            else -> throw UnsupportedXcsp3Exception("$constraint: invalid $attribute '$text'")
+        }
     }
-    return standard ?: legacy ?: true
-}
-
-private fun precedenceCovered(element: XmlElement, valuesEl: XmlElement?): Boolean {
-    val standard = parseBooleanAttr(valuesEl?.attr("covered"), "precedence", "covered")
-    val legacy = parseBooleanAttr(element.attr("covered"), "precedence", "covered")
-    if (standard != null && legacy != null && standard != legacy) {
-        throw UnsupportedXcsp3Exception("precedence: conflicting covered attributes")
-    }
-    return standard ?: legacy ?: false
-}
-
-private fun parseBooleanAttr(raw: String?, constraint: String, attribute: String): Boolean? {
-    val text = raw.orEmpty().trim()
-    if (text.isEmpty()) return null
-    return when {
-        text.equals("true", ignoreCase = true) -> true
-        text.equals("false", ignoreCase = true) -> false
-        else -> throw UnsupportedXcsp3Exception("$constraint: invalid $attribute '$text'")
-    }
-}
 
 // A Cumulative with unit heights and capacity 1.
 @Suppress("ThrowsCount") // one guard per unsupported noOverlap shape

@@ -35,26 +35,17 @@ internal class SourceWitnessPublication(
         if (failed) return false
         val stop = cancellation.includingStop(workerStop)
         for (validator in source.witnessValidators) {
-            var interrupted = false
-            val checked = if (stop()) {
-                interrupted = true
-                SourceEvidenceCheck.Unavailable("original-source witness checking interrupted")
-            } else try {
-                validator.validate(assignment, stop).let {
-                    if (stop()) {
-                        interrupted = true
-                        SourceEvidenceCheck.Unavailable("original-source witness checking interrupted")
-                    } else it
-                }
+            val checked = if (stop()) null else try {
+                validator.validate(assignment, stop).takeUnless { stop() }
             } catch (_: CancellationException) {
-                interrupted = true
-                SourceEvidenceCheck.Unavailable("original-source witness checking interrupted")
+                null
             }
             if (checked != SourceEvidenceCheck.Checked) {
-                val reason = if (interrupted) {
-                    if (stop.deadline()?.hasPassedNow() == true) TerminationReason.Timeout
-                    else TerminationReason.Cancelled
-                } else TerminationReason.RepresentationDeclined
+                val reason = when {
+                    checked != null -> TerminationReason.RepresentationDeclined
+                    stop.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
+                    else -> TerminationReason.Cancelled
+                }
                 failure.compareAndSet(null, reason)
                 return false
             }
@@ -65,10 +56,7 @@ internal class SourceWitnessPublication(
     }
 
     // Streams a finite run's accepted points and keeps the last, which stands whatever ends the run.
-    fun callbacks(original: FiniteSolveCallbacks): FiniteSolveCallbacks = FiniteSolveCallbacks(
-        { sample -> if (publishes(sample)) original.onSample(sample) },
-        { improvement -> if (publishes(improvement.sample)) original.onImprovement(improvement) },
-    )
+    fun callbacks(original: FiniteSolveCallbacks): FiniteSolveCallbacks = original.passing(::publishes)
 
     private fun publishes(sample: Sample): Boolean = accept(sample).also {
         if (it) {
@@ -96,6 +84,6 @@ internal class SourceWitnessPublication(
         }
         return FiniteSolveResult(result.preparation, result.preparationElapsed, FiniteSolveOutcome.Completed(
             verdict, completed?.stats ?: SolveStats.EMPTY, publications, kept, completed?.elapsedMs ?: 0L,
-        ).withTerminationReason(reason)).also { it.bindCompleteSearchAdmission(result.completeSearchAdmitted) }
+        ).withTerminationReason(reason), FiniteRunEvidence(result.completeSearchAdmitted))
     }
 }

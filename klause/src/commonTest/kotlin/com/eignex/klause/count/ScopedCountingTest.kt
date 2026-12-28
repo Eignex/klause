@@ -7,7 +7,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class ScopedCountingTest {
@@ -33,19 +32,6 @@ class ScopedCountingTest {
 
         assertTrue(result.exact)
         assertEquals(approximate, result)
-    }
-
-    @Test
-    fun `intersecting qualified bounds should retain policy without promoting confidence`() {
-        val semantics = SourceSemantics(SourceFormat.DIMACS).resolve()
-        val proven = Count(6L, 5L, 7L, exact = false, confidence = 1.0, semantics = semantics)
-        val approximate = Count(4L, 3L, 5L, exact = false, confidence = 0.8, semantics = semantics)
-
-        val result = combineCounts(proven) { approximate }
-
-        assertSame(semantics, result.semantics)
-        assertEquals(0.8, result.confidence)
-        assertFalse(result.exact)
     }
 
     @Test

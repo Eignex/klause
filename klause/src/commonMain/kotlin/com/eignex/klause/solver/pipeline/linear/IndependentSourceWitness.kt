@@ -2,15 +2,13 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.ceilingOrNull
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.bake
-import com.eignex.klause.result.SolveResult
+import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryResult
@@ -21,6 +19,7 @@ import com.eignex.klause.solver.open.algebraicRealValue
 import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.open.symbolicRealValue
 import com.eignex.klause.solver.plan.IndependentSourceProjection
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
@@ -33,8 +32,7 @@ import kotlin.coroutines.cancellation.CancellationException
 internal fun solveIndependentFinite(
     projections: PreparedFactorProjections,
     params: TheoryParams,
-    backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): OpenTheoryExecution {
     val stop = params.cancellation.includingStop(params.timeout)
     val result = try {
@@ -43,10 +41,10 @@ internal fun solveIndependentFinite(
         val solveContext = LpSolveContext.forProblem(
             projections.problem,
             projections.problem.semantics.relaxesFeasibility,
-            tuning = lpTuning.engine,
+            tuning = tuning.lp.engine,
         )
         BacktrackSolver(
-            projections.problem.bake(projections, stop), solveContext, tuning = backtrackTuning, lpTuning = lpTuning,
+            projections.problem.bake(projections, stop), solveContext, tuning = tuning.backtrack, lpTuning = tuning.lp,
         ).solve(BacktrackParams(
             maxDecisions = params.maxDecisions,
             maxInstructions = params.maxInstructions,
@@ -58,11 +56,7 @@ internal fun solveIndependentFinite(
         return OpenTheoryExecution.Satisfy(
             OpenTheoryResult.Unknown(params.preparationStopReason(stop), SolveStats.EMPTY))
     }
-    return OpenTheoryExecution.Satisfy(when (result) {
-        is SolveResult.Sat -> OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(result.assignment), result.stats)
-        is SolveResult.Unsat -> OpenTheoryResult.Unsat(result.stats)
-        is SolveResult.Unknown -> OpenTheoryResult.Unknown(result.reason, result.stats)
-    })
+    return OpenTheoryExecution.Satisfy(result.openResult())
 }
 
 internal fun joinIndependentWitnesses(

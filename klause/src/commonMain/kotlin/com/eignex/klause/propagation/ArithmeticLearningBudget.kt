@@ -59,9 +59,6 @@ internal fun PropagationState.checkIntegerScalarWork(left: BigInt, right: BigInt
     spendIntegerWork(integerWords(left) * integerWords(right))
 }
 
-// The charge of [checkIntegerScalarWork] when both operands fit a word.
-internal fun PropagationState.checkIntegerWordScalarWork() = spendIntegerWork(1)
-
 internal fun PropagationState.checkIntegerComparisonWork(
     left: BigInt, right: BigInt, budget: ArithmeticLearningBudget?
 ) {

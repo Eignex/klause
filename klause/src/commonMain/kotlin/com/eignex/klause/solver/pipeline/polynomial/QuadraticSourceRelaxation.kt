@@ -9,13 +9,12 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.arithmetic.quadratic.QuadraticControl
 import com.eignex.klause.arithmetic.quadratic.QuadraticInterrupted
 import com.eignex.klause.arithmetic.quadratic.QuadraticStop
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.open.PolynomialTheoryParams
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.theory.qfnra.PolynomialBooleanCondition
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialIntegerRecession
@@ -24,6 +23,7 @@ import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.polynomialPointFixings
 import com.eignex.klause.theory.qfnra.preparePolynomialObjectiveImage
+import com.eignex.klause.theory.qfnra.tighten
 import com.eignex.klause.theory.qfnra.tryConvexPolynomialOptimum
 import com.eignex.klause.theory.qfnra.tryPolynomialIntegerRecession
 import com.eignex.klause.util.AlgebraicReal
@@ -51,27 +51,15 @@ internal class QuadraticSourceRelaxation(
     private val numericCount: Int,
     private val params: PolynomialTheoryParams,
     private val native: QuadraticNativeScope,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
     private val limits = PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells)
     private var operation: ExecutionControl = ExecutionControl.Never
-    private fun token(
-        parent: ExecutionControl,
-        stop: () -> ExecutionControl = { operation },
-    ): ExecutionControl = object : ExecutionControl() {
-        override val admission get() = parent.admission
-        override fun isCancelled(): Boolean = parent() || stop()()
-        override val accounting get() = parent.accounting
-        override fun deadline() = parent.deadline()?.let { outer ->
-            stop().deadline()?.let { inner -> minOf(outer, inner) } ?: outer
-        } ?: stop().deadline()
-    }
-    private val polynomial = token(native.polynomial)
-    private val numerical = token(native.numerical)
+    private val polynomial = JoinedStop(native.polynomial) { operation }
+    private val numerical = JoinedStop(native.numerical) { operation }
     val arithmetic = PolynomialArithmetic(polynomial, limits)
     val algebraic = AlgebraicArithmetic(arithmetic)
-    private var fixedPoints: Map<Int, BigFraction>? = null
+    private val pointFixings = PolynomialPointFixings(formula)
 
     fun integerRecession(
         condition: PolynomialCondition,
@@ -100,17 +88,29 @@ internal class QuadraticSourceRelaxation(
         cancellation: ExecutionControl,
     ): RetainedArithmeticCursor<QuadraticRelaxationResult> = boundQuadraticCondition(
         formula, objective, boolCount, numericCount, proposed, limits, native,
-        token(native.polynomial) { cancellation }, token(native.numerical) { cancellation },
-        { step ->
-            if (proposed.bools.isEmpty()) {
-                fixedPoints ?: polynomialPointFixings(formula, step).also { fixedPoints = it }
-            } else {
-                polynomialPointFixings(PolynomialBooleanCondition.apply(formula, proposed.bools, step), step)
-            }
-        },
-        bnbTuning = bnbTuning,
-        lpEngineTuning = lpEngineTuning,
+        JoinedStop(native.polynomial) { cancellation }, JoinedStop(native.numerical) { cancellation }, pointFixings,
+        tuning = tuning,
     ) { result, _, _ -> result }
+}
+
+// Work of [parent] that also stops with the control [joined] names at each poll.
+internal class JoinedStop(
+    private val parent: ExecutionControl,
+    private val joined: () -> ExecutionControl,
+) : ExecutionControl(parent) {
+    override fun isCancelled(): Boolean = parent() || joined()()
+    override fun deadline() = parent.deadline()?.let { outer ->
+        joined().deadline()?.let { inner -> minOf(outer, inner) } ?: outer
+    } ?: joined().deadline()
+}
+
+// The coordinates that [formula] fixes to one point under a Boolean condition. The unconditioned answer is kept.
+internal class PolynomialPointFixings(private val formula: PolynomialRealFormula) {
+    private var unconditioned: Map<Int, BigFraction>? = null
+
+    fun under(bools: Map<Int, Boolean>, step: () -> Unit): Map<Int, BigFraction> =
+        if (bools.isEmpty()) unconditioned ?: polynomialPointFixings(formula, step).also { unconditioned = it }
+        else polynomialPointFixings(PolynomialBooleanCondition.apply(formula, bools, step), step)
 }
 
 // Bounds the objective under one condition. `conclude` learns whether the objective image was searched, and runs
@@ -125,9 +125,8 @@ internal fun <R : Any> boundQuadraticCondition(
     native: QuadraticNativeScope,
     polynomial: ExecutionControl,
     numerical: ExecutionControl,
-    pointFixings: (step: () -> Unit) -> Map<Int, BigFraction>,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    pointFixings: PolynomialPointFixings,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
     conclude: (result: QuadraticRelaxationResult, searched: Boolean, AlgebraicArithmetic) -> R,
 ): RetainedArithmeticCursor<R> = RetainedArithmeticCursor { own ->
     sequence {
@@ -137,10 +136,10 @@ internal fun <R : Any> boundQuadraticCondition(
             arithmetic.step()
             val lower = proposed.lower.toMutableMap()
             val upper = proposed.upper.toMutableMap()
-            for ((id, value) in pointFixings(arithmetic::step)) {
+            for ((id, value) in pointFixings.under(proposed.bools, arithmetic::step)) {
                 arithmetic.step()
-                lower[id] = lower[id]?.let { if (it > value) it else value } ?: value
-                upper[id] = upper[id]?.let { if (it < value) it else value } ?: value
+                lower.tighten(id, value, upper = false)
+                upper.tighten(id, value, upper = true)
             }
             val condition = PolynomialCondition(proposed.bools, lower, upper)
             fun proof(bound: SourceDerivation) =
@@ -170,7 +169,7 @@ internal fun <R : Any> boundQuadraticCondition(
                 val image = preparePolynomialObjectiveImage(
                     formula, objective, boolCount, numericCount,
                     QfNraParams(
-                        polynomial, polynomialLimits = limits, bnbTuning = bnbTuning, lpEngineTuning = lpEngineTuning,
+                        polynomial, polynomialLimits = limits, bnbTuning = tuning.bnb, lpEngineTuning = tuning.lpEngine,
                     ),
                     condition,
                 )

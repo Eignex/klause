@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.storage.getWord
+import com.eignex.util.collections.storage.wordCount
 
 // A state borrows the live node prefix until its synchronous move or probe returns.
 internal class DefinitionTraversal(val network: InvariantNetwork) {
@@ -24,7 +25,11 @@ internal class DefinitionTraversal(val network: InvariantNetwork) {
     fun clear() {
         seedInt = -1
         seedBool = -1
-        for (position in 0 until nodes.size) marked.clear(nodes[position])
+        if (nodes.size <= marked.wordCount) {
+            for (position in 0 until nodes.size) marked.clear(nodes[position])
+        } else {
+            marked.clear()
+        }
         nodes.clear()
     }
 
@@ -32,6 +37,16 @@ internal class DefinitionTraversal(val network: InvariantNetwork) {
         if (marked.get(node)) return
         nodes.add(node)
         marked.set(node)
+    }
+
+    fun orderNodes() {
+        // Read marks in definition order only when the scan visits fewer words than affected nodes.
+        if (nodes.size <= marked.wordCount) {
+            nodes.sort()
+        } else {
+            var position = 0
+            marked.forEachSet { nodes[position++] = it }
+        }
     }
 
     // A short cone can cross many empty words.

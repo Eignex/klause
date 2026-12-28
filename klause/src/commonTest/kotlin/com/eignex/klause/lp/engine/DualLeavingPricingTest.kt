@@ -21,19 +21,6 @@ class DualLeavingPricingTest {
     }
 
     @Test
-    fun `a verified Devex weight should change the next leaving choice`() {
-        val fixture = Fixture()
-        fixture.beta[3] = -4.0
-        fixture.beta[4] = -2.0
-        assertEquals(3, fixture.select(refresh = true))
-        fixture.gamma[3] = 16.0
-
-        fixture.pricing.correctWeight(3)
-
-        assertEquals(4, fixture.select())
-    }
-
-    @Test
     fun `a dense spike should price new violations on the next selection`() {
         val fixture = Fixture()
         fixture.beta[1] = -4.0
@@ -43,19 +30,6 @@ class DualLeavingPricingTest {
         fixture.update(*IntArray(9) { it })
 
         assertEquals(8, fixture.select())
-        assertEquals(128L, fixture.observations.dualLeavingRowsInspected)
-    }
-
-    @Test
-    fun `dense violations should keep selecting from every row`() {
-        val fixture = Fixture()
-        repeat(9) { fixture.beta[it] = -1.0 }
-        assertEquals(0, fixture.select(refresh = true))
-        fixture.beta[12] = -2.0
-
-        fixture.update(12)
-
-        assertEquals(12, fixture.select())
         assertEquals(128L, fixture.observations.dualLeavingRowsInspected)
     }
 

@@ -9,6 +9,7 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.complete
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -19,6 +20,34 @@ import kotlin.test.assertTrue
 
 class PolynomialSingleCellSearchTest {
     private val algebraic = AlgebraicArithmetic()
+    private val arithmetic = PolynomialArithmetic()
+
+    @Test
+    fun `a sample satisfies the predicates of both coordinates`() {
+        val x = Polynomial.variable(0)
+        val y = Polynomial.variable(1)
+        val atoms = listOf(
+            PolynomialAtom(arithmetic.subtract(arithmetic.power(x, 2), constant(2)), PolynomialRelation.EQ),
+            PolynomialAtom(arithmetic.subtract(arithmetic.power(y, 2), x), PolynomialRelation.EQ),
+            PolynomialAtom(y, PolynomialRelation.GT),
+        )
+
+        val point = assertNotNull(search(atoms).point)
+
+        for (atom in atoms) assertTrue(atom.holds(algebraic.signAt(atom.polynomial, point)))
+    }
+
+    @Test
+    fun `a predicate of constant sign refutes a region`() {
+        val x = Polynomial.variable(0)
+        val y = Polynomial.variable(1)
+        val atoms = listOf(
+            PolynomialAtom(arithmetic.subtract(arithmetic.power(x, 2), constant(2)), PolynomialRelation.EQ),
+            PolynomialAtom(arithmetic.add(arithmetic.power(y, 2), constant(1)), PolynomialRelation.LT),
+        )
+
+        assertNull(search(atoms).point)
+    }
 
     @Test
     fun `nullification on a section refutes an inconsistent bilinear system with exact core`() {
@@ -317,4 +346,16 @@ class PolynomialSingleCellSearchTest {
         assertEquals(BigFraction.ofLong(50), point[0]?.rational)
         assertEquals(BigFraction.ZERO, point[1]?.rational)
     }
+
+    private fun search(atoms: List<PolynomialAtom>): PolynomialSingleCellSearch {
+        val formula = PolynomialFormula.conjunction(atoms, arithmetic)
+        val region = PolynomialBooleanRegion(formula.atoms.indices.associateWith { true }, emptyMap())
+        val work = QfNraWork(QfNraParams())
+        val searchArithmetic = PolynomialArithmetic(work)
+        return prepareSingleCellCadSearch(
+            formula, region, 2, searchArithmetic, AlgebraicArithmetic(searchArithmetic), work, emptyMap(),
+        ).complete()
+    }
+
+    private fun constant(value: Long): Polynomial = Polynomial.constant(BigFraction.ofLong(value))
 }

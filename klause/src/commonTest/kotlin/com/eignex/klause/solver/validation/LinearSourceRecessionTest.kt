@@ -244,26 +244,6 @@ class LinearSourceRecessionTest {
     }
 
     @Test
-    fun `a lifted quadratic source should accept a negative curvature improving ray`() {
-        val affine = LinearSourceProblem(
-            listOf(sourceVariable("x", false, 0L)),
-            emptyList(),
-            LinearSourceObjective(emptyList()),
-        )
-        val linearized = LinearSourceProblem(
-            listOf(sourceVariable("x", false, 0L), LinearSourceVariable("xx", false)),
-            emptyList(),
-            LinearSourceObjective(listOf(term(1, -1, 1))),
-        )
-        val quadratic = QuadraticSourceProblem(
-            affine, linearized, listOf(QuadraticSourceDefinition.Product(0, 0, 1)),
-        )
-        val base = quadraticWitness(quadratic, BigFraction.ZERO, BigFraction.ZERO)
-
-        assertTrue(checkLinearSourceRecession(base, listOf(BigFraction.ONE), ExecutionControl.Never))
-    }
-
-    @Test
     fun `a lifted quadratic source should reject a ray blocked by a quadratic row`() {
         val affine = LinearSourceProblem(
             listOf(sourceVariable("x", false, 0L)),

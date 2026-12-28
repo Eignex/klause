@@ -2,13 +2,7 @@ package com.eignex.klause.factor.table
 
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
-import com.eignex.klause.ir.OrderedKeySink
-import com.eignex.klause.ir.SpanIntVars
-import com.eignex.klause.ir.StructuralKey
-import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.hashRemappedKey
-import com.eignex.klause.ir.materializeKey
 
 /**
  * The values of [xs] must differ from every forbidden row of [tuples], stored row-major:
@@ -20,14 +14,11 @@ import com.eignex.klause.ir.materializeKey
  * complement small closed tables into a positive [Table] for full STR2 propagation.
  */
 class ConflictTable private constructor(
-    /** The variable ids forming each candidate tuple. */
-    val xs: IntArray,
-    /** Forbidden tuple lower bounds, row-major; length is a multiple of `xs.size`. */
-    val tuples: LongArray,
-    /** Per-cell upper bounds for short-conflict tables, or `null` for ground tables. */
-    val hi: LongArray?,
+    xs: IntArray,
+    tuples: LongArray,
+    hi: LongArray?,
     cachedTupleKey: LongArray?,
-) : Factor {
+) : TupleTable("conflictTable", xs, tuples, hi, cachedTupleKey) {
 
     /** Construct a ground forbidden-tuple table over [xs]. */
     constructor(xs: IntArray, tuples: LongArray) : this(xs, tuples, null, null)
@@ -35,18 +26,7 @@ class ConflictTable private constructor(
     /** Construct a short-tuple forbidden table over [xs] with optional inclusive upper bounds [hi]. */
     constructor(xs: IntArray, tuples: LongArray, hi: LongArray?) : this(xs, tuples, hi, null)
 
-    /** Number of variables per tuple. */
-    val arity: Int = xs.size
-
-    /** Number of forbidden tuples. */
-    val numTuples: Int
-
     init {
-        require(xs.isNotEmpty()) { "conflictTable: empty xs" }
-        require(tuples.size % arity == 0) { "conflictTable: tuples length must be a multiple of xs.size" }
-        numTuples = tuples.size / arity
-        require(numTuples > 0) { "conflictTable: at least one tuple required" }
-        require(hi == null || hi.size == tuples.size) { "conflictTable: hi bounds must align with tuples" }
         if (hi != null) {
             for (i in tuples.indices) {
                 require(tuples[i] <= hi[i]) { "conflictTable: cell $i has lo ${tuples[i]} > hi ${hi[i]}" }
@@ -54,44 +34,10 @@ class ConflictTable private constructor(
         }
     }
 
-    private var cachedTupleKey: LongArray? = cachedTupleKey
+    override val keyKind: FactorKind get() = FactorKind.CONFLICT_TABLE
 
-    private fun tupleKey(): LongArray = cachedTupleKey ?: sortedTupleKey(arity, tuples, hi).also { cachedTupleKey = it }
+    override fun remap(mapping: VarRemap): Factor = ConflictTable(mapping.ints(xs), tuples, hi, cachedTupleKey)
 
-    override fun remap(mapping: VarRemap): Factor = ConflictTable(
-        mapping.ints(xs),
-        tuples,
-        hi,
-        cachedTupleKey,
-    )
-
-    private val keySize: Int get() = 1 + xs.size + tupleKey().size
-
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.CONFLICT_TABLE, keySize, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int =
-        hashRemappedKey(FactorKind.CONFLICT_TABLE, mapping, ::buildKey)
-
-    private fun buildKey(sink: OrderedKeySink) {
-        sink.intVars(xs)
-        sink.constWords(tupleKey())
-    }
-
-    override fun remapValues(valueMap: (Long) -> Long): Factor? {
-        val h = hi ?: return ConflictTable(xs, LongArray(tuples.size) { valueMap(tuples[it]) })
-        for (i in tuples.indices) {
-            val lo = tuples[i]
-            val hiC = h[i]
-            if (lo != hiC && !(lo == Long.MIN_VALUE && hiC == Long.MAX_VALUE)) return null
-        }
-        val newLo = LongArray(tuples.size) { i ->
-            if (tuples[i] == Long.MIN_VALUE && h[i] == Long.MAX_VALUE) Long.MIN_VALUE else valueMap(tuples[i])
-        }
-        val newHi = LongArray(h.size) { i ->
-            if (tuples[i] == Long.MIN_VALUE && h[i] == Long.MAX_VALUE) Long.MAX_VALUE else newLo[i]
-        }
-        return ConflictTable(xs, newLo, newHi)
-    }
-
-    override val variables: VarList = SpanIntVars(xs)
+    override fun remapValues(valueMap: (Long) -> Long): Factor? =
+        remapTupleValues(tuples, hi, valueMap) { lo, high -> ConflictTable(xs, lo, high) }
 }

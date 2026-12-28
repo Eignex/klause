@@ -8,11 +8,10 @@ import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.theory.qfnra.QfNraStats
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PooledWorkSource
 import com.eignex.klause.util.WorkCounter
 import com.eignex.klause.util.WorkCreditPool
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.WorkReservation
-import com.eignex.klause.util.reserveWork
 import com.eignex.kumulant.core.Concurrency
 import com.eignex.util.concurrent.AtomicCells
 import com.eignex.util.concurrent.Mutex
@@ -87,21 +86,10 @@ internal class QuadraticNativeScope private constructor(
             stop.charge(units)
         }
 
-        override val admission: ArithmeticWorkSource get() {
-            val parentAccounting = stop.admission
-            val parentMeter = stop.accounting
-            return object : ArithmeticWorkSource {
-                override val quotaOwner get() = parentAccounting?.quotaOwner
-                override val quotaRemaining get() = parentAccounting ?.quotaRemaining
-                override val quotaAvailable get() = parentAccounting?.quotaAvailable
-                override val exhausted get() = this@QuadraticNativeScope.exhausted || resource != null ||
-                    root?.resource != null || parentAccounting?.exhausted == true
-                override fun reserve(maximum: Int): WorkReservation? =
-                    reserveWork(maximum, pools, parentAccounting) {
-                        record(it.toLong())
-                        if (parentAccounting?.metered != true) parentMeter?.charge(it.toLong())
-                    }
-            }
+        override val admission: ArithmeticWorkSource get() = object : PooledWorkSource(stop, pools) {
+            override val drained get() = this@QuadraticNativeScope.exhausted || resource != null ||
+                root?.resource != null
+            override fun settled(units: Long) = record(units)
         }
 
         private fun record(units: Long) {

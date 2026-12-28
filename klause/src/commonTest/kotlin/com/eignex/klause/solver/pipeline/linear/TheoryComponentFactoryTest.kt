@@ -3,10 +3,8 @@ package com.eignex.klause.solver.pipeline.linear
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.IntBounds
 import com.eignex.klause.ir.LinearOp
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.realProblem
-import com.eignex.klause.reifiedRealRow
+import com.eignex.klause.solver.execution.SearchComponentOpening
 import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchInvocationResources
@@ -28,21 +26,6 @@ class TheoryComponentFactoryTest {
                 Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 3),
                 Linear(intArrayOf(1), intArrayOf(1), LinearOp.LE, 4),
             ),
-        )
-
-        val component = model.openedTheoryComponent()
-
-        assertIs<ExactLiraSearchComponent>(component)
-    }
-
-    @Test
-    fun `component plan should retain exact LRA with no integer columns`() {
-        val model = realProblem(
-            reifiedRealRow(Lit.make(0, true), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 2.0),
-            numBoolVars = 1,
-            intBounds = IntBounds.fromModelBounds(longArrayOf(), longArrayOf(), null, null),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(3.0),
         )
 
         val component = model.openedTheoryComponent()

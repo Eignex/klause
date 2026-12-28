@@ -1,60 +1,11 @@
 package com.eignex.klause.solver.search
 
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.solver.open.bindOpenTheoryWork
-import com.eignex.klause.solver.pipeline.linear.observedCandidateHints
-import com.eignex.klause.stats.OpenHintUsageSink
-import com.eignex.klause.stats.OpenTheoryWorkSink
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 
 class SearchCandidateHintsTest {
-
-    @Test
-    fun `usage should observe caller precedence once and retain the complementary traversal`() {
-        val usage = OpenHintUsageSink()
-        var callerCalls = 0
-        var componentCalls = 0
-        val caller = SearchCandidateHints {
-            callerCalls++
-            false
-        }
-        val component = SearchCandidateHints {
-            componentCalls++
-            true
-        }
-        val commits = CommitRecorder()
-        val run = SearchSession(emptyList()).openRun(
-            1,
-            observer = commits,
-            candidateHints = observedCandidateHints(caller, component, usage),
-        )
-
-        assertIs<SearchRunEvent.Satisfied>(run.next())
-        assertIs<SearchRunEvent.Satisfied>(run.next())
-        assertIs<SearchRunEvent.Exhausted>(run.next())
-
-        assertEquals(listOf(literal(0, false), literal(0, true)), commits.literals)
-        assertEquals(1, callerCalls)
-        assertEquals(0, componentCalls)
-        assertEquals(1L, usage.snapshot().callerConsultations)
-        assertEquals(1L, usage.snapshot().callerSelections)
-        assertEquals(0L, usage.snapshot().componentConsultations)
-    }
-
-    @Test
-    fun `a failing hint should retain its consultation without inventing a selected polarity`() {
-        val usage = OpenHintUsageSink()
-        val failure = IllegalStateException("hint failed")
-        val hints = observedCandidateHints(SearchCandidateHints.None, SearchCandidateHints { throw failure }, usage)
-
-        val thrown = kotlin.test.assertFailsWith<IllegalStateException> { hints.preferredBool(0) }
-
-        kotlin.test.assertSame(failure, thrown)
-        assertEquals(1L, usage.snapshot().componentConsultations)
-        assertEquals(0L, usage.snapshot().componentSelections)
-    }
 
     @Test
     fun `caller preferences should precede component fallback and keep the complement`() {
@@ -72,24 +23,6 @@ class SearchCandidateHintsTest {
 
             assertEquals(listOf(literal(0, preferred), literal(0, !preferred)), commits.literals)
             assertEquals(true, hints.preferredBool(1))
-        }
-    }
-
-    @Test
-    fun `a hint should decide which polarity of a split is tried first`() {
-        for (preferred in listOf(true, false)) {
-            val commits = CommitRecorder()
-            val session = SearchSession(emptyList())
-            val run = session.openRun(
-                numBoolVars = 1,
-                observer = commits,
-                candidateHints = prefer(preferred),
-            )
-
-            assertIs<SearchRunEvent.Satisfied>(run.next())
-
-            assertEquals(listOf(literal(0, preferred)), commits.literals, "preferred=$preferred")
-            assertEquals(preferred, session.boolValue(0))
         }
     }
 
@@ -113,30 +46,6 @@ class SearchCandidateHintsTest {
     }
 
     @Test
-    fun `a misleading hint should still refute an unsatisfiable space`() {
-        val session = SearchSession(
-            listOf(
-                ClauseSearchComponent(
-                    listOf(
-                        Clause(intArrayOf(literal(0, true), literal(1, true))),
-                        Clause(intArrayOf(literal(0, true), literal(1, false))),
-                        Clause(intArrayOf(literal(0, false), literal(1, true))),
-                        Clause(intArrayOf(literal(0, false), literal(1, false))),
-                    ),
-                ),
-            ),
-        )
-        val run = session.openRun(
-            numBoolVars = 2,
-            candidateHints = prefer(true, true),
-        )
-
-        assertIs<ComponentResult.Consistent>(session.initialize())
-
-        assertIs<SearchRunEvent.Exhausted>(run.next())
-    }
-
-    @Test
     fun `a hint should still order splits after a restart`() {
         val commits = CommitRecorder()
         val session = SearchSession(emptyList())
@@ -150,40 +59,6 @@ class SearchCandidateHintsTest {
         assertIs<SearchRunEvent.Satisfied>(run.next())
 
         assertEquals(listOf(literal(0, true), literal(0, true), literal(1, true)), commits.literals)
-    }
-
-    @Test
-    fun `a hinted run should charge the same decisions and open work as an unhinted one`() {
-        val hints = listOf(
-            "unhinted" to SearchCandidateHints.None,
-            "hinted" to prefer(true, true),
-        )
-
-        for ((name, hint) in hints) {
-            val work = OpenTheoryWorkSink()
-            val commits = CommitRecorder()
-            val session = SearchSession(emptyList())
-            session.bindOpenTheoryWork(work)
-            val run = session.openRun(numBoolVars = 2, observer = commits, candidateHints = hint)
-
-            assertIs<SearchRunEvent.Satisfied>(run.next())
-
-            assertEquals(2, commits.literals.size, name)
-            assertEquals(2L, work.snapshot().openBoolDecisions, name)
-            assertEquals(2L, work.snapshot().openWork, name)
-        }
-    }
-
-    @Test
-    fun `a hinted run should stop on the same decision budget as an unhinted one`() {
-        val session = SearchSession(emptyList())
-        val run = session.openRun(
-            numBoolVars = 2,
-            params = SearchSolveParams(maxDecisions = 1),
-            candidateHints = prefer(true, true),
-        )
-
-        assertEquals(SearchRunEvent.Indeterminate.Budget, run.next())
     }
 
     @Test

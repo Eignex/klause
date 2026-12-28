@@ -10,8 +10,6 @@ import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
-import com.eignex.klause.presolve.REAL_ELIM_DEKKER_MAX
-import com.eignex.klause.presolve.REAL_ELIM_DEKKER_MIN
 import com.eignex.klause.presolve.REAL_ELIM_DOUBLETON_MAX_RATIO
 import com.eignex.klause.presolve.REAL_ELIM_MAX_MULTIPLIER
 import com.eignex.klause.presolve.REAL_ELIM_MIN_PIVOT_ABS
@@ -26,12 +24,12 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.NO_SCALING_MIN_MAGNITUDE
-import com.eignex.klause.util.VELTKAMP_SPLIT
+import com.eignex.klause.util.isExactProduct
+import com.eignex.klause.util.isExactSum
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.subExact
 import kotlin.math.abs
@@ -57,18 +55,11 @@ internal object RealLinearElimination {
         allowObjectiveRewrite: Boolean,
         control: ExecutionControl = ExecutionControl.Never,
     ): MatrixPassResult {
-        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
         val columns = matrix.columns
-        if (!columns.relaxesRows || matrix.numRealVars == 0) {
-            matrix.syncCursor(cursor)
-            return MatrixPassResult.UNCHANGED
-        }
-        if (cursor.hasVisitedSlots &&
-            matrix.changeLog.unchangedSince(cursor, bools = true, ints = true, reals = true)
-        ) {
-            return MatrixPassResult.UNCHANGED
-        }
-        if (control()) return MatrixPassResult.INTERRUPTED
+        matrix.resultWithoutPass(
+            cursor, control, empty = !columns.relaxesRows || matrix.numRealVars == 0,
+            bools = true, ints = true, reals = true,
+        )?.let { return it }
 
         return PresolveScan(control).use { scan ->
             val numReals = matrix.numRealVars
@@ -282,18 +273,11 @@ internal object RealLinearElimination {
         objectiveRealCoeffs: DoubleArray?,
         control: ExecutionControl = ExecutionControl.Never,
     ): MatrixPassResult {
-        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
         val columns = matrix.columns
-        if (!columns.relaxesRows || matrix.numRealVars == 0) {
-            matrix.syncCursor(cursor)
-            return MatrixPassResult.UNCHANGED
-        }
-        if (cursor.hasVisitedSlots &&
-            matrix.changeLog.unchangedSince(cursor, bools = true, ints = true, reals = true)
-        ) {
-            return MatrixPassResult.UNCHANGED
-        }
-        if (control()) return MatrixPassResult.INTERRUPTED
+        matrix.resultWithoutPass(
+            cursor, control, empty = !columns.relaxesRows || matrix.numRealVars == 0,
+            bools = true, ints = true, reals = true,
+        )?.let { return it }
 
         return PresolveScan(control).use { scan ->
             val activeObjective = matrix.objective ?: objective
@@ -423,22 +407,14 @@ internal object RealLinearElimination {
         val row: MatrixRow.DoubleRow,
     )
 
-    private fun isCandidateEquality(row: MatrixRow): Boolean {
-        if (!row.isUnconditional || row.excluded || row.lowerStrict || row.upperStrict) return false
-        if (!row.isPoint || !row.hasReals || row.size < 2) return false
-        return row is MatrixRow.DoubleRow || (row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE)
-    }
+    private fun isCandidateEquality(row: MatrixRow): Boolean =
+        isSubstitutableTarget(row) && row.isPoint && row.hasReals && row.size >= 2
 
-    private fun isSingleSidedRealInequality(row: MatrixRow): Boolean {
-        if (!row.isUnconditional || row.excluded || row.lowerStrict || row.upperStrict) return false
-        if (!(row.hasLower xor row.hasUpper) || row.size < 2) return false
-        return row is MatrixRow.DoubleRow || (row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE)
-    }
+    private fun isSingleSidedRealInequality(row: MatrixRow): Boolean =
+        isSubstitutableTarget(row) && (row.hasLower xor row.hasUpper) && row.size >= 2
 
-    private fun isSubstitutableTarget(row: MatrixRow): Boolean {
-        if (!row.isUnconditional || row.excluded || row.lowerStrict || row.upperStrict) return false
-        return row is MatrixRow.DoubleRow || (row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE)
-    }
+    private fun isSubstitutableTarget(row: MatrixRow): Boolean =
+        row.isUnconditional && !row.excluded && row.hasPlainSides
 
     private fun columnEnd(ref: Int, lower: Boolean, columns: MatrixColumns): Double = when {
         Term.isBool(ref) -> {
@@ -555,54 +531,22 @@ internal object RealLinearElimination {
         hiR: Double,
         absTolerance: Double,
     ): RangedBounds? {
-        val newLo: Double
-        val newHi: Double
         var maxProdMag = abs(rhs)
         var exact = true
-        if (a > 0.0) {
-            if (hiR.isFinite()) {
-                val p = a * hiR
-                if (!p.isFinite()) return null
-                newLo = MatrixColumns.normalizeZero(rhs - p)
-                if (!isExactProduct(a, hiR, p) || !isExactDiff(rhs, p, newLo)) exact = false
-                maxProdMag = maxOf(maxProdMag, abs(p))
-            } else {
-                newLo = Double.NEGATIVE_INFINITY
-            }
-            if (loR.isFinite()) {
-                val p = a * loR
-                if (!p.isFinite()) return null
-                newHi = MatrixColumns.normalizeZero(rhs - p)
-                if (!isExactProduct(a, loR, p) || !isExactDiff(rhs, p, newHi)) exact = false
-                maxProdMag = maxOf(maxProdMag, abs(p))
-            } else {
-                newHi = Double.POSITIVE_INFINITY
-            }
-        } else {
-            if (loR.isFinite()) {
-                val p = a * loR
-                if (!p.isFinite()) return null
-                newLo = MatrixColumns.normalizeZero(rhs - p)
-                if (!isExactProduct(a, loR, p) || !isExactDiff(rhs, p, newLo)) exact = false
-                maxProdMag = maxOf(maxProdMag, abs(p))
-            } else {
-                newLo = Double.NEGATIVE_INFINITY
-            }
-            if (hiR.isFinite()) {
-                val p = a * hiR
-                if (!p.isFinite()) return null
-                newHi = MatrixColumns.normalizeZero(rhs - p)
-                if (!isExactProduct(a, hiR, p) || !isExactDiff(rhs, p, newHi)) exact = false
-                maxProdMag = maxOf(maxProdMag, abs(p))
-            } else {
-                newHi = Double.POSITIVE_INFINITY
-            }
+
+        // `rhs - a * end`, or `open` at an infinite end. A finite end whose image overflows gives NaN.
+        fun imageOf(end: Double, open: Double): Double {
+            if (!end.isFinite()) return open
+            val p = a * end
+            val image = MatrixColumns.normalizeZero(rhs - p)
+            if (!p.isFinite() || !image.isFinite()) return Double.NaN
+            if (!isExactProduct(a, end, p) || !isExactSum(rhs, -p, image)) exact = false
+            maxProdMag = maxOf(maxProdMag, abs(p))
+            return image
         }
-        if ((newLo != Double.NEGATIVE_INFINITY && !newLo.isFinite()) ||
-            (newHi != Double.POSITIVE_INFINITY && !newHi.isFinite())
-        ) {
-            return null
-        }
+        val newLo = imageOf(if (a > 0.0) hiR else loR, Double.NEGATIVE_INFINITY)
+        val newHi = imageOf(if (a > 0.0) loR else hiR, Double.POSITIVE_INFINITY)
+        if (newLo.isNaN() || newHi.isNaN()) return null
         val shiftErr = if (exact) 0.0 else 4.0 * HIGHAM_U * maxProdMag + RELAXED_ROUNDING_ERROR_FLOOR
         if (shiftErr > absTolerance * REAL_ELIM_SHIFT_ERROR_FRACTION) return null
         return RangedBounds(newLo, newHi)
@@ -731,24 +675,15 @@ internal object RealLinearElimination {
             if (!impliedFree) {
                 val maxTransferErr = columns.absTolerance * REAL_ELIM_SHIFT_ERROR_FRACTION
                 val sameSign = (aR > 0.0) == (aS > 0.0)
-                if (sameSign) {
-                    if (hiR.isFinite()) {
-                        transferLo = safeDoubletonBound(rhs, aR, hiR, aS, isLower = true, maxTransferErr)
-                        if (!transferLo.isFinite()) continue
-                    }
-                    if (loR.isFinite()) {
-                        transferHi = safeDoubletonBound(rhs, aR, loR, aS, isLower = false, maxTransferErr)
-                        if (!transferHi.isFinite()) continue
-                    }
-                } else {
-                    if (loR.isFinite()) {
-                        transferLo = safeDoubletonBound(rhs, aR, loR, aS, isLower = true, maxTransferErr)
-                        if (!transferLo.isFinite()) continue
-                    }
-                    if (hiR.isFinite()) {
-                        transferHi = safeDoubletonBound(rhs, aR, hiR, aS, isLower = false, maxTransferErr)
-                        if (!transferHi.isFinite()) continue
-                    }
+                val endForLo = if (sameSign) hiR else loR
+                val endForHi = if (sameSign) loR else hiR
+                if (endForLo.isFinite()) {
+                    transferLo = safeDoubletonBound(rhs, aR, endForLo, aS, isLower = true, maxTransferErr)
+                    if (!transferLo.isFinite()) continue
+                }
+                if (endForHi.isFinite()) {
+                    transferHi = safeDoubletonBound(rhs, aR, endForHi, aS, isLower = false, maxTransferErr)
+                    if (!transferHi.isFinite()) continue
                 }
                 // Refuse bound transfer if it would cross s's existing bounds within the doubleton's own slack band,
                 // leaving borderline feasible doubletons to the LP solver instead of risking false infeasibility.
@@ -973,9 +908,9 @@ internal object RealLinearElimination {
                         val mag = maxOf(abs(oldC), abs(subC))
                         val termExact = multExact &&
                             isExactProduct(mult, defCoeffs[ip], subC) &&
-                            isExactDiff(oldC, subC, v)
+                            isExactSum(oldC, -subC, v)
                         if (!termExact) {
-                            val vBound = maxAbsColumnBound(qRefs[iq], columns)
+                            val vBound = columns.maxMagnitude(qRefs[iq])
                             val roundErr = 4.0 * HIGHAM_U * mag + RELAXED_ROUNDING_ERROR_FLOOR
                             val actErr = roundErr * vBound
                             if (!vBound.isFinite() || !actErr.isFinite() || droppedActivity + actErr > shiftBudget) {
@@ -986,7 +921,7 @@ internal object RealLinearElimination {
                         val canDrop = if (v == 0.0) {
                             true
                         } else if (abs(v) <= REAL_ELIM_ZERO_CANCEL_REL * mag) {
-                            val vBound = maxAbsColumnBound(qRefs[iq], columns)
+                            val vBound = columns.maxMagnitude(qRefs[iq])
                             val actErr = abs(v) * vBound
                             if (vBound.isFinite() && actErr.isFinite() && droppedActivity + actErr <= shiftBudget) {
                                 droppedActivity += actErr
@@ -1023,7 +958,7 @@ internal object RealLinearElimination {
                         if (!v.isFinite()) return null
                         val termExact = multExact && isExactProduct(mult, defCoeffs[ip], -v)
                         if (!termExact) {
-                            val vBound = maxAbsColumnBound(defRefs[ip], columns)
+                            val vBound = columns.maxMagnitude(defRefs[ip])
                             val roundErr = 3.0 * HIGHAM_U * abs(v) + RELAXED_ROUNDING_ERROR_FLOOR
                             val actErr = roundErr * vBound
                             if (!vBound.isFinite() || !actErr.isFinite() || droppedActivity + actErr > shiftBudget) {
@@ -1071,24 +1006,6 @@ internal object RealLinearElimination {
     private fun targetRowEquilLower(maxAbs: Double): Double =
         if (maxAbs in NO_SCALING_MIN_MAGNITUDE..NO_SCALING_MAX_MAGNITUDE) 1.0 else maxAbs
 
-    private fun maxAbsColumnBound(ref: Int, columns: MatrixColumns): Double = when {
-        Term.isBool(ref) -> 1.0
-        Term.isInt(ref) -> {
-            val v = Term.intVar(ref)
-            if (!columns.hasIntLower(v) || !columns.hasIntUpper(v)) {
-                Double.POSITIVE_INFINITY
-            } else {
-                maxOf(abs(columns.intLower(v).toDouble()), abs(columns.intUpper(v).toDouble()))
-            }
-        }
-        else -> {
-            val r = Term.realVar(ref)
-            val lo = columns.realLower(r)
-            val hi = columns.realUpper(r)
-            if (!lo.isFinite() || !hi.isFinite()) Double.POSITIVE_INFINITY else maxOf(abs(lo), abs(hi))
-        }
-    }
-
     private fun commitTargets(
         matrix: PresolveMatrix,
         targets: List<RewrittenTarget>,
@@ -1134,45 +1051,6 @@ internal object RealLinearElimination {
         val raw = safeNum / aS
         if (!raw.isFinite()) return Double.NaN
         return if (isLower) raw.nextDown() else raw.nextUp()
-    }
-
-    // Exact binary64 product check via Dekker splitting: true iff a * b == prod with zero rounding error.
-    private fun isExactProduct(a: Double, b: Double, prod: Double): Boolean {
-        if (a == 0.0 || b == 0.0) return prod == 0.0
-        if (!prod.isFinite()) return false
-        val aa = abs(a)
-        val ab = abs(b)
-        if (aa !in REAL_ELIM_DEKKER_MIN..REAL_ELIM_DEKKER_MAX ||
-            ab !in REAL_ELIM_DEKKER_MIN..REAL_ELIM_DEKKER_MAX
-        ) {
-            return false
-        }
-        val ca = VELTKAMP_SPLIT * a
-        val ah = ca - (ca - a)
-        val al = a - ah
-        val cb = VELTKAMP_SPLIT * b
-        val bh = cb - (cb - b)
-        val bl = b - bh
-        val err = ((ah * bh - prod) + ah * bl + al * bh) + al * bl
-        return err == 0.0
-    }
-
-    // Exact binary64 addition check (Knuth TwoSum): true iff a + b == sum with zero rounding error.
-    private fun isExactSum(a: Double, b: Double, sum: Double): Boolean {
-        if (!sum.isFinite()) return false
-        val bEff = sum - a
-        val aEff = sum - bEff
-        val err = (a - aEff) + (b - bEff)
-        return err == 0.0
-    }
-
-    // Exact binary64 subtraction check (Knuth TwoSum): true iff a - b == diff with zero rounding error.
-    private fun isExactDiff(a: Double, b: Double, diff: Double): Boolean {
-        if (!diff.isFinite()) return false
-        val bEff = a - diff
-        val aEff = diff + bEff
-        val err = (a - aEff) + (bEff - b)
-        return err == 0.0
     }
 
     private fun computeObjectiveUpdate(
@@ -1228,9 +1106,9 @@ internal object RealLinearElimination {
                     if (!next.isFinite()) return null
                     val termExact = ratioExact &&
                         isExactProduct(ratio, coeffs[k], prod) &&
-                        isExactDiff(oldC, prod, next)
+                        isExactSum(oldC, -prod, next)
                     if (!termExact) {
-                        val vBound = maxAbsColumnBound(ref, columns)
+                        val vBound = columns.maxMagnitude(ref)
                         if (!vBound.isFinite()) return null
                         val termErr = 4.0 * HIGHAM_U * (abs(oldC) + abs(prod)) + RELAXED_ROUNDING_ERROR_FLOOR
                         val actErr = termErr * vBound

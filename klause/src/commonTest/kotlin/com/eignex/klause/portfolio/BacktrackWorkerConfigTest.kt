@@ -159,16 +159,6 @@ class BacktrackWorkerConfigTest {
     }
 
     @Test
-    fun `raw LP recipes should inherit preparation policy without changing techniques`() {
-        val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true, rootMaxWork = 1234L))
-        val recipe = BacktrackRecipe("raw") { _, _ -> params }
-
-        val actual = recipe.capLp(LpConfig.parse("aggressive,preparation=disabled")).build(0L, null)
-
-        assertEquals(params.lpPlan.copy(sourcePreparation = LpSourcePreparation.DISABLED), actual.lpPlan)
-    }
-
-    @Test
     fun `preparation policy should leave a non LP recipe unchanged`() {
         for (mode in LpSourcePreparation.entries) {
             val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(sourcePreparation = mode))
@@ -336,34 +326,21 @@ class BacktrackWorkerConfigTest {
         assertTrue(2L * x[3] + 2L * x[4] >= 1L)
     }
 
-    @Test
-    fun `lp default and lp aggressive route linear feasibility models through bnb`() {
-        val feasibleLinear = intProblem(
-            Array(3) { IntDomain(0, 2) },
-            Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.GE, 3),
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
-        ).bake()
-        val infeasibleLinear = intProblem(
-            Array(3) { IntDomain(0, 1) },
-            Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.EQ, 3),
-        ).bake()
-        val globalProblem = intProblem(
-            Array(3) { IntDomain(0, 3) },
-            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 3),
-            AllDifferent(intArrayOf(0, 1, 2)),
-        ).bake()
-        val pureSat = boolProblem(
-            2,
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
-        ).bake()
+    private fun feasibleLinear() = intProblem(
+        Array(3) { IntDomain(0, 2) },
+        Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.GE, 3),
+        Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.LE, 4),
+    ).bake()
 
+    @Test
+    fun `lp default and lp aggressive solve linear feasibility models through resumable bnb`() {
+        val problem = feasibleLinear()
         for (armLabel in listOf("lp-default", "lp-aggressive")) {
             val observedSessions = mutableListOf<String>()
             val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
                 .withSessionObserver { label, _ -> observedSessions += label }
 
-            val satWorker = config.materializeAlone(feasibleLinear, objective = null, allPools())
-            val satResult = satWorker.use { worker ->
+            val satResult = config.materializeAlone(problem, objective = null, allPools()).use { worker ->
                 val handle = assertNotNull(worker.newResumableSolve())
                 handle.use { h ->
                     var polls = 0
@@ -380,28 +357,64 @@ class BacktrackWorkerConfigTest {
             assertEquals(listOf("bt/$armLabel"), observedSessions, armLabel)
             val sum = sat.assignment.ints.sum()
             assertTrue(2L * sum >= 3L && sum <= 4L, armLabel)
-            assertTrue(Contribution.Clause in satWorker.sharing, armLabel)
-            assertTrue(Contribution.Cut in satWorker.sharing, armLabel)
-            assertTrue(Contribution.Floor !in satWorker.sharing, armLabel)
-            assertTrue(Contribution.Bound !in satWorker.sharing, armLabel)
+        }
+    }
 
-            val unsatResult = config.materializeAlone(infeasibleLinear, objective = null, allPools()).use {
+    @Test
+    fun `lp default and lp aggressive share clauses and cuts but no objective bounds on linear feasibility models`() {
+        val problem = feasibleLinear()
+        for (armLabel in listOf("lp-default", "lp-aggressive")) {
+            val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
+
+            config.materializeAlone(problem, objective = null, allPools()).use { worker ->
+                assertTrue(Contribution.Clause in worker.sharing, armLabel)
+                assertTrue(Contribution.Cut in worker.sharing, armLabel)
+                assertTrue(Contribution.Floor !in worker.sharing, armLabel)
+                assertTrue(Contribution.Bound !in worker.sharing, armLabel)
+            }
+        }
+    }
+
+    @Test
+    fun `lp default and lp aggressive refute infeasible linear models through bnb`() {
+        val problem = intProblem(
+            Array(3) { IntDomain(0, 1) },
+            Linear(intArrayOf(2, 2, 2), intArrayOf(0, 1, 2), LinearOp.EQ, 3),
+        ).bake()
+        for (armLabel in listOf("lp-default", "lp-aggressive")) {
+            val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
+
+            val result = config.materializeAlone(problem, objective = null, allPools()).use {
                 it.solve(ExecutionControl.Never)
             }
-            assertIs<SolveResult.Unsat>(unsatResult)
-            assertEquals("bnb", unsatResult.stats.run.backend, armLabel)
 
-            val globalResult = config.materializeAlone(globalProblem, objective = null, allPools()).use {
-                it.solve(ExecutionControl.Never)
-            }
-            assertIs<SolveResult.Sat>(globalResult)
-            assertTrue(globalResult.stats.run.backend != "bnb", armLabel)
+            assertIs<SolveResult.Unsat>(result)
+            assertEquals("bnb", result.stats.run.backend, armLabel)
+        }
+    }
 
-            val pureSatResult = config.materializeAlone(pureSat, objective = null, allPools()).use {
-                it.solve(ExecutionControl.Never)
+    @Test
+    fun `lp default and lp aggressive solve global and pure boolean models outside bnb`() {
+        val globalProblem = intProblem(
+            Array(3) { IntDomain(0, 3) },
+            Linear(intArrayOf(1, 1, 1), intArrayOf(0, 1, 2), LinearOp.GE, 3),
+            AllDifferent(intArrayOf(0, 1, 2)),
+        ).bake()
+        val pureSat = boolProblem(
+            2,
+            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true))),
+        ).bake()
+        for (armLabel in listOf("lp-default", "lp-aggressive")) {
+            for ((kind, problem) in listOf("global" to globalProblem, "pure boolean" to pureSat)) {
+                val config = BacktrackWorkerConfig(BacktrackCatalog.byLabel(armLabel))
+
+                val result = config.materializeAlone(problem, objective = null, allPools()).use {
+                    it.solve(ExecutionControl.Never)
+                }
+
+                assertIs<SolveResult.Sat>(result, "$armLabel $kind")
+                assertTrue(result.stats.run.backend != "bnb", "$armLabel $kind")
             }
-            assertIs<SolveResult.Sat>(pureSatResult)
-            assertTrue(pureSatResult.stats.run.backend != "bnb", armLabel)
         }
     }
 

@@ -8,7 +8,9 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.ALL_DIFFERENT_WITNESS_MIN_ARITY
 import com.eignex.klause.lowering.allDifferentWindowSize
+import com.eignex.klause.lowering.exactLinearBounds
 import com.eignex.klause.lowering.reifyAllDifferentWitness
+import com.eignex.klause.lowering.toWide
 import com.eignex.klause.model.AllDifferentOpt
 import com.eignex.klause.model.And
 import com.eignex.klause.model.BoolExpr
@@ -111,15 +113,7 @@ private fun Lowering.affineWindow(terms: List<IntExpr>, least: Long, most: Long)
     var lo = bigIntOf(most)
     var hi = bigIntOf(least)
     for (term in terms) {
-        val form = affine(term)
-        var termLo = bigIntOf(form.constant.toLong())
-        var termHi = termLo
-        for ((id, coefficient) in form.coeffs) {
-            val domain = intDomains[id]
-            val c = bigIntOf(coefficient.toLong())
-            termLo += c * bigIntOf(if (coefficient > 0) domain.min else domain.max)
-            termHi += c * bigIntOf(if (coefficient > 0) domain.max else domain.min)
-        }
+        val (termLo, termHi) = exactLinearBounds(affine(term).toWide(), intDomains)
         if (termLo < bigIntOf(least) || termHi > bigIntOf(most)) return null
         if (termLo < lo) lo = termLo
         if (termHi > hi) hi = termHi

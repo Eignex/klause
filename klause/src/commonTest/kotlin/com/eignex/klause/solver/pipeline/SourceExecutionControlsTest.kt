@@ -33,35 +33,19 @@ import com.eignex.klause.solver.source.freeIntegerSource
 import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.source.requestsFiniteNumericalCompanions
 import com.eignex.klause.solver.source.requestsNumericalJointRepair
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class SourceExecutionControlsTest {
     private fun FiniteSolveRequest.scenario(kind: Kind) =
         buildPortfolioScenario(executionOptions.reader(), randomSeed, cores, kind, EngineMix.MIXED, defaultArms)
-
-    @Test
-    fun `resolved native controls should retain the captured invocation stop`() {
-        var stopped = false
-        val cancellation = ExecutionControl { stopped }
-        val source = admitSmt("(declare-const x Real) (declare-const y Real) (assert (<= (+ x y) 1))").source
-        val invocation = prepareSource(source, engine = FiniteEngine.MIXED, cancellation = cancellation)
-        val request = SourceExecutionRequest(invocation, ExecutionOptions())
-
-        stopped = true
-
-        assertTrue(request.theory.cancellation())
-    }
 
     @Test
     fun `companion and numerical repair limits should stop at the finite source boundary`() {
@@ -104,36 +88,6 @@ class SourceExecutionControlsTest {
     }
 
     @Test
-    fun `default companions should leave the finite recipe unchanged`() {
-        val source = LinearSourceProblem(listOf(
-            sourceVariable("i", true, 0L, 1L),
-            sourceVariable("r", false, 0L, 1L),
-        ), emptyList(), LinearSourceObjective(sourceTerms(1 to 1L)))
-        val invocation = prepareSource(source, ExecutionOperation.OPTIMIZE, FiniteEngine.MIXED)
-        val request = SourceExecutionRequest(invocation, ExecutionOptions())
-
-        val scenario = request.finite().scenario(Kind.COP)
-
-        assertTrue(invocation.requestsFiniteNumericalCompanions)
-        assertFalse(scenario.explicitArms)
-        assertEquals(4_000L, scenario.companionActiveMillis)
-    }
-
-    @Test
-    fun `retired numerical resolution settings should be rejected during source setup`() {
-        val invocation = prepareSource(freeIntegerSource(), engine = FiniteEngine.FIXED)
-        val settings = listOf(
-            ExecutionOptions.parse(listOf("source-refutation-resolution=true")),
-            ExecutionOptions.parse(listOf("source-refutation-resolution=false")),
-        )
-        for (options in settings) {
-            val failure = assertFailsWith<PipelineConfigException> { SourceExecutionRequest(invocation, options) }
-
-            assertTrue("source-refutation-resolution" in assertNotNull(failure.message))
-        }
-    }
-
-    @Test
     fun `portfolio progress control should leave non finite source solving available`() {
         val cases = listOf(
             freeIntegerSource() to SourceExecutionKind.LINEAR,
@@ -172,31 +126,6 @@ class SourceExecutionControlsTest {
         }
 
         assertTrue("portfolio-progress" in assertNotNull(failure.message))
-    }
-
-    @Test
-    fun `source option binding should retain the containing ledger across native families`() {
-        val sources = listOf(
-            "(declare-const x Real) (assert (> x 0))",
-            "(declare-const x Real) (assert (= (* x x) 2))",
-            "(declare-const x Int) (assert (= (* x x) 2))",
-            "(declare-const x Real) (assert (= (sin x) 0))",
-        ).map { admitSmt(it).source } + freeIntegerSource()
-        val budget = NodeBudget(3)
-        budget.spend()
-        for (source in sources) {
-            val invocation = prepareSource(source)
-
-            val request = SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = budget)
-
-            assertSame(budget, request.nodeBudget)
-            assertSame(budget, request.theory.nodeBudget)
-            assertSame(budget, request.polynomial.strategy.backtrack.nodeBudget)
-            assertSame(budget, request.polynomial.strategy.localSearch.nodeBudget)
-            request.nonlinearInteger?.let { assertSame(budget, it.nodeBudget) }
-            request.transcendental?.let { assertSame(budget, it.nodeBudget) }
-            assertEquals(1L, budget.spent)
-        }
     }
 
     @Test
@@ -244,24 +173,6 @@ class SourceExecutionControlsTest {
 
         assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(execution).reason)
         assertEquals(0L, request.nodeBudget?.spent)
-    }
-
-    @Test
-    fun `source option seeds should bind the same default and override to every strategy`() {
-        val source = admitSmt("(declare-const x Real) (assert (= (* x x) 2))").source
-        for ((options, fallback, expected) in listOf(
-            Triple(ExecutionOptions(), null, 0L),
-            Triple(ExecutionOptions(), 19L, 19L),
-            Triple(ExecutionOptions(ExecutionOption.seed(-7L)), 19L, -7L),
-        )) {
-            val invocation = prepareSource(source, engine = FiniteEngine.MIXED)
-
-            val request = SourceExecutionRequest(invocation, options, randomSeed = fallback)
-
-            assertEquals(expected, request.theory.randomSeed)
-            assertEquals(expected, request.polynomial.strategy.backtrack.randomSeed)
-            assertEquals(expected, request.polynomial.strategy.localSearch.randomSeed)
-        }
     }
 
     @Test
@@ -329,52 +240,5 @@ class SourceExecutionControlsTest {
     @Test
     fun `open linear source execution should refuse the settings of the calling application`() {
         assertRefusesCallerSettings(SourceExecutionKind.LINEAR, "(declare-const x Real) (assert (> x 0))")
-    }
-
-    @Test
-    fun `default finite source controls should retain the selected engine and containing allowance`() {
-        val source = admitSmt("(declare-const b Bool) (assert b)").source
-        for (engine in FiniteEngine.entries) {
-            val invocation = prepareSource(source, engine = engine)
-            val budget = NodeBudget(4)
-
-            val request = SourceExecutionRequest(invocation, ExecutionOptions(), nodeBudget = budget)
-            val finite = request.finite()
-
-            assertEquals(engine, finite.engine)
-            assertSame(invocation, finite.shape.sourceInvocation)
-            assertSame(budget, finite.nodeBudget)
-            assertEquals(0L, finite.randomSeed)
-            assertEquals(0L, finite.executionOptions.reader()[ExecutionOption.seed])
-        }
-    }
-
-    @Test
-    fun `polynomial strategy controls should reach the finite workers`() {
-        val options = ExecutionOptions.parse(listOf(
-            "max-decisions=3", "max-flips=7", "max-instructions=11", "alns-iterations=2",
-        ))
-
-        val invocation = prepareSource(admitSmt("(declare-const x Real) (assert (= (* x x) 2))").source)
-        val params = SourceExecutionRequest(invocation, options, randomSeed = 17).polynomial.strategy
-
-        assertEquals(17L, params.backtrack.randomSeed)
-        assertEquals(17L, params.localSearch.randomSeed)
-        assertEquals(3L, params.backtrack.maxDecisions)
-        assertEquals(7L, params.localSearch.maxFlips)
-        assertEquals(11L, params.localSearch.maxInstructions)
-        assertEquals(2, params.alnsIterations)
-    }
-
-    @Test
-    fun `nonlinear source controls should retain explicit candidate and move allowances`() {
-        val options = ExecutionOptions.parse(listOf("nia-candidates=7", "nia-moves=11", "nra-work-limit=128"))
-
-        val invocation = prepareSource(admitSmt("(declare-const x Int) (assert (= (* x x) 2))").source)
-        val params = assertNotNull(SourceExecutionRequest(invocation, options).nonlinearInteger)
-
-        assertEquals(7L, params.maximumCandidates)
-        assertEquals(11L, params.maximumMoves)
-        assertEquals(128L, params.polynomial.maximumWork)
     }
 }

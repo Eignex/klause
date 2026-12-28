@@ -2,7 +2,6 @@ package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
@@ -42,9 +41,8 @@ internal class DiffnInvariant(
 
     private fun overlaps(x1: Long, y1: Long, w1: Long, h1: Long, x2: Long, y2: Long, w2: Long, h2: Long): Boolean {
         if (nonStrict && (w1 == 0L || h1 == 0L || w2 == 0L || h2 == 0L)) return false
-        val xOverlap = beforeDiffnEnd(x1, x2, w2) && beforeDiffnEnd(x2, x1, w1)
-        val yOverlap = beforeDiffnEnd(y1, y2, h2) && beforeDiffnEnd(y2, y1, h1)
-        return xOverlap && yOverlap
+        return beforeDiffnEnd(x1, x2, w2) && beforeDiffnEnd(x2, x1, w1) &&
+            beforeDiffnEnd(y1, y2, h2) && beforeDiffnEnd(y2, y1, h1)
     }
 
     // `ov < 0` means no override.
@@ -96,16 +94,61 @@ internal class DiffnInvariant(
     ): Boolean =
         overlaps(x, y, w, h, rx(state, j, ov, nv), ry(state, j, ov, nv), rw(state, j, ov, nv), rh(state, j, ov, nv))
 
-    private fun pairsInvolvingRect(state: LocalSearchState, r: Int, ov: Int, nv: Long): Int {
-        val xr = rx(state, r, ov, nv)
-        val yr = ry(state, r, ov, nv)
-        val wr = rw(state, r, ov, nv)
-        val hr = rh(state, r, ov, nv)
-        var bad = 0
-        for (j in 0 until n) {
-            if (j != r && overlapsRect(xr, yr, wr, hr, state, j, ov, nv)) bad++
+    // Only r reads the override, so both positions share the same neighbors.
+    private fun overlapDelta(state: LocalSearchState, r: Int, variable: Int, value: Long): Int {
+        val x = rx(state, r, -1, 0L)
+        val y = ry(state, r, -1, 0L)
+        val w = rw(state, r, -1, 0L)
+        val h = rh(state, r, -1, 0L)
+        val newX = rx(state, r, variable, value)
+        val newY = ry(state, r, variable, value)
+        val newW = rw(state, r, variable, value)
+        val newH = rh(state, r, variable, value)
+        if (w == newW && h == newH) {
+            if (y == newY) return axisDelta(state, r, x, newX, w, y, h, horizontal = true)
+            if (x == newX) return axisDelta(state, r, y, newY, h, x, w, horizontal = false)
         }
-        return bad
+        var delta = 0
+        for (j in 0 until n) {
+            if (j == r) continue
+            val xj = rx(state, j, -1, 0L)
+            val yj = ry(state, j, -1, 0L)
+            val wj = rw(state, j, -1, 0L)
+            val hj = rh(state, j, -1, 0L)
+            if (overlaps(x, y, w, h, xj, yj, wj, hj)) delta--
+            if (overlaps(newX, newY, newW, newH, xj, yj, wj, hj)) delta++
+        }
+        return delta
+    }
+
+    // Both positions have the same projection on the perpendicular axis.
+    private fun axisDelta(
+        state: LocalSearchState,
+        r: Int,
+        from: Long,
+        to: Long,
+        size: Long,
+        cross: Long,
+        span: Long,
+        horizontal: Boolean,
+    ): Int {
+        if (from == to || (nonStrict && (size == 0L || span == 0L))) return 0
+        val along = if (horizontal) xs else ys
+        val across = if (horizontal) ys else xs
+        var delta = 0
+        for (j in 0 until n) {
+            if (j == r) continue
+            val otherCross = state.assignment.intValue(across[j])
+            if (!beforeDiffnEnd(otherCross, cross, span)) continue
+            val otherSpan = if (horizontal) rh(state, j, -1, 0L) else rw(state, j, -1, 0L)
+            if (!beforeDiffnEnd(cross, otherCross, otherSpan)) continue
+            val otherSize = if (horizontal) rw(state, j, -1, 0L) else rh(state, j, -1, 0L)
+            if (nonStrict && (otherSize == 0L || otherSpan == 0L)) continue
+            val other = state.assignment.intValue(along[j])
+            if (beforeDiffnEnd(from, other, otherSize) && beforeDiffnEnd(other, from, size)) delta--
+            if (beforeDiffnEnd(to, other, otherSize) && beforeDiffnEnd(other, to, size)) delta++
+        }
+        return delta
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
@@ -129,28 +172,21 @@ internal class DiffnInvariant(
         val after = if (r < 0) {
             countOverlaps(state, intVar, newValue)
         } else {
-            val oldPairsR = pairsInvolvingRect(state, r, ov = -1, nv = 0L)
-            val newPairsR = pairsInvolvingRect(state, r, ov = intVar, nv = newValue)
-            current - oldPairsR + newPairsR
+            current + overlapDelta(state, r, intVar, newValue)
         }
         return state.violationChange(before = current, after = after)
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        if (state.assignment.intValue(intVar) == oldValue) return 0
-        val before = state.longPayload[factorId]
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        if (state.assignment.intValue(intVar) == oldValue) return
         // The move is already applied, so the after-pairs are read from the current assignment and the
         // before-pairs by overriding the moved variable back to oldValue.
         val r = varToRectOf(intVar)
-        val after = if (r < 0) {
-            countOverlaps(state, ov = -1, nv = 0L)
+        if (r < 0) {
+            state.longPayload[factorId] = countOverlaps(state, ov = -1, nv = 0L)
         } else {
-            val newPairsR = pairsInvolvingRect(state, r, ov = -1, nv = 0L)
-            val oldPairsR = pairsInvolvingRect(state, r, ov = intVar, nv = oldValue)
-            before - oldPairsR + newPairsR
+            state.longPayload[factorId] -= overlapDelta(state, r, intVar, oldValue)
         }
-        state.longPayload[factorId] = after
-        return state.violationChange(before = before, after = after)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
@@ -381,7 +417,7 @@ internal class DiffnInvariant(
                 continue
             }
             if (!placeRectangleBlf(
-                    state, i, wi, hi, xFrozen, yFrozen,
+                    state, i, wi, hi,
                     placedX, placedY, placedW, placedH, placedCount,
                     outX, outY, yCands, xCands,
                 )
@@ -405,8 +441,6 @@ internal class DiffnInvariant(
         rect: Int,
         wi: Long,
         hi: Long,
-        xFrozen: Boolean,
-        yFrozen: Boolean,
         placedX: LongArray,
         placedY: LongArray,
         placedW: LongArray,
@@ -416,75 +450,48 @@ internal class DiffnInvariant(
         outY: LongArray,
         yCands: LongArrayList,
         xCands: LongArrayList,
-    ): Boolean {
-        val dx = state.rootDomains[xs[rect]]
-        val dy = state.rootDomains[ys[rect]]
-        yCands.clear()
-        if (yFrozen) {
-            yCands.add(state.assignment.intValue(ys[rect]))
-        } else {
-            yCands.add(dy.min)
-            for (p in 0 until placedCount) {
-                val top = saturatedAdd(placedY[p], placedH[p])
-                if (top > dy.min && top <= dy.max) yCands.add(top)
-            }
-        }
-        val yOrder = argsortBy(yCands.size) { a, b -> yCands[a].compareTo(yCands[b]) }
-        var lastY = Long.MIN_VALUE
-        var hasY = false
-        for (yi in yOrder.indices) {
-            val y = if (yFrozen) yCands[yOrder[yi]] else (dy.ceilingOrNull(yCands[yOrder[yi]]) ?: continue)
-            if (hasY && y == lastY) continue
-            hasY = true
-            lastY = y
-            val x = findFirstFitX(
-                state, rect, y, wi, hi, xFrozen, dx, placedX, placedY, placedW, placedH, placedCount, xCands,
-            )
+    ): Boolean =
+        firstEdge(state, ys[rect], yCands, placedCount, { saturatedAdd(placedY[it], placedH[it]) }) { y ->
+            val x = firstEdge(
+                state, xs[rect], xCands, placedCount,
+                farEdge = {
+                    if (beforeDiffnEnd(y, placedY[it], placedH[it]) && beforeDiffnEnd(placedY[it], y, hi)) {
+                        saturatedAdd(placedX[it], placedW[it])
+                    } else {
+                        Long.MIN_VALUE
+                    }
+                },
+            ) { x -> !overlapsAnyPlaced(x, y, wi, hi, placedX, placedY, placedW, placedH, placedCount) }
             if (x != null) {
                 outX[rect] = x
                 outY[rect] = y
-                return true
             }
-        }
-        return false
-    }
+            x != null
+        } != null
 
-    @Suppress("LongParameterList")
-    private fun findFirstFitX(
+    // The least accepted value of [variable] among its minimum and the far edges of the placed rectangles.
+    private inline fun firstEdge(
         state: LocalSearchState,
-        rect: Int,
-        y: Long,
-        wi: Long,
-        hi: Long,
-        xFrozen: Boolean,
-        dx: IntDomain,
-        placedX: LongArray,
-        placedY: LongArray,
-        placedW: LongArray,
-        placedH: LongArray,
+        variable: Int,
+        candidates: LongArrayList,
         placedCount: Int,
-        xCands: LongArrayList,
+        farEdge: (Int) -> Long,
+        accepts: (Long) -> Boolean,
     ): Long? {
-        xCands.clear()
-        if (xFrozen) {
-            xCands.add(state.assignment.intValue(xs[rect]))
-        } else {
-            xCands.add(dx.min)
-            for (p in 0 until placedCount) {
-                if (!beforeDiffnEnd(y, placedY[p], placedH[p]) || !beforeDiffnEnd(placedY[p], y, hi)) continue
-                val right = saturatedAdd(placedX[p], placedW[p])
-                if (right > dx.min && right <= dx.max) xCands.add(right)
-            }
+        if (state.assumptions.isFrozenInt(variable)) return state.assignment.intValue(variable).takeIf(accepts)
+        val domain = state.rootDomains[variable]
+        candidates.clear()
+        candidates.add(domain.min)
+        for (p in 0 until placedCount) {
+            val edge = farEdge(p)
+            if (edge > domain.min && edge <= domain.max) candidates.add(edge)
         }
-        val xOrder = argsortBy(xCands.size) { a, b -> xCands[a].compareTo(xCands[b]) }
-        var lastX = Long.MIN_VALUE
-        var hasX = false
-        for (xi in xOrder.indices) {
-            val x = if (xFrozen) xCands[xOrder[xi]] else (dx.ceilingOrNull(xCands[xOrder[xi]]) ?: continue)
-            if (hasX && x == lastX) continue
-            hasX = true
-            lastX = x
-            if (!overlapsAnyPlaced(x, y, wi, hi, placedX, placedY, placedW, placedH, placedCount)) return x
+        var last: Long? = null
+        for (position in argsortBy(candidates.size) { a, b -> candidates[a].compareTo(candidates[b]) }) {
+            val value = domain.ceilingOrNull(candidates[position]) ?: continue
+            if (value == last) continue
+            last = value
+            if (accepts(value)) return value
         }
         return null
     }

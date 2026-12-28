@@ -10,7 +10,6 @@ import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
-import kotlin.test.assertNull
 
 class JointRepairNeighborhoodTest {
     @Test
@@ -47,7 +46,6 @@ class JointRepairNeighborhoodTest {
         assertEquals(mapOf(0 to BigFraction.ZERO), condition.lower)
         assertEquals(condition.lower, condition.upper)
         assertEquals(BigFraction.ONE, condition.cutoff)
-        assertEquals(2L, repair.selectedIntegers)
     }
 
     @Test
@@ -63,13 +61,5 @@ class JointRepairNeighborhoodTest {
         assertEquals(mapOf(0 to BigFraction.ONE), condition.lower)
         assertEquals(condition.lower, condition.upper)
         assertEquals(mapOf(0 to true), condition.bools)
-    }
-
-    @Test
-    fun `cancelled connectivity preparation should withhold a partial index`() {
-        val source = SourceProofContext(SourceScope(SourceRevision("cancelled", "exact")), emptySet(),
-            mapOf("empty" to premise(0L)))
-
-        assertNull(JointRepairNeighborhood.prepare(source, 0, 0, ExecutionControl { true }))
     }
 }

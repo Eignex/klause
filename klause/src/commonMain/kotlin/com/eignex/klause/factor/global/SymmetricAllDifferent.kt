@@ -3,12 +3,10 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.SpanIntVars
-import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.hashRemappedKey
-import com.eignex.klause.ir.materializeKey
 
 /**
  * `symmetric_all_different(xs)` — `xs` is a self-inverse permutation: `xs(xs(i)) = i` for
@@ -22,7 +20,7 @@ class SymmetricAllDifferent(
     val xs: IntArray,
     /** Integer representing index 0 of [xs]. */
     val indexOffset: Int = 0,
-) : Factor {
+) : KeyedFactor(FactorKind.SYMMETRIC_ALL_DIFFERENT) {
 
     init {
         require(xs.isNotEmpty()) { "symmetric_all_different: empty xs" }
@@ -30,12 +28,7 @@ class SymmetricAllDifferent(
 
     override fun remap(mapping: VarRemap): Factor = SymmetricAllDifferent(mapping.ints(xs), indexOffset)
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.SYMMETRIC_ALL_DIFFERENT, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int =
-        hashRemappedKey(FactorKind.SYMMETRIC_ALL_DIFFERENT, mapping, ::buildKey)
-
-    private fun buildKey(sink: KeySink) {
+    internal override fun buildKey(sink: KeySink) {
         sink.int(indexOffset)
         sink.intVars(xs)
     }

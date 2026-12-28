@@ -10,6 +10,8 @@ import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
+import com.eignex.util.numbers.BIG_ZERO
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
@@ -105,44 +107,39 @@ internal fun PropagationState.addLearnedPb(
     origin: Int = OWN_ORIGIN,
 ): Int {
     nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent, origin) }
-    learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
-    val (sortedWeights, sortedLiterals) = PbSlackRows.sortDescending(weights, literals)
     var total = 0L
-    for (w in sortedWeights) total += w
+    for (w in weights) {
+        checkFiniteWork()
+        total += w
+    }
+    val (sortedWeights, sortedLiterals) = PbSlackRows.sortDescending(weights, literals)
+    val pbRows = generalPbRows ?: GeneralPbRows(this).also { generalPbRows = it }
+    val limit = total - degree
+    val initialSlack = pbRows.computeAdmissionSlack(sortedLiterals, sortedWeights, limit)
+    learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
     val prop = WatchedPseudoBooleanPropagator(
         sortedLiterals.litVars(),
         sortedWeights,
         sortedLiterals,
         degree,
-        total - degree,
+        limit,
     )
     val newFid = admitPbRow(prop, 16, lbd, permanent, origin)
-    val pbRows = generalPbRows ?: GeneralPbRows(this).also { generalPbRows = it }
-    pbRows.addRow(newFid, prop)
+    pbRows.addRow(newFid, prop, initialSlack)
     return newFid
 }
 
 internal fun PropagationState.addLearnedPb(
-    weights: Array<com.eignex.util.numbers.BigInt>,
+    weights: Array<BigInt>,
     literals: IntArray,
-    degree: com.eignex.util.numbers.BigInt,
+    degree: BigInt,
     lbd: Int,
     permanent: Boolean = false,
     origin: Int = OWN_ORIGIN,
 ): Int {
     nativeEngine?.let { return it.addLearnedPb(weights, literals, degree, lbd, permanent, origin) }
-    var total = com.eignex.util.numbers.BIG_ZERO
-    var largest = total
-    for (weight in weights) {
-        checkFiniteWork()
-        checkIntegerScalarWork(total, weight)
-        total += weight
-        if (weight > largest) largest = weight
-    }
-    checkIntegerScalarWork(degree, largest)
-    if (total.fitsLong() && (degree + largest).fitsLong()) {
-        return addLearnedPb(LongArray(weights.size) { weights[it].toLongExact() }, literals,
-            degree.toLongExact(), lbd, permanent, origin)
+    val total = pbWeightTotal(weights, degree) { words, wordDegree ->
+        return addLearnedPb(words, literals, wordDegree, lbd, permanent, origin)
     }
     learned.lifecycle.note(LearnedKind.Pb, LearnedStage.Constructed)
     val n = literals.size
@@ -154,6 +151,27 @@ internal fun PropagationState.addLearnedPb(
     for (literal in prop.literals) installLitWatch(literal, factor, NO_BLOCKER)
     refPayload[factor] = prop.literals
     return factor
+}
+
+// The sum of [weights], unless the row's arithmetic fits words: then [narrow] takes the row over.
+internal inline fun PropagationState.pbWeightTotal(
+    weights: Array<BigInt>,
+    degree: BigInt,
+    narrow: (LongArray, Long) -> Nothing,
+): BigInt {
+    var total = BIG_ZERO
+    var largest = BIG_ZERO
+    for (weight in weights) {
+        checkFiniteWork()
+        checkIntegerScalarWork(total, weight)
+        total += weight
+        if (weight > largest) largest = weight
+    }
+    checkIntegerScalarWork(degree, largest)
+    if (total.fitsLong() && (degree + largest).fitsLong()) {
+        narrow(LongArray(weights.size) { weights[it].toLongExact() }, degree.toLongExact())
+    }
+    return total
 }
 
 private fun PropagationState.admitPbRow(
@@ -199,7 +217,7 @@ internal fun PropagationState.addLearnedIntegerRow(row: IntegerConflictRow, lbd:
         val offset = propagator.boolTermCount
         for (i in watches.indices) work += intEvents.subscribeLearnedRow(watches[i], factor, propagator, offset + i)
     }
-    if (row.guard != Lit.NONE) installLitWatch(row.guard xor 1, factor)
+    for (guard in row.guards) installLitWatch(guard xor 1, factor)
     return factor
 }
 
@@ -402,16 +420,8 @@ internal fun PropagationState.forgetLearnedClauses(
         var wi = 0
         for (r in 0 until watches.postingSize(lit)) {
             work++
-            val fid = watches.factorAt(lit, r)
-            val blocker = watches.blockerAt(lit, r)
-            if (fid < refBase) {
-                watches.overwrite(lit, wi++, fid, blocker)
-            } else {
-                val newLearnedIdx = remap[fid - refBase]
-                if (newLearnedIdx >= 0) {
-                    watches.overwrite(lit, wi++, refBase + newLearnedIdx, blocker)
-                }
-            }
+            val fid = remappedFactor(watches.factorAt(lit, r), remap, refBase)
+            if (fid >= 0) watches.overwrite(lit, wi++, fid, watches.blockerAt(lit, r))
         }
         watches.truncateAndTrim(lit, wi)
     }
@@ -426,17 +436,10 @@ internal fun PropagationState.forgetLearnedClauses(
         var wi = 0
         for (r in 0 until list.size) {
             work++
-            val fid = list[r]
-            val blocker = blockers[r]
-            if (fid < refBase) {
-                blockers[wi] = blocker
+            val fid = remappedFactor(list[r], remap, refBase)
+            if (fid >= 0) {
+                blockers[wi] = blockers[r]
                 list[wi++] = fid
-            } else {
-                val newLearnedIdx = remap[fid - refBase]
-                if (newLearnedIdx >= 0) {
-                    blockers[wi] = blocker
-                    list[wi++] = refBase + newLearnedIdx
-                }
             }
         }
         list.truncateTo(wi)
@@ -483,8 +486,8 @@ internal fun PropagationState.forgetLearnedClauses(
     for (i in 0 until undo.size) {
         if (undo.tagAt(i) == 1) {
             work++
-            undo.minReason[i] = remappedReason(undo.minReason[i], remap, refBase)
-            undo.maxReason[i] = remappedReason(undo.maxReason[i], remap, refBase)
+            undo.minReason[i] = remappedFactor(undo.minReason[i], remap, refBase)
+            undo.maxReason[i] = remappedFactor(undo.maxReason[i], remap, refBase)
         }
     }
     for (column in listOf(learned.units, learned.pendingAttach, learned.capCandidates)) {
@@ -524,11 +527,7 @@ internal fun PropagationState.noteLearnedBoolReason(factor: Int, delta: Int) {
 internal fun PropagationState.remapReasons(reasons: IntArray, remap: IntArray, refBase: Int) {
     for (i in reasons.indices) {
         work++
-        val fid = reasons[i]
-        if (fid >= refBase) {
-            val idx = fid - refBase
-            reasons[i] = if (idx < remap.size && remap[idx] >= 0) refBase + remap[idx] else -1
-        }
+        reasons[i] = remappedFactor(reasons[i], remap, refBase)
     }
 }
 
@@ -618,5 +617,9 @@ internal fun PropagationState.forEachLearnedReference(count: Int, visit: () -> U
     }
 }
 
-private fun remappedReason(fid: Int, remap: IntArray, base: Int): Int =
-    if (fid < base) fid else remap.getOrNull(fid - base)?.takeIf { it >= 0 }?.let { base + it } ?: -1
+// The factor id after a learned-store compaction, or -1 when the compaction dropped the row.
+internal fun remappedFactor(fid: Int, remap: IntArray, base: Int): Int {
+    if (fid < base) return fid
+    val index = remap.getOrElse(fid - base) { -1 }
+    return if (index >= 0) base + index else -1
+}

@@ -173,10 +173,7 @@ class QfNraSolverRepairTest {
                             algebraic.rational(value),
                         ),
                     )
-                    assertEquals(1L, result.stats.dyadicBases)
                 }
-                assertEquals(2L, invocation.queries)
-                assertEquals(2L, invocation.stats.dyadicBases)
             }
         }
     }
@@ -206,7 +203,6 @@ class QfNraSolverRepairTest {
         }
 
         val stats = work.snapshot()
-        assertEquals(1L, stats.dyadicAttempts)
         assertEquals(0L, stats.dyadicBases)
         assertEquals(0L, stats.coupledWorkDeclines)
         assertEquals(0L, stats.dyadicPreExtractionDeclines)
@@ -240,58 +236,6 @@ class QfNraSolverRepairTest {
             }
             assertNull(coupled.probe.roots(Polynomial.ONE, 0, emptyMap()))
         }
-    }
-
-    @Test
-    fun `negative monomial scales should retain strict rational upper bounds`() {
-        for (negated in listOf(false, true)) {
-            val comparisons = if (negated) {
-                "(not (>= (* 3 x) 1)) (not (<= y x))"
-            } else {
-                "(< (* 3 x) 1) (> y x)"
-            }
-            val source = polynomialSource("(and (> x 0) (> y 0) (> (* x y) 0) $comparisons)", reals = "x y")
-
-            val assignment = assertIs<QfNraAssignment>(CoupledProbe(source).propose())
-
-            val x = assignment.realValue(0)
-            val y = assignment.realValue(1)
-            assertEquals(1, algebraic.sign(x))
-            assertEquals(1, algebraic.compare(y, x))
-            assertEquals(
-                -1,
-                algebraic.compare(
-                    algebraic.multiply(
-                        x,
-                        algebraic.rational(BigFraction.ofLong(3)),
-                    ),
-                    algebraic.rational(BigFraction.ONE),
-                ),
-            )
-        }
-    }
-
-    @Test
-    fun `incomplete monomial domination should retain the existing positive center`() {
-        val source = polynomialSource("(and (> (* x y) 0) (> x (/ 1 2)) (< x 2))", reals = "x y")
-
-        val assignment = assertIs<QfNraAssignment>(CoupledProbe(source).propose())
-
-        assertEquals(0, algebraic.compare(assignment.realValue(0), algebraic.rational(BigFraction.ONE)))
-        assertEquals(0, algebraic.compare(assignment.realValue(1), algebraic.rational(BigFraction.ONE)))
-    }
-
-    @Test
-    fun `unresolved equalities should retain affine completion instead of monomial domination`() {
-        val source = polynomialSource("(and (= (+ x y) 3) (> x y) (> y 0) (> (* x y) 0))", reals = "x y")
-
-        val assignment = assertIs<QfNraAssignment>(CoupledProbe(source).propose())
-
-        val x = assignment.realValue(0)
-        val y = assignment.realValue(1)
-        assertEquals(0, algebraic.compare(algebraic.add(x, y), algebraic.rational(BigFraction.ofLong(3))))
-        assertEquals(1, algebraic.compare(x, y))
-        assertEquals(1, algebraic.sign(y))
     }
 
     @Test

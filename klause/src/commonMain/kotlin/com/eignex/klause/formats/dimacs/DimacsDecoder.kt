@@ -3,6 +3,7 @@
 package com.eignex.klause.formats.dimacs
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -23,22 +24,11 @@ internal fun lowerCnfDocument(
 ): DeferredSourceOutcome {
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     if (document.triviallyUnsat) return DeferredSourceOutcome.Refuted(document.semantics)
-    val factors = ArrayList<Factor>(document.clauses.size)
-    for (clause in document.clauses) {
-        if (cancellation.stoppedAfter(clause.size.toLong().coerceAtLeast(1L))) {
-            return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        }
-        factors.add(Clause(clause))
-    }
+    val numVars = document.numBoolVars
+    val factors = clauseFactors(document.clauses, numVars, cancellation)
+        ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-    val problem = Problem(
-        document.numBoolVars,
-        0,
-        emptyArray(),
-        factors.toTypedArray(),
-        settings = settings,
-        semantics = document.semantics,
-    )
+    val problem = clauseProblem(numVars, factors, settings, document.semantics)
     return DeferredSourceOutcome.Ready(SourceAttachment(problem))
 }
 
@@ -49,13 +39,9 @@ internal fun lowerWcnfDocument(
 ): DeferredSourceOutcome {
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     if (document.triviallyUnsat) return DeferredSourceOutcome.Refuted(document.semantics)
-    val hardFactors = ArrayList<Factor>(document.hardClauses.size)
-    for (clause in document.hardClauses) {
-        if (cancellation.stoppedAfter(clause.size.toLong().coerceAtLeast(1L))) {
-            return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        }
-        hardFactors.add(Clause(clause))
-    }
+    val numVars = document.numOriginalBoolVars
+    val hardFactors = clauseFactors(document.hardClauses, numVars, cancellation)
+        ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     val softLiterals = ArrayList<IntArray>(document.softClauses.size)
     val softWeights = LongArrayList(document.softClauses.size)
     var fixedCost = document.fixedCost
@@ -81,14 +67,7 @@ internal fun lowerWcnfDocument(
         }
     }
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-    val problem = Problem(
-        document.numOriginalBoolVars,
-        0,
-        emptyArray(),
-        hardFactors.toTypedArray(),
-        settings = settings,
-        semantics = document.semantics,
-    )
+    val problem = clauseProblem(numVars, hardFactors, settings, document.semantics)
     val weighted = WeightedClauseSource(
         problem,
         document.numOriginalBoolVars,
@@ -100,6 +79,38 @@ internal fun lowerWcnfDocument(
         SourceAttachment(weighted),
         exactObjectiveValue = weighted::evaluateCost,
     )
+}
+
+private fun clauseFactors(clauses: List<IntArray>, numVars: Int, cancellation: ExecutionControl): Array<Factor>? =
+    Array<Factor>(clauses.size) { index ->
+        val clause = clauses[index]
+        if (cancellation.stoppedAfter(clause.size.toLong().coerceAtLeast(1L))) return null
+        validateClauseLiterals(clause, numVars, index)
+        Clause(clause)
+    }
+
+private fun clauseProblem(
+    numVars: Int,
+    factors: Array<Factor>,
+    settings: ProblemSettings,
+    semantics: EffectiveSourceSemantics,
+): Problem = Problem(
+    numVars,
+    0,
+    emptyArray(),
+    factors,
+    settings = settings,
+    semantics = semantics,
+    skipFactorValidation = true,
+)
+
+private fun validateClauseLiterals(literals: IntArray, numBoolVars: Int, factorId: Int) {
+    for (lit in literals) {
+        val variable = Lit.variable(lit)
+        require(variable in 0 until numBoolVars) {
+            "factor $factorId references Boolean variable $variable outside [0, $numBoolVars)"
+        }
+    }
 }
 
 private fun normalizedSoftClause(literals: IntArray): IntArray? {

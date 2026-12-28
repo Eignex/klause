@@ -2,7 +2,6 @@ package com.eignex.klause.propagation
 
 import com.eignex.klause.ir.Lit
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
@@ -16,15 +15,12 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     private val minimizer = ClauseMinimizer(state, graph)
 
     // Scratch is grown once; loops bound by `universe` because a buffer may exceed it after a deeper earlier
-    // conflict.
+    // conflict. Per-variable state: 0 = unseen, 1 = live frontier at currentLevel, 2 = closed (either resolved out
+    // as a pivot or already added to `learned` from a shallower level). Re-ingesting a resolved variable would let
+    // the 1UIP loop ping-pong forever (and grow `bumpIntVars` until OOM), so the guard stays.
     private var universe = 0
-    private var seen = DynamicBits()
-
-    // Variables already resolved out as a pivot this analysis. The driver resolves the frontier in
-    // reverse-assignment order, so a resolved variable recurs only when a reason cites a literal the trail
-    // recorded late; `resolve` then skips it. Re-ingesting a resolved variable would let the 1UIP loop
-    // ping-pong forever (and grow `bumpIntVars` until OOM), so the guard stays.
-    private var resolved = DynamicBits()
+    internal var varState = ByteArray(0)
+        private set
 
     // The VSIDS bump set: every variable seen while walking the implication graph.
     override val bumpBoolVars = IntArrayList()
@@ -38,97 +34,122 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     // premises free of recursion depth however long the derived-reason chain gets.
     private val pending = IntArrayList()
 
-    // Order literals already resolved through by substitution this analysis — the `resolved` role for
+    // Order literals already resolved through by substitution this analysis — the closed role for
     // variables that have no frontier slot. Keyed by var id rather than indexed by `universe` because
     // building a derived reason materialises atoms, so ids grow past the universe the analysis started
     // with.
     private val substituted = IntHashSet()
 
-    // Holds one literal per variable, so this is the O(1) by-variable dedup that keeps analysis linear.
+    // Dedup set for literals materialized past `universe` in mixed integer/Boolean models. Pure-Boolean conflicts
+    // never touch this set because `varState` already deduplicates every variable in O(1).
     private val litsInLearned = IntHashSet()
 
     // Reused because a conflict is on the hot path; `finalizeResult` copies it out.
     private val learned = IntArrayList()
-    private val distinctLevels = IntHashSet()
+    private var distinctLevelStamp = emptyIntArray()
+    private var distinctLevelEpoch = 0
+    private val distinctLevelScratch = IntArrayList()
 
     // 1UIP terminates when resolving a pivot drops this to zero.
     private var currentLevelCount = 0
 
     override val liveAtCurrentLevel: Int get() = currentLevelCount
 
-    override fun isFrontier(v: Int): Boolean = seen[v]
+    override fun isFrontier(v: Int): Boolean = varState[v] == STATE_FRONTIER
 
     override fun reset(universe: Int) {
         // Clear only the variables touched by the previous conflict instead of scanning the full universe.
-        for (i in 0 until bumpBoolVars.size) {
-            val v = bumpBoolVars[i]
-            seen[v] = false
-            resolved[v] = false
-        }
-        for (i in 0 until offTrailFrontier.size) {
-            val v = offTrailFrontier[i]
-            seen[v] = false
-            resolved[v] = false
-        }
+        val states = varState
+        for (i in 0 until bumpBoolVars.size) states[bumpBoolVars[i]] = STATE_UNSEEN
+        for (i in 0 until offTrailFrontier.size) states[offTrailFrontier[i]] = STATE_UNSEEN
         this.universe = universe
-        if (seen.size < universe) seen.resize(universe)
-        if (resolved.size < universe) resolved.resize(universe)
-        offTrailFrontier.clear()
-        pending.clear()
-        substituted.clear()
-        litsInLearned.clear()
+        if (varState.size < universe) varState = ByteArray(maxOf(universe, varState.size * 2))
+        if (!offTrailFrontier.isEmpty()) offTrailFrontier.clear()
+        if (!pending.isEmpty()) pending.clear()
+        if (!substituted.isEmpty()) substituted.clear()
+        if (!litsInLearned.isEmpty()) litsInLearned.clear()
         bumpBoolVars.clear()
-        bumpIntVars.clear()
+        if (!bumpIntVars.isEmpty()) bumpIntVars.clear()
         currentLevelCount = 0
         learned.clear()
     }
 
     override fun resolveOut(pivot: Int) {
-        seen[pivot] = false
-        resolved[pivot] = true
+        varState[pivot] = STATE_CLOSED
         currentLevelCount--
     }
 
     override fun addAsserting(pivot: Int) {
-        addLearned(uipLit(pivot))
+        addLearned(falsifiedLit(pivot))
     }
 
-    // Every literal reaches the clause through here, keeping `litsInLearned` exact.
+    // Every literal of a mixed model reaches the clause through here, keeping `litsInLearned` exact.
     private fun addLearned(lit: Int) {
         learned.add(lit)
-        litsInLearned.add(lit)
+        if (state.problem.numIntVars > 0) litsInLearned.add(lit)
     }
 
-    private fun uipLit(pivot: Int): Int {
-        val numBoolVars = state.problem.numBoolVars
-        return if (pivot < numBoolVars) {
-            val pinned = state.boolValues[pivot] ?: error("UIP bool var $pivot unpinned")
-            Lit.make(pivot, !pinned)
-        } else {
-            val atomId = pivot - numBoolVars
-            val holds = state.atomCurrentTruth(atomId) ?: error("UIP atom $atomId undetermined")
-            Lit.make(pivot, !holds)
+    // The literal of [v] the current path falsifies, or [Lit.NONE] while [v] is undetermined.
+    private fun falsifiedLitOrNone(v: Int): Int {
+        val numBoolVars = state.numBoolVars
+        val truth = state.assignments.denseTruth
+        val holds = when {
+            v >= numBoolVars -> state.atomCurrentTruth(v - numBoolVars)
+            truth == null -> state.boolValues[v]
+            truth[v] == 0.toByte() -> null
+            else -> truth[v] == 2.toByte()
         }
+        return if (holds == null) Lit.NONE else Lit.make(v, !holds)
+    }
+
+    private fun falsifiedLit(v: Int): Int {
+        val lit = falsifiedLitOrNone(v)
+        check(lit != Lit.NONE) { "conflict variable $v undetermined" }
+        return lit
     }
 
     // Current-level literals join the frontier; lower-level ones go straight to the clause.
     override fun resolve(reason: IntArray, currentLevel: Int) = resolveSlice(reason, 0, reason.size, currentLevel)
 
-    private fun resolvePureBoolSlice(data: IntArray, start: Int, end: Int, currentLevel: Int) {
+    internal fun resolvePureBoolLiteral(lit: Int, currentLevel: Int) {
+        val v = Lit.variable(lit)
+        val states = varState
+        if (states[v] != STATE_UNSEEN) return
         val reasons = state.booleanReasons
+        val denseLevels = reasons.denseLevels
+        val lvl = denseLevels?.get(v) ?: reasons.levelAt(v)
+        if (lvl <= state.bindingTop) return
+        bumpBoolVars.add(v)
+        if (lvl == currentLevel) {
+            states[v] = STATE_FRONTIER
+            currentLevelCount++
+        } else {
+            states[v] = STATE_CLOSED
+            val denseTruth = state.assignments.denseTruth
+            val truth = if (denseTruth != null) denseTruth[v] == 2.toByte() else state.boolValueAt(v)
+            learned.add(Lit.make(v, !truth))
+        }
+    }
+
+    internal fun resolvePureBoolSlice(data: IntArray, start: Int, end: Int, currentLevel: Int) {
+        val reasons = state.booleanReasons
+        val denseLevels = reasons.denseLevels
+        val denseTruth = state.assignments.denseTruth
+        val states = varState
         val bindingTop = state.bindingTop
         for (i in start until end) {
-            val lit = data[i]
-            val v = Lit.variable(lit)
-            if (seen[v] || resolved[v]) continue
-            val lvl = reasons.levelAt(v)
+            val v = Lit.variable(data[i])
+            if (states[v] != STATE_UNSEEN) continue
+            val lvl = denseLevels?.get(v) ?: reasons.levelAt(v)
             if (lvl <= bindingTop) continue
-            seen[v] = true
             bumpBoolVars.add(v)
             if (lvl == currentLevel) {
+                states[v] = STATE_FRONTIER
                 currentLevelCount++
             } else {
-                addLearned(Lit.make(v, !state.boolValueAt(v)))
+                states[v] = STATE_CLOSED
+                val truth = if (denseTruth != null) denseTruth[v] == 2.toByte() else state.boolValueAt(v)
+                learned.add(Lit.make(v, !truth))
             }
         }
     }
@@ -138,8 +159,9 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
             resolvePureBoolSlice(data, start, end, currentLevel)
             return
         }
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         val bindingTop = state.bindingTop
+        val states = varState
         for (i in start until end) pending.add(data[i])
         while (pending.size > 0) {
             val lit = pending.last()
@@ -157,16 +179,10 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
                 }
                 continue
             }
-            if (seen[v]) continue // already in the frontier
-            // A variable resolved earlier can recur when a reason cites a literal the trail recorded after it,
-            // as an atom materialised by the citing reason is. Resolving it out folded its whole reason into
-            // the resolvent, so meeting it again is one more resolution against that same reason, which adds
-            // nothing: dropping it derives the same clause. Keeping it instead would put a second literal at
-            // the conflict level and leave the clause non-asserting; re-resolving would ping-pong.
-            if (resolved[v]) continue
+            // Skip both already-frontier variables and variables already resolved out or added to `learned`.
+            if (states[v] != STATE_UNSEEN) continue
             val lvl = graph.levelOf(v)
             if (lvl <= bindingTop) continue
-            seen[v] = true
             if (v < numBoolVars) {
                 bumpBoolVars.add(v)
             } else {
@@ -174,17 +190,11 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
                 offTrailFrontier.add(v) // frontier atom — candidate for the 1UIP atom-pivot scan
             }
             if (lvl == currentLevel) {
+                states[v] = STATE_FRONTIER
                 currentLevelCount++
             } else {
-                if (v < numBoolVars) {
-                    val pinned = state.boolValues[v] ?: error("seen var $v not pinned")
-                    addLearned(Lit.make(v, !pinned))
-                } else {
-                    val atomId = v - numBoolVars
-                    val holds = state.atomCurrentTruth(atomId)
-                        ?: error("ingest atom $atomId at lower level undetermined")
-                    addLearned(Lit.make(v, !holds))
-                }
+                states[v] = STATE_CLOSED
+                addLearned(falsifiedLit(v))
             }
         }
     }
@@ -194,7 +204,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     // resolved and cost the clause its literals. Resolving it where it is cited puts its premises below the
     // citing literal. A decision move gives no reason, and literals below the conflict level stay leaves.
     private fun substituteOffTrail(v: Int, currentLevel: Int): Boolean {
-        val atomId = v - state.problem.numBoolVars
+        val atomId = v - state.numBoolVars
         if (atomId >= state.atoms.intVar.size || state.atoms.lvl[atomId] >= 0) return false
         if (substituted.contains(v)) return true
         if (graph.levelOf(v) != currentLevel) return false
@@ -206,18 +216,11 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     }
 
     override fun drainFrontier() {
-        val numBoolVars = state.problem.numBoolVars
+        val states = varState
         for (v in 0 until universe) {
-            if (!seen[v]) continue
-            val lit: Int = if (v < numBoolVars) {
-                val pinned = state.boolValues[v] ?: continue
-                Lit.make(v, !pinned)
-            } else {
-                val atomId = v - numBoolVars
-                val holds = state.atomCurrentTruth(atomId) ?: continue
-                Lit.make(v, !holds)
-            }
-            if (!litsInLearned.contains(lit)) addLearned(lit)
+            if (states[v] != STATE_FRONTIER) continue
+            val lit = falsifiedLitOrNone(v)
+            if (lit != Lit.NONE && !litsInLearned.contains(lit)) addLearned(lit)
         }
     }
 
@@ -242,49 +245,78 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     }
 
     private fun minimizedLearned(clause: IntArrayList, currentLevel: Int): ConflictAnalyzer.AnalysisResult.Learned {
+        val denseLevels = graph.denseLevels
         // Protect the clause's own highest level rather than only `currentLevel`: when every literal sits below
         // `currentLevel`, that highest literal is the asserting one and must survive minimization.
         var highest = 0
-        for (i in 0 until clause.size) highest = maxOf(highest, graph.levelOf(Lit.variable(clause[i])))
+        for (i in 0 until clause.size) {
+            val v = Lit.variable(clause[i])
+            val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
+            if (lvl > highest) highest = lvl
+        }
         val minimized = minimizer.reduce(clause, if (highest > 0) highest else currentLevel)
-        val levels = distinctLevelsOf(minimized)
+        val levels = distinctLevelsOf(minimized, denseLevels)
         // A proper 1UIP clause carries exactly one literal at the conflict level; that lone literal becomes the
         // unit-asserting literal after the backjump. A clause whose literals all sit below the conflict level
         // was already false lower down, where propagation missed it; it asserts in the same way from its own
         // highest level. A clause that rests on several literals at its highest level is not unit after any
         // backjump, so the engine must not try to assert it.
         var top = 0
-        for (i in 0 until minimized.size) top = maxOf(top, graph.levelOf(Lit.variable(minimized[i])))
         var atTop = 0
+        var backjump = 0
         for (i in 0 until minimized.size) {
-            if (graph.levelOf(Lit.variable(minimized[i])) == top) atTop++
+            val v = Lit.variable(minimized[i])
+            val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
+            if (lvl > top) {
+                backjump = top
+                top = lvl
+                atTop = 1
+            } else if (lvl == top) {
+                atTop++
+            } else if (lvl > backjump) {
+                backjump = lvl
+            }
         }
         return ConflictAnalyzer.AnalysisResult.Learned(
             minimized.toIntArray(),
-            backjumpLevelOf(minimized, top),
+            backjump,
             levels.size,
             levels,
             asserting = top > 0 && atTop == 1,
         )
     }
 
-    private fun distinctLevelsOf(learned: IntArrayList): IntArray {
+    private fun distinctLevelsOf(learned: IntArrayList, denseLevels: IntArray?): IntArray {
         if (learned.size == 0) return emptyIntArray()
-        val seen = distinctLevels
-        seen.clear()
-        for (i in 0 until learned.size) seen.add(graph.levelOf(Lit.variable(learned[i])))
-        val out = seen.toIntArray()
+        var stamp = ++distinctLevelEpoch
+        if (stamp == 0) {
+            distinctLevelStamp.fill(0)
+            stamp = 1
+            distinctLevelEpoch = 1
+        }
+        val scratch = distinctLevelScratch
+        scratch.clear()
+        for (i in 0 until learned.size) {
+            val v = Lit.variable(learned[i])
+            val lvl = if (denseLevels != null) denseLevels[v] else graph.levelOf(v)
+            if (lvl >= 0) {
+                if (lvl >= distinctLevelStamp.size) {
+                    distinctLevelStamp = distinctLevelStamp.copyOf(maxOf(lvl + 1, distinctLevelStamp.size * 2))
+                }
+                if (distinctLevelStamp[lvl] != stamp) {
+                    distinctLevelStamp[lvl] = stamp
+                    scratch.add(lvl)
+                }
+            }
+        }
+        val out = scratch.toIntArray()
         out.sort()
         return out
     }
 
-    // Popping to the highest level below the clause's top leaves it unit.
-    private fun backjumpLevelOf(learned: IntArrayList, currentLevel: Int): Int {
-        var best = 0
-        for (i in 0 until learned.size) {
-            val lvl = graph.levelOf(Lit.variable(learned[i]))
-            if (lvl < currentLevel && lvl > best) best = lvl
-        }
-        return best
+    internal companion object {
+        const val STATE_UNSEEN: Byte = 0
+        const val STATE_FRONTIER: Byte = 1
+        const val STATE_CLOSED: Byte = 2
     }
 }

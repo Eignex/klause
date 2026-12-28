@@ -105,6 +105,19 @@ internal class MddIncrementalState(
         }
     }
 
+    // Visits the transition record and target state of every edge out of `src` in `layer`, charging one step per edge.
+    private inline fun forEachEdge(layer: Int, src: Int, action: (Int, Int) -> Unit) {
+        val head = fwdHead[layer]
+        val ptr = fwdPtr[layer]
+        val numN = numStatesPerLayer[layer + 1]
+        for (k in head[src] until head[src + 1]) {
+            owner.checkFiniteWork()
+            val p = ptr[k]
+            val dst = transitions[p + 2].toInt()
+            if (dst in 0 until numN) action(p, dst)
+        }
+    }
+
     private fun layerEmpty(rev: RevLongArray, layer: Int): Boolean {
         val base = layerBase[layer]
         for (k in 0 until layerWords[layer]) if (rev[base + k] != 0L) return false
@@ -128,22 +141,11 @@ internal class MddIncrementalState(
     private fun recomputeForward(state: PropagationState, i: Int, scratch: LongArray): Boolean {
         scratch.fill(0L)
         val d = state.intDomains[seq[i]]
-        val numN = numStatesPerLayer[i + 1]
-        val head = fwdHead[i]
-        val ptr = fwdPtr[i]
         forEachState(fwd, i, numStatesPerLayer[i]) { src ->
-            var k = head[src]
-            val e = head[src + 1]
-            while (k < e) {
-                owner.checkFiniteWork()
-                val p = ptr[k]
-                val lo = transitions[p + 1]
-                val hi = recordHi(p)
-                val dst = transitions[p + 2].toInt()
-                if (dst in 0 until numN && edgeMatches(d, lo, hi)) {
+            forEachEdge(i, src) { p, dst ->
+                if (edgeMatches(d, transitions[p + 1], recordHi(p))) {
                     scratch[dst ushr 6] = scratch[dst ushr 6] or (1L shl (dst and 63))
                 }
-                k++
             }
         }
         return writeLayer(fwd, i + 1, scratch)
@@ -280,18 +282,12 @@ internal class MddIncrementalState(
     // Returns false once `visit` does; the remaining states are then only charged.
     private inline fun allSupportedIntervals(i: Int, d: IntDomain, visit: (Long, Long) -> Boolean): Boolean {
         var open = true
-        val numN = numStatesPerLayer[i + 1]
-        val head = fwdHead[i]
-        val ptr = fwdPtr[i]
         forEachState(fwd, i, numStatesPerLayer[i]) { src ->
             if (!open) return@forEachState
-            for (k in head[src] until head[src + 1]) {
-                owner.checkFiniteWork()
-                val p = ptr[k]
+            forEachEdge(i, src) { p, dst ->
                 val lo = transitions[p + 1]
                 val hi = recordHi(p)
-                val dst = transitions[p + 2].toInt()
-                if (dst in 0 until numN && testBit(bwd, i + 1, dst) && edgeMatches(d, lo, hi) &&
+                if (testBit(bwd, i + 1, dst) && edgeMatches(d, lo, hi) &&
                     !visit(maxOf(lo, d.min), minOf(hi, d.max))
                 ) {
                     open = false
@@ -398,140 +394,40 @@ internal class MddIncrementalState(
 
     // Cost bounds from the min/max weighted path over live transitions, followed by an exact weight check
     // when the word and cost are both fixed and multiple distinct path weights exist.
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
     private fun tightenCost(state: PropagationState, ant: IntArray?): Boolean {
-        val reached = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
-        val minCost = Array(n + 1) { LongArray(numStatesPerLayer[it]) }
-        val maxCost = Array(n + 1) { LongArray(numStatesPerLayer[it]) }
-        if (initial in 0 until numStatesPerLayer[0]) {
-            reached[0][initial] = true
+        val weights = PathWeightExtrema(numStatesPerLayer)
+        if (initial in 0 until numStatesPerLayer[0]) weights.seed(0, initial)
+        forEachLiveEdge(state, { layer, src -> weights.reaches(layer, src) }) { layer, src, weight, dst ->
+            if (!weights.extend(layer, src, weight, layer + 1, dst)) return tightenCostBig(state, ant)
         }
-        for (i in 0 until n) {
-            owner.checkFiniteWork()
-            val d = state.intDomains[seq[i]]
-            val numN = numStatesPerLayer[i + 1]
-            val head = fwdHead[i]
-            val ptr = fwdPtr[i]
-            forEachState(fwd, i, numStatesPerLayer[i]) { src ->
-                if (!reached[i][src]) return@forEachState
-                val srcMin = minCost[i][src]
-                val srcMax = maxCost[i][src]
-                var k = head[src]
-                val e = head[src + 1]
-                while (k < e) {
-                    owner.checkFiniteWork()
-                    val p = ptr[k]
-                    val lo = transitions[p + 1]
-                    val hi = recordHi(p)
-                    val dst = transitions[p + 2].toInt()
-                    val ww = transitions[p + 3]
-                    if (dst in 0 until numN && testBit(fwd, i + 1, dst) && testBit(bwd, i + 1, dst) &&
-                        edgeMatches(d, lo, hi)
-                    ) {
-                        val nm = addExactOrNull(srcMin, ww)
-                        val nM = addExactOrNull(srcMax, ww)
-                        if (nm == null || nM == null) return tightenCostBig(state, ant)
-                        if (!reached[i + 1][dst]) {
-                            reached[i + 1][dst] = true
-                            minCost[i + 1][dst] = nm
-                            maxCost[i + 1][dst] = nM
-                        } else {
-                            if (nm < minCost[i + 1][dst]) minCost[i + 1][dst] = nm
-                            if (nM > maxCost[i + 1][dst]) maxCost[i + 1][dst] = nM
-                        }
-                    }
-                    k++
-                }
-            }
-        }
-        var hasAccept = false
-        var bestLo = 0L
-        var bestHi = 0L
-        val numN = numStatesPerLayer[n]
-        for (s in accepting) {
-            owner.checkFiniteWork()
-            if (s in 0 until numN && reached[n][s]) {
-                if (!hasAccept) {
-                    hasAccept = true
-                    bestLo = minCost[n][s]
-                    bestHi = maxCost[n][s]
-                } else {
-                    if (minCost[n][s] < bestLo) bestLo = minCost[n][s]
-                    if (maxCost[n][s] > bestHi) bestHi = maxCost[n][s]
-                }
-            }
-        }
-        if (!hasAccept) return false
-        if (!state.tightenIntMin(cost, bestLo, reason(state, COST, 1, ant))) return false
-        if (!state.tightenIntMax(cost, bestHi, reason(state, COST, 0, ant))) return false
+        val range = weights.rangeOver(n, accepting) { owner.checkFiniteWork() } ?: return false
+        if (!state.tightenIntMin(cost, range.min, reason(state, COST, 1, ant))) return false
+        if (!state.tightenIntMax(cost, range.max, reason(state, COST, 0, ant))) return false
         val costDomain = state.intDomains[cost]
-        if (bestLo < bestHi && costDomain.isFixed && allSeqFixed(state)) {
+        if (range.min < range.max && costDomain.isFixed && allSeqFixed(state)) {
             return canReachExactCost(state, costDomain.min)
         }
         return true
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
     private fun tightenCostBig(state: PropagationState, ant: IntArray?): Boolean {
-        val minCost = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
-        val maxCost = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
-        if (initial in 0 until numStatesPerLayer[0]) {
-            minCost[0][initial] = BIG_ZERO
-            maxCost[0][initial] = BIG_ZERO
+        val weights = WidePathWeightExtrema(numStatesPerLayer)
+        if (initial in 0 until numStatesPerLayer[0]) weights.seed(0, initial)
+        forEachLiveEdge(state, { layer, src -> weights.reaches(layer, src) }) { layer, src, weight, dst ->
+            weights.extend(layer, src, weight, layer + 1, dst)
         }
-        for (i in 0 until n) {
-            owner.checkFiniteWork()
-            val d = state.intDomains[seq[i]]
-            val numN = numStatesPerLayer[i + 1]
-            val head = fwdHead[i]
-            val ptr = fwdPtr[i]
-            forEachState(fwd, i, numStatesPerLayer[i]) { src ->
-                val srcMin = minCost[i][src] ?: return@forEachState
-                val srcMax = requireNotNull(maxCost[i][src])
-                var k = head[src]
-                val e = head[src + 1]
-                while (k < e) {
-                    owner.checkFiniteWork()
-                    val p = ptr[k]
-                    val lo = transitions[p + 1]
-                    val hi = recordHi(p)
-                    val dst = transitions[p + 2].toInt()
-                    if (dst in 0 until numN && testBit(fwd, i + 1, dst) && testBit(bwd, i + 1, dst) &&
-                        edgeMatches(d, lo, hi)
-                    ) {
-                        val bw = bigIntOf(transitions[p + 3])
-                        val nm = srcMin + bw
-                        val nM = srcMax + bw
-                        val prevMin = minCost[i + 1][dst]
-                        if (prevMin == null || nm < prevMin) minCost[i + 1][dst] = nm
-                        val prevMax = maxCost[i + 1][dst]
-                        if (prevMax == null || nM > prevMax) maxCost[i + 1][dst] = nM
-                    }
-                    k++
-                }
-            }
-        }
-        var bestLo: BigInt? = null
-        var bestHi: BigInt? = null
-        val numN = numStatesPerLayer[n]
-        for (s in accepting) {
-            owner.checkFiniteWork()
-            if (s !in 0 until numN) continue
-            val lo = minCost[n][s] ?: continue
-            val hi = requireNotNull(maxCost[n][s])
-            if (bestLo == null || lo < bestLo) bestLo = lo
-            if (bestHi == null || hi > bestHi) bestHi = hi
-        }
-        if (bestLo == null || bestHi == null) return false
-        if (bestLo > BIG_LONG_MAX || bestHi < BIG_LONG_MIN) return false
-        if (bestLo >= BIG_LONG_MIN && !state.tightenIntMin(cost, bestLo.toLongExact(), reason(state, COST, 1, ant))) {
-            return false
-        }
-        if (bestHi <= BIG_LONG_MAX && !state.tightenIntMax(cost, bestHi.toLongExact(), reason(state, COST, 0, ant))) {
-            return false
-        }
+        val range = weights.rangeOver(n, accepting) { owner.checkFiniteWork() } ?: return false
+        if (range.min > BIG_LONG_MAX || range.max < BIG_LONG_MIN) return false
+        if (range.min >= BIG_LONG_MIN &&
+            !state.tightenIntMin(cost, range.min.toLongExact(), reason(state, COST, 1, ant))
+        ) return false
+        if (range.max <= BIG_LONG_MAX &&
+            !state.tightenIntMax(cost, range.max.toLongExact(), reason(state, COST, 0, ant))
+        ) return false
         val costDomain = state.intDomains[cost]
-        if (bestLo < bestHi && costDomain.isFixed && allSeqFixed(state)) {
+        if (range.min < range.max && costDomain.isFixed && allSeqFixed(state)) {
             return canReachExactCostBig(state, bigIntOf(costDomain.min))
         }
         return true
@@ -542,73 +438,104 @@ internal class MddIncrementalState(
         return true
     }
 
-    // Exact path-sum reachability for a fixed word and fixed target cost, pruned by suffix extrema.
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
-    private fun canReachExactCost(state: PropagationState, target: Long): Boolean {
-        val bwdReached = Array(n + 1) { BooleanArray(numStatesPerLayer[it]) }
-        val minTo = Array(n + 1) { LongArray(numStatesPerLayer[it]) }
-        val maxTo = Array(n + 1) { LongArray(numStatesPerLayer[it]) }
-        for (s in accepting) {
+    // Visits the edges on a path from the start to an accepting state, layer by layer, out of the states [reached]
+    // accepts.
+    private inline fun forEachLiveEdge(
+        state: PropagationState,
+        reached: (layer: Int, src: Int) -> Boolean,
+        visit: (layer: Int, src: Int, weight: Long, dst: Int) -> Unit,
+    ) {
+        for (i in 0 until n) {
             owner.checkFiniteWork()
-            if (s in 0 until numStatesPerLayer[n] && testBit(fwd, n, s)) bwdReached[n][s] = true
-        }
-        for (i in n - 1 downTo 0) {
-            owner.checkFiniteWork()
-            val sym = state.intDomains[seq[i]].min
-            val numN = numStatesPerLayer[i + 1]
-            val head = fwdHead[i]
-            val ptr = fwdPtr[i]
+            val d = state.intDomains[seq[i]]
             forEachState(fwd, i, numStatesPerLayer[i]) { src ->
-                for (k in head[src] until head[src + 1]) {
-                    owner.checkFiniteWork()
-                    val p = ptr[k]
-                    val dst = transitions[p + 2].toInt()
-                    if (dst !in 0 until numN || !bwdReached[i + 1][dst] || sym !in transitions[p + 1]..recordHi(p)) {
-                        continue
-                    }
-                    val ww = transitions[p + 3]
-                    val nm = addExactOrNull(minTo[i + 1][dst], ww)
-                    val nM = addExactOrNull(maxTo[i + 1][dst], ww)
-                    if (nm == null || nM == null) return canReachExactCostBig(state, bigIntOf(target))
-                    if (!bwdReached[i][src]) {
-                        bwdReached[i][src] = true
-                        minTo[i][src] = nm
-                        maxTo[i][src] = nM
-                    } else {
-                        if (nm < minTo[i][src]) minTo[i][src] = nm
-                        if (nM > maxTo[i][src]) maxTo[i][src] = nM
+                if (!reached(i, src)) return@forEachState
+                forEachEdge(i, src) { p, dst ->
+                    if (testBit(fwd, i + 1, dst) && testBit(bwd, i + 1, dst) &&
+                        edgeMatches(d, transitions[p + 1], recordHi(p))
+                    ) {
+                        visit(i, src, transitions[p + 3], dst)
                     }
                 }
             }
         }
-        if (initial !in 0 until numStatesPerLayer[0] || !bwdReached[0][initial]) return false
-        if (target < minTo[0][initial] || target > maxTo[0][initial]) return false
-        var current = arrayOfNulls<LongHashSet>(numStatesPerLayer[0])
-        current[initial] = LongHashSet().apply { add(0L) }
+    }
+
+    // Visits the edges the fixed word takes, from the last layer to the first.
+    private inline fun forEachWordEdgeBackward(
+        state: PropagationState,
+        visit: (layer: Int, src: Int, weight: Long, dst: Int) -> Unit,
+    ) {
+        for (i in n - 1 downTo 0) {
+            owner.checkFiniteWork()
+            val sym = state.intDomains[seq[i]].min
+            forEachState(fwd, i, numStatesPerLayer[i]) { src ->
+                forEachEdge(i, src) { p, dst ->
+                    if (sym in transitions[p + 1]..recordHi(p)) visit(i, src, transitions[p + 3], dst)
+                }
+            }
+        }
+    }
+
+    private inline fun forEachLiveAccepting(visit: (Int) -> Unit) {
+        for (s in accepting) {
+            owner.checkFiniteWork()
+            if (s in 0 until numStatesPerLayer[n] && testBit(fwd, n, s)) visit(s)
+        }
+    }
+
+    // Whether the fixed word carries [target] from the initial state, whose weight set is [start], to an accepting
+    // state. [extend] continues a set over one edge.
+    private inline fun <reified S : Any> wordCarries(
+        state: PropagationState,
+        start: S,
+        extend: (weights: S, weight: Long, layer: Int, dst: Int, next: Array<S?>) -> Unit,
+        holdsTarget: (S) -> Boolean,
+    ): Boolean {
+        var current = arrayOfNulls<S>(numStatesPerLayer[0])
+        current[initial] = start
         for (i in 0 until n) {
             owner.checkFiniteWork()
             val sym = state.intDomains[seq[i]].min
-            val numN = numStatesPerLayer[i + 1]
-            val head = fwdHead[i]
-            val ptr = fwdPtr[i]
-            val next = arrayOfNulls<LongHashSet>(numN)
+            val next = arrayOfNulls<S>(numStatesPerLayer[i + 1])
             for (src in current.indices) {
                 val weights = current[src] ?: continue
-                for (k in head[src] until head[src + 1]) {
-                    owner.checkFiniteWork()
-                    val p = ptr[k]
-                    val dst = transitions[p + 2].toInt()
-                    if (dst !in 0 until numN || !bwdReached[i + 1][dst] || sym !in transitions[p + 1]..recordHi(p)) {
-                        continue
-                    }
-                    val ww = transitions[p + 3]
-                    val dstMin = minTo[i + 1][dst]
-                    val dstMax = maxTo[i + 1][dst]
+                forEachEdge(i, src) { p, dst ->
+                    if (sym in transitions[p + 1]..recordHi(p)) extend(weights, transitions[p + 3], i + 1, dst, next)
+                }
+            }
+            current = next
+        }
+        for (s in accepting) {
+            owner.checkFiniteWork()
+            val weights = (if (s in current.indices) current[s] else null) ?: continue
+            if (holdsTarget(weights)) return true
+        }
+        return false
+    }
+
+    // Exact path-sum reachability for a fixed word and fixed target cost, pruned by suffix extrema.
+    @Suppress("ReturnCount")
+    private fun canReachExactCost(state: PropagationState, target: Long): Boolean {
+        val suffix = PathWeightExtrema(numStatesPerLayer)
+        forEachLiveAccepting { suffix.seed(n, it) }
+        forEachWordEdgeBackward(state) { layer, src, weight, dst ->
+            if (suffix.reaches(layer + 1, dst) && !suffix.extend(layer + 1, dst, weight, layer, src)) {
+                return canReachExactCostBig(state, bigIntOf(target))
+            }
+        }
+        if (initial !in 0 until numStatesPerLayer[0] || !suffix.reaches(0, initial)) return false
+        if (target !in suffix.min(0, initial)..suffix.max(0, initial)) return false
+        return wordCarries(
+            state,
+            LongHashSet().apply { add(0L) },
+            extend = { weights, weight, layer, dst, next ->
+                if (suffix.reaches(layer, dst)) {
                     weights.forEach { w ->
                         owner.checkFiniteWork()
-                        val nw = addExactOrNull(w, ww)
-                        val lo = if (nw == null) null else addExactOrNull(nw, dstMin)
-                        val hi = if (nw == null) null else addExactOrNull(nw, dstMax)
+                        val nw = addExactOrNull(w, weight)
+                        val lo = if (nw == null) null else addExactOrNull(nw, suffix.min(layer, dst))
+                        val hi = if (nw == null) null else addExactOrNull(nw, suffix.max(layer, dst))
                         if (nw == null || lo == null || hi == null) {
                             return canReachExactCostBig(state, bigIntOf(target))
                         }
@@ -618,91 +545,38 @@ internal class MddIncrementalState(
                         }
                     }
                 }
-            }
-            current = next
-        }
-        for (s in accepting) {
-            owner.checkFiniteWork()
-            if (s in current.indices && current[s]?.contains(target) == true) return true
-        }
-        return false
+            },
+            holdsTarget = { it.contains(target) },
+        )
     }
 
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
+    @Suppress("ReturnCount")
     private fun canReachExactCostBig(state: PropagationState, target: BigInt): Boolean {
-        val minTo = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
-        val maxTo = Array(n + 1) { arrayOfNulls<BigInt>(numStatesPerLayer[it]) }
-        for (s in accepting) {
-            owner.checkFiniteWork()
-            if (s in 0 until numStatesPerLayer[n] && testBit(fwd, n, s)) {
-                minTo[n][s] = BIG_ZERO
-                maxTo[n][s] = BIG_ZERO
-            }
+        val suffix = WidePathWeightExtrema(numStatesPerLayer)
+        forEachLiveAccepting { suffix.seed(n, it) }
+        forEachWordEdgeBackward(state) { layer, src, weight, dst ->
+            if (suffix.reaches(layer + 1, dst)) suffix.extend(layer + 1, dst, weight, layer, src)
         }
-        for (i in n - 1 downTo 0) {
-            owner.checkFiniteWork()
-            val sym = state.intDomains[seq[i]].min
-            val numN = numStatesPerLayer[i + 1]
-            val head = fwdHead[i]
-            val ptr = fwdPtr[i]
-            forEachState(fwd, i, numStatesPerLayer[i]) { src ->
-                for (k in head[src] until head[src + 1]) {
-                    owner.checkFiniteWork()
-                    val p = ptr[k]
-                    val dst = transitions[p + 2].toInt()
-                    if (dst !in 0 until numN || sym !in transitions[p + 1]..recordHi(p)) continue
-                    val dstMin = minTo[i + 1][dst] ?: continue
-                    val dstMax = requireNotNull(maxTo[i + 1][dst])
-                    val bw = bigIntOf(transitions[p + 3])
-                    val nm = dstMin + bw
-                    val nM = dstMax + bw
-                    val prevMin = minTo[i][src]
-                    if (prevMin == null || nm < prevMin) minTo[i][src] = nm
-                    val prevMax = maxTo[i][src]
-                    if (prevMax == null || nM > prevMax) maxTo[i][src] = nM
-                }
-            }
-        }
-        if (initial !in 0 until numStatesPerLayer[0]) return false
-        val rootMin = minTo[0][initial] ?: return false
-        val rootMax = requireNotNull(maxTo[0][initial])
-        if (target < rootMin || target > rootMax) return false
-        var current = arrayOfNulls<HashSet<BigInt>>(numStatesPerLayer[0])
-        current[initial] = hashSetOf(BIG_ZERO)
-        for (i in 0 until n) {
-            owner.checkFiniteWork()
-            val sym = state.intDomains[seq[i]].min
-            val numN = numStatesPerLayer[i + 1]
-            val head = fwdHead[i]
-            val ptr = fwdPtr[i]
-            val next = arrayOfNulls<HashSet<BigInt>>(numN)
-            for (src in current.indices) {
-                val weights = current[src] ?: continue
-                for (k in head[src] until head[src + 1]) {
-                    owner.checkFiniteWork()
-                    val p = ptr[k]
-                    val dst = transitions[p + 2].toInt()
-                    if (dst !in 0 until numN || sym !in transitions[p + 1]..recordHi(p)) continue
-                    val dstMin = minTo[i + 1][dst] ?: continue
-                    val dstMax = requireNotNull(maxTo[i + 1][dst])
-                    val bw = bigIntOf(transitions[p + 3])
+        if (initial !in 0 until numStatesPerLayer[0] || !suffix.reaches(0, initial)) return false
+        if (target < suffix.min(0, initial) || target > suffix.max(0, initial)) return false
+        return wordCarries(
+            state,
+            hashSetOf(BIG_ZERO),
+            extend = { weights, weight, layer, dst, next ->
+                if (suffix.reaches(layer, dst)) {
+                    val wide = bigIntOf(weight)
                     for (w in weights) {
                         owner.checkFiniteWork()
-                        val nw = w + bw
-                        if (nw + dstMin <= target && target <= nw + dstMax) {
+                        val nw = w + wide
+                        if (nw + suffix.min(layer, dst) <= target && target <= nw + suffix.max(layer, dst)) {
                             val bucket = next[dst] ?: HashSet<BigInt>().also { next[dst] = it }
                             bucket.add(nw)
                         }
                     }
                 }
-            }
-            current = next
-        }
-        for (s in accepting) {
-            owner.checkFiniteWork()
-            if (s in current.indices && current[s]?.contains(target) == true) return true
-        }
-        return false
+            },
+            holdsTarget = { it.contains(target) },
+        )
     }
 
     // A pruned position's reason, or the cost bound's (argument 1 for the lower bound), recorded lazily.

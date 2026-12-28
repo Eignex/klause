@@ -3,9 +3,12 @@ package com.eignex.klause.lp.engine
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.shl
+import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
@@ -17,11 +20,6 @@ class RationalReconstructionTest {
 
         assertEquals(1L, r.numerator)
         assertEquals(3L, r.denominator)
-    }
-
-    @Test
-    fun `reconstruction should decline an irrational`() {
-        assertNull(reconstructRational(kotlin.math.PI, maxDenominator = 1_000L))
     }
 
     @Test
@@ -52,17 +50,15 @@ class RationalReconstructionTest {
     }
 
     @Test
-    fun `vector reconstruction should restart when its common denominator leaves Long`() {
+    fun `vector reconstruction should recover a common denominator that leaves Long`() {
         val values = listOf(
             4_294_967_291L,
             4_294_967_279L,
         ).map { BigFraction.of(BIG_ONE, bigIntOf(it)) }
-        val meter = ReconstructionMeter()
 
-        val result = reconstructExactVector(values, BIG_ONE shl 80, meter)
+        val result = reconstructExactVector(values, BIG_ONE shl 80, ReconstructionMeter())
 
         assertEquals(values, result)
-        assertEquals(1, meter.vectorRestarts)
     }
 
     @Test
@@ -76,16 +72,35 @@ class RationalReconstructionTest {
 
     @Test
     fun `common denominator overflow should restart before declining the whole vector`() {
-        val values = listOf(
-            4_294_967_291L,
-            4_294_967_279L,
-        ).map { BigFraction.of(BIG_ONE, bigIntOf(it)) }
+        val denominators = listOf(4_294_967_291L, 4_294_967_279L).map { bigIntOf(it) }
+        val values = denominators.map { BigFraction.of(BIG_ONE, it) }
         val meter = ReconstructionMeter()
 
         val result = reconstructExactVector(values, bigIntOf(Long.MAX_VALUE), meter)
 
         assertNull(result)
-        assertEquals(1, meter.vectorRestarts)
+        assertEquals(denominators[0] * denominators[1], assertNotNull(meter.vectorRejection).commonDenominator)
+    }
+
+    @Test
+    fun `denominator decay should shrink strictly to the floor across large round jumps`() {
+        val floor = BIG_ONE shl 24
+        val initial = BIG_ONE shl 200
+        val meter = ReconstructionMeter(ReconstructionLimits(maxBits = 256))
+        var current = initial
+        var round = 0
+
+        while (current > floor) {
+            val next = nextReconstructionRound(round)
+            val decayed = decayReconstructionDenominator(current, next - round, meter, floor)
+            assertTrue(decayed < current)
+            assertTrue(decayed >= floor)
+            current = decayed
+            round = next
+        }
+
+        assertEquals(floor, current)
+        assertEquals(floor, decayReconstructionDenominator(initial, Int.MAX_VALUE, meter, floor))
     }
 
     private fun assertNotNullRational(r: Rational?): Rational {

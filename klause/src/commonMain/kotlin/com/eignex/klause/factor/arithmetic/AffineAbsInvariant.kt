@@ -60,9 +60,7 @@ internal class AffineAbsInvariant(factor: Abs) : RescoredInvariant() {
                 for (target in listOf(floorDiv(numerator, coefficient), ceilDiv(numerator, coefficient)).distinct()) {
                     if (!target.fitsLong()) continue
                     val value = state.rootDomains[variable].clamp(target.toLongExact())
-                    if (value != state.assignment.intValue(variable) && score(state, variable, value) <= before) {
-                        sink.addChannelingIntSet(state, variable, value)
-                    }
+                    sink.propose(state, variable, value, before)
                 }
             }
         }

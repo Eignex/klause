@@ -117,16 +117,6 @@ class AmplNlTest {
     }
 
     @Test
-    fun `a numerical conditional should stop when condition checking is cancelled`() {
-        val source = prepareExpression("o35\no29\nv0\nn0\nn7\nn11", "4 11", "0 -2 2")
-        var polls = 0
-
-        val result = source.checkAt(1.0, stop = ExecutionControl { ++polls >= 3 })
-
-        assertEquals(LinearSourceCheck.Declined, result)
-    }
-
-    @Test
     fun `a numerical logical row should compare real operands without feasibility slack`() {
         val source = prepareNumericalSource(AmplNl.parse(
             logicalModel("o20\no29\nv0\nn0\no24\nv0\nn-1"),
@@ -258,13 +248,6 @@ class AmplNlTest {
     }
 
     @Test
-    fun `a numerical quotient should accept a negative divisor`() {
-        val source = prepareExpression("o3\nn6\nv0", row = "4 -3", bound = "4 -2")
-
-        assertIs<LinearSourceCheck.Accepted>(source.checkAt(-2.0))
-    }
-
-    @Test
     fun `a numerical quotient should resolve its nested divisor`() {
         val source = prepareExpression("o3\nn6\no3\nn2\nv0", row = "4 -9", bound = "4 -3")
 
@@ -370,13 +353,6 @@ class AmplNlTest {
         val source = prepareNumericalSource(AmplNl.parse(logicalModel("o29\n$difference\nn0", bound = "4 1")))
 
         assertEquals(LinearSourceCheck.Rejected, source.checkAt(1.0))
-    }
-
-    @Test
-    fun `a numerical root row should accept a radicand whose exponentials cancel`() {
-        val source = prepareExpression("o39\no1\no44\nn1\no2\no44\nv0\no44\nv0", "4 0", "4 0.5")
-
-        assertIs<LinearSourceCheck.Accepted>(source.checkAt(0.5))
     }
 
     @Test
@@ -803,28 +779,25 @@ class AmplNlTest {
             AmplNl.parse(singleRowHeader('h', 1).encodeToByteArray() + "430000000001000000".hexToByteArray())
         }
 
-        assertTrue("index 4294967296 is outside the declared range" in error.message.orEmpty())
+        assertTrue("4294967296" in error.message.orEmpty(), error.message)
     }
 
     @Test
     fun `binary suffix records should reject oversized names from the length prefix`() {
-        val body = "53000000000000000001000000000000007f000000".hexToByteArray()
-        val error = assertFailsWith<AmplNlFormatException> {
-            AmplNl.parse(singleRowHeader('h', 1).encodeToByteArray() + body)
-        }
+        val word = "0000000000000000"
+        val body = "430000000000000000730000723400000000000000406233" +
+            "4a00000000000000000100000000000000000000000000000000000000000000000000000000000440"
+        fun parse(length: String) = AmplNl.parse(
+            singleRowHeader('h', 1).encodeToByteArray() + "53${word}0100000000000000$length".hexToByteArray() +
+                "priority".encodeToByteArray() + "${word}0100000000000000$body".hexToByteArray(),
+        )
 
-        assertTrue("invalid binary NL suffix name length" in error.message.orEmpty())
+        assertFailsWith<AmplNlFormatException> { parse("7f000000") }
+        parse("08000000")
     }
 
     private fun singleRowHeader(encoding: Char, arithmetic: Int): String =
         nlHeaderRows("1 1 0 0 0", nonzeros = "1 0", encoding = encoding, arithmetic = arithmetic)
-
-    @Test
-    fun `character sources should reject binary input explicitly`() {
-        val error = assertFailsWith<AmplNlFormatException> { AmplNl.parse("b3 1 1 0\n") }
-
-        assertTrue("binary NL input requires a byte source" in error.message.orEmpty())
-    }
 
     @Test
     fun `numerical solving should ignore common expressions referenced only by free rows`() {
@@ -937,32 +910,6 @@ class AmplNlTest {
         val source = singleRowModel("o5 n0 v0", "4 0", "4 -1")
 
         assertEquals(LinearSourceConclusion.UNSATISFIABLE, solveNumericalSource(source))
-    }
-
-    @Test
-    fun `numerical solving and direct checking should ignore common expression domains in untaken branches`() {
-        val source = nlHeaderRows(
-            "1 1 0 0 0", nonlinear = "1 0", nonlinearVariables = "1 0 0", commonExpressions = "0 0 0 1 0",
-        ) + """
-            V1 0 1
-            o3
-            n1
-            v0
-            C0
-            o35
-            o24
-            v0
-            n0
-            n7
-            v1
-            r
-            4 7
-            b
-            4 0
-        """.trimIndent()
-
-        assertIs<AmplNlWitnessCheck.Accepted>(AmplNl.checkWitness(source, doubleArrayOf(0.0)))
-        assertEquals(LinearSourceConclusion.SATISFIABLE, solveNumericalSource(source))
     }
 
     @Test

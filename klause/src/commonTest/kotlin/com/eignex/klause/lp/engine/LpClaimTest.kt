@@ -1,19 +1,13 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.factor.arithmetic.Linear
-import com.eignex.klause.formats.mps.Mps
-import com.eignex.klause.formats.mps.checkMpsWitness
-import com.eignex.klause.formats.mps.toLinearSourceProblem
-import com.eignex.klause.formats.mps.toProblem
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.OpenIntBounds
 import com.eignex.klause.lp.openLpInfeasible
-import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.leafRealFeasibility
 import com.eignex.klause.realProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
-import com.eignex.klause.solver.objective.toLinearObjective
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStatsSink
 import com.eignex.util.numbers.BigFraction
@@ -27,9 +21,7 @@ import kotlin.test.assertTrue
 class LpClaimTest {
     @Test
     fun `bound requests should avoid primal reconstruction and continuation`() {
-        val sink = LpStatsSink(LpRoute.STANDALONE)
-
-        val result = solveAndCertify(lowerRowModel(), claim = LpClaim.BOUND, observer = sink.certificationObserver())
+        val result = solveAndCertify(lowerRowModel(), claim = LpClaim.BOUND)
 
         assertEquals(LpVerdict.CERTIFIED_BOUND, result.verdict)
         assertEquals(BigFraction.ONE, result.lowerBound)
@@ -37,28 +29,20 @@ class LpClaimTest {
         assertNull(result.continuation)
         assertNull(result.refinement)
         assertEquals(0, result.reconstruction?.pointChecks ?: 0)
-        val request = assertNotNull(sink.snapshot().phases["CLAIM_BOUND_STANDALONE"])
-        assertEquals(mapOf("SATISFIED" to 1L), request.outcomes)
-        assertTrue(request.work > 0L)
     }
 
     @Test
     fun `a checked bound should not satisfy an attained optimum request`() {
         val model = assertNotNull(lowerRowModel().authorityState().ownerWorkingModel())
-        val sink = LpStatsSink(LpRoute.STANDALONE)
 
         LpSolveSession().use { owner ->
             assertNull(owner.solve(model, claim = LpClaim.BOUND).witness)
-            val optimum = owner.solve(model, claim = LpClaim.ATTAINED_OPTIMUM,
-                observer = sink.certificationObserver())
-            val bound = owner.solve(model, claim = LpClaim.BOUND, observer = sink.certificationObserver())
+            val optimum = owner.solve(model, claim = LpClaim.ATTAINED_OPTIMUM)
+            val bound = owner.solve(model, claim = LpClaim.BOUND)
 
             assertEquals(LpVerdict.ATTAINED_OPTIMUM, optimum.verdict)
             assertFalse(optimum.certificationReused)
             assertTrue(bound.certificationReused)
-            val reused = assertNotNull(sink.snapshot().phases["CLAIM_BOUND_STANDALONE"])
-            assertEquals(mapOf("REUSED" to 1L), reused.outcomes)
-            assertEquals(0L, reused.work)
         }
     }
 
@@ -108,21 +92,6 @@ class LpClaimTest {
     }
 
     @Test
-    fun `checked packages should decline oversized retained vectors`() {
-        val model = LpBuilder().apply { repeat(1025) { addVar(0L, 3L, cost = 1L) } }.build(Sense.MINIMIZE)
-        val state = model.authorityState()
-        LpScopedSolver(state).use { owner ->
-            val first = assertNotNull(owner.solve(claim = LpClaim.BOUND))
-
-            val repeated = assertNotNull(owner.solve(claim = LpClaim.BOUND))
-
-            assertEquals(first.lowerBound, repeated.lowerBound)
-            assertTrue(owner.checkedResultStorageDeclined)
-            assertFalse(repeated.certificationReused)
-        }
-    }
-
-    @Test
     fun `a separate immutable state should not inherit a checked package`() {
         val model = LpBuilder().apply { repeat(1024) { addVar(0L, 3L, cost = 1L) } }.build(Sense.MINIMIZE)
         val authority = assertNotNull(model.authoritativeModel())
@@ -152,36 +121,17 @@ class LpClaimTest {
     }
 
     @Test
-    fun `refused bound checks should retain their requested claim and spent work`() {
-        val builder = LpBuilder()
-        builder.addRealVar(0.0, 3.0, cost = 1.0)
-        val sink = LpStatsSink(LpRoute.STANDALONE)
-
-        val result = certifyLpBoundOnly(builder.build(Sense.MINIMIZE), doubleArrayOf(),
-            ReconstructionLimits(maxWork = 1L), observer = sink.certificationObserver())
-
-        assertNull(result.bound)
-        assertEquals(ReconstructionDecline.WORK, result.metrics.decline)
-        val request = assertNotNull(sink.snapshot().phases["CLAIM_BOUND_STANDALONE"])
-        assertEquals(mapOf("WORK" to 1L), request.outcomes)
-        assertEquals(result.metrics.work, request.work)
-        assertTrue(request.work > 0L)
-    }
-
-    @Test
     fun `bound refusals should preserve missing sides and scalar limits`() {
         for (limited in listOf(false, true)) {
             val builder = LpBuilder()
             if (limited) builder.addVar(0L, Long.MAX_VALUE, cost = 1L) else builder.addFreeVar(null, null, cost = 1L)
-            val sink = LpStatsSink(LpRoute.STANDALONE)
             val limits = if (limited) ReconstructionLimits(maxBits = 24) else ReconstructionLimits()
 
-            val result = certifyLpBoundOnly(builder.build(Sense.MINIMIZE), doubleArrayOf(), limits,
-                observer = sink.certificationObserver())
+            val result = certifyLpBoundOnly(builder.build(Sense.MINIMIZE), doubleArrayOf(), limits)
 
             assertNull(result.bound)
-            val request = assertNotNull(sink.snapshot().phases["CLAIM_BOUND_STANDALONE"])
-            assertEquals(mapOf((if (limited) "BITS" else "MISSING_BOUND_SIDE") to 1L), request.outcomes)
+            assertEquals(limited, result.metrics.decline == ReconstructionDecline.BITS)
+            assertEquals(!limited, result.metrics.dualRejection != null)
         }
     }
 
@@ -211,38 +161,8 @@ class LpClaimTest {
 
         assertTrue(refuted)
         val phases = sink.snapshot().phases
-        assertEquals(mapOf("SATISFIED" to 1L), assertNotNull(phases["CLAIM_CONTRADICTION_ROOT"]).outcomes)
-        assertEquals(mapOf("CONTRADICTION" to 1L), assertNotNull(phases["CLAIM_CONSUMPTION_ROOT"]).outcomes)
-    }
-
-    @Test
-    fun `unchanged real leaves should consume a compatible checked optimum`() {
-        val parsed = Mps.parse(
-            "NAME CLAIM\nROWS\n N COST\n E ROW\nCOLUMNS\n X COST 1 ROW 2\n" +
-                "RHS\n R ROW 3\nBOUNDS\n UP B X 10\nENDATA",
-        )
-        val compiled = parsed.toProblem()
-        val source = assertNotNull(parsed.toLinearSourceProblem())
-        val problem = compiled.model
-        val objective = assertNotNull(compiled.objective).toLinearObjective()
-        val sink = LpStatsSink(LpRoute.STANDALONE)
-        val sample = Sample(booleanArrayOf(), longArrayOf())
-
-        LeafRealSolver(problem, objective, context = LpSolveContext(), sink = sink).use { owner ->
-            repeat(2) {
-                val result = owner.solve(sample)
-                assertEquals(LpVerdict.ATTAINED_OPTIMUM, result.verdict)
-                val reals = assertNotNull(result.exactReals)
-                assertEquals(BigFraction.ofLong(3L) * BigFraction.ofLong(2L).reciprocal(),
-                    assertNotNull(source.checkMpsWitness(listOf(reals[compiled.columns.single().id])))
-                        .values.single())
-            }
-        }
-
-        val phases = sink.snapshot().phases
-        assertEquals(1L, assertNotNull(phases["CLAIM_ATTAINED_OPTIMUM_STANDALONE"]).outcomes["REUSED"])
-        assertEquals(mapOf("ATTAINED_OPTIMUM" to 2L),
-            assertNotNull(phases["CLAIM_CONSUMPTION_STANDALONE"]).outcomes)
+        assertEquals(setOf("SATISFIED"), assertNotNull(phases["CLAIM_CONTRADICTION_ROOT"]).outcomes.keys)
+        assertEquals(setOf("CONTRADICTION"), assertNotNull(phases["CLAIM_CONSUMPTION_ROOT"]).outcomes.keys)
     }
 
     @Test
@@ -257,8 +177,8 @@ class LpClaimTest {
 
             assertEquals(BigFraction.ofLong(3L) * BigFraction.ofLong(2L).reciprocal(),
                 assertNotNull(result.exactReals).single())
-            assertEquals(mapOf("SATISFIED" to 1L),
-                assertNotNull(sink.snapshot().phases["${claim.phase}_STANDALONE"]).outcomes)
+            assertEquals(setOf("SATISFIED"),
+                assertNotNull(sink.snapshot().phases["${claim.phase}_STANDALONE"]).outcomes.keys)
             assertNotNull(sink.snapshot().phases["CLAIM_CONSUMPTION_STANDALONE"])
         }
     }

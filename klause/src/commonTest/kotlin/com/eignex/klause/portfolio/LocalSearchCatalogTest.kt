@@ -14,9 +14,31 @@ class LocalSearchCatalogTest {
     }
 
     @Test
-    fun `clausal optimization should retain its general local search leader`() {
-        val recipes = LocalSearchCatalog.diverse(Kind.COP, 1, ProblemClass.Sat)
+    fun `clausal optimization should lead with Boolean local search recipes`() {
+        val recipes = LocalSearchCatalog.diverse(Kind.COP, 2, ProblemClass.Sat)
 
-        assertEquals("cbls/fixed", recipes.single().label)
+        assertEquals(listOf("probsat/plain", "probsat-bandit/fixed"), recipes.map { it.label })
+    }
+
+    @Test
+    fun `mixed integer models should pair CBLS with adaptive break walk and jump moves`() {
+        for (kind in Kind.entries) {
+            val recipes = LocalSearchCatalog.diverse(kind, 3, ProblemClass.MixedInteger)
+
+            assertEquals(
+                listOf("cbls/fixed", "probsat-bandit/fixed", "fjump/fixed"),
+                recipes.map { it.label },
+            )
+        }
+    }
+
+    @Test
+    fun `scored mixed integer portfolio should retain CBLS variants when linear ratchet is absent`() {
+        val scenario = PortfolioScenario.sequential(Kind.COP)
+        val facts = ProblemFacts.assumed(Kind.COP, ProblemClass.MixedInteger, linearObjective = false)
+
+        val local = PortfolioComposition.compose(scenario, facts).filterIsInstance<LocalSearchWorkerConfig>()
+
+        assertEquals(listOf("cbls/fixed", "cbls-plateau/ils-basin"), local.map { it.label })
     }
 }

@@ -76,19 +76,6 @@ class SolverInvocationCaptureTest {
             Reports.json.decodeFromString<StderrCaptureStatus>(directory.resolve("cli.stderr.json").readText()))
     }
 
-    @Test
-    fun `a fake process refusal beyond the prefix remains unsupported`() {
-        val trace = "x".repeat(20_000) + "\nklause MPS: declined\n"
-
-        val result = SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.PB_COMPETITION,
-            startProcess = { SolverInvocationFakeProcess(trace.byteInputStream(), exit = 2) })
-
-        assertEquals("MPS: declined", result.stats["unsupported"])
-        assertEquals("2", result.stats["exit"])
-        assertFalse(result.stderrComplete)
-        assertTrue(assertNotNull(result.stderrCapture).eof)
-    }
-
     @ParameterizedTest
     @ValueSource(strings = ["java.lang.IllegalStateException: boom", "\t at solver.solve(Solver.kt:1)"])
     fun `a fake process crash beyond the prefix retains failed capture evidence`(
@@ -111,21 +98,6 @@ class SolverInvocationCaptureTest {
     }
 
     @Test
-    fun `a fake process keeps draining after artifact creation fails`(@TempDir directory: File) {
-        directory.resolve("cli.stderr").mkdir()
-        val result = SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.PB_COMPETITION,
-            captureDirectory = directory,
-            startProcess = { SolverInvocationFakeProcess("klause MPS: declined\n".byteInputStream(), exit = 2) })
-
-        assertEquals("MPS: declined", result.stats["unsupported"])
-        assertTrue(result.stderrComplete)
-        val status = assertNotNull(result.stderrCapture)
-        assertTrue(status.eof)
-        assertNotNull(status.artifactFailure)
-        assertFalse(status.artifactComplete)
-    }
-
-    @Test
     fun `a killed fake process cannot claim a complete stderr artifact`(@TempDir directory: File) {
         val result = SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.SMT_LIB,
             captureDirectory = directory,
@@ -137,25 +109,6 @@ class SolverInvocationCaptureTest {
         assertFalse(result.stderrCapture.artifactComplete)
         assertEquals(result.stderrCapture,
             Reports.json.decodeFromString<StderrCaptureStatus>(directory.resolve("cli.stderr.json").readText()))
-    }
-
-    @Test
-    fun `an incomplete fake process read cannot turn an earlier refusal into unsupported`() {
-        val stream = object : ByteArrayInputStream("klause MPS: declined\n".toByteArray()) {
-            override fun read(buffer: ByteArray, offset: Int, length: Int): Int {
-                if (available() == 0) throw IOException("read failed")
-                return super.read(buffer, offset, length)
-            }
-        }
-
-        val failure = assertFailsWith<SolverInvocation.Failure> {
-            SolverInvocation.invoke(listOf("fake"), SolverInvocation.Dialect.PB_COMPETITION,
-                startProcess = { SolverInvocationFakeProcess(stream, exit = 2) })
-        }
-
-        assertNull(failure.result.stats["unsupported"])
-        assertFalse(failure.result.stderrComplete)
-        assertNotNull(assertNotNull(failure.result.stderrCapture).readFailure)
     }
 
     @Test

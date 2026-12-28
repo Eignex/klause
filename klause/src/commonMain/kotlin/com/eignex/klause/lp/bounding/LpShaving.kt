@@ -21,6 +21,9 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.isAtLeast
+import com.eignex.klause.util.isAtMost
+import com.eignex.klause.util.sumDown
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -122,60 +125,47 @@ internal fun LpEngine.redundantConstraintReductions(token: ExecutionControl): Re
     val maxIters = boundingTuning.shaveMaxIters
     for (i in problem.factors.indices) {
         if (probes >= maxIters || token()) break
-        val f = problem.factors[i]
-        when (f) {
-            is Linear -> {
-                if (f.isPlainIntegerRow) {
-                    val relation = f.op
-                    if (relation == LinearOp.NE) continue
-                    val row = f.integerConstants ?: continue
-                    probes++
-                    val others = othersThan(i)
-                    val a = LongArray(problem.numIntVars)
-                    for (k in f.vars.indices) a[f.vars[k]] += row.coeff(k)
-                    val b = row.bound.toDouble()
-                    val redundant = when (relation) {
-                        LinearOp.LE -> safeMax(others, a, token)?.let { it <= b } ?: false
-                        LinearOp.GE -> safeMin(others, a, token)?.let { it >= b } ?: false
-                        LinearOp.EQ -> {
-                            val mx = safeMax(others, a, token)
-                            mx != null && mx <= b && (safeMin(others, a, token)?.let { it >= b } ?: false)
-                        }
-                    }
-                    if (redundant) {
-                        removed.add(i)
-                        removedCount++
-                    }
-                } else if (f.isUnconditional && f.isIntegerOnly && f.isRange) {
-                    val storage = f.storage as? LinearStorage.Int64 ?: continue
-                    val interval = storage.accepted as? LinearRowSet.Interval<Long> ?: continue
-                    val lo = interval.lower
-                    val hi = interval.upper
-                    if (lo == null && hi == null) continue
-                    probes++
-                    val others = othersThan(i)
-                    val a = LongArray(problem.numIntVars)
-                    val coeffs = storage.coefficients.toLongArray()
-                    for (k in f.vars.indices) a[f.vars[k]] += coeffs[k]
-                    val hiBound = hi?.toDouble()
-                    val loBound = lo?.toDouble()
-                    val hiRedundant = hiBound != null && (safeMax(others, a, token)?.let { it <= hiBound } ?: false)
-                    val loRedundant = loBound != null && (safeMin(others, a, token)?.let { it >= loBound } ?: false)
-                    if (!hiRedundant && !loRedundant) continue
-                    removed.add(i)
-                    val dropAll = (lo == null || loRedundant) && (hi == null || hiRedundant)
-                    if (dropAll) {
-                        removedCount += if (lo != null && hi != null && lo != hi) 2 else 1
-                    } else if (hiRedundant && lo != null) {
-                        replacements.add(Linear(coeffs, f.vars, LinearOp.GE, lo))
-                        removedCount++
-                    } else if (loRedundant && hi != null) {
-                        replacements.add(Linear(coeffs, f.vars, LinearOp.LE, hi))
-                        removedCount++
-                    }
-                }
-            }
-            else -> continue
+        val f = problem.factors[i] as? Linear ?: continue
+        val plain = f.isPlainIntegerRow
+        val lo: Long?
+        val hi: Long?
+        val coeffs: LongArray
+        if (plain) {
+            if (f.op == LinearOp.NE) continue
+            val row = f.integerConstants ?: continue
+            lo = row.bound.takeIf { f.op != LinearOp.LE }
+            hi = row.bound.takeIf { f.op != LinearOp.GE }
+            coeffs = LongArray(f.vars.size) { row.coeff(it) }
+        } else if (f.isUnconditional && f.isIntegerOnly && f.isRange) {
+            val storage = f.storage as? LinearStorage.Int64 ?: continue
+            val interval = storage.accepted as? LinearRowSet.Interval<Long> ?: continue
+            lo = interval.lower
+            hi = interval.upper
+            if (lo == null && hi == null) continue
+            coeffs = storage.coefficients.toLongArray()
+        } else {
+            continue
+        }
+        probes++
+        val others = othersThan(i)
+        val a = LongArray(problem.numIntVars)
+        for (k in f.vars.indices) a[f.vars[k]] += coeffs[k]
+        val hiRedundant = hi != null && (safeMax(others, a, token)?.isAtMost(hi) ?: false)
+        // A plain row goes whole or stays, so its lower side is not probed once the upper one binds.
+        if (plain && hi != null && !hiRedundant) continue
+        val loRedundant = lo != null && (safeMin(others, a, token)?.isAtLeast(lo) ?: false)
+        if (!hiRedundant && !loRedundant) continue
+        val dropAll = (lo == null || loRedundant) && (hi == null || hiRedundant)
+        if (plain && !dropAll) continue
+        removed.add(i)
+        if (dropAll) {
+            removedCount += if (lo != null && hi != null && lo != hi) 2 else 1
+        } else if (hiRedundant && lo != null) {
+            replacements.add(Linear(coeffs, f.vars, LinearOp.GE, lo))
+            removedCount++
+        } else if (loRedundant && hi != null) {
+            replacements.add(Linear(coeffs, f.vars, LinearOp.LE, hi))
+            removedCount++
         }
     }
     return RedundantReduction(removed, replacements, removedCount)
@@ -228,7 +218,7 @@ private fun LpEngine.certifiedMinimum(relaxation: LpRelaxation, token: Execution
         }
     } ?: return null
     val lower = objectiveLowerBound(relaxation.model, result.duals, rootCertificationObserver()) ?: return null
-    return lower + relaxation.objectiveConstant.toDouble()
+    return sumDown(lower, relaxation.objectiveConstant)
 }
 
 private fun LpEngine.safeMin(prob: Problem, coeffs: LongArray, token: ExecutionControl): Double? {
@@ -249,15 +239,19 @@ private fun LpEngine.safeMin(prob: Problem, coeffs: LongArray, token: ExecutionC
 private fun LpEngine.safeMax(prob: Problem, coeffs: LongArray, token: ExecutionControl): Double? =
     safeMin(prob, LongArray(coeffs.size) { -coeffs[it] }, token)?.let { -it }
 
+private inline fun builtOrNull(build: () -> LpRelaxation): LpRelaxation? = try {
+    build()
+} catch (_: CheckedLongOverflowException) {
+    null
+} catch (_: LpAssemblyCancelled) {
+    null
+}
+
 // Builds from the declared domains without the O(span) bake, for pre-bake OBBT on wide domains.
 private fun LpEngine.safeMinNoBake(coeffs: LongArray, token: ExecutionControl): Double? {
-    val relaxation = try {
+    val relaxation = builtOrNull {
         primalRelaxer(LinearObjective(intCoefficients = coeffs)).buildPreBake(RootDomains(problem), token)
-    } catch (_: CheckedLongOverflowException) {
-        return null
-    } catch (_: LpAssemblyCancelled) {
-        return null
-    }
+    } ?: return null
     if (relaxation.model.n == 0 || token()) return null
     return certifiedMinimum(relaxation, token)
 }
@@ -324,13 +318,7 @@ internal fun LpEngine.rootInfeasible(token: ExecutionControl): Boolean {
 internal fun LpEngine.rootLpInfeasibleNoBake(token: ExecutionControl): Boolean {
     val relaxer = lpRelaxer ?: return false
     if (token()) return false
-    val model = try {
-        relaxer.buildPreBake(RootDomains(problem), token).model
-    } catch (_: CheckedLongOverflowException) {
-        return false
-    } catch (_: LpAssemblyCancelled) {
-        return false
-    }
+    val model = builtOrNull { relaxer.buildPreBake(RootDomains(problem), token) }?.model ?: return false
     if (model.n == 0 || token()) return false
     val simplex = newTableauCutSolver(
         model,
@@ -387,13 +375,7 @@ internal fun LpEngine.rootRelaxationSize(): RootRelaxationSize? {
     if (params.cancellation()) return null
     val session = PropagationSession(problem, params.cancellation)
     if (session.isUnsatAtRoot || session.fixpointCancelled || params.cancellation()) return null
-    val model = try {
-        relaxer.build(session, cancellation = params.cancellation).model
-    } catch (_: CheckedLongOverflowException) {
-        return null
-    } catch (_: LpAssemblyCancelled) {
-        return null
-    }
+    val model = builtOrNull { relaxer.build(session, cancellation = params.cancellation) }?.model ?: return null
     return RootRelaxationSize(model.n, model.m, (model.doubleView?.colPtr ?: model.csc.colPtr)[model.n])
 }
 

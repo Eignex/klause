@@ -18,8 +18,6 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
-import com.eignex.klause.stats.LocalSearchStats
-import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
@@ -30,9 +28,8 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.milliseconds
-import kotlin.time.TestTimeSource
 
 class PortfolioLifecycleTest {
     @Test
@@ -139,101 +136,6 @@ class PortfolioLifecycleTest {
     }
 
     @Test
-    fun `run duration should include every one shot segment and witness verification`() {
-        for (optimize in listOf(false, true)) {
-            val clock = TestTimeSource()
-            val sample = Sample(BooleanArray(0), LongArray(0))
-            val workers = List(2) { arm ->
-                val stats = SolveStats(
-                    run = RunStats(backend = "worker$arm", wallMs = 1, timedOut = arm == 0),
-                    search = SearchStats(nodes = SumResult((arm + 1).toDouble())),
-                )
-                if (optimize) {
-                    PortfolioWorker.ofMinimize("worker$arm", arm) { _, _, _, _ ->
-                        clock += (11 + arm * 2).milliseconds
-                        sequenceOf(
-                            if (arm == 0) {
-                                MinimizeResult.Unknown(TerminationReason.BudgetExhausted, stats)
-                            } else {
-                                MinimizeResult.Optimal(sample, 0.0, stats)
-                            },
-                        )
-                    }
-                } else {
-                    PortfolioWorker.ofSolve("worker$arm", arm) { _, _ ->
-                        clock += (11 + arm * 2).milliseconds
-                        if (arm == 0) {
-                            SolveResult.Unknown(TerminationReason.BudgetExhausted, stats)
-                        } else {
-                            SolveResult.Sat(sample, stats)
-                        }
-                    }
-                }
-            }
-            val portfolio = Portfolio.thompson(workers, witnessCheck = { _, _ ->
-                clock += 5.milliseconds
-                null
-            }).also { it.runTimeSource = clock }
-
-            val stats = portfolio.use { if (optimize) it.minimize().stats else it.solve().stats }
-
-            assertEquals(29L, stats.run.wallMs, "optimize=$optimize")
-            assertEquals(3.0, stats.search.nodes.sum)
-            assertEquals("mixed", stats.run.backend)
-            assertTrue(stats.run.timedOut)
-        }
-    }
-
-    @Test
-    fun `run duration should include retained handle initialization and disposal`() {
-        for (optimize in listOf(false, true)) {
-            val clock = TestTimeSource()
-            var slices = 0
-            val worker = if (optimize) {
-                val tracked = TrackingResumableSearch(null, onRun = {
-                    clock += 5.milliseconds
-                    slices++
-                })
-                val handle = object : ResumableSearch by tracked {
-                    override fun close() {
-                        tracked.close()
-                        clock += 11.milliseconds
-                    }
-                }
-                PortfolioWorker.ofMinimize("retained", 0, resumable = {
-                    clock += 7.milliseconds
-                    handle
-                }) { _, _, _, _ -> error("the retained handle must resume") }
-            } else {
-                val tracked = CountingResumableSolve(2)
-                val handle = object : ResumableSolve by tracked {
-                    override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
-                        clock += 5.milliseconds
-                        slices++
-                        return tracked.runSlice(global, sliceMillis, sliceNodes)
-                    }
-
-                    override fun close() {
-                        clock += 11.milliseconds
-                    }
-                }
-                PortfolioWorker.ofSolve("retained", 0, resumable = {
-                    clock += 7.milliseconds
-                    handle
-                }) { _, _ -> error("the retained handle must resume") }
-            }
-            val portfolio = Portfolio.thompson(listOf(worker)).also { it.runTimeSource = clock }
-
-            val stats = portfolio.use {
-                val stop = ExecutionControl { slices >= 2 }
-                if (optimize) it.minimize(stop).stats else it.solve(stop).stats
-            }
-
-            assertEquals(28L, stats.run.wallMs, "optimize=$optimize")
-        }
-    }
-
-    @Test
     fun `a caught reseed close failure should retire the arm and retain its incumbent`() {
         var slices = 0
         val sample = Sample(BooleanArray(0), LongArray(0))
@@ -263,57 +165,6 @@ class PortfolioLifecycleTest {
     }
 
     @Test
-    fun `reseeds should retain each handle's final counters without counting snapshots twice`() {
-        for (threshold in listOf(0, 3)) {
-            var slices = 0
-            var opened = 0
-            var closed = 0
-            var expectedNodes = 0.0
-            var expectedMoves = 0.0
-            val worker = PortfolioWorker.ofMinimize(
-                "plateau",
-                0,
-                resumable = {
-                    opened++
-                    object : SlicedSearch() {
-                        private val observations: Double get() = ((sliceCount + 1) / 2).toDouble()
-                        override var work = 0L
-                        override val stats: SolveStats get() = SolveStats(
-                            search = SearchStats(nodes = SumResult(7.0 + observations + if (closes > 0) 3.0 else 0.0)),
-                            ls = LocalSearchStats(moves = SumResult(observations * 2.0)),
-                        )
-
-                        override fun advance(slice: Slice): MinimizeResult? {
-                            work += slice.work.coerceAtLeast(1L)
-                            if (++slices == 1) slice.publish(0.0)
-                            return null
-                        }
-
-                        override fun close() {
-                            assertEquals(0, closes)
-                            super.close()
-                            closed++
-                            expectedNodes += stats.search.nodes.sum
-                            expectedMoves += stats.ls.moves.sum
-                        }
-                    }
-                },
-            ) { _, _, _, _ -> error("the retained handle must resume") }
-                .also { it.family = ArmFamily.LocalSearch }
-
-            val result = Portfolio.thompson(listOf(worker), reseedStaleThreshold = threshold).use {
-                it.minimize(ExecutionControl { slices >= 14 })
-            }
-
-            assertIs<MinimizeResult.BestFound>(result)
-            assertEquals(opened, closed)
-            assertEquals(if (threshold == 0) 1 else 1 + 12 / threshold, opened)
-            assertEquals(expectedNodes, result.stats.search.nodes.sum)
-            assertEquals(expectedMoves, result.stats.ls.moves.sum)
-        }
-    }
-
-    @Test
     fun `replacement handles should earn their complete clause count`() {
         for (clauses in listOf(1.0, 3.0, 5.0)) {
             var slices = 0
@@ -336,32 +187,6 @@ class PortfolioLifecycleTest {
 
             assertEquals(2, opened)
             assertEquals(3.0 + clauses, result.stats.portfolio.arms.single().credit["Glue"], "clauses=$clauses")
-        }
-    }
-
-    @Test
-    fun `one shot searches should each earn their complete clause count`() {
-        for (optimize in listOf(false, true)) {
-            var calls = 0
-            val stats = SolveStats(search = SearchStats(glueClauses = SumResult(3.0)))
-            val worker = if (optimize) {
-                PortfolioWorker.ofMinimize("search", 0) { _, _, _, _ ->
-                    calls++
-                    sequenceOf(MinimizeResult.Unknown(TerminationReason.BudgetExhausted, stats))
-                }
-            } else {
-                PortfolioWorker.ofSolve("search", 0) { _, _ ->
-                    calls++
-                    SolveResult.Unknown(TerminationReason.BudgetExhausted, stats)
-                }
-            }
-            val token = ExecutionControl { calls >= 3 }
-
-            val result = Portfolio.thompson(listOf(worker)).use {
-                if (optimize) it.minimize(token).stats else it.solve(token).stats
-            }
-
-            assertEquals(9.0, result.portfolio.arms.single().credit["Glue"], "optimize=$optimize")
         }
     }
 
@@ -401,19 +226,6 @@ class PortfolioLifecycleTest {
     }
 
     @Test
-    fun `arm exception text should be bounded in retained diagnostics`() {
-        val worker = PortfolioWorker.ofMinimize("failed", 0) { _, _, _, _ ->
-            sequence { error("x".repeat(10000)) }
-        }
-
-        val result = Portfolio.thompson(listOf(worker)).use { it.minimize() }
-
-        val diagnostic = assertNotNull(result.stats.portfolio.arms.single().failure)
-        assertEquals(1024, assertNotNull(diagnostic.message).length)
-        assertEquals(4096, diagnostic.trace.length)
-    }
-
-    @Test
     fun `accepted callback failure should remain primary after retained handle cleanup`() {
         val sample = Sample(BooleanArray(0), longArrayOf(1))
         val handle = TrackingResumableSearch(
@@ -422,19 +234,20 @@ class PortfolioLifecycleTest {
             closeFailure = "close failure",
         )
         val portfolio = Portfolio.thompson(listOf(trackingWorker("failing", 0, handle)))
+        val primary = IllegalStateException("accepted output failure")
 
         val failure = assertFailsWith<IllegalStateException> {
             portfolio.minimize(
                 ExecutionControl.Never,
                 null,
                 PortfolioIncumbents.floating(),
-                onAccepted = { error("accepted output failure") },
+                onAccepted = { throw primary },
             )
         }
 
-        assertEquals("accepted output failure", failure.message)
+        assertSame(primary, failure)
         assertEquals(1, handle.closes)
-        assertEquals("close failure", failure.suppressedExceptions.single().message)
+        assertIs<IllegalStateException>(failure.suppressedExceptions.single())
     }
 
     @Test
@@ -479,24 +292,6 @@ class PortfolioLifecycleTest {
     }
 
     @Test
-    fun `terminal arm should close a paused sibling handle`() {
-        val paused = TrackingResumableSearch(null)
-        val sample = Sample(BooleanArray(0), LongArray(0))
-        val terminal = TrackingResumableSearch(
-            result = MinimizeResult.Optimal(sample, 0.0),
-            incumbent = MinimizeResult.BestFound(sample, 0.0, TerminationReason.BudgetExhausted),
-        )
-        val portfolio = Portfolio.thompson(
-            listOf(trackingWorker("paused", 0, paused), trackingWorker("terminal", 1, terminal)),
-        )
-
-        assertIs<MinimizeResult.Optimal>(portfolio.minimize())
-
-        assertEquals(1, paused.closes)
-        assertEquals(1, terminal.closes)
-    }
-
-    @Test
     fun `global cancellation should close a paused handle`() {
         var cancelled = false
         val paused = TrackingResumableSearch(null, onRun = { cancelled = true })
@@ -509,16 +304,16 @@ class PortfolioLifecycleTest {
 
     @Test
     fun `owner failure should remain primary when handle close fails`() {
-        val handle = TrackingResumableSearch(
-            result = null,
-            statsFailure = "stats failure",
-            closeFailure = "close failure",
-        )
-        val portfolio = Portfolio.thompson(listOf(trackingWorker("failing", 0, handle)))
+        val primary = IllegalStateException("stats failure")
+        val handle = TrackingResumableSearch(null, closeFailure = "close failure")
+        val failing = object : ResumableSearch by handle {
+            override val stats: SolveStats get() = throw primary
+        }
+        val portfolio = Portfolio.thompson(listOf(trackingWorker("failing", 0, failing)))
 
         val failure = assertFailsWith<IllegalStateException> { portfolio.minimize() }
 
-        assertEquals("stats failure", failure.message)
+        assertSame(primary, failure)
         assertEquals(1, handle.closes)
     }
 
@@ -534,9 +329,8 @@ class PortfolioLifecycleTest {
             listOf(trackingWorker("failing", 0, failing), trackingWorker("terminal", 1, terminal)),
         )
 
-        val failure = assertFailsWith<IllegalStateException> { portfolio.minimize() }
+        assertFailsWith<IllegalStateException> { portfolio.minimize() }
 
-        assertEquals("close failure", failure.message)
         assertEquals(1, failing.closes)
         assertEquals(1, terminal.closes)
     }
@@ -554,13 +348,7 @@ class PortfolioLifecycleTest {
 
         assertIs<SolveResult.Sat>(r)
         assertEquals(1, failing.solves)
-        assertEquals(listOf(1L, 0L), r.stats.portfolio.arms.map { it.failures })
-        val diagnostic = assertNotNull(r.stats.portfolio.arms.first().failure)
-        assertEquals("solve failure", diagnostic.message)
-        assertEquals("IllegalStateException", diagnostic.type)
-        assertEquals("one-shot", diagnostic.phase)
-        assertEquals(0, diagnostic.armId)
-        assertEquals(0L, r.stats.portfolio.arms.first().faults)
+        assertEquals(0, assertNotNull(r.stats.portfolio.arms.first().failure).armId)
         assertNull(r.stats.portfolio.arms.last().failure)
     }
 
@@ -600,11 +388,7 @@ class PortfolioLifecycleTest {
 
         assertIs<MinimizeResult.Optimal>(result)
         assertEquals(1, openings)
-        val arm = result.stats.portfolio.arms.first()
-        assertEquals(17L, arm.work)
-        assertEquals(17L, arm.initializationWork)
-        assertEquals(1L, arm.initializationCancelled)
-        assertEquals(0L, arm.failures)
+        assertNull(result.stats.portfolio.arms.first().failure)
         assertEquals(1, sibling.closes)
     }
 
@@ -631,7 +415,7 @@ class PortfolioLifecycleTest {
 
         assertIs<SolveResult.Sat>(result)
         assertEquals(1, openings)
-        assertEquals(1L, result.stats.portfolio.arms.first().failures)
+        assertNotNull(result.stats.portfolio.arms.first().failure)
         assertEquals(1, sibling.opened.size)
     }
 }

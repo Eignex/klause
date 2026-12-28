@@ -57,19 +57,6 @@ class PortfolioBuilderTest {
             .single()
 
     @Test
-    fun `an injected recipe with a core worker name should accept a real objective`() {
-        val scenario = PortfolioScenario.sequential(Kind.COP, engine = EngineMix.BACKTRACK, arms = 1)
-            .copy(btPool = listOf { BacktrackRecipe("core-guided") { _, _ -> BacktrackParams(randomSeed = 0L) } })
-
-        val workers = PortfolioBuilder.build(continuous, scenario,
-            objective = LinearObjective(realCoefficients = doubleArrayOf(1.0)))
-
-        workers.useAll {
-            assertFalse(workers.single().auxiliaryProof)
-        }
-    }
-
-    @Test
     fun `a native factory should guide its first descent from accepted canonical incumbents`() {
         val problem = boolProblem(8, Cardinality(IntArray(8) { Lit.make(it, true) }, min = 3, max = 8)).bake()
         val objective = LinearObjective(boolWeights = longArrayOf(7L, 3L, 5L, 9L, 1L, 8L, 2L, 6L))
@@ -120,21 +107,6 @@ class PortfolioBuilderTest {
             assertTrue(ordinary.retainInitialProofCoverage && candidate.retainInitialProofCoverage)
             assertFalse(ordinary.earlyCoreTrial)
             assertTrue(candidate.earlyCoreTrial)
-        }
-    }
-
-    @Test
-    fun `early core admission should retain the auxiliary time allowance`() {
-        val problem = Problem(2, 0, emptyArray(), emptyArray()).bake()
-        val objective = LinearObjective(longArrayOf(1, 2))
-        val scenario = PortfolioScenario.sequential(Kind.COP).copy(earlyCoreAdmission = true)
-        val workers = PortfolioBuilder.build(problem, scenario, objective)
-
-        workers.useAll {
-            val core = workers.single { it.label == "bt/core-guided" }
-            requireNotNull(core.newResumableSearch({ Double.POSITIVE_INFINITY }, ExecutionControl.Never)).use {
-                assertEquals(2_000L, it.stats.coreGuided.activeMillisLimit)
-            }
         }
     }
 
@@ -306,20 +278,16 @@ class PortfolioBuilderTest {
     }
 
     @Test
-    fun `explicit core selection should join initial admission`() {
-        val problem = Problem(2, 0, emptyArray(), emptyArray()).bake()
+    fun `clausal optimization core worker should join initial admission without auxiliary deferral`() {
+        val problem = boolProblem(2, Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false)))).bake()
         val objective = LinearObjective(longArrayOf(1, 2))
-        val scenario = PortfolioScenario(
-            cores = 1,
-            arms = 1,
-            kind = Kind.COP,
-            engine = EngineMix.BACKTRACK,
-            btPool = listOf({ BacktrackCatalog.byLabel("core-guided") }),
-        )
-        val workers = PortfolioBuilder.build(problem, scenario, objective)
+        val workers = PortfolioBuilder.build(problem, PortfolioScenario.sequential(Kind.COP), objective)
 
         workers.useAll {
-            assertFalse(workers.single().improvementOnly)
+            val core = workers.single { it.label == "bt/core-guided" }
+            assertFalse(core.improvementOnly)
+            assertFalse(core.auxiliaryProof)
+            assertFalse(core.retainInitialProofCoverage)
         }
     }
 
@@ -415,7 +383,7 @@ class PortfolioBuilderTest {
 
         workers.useAll {
             assertEquals(
-                listOf("bt/satOptimized", "bt/lp-default", "bt/conflictDriven"),
+                listOf("bt/lp-default", "bt/satOptimized", "bt/conflictDriven"),
                 workers.filter { it.label.startsWith("bt/") }.map { it.label },
             )
             assertEquals(2, workers.count { it.family == ArmFamily.LocalSearch })

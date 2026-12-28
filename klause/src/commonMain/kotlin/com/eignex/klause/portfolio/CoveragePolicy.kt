@@ -13,6 +13,7 @@ internal class CoveragePolicy(
     private val baseSliceWork = settings.slices.baseWork
     private val initialProbeWork = settings.slices.probeWork
     private val minShares = settings.minShares
+    private val preIncumbentShares = settings.preIncumbentShares
     private val armNanos = LongArray(workers.size)
     private val activeSince = arrayOfNulls<TimeMark>(workers.size)
     private val armWork = DoubleArray(workers.size)
@@ -27,7 +28,7 @@ internal class CoveragePolicy(
     private var incumbentElapsed: DoubleArray? = null
 
     private val reservedBudget = settings.continuationBudget.takeIf {
-        settings.reserveByNodeBudget && minShares.isNotEmpty()
+        settings.reserveByNodeBudget && (minShares.isNotEmpty() || preIncumbentShares.isNotEmpty())
     }
     private val armNodeCharges = reservedBudget?.let { LongArray(workers.size) }
     private var totalNodeCharges = 0L
@@ -104,12 +105,16 @@ internal class CoveragePolicy(
     }
 
     fun owedArm(eligibleArms: List<Int>, improving: Boolean): Int? {
-        if (minShares.isEmpty() || (improving && settings.reserveBeforeIncumbentOnly)) return null
+        val activeMain = minShares.isNotEmpty() && !(improving && settings.reserveBeforeIncumbentOnly)
+        val activePre = preIncumbentShares.isNotEmpty() && !improving
+        if (!activeMain && !activePre) return null
         var owed: Int? = null
         var deficit = 0.0
         for (arm in eligibleArms) {
             if (!roster.free(arm)) continue
-            val share = minShares[arm]
+            val share = (if (activeMain) minShares[arm] else 0.0) +
+                (if (activePre) preIncumbentShares[arm] else 0.0)
+            if (share <= 0.0) continue
             val short = when {
                 workScheduled -> share * chargedWork - armWork[arm]
                 armNodeCharges != null -> share * totalNodeCharges - armNodeCharges[arm]
@@ -151,10 +156,15 @@ internal class CoveragePolicy(
         }
         val free = complete.filter { !roster.busy(it) }
         if (free.isEmpty()) return null
+        val proofPeers = active.count {
+            val worker = workers[it]
+            worker.family == ArmFamily.Backtrack && !worker.improvementOnly && worker.permitsSourceProofs
+        }.coerceAtLeast(complete.size)
         val elapsed = active.associateWith { (elapsedNanos(it) - baseline[it]).coerceAtLeast(0.0) }
-        // Retained exhaustive traversal can close a proof without earning a progress signal.
-        // Fund it throughout the incumbent epoch so a long competing segment cannot consume its catch-up time.
-        val owed = elapsed.values.sum() * IMPROVEMENT_PROOF_SHARE / complete.size
+        // Retained exhaustive traversal can close a proof without earning a progress signal. Divide the proof
+        // share across all active complete proof workers so a lone non-restarting arm cannot monopolize half
+        // the run ahead of restarting proof peers.
+        val owed = elapsed.values.sum() * IMPROVEMENT_PROOF_SHARE / proofPeers
         return free.minBy { elapsed.getValue(it) }.takeIf { elapsed.getValue(it) < owed }
     }
 }

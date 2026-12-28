@@ -26,16 +26,8 @@ internal fun openLpInfeasible(
     if (constraints.isEmpty()) return false
     // Nothing open: the ordinary search already decides the real model.
     if (openBounds.none { it.lo == null || it.hi == null }) return false
-    val cb = openColumns(builderOf(), openBounds)
-    for (f in constraints) {
-        val rel = relationOfLinear(f) ?: continue
-        val constants = f.integerConstants ?: continue
-        val cols = IntArray(f.vars.size) { cb.col[f.vars[it]] }
-        val vals = LongArray(f.vars.size) { constants.coeff(it) }
-        cb.builder.addRow(cols, vals, rel, constants.bound)
-    }
     val model = try {
-        cb.builder.build(Sense.MINIMIZE)
+        openRelaxation(openBounds, constraints).builder.build(Sense.MINIMIZE)
     } catch (_: CheckedLongOverflowException) {
         return false
     }

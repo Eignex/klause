@@ -6,6 +6,9 @@ import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.LpEmphasis
+import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.meta.coreguided.CoreRefinementMode
 import com.eignex.klause.portfolio.EngineMix
 import com.eignex.klause.portfolio.Kind
@@ -28,8 +31,8 @@ internal fun weightedCoreDefaultScenario(
 ): PortfolioScenario {
     if (cancellation() || objective == null || scenario.cores != 1 || scenario.kind != Kind.COP ||
         scenario.engine != EngineMix.MIXED || scenario.explicitArms || options.explicitArms ||
-        scenario.arms != PortfolioScenario.DEFAULT_ARMS || scenario.btPool != null || scenario.lsPool != null ||
-        scenario.btEdit != null || scenario.annotationArm != null || scenario.diagnosticWorkLimit != null ||
+        scenario.arms != PortfolioScenario.DEFAULT_ARMS || scenario.customArms ||
+        scenario.diagnosticWorkLimit != null ||
         scenario.earlyCoreAdmission || scenario.coreRefinement != CoreRefinementMode.AUTO
     ) return scenario
     val reader = options.bound
@@ -41,24 +44,36 @@ internal fun weightedCoreDefaultScenario(
         objective.constant == Long.MIN_VALUE || abs(objective.constant) > WEIGHTED_CORE_SCALAR_MAGNITUDE
     ) return scenario
     var entriesLeft = WEIGHTED_CORE_ENTRIES
+    var hasPseudoBoolean = false
+    var allUnconditional = true
     for (factor in problem.factors) {
         if (cancellation.stoppedAfter()) return scenario
         val entries = when (factor) {
             is Clause -> factor.literals.size.toLong()
             is Cardinality -> factor.literals.size.toLong()
-            is ReifiedCardinality -> factor.literalCount.toLong() + 1L
+            is ReifiedCardinality -> {
+                allUnconditional = false
+                factor.literalCount.toLong() + 1L
+            }
             is PseudoBoolean -> {
                 if (factor.integerConstants == null) return scenario
+                hasPseudoBoolean = true
                 factor.literals.size.toLong()
             }
             is ReifiedPseudoBoolean -> {
                 if (factor.integerConstants == null) return scenario
+                allUnconditional = false
                 factor.literals.size.toLong() + 1L
             }
             else -> return scenario
         }
         if (entries > entriesLeft) return scenario
         entriesLeft -= entries
+    }
+    if (hasPseudoBoolean && allUnconditional &&
+        LpConfig(LpEmphasis.DEFAULT).cappedUnder(scenario.lpCeiling).resolved(LpTechnique.BOUNDING)
+    ) {
+        return scenario
     }
     // Bound the entire objective's absolute coefficient sum, including its constant, so the
     // early exact-integer core trial can compare scalar incumbent costs without rounding loss.

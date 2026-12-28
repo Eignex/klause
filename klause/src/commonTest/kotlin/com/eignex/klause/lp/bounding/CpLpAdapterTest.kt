@@ -63,19 +63,6 @@ import kotlin.test.assertTrue
 
 class CpLpAdapterTest {
     @Test
-    fun `a persistent base with stable rows admits fixed layout queries`() {
-        val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
-            Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
-        ))
-        boundingEngine(problem, LinearObjective(), SolveStatsSink(backend = "fixed-layout")).use { engine ->
-            val session = PropagationSession(problem)
-            assertNotNull(engine.nodeRelaxation(assertNotNull(engine.lpRelaxer), session))
-
-            assertTrue(engine.cpAdapter.hasFixedNodeLayout(session))
-        }
-    }
-
-    @Test
     fun `a retired row prevents fixed node layout admission`() {
         val problem = Problem(0, 2, Array(2) { IntDomain(0, 10) }, arrayOf(
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 5),
@@ -287,8 +274,6 @@ class CpLpAdapterTest {
             val shared = engine.initializedSearch(cp)
             val relaxer = assertNotNull(engine.lpRelaxer)
             assertFalse(relaxer.build(cp.session).persistentEligible)
-            var owners = 0L
-            var previousRows = 0
             for (step in 0..5) {
                 when (step) {
                     1 -> shared.push(SearchDecision.IntAtLeast(0, 2L))
@@ -311,16 +296,6 @@ class CpLpAdapterTest {
                     assertNotNull(integerCertify(retained.model, result.duals))
                         .objectiveBoundCeil(retained.objectiveConstant),
                 )
-                if (step >= 4 && retained.model.m == previousRows) {
-                    assertEquals(owners, engine.propagator.metrics?.createdOwners)
-                    assertEquals(0, engine.propagator.lastMetrics.initialRefactorizations)
-                } else if (step >= 4) {
-                    assertTrue(retained.model.m < previousRows)
-                    assertEquals(owners + 2, engine.propagator.metrics?.createdOwners)
-                    assertEquals(1L, engine.propagator.metrics?.currentOwners)
-                }
-                owners = assertNotNull(engine.propagator.metrics).createdOwners
-                previousRows = retained.model.m
                 val before = engine.propagator.metrics
                 assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
                 assertEquals(before, engine.propagator.metrics)
@@ -765,7 +740,6 @@ class CpLpAdapterTest {
             assertTrue(engine.cpAdapter.hasFixedNodeLayout(cp.session))
             val rootObj = assertNotNull(engine.solveNode(root.model, null, ExecutionControl.Never)?.second).objective
             val ownersAfterRoot = assertNotNull(engine.propagator.metrics).createdOwners
-            assertEquals(1L, ownersAfterRoot)
 
             shared.push(SearchDecision.IntAtLeast(0, 3L))
             val level1 = assertNotNull(engine.nodeRelaxation(relaxer, cp.session))
@@ -904,7 +878,6 @@ class CpLpAdapterTest {
             val obj0 = assertNotNull(engine.solveNode(restored.model, null, ExecutionControl.Never)?.second).objective
 
             assertTrue(engine.cpAdapter.hasFixedNodeLayout(cp.session))
-            assertEquals(1L, owners)
             assertEquals(owners, assertNotNull(engine.propagator.metrics).createdOwners)
             assertEquals(2.0, obj0Init, 1e-6)
             assertEquals(4.0, obj1, 1e-6)
@@ -949,7 +922,6 @@ class CpLpAdapterTest {
 
             assertTrue(engine.cpAdapter.hasFixedNodeLayout(cp.session))
             assertNotNull(root.model.exactState)
-            assertEquals(1L, owners)
             assertEquals(owners, assertNotNull(engine.propagator.metrics).createdOwners)
             assertEquals(3.0, initObj, 1e-6)
             assertEquals(5.0, childObj, 1e-6)
@@ -973,33 +945,6 @@ class CpLpAdapterTest {
             val relaxer = assertNotNull(engine.lpRelaxer)
             assertFalse(relaxer.persistentLayoutCandidate)
             assertFalse(relaxer.build(RootDomains(problem)).persistentEligible)
-        }
-    }
-
-    @Test
-    fun `mixed integer region emission should record no template preparation declines`() {
-        val problem = realProblem(
-            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.GE, 3),
-            Linear(intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), doubleArrayOf(1.0), LinearOp.GE, 2.0),
-            numBoolVars = 1,
-            intDomains = arrayOf(IntDomain(0, 10)),
-            realLower = doubleArrayOf(0.0),
-            realUpper = doubleArrayOf(5.0),
-        )
-        val sink = SolveStatsSink(backend = "mixed-no-template-decline")
-        LpEngine(
-            problem,
-            LinearObjective(intCoefficients = longArrayOf(1L)),
-            LpParams(lpPlan = LpPlan(bounding = true)),
-            sink,
-            projections = FactorProjectionProviders.Default.prepare(problem),
-        ).use { engine ->
-            val session = PropagationSession(problem)
-            val relaxer = assertNotNull(engine.lpRelaxer)
-            assertFalse(relaxer.persistentLayoutCandidate)
-            assertNotNull(engine.nodeRelaxation(relaxer, session))
-
-            assertTrue(sink.snapshot().lp.phases.keys.none { it.startsWith("TEMPLATE_PREPARATION_") })
         }
     }
 

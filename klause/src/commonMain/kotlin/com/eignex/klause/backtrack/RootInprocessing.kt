@@ -107,7 +107,7 @@ internal class RootSimplificationPass(
         budget: InprocessingBudget,
         admitNewWork: Boolean,
     ) {
-        if (session.problem.numBoolVars == 0 || session.explanationState.boolPinOrder.isEmpty()) {
+        if (session.numBoolVars == 0 || session.explanationState.boolPinOrder.isEmpty()) {
             budget.note("NoBooleanFacts")
             return
         }
@@ -493,7 +493,7 @@ internal class RootProbingPass(
                 budget.note("EndpointEligible")
                 if (atMost) domain.min else domain.max
             } else {
-                if (variable < session.problem.numBoolVars) {
+                if (variable < session.numBoolVars) {
                     if (session.boolValue(variable) != null) {
                         if (mirrored != null) mirroredLiteral = -1
                         continue
@@ -501,7 +501,7 @@ internal class RootProbingPass(
                 } else if (!session.canProbeRootAtom(variable) || budget.truth(literal) != null) continue
                 0L
             }
-            val capture = !endpoint && variable < session.problem.numBoolVars &&
+            val capture = !endpoint && variable < session.numBoolVars &&
                 implications.reserve(params, budget)
             val pins = session.explanationState.boolPinOrder.size
             attempted++
@@ -571,7 +571,7 @@ internal class RootProbingPass(
         else session.boundGeLit(integer, bound, false)
         if (session.rootProbeVariableCount > atomSpace) {
             // Conservatively charge parallel registry buffers and threshold-index growth.
-            val atoms = session.rootProbeVariableCount - session.problem.numBoolVars
+            val atoms = session.rootProbeVariableCount - session.numBoolVars
             session.chargeInprocessingWork(16L * atoms)
         }
         return unit
@@ -586,8 +586,10 @@ internal class RootProbingPass(
         val start = session.work
         val token = ExecutionControl { session.work - start >= limit }
         val retracting = session.retractingListener
+        val phaseSink = session.flatBoolPhaseSink
         // Speculative retractions must not overwrite phases saved by ordinary search.
         session.retractingListener = null
+        session.flatBoolPhaseSink = null
         return try {
             session.withCancellation(token) {
                 action()
@@ -602,6 +604,7 @@ internal class RootProbingPass(
             }
         } finally {
             session.retractingListener = retracting
+            session.flatBoolPhaseSink = phaseSink
         }
     }
 }

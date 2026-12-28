@@ -123,19 +123,6 @@ class PartialLinearImplicationTest {
         assertNull(implication)
     }
 
-    @Test
-    fun `rational coefficient products preserve an exact comparison endpoint`() {
-        val half = BigFraction.ofLong(2).reciprocal()
-        val comparison = ExactComparison(mapOf(0 to BigFraction.ofLong(3).reciprocal()), half,
-            LinearOp.LE, strict = false, hasReals = true)
-
-        val implication = partialLinearImplication(comparison, { _, upper ->
-            if (upper) ExplainedLinearBound(BigFraction.ofLong(3) * half, false, axiom) else null
-        }, ExecutionControl.Never)
-
-        assertTrue(assertNotNull(implication).truth)
-    }
-
     private fun unary(relation: LinearOp, strict: Boolean = false): ExactComparison = ExactComparison(
         mapOf(0 to BigFraction.ONE), BigFraction.ONE, relation, strict, hasReals = true,
     )

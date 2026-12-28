@@ -12,11 +12,8 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.times
 
 internal class ExactMixedBoundedRow(
     val coefficients: Map<Int, BigFraction>,
@@ -216,11 +213,8 @@ private class MutableMixedRow(
     }
 
     fun integerize(realColumns: Int, integerColumns: Int) {
-        var denominator = BIG_ONE
-        for ((column, value) in coefficients) {
-            if (column !in realColumns until realColumns + integerColumns) continue
-            denominator = (denominator * value.den) / denominator.gcd(value.den)
-        }
+        val tail = coefficients.filterKeys { it in realColumns until realColumns + integerColumns }
+        val denominator = checkNotNull(commonRowDenominator(tail.values))
         if (denominator == BIG_ONE) return
         val factor = BigFraction.of(denominator, BIG_ONE)
         for ((column, value) in coefficients.toMap()) this[column] = value * factor

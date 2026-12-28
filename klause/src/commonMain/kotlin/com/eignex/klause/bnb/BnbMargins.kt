@@ -120,6 +120,11 @@ internal const val POLISH_GRADIENT_DECREASE: Double = 1e-8
 // polish to be accepted (avoids accepting rounding-noise steps along flat manifolds).
 internal const val POLISH_OBJECTIVE_IMPROVE_TOL: Double = 1e-9
 
+// Armijo sufficient-decrease slope for damped backtracking Newton steps in spatial point polish (1/5 of
+// `polishRequiredDecrease`, standard c1 = 0.1): when a full Newton step overshoots curved nonconvex constraints,
+// a halved step `alpha` is accepted once the residual drops by at least `POLISH_DAMPED_DECREASE_FRACTION * alpha`.
+internal const val POLISH_DAMPED_DECREASE_FRACTION: Double = 0.1
+
 // Relative safety padding for incumbent-cutoff FBBT in numerical spatial B&B: widens `c^T x + d <= cutoff`
 // outward by at least `max(feasibilityTolerance, SPATIAL_CUTOFF_FBBT_REL_MARGIN * max(1, |cutoff|))` so
 // binary64 objective evaluation and row-propagation rounding never prune an improving or tolerance-optimal point.
@@ -135,3 +140,27 @@ internal const val SPATIAL_GLOBAL_TANGENT_MIN_ANCHOR_GAP: Double = 5e-2
 
 internal fun spatialCutoffFbbtMargin(cutoff: Double, feasibilityTolerance: Double): Double =
     maxOf(feasibilityTolerance, SPATIAL_CUTOFF_FBBT_REL_MARGIN * maxOf(1.0, abs(cutoff)))
+
+// Violation threshold below which numerical spatial local search treats its live point as feasible and
+// invokes source checking: follows `spatialViolationTolerance` directly.
+internal fun spatialLsViolationTolerance(feasibilityTolerance: Double): Double =
+    spatialViolationTolerance(feasibilityTolerance)
+
+// Minimum relative improvement over the standing global checked incumbent required for a budgeted mixed-mode
+// numerical LS arm to earn an additional work grant, preventing micro-noise steps from consuming B&B nodes.
+internal const val SPATIAL_LS_GLOBAL_IMPROVE_REL_TOL: Double = 1e-4
+
+// Floating-point comparison tolerance for numerical spatial local search violation scores and polish drops,
+// avoiding noise-driven ties and degenerate zero-progress steps.
+internal const val SPATIAL_LS_SCORE_TOL: Double = 1e-12
+
+// Secondary objective tie-break weight applied during infeasible constraint repair in numerical spatial LS
+// so moves with equal violation reduction prefer better objective direction.
+internal const val SPATIAL_LS_OBJ_TIE_WEIGHT: Double = 1e-6
+
+// Relative violation-drop margin required for a tabu move in numerical spatial LS to satisfy aspiration.
+internal const val SPATIAL_LS_ASPIRATION_REL_MARGIN: Double = 1e-9
+
+// Relative safety margin above the standing objective cutoff before numerical spatial LS skips a redundant
+// source verification check on an estimated non-improving candidate.
+internal const val SPATIAL_LS_CUTOFF_SKIP_REL_MARGIN: Double = 1e-9

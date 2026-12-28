@@ -2,16 +2,15 @@ package com.eignex.klause.bench.lab
 
 import com.eignex.lab.bench.BenchRequest
 import com.eignex.lab.bench.BenchStatus
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
-import org.junit.jupiter.params.ParameterizedTest
-import org.junit.jupiter.params.provider.ValueSource
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFailsWith
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FixedWorkSatAdapterTest {
@@ -30,16 +29,6 @@ class FixedWorkSatAdapterTest {
         assertEquals(4, cases.map { it.attributes.getValue("comparisonKey") }.distinct().size)
     }
 
-    @ParameterizedTest
-    @ValueSource(strings = ["limit=0", "deadline-seconds=901", "unit=nodes", "warmups=1", "measurement=hot",
-        "sources=ABC:x.cnf", "sources=$SHA:../x.cnf", "sources=$SHA:x.cnf,$OTHER_SHA:x.cnf", "seeds=1,1",
-        "seed=1", "trace-rows=2000000", "heap-mib=8192", "colour=red"])
-    fun `planning rejects controls outside the bounded contract`(override: String) {
-        val (key, value) = override.split('=', limit = 2)
-
-        assertFailsWith<IllegalArgumentException> { FixedWorkSatSuite.plan(BenchRequest(PARAMETERS + (key to value))) }
-    }
-
     @Test
     fun `a killed child without a measured record fails and retains completed warmups`() {
         val warmup = record("warmup", comparable = true)
@@ -47,8 +36,8 @@ class FixedWorkSatAdapterTest {
         val result = outcome(listOf(warmup), exit = null, killed = true)
 
         assertEquals(BenchStatus.FAILED, result.status)
-        assertTrue(result.message.orEmpty().contains("emergency process ceiling"))
         assertTrue(result.details.flag("interrupted"))
+        assertEquals(JsonArray(listOf(warmup)), result.details?.get("warmups"))
     }
 
     @Test
@@ -59,7 +48,7 @@ class FixedWorkSatAdapterTest {
 
         assertEquals(BenchStatus.SUCCESS, result.status)
         assertEquals(listOf("completedWork", "decisions", "failures"), result.metrics.map { it.name })
-        assertTrue(result.message.orEmpty().contains("not comparable"))
+        assertFalse(result.details.flag("comparable"))
         assertTrue(result.details.flag("interrupted"))
     }
 

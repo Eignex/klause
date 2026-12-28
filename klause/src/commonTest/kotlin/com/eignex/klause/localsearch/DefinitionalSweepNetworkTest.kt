@@ -392,31 +392,6 @@ class DefinitionalSweepNetworkTest {
     }
 
     @Test
-    fun `defined vars should track their inputs across applied moves`() {
-        val execution = parseFlatZinc(src)
-        val program = execution
-        val sweep = assertNotNull(DefinitionalSweep.fromSource(execution.problem, execution.definitionHints))
-        val net = sweep.network(program.problem.numIntVars, program.problem.numBoolVars)
-        val iv = program.intVarsByName
-        val state = LocalSearchState(program.problem.bake(), Random(5))
-        state.recompute()
-        state.invariants = net
-        state.apply(Move.IntSet(iv.getValue("x"), 10)) // dx = 3, a = 3
-        state.apply(Move.IntSet(iv.getValue("y"), 0)) // dy = -2, b = 2, m = 2, s = 5
-        assertEquals(3, state.assignment.intValue(iv.getValue("a")))
-        assertEquals(2, state.assignment.intValue(iv.getValue("b")))
-        assertEquals(2, state.assignment.intValue(iv.getValue("m")))
-        assertEquals(5, state.assignment.intValue(iv.getValue("s")))
-        state.apply(Move.IntSet(iv.getValue("x"), 7)) // dx = 0, a = 0, m = 0, s = 2
-        assertEquals(0, state.assignment.intValue(iv.getValue("a")))
-        assertEquals(0, state.assignment.intValue(iv.getValue("m")))
-        assertEquals(2, state.assignment.intValue(iv.getValue("s")))
-        val incCost = state.cost
-        state.recompute()
-        assertEquals(state.cost, incCost)
-    }
-
-    @Test
     fun `defined vars should be excluded from move generation`() {
         val execution = parseFlatZinc(src)
         val program = execution

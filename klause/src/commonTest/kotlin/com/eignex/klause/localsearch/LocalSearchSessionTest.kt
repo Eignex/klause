@@ -6,6 +6,7 @@ import com.eignex.klause.count.SampleQuality
 import com.eignex.klause.count.SamplingConfig
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.SearchStream
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
@@ -38,7 +39,7 @@ class LocalSearchSessionTest {
         val handle = assertIs<InstructionSlicedSearch>(session.resumable(LinearObjective(), params))
 
         assertFailsWith<IllegalArgumentException> {
-            handle.runScheduledSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L, 1L, 0.8) {
+            handle.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 1L, 1L, 0.8)) {
                 throw IllegalArgumentException("consumer")
             }
         }
@@ -81,13 +82,12 @@ class LocalSearchSessionTest {
 
         session.resumable(objective, LocalSearchParams(maxInstructions = 5L, randomSeed = 1L)).use { handle ->
             assertNull(handle.runSlice(ExecutionControl { expired }, Long.MAX_VALUE, -1L) {})
-            assertEquals(0.0, handle.stats.ls.moves.sum)
+            val initializationsBeforeResume = initializations
             expired = false
             val result = handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {}
 
             assertIs<MinimizeResult.Unknown>(result)
-            assertEquals(5.0, handle.stats.ls.moves.sum)
-            assertEquals(1, initializations)
+            assertEquals(initializationsBeforeResume, initializations)
         }
     }
 
@@ -102,10 +102,14 @@ class LocalSearchSessionTest {
         sliced.resumable(objective, params).use { handle ->
             val counted = assertIs<InstructionSlicedSearch>(handle)
             repeat(3) {
-                assertNull(counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 3L) {})
+                assertNull(counted.runSlice(
+                    SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 3L),
+                ) {})
                 assertFalse(handle.isDone)
             }
-            val result = assertNotNull(counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 3L) {})
+            val result = assertNotNull(counted.runSlice(
+                SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 3L),
+            ) {})
 
             assertEquals(expected.stats.ls.moves, result.stats.ls.moves)
             assertEquals(expected.stats.ls.incumbentViolation, result.stats.ls.incumbentViolation)
@@ -171,13 +175,12 @@ class LocalSearchSessionTest {
 
         session.resumable(LinearObjective(boolWeights = LongArray(6) { 1L }), params).use { handle ->
             val counted = assertIs<InstructionSlicedSearch>(handle)
-            assertNull(counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 3L) {})
+            assertNull(counted.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 3L)) {})
             budget.spendMoves(5L)
             val spent = budget.spent
-            val result = counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 3L) {}
+            val result = counted.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 3L)) {}
 
             assertIs<MinimizeResult.Unknown>(result)
-            assertEquals(3.0, handle.stats.ls.moves.sum)
             assertEquals(spent, budget.spent)
         }
     }

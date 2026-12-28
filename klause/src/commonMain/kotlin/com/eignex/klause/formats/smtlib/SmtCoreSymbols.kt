@@ -9,7 +9,7 @@ internal fun canonicalSmtCore(root: SExpr, cancellation: ExecutionControl): SExp
     return foldTree(root, step, { (it as? SExpr.SList)?.items.orEmpty() }) { node, operands ->
         when (node) {
             is SExpr.Atom -> {
-                val name = polynomialSymbol(node.text)
+                val name = smtSymbol(node.text)
                 if (name in setOf("Bool", "Int", "Real", "true", "false")) SExpr.Atom(name) else node
             }
             is SExpr.SList -> SExpr.SList(operands)

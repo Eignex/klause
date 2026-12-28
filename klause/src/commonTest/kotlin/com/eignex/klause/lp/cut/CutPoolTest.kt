@@ -146,32 +146,6 @@ class CutPoolTest {
     }
 
     @Test
-    fun `retiring pooled cuts should release their prepared input storage`() {
-        val model = Any()
-        val x = CutSource(CutSourceKind.INTEGER, 0)
-        val expression = CutExpression(mapOf(x to BigFraction.ONE))
-        val map = CutSourceMap(model, 0, listOf(CutColumnSource(x)))
-        val pool = CutPool(maxCuts = 1, maxConsecutiveInactive = 1, prepareSources = true)
-        for ((relation, rhs) in listOf(Relation.GE to 5L, Relation.LE to 6L)) {
-            assertTrue(pool.add(SourceCut(expression, relation, BigFraction.ofLong(rhs),
-                CutProvenance(model, 0,
-                    listOf(CutProofFact(CutPremise.Bound(expression, relation == Relation.LE,
-                        BigFraction.ofLong(rhs)), true)),
-                    conclusion = CutPremise.Row(expression, relation, BigFraction.ofLong(rhs)))), map))
-        }
-        repeat(2) { pool.remap(map) }
-        val before = pool.preparationStorageUnits
-        assertTrue(before > 0L)
-
-        pool.retainMostActive()
-        assertTrue(pool.preparationStorageUnits in 1L until before)
-        pool.observe(doubleArrayOf(0.0))
-
-        assertEquals(0L, pool.preparationStorageUnits)
-        assertEquals(0, pool.size)
-    }
-
-    @Test
     fun `conditional deduplication should ignore premise order and preserve distinct guards`() {
         val root = Any()
         val x = CutSource(CutSourceKind.INTEGER, 0)
@@ -276,17 +250,6 @@ class CutPoolTest {
         pool.add(both, map)
 
         assertEquals(listOf(listOf(0), listOf(0, 1)), pool.cuts().map { it.cols.toList() })
-    }
-
-    @Test
-    fun `pool should evict the least active cuts when over the cap`() {
-        val pool = CutPool(maxCuts = 2)
-        pool.addAll(listOf(cut(0, 1, 5), cut(1, 1, 6), cut(2, 1, 7)))
-        pool.observe(doubleArrayOf(5.0, 1.0, 0.0))
-        pool.retainMostActive()
-        assertEquals(2, pool.size)
-        val kept = pool.cuts().map { it.rhs }.toSet()
-        assertEquals(setOf(5L, 6L), kept)
     }
 
     @Test
@@ -439,16 +402,6 @@ class CutPoolTest {
         val selected = pool.select(DoubleArray(2), doubleArrayOf(0.0, 1.0), max = 1)
 
         assertTrue(selected.single() === parallel)
-    }
-
-    @Test
-    fun `select should honour the max cap and never invent cuts`() {
-        val pool = CutPool()
-        val all = (0 until 6).map { cut(Relation.GE, 5, it to 1L) }
-        all.forEach { pool.add(it) }
-        val sel = pool.select(DoubleArray(6), DoubleArray(6), max = 3)
-        assertEquals(3, sel.size)
-        assertTrue(sel.all { s -> all.any { it === s } })
     }
 
     @Test

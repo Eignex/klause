@@ -8,6 +8,7 @@ import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.incompleteReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.OpenTheoryAssignment
@@ -67,11 +68,7 @@ internal class OpenSourceObjective(
 
     fun incomplete(result: MinimizeResult, incumbents: PortfolioIncumbents<OpenIncumbentValue>): OpenTheoryOptimum {
         val pooled = incumbents.exchange.current()
-        val reason = when (result) {
-            is MinimizeResult.BestFound -> result.reason
-            is MinimizeResult.Unknown -> result.reason
-            else -> TerminationReason.BudgetExhausted
-        }
+        val reason = result.incompleteReason ?: TerminationReason.BudgetExhausted
         val authority = context?.let {
             LinearOptimizationResult(it.scope, null, null,
                 pooled?.assignment, pooled?.objective?.source, reason, result.stats, it.semantics)

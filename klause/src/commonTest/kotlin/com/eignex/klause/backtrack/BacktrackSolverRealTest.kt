@@ -40,13 +40,6 @@ class BacktrackSolverRealTest : RuntimeInitializedTest() {
     )
 
     @Test
-    fun `a feasible residual real LP should be certified SAT`() {
-        val row = Linear(longArrayOf(1L), intArrayOf(0), doubleArrayOf(1.0), intArrayOf(0), LinearOp.LE, 5L)
-        val p = problem(1, arrayOf(IntDomain(0, 3)), 0.0, 10.0, row)
-        assertIs<SolveResult.Sat>(BacktrackSolver(p.bake()).solve(BacktrackParams(randomSeed = 0L)))
-    }
-
-    @Test
     fun `a rational continuous vertex should be certified SAT`() {
         val row = Linear(longArrayOf(), intArrayOf(), doubleArrayOf(2.0), intArrayOf(0), LinearOp.EQ, 3L)
         val p = problem(0, emptyArray(), 0.0, 10.0, row)

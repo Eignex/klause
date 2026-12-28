@@ -6,9 +6,11 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.holds
+import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.WideLinComb
+import com.eignex.klause.lowering.constantLit
 import com.eignex.klause.lowering.isConstant
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.lowering.trueLit
@@ -37,6 +39,11 @@ internal fun LinComb.toRealComb(): RealComb = RealComb(
     emptyMap(),
     BigFraction.ofLong(constant),
 )
+
+internal fun IntComb.toRealComb(): RealComb = when (this) {
+    is IntComb.Narrow -> lin.toRealComb()
+    is IntComb.Wide -> lin.toRealComb()
+}
 
 internal fun WideLinComb.toRealComb(): RealComb = RealComb(
     coeffs.mapValues { BigFraction.of(it.value, BIG_ONE) },
@@ -70,7 +77,7 @@ internal fun Compiler.Builder.isRealExpr(t: SExpr): Boolean {
                 }
             }
 
-            is SExpr.SList -> when (val head = (node.items.firstOrNull() as? SExpr.Atom)?.text) {
+            is SExpr.SList -> when (val head = node.headText) {
                 "to_real", "/" -> return true
 
                 "to_int" -> Unit
@@ -180,7 +187,7 @@ internal fun Compiler.Builder.reifyRealRel(op: String, a: RealComb, b: RealComb)
 
 private fun Compiler.Builder.reifyRealAtom(d: RealComb, linOp: LinearOp, strict: Boolean): Int {
     if (d.isConstant) {
-        return if (linOp.holds(d.constant.signum(), strict)) trueLit() else Lit.negate(trueLit())
+        return constantLit(linOp.holds(d.constant.signum(), strict))
     }
     return realPredicates.literal(d, linOp, strict) {
         val lit = Lit.make(newBool(), true)
@@ -224,8 +231,6 @@ internal class SmtRealPredicates(private val cancellation: ExecutionControl, pri
         return literal
     }
 }
-
-internal fun Compiler.Builder.realIte(cond: Int, a: RealComb, b: RealComb): RealComb = realSelection(cond, a, b)
 
 internal fun Compiler.Builder.realAbs(x: RealComb): RealComb = if (x.isConstant) {
     RealComb(emptyMap(), emptyMap(), if (x.constant.signum() < 0) x.constant.negated() else x.constant)

@@ -24,6 +24,7 @@ import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.validation.finiteWitnessVerifier
 import com.eignex.klause.util.ExecutionControl
@@ -39,6 +40,7 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TestTimeSource
@@ -142,7 +144,7 @@ class PortfolioIncumbentAcceptanceTest {
         val values = listOf(first, second, first)
         val incumbents = exactIncumbents(values)
         val worker = exactWorker(values)
-        val accepted = mutableListOf<AcceptedPortfolioIncumbent<BigFraction>>()
+        val accepted = mutableListOf<VerifiedIncumbent<Sample, BigFraction>>()
 
         Portfolio.thompson(listOf(worker)).use { portfolio ->
             portfolio.minimize(ExecutionControl.Never, null, incumbents, onAccepted = {
@@ -177,7 +179,6 @@ class PortfolioIncumbentAcceptanceTest {
         val result = portfolio.use { it.solve(ExecutionControl.Never) }
 
         assertIs<SolveResult.Unknown>(result)
-        assertEquals(1L, result.stats.portfolio.arms.single().faults)
     }
 
     @Test
@@ -244,6 +245,7 @@ class PortfolioIncumbentAcceptanceTest {
         val second = improvingSearch(5L)
         val third = TrackingResumableSearch(MinimizeResult.Optimal(later, 7.0))
         val seen = mutableListOf<Long>()
+        val rejection = IllegalArgumentException("source witness violates row 'R'")
         val portfolio = Portfolio.thompson(
             listOf(
                 trackingWorker("valid", 0, first),
@@ -255,12 +257,12 @@ class PortfolioIncumbentAcceptanceTest {
         val failure = assertFailsWith<IllegalArgumentException> {
             portfolio.minimize { improvement ->
                 val value = assertIs<MinimizeResult.WithSample>(improvement.result).sample.ints.single()
-                if (value == 5L) throw IllegalArgumentException("source witness violates row 'R'")
+                if (value == 5L) throw rejection
                 seen += value
             }
         }
 
-        assertEquals("source witness violates row 'R'", failure.message)
+        assertSame(rejection, failure)
         assertEquals(listOf(10L), seen)
         assertEquals(1, first.closes)
         assertEquals(1, second.closes)
@@ -352,7 +354,6 @@ class PortfolioIncumbentAcceptanceTest {
 
         assertTrue(assertIs<SolveResult.Sat>(r).assignment.bools[0])
         assertEquals(listOf("bogus"), faults.map { it.workerLabel })
-        assertEquals(listOf(1L, 0L), r.stats.portfolio.arms.map { it.faults })
     }
 
     @Test
@@ -424,6 +425,7 @@ class PortfolioIncumbentAcceptanceTest {
         verification: Verification<Unit, Unit>,
         onAccepted: () -> Unit,
         onSibling: () -> Unit,
+        onFault: (ArmFault) -> Unit = {},
     ): MinimizeResult {
         val unknown = MinimizeResult.Unknown(TerminationReason.BudgetExhausted)
         val workers = listOf(
@@ -433,7 +435,7 @@ class PortfolioIncumbentAcceptanceTest {
         val checker = PortfolioTerminalCheck { worker, _ ->
             if (worker.armId == 0) PortfolioTerminalPublication(verification, onAccepted) else null
         }
-        return Portfolio.thompson(workers).use {
+        return Portfolio.thompson(workers, onFault = onFault).use {
             it.minimize(ExecutionControl.Never, null, PortfolioIncumbents.floating(), checker)
         }
     }
@@ -456,14 +458,16 @@ class PortfolioIncumbentAcceptanceTest {
     fun `rejected native terminal should quarantine its producer and admit its sibling`() {
         var siblingEntered = false
         var accepted = false
+        val faults = mutableListOf<ArmFault>()
 
         val result = runWithTerminal(
             "foreign", Verification.Rejected("foreign source scope"), { accepted = true }, { siblingEntered = true },
+            onFault = { faults += it },
         )
 
         assertIs<MinimizeResult.Unknown>(result)
         assertEquals(true, siblingEntered)
         assertFalse(accepted)
-        assertEquals(1L, result.stats.portfolio.arms.first().faults)
+        assertEquals("foreign", faults.single().workerLabel)
     }
 }

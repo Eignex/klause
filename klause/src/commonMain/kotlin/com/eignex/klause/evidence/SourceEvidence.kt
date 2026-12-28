@@ -246,6 +246,9 @@ data class SourceEvidence(
     val derivation: SourceDerivation,
 )
 
+internal val SourceEvidence.rationalBound: BigFraction?
+    get() = ((claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
+
 /** Outcome of checking derivations against original source semantics. */
 sealed interface SourceEvidenceCheck {
     /** Every required derivation and source check succeeded. */

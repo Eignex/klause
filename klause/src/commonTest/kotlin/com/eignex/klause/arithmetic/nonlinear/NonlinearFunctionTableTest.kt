@@ -226,8 +226,7 @@ class NonlinearFunctionTableTest {
     }
 
     @Test
-    fun `multivariate operators product quotient variable power atan2 norm and extrema satisfy numerical enclosures`() {
-        // Product
+    fun `product satisfies numerical enclosures`() {
         val pArgs = listOf(RealBox(-1.0, 2.0), RealBox(0.5, 3.0))
         val pFwd = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Product, pArgs)
         val pCuts = NonlinearFunctionTable.estimatorsNumerical(NonlinearOperator.Product, pArgs, pFwd)
@@ -238,8 +237,10 @@ class NonlinearFunctionTableTest {
                 for (c in pCuts) assertTrue(c.violation(doubleArrayOf(x, z), x * z) <= 1e-9)
             }
         }
+    }
 
-        // Quotient
+    @Test
+    fun `quotient satisfies numerical enclosures`() {
         val qArgs = listOf(RealBox(-2.0, 4.0), RealBox(0.5, 2.0))
         val qFwd = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.Quotient, qArgs)
         val qCuts = NonlinearFunctionTable.estimatorsNumerical(NonlinearOperator.Quotient, qArgs, qFwd)
@@ -250,8 +251,10 @@ class NonlinearFunctionTableTest {
                 for (c in qCuts) assertTrue(c.violation(doubleArrayOf(u, v), u / v) <= 1e-9)
             }
         }
+    }
 
-        // VariablePower
+    @Test
+    fun `variable power satisfies numerical enclosures`() {
         val vpArgs = listOf(RealBox(1.5, 3.0), RealBox(0.5, 2.0))
         val vpFwd = NonlinearFunctionTable.forwardNumerical(NonlinearOperator.VariablePower, vpArgs)
         val vpCuts = NonlinearFunctionTable.estimatorsNumerical(
@@ -270,8 +273,10 @@ class NonlinearFunctionTableTest {
         )
         assertNotNull(vpBwd)
         assertTrue(2.0 in vpBwd[0] && 2.0 in vpBwd[1])
+    }
 
-        // Atan2
+    @Test
+    fun `atan2 satisfies numerical enclosures`() {
         val a2Op = NonlinearOperator.Atan2()
         val a2Args = listOf(RealBox(0.5, 2.0), RealBox(0.5, 2.0))
         val a2Fwd = NonlinearFunctionTable.forwardNumerical(a2Op, a2Args)
@@ -284,8 +289,10 @@ class NonlinearFunctionTableTest {
                 for (c in a2Cuts) assertTrue(c.violation(doubleArrayOf(y, x), ang) <= 1e-9)
             }
         }
+    }
 
-        // EuclideanNorm
+    @Test
+    fun `euclidean norm satisfies numerical enclosures`() {
         val nOp = NonlinearOperator.EuclideanNorm(2)
         val nArgs = listOf(RealBox(-2.0, 3.0), RealBox(1.0, 4.0))
         val nFwd = NonlinearFunctionTable.forwardNumerical(nOp, nArgs)
@@ -298,8 +305,10 @@ class NonlinearFunctionTableTest {
                 for (c in nCuts) assertTrue(c.violation(doubleArrayOf(x, z), r) <= 1e-9)
             }
         }
+    }
 
-        // Minimum and Maximum
+    @Test
+    fun `minimum satisfies numerical enclosures`() {
         val minOp = NonlinearOperator.Minimum(2)
         val minFwd = NonlinearFunctionTable.forwardNumerical(minOp, listOf(RealBox(1.0, 5.0), RealBox(2.0, 3.0)))
         assertEquals(RealBox(1.0, 3.0), minFwd)
@@ -310,7 +319,10 @@ class NonlinearFunctionTableTest {
         )
         assertNotNull(minBwd)
         assertTrue(minBwd[1].upper <= 2.5)
+    }
 
+    @Test
+    fun `maximum satisfies numerical enclosures`() {
         val maxOp = NonlinearOperator.Maximum(2)
         val maxFwd = NonlinearFunctionTable.forwardNumerical(maxOp, listOf(RealBox(1.0, 2.0), RealBox(0.0, 5.0)))
         assertEquals(RealBox(1.0, 5.0), maxFwd)
@@ -475,22 +487,6 @@ class NonlinearFunctionTableTest {
 
         assertTrue(mixed[0].lower >= -4.0001 && mixed[0].upper <= 4.0001)
         assertTrue(4.0 in mixed[0] && -4.0 in mixed[0])
-    }
-
-    @Test
-    fun `euclidean norm backward propagation scales linearly across wide arity`() {
-        val wideArgs = List(10_000) { RealBox(0.0, 1.0) }
-
-        val updated = assertNotNull(
-            NonlinearFunctionTable.backwardNumerical(
-                NonlinearOperator.EuclideanNorm(wideArgs.size),
-                wideArgs,
-                RealBox(0.0, 1.0),
-            ),
-        )
-
-        assertEquals(wideArgs.size, updated.size)
-        assertTrue(updated.all { it == RealBox(0.0, 1.0) })
     }
 
     @Test

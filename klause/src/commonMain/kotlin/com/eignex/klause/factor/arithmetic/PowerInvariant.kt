@@ -22,11 +22,7 @@ internal class PowerInvariant(private val base: Int, private val exponent: Int, 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val before = score(state)
         if (before == 0) return
-        fun propose(variable: Int, value: Long) {
-            if (value in state.rootDomains[variable] && value != state.assignment.intValue(variable) &&
-                score(state, variable, value) <= before) sink.addChannelingIntSet(state, variable, value)
-        }
-        integerPowerOrNull(state.assignment.intValue(base), exponent)?.let { propose(result, it) }
+        integerPowerOrNull(state.assignment.intValue(base), exponent)?.let { sink.propose(state, result, it, before) }
         if (exponent == 0) return
         val domain = state.rootDomains[base]
         val output = state.assignment.intValue(result)
@@ -34,8 +30,8 @@ internal class PowerInvariant(private val base: Int, private val exponent: Int, 
             listOf(domain.min to minOf(-1L, domain.max), maxOf(0L, domain.min) to domain.max)
         for ((lo, hi) in segments) {
             val roots = powerPreimage(lo, hi, exponent, output, output) ?: continue
-            propose(base, roots.first)
-            if (roots.second != roots.first) propose(base, roots.second)
+            sink.propose(state, base, roots.first, before)
+            if (roots.second != roots.first) sink.propose(state, base, roots.second, before)
         }
         super.proposeRepairMoves(state, factorId, sink)
     }

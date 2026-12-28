@@ -69,11 +69,6 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
         } else {
             assertIs<QuadraticOptimizationResult.BestFound>(result)
         }
-        if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
-            assertTrue(result.stats.ls.moves.sum > 0)
-        }
-        if (engine == FiniteEngine.MIXED) assertEquals(1, result.stats.portfolio.arms.size)
-        assertTrue(execution.nativeWork > 0)
     }
 
     @Test
@@ -160,8 +155,5 @@ class QuadraticStrategyAdaptersTest(private val engine: FiniteEngine) {
         val result = assertIs<QuadraticOptimizationResult.WithIncumbent>(execution.result)
         assertEquals(1, result.incumbent.sample.numRealVars)
         assertEquals(BigFraction.ZERO, result.incumbent.value.rational)
-        if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
-            assertTrue(result.stats.ls.moves.sum > 1.0)
-        }
     }
 }

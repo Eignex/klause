@@ -24,34 +24,6 @@ class SimplexProgressTraceTest {
     }
 
     @Test
-    fun `profiling should preserve the certified result and charged work`() {
-        val model = singleRowLp(longArrayOf(1L, 1L), Relation.GE, 4L) {
-            addVar(0L, 10L, cost = 1L)
-            addVar(0L, 10L, cost = 2L)
-        }
-        val control = RevisedSimplex(model).use { solver ->
-            assertNotNull(solver.solve()) to solver.lastMetrics
-        }
-
-        RevisedSimplex(model).use { solver ->
-            solver.enableProgressTrace(profile = true)
-            val result = assertNotNull(solver.solve())
-
-            assertEquals(control.first.objective, result.objective)
-            assertEquals(control.second.workOps, solver.lastMetrics.workOps)
-            assertEquals(control.first.primal.toList(), result.primal.toList())
-            assertEquals(integerDualLowerBoundCeil(model, control.first.duals),
-                integerDualLowerBoundCeil(model, result.duals))
-            val trace = assertNotNull(solver.progressTrace)
-            for (phase in listOf(SimplexProfilePhase.PRICING, SimplexProfilePhase.FTRAN,
-                SimplexProfilePhase.BTRAN, SimplexProfilePhase.REFACTOR, SimplexProfilePhase.OUTPUT)) {
-                assertTrue(trace.phaseCalls.getValue(phase) > 0L)
-                assertTrue(trace.phaseNanos.getValue(phase) >= 0L)
-            }
-        }
-    }
-
-    @Test
     fun `completion observation should retain the resumable numerical path`() {
         val model = singleRowLp(longArrayOf(1L, 1L), Relation.GE, 4L) {
             addVar(0L, 10L, cost = 1L)

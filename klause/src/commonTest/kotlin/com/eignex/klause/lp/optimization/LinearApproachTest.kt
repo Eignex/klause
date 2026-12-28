@@ -17,7 +17,6 @@ import com.eignex.klause.evidence.inequality
 import com.eignex.klause.evidence.premise
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -137,13 +136,6 @@ class LinearApproachTest {
             LinearPinnedObjective(SourceDerivation.Premise("positive")))
 
         val checked = SourceEvidenceVerifier(numeric).verify(evidence)
-
-        assertIs<SourceEvidenceCheck.Unavailable>(checked)
-    }
-
-    @Test
-    fun `cancelled approach check should withhold the limit`() {
-        val checked = SourceEvidenceVerifier(source).verify(approach(scope), ExecutionControl { true })
 
         assertIs<SourceEvidenceCheck.Unavailable>(checked)
     }

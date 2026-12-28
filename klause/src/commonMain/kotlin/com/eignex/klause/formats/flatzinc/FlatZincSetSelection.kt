@@ -1,6 +1,8 @@
 package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.factor.table.Element
+import com.eignex.klause.lowering.SetLayout
+import com.eignex.klause.lowering.literal
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.toSortedIntArray
@@ -45,14 +47,14 @@ internal fun FlatZincCompiler.emitSetSelection(constraint: FznConstraint, variab
 }
 
 private fun collectSelectionUniverse(
-    result: SetVarLayout,
-    variableRows: List<SetVarLayout>?,
+    result: SetLayout,
+    variableRows: List<SetLayout>?,
     constantRows: List<IntArray>?,
 ): IntArray {
     val universe = IntHashSet()
-    for (element in result.elements) universe.add(element)
+    for (element in result.universe) universe.add(element)
     if (variableRows != null) {
-        for (row in variableRows) for (element in row.elements) universe.add(element)
+        for (row in variableRows) for (element in row.universe) universe.add(element)
     } else {
         for (row in checkNotNull(constantRows)) for (element in row) universe.add(element)
     }

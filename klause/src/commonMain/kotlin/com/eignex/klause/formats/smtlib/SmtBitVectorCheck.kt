@@ -93,7 +93,7 @@ internal fun evaluateSmtBitVector(
         else -> null
     }
     if (predicate != null) return SmtBitVectorValue.Boolean(predicate)
-    if (operator in setOf("ubv_to_int", "sbv_to_int", "bv2nat", "bv2int")) {
+    if (operator in SMT_WORD_TO_INT_OPERATORS) {
         return SmtBitVectorValue.Integer(if (operator == "sbv_to_int") signed(left, leftBits) else left)
     }
     val expected = when (operator) {

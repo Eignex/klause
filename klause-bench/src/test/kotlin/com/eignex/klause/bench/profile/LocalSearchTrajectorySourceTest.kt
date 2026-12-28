@@ -6,7 +6,6 @@ import org.junit.jupiter.params.provider.ValueSource
 import java.io.ByteArrayOutputStream
 import java.util.Base64
 import java.util.zip.GZIPOutputStream
-import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertFailsWith
 
@@ -42,13 +41,6 @@ class LocalSearchTrajectorySourceTest {
                 "xcsp3-csp", "control", "0".repeat(64),
                 encoded.takeUnless { compressed }, encoded.takeIf { compressed },
             )
-        }
-    }
-
-    @Test
-    fun `oversized embedded sources decline before loading a catalog`() {
-        assertFailsWith<IllegalArgumentException> {
-            trajectorySourceBytes("unavailable", "control", "0".repeat(64), "A".repeat(96 * 1024 + 1))
         }
     }
 }

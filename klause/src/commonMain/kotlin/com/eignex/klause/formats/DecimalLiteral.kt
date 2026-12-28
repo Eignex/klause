@@ -140,11 +140,13 @@ internal sealed interface SourceNumber {
         override fun exactBinary64OrNull(): Double = value
     }
 
-    data class Decimal(val value: ParsedDecimal) : SourceNumber {
-        override val isZero: Boolean get() = value.isZero
-        override val sign: Int get() = value.sign
+    // An exact model keeps one of these for every coefficient, so only a significand outside `Long` takes a `BigInt`.
+    data class Decimal(private val narrow: Long, private val wide: BigInt?, private val scale: Int) : SourceNumber {
+        val value: ParsedDecimal get() = ParsedDecimal(wide ?: bigIntOf(narrow), scale)
+        override val isZero: Boolean get() = sign == 0
+        override val sign: Int get() = wide?.signum() ?: narrow.compareTo(0L)
         override val isInteger: Boolean get() = value.isInteger
-        override fun negated(): SourceNumber = if (isZero) this else Decimal(value.negated())
+        override fun negated(): SourceNumber = of(value.negated())
         override fun toFraction(checkpoint: (Long) -> Unit): BigFraction = value.toBigFraction(checkpoint)
         override fun smallIntOrNull(): Long? = value.smallIntOrNull()
         override fun compareToSmallInt(target: Long): Int = value.compareToSmallInt(target)
@@ -209,7 +211,12 @@ internal sealed interface SourceNumber {
         val MINUS_ONE: SourceNumber = Exact(BigFraction.MINUS_ONE)
 
         fun of(value: BigFraction): SourceNumber = Exact(value)
-        fun of(value: ParsedDecimal): SourceNumber = if (value.isZero) ZERO else Decimal(value)
+        fun of(value: ParsedDecimal): SourceNumber = when {
+            value.isZero -> ZERO
+            value.significand.magnitudeBitLength() < Long.SIZE_BITS ->
+                Decimal(value.significand.toLongExact(), wide = null, value.scale)
+            else -> Decimal(narrow = 0L, value.significand, value.scale)
+        }
 
         fun ofDouble(value: Double): SourceNumber {
             require(value.isFinite()) { "binary64 source number must be finite: $value" }

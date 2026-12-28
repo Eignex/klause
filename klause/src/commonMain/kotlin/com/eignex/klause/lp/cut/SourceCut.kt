@@ -20,6 +20,7 @@ import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.exactRhs
 import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.lp.engine.remapSources
+import com.eignex.klause.lp.engine.toCutPremises
 import com.eignex.klause.lp.relaxation.CutColumnBinding
 import com.eignex.klause.lp.relaxation.CutColumnLayout
 import com.eignex.klause.lp.relaxation.CutSourceMap
@@ -530,31 +531,10 @@ private class SourceCutMapper(
                 } else {
                     val premises = row.exactPremises ?: run {
                         val integer = row.premises ?: decline(CutMappingDecline.MISSING_PROVENANCE)
-                        if (integer.vars.size != integer.isUpper.size || integer.vars.size != integer.thresholds.size ||
-                            integer.vars.any { it < 0 }
-                        ) {
-                            decline(CutMappingDecline.MISSING_PROVENANCE)
-                        }
-                        integer.toExact()
+                        integer.toExactOrNull() ?: decline(CutMappingDecline.MISSING_PROVENANCE)
                     }
                     if (premises.size == 0L) decline(CutMappingDecline.MISSING_PROVENANCE)
-                    for (premise in premises.boundEntries()) {
-                        val expr = CutExpression(
-                            mapOf(CutSource(CutSourceKind.INTEGER, premise.variable) to BigFraction.ONE),
-                        )
-                        facts.add(
-                            CutProofFact(
-                                CutPremise.Bound(expr, premise.upper, premise.threshold.value),
-                                false,
-                            ),
-                        )
-                    }
-                    for (literal in premises.literalEntries()) {
-                        facts.add(CutProofFact(
-                            CutPremise.Literal(literal),
-                            false,
-                        ))
-                    }
+                    for (premise in premises.toCutPremises()) facts.add(CutProofFact(premise, false))
                 }
                 weightedRows.add(CutWeightedRow(rowFact, row.multiplier))
             }

@@ -1,7 +1,7 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.factor.arithmetic.internals.integralQuotientOrNull
 import com.eignex.klause.solution.Move
-import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
@@ -54,13 +54,10 @@ internal class AffineIndexRepair(
 
     @Suppress("SwallowedException")
     private fun solve(i: Int, otherValue: Long, rhs: Long): Long? = try {
-        val coefficient = definition.coeffs[i]
         val numerator = if (definition.ins.size == 1) rhs else {
             subExact(rhs, mulExact(definition.coeffs[1 - i], otherValue))
         }
-        if (coefficient == 0L || numerator % coefficient != 0L ||
-            (numerator == Long.MIN_VALUE && coefficient == -1L)
-        ) null else numerator / coefficient
+        integralQuotientOrNull(numerator, definition.coeffs[i])
     } catch (_: CheckedLongOverflowException) {
         null
     }
@@ -74,25 +71,8 @@ internal class AffineIndexRepair(
         val coordinates = targets.filter { (v, value) -> value != state.assignment.intValue(v) }
             .map { (v, value) -> Move.IntSet(v, value) }
         if (coordinates.isEmpty()) return false
-        val firstCoordinate = coordinates[0]
-        val coordinated = ChannelingSink(firstCoordinate.varId, firstCoordinate.newValue)
-        for (variable in targets.keys) coordinated.pin(variable)
-        for (i in 1 until coordinates.size) coordinated.add(coordinates[i])
-        val indicators = IntHashSet()
-        for (coordinate in coordinates) {
-            val channeling = state.synthesizeChannelingMove(coordinate.varId, coordinate.newValue)
-            // Arithmetic counter-shifts can overwrite a requested coordinate. Binary channels
-            // follow the joint indicator changes with every requested coordinate pinned.
-            if (channeling is Move.Compound) {
-                for (part in channeling.parts) {
-                    if (part is Move.BoolFlip && indicators.add(part.varId)) coordinated.add(part)
-                }
-            }
-        }
-        coordinated.carryBinaryChannels(state, sink)
-        val move = coordinated.toMove()
         val before = sink.size
-        sink.addChannelingCompound(state, if (move is Move.Compound) move.parts else listOf(move))
+        sink.addChannelingCompound(state, jointParts(state, coordinates, targets.keys.toIntArray(), sink))
         return sink.size > before
     }
 
@@ -115,11 +95,7 @@ internal class AffineIndexRepair(
 
     @Suppress("SwallowedException")
     private fun aliasInput(alias: FunctionalObjective.Lin, value: Long): Long? = try {
-        val numerator = subExact(alias.c, mulExact(alias.outCoeff, value))
-        val coefficient = alias.coeffs[0]
-        if (coefficient == 0L || numerator % coefficient != 0L ||
-            (numerator == Long.MIN_VALUE && coefficient == -1L)
-        ) null else numerator / coefficient
+        integralQuotientOrNull(subExact(alias.c, mulExact(alias.outCoeff, value)), alias.coeffs[0])
     } catch (_: CheckedLongOverflowException) {
         null
     }

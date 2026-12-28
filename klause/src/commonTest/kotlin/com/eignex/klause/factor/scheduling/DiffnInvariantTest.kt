@@ -31,7 +31,10 @@ class DiffnInvariantTest {
             val before = state.factors[0].violationDegree(state, 0)
             val predicted = state.factors[0].deltaIfIntSet(state, 0, v, nv)
             state.apply(Move.IntSet(v, nv))
+            val applied = state.factors[0].violationDegree(state, 0)
+            state.recompute()
             val after = state.factors[0].violationDegree(state, 0)
+            assertEquals(after, applied, "step $step: set v=$v to $nv")
             assertEquals(after - before, predicted, "step $step: set v=$v to $nv")
         }
     }

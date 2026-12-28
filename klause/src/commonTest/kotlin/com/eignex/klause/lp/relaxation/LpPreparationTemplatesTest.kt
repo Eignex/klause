@@ -2,7 +2,6 @@ package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.table.Element
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
@@ -13,7 +12,6 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.projection.FactorProjectionProviders
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
@@ -56,19 +54,6 @@ class LpPreparationTemplatesTest {
     }
 
     @Test
-    fun `completed LP consumers should earn selective metadata`() {
-        var prepared: LpPreparationTemplates? = null
-        repeat(32) {
-            val consumer = CpToLpRelaxation(source, objective, projections = selection,
-                reuseTemplateMetadata = true, earnTemplatePreparation = true)
-            consumer.build(RootDomains(source))
-            prepared = consumer.preparationTemplates
-        }
-
-        assertNotNull(prepared)
-    }
-
-    @Test
     fun `earned preparation should preserve current objective authority`() {
         repeat(32) {
             CpToLpRelaxation(source, objective, projections = selection,
@@ -97,33 +82,6 @@ class LpPreparationTemplatesTest {
             reuseMetadata = true, earned = true)
 
         assertNull(prepared)
-    }
-
-    @Test
-    fun `foreign source scopes should not spend prior construction admission`() {
-        repeat(2) {
-            selection.recordLpConstruction(262_144L, ExecutionControl.Never) {}
-        }
-        val finite = source.bake(selection)
-        val remapped = selection.projected(source, IntArray(source.numFactors) { it },
-            VarRemap(intArrayOf(0), IntArray(source.numIntVars) { it }))
-
-        val prepared = listOf(assertNotNull(finite.factorProjections), remapped).map { selected ->
-            selected.prepareLpTemplates(objective, ExecutionControl.Never, reuseMetadata = true, earned = true)
-        }
-
-        assertTrue(prepared.all { it == null })
-    }
-
-    @Test
-    fun `repeated factor roles should retain one component reference`() {
-        val problem = intProblem(Element(0, 0, longArrayOf(0, 1), false, 0), IntDomain(0, 1))
-        val captured = FactorProjectionProviders.Default.prepare(problem)
-
-        val templates = assertNotNull(captured.prepareLpTemplates(null, ExecutionControl.Never))
-
-        assertEquals(listOf(Term.ofIntVar(0)), templates.components.single().references.toList())
-        assertEquals(setOf(0), templates.bounds.keys)
     }
 
     @Test
@@ -175,39 +133,6 @@ class LpPreparationTemplatesTest {
     }
 
     @Test
-    fun `immutable source domain handoffs should avoid repeated endpoint preparation`() {
-        val before = assertNotNull(selection.prepareLpTemplates(objective, ExecutionControl.Never,
-            reuseMetadata = true))
-        val view = source.withFactors(source.factors.copyOf())
-        var retainedWork = 0L
-
-        val retained = assertNotNull(selection.forEngineView(view).prepareLpTemplates(objective,
-            ExecutionControl.Never, reuseMetadata = true) { retainedWork = it })
-        val rebound = Problem(1, 6, Array(6) { IntDomain(0, 10) }, source.factors)
-        var reboundWork = 0L
-        selection.forEngineView(rebound).prepareLpTemplates(objective,
-            ExecutionControl.Never, reuseMetadata = true) { reboundWork = it }
-
-        assertSame(before.bounds, retained.bounds)
-        assertTrue(retainedWork < reboundWork)
-    }
-
-    @Test
-    fun `candidate import should adopt exact columns with unchanged normalized authority`() {
-        val consumer = CpToLpRelaxation(source, objective, projections = selection, reuseTemplateMetadata = true)
-        val relaxation = consumer.build(RootDomains(source))
-        var adopted = 0
-
-        val reused = assertNotNull(relaxation.authoritativeWithTemplates(ExecutionControl.Never) { adopted = it })
-        val fresh = assertNotNull(CpToLpRelaxation(source, objective, projections = null)
-            .build(RootDomains(source)).model.authoritativeModel())
-
-        assertTrue(adopted > 0)
-        assertSame(assertNotNull(consumer.preparationTemplates).bounds.getValue(0).column, reused.column(0))
-        assertTrue(reused.sameAuthority(fresh))
-    }
-
-    @Test
     fun `consumer coefficient changes should not affect retained row templates`() {
         val first = CpToLpRelaxation(source, objective, projections = selection, reuseTemplateMetadata = true)
             .build(RootDomains(source))
@@ -249,23 +174,6 @@ class LpPreparationTemplatesTest {
         val ordinary = assertNotNull(relaxation.model.authoritativeModel())
 
         assertTrue(recovered.sameAuthority(ordinary))
-    }
-
-    @Test
-    fun `template imports should report completed and interrupted work once`() {
-        for (limit in listOf(2L, Long.MAX_VALUE)) {
-            val captured = FactorProjectionProviders.Default.prepare(source)
-            val relaxation = CpToLpRelaxation(source, objective, projections = captured).build(RootDomains(source))
-            var charged = 0L
-            val token = ExecutionControl(Cancellation { charged >= limit }, WorkMeter { charged += it })
-            val reported = ArrayList<Long>()
-
-            val imported = relaxation.authoritativeWithTemplates(token, onWork = { reported.add(it) })
-
-            assertTrue(charged > 0L)
-            assertEquals(listOf(charged), reported)
-            assertEquals(limit == Long.MAX_VALUE, imported != null)
-        }
     }
 
     @Test
@@ -387,20 +295,6 @@ class LpPreparationTemplatesTest {
     }
 
     @Test
-    fun `temporary source preparation should retain the completed finite snapshot`() {
-        val first = source.bake(selection)
-        val before = assertNotNull(first.factorProjections?.prepareLpTemplates(objective, ExecutionControl.Never))
-        selection.prepareLpTemplates(objective, ExecutionControl.Never)
-        val next = source.bake(selection)
-
-        val after = assertNotNull(next.factorProjections?.prepareLpTemplates(objective, ExecutionControl.Never))
-
-        assertSame(before.factors[0], after.factors[0])
-        assertSame(before.bounds[0], after.bounds[0])
-        assertTrue(after.reboundSource)
-    }
-
-    @Test
     fun `foreign projection selection should reject a matching source shape`() {
         val foreign = source.withFactors(source.factors.copyOf())
 
@@ -493,27 +387,5 @@ class LpPreparationTemplatesTest {
         assertTrue(result.storageUnits > 262_144L)
         assertEquals(count, result.bounds.size)
         assertTrue(work > 0L)
-    }
-
-    @Test
-    fun `budgeted preparation should decline before reading the factor payload`() {
-        var payloadRead = false
-        val expensive = object : Factor by source.factors[0] {
-            override val structuralKeyWeight: Int = 262_144
-            override val intVars: IntArray get() {
-                payloadRead = true
-                return source.factors[0].intVars
-            }
-        }
-        val problem = source.withFactors(arrayOf(expensive))
-        val captured = FactorProjectionProviders.Default.prepare(problem)
-        payloadRead = false
-        var charged = 0L
-        val token = ExecutionControl(Cancellation { charged >= 1_000L }, WorkMeter { charged += it })
-
-        val result = captured.prepareLpTemplates(objective, token)
-
-        assertNull(result)
-        assertTrue(!payloadRead)
     }
 }

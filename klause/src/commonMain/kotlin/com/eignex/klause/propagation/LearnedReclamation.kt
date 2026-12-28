@@ -27,10 +27,6 @@ internal class ReclamationPreparation(
 
     fun supports(units: Long, scratchBytes: Long): Boolean = units <= maxWork && scratchBytes <= maxScratchBytes
 
-    fun supportsAtomic(units: Long, actualWork: Long, scratchBytes: Long): Boolean =
-        actualWork < maxWork && units <= (maxWork - actualWork - 1L) / RECLAMATION_ATOMIC_PRICE &&
-            scratchBytes <= maxScratchBytes
-
     fun visit(units: Long = 1L, scratchBytes: Long = 0L) {
         if (!tryVisit(units, scratchBytes)) throw Deferred
     }
