@@ -612,4 +612,121 @@ class SearchLearningTest {
             assertEquals(true, session.boolValue(i))
         }
     }
+
+    @Test
+    fun `root satisfied permanent lemmas should charge work once and not rescan across backtracks`() {
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = { false },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(emptyList(), cancellation = control)
+        val lemmaCount = 200
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0))))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        for (i in 1..lemmaCount) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0, i * 2))))
+        }
+
+        val unrelatedLit = (lemmaCount + 2) * 2
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(unrelatedLit)))
+        val workBeforeFirstScan = charged
+        assertEquals(null, session.unassignedLemmaBranch())
+        val firstScanWork = charged - workBeforeFirstScan
+        assertTrue(firstScanWork >= lemmaCount.toLong())
+        session.popTo(0)
+
+        val workBeforeRepeat = charged
+        repeat(50) {
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(unrelatedLit)))
+            assertEquals(null, session.unassignedLemmaBranch())
+            session.popTo(0)
+        }
+        val repeatWork = charged - workBeforeRepeat
+        assertTrue(repeatWork < lemmaCount.toLong())
+    }
+
+    @Test
+    fun `permanent lemma cursor should preserve surviving non root witnesses and rewind retracted ones`() {
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = { false },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(emptyList(), cancellation = control)
+        val rootLemmaCount = 120
+        val aLit = 2
+        val bLit = 4
+        val cLit = (rootLemmaCount + 4) * 2
+        val dLit = (rootLemmaCount + 5) * 2
+
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0))))
+        assertIs<ComponentResult.Consistent>(session.propagate())
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(aLit, bLit))))
+        for (i in 0 until rootLemmaCount) {
+            assertIs<ComponentResult.Consistent>(
+                session.addLemma(SearchExplanation(intArrayOf(0, (i + 3) * 2))),
+            )
+        }
+        assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(cLit, dLit))))
+
+        // Level 1 satisfies (a \/ b); level 2 satisfies (c \/ d); root satisfies all middle lemmas.
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(aLit)))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(cLit)))
+        assertEquals(null, session.unassignedLemmaBranch())
+
+        // Retracting to level 1 keeps (a \/ b) satisfied and must re-expose (c \/ d) without rescanning root lemmas.
+        session.popTo(1)
+        val workBeforeLevel1Branch = charged
+        val level1Branch = requireNotNull(session.unassignedLemmaBranch())
+        assertEquals(SearchDecision.Bool(cLit), level1Branch.first())
+        assertTrue(charged - workBeforeLevel1Branch < 16L)
+
+        // Retracting to level 0 must rewind past (a \/ b) so it is branched again.
+        session.popTo(0)
+        val level0Branch = requireNotNull(session.unassignedLemmaBranch())
+        assertEquals(SearchDecision.Bool(aLit), level0Branch.first())
+    }
+
+    @Test
+    fun `permanent lemma scan should poll cancellation and charge work on watch and witness fast paths`() {
+        var cancelEnabled = false
+        var polls = 0
+        var charged = 0L
+        val control = ExecutionControl(
+            cancellationPredicate = {
+                if (!cancelEnabled) return@ExecutionControl false
+                polls++
+                polls >= 2
+            },
+            accounting = WorkMeter { charged += it },
+        )
+        val session = SearchSession(emptyList(), cancellation = control)
+        val lemmaCount = 256
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+        for (i in 1..lemmaCount) {
+            assertIs<ComponentResult.Consistent>(session.addLemma(SearchExplanation(intArrayOf(0, i * 2))))
+        }
+
+        // True-watch fast path: poll cancellation and never report Feasible when cancelled mid-scan.
+        cancelEnabled = true
+        val workBeforeWatchScan = charged
+        assertEquals(ComponentCheck.Indeterminate, session.check())
+        assertTrue(polls >= 2)
+        assertTrue(charged > workBeforeWatchScan)
+
+        // Finish one uncancelled scan at level 1 to populate cached witnesses, then retract and re-assert at level 1.
+        cancelEnabled = false
+        assertEquals(null, session.unassignedLemmaBranch())
+        session.popTo(0)
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(0)))
+
+        // Cached-witness fast path: poll cancellation, charge work, and keep check indeterminate.
+        polls = 0
+        cancelEnabled = true
+        val workBeforeWitnessScan = charged
+        assertEquals(ComponentCheck.Indeterminate, session.check())
+        assertTrue(polls >= 2)
+        assertTrue(charged > workBeforeWitnessScan)
+    }
 }

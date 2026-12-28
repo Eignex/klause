@@ -196,7 +196,11 @@ class SearchSession(
     }
 
     internal fun unassignedLemmaBranch(): List<SearchDecision>? {
-        val literal = learning.unassignedPermanentLiteral(this)
+        val literal = learning.unassignedPermanentLiteral(this, ::cancelled)
+        if (literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
+            requestCancellationPoll()
+            return null
+        }
         if (literal < 0) return null
         val positive = atoms?.assertion(literal)
         val negative = atoms?.assertion(literal xor 1)
@@ -528,7 +532,6 @@ class SearchSession(
             if (equalUpper != null && isFalseLiteral(equalUpper.literal)) return ComponentResult.Conflict()
         }
         trail.enter(decision)
-        learning.onEnterLevel()
         lastPushCreatedLevel = true
         when (decision) {
             is SearchDecision.Bool -> assignBool(
@@ -635,7 +638,10 @@ class SearchSession(
             when (val outcome = checkForRun()) {
                 is LeafCheckResult.Check -> return outcome.result
                 LeafCheckResult.Rebranch -> {
-                    if (learning.unassignedPermanentLiteral(this) >= 0) return ComponentCheck.Indeterminate
+                    val literal = learning.unassignedPermanentLiteral(this, ::cancelled)
+                    if (literal >= 0 || literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
+                        return ComponentCheck.Indeterminate
+                    }
                 }
             }
         }
@@ -678,7 +684,11 @@ class SearchSession(
         } finally {
             inLeafCheck = false
         }
-        if (learning.unassignedPermanentLiteral(this) >= 0) return LeafCheckResult.Rebranch
+        val literal = learning.unassignedPermanentLiteral(this, ::cancelled)
+        if (literal == FlatLearnedClauseStore.PERMANENT_SCAN_CANCELLED) {
+            return LeafCheckResult.Check(ComponentCheck.Indeterminate)
+        }
+        if (literal >= 0) return LeafCheckResult.Rebranch
         return LeafCheckResult.Check(ComponentCheck.Feasible)
     }
 
