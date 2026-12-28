@@ -1626,8 +1626,8 @@ internal class SmtLibIncrementalBackend(
 
     private fun bail(): Nothing = throw Bailout()
 
-    private companion object {
-        val NONLINEAR_FALLBACK_LOGICS = setOf(
+    companion object {
+        private val NONLINEAR_FALLBACK_LOGICS = setOf(
             "QF_NIA",
             "QF_NIRA",
             "QF_ANIA",
