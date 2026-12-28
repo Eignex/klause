@@ -110,8 +110,6 @@ internal data class SpatialBnbConfig(
     val feasibilityTolerance: Double = 1e-6,
     val operatorResidualAbsTol: Double = 0.0,
     val operatorResidualRelTol: Double = 0.0,
-    val absoluteGap: Double = 0.0,
-    val relativeGap: Double = 0.0,
     val optimalityTolerance: OptimalityTolerance? = null,
     val integralityTolerance: Double = lpIntegralityTolerance(
         if (numericalMode) simplexToleranceFor(feasibilityTolerance) else SIMPLEX_FEASIBILITY_TOLERANCE,
@@ -305,27 +303,13 @@ internal class SpatialBnbAdapter(
     ): Boolean {
         if (!numericalMode) {
             if (exactIncumbent == null || exactBound == null) return false
-            val tol = config.optimalityTolerance
-            if (tol != null) return tol.closesGap(exactIncumbent, exactBound)
-            return closesExactGap(exactIncumbent, exactBound)
+            return config.optimalityTolerance.closesGap(exactIncumbent, exactBound)
         }
         val inc = exactIncumbent ?: BigFraction.ofDouble(incumbent) ?: return false
         val bnd = exactBound ?: BigFraction.ofDouble(bound) ?: return false
         val tol = config.optimalityTolerance
-        if (tol != null) return tol.closesGap(inc, bnd)
-        if (!incumbent.isFinite() || !bound.isFinite()) return false
-        return closesExactGap(inc, bnd)
-    }
-
-    private fun closesExactGap(incumbent: BigFraction, bound: BigFraction): Boolean {
-        if (bound >= incumbent) return true
-        val absGap = BigFraction.ofDouble(config.absoluteGap) ?: BigFraction.ZERO
-        val relGap = BigFraction.ofDouble(config.relativeGap) ?: BigFraction.ZERO
-        if (absGap.isZero && relGap.isZero) return false
-        val incMag = if (incumbent.signum() < 0) incumbent.negated() else incumbent
-        val relTerm = relGap * incMag
-        val gap = if (absGap >= relTerm) absGap else relTerm
-        return bound >= incumbent - gap
+        if (tol == null && (!incumbent.isFinite() || !bound.isFinite())) return false
+        return tol.closesGap(inc, bnd)
     }
 
     @Suppress("ReturnCount")

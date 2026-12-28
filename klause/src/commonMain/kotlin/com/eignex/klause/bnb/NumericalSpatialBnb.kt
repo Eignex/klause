@@ -109,12 +109,9 @@ internal class NumericalSpatialBnbSearch(
             session?.releaseRetainedState()
             return stopped(TerminationReason.Unsupported)
         }
-        val boundPruningTolerance = when {
-            // Exact BigFraction optimality-gap checks in SpatialBnbAdapter.closesGap govern all gap pruning.
-            config.optimalityTolerance != null -> 0.0
-            config.absoluteGap > 0.0 -> minOf(bnbBoundPruningTolerance(simplexTolerance), config.absoluteGap)
-            else -> bnbBoundPruningTolerance(simplexTolerance)
-        }
+        // Exact BigFraction optimality-gap checks in SpatialBnbAdapter.closesGap govern all gap pruning.
+        val boundPruningTolerance =
+            if (config.optimalityTolerance != null) 0.0 else bnbBoundPruningTolerance(simplexTolerance)
         val bnbConfig = BnbConfig(
             boundPruningTolerance = boundPruningTolerance,
             integralityTolerance = config.integralityTolerance,

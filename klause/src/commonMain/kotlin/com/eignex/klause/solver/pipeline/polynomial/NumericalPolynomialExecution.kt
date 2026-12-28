@@ -190,8 +190,6 @@ private class NumericalPolynomialExecution(
     private val costs = objective?.realCoefficientValues?.let { values ->
         DoubleArray(values.size) { sign * values[it] }
     } ?: DoubleArray(0)
-    private val absoluteGap = tolerance?.absolute?.toDouble() ?: 0.0
-    private val relativeGap = tolerance?.relative?.toDouble() ?: 0.0
     private val quadraticSource = invocation.linearSource?.takeIf { it.quadratic != null }
     private val factorQuadratic = invocation.factorQuadratic
     private val logisticRecession = quadraticSource?.quadratic?.takeIf { objective != null }?.let {
@@ -298,8 +296,6 @@ private class NumericalPolynomialExecution(
                     feasibilityTolerance = absoluteFeasibility,
                     operatorResidualAbsTol = if (quadraticSource == null) absoluteFeasibility else 0.0,
                     operatorResidualRelTol = if (quadraticSource == null) relativeFeasibility else 0.0,
-                    absoluteGap = absoluteGap,
-                    relativeGap = relativeGap,
                     optimalityTolerance = tolerance,
                     satisfactionOnly = objective == null,
                     discreteSource = discreteSource,
@@ -779,16 +775,7 @@ private class NumericalPolynomialExecution(
     ): Boolean {
         val inc = exactIncumbent ?: BigFraction.ofDouble(incumbentObj) ?: return false
         val bnd = BigFraction.ofDouble(dualBound) ?: return false
-        val tol = tolerance
-        if (tol != null) return tol.closesGap(inc, bnd)
-        if (bnd >= inc) return true
-        val absGap = BigFraction.ofDouble(absoluteGap) ?: BigFraction.ZERO
-        val relGap = BigFraction.ofDouble(relativeGap) ?: BigFraction.ZERO
-        if (absGap.isZero && relGap.isZero) return false
-        val incMag = if (inc.signum() < 0) inc.negated() else inc
-        val relTerm = relGap * incMag
-        val gap = if (absGap >= relTerm) absGap else relTerm
-        return bnd >= inc - gap
+        return tolerance.closesGap(inc, bnd)
     }
 
     private fun considerRay(
