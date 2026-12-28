@@ -23,6 +23,17 @@ internal inline fun LocalSearchState.adjustBoolBreakMake(factorId: Int, sign: In
     }
 }
 
+internal inline fun LocalSearchState.commitMove(commit: () -> Unit) {
+    check(!probe.active && !moveActive) { "local-search moves cannot be nested" }
+    moveActive = true
+    trackedMoveStarted = false
+    try {
+        commit()
+    } finally {
+        moveActive = false
+    }
+}
+
 internal fun LocalSearchState.applyCore(move: Move): Unit = when (move) {
     is Move.BoolFlip -> applyBoolFlip(move.varId)
 
@@ -41,7 +52,7 @@ internal fun LocalSearchState.applyCore(move: Move): Unit = when (move) {
 // Each phase is a per-move-type method holding one loop, so C2 compiles them apart instead of recompiling the
 // whole move on-stack for each loop it enters.
 @Suppress("LongParameterList")
-private inline fun LocalSearchState.applyMove(
+internal inline fun LocalSearchState.applyMove(
     touchedFactors: IntArray,
     slot: Int,
     retract: () -> Unit,
@@ -150,7 +161,14 @@ private fun LocalSearchState.settleForBoolFlip(touched: IntArray, boolVar: Int) 
     { factors[it].updateBoolBreakMakeForFlip(this, it, boolVar) },
 )
 
-internal fun LocalSearchState.applyIntSet(intVar: Int, newValue: Long) {
+internal fun LocalSearchState.applyIntSet(intVar: Int, newValue: Long): Unit =
+    applyIntSet(intVar, newValue) { touched, old -> refreshForIntSet(touched, intVar, old) }
+
+internal inline fun LocalSearchState.applyIntSet(
+    intVar: Int,
+    newValue: Long,
+    refresh: (touched: IntArray, old: Long) -> Unit,
+) {
     val old = assignment.intValue(intVar)
     if (old == newValue) return
     definitionValues?.intChanged(intVar)
@@ -160,7 +178,7 @@ internal fun LocalSearchState.applyIntSet(intVar: Int, newValue: Long) {
         slot = problem.numBoolVars + intVar,
         retract = { retractForIntSet(touched) },
         commit = { assignment.setInt(intVar, newValue) },
-        refresh = { refreshForIntSet(touched, intVar, old) },
+        refresh = { refresh(touched, old) },
         settle = { settleForIntSet(touched, intVar, old) },
         markMovedVar = { intConfChange[intVar] = false },
     )

@@ -478,16 +478,7 @@ class LocalSearchState private constructor(
 
     /** Apply [move], updating cost and payloads incrementally; when [invariants] is set, the
      *  affected definitional cone is propagated afterwards through the same primitives. */
-    fun apply(move: Move) {
-        check(!probe.active && !moveActive) { "local-search moves cannot be nested" }
-        moveActive = true
-        trackedMoveStarted = false
-        try {
-            applyWithDefinitions(move, null)
-        } finally {
-            moveActive = false
-        }
-    }
+    fun apply(move: Move): Unit = commitMove { applyWithDefinitions(move, null) }
 
     internal fun applySteps(move: Move): Sequence<Unit> = applyStepsImpl(move)
 
