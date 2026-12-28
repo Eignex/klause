@@ -11,13 +11,8 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.QuadraticObjectiveSpec
-import com.eignex.klause.portfolio.PortfolioWorker
-import com.eignex.klause.portfolio.SourceWorkerBinding
-import com.eignex.klause.portfolio.labelPrefix
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
-import com.eignex.klause.solver.evidence.quadraticEngineInvocation
-import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCondition
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodResult
@@ -32,21 +27,17 @@ import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.open.QuadraticPublicationObserver
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
-import com.eignex.klause.solver.pipeline.polynomial.QuadraticIncumbentLedger
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNativeScope
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNeighborhoodAllowance
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticNeighborhoodCursor
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticPortfolioInvocation
-import com.eignex.klause.solver.pipeline.polynomial.QuadraticPortfolioSearch
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticRelaxationResult
 import com.eignex.klause.solver.pipeline.polynomial.QuadraticSourceRelaxation
-import com.eignex.klause.solver.pipeline.polynomial.QuadraticWorkerRuntime
+import com.eignex.klause.solver.pipeline.polynomial.QuadraticWorker
 import com.eignex.klause.solver.pipeline.polynomial.quadraticAssumptions
-import com.eignex.klause.solver.plan.ExecutionStrategy
 import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedSourcePlan
-import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.result.QuadraticIncumbent
@@ -56,7 +47,6 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchRunEvent
 import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.SolveStats
-import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.theory.qfnia.QuadraticIntegerComponent
 import com.eignex.klause.theory.qfnia.QuadraticIntegerNode
 import com.eignex.klause.theory.qfnia.checkNonlinearSource
@@ -69,7 +59,6 @@ import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.klause.util.resumeOwned
-import com.eignex.klause.util.runAll
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
@@ -151,43 +140,29 @@ internal fun OpenTheoryPipeline.minimize(
 
 internal class QuadraticIntegerOptimization(
     private val source: NonlinearIntegerProblem,
-    private val objective: QuadraticObjectiveSpec,
+    objective: QuadraticObjectiveSpec,
     private val params: NonlinearIntegerTheoryParams,
-    private val engine: FiniteEngine,
-    private val sense: ObjectiveSense,
-    private val native: QuadraticNativeScope,
-    private val plan: PreparedSourcePlan,
+    engine: FiniteEngine,
+    sense: ObjectiveSense,
+    native: QuadraticNativeScope,
+    plan: PreparedSourcePlan,
     private val neighborhoodDecisions: Long = QUADRATIC_NEIGHBORHOOD_DECISIONS,
     private val tuning: EngineTuning = EngineTuning.DEFAULT,
-) : AutoCloseable {
+) : QuadraticWorker(
+    "exact-integer-quadratic", "quadratic-integer", plan, objective, sense, limitSense = ObjectiveSense.MINIMIZE,
+    gapTolerance = plan.sourceSemantics?.effective?.optimalityTolerance, params.polynomial, native, engine,
+) {
     private val controls = params.polynomial
     private val budget = params.nodeBudget ?: controls.strategy.nodeBudget
     private val preparation = PolynomialArithmetic(native.polynomial, controls.polynomialLimits)
     private lateinit var relaxation: QuadraticSourceRelaxation
-    private val algebraic: AlgebraicArithmetic get() = relaxation.algebraic
+    override val algebraic: AlgebraicArithmetic get() = relaxation.algebraic
     private lateinit var root: PolynomialCondition
-    private val identity = ModelIdentity.of(plan.originalSource, objective)
-    private val pinned = quadraticAssumptions(controls, engine)
-    private val scope = plan.quadraticEngineInvocation(objective, sense, pinned)
     private var relevantBooleans: Set<Int> = emptySet()
-    private val sink = SolveStatsSink("quadratic-integer").also { it.start() }
     private var neighborhoodPoint: QuadraticIncumbent? = null
     private var initialized = false
-    private var traversal: QuadraticIntegerTraversalCursor? = null
-    private var neighborhood: QuadraticNeighborhoodCursor? = null
+    override var traversal: QuadraticIntegerTraversalCursor? = null
     private var operation: ExecutionControl = ExecutionControl.Never
-    private val runtime = QuadraticWorkerRuntime(native, sense, { stats }, ::partial) {
-        runAll({ traversal?.close() }, { neighborhood?.close() }, sink::stop)
-    }
-    private val ledger = QuadraticIncumbentLedger(
-        identity, scope, sense, limitSense = ObjectiveSense.MINIMIZE,
-        gapTolerance = plan.sourceSemantics?.effective?.optimalityTolerance, controls.strategy, engine, native,
-        runtime, sink, { stats }, { algebraic },
-    )
-    private var terminal: QuadraticOptimizationResult? by runtime::terminal
-    var readIncumbent: () -> QuadraticIncumbent? = { null }
-    var onAccepted: ((QuadraticIncumbent) -> Unit)? by ledger::onAccepted
-    private val stats: SolveStats get() = neighborhood?.let { sink.snapshot().mergedWith(it.stats) } ?: sink.snapshot()
 
     private fun initialize() {
         if (initialized) return
@@ -218,48 +193,19 @@ internal class QuadraticIntegerOptimization(
             expression.formula, canonical, source.boolCount, expression.numericCount, controls, native,
             tuning,
         )
-        val invocation = assumptions()
-        root = source.integerBounds(invocation, relaxation.arithmetic)
+        root = source.integerBounds(pinnedCondition(), relaxation.arithmetic)
         requireNotNull(scope)
         initialized = true
     }
 
-    fun execute(): QuadraticOptimizationResult = runtime.execute {
+    override fun ready(): Boolean {
         initialize()
-        when (engine) {
-            FiniteEngine.LOCAL_SEARCH -> {
-                walk(false)
-                partial()
-            }
-            FiniteEngine.ALNS -> {
-                walk(true)
-                partial()
-            }
-            FiniteEngine.MIXED -> error("mixed execution requires the shared invocation")
-            FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> complete()
-        }
+        return true
     }
 
-    fun worker(strategy: ExecutionStrategy, prepared: PreparedSourcePlan = plan): PortfolioWorker {
-        val complete = strategy == ExecutionStrategy.COMPLETE
-        val label = "${strategy.labelPrefix}+exact-integer-quadratic"
-        val binding = SourceWorkerBinding(identity, provesResults = complete, preparedPlan = prepared,
-            quadraticInvocation = scope)
-        return if (complete) PortfolioWorker.ofMinimize(label, strategy.arm,
-            resumable = { completeHandle() }) { _, _, _, _ -> error("integer traversal runs by slice") }
-            .bindSource(binding)
-        else PortfolioWorker.ofMinimize(label, strategy.arm, countsInstructions = true,
-            resumable = { neighborhoodHandle(strategy == ExecutionStrategy.ALNS) }) { _, _, _, _ ->
-            error("integer neighborhood runs by slice")
-        }.bindSource(binding)
-    }
+    override fun countedWork(): Long = native.work + minOf(sink.search.searchWork, Long.MAX_VALUE - native.work)
 
-    private fun countedWork(): Long = native.work + minOf(sink.search.searchWork, Long.MAX_VALUE - native.work)
-
-    private fun completeHandle(): QuadraticPortfolioSearch =
-        runtime.completeHandle(::countedWork, ::advanceComplete)
-
-    private fun advanceComplete(global: ExecutionControl, millis: Long, work: Long) {
+    override fun advanceComplete(global: ExecutionControl, millis: Long, work: Long) {
         operation = global
         initialize()
         readIncumbent()?.let { ledger.accept(it, heuristic = false) }
@@ -276,26 +222,17 @@ internal class QuadraticIntegerOptimization(
         if (event != null || stop()) terminal = completed(cursor, event, stop)
     }
 
-    private fun neighborhoodHandle(adaptive: Boolean): QuadraticPortfolioSearch = runtime.neighborhoodHandle(
-        controls.strategy.localSearch.cancellation, { neighborhood },
-    ) {
-        initialize()
-        retainedNeighborhood(adaptive)
-    }
-
-    override fun close() = runtime.close()
-
-    private fun assumptions(): PolynomialCondition {
-        require(pinned.deductions.isEmpty) { "quadratic open integer assumptions require explicit pins" }
-        require(pinned.bools.keys.all { it in 0 until source.boolCount }) { "quadratic Boolean pin out of range" }
-        val integers = pinned.ints.map { (id, value) ->
+    private fun pinnedCondition(): PolynomialCondition {
+        require(assumptions.deductions.isEmpty) { "quadratic open integer assumptions require explicit pins" }
+        require(assumptions.bools.keys.all { it in 0 until source.boolCount }) { "quadratic Boolean pin out of range" }
+        val integers = assumptions.ints.map { (id, value) ->
             require(id in source.integerCoordinates.indices) { "quadratic integer pin out of range" }
             source.integerCoordinates[id] to BigFraction.ofLong(value)
         }.toMap()
-        return PolynomialCondition(pinned.bools.toMap(), integers, integers)
+        return PolynomialCondition(assumptions.bools.toMap(), integers, integers)
     }
 
-    private fun complete(): QuadraticOptimizationResult {
+    override fun complete(): QuadraticOptimizationResult {
         val stop = native.polynomial or controls.strategy.backtrack.cancellation or ExecutionControl {
             budget?.allowance?.exhausted() == true
         }
@@ -323,8 +260,6 @@ internal class QuadraticIntegerOptimization(
         }
         return if (event == SearchRunEvent.Exhausted && !stop()) ledger.completed(stop) else partial()
     }
-
-    private fun partial(): QuadraticOptimizationResult = ledger.partial()
 
     private fun openTraversal(
         condition: PolynomialCondition,
@@ -501,8 +436,8 @@ internal class QuadraticIntegerOptimization(
         )
     }
 
-    private fun retainedNeighborhood(adaptive: Boolean): QuadraticNeighborhoodCursor {
-        neighborhood?.let { return it }
+    override fun openNeighborhood(adaptive: Boolean): QuadraticNeighborhoodCursor {
+        initialize()
         val worker = controls.strategy.localSearch
         val maximum = minOf(params.maximumMoves,
             if (adaptive) controls.strategy.alnsIterations.toLong() else Long.MAX_VALUE)
@@ -571,11 +506,9 @@ internal class QuadraticIntegerOptimization(
                 val improved = ledger.incumbent !== previous
                 ledger.accept(point, heuristic = true)
                 improved
-            }, releaseFirst = true, rotateSingle = true).also { neighborhood = it }
+            }, releaseFirst = true, rotateSingle = true)
     }
 
-    private fun walk(adaptive: Boolean) {
-        val cursor = retainedNeighborhood(adaptive)
-        cursor.advance(native.polynomial or controls.strategy.localSearch.cancellation, Long.MAX_VALUE)
-    }
+    override fun neighborhoodStop(): ExecutionControl =
+        native.polynomial or controls.strategy.localSearch.cancellation
 }
