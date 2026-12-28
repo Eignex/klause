@@ -443,38 +443,18 @@ private class RationalContinuationLane(
         budget.step(input.total.toLong() * 6L, input.total * 64L)
         val nextLower = input.lower.map { it?.let { value -> admit(value, budget) } }
         val nextUpper = input.upper.map { it?.let { value -> admit(value, budget) } }
-        val nextStatuses = statuses.mapIndexed { j, status ->
-            if (status == ContinuationStatus.BASIC) status else when {
-                input.lower[j] != null && input.lower[j] == input.upper[j] -> ContinuationStatus.FIXED
-                status == ContinuationStatus.UPPER && input.upper[j] != null -> ContinuationStatus.UPPER
-                input.lower[j] != null -> ContinuationStatus.LOWER
-                input.upper[j] != null -> ContinuationStatus.UPPER
-                else -> ContinuationStatus.FREE
-            }
-        }.toMutableList()
-        val nextSeats = nextStatuses.mapIndexed { j, status ->
-            when (status) {
-                ContinuationStatus.LOWER, ContinuationStatus.FIXED -> requireNotNull(nextLower[j])
-                ContinuationStatus.UPPER -> requireNotNull(nextUpper[j])
-                else -> BigFraction.ZERO
-            }
-        }.toMutableList()
-        val nextEpsilon = if (input.hasStrictSides) {
-            nextStatuses.mapIndexed { j, status ->
-                when {
-                    status == ContinuationStatus.LOWER && input.lowerIsStrict(j) -> BigFraction.ONE
-                    status == ContinuationStatus.UPPER && input.upperIsStrict(j) -> BigFraction.MINUS_ONE
-                    else -> BigFraction.ZERO
-                }
-            }.toMutableList()
-        } else null
         budget.step()
         this.input = input
         lower = nextLower
         upper = nextUpper
-        statuses = nextStatuses
-        seats = nextSeats
-        seatEpsilon = nextEpsilon
+        statuses = MutableList(input.total) { j ->
+            val status = statuses[j]
+            val next = if (status == ContinuationStatus.BASIC) status else canonical(j)
+            val stays = status == ContinuationStatus.UPPER && next == ContinuationStatus.LOWER && input.upper[j] != null
+            if (stays) status else next
+        }
+        seats = MutableList(input.total) { j -> endpoint(j, statuses[j]) }
+        seatEpsilon = if (input.hasStrictSides) MutableList(input.total) { endpointEpsilon(it, statuses[it]) } else null
         conflictChecked = false
     }
 
