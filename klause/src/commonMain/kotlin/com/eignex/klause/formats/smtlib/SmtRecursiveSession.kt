@@ -526,8 +526,7 @@ private fun substituteRecTerm(
                 } else if (term.headText == "match") {
                     val cases = (term.items[2] as SExpr.SList).items.map { it as SExpr.SList }
                     val scrutineeConstructors = exprSorts[SmtExpressionIdentity(term.items[1])]
-                        ?.let { sourceScope.datatypes.instance(it) }
-                        ?.constructors?.map { smtSessionSymbol(it.name) }?.toSet() ?: constructors
+                        ?.let(sourceScope.datatypes::constructorNames) ?: constructors
                     work += RecursiveSubstitutionFrame.Combine(3)
                     work += RecursiveSubstitutionFrame.Combine(cases.size)
                     for (case in cases.asReversed()) {

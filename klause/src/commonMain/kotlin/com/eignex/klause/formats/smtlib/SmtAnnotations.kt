@@ -116,9 +116,7 @@ internal fun normalizeSmtSourceCommands(
                             emptyMap<SmtExpressionIdentity, SmtSort>().also { commandExprSorts = it }
                         }
                         node.items.getOrNull(1)?.let { exprSorts[SmtExpressionIdentity(it)] }
-                            ?.let { scope.datatypes.instance(it) }
-                            ?.constructors?.map { smtSessionSymbol(it.name) }?.toSet()
-                            ?: scope.datatypes.operatorNames
+                            ?.let(scope.datatypes::constructorNames) ?: scope.datatypes.operatorNames
                     } else {
                         null
                     }
@@ -311,9 +309,7 @@ private fun freeAnnotationSymbols(
                         exprSorts = map
                     }
                     val matchConstructors = resolvedSorts[SmtExpressionIdentity(node.items[1])]
-                        ?.let { scope.datatypes.instance(it) }
-                        ?.constructors?.map { smtSessionSymbol(it.name) }?.toSet()
-                        ?: constructors
+                        ?.let(scope.datatypes::constructorNames) ?: constructors
                     for (case in (node.items[2] as? SExpr.SList)?.items.orEmpty().asReversed()) {
                         val pair = case as? SExpr.SList ?: continue
                         if (pair.items.size == 2) {
