@@ -59,21 +59,21 @@ internal interface PrimitiveUnassignSelector {
     fun onUnassignInt(varId: Int)
 }
 
-internal fun VariableSelector.primitiveUnassignOrNull(): PrimitiveUnassignSelector? = when (this) {
+// A wrapper that only forwards unassignments resolves to the selector it wraps; one without a primitive hook gets
+// its [VariableSelector.onUnassign] calls boxed.
+internal fun VariableSelector.primitiveUnassign(): PrimitiveUnassignSelector = when (this) {
     is PrimitiveUnassignSelector -> this
+    is ConflictOrdering -> base.primitiveUnassign()
+    is LastConflict -> base.primitiveUnassign()
+    is TieredVariableSelector -> fallback.primitiveUnassign()
     is Chb -> object : PrimitiveUnassignSelector {
-        override fun onUnassignBool(varId: Int) = this@primitiveUnassignOrNull.onUnassignBool(varId)
-        override fun onUnassignInt(varId: Int) = this@primitiveUnassignOrNull.onUnassignInt(varId)
+        override fun onUnassignBool(varId: Int) = this@primitiveUnassign.onUnassignBool(varId)
+        override fun onUnassignInt(varId: Int) = this@primitiveUnassign.onUnassignInt(varId)
     }
-    is LastConflict -> object : PrimitiveUnassignSelector {
-        override fun onUnassignBool(varId: Int) = this@primitiveUnassignOrNull.onUnassignBool(varId)
-        override fun onUnassignInt(varId: Int) = this@primitiveUnassignOrNull.onUnassignInt(varId)
+    else -> object : PrimitiveUnassignSelector {
+        override fun onUnassignBool(varId: Int) = onUnassign(VarRef.Bool(varId))
+        override fun onUnassignInt(varId: Int) = onUnassign(VarRef.IntVar(varId))
     }
-    is TieredVariableSelector -> object : PrimitiveUnassignSelector {
-        override fun onUnassignBool(varId: Int) = this@primitiveUnassignOrNull.onUnassignBool(varId)
-        override fun onUnassignInt(varId: Int) = this@primitiveUnassignOrNull.onUnassignInt(varId)
-    }
-    else -> null
 }
 
 internal fun VariableSelector.needsConflictFactors(): Boolean = when (this) {

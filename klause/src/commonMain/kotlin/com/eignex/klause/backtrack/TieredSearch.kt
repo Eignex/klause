@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.firstOpenVariable
 import com.eignex.klause.backtrack.selector.highestOpenVariable
-import com.eignex.klause.backtrack.selector.primitiveUnassignOrNull
 import com.eignex.klause.backtrack.selector.randomOpenVariable
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.PropagationResult
@@ -73,8 +72,6 @@ class TieredVariableSelector(
     /** Completes the variables no tier owns once every tier is assigned. */
     val fallback: VariableSelector,
 ) : VariableSelector {
-    private val primitiveUnassign = fallback.primitiveUnassignOrNull()
-
     // Built per problem from its search annotations, then used for one search; not reused.
     override fun fresh() = this
 
@@ -119,14 +116,6 @@ class TieredVariableSelector(
     override fun onSolution(snapshot: Sample) = fallback.onSolution(snapshot)
     override val tracksUnassign: Boolean get() = fallback.tracksUnassign
     override fun onUnassign(varRef: VarRef) = fallback.onUnassign(varRef)
-    internal fun onUnassignBool(varId: Int) {
-        val primitive = primitiveUnassign
-        if (primitive != null) primitive.onUnassignBool(varId) else fallback.onUnassign(VarRef.Bool(varId))
-    }
-    internal fun onUnassignInt(varId: Int) {
-        val primitive = primitiveUnassign
-        if (primitive != null) primitive.onUnassignInt(varId) else fallback.onUnassign(VarRef.IntVar(varId))
-    }
 }
 
 /**
