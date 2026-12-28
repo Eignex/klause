@@ -7,9 +7,12 @@ import com.github.luben.zstd.ZstdOutputStreamNoFinalizer
 import java.io.File
 import java.io.InputStream
 import java.io.InterruptedIOException
+import java.nio.channels.FileChannel
 import java.nio.file.Files
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
+import java.nio.file.StandardOpenOption
+import java.util.concurrent.ConcurrentHashMap
 
 internal object CorpusFiles {
 
@@ -39,6 +42,19 @@ internal object CorpusFiles {
             Files.move(pending, target.toPath(), StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING)
         } finally {
             Files.deleteIfExists(pending)
+        }
+    }
+
+    private val locks = ConcurrentHashMap<String, Any>()
+
+    // A file lock excludes other processes only, so threads of this one queue on the path first.
+    fun <T> locked(file: File, action: () -> T): T {
+        file.parentFile.mkdirs()
+        val lock = file.canonicalFile
+        return synchronized(locks.computeIfAbsent(lock.path) { Any() }) {
+            FileChannel.open(lock.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
+                channel.lock().use { action() }
+            }
         }
     }
 
