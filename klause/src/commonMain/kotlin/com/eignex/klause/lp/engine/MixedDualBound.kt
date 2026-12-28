@@ -565,27 +565,8 @@ internal class MixedDualBound(
     override fun exactMultiplier(row: Int): BigFraction = multipliers[row]
     override fun exactReducedCost(col: Int): BigFraction = reduced[col]
     override fun exactObjectiveBound(): BigFraction = bound
-    override fun dualNonzeroRow(row: Int): Boolean = !multipliers[row].isZero
-    override fun reducedCostSign(col: Int): Int = reduced[col].signum()
-    override fun objectiveBoundCeil(extraConstant: Long): Long? =
-        (bound + BigFraction.ofLong(extraConstant)).ceilLongOrNull()
-    override fun improvingGapNonNegative(improvingMax: Long, sourceConstant: Long): Boolean =
-        gap(improvingMax, sourceConstant) >= BigFraction.ZERO
-
     override fun fixStepsForGap(col: Int, gap: BigFraction): Long? =
         if (authority.model.column(col).integral) super.fixStepsForGap(col, gap) else null
-
-    override fun fixStepsAtCutoff(col: Int, cutoff: BigFraction, sourceConstant: Long): Long? =
-        if (authority.model.column(col).integral) super.fixStepsAtCutoff(col, cutoff, sourceConstant) else null
-
-    override fun fixSteps(col: Int, improvingMax: Long, sourceConstant: Long): Long? {
-        if (!authority.model.column(col).integral || reduced[col].isZero) return null
-        val cost = if (reduced[col].signum() < 0) reduced[col].negated() else reduced[col]
-        return (gap(improvingMax, sourceConstant) * cost.reciprocal()).floorLongOrNull()
-    }
-
-    private fun gap(improvingMax: Long, sourceConstant: Long): BigFraction =
-        BigFraction.ofLong(improvingMax) - BigFraction.ofLong(sourceConstant) - bound
 }
 
 internal class MixedCertificateMeter(
