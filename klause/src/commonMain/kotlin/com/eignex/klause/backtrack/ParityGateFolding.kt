@@ -494,7 +494,6 @@ internal class ParityGateFolder(
             if (subLen >= supLen) continue
             val subPos = remTable.masks[sub].toInt() and posBits
             if ((subPos and mask.inv()) == 0) continue
-            if (!budget.visit(1)) return -1
             if (isSortedSubset(remTable.pool, remTable.offsets[sub], subLen, supStart, supLen)) {
                 mask = mask or subPos
                 if (mask == posBits) break
@@ -693,7 +692,6 @@ internal class ParityGateFolder(
                 val j = partial[b]
                 val m2 = remTable.masks[j].toInt() and posBits
                 if ((m1 or m2) != posBits) continue
-                if (!ctx.budget.visit(1)) return false
                 val unionLen = tryMergeGateRemainders(
                     remTable.offsets[i], remTable.lengths[i],
                     remTable.offsets[j], remTable.lengths[j],

@@ -70,9 +70,12 @@ internal class ParityInprocessingPass(
 
         val beforePins = session.explanationState.boolPinOrder.size
         val table = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, maxSlots)
+        val buffer = if (maxWidth >= 4) ParityClauseBuffer() else null
         val widePosCount = if (maxWidth >= 4) MutableIntIntMap() else null
         val wideNegCount = if (maxWidth >= 4) MutableIntIntMap() else null
-        val wideSpan = collectClauses(session, table, maxWidth, widePosCount, wideNegCount, budget) ?: return
+        val wideSpan = collectClauses(
+            session, table, buffer, maxWidth, widePosCount, wideNegCount, budget,
+        ) ?: return
 
         val derivedPins = IntArrayList()
         val derivedBinaries = IntArrayList()
@@ -86,10 +89,10 @@ internal class ParityInprocessingPass(
             }
         }
 
-        // Eliminate plain 2..6-literal XOR cubes first so solved plain systems finish immediately and any
-        // forced plain root pins simplify remaining clauses before conjunction gate discovery.
+        // Eliminate plain 4..6-literal XOR cubes before gate folding so solved plain wide systems finish
+        // immediately without running conjunction discovery over dense plain XOR clauses.
         var ranElimination = false
-        if (table.hasCompleteCube || (wideTable?.hasCompleteCube == true)) {
+        if (wideTable?.hasCompleteCube == true) {
             if (!extractAndEliminate(
                     session, params, table, null, wideTable, rowsBuilder, derivedPins, derivedBinaries, zeroGates,
                     scratchLimit, budget,
@@ -101,11 +104,31 @@ internal class ParityInprocessingPass(
         }
 
         if (wideSpan.hasWide && widePosCount != null && wideNegCount != null) {
-            val folded = foldAndEliminateGates(
-                session, params, table, wideTable, rowsBuilder, derivedPins, derivedBinaries, zeroGates,
-                widePosCount, wideNegCount, maxWidth, scratchLimit, budget,
-            ) ?: return
-            if (folded) ranElimination = true
+            val gateBuffer = if (ranElimination && session.explanationState.boolPinOrder.size > beforePins) {
+                ParityClauseBuffer().also { fresh ->
+                    if (!fillGateBuffer(session, maxWidth, widePosCount, wideNegCount, fresh, budget)) return
+                }
+            } else {
+                buffer
+            }
+            if (gateBuffer != null && gateBuffer.hasWideClauses) {
+                val folded = foldAndEliminateGates(
+                    session, params, table, wideTable, gateBuffer, rowsBuilder, derivedPins, derivedBinaries,
+                    zeroGates, scratchLimit, budget,
+                ) ?: return
+                if (folded) ranElimination = true
+            }
+        }
+
+        if (!ranElimination && table.hasCompleteCube) {
+            if (!extractAndEliminate(
+                    session, params, table, null, wideTable, rowsBuilder, derivedPins, derivedBinaries, zeroGates,
+                    scratchLimit, budget,
+                )
+            ) {
+                return
+            }
+            ranElimination = true
         }
 
         completedOnce = true
@@ -118,19 +141,14 @@ internal class ParityInprocessingPass(
         params: BacktrackParams,
         table: ParityCubeTable,
         wideTable: WideParityCubeTable?,
+        buffer: ParityClauseBuffer,
         rowsBuilder: ExtractedRowsBuilder,
         derivedPins: IntArrayList,
         derivedBinaries: IntArrayList,
         zeroGates: IntArrayList,
-        widePosCount: MutableIntIntMap,
-        wideNegCount: MutableIntIntMap,
-        maxWidth: Int,
         scratchLimit: Long,
         budget: InprocessingBudget,
     ): Boolean? {
-        val buffer = ParityClauseBuffer()
-        if (!fillGateBuffer(session, maxWidth, widePosCount, wideNegCount, buffer, budget)) return null
-        if (!buffer.hasWideClauses) return false
         // Folded clauses always carry a virtual gate column (>= numBoolVars), so they are disjoint from
         // source cubes and use a work-budgeted table that grows past tight parityMaxBytes caps.
         val foldedTable = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, 1 shl 29)
@@ -401,6 +419,7 @@ internal class ParityInprocessingPass(
     private fun collectClauses(
         session: PropagationSession,
         table: ParityCubeTable,
+        buffer: ParityClauseBuffer?,
         maxWidth: Int,
         widePosCount: MutableIntIntMap?,
         wideNegCount: MutableIntIntMap?,
@@ -410,6 +429,7 @@ internal class ParityInprocessingPass(
         val numBoolVars = problem.numBoolVars
         val factors = problem.factors
         val litBuf = IntArray(maxWidth)
+        val localScratch = IntArray(maxWidth)
         var firstWide = -1
         var lastWide = -1
         var hasPlainCandidate = false
@@ -419,7 +439,8 @@ internal class ParityInprocessingPass(
             if (factor.tautological) continue
             if (session.rootSourceClauseSize(index) == 0) continue
             val width = recordClause(
-                session, factor.literals, numBoolVars, maxWidth, litBuf, table, widePosCount, wideNegCount, budget,
+                session, factor.literals, numBoolVars, maxWidth, litBuf, localScratch, table, buffer,
+                widePosCount, wideNegCount, budget,
             )
             if (width < 0) return null
             if (width >= 4) {
@@ -442,7 +463,11 @@ internal class ParityInprocessingPass(
                 if (!session.isLearnedClause(index) || session.learnedClauseLiteralCount(index) != 2) continue
                 checked++
                 val literals = session.learnedClauseLiterals(index)
-                if (recordClause(session, literals, numBoolVars, maxWidth, litBuf, table, null, null, budget) < 0) {
+                if (recordClause(
+                        session, literals, numBoolVars, maxWidth, litBuf, localScratch, table, buffer,
+                        null, null, budget,
+                    ) < 0
+                ) {
                     return null
                 }
             }
@@ -457,13 +482,16 @@ internal class ParityInprocessingPass(
         numBoolVars: Int,
         maxWidth: Int,
         litBuf: IntArray,
+        localScratch: IntArray,
         table: ParityCubeTable,
+        buffer: ParityClauseBuffer?,
         widePosCount: MutableIntIntMap?,
         wideNegCount: MutableIntIntMap?,
         budget: InprocessingBudget,
     ): Int {
         val width = extractActiveSortedClause(session, literals, numBoolVars, maxWidth, litBuf, budget)
         if (width <= 0) return width
+        if (buffer != null && !buffer.addSortedGlobalClause(litBuf, width, localScratch, budget)) return -1
         if (width == 2) {
             val a = litBuf[0]
             val b = litBuf[1]
