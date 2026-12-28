@@ -102,6 +102,13 @@ internal fun CutPremise.remapSources(mapping: Map<CutSource, CutSource>): CutPre
     is CutPremise.Row -> copy(expression = expression.remapSources(mapping))
 }
 
+internal fun ExactLpPremises.toCutPremises(): List<CutPremise> = boundEntries().map {
+    CutPremise.Bound(
+        CutExpression.singleton(CutSource(CutSourceKind.INTEGER, it.variable), BigFraction.ONE),
+        it.upper, it.threshold.value,
+    )
+} + literalEntries().map(CutPremise::Literal)
+
 internal data class CutProofFact(val premise: CutPremise, val global: Boolean)
 
 internal data class CutWeightedRow(val row: CutPremise.Row, val multiplier: Long)

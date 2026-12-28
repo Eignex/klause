@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.lp.engine.CutExpression
 import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
@@ -17,6 +16,7 @@ import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.integerRayColumnCombination
+import com.eignex.klause.lp.engine.toCutPremises
 import com.eignex.klause.propagation.PremiseSink
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.util.collections.IntArrayList
@@ -354,32 +354,10 @@ internal object LpExplanation {
                 }
                 continue
             }
-            if (model.exactState != null) {
-                val premises = model.exactState.model.row(r).premises ?: return false
-                for (bound in premises.boundEntries()) {
-                    val premise = CutPremise.Bound(
-                        CutExpression(mapOf(CutSource(CutSourceKind.INTEGER, bound.variable) to BigFraction.ONE)),
-                        bound.upper, bound.threshold.value,
-                    )
-                    if (!addSourcePremise(lits, seen, premise, session)) return false
-                }
-                for (literal in premises.literalEntries()) {
-                    if (!addSourcePremise(lits, seen, CutPremise.Literal(literal), session)) return false
-                }
-                continue
-            }
-            val prem = model.rowPremises[r] ?: return false
-            if (prem.vars.size != prem.isUpper.size || prem.vars.size != prem.thresholds.size) return false
-            for (k in prem.vars.indices) {
-                if (prem.vars[k] !in 0 until session.problem.numIntVars) return false
-                val premise = CutPremise.Bound(
-                    CutExpression(mapOf(CutSource(CutSourceKind.INTEGER, prem.vars[k]) to BigFraction.ONE)),
-                    prem.isUpper[k], BigFraction.ofLong(prem.thresholds[k]),
-                )
+            val premises = if (model.exactState != null) model.exactState.model.row(r).premises
+            else model.rowPremises[r]?.toExactOrNull()
+            for (premise in (premises ?: return false).toCutPremises()) {
                 if (!addSourcePremise(lits, seen, premise, session)) return false
-            }
-            for (bl in prem.boolLits) {
-                if (!addSourcePremise(lits, seen, CutPremise.Literal(bl), session)) return false
             }
         }
         return true
