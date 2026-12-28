@@ -1,18 +1,18 @@
 package com.eignex.klause.lp.engine
 
-private const val CHUNK_SHIFT = 5
-private const val CHUNK_SIZE = 1 shl CHUNK_SHIFT
-private const val CHUNK_MASK = CHUNK_SIZE - 1
+internal const val CHUNK_SHIFT = 5
+internal const val CHUNK_SIZE = 1 shl CHUNK_SHIFT
+internal const val CHUNK_MASK = CHUNK_SIZE - 1
 
-private fun rootShiftFor(size: Int): Int {
+internal fun rootShiftFor(size: Int): Int {
     var shift = 0
-    while (size > CHUNK_SIZE && ((size - 1) ushr (shift + CHUNK_SHIFT)) > 0) {
+    while (size > CHUNK_SIZE && shift + CHUNK_SHIFT < Int.SIZE_BITS && ((size - 1) ushr (shift + CHUNK_SHIFT)) > 0) {
         shift += CHUNK_SHIFT
     }
     return shift
 }
 
-private fun nodeLength(size: Int, base: Int, shift: Int): Int =
+internal fun nodeLength(size: Int, base: Int, shift: Int): Int =
     minOf(CHUNK_SIZE, ((size - base - 1) ushr shift) + 1)
 
 private fun Array<Any?>.allNull(): Boolean {

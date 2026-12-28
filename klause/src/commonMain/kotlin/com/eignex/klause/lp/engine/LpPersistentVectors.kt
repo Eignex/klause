@@ -1,11 +1,5 @@
 package com.eignex.klause.lp.engine
 
-// 16-way branching keeps each primitive leaf at 128 bytes (two cache lines) and internal nodes at one cache line,
-// bounding single-column copy cost while keeping lookup depth <= 3 up to 4096 entries.
-private const val VECTOR_CHUNK_SHIFT = 4
-private const val VECTOR_CHUNK_SIZE = 1 shl VECTOR_CHUNK_SHIFT
-private const val VECTOR_CHUNK_MASK = VECTOR_CHUNK_SIZE - 1
-
 private const val WORD_SHIFT = 6
 private const val WORD_BITS = 1 shl WORD_SHIFT
 private const val WORD_MASK = WORD_BITS - 1
@@ -14,23 +8,8 @@ private val EMPTY_DOUBLES = DoubleArray(0)
 private val EMPTY_LONGS = LongArray(0)
 private val EMPTY_BOOLEANS = BooleanArray(0)
 
-private fun vectorRootShift(count: Int): Int {
-    var shift = 0
-    while (
-        count > VECTOR_CHUNK_SIZE &&
-        shift + VECTOR_CHUNK_SHIFT < Int.SIZE_BITS &&
-        ((count - 1) ushr (shift + VECTOR_CHUNK_SHIFT)) > 0
-    ) {
-        shift += VECTOR_CHUNK_SHIFT
-    }
-    return shift
-}
-
-private fun vectorNodeLength(count: Int, base: Int, shift: Int): Int =
-    minOf(VECTOR_CHUNK_SIZE, ((count - base - 1) ushr shift) + 1)
-
-// Fixed-size persistent 16-ary vector of primitive Doubles. Unchanged chunks are shared across snapshots;
-// bit-identical writes (using raw IEEE-754 bits to preserve signed zero) allocate nothing.
+// Fixed-size persistent 32-ary vector of primitive Doubles sharing `LpPersistentTrail`'s chunk geometry.
+// Unchanged chunks are shared across snapshots; bit-identical writes preserve signed zero and allocate nothing.
 internal class LpDoubleVector private constructor(
     val size: Int,
     private val rootShift: Int,
@@ -41,14 +20,14 @@ internal class LpDoubleVector private constructor(
         if (index !in 0 until size) throw IndexOutOfBoundsException("index=$index size=$size")
         return when (rootShift) {
             0 -> (root as DoubleArray)[index]
-            VECTOR_CHUNK_SHIFT ->
-                ((root as Array<Any>)[index ushr VECTOR_CHUNK_SHIFT] as DoubleArray)[index and VECTOR_CHUNK_MASK]
+            CHUNK_SHIFT ->
+                ((root as Array<Any>)[index ushr CHUNK_SHIFT] as DoubleArray)[index and CHUNK_MASK]
 
-            2 * VECTOR_CHUNK_SHIFT -> (
-                ((root as Array<Any>)[index ushr (2 * VECTOR_CHUNK_SHIFT)] as Array<Any>)[
-                    (index ushr VECTOR_CHUNK_SHIFT) and VECTOR_CHUNK_MASK,
+            2 * CHUNK_SHIFT -> (
+                ((root as Array<Any>)[index ushr (2 * CHUNK_SHIFT)] as Array<Any>)[
+                    (index ushr CHUNK_SHIFT) and CHUNK_MASK,
                 ] as DoubleArray
-                )[index and VECTOR_CHUNK_MASK]
+                )[index and CHUNK_MASK]
 
             else -> getDeep(index)
         }
@@ -59,16 +38,16 @@ internal class LpDoubleVector private constructor(
         var node = root
         var shift = rootShift
         while (shift > 0) {
-            node = (node as Array<Any>)[(index ushr shift) and VECTOR_CHUNK_MASK]
-            shift -= VECTOR_CHUNK_SHIFT
+            node = (node as Array<Any>)[(index ushr shift) and CHUNK_MASK]
+            shift -= CHUNK_SHIFT
         }
-        return (node as DoubleArray)[index and VECTOR_CHUNK_MASK]
+        return (node as DoubleArray)[index and CHUNK_MASK]
     }
 
     fun with(
         index: Int,
         value: Double,
-        onReserve: (work: Int, bytes: Long) -> Unit = { _, _ -> },
+        onReserve: (leafValues: Int, spineRefs: Int) -> Unit = { _, _ -> },
     ): LpDoubleVector {
         require(index in 0 until size)
         if (get(index).toRawBits() == value.toRawBits()) return this
@@ -80,7 +59,7 @@ internal class LpDoubleVector private constructor(
     fun withSorted(
         indices: IntArray,
         values: DoubleArray,
-        onReserve: (work: Int, bytes: Long) -> Unit = { _, _ -> },
+        onReserve: (leafValues: Int, spineRefs: Int) -> Unit = { _, _ -> },
     ): LpDoubleVector {
         require(indices.size == values.size)
         if (indices.isEmpty()) return this
@@ -95,7 +74,7 @@ internal class LpDoubleVector private constructor(
     }
 
     fun mapChanged(
-        onReserve: (work: Int, bytes: Long) -> Unit = { _, _ -> },
+        onReserve: (leafValues: Int, spineRefs: Int) -> Unit = { _, _ -> },
         valueAt: (Int) -> Double,
     ): LpDoubleVector {
         if (size == 0) return this
@@ -104,7 +83,7 @@ internal class LpDoubleVector private constructor(
     }
 
     fun mapChangedOrNull(
-        onReserve: (work: Int, bytes: Long) -> Unit = { _, _ -> },
+        onReserve: (leafValues: Int, spineRefs: Int) -> Unit = { _, _ -> },
         valueAt: (Int) -> Double,
     ): LpDoubleVector? {
         if (size == 0) return this
@@ -132,19 +111,19 @@ internal class LpDoubleVector private constructor(
         shift: Int,
         index: Int,
         value: Double,
-        onReserve: (work: Int, bytes: Long) -> Unit,
+        onReserve: (leafValues: Int, spineRefs: Int) -> Unit,
     ): Any {
         if (shift == 0) {
             val leaf = node as DoubleArray
-            onReserve(leaf.size, leaf.size * 8L)
+            onReserve(leaf.size, 0)
             val copied = leaf.copyOf()
-            copied[index and VECTOR_CHUNK_MASK] = value
+            copied[index and CHUNK_MASK] = value
             return copied
         }
         val children = node as Array<Any>
-        val slot = (index ushr shift) and VECTOR_CHUNK_MASK
-        val newChild = setSingle(children[slot], shift - VECTOR_CHUNK_SHIFT, index, value, onReserve)
-        onReserve(children.size, children.size * 8L)
+        val slot = (index ushr shift) and CHUNK_MASK
+        val newChild = setSingle(children[slot], shift - CHUNK_SHIFT, index, value, onReserve)
+        onReserve(0, children.size)
         val copied = children.copyOf()
         copied[slot] = newChild
         return copied
@@ -158,37 +137,37 @@ internal class LpDoubleVector private constructor(
         values: DoubleArray,
         from: Int,
         to: Int,
-        onReserve: (work: Int, bytes: Long) -> Unit,
+        onReserve: (leafValues: Int, spineRefs: Int) -> Unit,
     ): Any {
         if (shift == 0) {
             val leaf = node as DoubleArray
             var changed = false
             for (pos in from until to) {
-                val slot = indices[pos] and VECTOR_CHUNK_MASK
+                val slot = indices[pos] and CHUNK_MASK
                 if (leaf[slot].toRawBits() != values[pos].toRawBits()) {
                     changed = true
                     break
                 }
             }
             if (!changed) return leaf
-            onReserve(leaf.size, leaf.size * 8L)
+            onReserve(leaf.size, 0)
             val copied = leaf.copyOf()
-            for (pos in from until to) copied[indices[pos] and VECTOR_CHUNK_MASK] = values[pos]
+            for (pos in from until to) copied[indices[pos] and CHUNK_MASK] = values[pos]
             return copied
         }
         val children = node as Array<Any>
         var copied: Array<Any>? = null
-        val childShift = shift - VECTOR_CHUNK_SHIFT
+        val childShift = shift - CHUNK_SHIFT
         var pos = from
         while (pos < to) {
-            val slot = (indices[pos] ushr shift) and VECTOR_CHUNK_MASK
+            val slot = (indices[pos] ushr shift) and CHUNK_MASK
             var end = pos + 1
-            while (end < to && ((indices[end] ushr shift) and VECTOR_CHUNK_MASK) == slot) end++
+            while (end < to && ((indices[end] ushr shift) and CHUNK_MASK) == slot) end++
             val oldChild = children[slot]
             val newChild = setRange(oldChild, childShift, indices, values, pos, end, onReserve)
             if (newChild !== oldChild) {
                 val target = copied ?: run {
-                    onReserve(children.size, children.size * 8L)
+                    onReserve(0, children.size)
                     children.copyOf().also { copied = it }
                 }
                 target[slot] = newChild
@@ -204,7 +183,7 @@ internal class LpDoubleVector private constructor(
         shift: Int,
         base: Int,
         rejectNaN: Boolean,
-        onReserve: (work: Int, bytes: Long) -> Unit,
+        onReserve: (leafValues: Int, spineRefs: Int) -> Unit,
         valueAt: (Int) -> Double,
     ): Any? {
         if (shift == 0) {
@@ -217,7 +196,7 @@ internal class LpDoubleVector private constructor(
                 if (target != null) {
                     target[i] = value
                 } else if (leaf[i].toRawBits() != value.toRawBits()) {
-                    onReserve(leaf.size, leaf.size * 8L)
+                    onReserve(leaf.size, 0)
                     val next = DoubleArray(leaf.size)
                     leaf.copyInto(next, endIndex = i)
                     next[i] = value
@@ -228,14 +207,14 @@ internal class LpDoubleVector private constructor(
         }
         val children = node as Array<Any>
         var copied: Array<Any>? = null
-        val childShift = shift - VECTOR_CHUNK_SHIFT
+        val childShift = shift - CHUNK_SHIFT
         for (slot in children.indices) {
             val oldChild = children[slot]
             val newChild = mapNode(oldChild, childShift, base + (slot shl shift), rejectNaN, onReserve, valueAt)
                 ?: return null
             if (newChild !== oldChild) {
                 val target = copied ?: run {
-                    onReserve(children.size, children.size * 8L)
+                    onReserve(0, children.size)
                     children.copyOf().also { copied = it }
                 }
                 target[slot] = newChild
@@ -252,7 +231,7 @@ internal class LpDoubleVector private constructor(
             return true
         }
         val children = node as Array<Any>
-        val childShift = shift - VECTOR_CHUNK_SHIFT
+        val childShift = shift - CHUNK_SHIFT
         for (slot in children.indices) {
             if (!forEachNode(children[slot], childShift, base + (slot shl shift), action)) return false
         }
@@ -266,7 +245,7 @@ internal class LpDoubleVector private constructor(
             return
         }
         val children = node as Array<Any>
-        val childShift = shift - VECTOR_CHUNK_SHIFT
+        val childShift = shift - CHUNK_SHIFT
         for (slot in children.indices) {
             copyInto(children[slot], childShift, base + (slot shl shift), out)
         }
@@ -278,14 +257,14 @@ internal class LpDoubleVector private constructor(
         fun build(size: Int, valueAt: (Int) -> Double): LpDoubleVector {
             require(size >= 0)
             if (size == 0) return EMPTY
-            val shift = vectorRootShift(size)
+            val shift = rootShiftFor(size)
             return LpDoubleVector(size, shift, buildNode(size, shift, 0, valueAt))
         }
 
         fun buildOrNull(size: Int, valueAt: (Int) -> Double): LpDoubleVector? {
             require(size >= 0)
             if (size == 0) return EMPTY
-            val shift = vectorRootShift(size)
+            val shift = rootShiftFor(size)
             val built = buildNodeOrNull(size, shift, 0, valueAt) ?: return null
             return LpDoubleVector(size, shift, built)
         }
@@ -293,36 +272,25 @@ internal class LpDoubleVector private constructor(
         // Takes ownership of `values` when it fits in a single leaf.
         fun fromOwned(values: DoubleArray): LpDoubleVector {
             if (values.isEmpty()) return EMPTY
-            if (values.size <= VECTOR_CHUNK_SIZE) return LpDoubleVector(values.size, 0, values)
+            if (values.size <= CHUNK_SIZE) return LpDoubleVector(values.size, 0, values)
             return build(values.size) { values[it] }
         }
 
-        // Upper bound on copied entries across all tree levels for `updates` distinct column edits.
+        // Upper bound on leaf Double entries copied across `updates` distinct column edits.
         fun updateCopyWorkBound(size: Int, updates: Int): Long {
             if (size <= 0 || updates <= 0) return 0L
-            val maxShift = vectorRootShift(size)
-            var total = 0L
-            var shift = 0
-            var slotsAtLevel = size.toLong()
-            val maxPerLevel = updates.toLong() * VECTOR_CHUNK_SIZE
-            while (true) {
-                total += minOf(slotsAtLevel, maxPerLevel)
-                if (shift >= maxShift) break
-                shift += VECTOR_CHUNK_SHIFT
-                slotsAtLevel = (slotsAtLevel + VECTOR_CHUNK_MASK) ushr VECTOR_CHUNK_SHIFT
-            }
-            return total
+            return minOf(size.toLong(), updates.toLong() * CHUNK_SIZE)
         }
 
         private fun buildNode(size: Int, shift: Int, base: Int, valueAt: (Int) -> Double): Any {
-            val len = vectorNodeLength(size, base, shift)
+            val len = nodeLength(size, base, shift)
             if (shift == 0) return DoubleArray(len) { valueAt(base + it) }
-            val childShift = shift - VECTOR_CHUNK_SHIFT
+            val childShift = shift - CHUNK_SHIFT
             return Array(len) { slot -> buildNode(size, childShift, base + (slot shl shift), valueAt) }
         }
 
         private fun buildNodeOrNull(size: Int, shift: Int, base: Int, valueAt: (Int) -> Double): Any? {
-            val len = vectorNodeLength(size, base, shift)
+            val len = nodeLength(size, base, shift)
             if (shift == 0) {
                 val leaf = DoubleArray(len)
                 for (i in 0 until len) {
@@ -332,7 +300,7 @@ internal class LpDoubleVector private constructor(
                 }
                 return leaf
             }
-            val childShift = shift - VECTOR_CHUNK_SHIFT
+            val childShift = shift - CHUNK_SHIFT
             val children = arrayOfNulls<Any>(len)
             for (slot in 0 until len) {
                 children[slot] = buildNodeOrNull(size, childShift, base + (slot shl shift), valueAt) ?: return null
@@ -343,7 +311,7 @@ internal class LpDoubleVector private constructor(
     }
 }
 
-// Fixed-size persistent 16-ary bit vector packed 64 bits per Long (1024 bits per leaf chunk).
+// Fixed-size persistent 32-ary bit vector packed 64 bits per Long (2048 bits per leaf chunk).
 internal class LpBitVector private constructor(
     val size: Int,
     private val rootShift: Int,
@@ -355,14 +323,14 @@ internal class LpBitVector private constructor(
         val wordIndex = index ushr WORD_SHIFT
         val word = when (rootShift) {
             0 -> (root as LongArray)[wordIndex]
-            VECTOR_CHUNK_SHIFT ->
-                ((root as Array<Any>)[wordIndex ushr VECTOR_CHUNK_SHIFT] as LongArray)[wordIndex and VECTOR_CHUNK_MASK]
+            CHUNK_SHIFT ->
+                ((root as Array<Any>)[wordIndex ushr CHUNK_SHIFT] as LongArray)[wordIndex and CHUNK_MASK]
 
-            2 * VECTOR_CHUNK_SHIFT -> (
-                ((root as Array<Any>)[wordIndex ushr (2 * VECTOR_CHUNK_SHIFT)] as Array<Any>)[
-                    (wordIndex ushr VECTOR_CHUNK_SHIFT) and VECTOR_CHUNK_MASK,
+            2 * CHUNK_SHIFT -> (
+                ((root as Array<Any>)[wordIndex ushr (2 * CHUNK_SHIFT)] as Array<Any>)[
+                    (wordIndex ushr CHUNK_SHIFT) and CHUNK_MASK,
                 ] as LongArray
-                )[wordIndex and VECTOR_CHUNK_MASK]
+                )[wordIndex and CHUNK_MASK]
 
             else -> wordDeep(wordIndex)
         }
@@ -374,16 +342,16 @@ internal class LpBitVector private constructor(
         var node = root
         var shift = rootShift
         while (shift > 0) {
-            node = (node as Array<Any>)[(wordIndex ushr shift) and VECTOR_CHUNK_MASK]
-            shift -= VECTOR_CHUNK_SHIFT
+            node = (node as Array<Any>)[(wordIndex ushr shift) and CHUNK_MASK]
+            shift -= CHUNK_SHIFT
         }
-        return (node as LongArray)[wordIndex and VECTOR_CHUNK_MASK]
+        return (node as LongArray)[wordIndex and CHUNK_MASK]
     }
 
     fun with(
         index: Int,
         value: Boolean,
-        onReserve: (work: Int, bytes: Long) -> Unit = { _, _ -> },
+        onReserve: (leafWords: Int, spineRefs: Int) -> Unit = { _, _ -> },
     ): LpBitVector {
         require(index in 0 until size)
         if (get(index) == value) return this
@@ -395,7 +363,7 @@ internal class LpBitVector private constructor(
     fun withSorted(
         indices: IntArray,
         values: BooleanArray,
-        onReserve: (work: Int, bytes: Long) -> Unit = { _, _ -> },
+        onReserve: (leafWords: Int, spineRefs: Int) -> Unit = { _, _ -> },
     ): LpBitVector {
         require(indices.size == values.size)
         if (indices.isEmpty()) return this
@@ -428,20 +396,20 @@ internal class LpBitVector private constructor(
         wordIndex: Int,
         bitMask: Long,
         value: Boolean,
-        onReserve: (work: Int, bytes: Long) -> Unit,
+        onReserve: (leafWords: Int, spineRefs: Int) -> Unit,
     ): Any {
         if (shift == 0) {
             val leaf = node as LongArray
-            onReserve(leaf.size, leaf.size * 8L)
+            onReserve(leaf.size, 0)
             val copied = leaf.copyOf()
-            val slot = wordIndex and VECTOR_CHUNK_MASK
+            val slot = wordIndex and CHUNK_MASK
             copied[slot] = if (value) copied[slot] or bitMask else copied[slot] and bitMask.inv()
             return copied
         }
         val children = node as Array<Any>
-        val slot = (wordIndex ushr shift) and VECTOR_CHUNK_MASK
-        val newChild = setSingle(children[slot], shift - VECTOR_CHUNK_SHIFT, wordIndex, bitMask, value, onReserve)
-        onReserve(children.size, children.size * 8L)
+        val slot = (wordIndex ushr shift) and CHUNK_MASK
+        val newChild = setSingle(children[slot], shift - CHUNK_SHIFT, wordIndex, bitMask, value, onReserve)
+        onReserve(0, children.size)
         val copied = children.copyOf()
         copied[slot] = newChild
         return copied
@@ -455,14 +423,14 @@ internal class LpBitVector private constructor(
         values: BooleanArray,
         from: Int,
         to: Int,
-        onReserve: (work: Int, bytes: Long) -> Unit,
+        onReserve: (leafWords: Int, spineRefs: Int) -> Unit,
     ): Any {
         if (shift == 0) {
             val leaf = node as LongArray
             var changed = false
             for (pos in from until to) {
                 val index = indices[pos]
-                val slot = (index ushr WORD_SHIFT) and VECTOR_CHUNK_MASK
+                val slot = (index ushr WORD_SHIFT) and CHUNK_MASK
                 val current = ((leaf[slot] ushr (index and WORD_MASK)) and 1L) != 0L
                 if (current != values[pos]) {
                     changed = true
@@ -470,11 +438,11 @@ internal class LpBitVector private constructor(
                 }
             }
             if (!changed) return leaf
-            onReserve(leaf.size, leaf.size * 8L)
+            onReserve(leaf.size, 0)
             val copied = leaf.copyOf()
             for (pos in from until to) {
                 val index = indices[pos]
-                val slot = (index ushr WORD_SHIFT) and VECTOR_CHUNK_MASK
+                val slot = (index ushr WORD_SHIFT) and CHUNK_MASK
                 val mask = 1L shl (index and WORD_MASK)
                 copied[slot] = if (values[pos]) copied[slot] or mask else copied[slot] and mask.inv()
             }
@@ -482,18 +450,18 @@ internal class LpBitVector private constructor(
         }
         val children = node as Array<Any>
         var copied: Array<Any>? = null
-        val childShift = shift - VECTOR_CHUNK_SHIFT
+        val childShift = shift - CHUNK_SHIFT
         val bitShift = WORD_SHIFT + shift
         var pos = from
         while (pos < to) {
-            val slot = (indices[pos] ushr bitShift) and VECTOR_CHUNK_MASK
+            val slot = (indices[pos] ushr bitShift) and CHUNK_MASK
             var end = pos + 1
-            while (end < to && ((indices[end] ushr bitShift) and VECTOR_CHUNK_MASK) == slot) end++
+            while (end < to && ((indices[end] ushr bitShift) and CHUNK_MASK) == slot) end++
             val oldChild = children[slot]
             val newChild = setRange(oldChild, childShift, indices, values, pos, end, onReserve)
             if (newChild !== oldChild) {
                 val target = copied ?: run {
-                    onReserve(children.size, children.size * 8L)
+                    onReserve(0, children.size)
                     children.copyOf().also { copied = it }
                 }
                 target[slot] = newChild
@@ -520,7 +488,7 @@ internal class LpBitVector private constructor(
             return true
         }
         val children = node as Array<Any>
-        val childShift = shift - VECTOR_CHUNK_SHIFT
+        val childShift = shift - CHUNK_SHIFT
         for (slot in children.indices) {
             if (!forEachSetBitNode(children[slot], childShift, baseWord + (slot shl shift), action)) return false
         }
@@ -544,7 +512,7 @@ internal class LpBitVector private constructor(
             return
         }
         val children = node as Array<Any>
-        val childShift = shift - VECTOR_CHUNK_SHIFT
+        val childShift = shift - CHUNK_SHIFT
         for (slot in children.indices) {
             copyInto(children[slot], childShift, baseWord + (slot shl shift), out)
         }
@@ -557,7 +525,7 @@ internal class LpBitVector private constructor(
             require(size >= 0)
             if (size == 0) return EMPTY
             val wordCount = ((size - 1) ushr WORD_SHIFT) + 1
-            val shift = vectorRootShift(wordCount)
+            val shift = rootShiftFor(wordCount)
             return LpBitVector(size, shift, buildNode(size, wordCount, shift, 0, valueAt))
         }
 
@@ -570,7 +538,7 @@ internal class LpBitVector private constructor(
             baseWord: Int,
             valueAt: (Int) -> Boolean,
         ): Any {
-            val len = vectorNodeLength(wordCount, baseWord, shift)
+            val len = nodeLength(wordCount, baseWord, shift)
             if (shift == 0) {
                 val leaf = LongArray(len)
                 for (w in 0 until len) {
@@ -584,7 +552,7 @@ internal class LpBitVector private constructor(
                 }
                 return leaf
             }
-            val childShift = shift - VECTOR_CHUNK_SHIFT
+            val childShift = shift - CHUNK_SHIFT
             return Array(len) { slot -> buildNode(size, wordCount, childShift, baseWord + (slot shl shift), valueAt) }
         }
     }

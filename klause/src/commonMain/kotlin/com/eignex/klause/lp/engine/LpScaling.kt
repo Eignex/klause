@@ -176,7 +176,7 @@ internal class LpScalingView private constructor(
         val nextCost: LpDoubleVector
         val nextLower: LpDoubleVector
         val nextUpper: LpDoubleVector
-        val onCopy: (Int, Long) -> Unit = { work, _ -> copied += work }
+        val onCopy: (Int, Int) -> Unit = { leafValues, _ -> copied += leafValues }
         if (!applied) {
             for (i in rhs.indices) {
                 nextRhs = refreshedRhsValue(rhs, nextRhs, i, next.rhsD(i)) { copied += it }
@@ -243,7 +243,7 @@ internal class LpScalingView private constructor(
         var nextUpper = upper
         var nextCost = cost
         var copied = 0L
-        val onCopy: (Int, Long) -> Unit = { work, _ -> copied += work }
+        val onCopy: (Int, Int) -> Unit = { leafValues, _ -> copied += leafValues }
         val shared = next.doubleView
         if (boundColumns.isNotEmpty()) {
             val sharedLower = shared?.sharedLower
@@ -283,7 +283,7 @@ internal class LpScalingView private constructor(
         costColumns: IntArray,
     ): TrackedRefreshResult? {
         var copied = 0L
-        val onCopy: (Int, Long) -> Unit = { work, _ -> copied += work }
+        val onCopy: (Int, Int) -> Unit = { leafValues, _ -> copied += leafValues }
         val bounds = refreshScaledBounds(next, boundColumns, onCopy) ?: return null
         val nextCost = refreshScaledCosts(next, costColumns, onCopy) ?: return null
         return TrackedRefreshResult(NumericalVectors(rhs, nextCost, bounds.first, bounds.second), copied)
@@ -292,7 +292,7 @@ internal class LpScalingView private constructor(
     private fun refreshScaledBounds(
         next: LpModel,
         boundColumns: IntArray,
-        onCopy: (Int, Long) -> Unit,
+        onCopy: (Int, Int) -> Unit,
     ): Pair<LpDoubleVector, LpDoubleVector>? {
         if (boundColumns.isEmpty()) return lower to upper
         if (boundColumns.size == 1) {
@@ -326,7 +326,7 @@ internal class LpScalingView private constructor(
     private fun refreshScaledCosts(
         next: LpModel,
         costColumns: IntArray,
-        onCopy: (Int, Long) -> Unit,
+        onCopy: (Int, Int) -> Unit,
     ): LpDoubleVector? {
         if (costColumns.isEmpty()) return cost
         if (costColumns.size == 1) {

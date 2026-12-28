@@ -1056,7 +1056,10 @@ private class LpProjectionNonzero(
 
     fun withBounds(model: ExactLpModel, columns: IntArray, meter: LpProjectionMeter): LpProjectionNonzero {
         if (columns.isEmpty()) return this
-        val reserve: (Int, Long) -> Unit = { work, bytes -> meter.reserve(work.toLong(), bytes, matrix = false) }
+        val reserve: (Int, Int) -> Unit = { leafEntries, spineRefs ->
+            val entries = leafEntries.toLong() + spineRefs
+            meter.reserve(entries, entries * 8L, matrix = false)
+        }
         val nextLower: LpBitVector
         val nextUpper: LpBitVector
         if (columns.size == 1) {
@@ -1178,7 +1181,10 @@ private class LpVectorProjection(
         val upperBound = bounds.upper
         val upperValue = if (upperBound == null) 0.0 else upperBound.number.project()
         if (lowerValue.isNaN() || upperValue.isNaN()) return null
-        val reserve: (Int, Long) -> Unit = { work, bytes -> meter.reserve(work.toLong(), bytes, matrix = false) }
+        val reserve: (Int, Int) -> Unit = { leafEntries, spineRefs ->
+            val entries = leafEntries.toLong() + spineRefs
+            meter.reserve(entries, entries * 8L, matrix = false)
+        }
         return ProjectedBounds(
             lower.with(column, lowerValue, reserve),
             hasLower.with(column, lowerBound != null, reserve),
@@ -1210,7 +1216,10 @@ private class LpVectorProjection(
             upperValues[pos] = upperValue
             hasUpperValues[pos] = upperBound != null
         }
-        val reserve: (Int, Long) -> Unit = { work, bytes -> meter.reserve(work.toLong(), bytes, matrix = false) }
+        val reserve: (Int, Int) -> Unit = { leafEntries, spineRefs ->
+            val entries = leafEntries.toLong() + spineRefs
+            meter.reserve(entries, entries * 8L, matrix = false)
+        }
         return ProjectedBounds(
             lower.withSorted(columns, lowerValues, reserve),
             hasLower.withSorted(columns, hasLowerValues, reserve),
@@ -1228,7 +1237,10 @@ private class LpVectorProjection(
 
     fun withObjective(model: ExactLpModel, columns: IntArray, meter: LpProjectionMeter): LpVectorProjection? {
         meter.reserve(columns.size * 2L + 4L, 0L, matrix = false)
-        val reserve: (Int, Long) -> Unit = { work, bytes -> meter.reserve(work.toLong(), bytes, matrix = false) }
+        val reserve: (Int, Int) -> Unit = { leafEntries, spineRefs ->
+            val entries = leafEntries.toLong() + spineRefs
+            meter.reserve(entries, entries * 8L, matrix = false)
+        }
         val nextCost = if (columns.isEmpty()) {
             cost
         } else if (columns.size == 1) {
