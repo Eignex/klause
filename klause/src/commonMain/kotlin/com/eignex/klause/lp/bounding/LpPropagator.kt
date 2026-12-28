@@ -47,6 +47,7 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.explainAtoms
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
@@ -371,7 +372,23 @@ internal class LpPropagator(
         columns: List<LpStructuralColumn>,
         rows: List<LpScopedRow> = emptyList(),
         scoped: Boolean = false,
-    ): Boolean = owner?.append(columns, rows, scoped) == true
+        token: ExecutionControl = cancellation,
+    ): Boolean {
+        val current = owner ?: return false
+        val effective = if (token === cancellation) cancellation else cancellation.includingStop(token)
+        if (effective.admission?.exhausted == true || effective.pollStop()) return false
+        if (columns.isNotEmpty()) onEdit(columns.size.toLong())
+        return current.append(columns, rows, scoped, effective)
+    }
+
+    fun isStopped(token: ExecutionControl = ExecutionControl.Never): Boolean =
+        cancellation.admission?.exhausted == true || token.admission?.exhausted == true ||
+            cancellation() || token()
+
+    fun pollStopped(token: ExecutionControl = ExecutionControl.Never): Boolean =
+        cancellation.admission?.exhausted == true || token.admission?.exhausted == true ||
+            cancellation.pollStop() || token.pollStop()
+
     fun deactivate(row: Long): Boolean = owner?.deactivate(row) == true
 
     fun compact(
