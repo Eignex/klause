@@ -310,6 +310,7 @@ class SearchRun internal constructor(
                     finish(SearchRunEvent.Indeterminate.Component, SearchComponentStop.Site.NodePolicy),
                 )
                 SearchNodeDisposition.Pause -> return SearchStep.Pause
+                SearchNodeDisposition.Restart -> return SearchStep.Restart
             }
             val choices = alternatives() ?: return checkLeaf()
             if (session.consumeCancellationPollRequest() && session.cancelled()) return cancelled()

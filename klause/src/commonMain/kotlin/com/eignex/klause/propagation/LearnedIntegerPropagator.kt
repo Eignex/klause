@@ -97,21 +97,36 @@ internal class LearnedIntegerPropagator(
     }
 
     private fun propagateRow(state: PropagationState): Boolean {
-        if (!state.integerGuardTrueAt(row.guard)) return true
-        if (boolTermCount == 0) {
+        var unassignedGuard = Lit.NONE
+        for (guard in row.guards) {
+            when (state.integerGuardTruthAt(guard)) {
+                true -> Unit
+                false -> return true
+                null -> {
+                    if (unassignedGuard != Lit.NONE) return true
+                    unassignedGuard = guard
+                }
+            }
+        }
+        if (unassignedGuard != Lit.NONE) {
+            return propagateGuardRefutation(state, unassignedGuard)
+        }
+        if (boolTermCount == 0 && row.guards.size <= 1) {
             compact?.let {
+                val hasGuard = row.guards.size == 1
+                val extraLit = if (hasGuard) row.guards[0] xor 1 else 0
                 activity?.let { summed ->
                     if (!summed.synced) summed.sync()
                     if (summed.slackCovers(it.bound)) return true
                     return propagateWordSafeLinearUpperBoundFrom(state, it.coeffs, intVars, it.bound, summed.minimum,
-                        extraLit = row.guard xor 1, includeExtraLit = row.guard != Lit.NONE)
+                        extraLit = extraLit, includeExtraLit = hasGuard)
                 }
                 if (wordSafe) {
                     return propagateWordSafeLinearUpperBound(state, it.coeffs, intVars, it.bound,
-                        extraLit = row.guard xor 1, includeExtraLit = row.guard != Lit.NONE)
+                        extraLit = extraLit, includeExtraLit = hasGuard)
                 }
                 return propagateLinearBounds(state, it.coeffs, intVars, LinearOp.LE, it.bound,
-                    extraLit = row.guard xor 1, includeExtraLit = row.guard != Lit.NONE, factorId = -1)
+                    extraLit = extraLit, includeExtraLit = hasGuard, factorId = -1)
             }
         } else {
             val coeffs = compactCoeffs
@@ -192,6 +207,57 @@ internal class LearnedIntegerPropagator(
         return true
     }
 
+    private fun propagateGuardRefutation(state: PropagationState, guard: Int): Boolean {
+        val coeffs = compactCoeffs
+        val summed = activity
+        val reason = if (coeffs != null && summed != null) {
+            if (!summed.synced) summed.sync()
+            if (summed.minimum <= compactBound) return true
+            if (state.currentLevel == 0) {
+                null
+            } else {
+                val overshoot = subExactOrNull(summed.minimum, compactBound)
+                    ?.let { if (it > 0L) it - 1L else 0L } ?: 0L
+                explainWordRow(state, coeffs, excluded = -1, overshoot = overshoot, excludedGuard = guard)
+            }
+        } else {
+            if (row.minimum(state) <= row.bound) return true
+            if (state.currentLevel == 0) null else explainRow(state, -1, state.undo.size, excludedGuard = guard)
+        }
+        val variable = Lit.variable(guard)
+        if (variable < state.problem.numBoolVars) {
+            return state.pinBool(variable, !Lit.isPositive(guard), reason)
+        }
+        val atom = state.atomIdOf(variable)
+        return when (state.atoms.kind[atom]) {
+            AtomKind.EQ -> if (Lit.isPositive(guard)) {
+                state.excludeIntValue(state.atoms.intVar[atom], state.atoms.threshold[atom], reason)
+            } else {
+                true
+            }
+            AtomKind.GE -> if (Lit.isPositive(guard)) {
+                val threshold = state.atoms.threshold[atom]
+                if (threshold > Long.MIN_VALUE) {
+                    state.tightenIntMax(state.atoms.intVar[atom], threshold - 1L, reason)
+                } else {
+                    true
+                }
+            } else {
+                state.tightenIntMin(state.atoms.intVar[atom], state.atoms.threshold[atom], reason)
+            }
+            AtomKind.LE -> if (Lit.isPositive(guard)) {
+                val threshold = state.atoms.threshold[atom]
+                if (threshold < Long.MAX_VALUE) {
+                    state.tightenIntMin(state.atoms.intVar[atom], threshold + 1L, reason)
+                } else {
+                    true
+                }
+            } else {
+                state.tightenIntMax(state.atoms.intVar[atom], state.atoms.threshold[atom], reason)
+            }
+        }
+    }
+
     // Called with the watched event of term [term] before the row is queued. False only when a fire would change
     // nothing. Every tightening target depends on the activity and the minimizing bounds alone, so an event that
     // moves neither leaves the row where its last fire or a pending one puts it. Once synced the activity is exact,
@@ -202,18 +268,32 @@ internal class LearnedIntegerPropagator(
         state.work++
         state.integerRowPropagationWork++
         if (!summed.advance(term)) return false
-        if (!state.integerGuardTrueAt(row.guard)) return false
-        return !summed.slackCovers(compactBound)
+        var unassigned = 0
+        for (guard in row.guards) {
+            when (state.integerGuardTruthAt(guard)) {
+                true -> Unit
+                false -> return false
+                null -> if (++unassigned > 1) return false
+            }
+        }
+        return if (unassigned == 0) !summed.slackCovers(compactBound) else summed.minimum > compactBound
     }
 
     override fun conflictReason(state: PropagationState, factorId: Int): IntArray {
         val coeffs = compactCoeffs
         val summed = activity
-        if (boolTermCount > 0 && coeffs != null && summed != null && summed.synced) {
+        if ((boolTermCount > 0 || row.guards.size > 1) && coeffs != null && summed != null && summed.synced) {
             val overshoot = subExactOrNull(summed.minimum, compactBound)?.let { if (it > 0L) it - 1L else 0L } ?: 0L
             return explainWordRow(state, coeffs, excluded = -1, overshoot = overshoot)
         }
         return explainRow(state, -1, state.undo.size)
+    }
+
+    private fun containsGuardNegation(lit: Int, excludedGuard: Int): Boolean {
+        for (guard in row.guards) {
+            if (guard != excludedGuard && (guard xor 1) == lit) return true
+        }
+        return false
     }
 
     private fun explainWordRow(
@@ -221,10 +301,14 @@ internal class LearnedIntegerPropagator(
         coeffs: LongArray,
         excluded: Int,
         overshoot: Long,
+        excludedGuard: Int = Lit.NONE,
     ): IntArray {
         val literals = IntArrayList()
-        if (row.guard != Lit.NONE) literals.add(row.guard xor 1)
-        val atLevel = if (excluded >= 0) state.currentLevel else state.levelToDecisionVar.size
+        for (guard in row.guards) {
+            if (guard != excludedGuard) literals.add(guard xor 1)
+        }
+        val atLevel = if (excluded >= 0 || excludedGuard != Lit.NONE) state.currentLevel
+        else state.levelToDecisionVar.size
         var remaining = overshoot
         for (index in 0 until boolTermCount) {
             state.work++
@@ -237,7 +321,7 @@ internal class LearnedIntegerPropagator(
             val level = state.booleanReasons.levelAt(boolVar)
             if (level == 0) continue
             val lit = Lit.make(boolVar, !lower)
-            if (row.guard != Lit.NONE && lit == (row.guard xor 1)) continue
+            if (containsGuardNegation(lit, excludedGuard)) continue
             val mag = if (c < 0L) -c else c
             if (level < atLevel && mag in 0L..remaining) {
                 remaining -= mag
@@ -261,9 +345,16 @@ internal class LearnedIntegerPropagator(
         return literals.toIntArray()
     }
 
-    private fun explainRow(state: PropagationState, excluded: Int, trail: Int): IntArray {
+    private fun explainRow(
+        state: PropagationState,
+        excluded: Int,
+        trail: Int,
+        excludedGuard: Int = Lit.NONE,
+    ): IntArray {
         val literals = ArrayList<Int>()
-        if (row.guard != Lit.NONE) literals.add(row.guard xor 1)
+        for (guard in row.guards) {
+            if (guard != excludedGuard) literals.add(guard xor 1)
+        }
         for (index in row.variables.indices) {
             state.checkFiniteWork()
             if (index == excluded) continue
@@ -275,7 +366,7 @@ internal class LearnedIntegerPropagator(
                 if (state.booleanReasons.levelAt(boolVar) == 0) continue
                 if (!state.boolPinnedAt(boolVar, trail)) continue
                 val lit = Lit.make(boolVar, !lower)
-                if (row.guard == Lit.NONE || lit != (row.guard xor 1)) literals.add(lit)
+                if (!containsGuardNegation(lit, excludedGuard)) literals.add(lit)
                 continue
             }
             val bound = state.boundAt(variable, lower, trail)
@@ -289,21 +380,22 @@ internal class LearnedIntegerPropagator(
 
     private companion object {
         private fun buildBoolVars(row: IntegerConflictRow, boolTermCount: Int): IntArray {
-            if (boolTermCount == 0) {
-                return if (row.guard == Lit.NONE) emptyIntArray() else intArrayOf(Lit.variable(row.guard))
-            }
-            val guardVar = if (row.guard == Lit.NONE) -1 else Lit.variable(row.guard)
-            var guardPresent = guardVar < 0
-            for (i in 0 until boolTermCount) {
-                if (rowBoolVar(row.variables[i]) == guardVar) {
-                    guardPresent = true
-                    break
+            if (boolTermCount == 0 && row.guards.isEmpty()) return emptyIntArray()
+            if (boolTermCount == 0 && row.guards.size == 1) return intArrayOf(Lit.variable(row.guards[0]))
+            val list = IntArrayList(boolTermCount + row.guards.size)
+            for (i in 0 until boolTermCount) list.add(rowBoolVar(row.variables[i]))
+            for (guard in row.guards) {
+                val guardVar = Lit.variable(guard)
+                var present = false
+                for (j in 0 until list.size) {
+                    if (list[j] == guardVar) {
+                        present = true
+                        break
+                    }
                 }
+                if (!present) list.add(guardVar)
             }
-            val size = if (guardPresent) boolTermCount else boolTermCount + 1
-            return IntArray(size) { index ->
-                if (index < boolTermCount) rowBoolVar(row.variables[index]) else guardVar
-            }
+            return list.toIntArray()
         }
     }
 }

@@ -66,6 +66,8 @@ class SearchSession(
     private var inLeafCheck = false
     private var leafStateChanged = false
     private var activeComponent: SearchComponent? = null
+    private var solePublisher: SearchComponent? = null
+    private var peerPublished = false
     private var conflictResolver: SearchConflictResolver? = null
     private var conflictOwner: SearchComponent? = null
     private var lastQueryRootConflict: SearchExplanation? = null
@@ -115,6 +117,7 @@ class SearchSession(
         if (clause === TAUTOLOGY_CLAUSE) return ComponentResult.Consistent
         if (clause.isEmpty()) return ComponentResult.Conflict(SearchExplanation(IntArray(0)))
         val previous = activeComponent
+        notePublication(previous)
         activeComponent = null
         val result = try {
             learning.addLemma(clause, this)
@@ -207,6 +210,23 @@ class SearchSession(
     /** Clause-form reason for the current assignment of [variable], or null when it is a decision. */
     fun reasonFor(variable: Int): SearchExplanation? = trail.reasonFor(variable)
 
+    internal fun hasPeerPublications(owner: SearchComponent): Boolean =
+        peerPublished || (solePublisher != null && solePublisher !== owner)
+
+    private fun notePublication(publisher: SearchComponent?) {
+        if (peerPublished) return
+        if (publisher == null) {
+            peerPublished = true
+            return
+        }
+        val existing = solePublisher
+        if (existing == null) {
+            solePublisher = publisher
+        } else if (existing !== publisher) {
+            peerPublished = true
+        }
+    }
+
     internal fun supportsNativeBooleanAnalysis(variable: Int, owner: SearchComponent, booleanCount: Int): Boolean {
         val publisher = trail.publisherOf(variable)
         if (publisher != null && publisher !== owner) return false
@@ -246,6 +266,7 @@ class SearchSession(
                     )
                 }
             } else {
+                notePublication(activeComponent)
                 trail.pendingAssertions.addLast(PendingSearchAssertion(decision, activeComponent))
                 ComponentResult.Consistent
             }
@@ -287,6 +308,7 @@ class SearchSession(
 
             UNASSIGNED -> {
                 if (inLeafCheck) leafStateChanged = true
+                notePublication(activeComponent)
                 assignBool(variable, value, if (publishedTheory) activeComponent else null)
                 if (reason != null) {
                     trail.retainReason(variable, reason)
@@ -375,6 +397,7 @@ class SearchSession(
         try {
             exchange.onExchangeAtRoot { raw ->
                 val normalized = normalizePeerClause(raw) ?: return@onExchangeAtRoot
+                peerPublished = true
                 learning.learn(normalized, this)
             }
         } finally {
@@ -1352,7 +1375,10 @@ class SearchSession(
     private fun publishIntFact(
         decision: SearchDecision,
         premise: SearchAtomPremise = SearchAtomPremise.Unavailable,
-    ): ComponentResult = trail.publishIntFact(decision, premise, this, activeComponent)
+    ): ComponentResult {
+        notePublication(activeComponent)
+        return trail.publishIntFact(decision, premise, this, activeComponent)
+    }
 
     private fun updateIntFact(
         decision: SearchDecision,

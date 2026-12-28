@@ -241,6 +241,78 @@ class ResumableMinimizeTest {
     }
 
     @Test
+    fun `a shared incumbent arriving above root on a single variable objective restarts and tightens the root`() {
+        val problem = intProblem(
+            Linear(intArrayOf(-1, -1, 1), intArrayOf(0, 1, 2), LinearOp.EQ, 0),
+            IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 8),
+        ).bake()
+        var arrived = false
+        val shared = IncumbentSource {
+            if (arrived) VerifiedIncumbent(Sample(BooleanArray(0), longArrayOf(1, 1, 2)), 2.0, 1L) else null
+        }
+        val laterRootBounds = ArrayList<Long?>()
+        var observed: PropagationSession? = null
+        val arrival = object : SearchBranchAttemptObserver {
+            override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                if (arrived && context.decisionLevel == 0) laterRootBounds += observed?.intDomain(2)?.max
+                if (context.decisionLevel >= 1) arrived = true
+            }
+        }
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            variableSelector = InputOrder,
+            valueSelector = IndomainMax,
+            lubyRestartBase = 10_000L,
+            branchObserver = arrival,
+            objectiveBoundSupplier = { if (arrived) 2.0 else Double.POSITIVE_INFINITY },
+            sharedIncumbents = shared,
+            clauseExchange = onSearchStart { observed = it },
+        )
+
+        val result = BacktrackSolver(problem).minimize(LinearObjective(intCoefficients = longArrayOf(0, 0, 1)), params)
+
+        assertEquals(0.0, assertIs<MinimizeResult.BestFound>(result).objective)
+        assertTrue(arrived)
+        assertEquals(1L, laterRootBounds.firstOrNull(), "$laterRootBounds")
+    }
+
+    @Test
+    fun `a shared incumbent arriving above root on a multi term objective restarts before the luby cadence`() {
+        val problem = intProblem(
+            Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            IntDomain(0, 4), IntDomain(0, 4), IntDomain(0, 4),
+        ).bake()
+        var arrived = false
+        val shared = IncumbentSource {
+            if (arrived) VerifiedIncumbent(Sample(BooleanArray(0), longArrayOf(1, 1, 0)), 2.0, 1L) else null
+        }
+        val laterRootBounds = ArrayList<Long?>()
+        var observed: PropagationSession? = null
+        val arrival = object : SearchBranchAttemptObserver {
+            override fun onAttempt(decision: SearchDecision, context: SearchContext) {
+                if (arrived && context.decisionLevel == 0) laterRootBounds += observed?.intDomain(0)?.max
+                if (context.decisionLevel >= 1) arrived = true
+            }
+        }
+        val params = BacktrackParams(
+            randomSeed = 0L,
+            variableSelector = InputOrder,
+            valueSelector = IndomainMax,
+            lubyRestartBase = 10_000L,
+            branchObserver = arrival,
+            objectiveBoundSupplier = { if (arrived) 2.0 else Double.POSITIVE_INFINITY },
+            sharedIncumbents = shared,
+            clauseExchange = onSearchStart { observed = it },
+        )
+
+        val result = BacktrackSolver(problem).minimize(LinearObjective(intCoefficients = longArrayOf(1, 1, 1)), params)
+
+        assertEquals(0.0, assertIs<MinimizeResult.BestFound>(result).objective)
+        assertTrue(arrived)
+        assertEquals(1L, laterRootBounds.firstOrNull(), "$laterRootBounds")
+    }
+
+    @Test
     fun `a search exhausted under a shared incumbent should not claim its own incumbent optimal`() {
         var arrived = false
         val shared = IncumbentSource {

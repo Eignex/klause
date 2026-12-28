@@ -120,8 +120,10 @@ class CpSearchComponent(
             val state = session.explanationState
             val trail = state.integerLearningTrailAtLevel?.invoke(nativeTarget) ?: return IntegerRowUnusable.TargetTrail
             if (!learned.row.assertsAt(state, trail)) return IntegerRowUnusable.MappedAssertion
-            if (learned.row.guard != Lit.NONE) {
-                val guard = learned.row.guard
+            if (!context.hasPeerPublications(this)) {
+                return if (context.cancelled()) IntegerRowUnusable.Cancelled else null
+            }
+            for (guard in learned.row.guards) {
                 val variable = Lit.variable(guard)
                 val premise = if (variable < session.problem.numBoolVars) {
                     SearchAtomPremise.Asserted(SearchDecision.Bool(guard))

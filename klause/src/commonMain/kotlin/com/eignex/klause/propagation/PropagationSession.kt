@@ -1216,7 +1216,7 @@ class PropagationSession private constructor(
                 trueWeight >= learned.degree
             }
             is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow -> try {
-                (learned.row.guard != Lit.NONE && state.litTruth(learned.row.guard) == false) ||
+                learned.row.guards.any { state.integerGuardTruthAt(it) == false } ||
                     learned.row.maximum(state) <= learned.row.bound
             } catch (_: CheckedLongOverflowException) {
                 false

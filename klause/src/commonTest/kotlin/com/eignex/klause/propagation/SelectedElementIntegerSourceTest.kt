@@ -141,15 +141,74 @@ class SelectedElementIntegerSourceTest {
     }
 
     @Test
-    fun `a selected support reason should withhold numerical endpoint admission`() {
+    fun `an unfixed element support reason should withhold admission while a fixed selection qualifies`() {
         val native = PropagationSession(Problem(0, 3,
             arrayOf(IntDomain(0, 6), IntDomain(0, 6), IntDomain(0, 1)),
             arrayOf(Element(2, 1, longArrayOf(0, 0), true, 0))))
+        assertNull(GuardedIntegerSource(native.explanationState).source(0, forBoundReason = true))
+
         assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 0))
+        val source = assertNotNull(GuardedIntegerSource(native.explanationState).source(0, forBoundReason = true))
+        val row = assertNotNull(source.row(true))
 
-        val source = GuardedIntegerSource(native.explanationState).source(0, forBoundReason = true)
+        assertEquals(1L, row.coefficient(1).toLongExact())
+        assertEquals(-1L, row.coefficient(0).toLongExact())
+        assertTrue(native.explanationState.integerGuardTrueAt(row.guard))
+    }
 
-        assertNull(source)
+    @Test
+    fun `a constant array element supplies a guarded equality when selected and withholds when unfixed`() {
+        val native = PropagationSession(Problem(0, 2,
+            arrayOf(IntDomain(0, 2), IntDomain(0, 10)),
+            arrayOf(Element(0, 1, longArrayOf(2, 8, 1), false, 0))))
+        assertNull(GuardedIntegerSource(native.explanationState).source(0, forBoundReason = true))
+
+        assertIs<PropagationResult.Implied>(native.pinInt(0, 1))
+        val source = assertNotNull(GuardedIntegerSource(native.explanationState).source(0, forBoundReason = true))
+        val upper = assertNotNull(source.row(true))
+        val lower = assertNotNull(source.row(false))
+
+        assertEquals(1L, upper.coefficient(1).toLongExact())
+        assertEquals(8L, upper.bound.toLongExact())
+        assertEquals(-1L, lower.coefficient(1).toLongExact())
+        assertEquals(-8L, lower.bound.toLongExact())
+        assertTrue(native.explanationState.integerGuardTrueAt(upper.guard))
+    }
+
+    @Test
+    fun `a selected variable element bound reason should derive a guarded row and refute selection`() {
+        val native = PropagationSession(Problem(0, 5,
+            arrayOf(IntDomain(0, 1), IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5), IntDomain(0, 5)),
+            arrayOf(
+                Element(0, 3, longArrayOf(1, 2), true, 0),
+                Linear(intArrayOf(2, -1), intArrayOf(4, 1), LinearOp.LE, 0),
+                Linear(intArrayOf(1, 1), intArrayOf(3, 4), LinearOp.LE, 5),
+            )), pbLearning = false).apply { enableIntegerRowLearning() }
+        assertIs<PropagationResult.Implied>(native.pinInt(0, 0))
+
+        val conflict = assertIs<PropagationResult.Unsat>(native.pinIntAtLeast(4, 2))
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(conflict.learnedClause)
+        val state = native.explanationState
+        val atom = state.atomIdOf(Lit.variable(learned.row.guard))
+        assertEquals(AtomKind.EQ, state.atoms.kind[atom])
+        assertEquals(0, state.atoms.intVar[atom])
+        assertEquals(0L, state.atoms.threshold[atom])
+        assertEquals(3L, learned.row.coefficient(4).toLongExact())
+        assertEquals(5L, learned.row.bound.toLongExact())
+
+        native.popToLevel(learned.backjumpLevel)
+        assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned.row, learned.lbd))
+        assertEquals(1L, native.intDomain(4).max)
+
+        native.popToLevel(0)
+        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(4, 2))
+        assertFalse(0L in native.intDomain(0))
+        assertEquals(1L, native.intDomain(0).min)
+
+        native.popToLevel(0)
+        assertIs<PropagationResult.Implied>(native.pinInt(0, 1))
+        assertIs<PropagationResult.Implied>(native.pinIntAtLeast(4, 2))
+        assertEquals(5L, native.intDomain(4).max)
     }
 
     @Test

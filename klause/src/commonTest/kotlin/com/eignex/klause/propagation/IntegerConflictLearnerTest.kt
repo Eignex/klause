@@ -226,7 +226,7 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `an older compatible source should produce a consumed mapped consequence`() {
+    fun `distinct guarded sources should combine into a multi guard mapped consequence`() {
         val native = guardedSourcesSession()
         val trace = native.traceLearning()
         val cp = CpSearchComponent(native, intArrayOf(4, 7, 9, 12))
@@ -236,19 +236,44 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
 
         val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause,
             trace.events.joinToString { it.kind + ":" + it.data.joinToString() })
-        assertTerms(intArrayOf(0, 2), longArrayOf(4, -1), learned.row)
-        assertEquals(Lit.make(1, true), learned.row.guard)
+        assertTerms(intArrayOf(0, 1, 3), longArrayOf(4, 1, -1), learned.row)
+        assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(1, true)), learned.row.guards)
         assertEquals(learned.fallbackClause.backjumpLevel, learned.backjumpLevel)
-        assertTrue(trace.events.any { it.kind == "integer.endpoint-decline.incompatible-guard" })
         assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
         assertEquals(1L, native.learnedLifecycle()["learningIntegerAdmitted"])
         assertEquals(1L, native.learnedLifecycle()["learningIntegerConsumed"])
         shared.popTo(0)
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
         assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(1, true))))
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(9, 11)))
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(12, 11)))
         assertEquals(2L, shared.intUpperBound(4))
         val state = native.explanationState
         assertSame(assertNotNull(state.learned.integerRows).single(), state.factorAt(state.intMaxReason[0]))
+        shared.popTo(0)
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(12, 7)))
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtLeast(4, 2)))
+        assertEquals(false, shared.boolValue(1))
+    }
+
+    @Test
+    fun `a single component cp session should admit a derived row despite an interior hole on a peer component`() {
+        val native = PropagationSession(Problem(0, 3,
+            arrayOf(IntDomain(0, 6), IntDomain(0, 12), IntDomain(0, 24)), arrayOf(
+                Linear(intArrayOf(2, -1), intArrayOf(0, 1), LinearOp.LE, 0),
+                Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
+            )), pbLearning = false).apply { enableIntegerRowLearning() }
+        val silentPeer = object : SearchComponent {}
+        val cp = CpSearchComponent(native)
+        val shared = startedSession(0, silentPeer, cp, decisions = listOf(SearchDecision.IntAtMost(2, 7)))
+        assertTrue(native.explanationState.excludeIntValue(0, 5, null))
+
+        assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(0, 2)))
+
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
+        assertTrue(cp.prefersNativeConflictAnalysis)
+        assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
+        assertEquals(1, assertNotNull(native.explanationState.learned.integerRows).size)
     }
 
     @Test

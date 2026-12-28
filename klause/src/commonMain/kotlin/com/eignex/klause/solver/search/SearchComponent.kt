@@ -318,6 +318,9 @@ sealed interface SearchNodeDisposition {
 
     /** Return control to a resumable caller before branching; the next [SearchRun.next] resumes at this node. */
     data object Pause : SearchNodeDisposition
+
+    /** Return to the run root so root-level bounds or maintenance take effect before branching further. */
+    data object Restart : SearchNodeDisposition
 }
 
 /**
