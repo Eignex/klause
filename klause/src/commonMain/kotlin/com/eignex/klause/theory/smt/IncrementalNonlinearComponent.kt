@@ -3,10 +3,8 @@ package com.eignex.klause.theory.smt
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.NonAssertingBrancher
 import com.eignex.klause.solver.search.SearchBranchKind
-import com.eignex.klause.solver.search.SearchBranchProposal
-import com.eignex.klause.solver.search.SearchBrancher
-import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
@@ -38,9 +36,7 @@ import com.eignex.util.numbers.unaryMinus
 internal class IncrementalNonlinearComponent(
     private val lira: IncrementalLiraComponent,
     private val onBoolAllocated: (Int) -> Unit,
-) : SearchComponent,
-    SearchBrancher,
-    SearchBranchProposal {
+) : NonAssertingBrancher() {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
 
     private val products = ArrayList<ProductEntry>()

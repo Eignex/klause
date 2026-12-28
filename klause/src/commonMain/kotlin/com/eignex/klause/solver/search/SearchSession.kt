@@ -11,7 +11,7 @@ import com.eignex.util.collections.IntHashSet
  * through [SearchBrancher].
  */
 class SearchSession(
-    private val components: List<SearchComponent>,
+    components: List<SearchComponent>,
     private val maxChecks: Long = Long.MAX_VALUE,
     cancellation: ExecutionControl = ExecutionControl.Never,
     learnedDb: SearchLearnedDbParams = SearchLearnedDbParams(),
@@ -56,7 +56,21 @@ class SearchSession(
         atoms?.attach()
     }
 
-    private val singleComponent = components.singleOrNull()
+    private val components: List<SearchComponent>
+    private val assertionRecipients: List<SearchComponent>
+
+    init {
+        if (components.any { it is NonAssertingBrancher }) {
+            // Both delivery cursors must refer to the same installation throughout the session.
+            this.components = components.toList()
+            assertionRecipients = this.components.filterNot { it is NonAssertingBrancher }
+        } else {
+            this.components = components
+            assertionRecipients = components
+        }
+    }
+
+    private val singleComponent = this.components.singleOrNull()
     private val trail = SearchTrail()
     private val learning = SearchLearning(
         learnedDb,
@@ -434,7 +448,7 @@ class SearchSession(
     /** Initialize all components at the shared root. */
     fun initialize(): ComponentResult {
         initializationStarted = true
-        val result = runComponents { it.initialize(this) }
+        val result = runComponents(components) { it.initialize(this) }
         if (result !is ComponentResult.Consistent) return result
         exchangeClausesAtRoot()
         return propagate()
@@ -549,7 +563,7 @@ class SearchSession(
 
             is SearchDecision.Theory -> Unit
         }
-        val result = runComponents(skip = source) { it.assert(decision, this) }
+        val result = runComponents(assertionRecipients, skip = source) { it.assert(decision, this) }
         if (result !is ComponentResult.Consistent) return result
         return propagate()
     }
@@ -588,8 +602,8 @@ class SearchSession(
                         return result
                     }
                 }
-                while (pending.nextComponent < components.size) {
-                    val component = components[pending.nextComponent]
+                while (pending.nextComponent < assertionRecipients.size) {
+                    val component = assertionRecipients[pending.nextComponent]
                     if (component !== pending.source) {
                         activeComponent = component
                         val result = component.assert(asserted, this)
@@ -606,7 +620,7 @@ class SearchSession(
             val learned = propagateLearnedClauses()
             if (learned !is ComponentResult.Consistent) return learned
             if (trail.pendingAssertions.isNotEmpty()) continue
-            val result = runComponents(stopOnPublication = true) { it.propagate(this) }
+            val result = runComponents(components, stopOnPublication = true) { it.propagate(this) }
             if (result !is ComponentResult.Consistent) return result
             if (trail.pendingAssertions.isEmpty() && !selfPublicationsPending) return ComponentResult.Consistent
         }
@@ -1306,20 +1320,21 @@ class SearchSession(
         return value == (literal and 1 == 0)
     }
 
-    private inline fun forEachComponent(action: (SearchComponent) -> Unit) {
+    private inline fun forEachComponent(targets: List<SearchComponent>, action: (SearchComponent) -> Unit) {
         when {
-            singleComponent != null -> action(singleComponent)
-            components is RandomAccess -> for (index in components.indices) action(components[index])
-            else -> components.forEach(action)
+            singleComponent != null && targets === components -> action(singleComponent)
+            targets is RandomAccess -> for (index in targets.indices) action(targets[index])
+            else -> targets.forEach(action)
         }
     }
 
     private inline fun runComponents(
+        targets: List<SearchComponent>,
         stopOnPublication: Boolean = false,
         skip: SearchComponent? = null,
         call: (SearchComponent) -> ComponentResult,
     ): ComponentResult {
-        forEachComponent { component ->
+        forEachComponent(targets) { component ->
             if (component === skip) return@forEachComponent
             activeComponent = component
             val result = call(component)
