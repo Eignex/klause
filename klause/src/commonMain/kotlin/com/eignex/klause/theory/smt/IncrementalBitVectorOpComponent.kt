@@ -1,5 +1,6 @@
 package com.eignex.klause.theory.smt
 
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.BitVectorCircuit
 import com.eignex.klause.lowering.GateClauses
 import com.eignex.klause.lowering.LiteralGates
@@ -9,6 +10,7 @@ import com.eignex.klause.solver.search.LiteralSplitComponent
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -490,11 +492,11 @@ internal class IncrementalBitVectorOpComponent(
     }
 
     private fun blastEntry(context: SearchContext, entry: LazyOpEntry): BlastOutcome {
-        val lhsList = List(entry.lhs.size) { resolveRootLevel(context, entry.lhs[it]) }
+        val lhsList = List(entry.lhs.size) { context.rootLiteral(entry.lhs[it], trueLit) }
         val rhsList = if (entry.rhs.isEmpty()) {
             emptyList()
         } else {
-            List(entry.rhs.size) { resolveRootLevel(context, entry.rhs[it]) }
+            List(entry.rhs.size) { context.rootLiteral(entry.rhs[it], trueLit) }
         }
         val estimated = estimateBlastClauses(entry.kind, lhsList, rhsList)
         val available = (earnedBlastClauseBudget() - totalBlastedClauses).coerceAtLeast(0L)
@@ -516,7 +518,7 @@ internal class IncrementalBitVectorOpComponent(
                     }
                     if (divides) quotient else remainder
                 }
-                LazyBvOpKind.ITE -> circuit.ite(resolveRootLevel(context, entry.condLit), lhsList, rhsList)
+                LazyBvOpKind.ITE -> circuit.ite(context.rootLiteral(entry.condLit, trueLit), lhsList, rhsList)
                 else -> circuit.bitsOf(entry.kind, lhsList, rhsList)
             }
             bindBitEquality(entry.result, outBits, state::emit)
@@ -650,19 +652,10 @@ internal class IncrementalBitVectorOpComponent(
         }
     }
 
-    private fun resolveRootLevel(context: SearchContext, lit: Int): Int {
-        if (lit == trueLit || lit == (trueLit xor 1)) return lit
-        val assigned = context.boolValue(lit ushr 1) ?: return lit
-        if (context.decisionLevel != 0) return lit
-        val truth = if ((lit and 1) == 0) assigned else !assigned
-        return if (truth) trueLit else (trueLit xor 1)
-    }
-
     private fun assignedTruth(context: SearchContext, lit: Int): Boolean? {
         if (lit == trueLit) return true
         if (lit == (trueLit xor 1)) return false
-        val assigned = context.boolValue(lit ushr 1) ?: return null
-        return if ((lit and 1) == 0) assigned else !assigned
+        return context.litTruth(lit)
     }
 
     private fun findFirstUnassigned(context: SearchContext, bits: IntArray, limit: Int): Int {
@@ -673,12 +666,8 @@ internal class IncrementalBitVectorOpComponent(
         return -1
     }
 
-    private fun literalTruth(context: SearchContext, lit: Int): Boolean {
-        if (lit == trueLit) return true
-        if (lit == (trueLit xor 1)) return false
-        val assigned = context.boolValue(lit ushr 1) ?: false
-        return if ((lit and 1) == 0) assigned else !assigned
-    }
+    private fun literalTruth(context: SearchContext, lit: Int): Boolean =
+        assignedTruth(context, lit) ?: !Lit.isPositive(lit)
 
     private fun evalUnsignedDefaultFalse(context: SearchContext, bits: IntArray): BigInt {
         var acc = BIG_ZERO
@@ -897,4 +886,11 @@ internal class IncrementalBitVectorOpComponent(
 
         fun testBit(value: BigInt, index: Int): Boolean = ((value shr index) % BIG_TWO) != BIG_ZERO
     }
+}
+
+// The constant that [literal] has become at the root, where [trueLiteral] is the true one, or [literal] itself.
+internal fun SearchContext.rootLiteral(literal: Int, trueLiteral: Int): Int {
+    if (literal == trueLiteral || literal == (trueLiteral xor 1) || decisionLevel != 0) return literal
+    val truth = litTruth(literal) ?: return literal
+    return if (truth) trueLiteral else trueLiteral xor 1
 }

@@ -8,6 +8,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
@@ -124,7 +125,7 @@ internal class DifferencePropagation private constructor(
         for (edge in registeredEdges) {
             if (localStop.stoppedAfter()) return ComponentResult.Indeterminate
             val guard = fragment.edges[edge].guard
-            if (context.boolValue(Lit.variable(guard)) == Lit.isPositive(guard)) {
+            if (context.litTruth(guard) == true) {
                 activate(edge, context.decisionLevel, localStop)?.let { return it }
             }
         }

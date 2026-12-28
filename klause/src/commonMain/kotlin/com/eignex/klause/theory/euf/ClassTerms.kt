@@ -3,6 +3,7 @@ package com.eignex.klause.theory.euf
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.LiteralSplitComponent
 import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
 import com.eignex.util.collections.MutableIntIntMap
@@ -107,11 +108,10 @@ internal class ClassTerms(
 
     // Asserts [literal], the equality of two terms that congruence made equal, or returns null without a proof of it.
     fun assertEquality(context: SearchContext, literal: Int, termA: Int, termB: Int): ComponentResult? {
-        val assigned = context.boolValue(literal ushr 1)
-        val positive = (literal and 1) == 0
-        if (assigned == positive) return ComponentResult.Consistent
+        val truth = context.litTruth(literal)
+        if (truth == true) return ComponentResult.Consistent
         val proof = cc.explainEquality(termA, termB) ?: return null
-        return context.implyProven(literal, proof, falsified = assigned != null)
+        return context.implyProven(literal, proof, falsified = truth != null)
     }
 
     class Link(val termA: Int, val termB: Int, val kind: Int)

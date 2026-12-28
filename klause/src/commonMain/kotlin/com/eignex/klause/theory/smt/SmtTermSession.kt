@@ -2,6 +2,7 @@ package com.eignex.klause.theory.smt
 
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.GateClauses
 import com.eignex.klause.solver.search.AssembledSearchModel
 import com.eignex.klause.solver.search.AssumptionSearchResult
@@ -25,6 +26,7 @@ import com.eignex.klause.solver.search.SearchSession
 import com.eignex.klause.solver.search.SearchSolveParams
 import com.eignex.klause.solver.search.SearchValueKey
 import com.eignex.klause.solver.search.SourceBoundTerm
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.theory.euf.ArrayTheoryComponent
 import com.eignex.klause.theory.euf.CongruenceClosureComponent
 import com.eignex.klause.theory.euf.CongruenceModel
@@ -421,12 +423,7 @@ class SmtTermSession(
     internal val falseLiteral: Int get() = trueLit xor 1
     internal fun isRootUnsat(): Boolean = rootUnsat
 
-    internal fun resolveRootLiteral(literal: Int): Int {
-        if (literal == trueLit || literal == (trueLit xor 1) || search.decisionLevel != 0) return literal
-        val assigned = search.boolValue(literal ushr 1) ?: return literal
-        val truth = if ((literal and 1) == 0) assigned else !assigned
-        return if (truth) trueLit else (trueLit xor 1)
-    }
+    internal fun resolveRootLiteral(literal: Int): Int = search.rootLiteral(literal, trueLit)
 
     internal fun boolLiteralOf(term: SmtTerm): Int {
         checkOpen()
@@ -2198,8 +2195,7 @@ class SmtTermSession(
                     if (repToBoolVal.getOrDefault(rep, -1) < 0) {
                         val lit = boolDomain.boolLitOf(node)
                         if (lit >= 0) {
-                            val assigned = search.boolValue(lit ushr 1) ?: false
-                            val truth = if ((lit and 1) == 0) assigned else !assigned
+                            val truth = search.litTruth(lit) ?: !Lit.isPositive(lit)
                             repToBoolVal.put(rep, if (truth) 1 else 0)
                         }
                     }

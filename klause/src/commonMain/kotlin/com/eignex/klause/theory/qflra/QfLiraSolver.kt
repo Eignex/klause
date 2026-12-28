@@ -69,6 +69,7 @@ import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.SourceCoordinateAgreement
 import com.eignex.klause.solver.search.allowanceSharesDeadline
 import com.eignex.klause.solver.search.explainAtoms
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.encodingSourceRealCount
@@ -601,7 +602,7 @@ class ExactLiraSearchComponent internal constructor(
                 val terms = row.columns.indices.map { sourceBoundTerm(row.columns[it], row.coefficients[it]) }
                 val atom = SourceBoundAtom.rationalSplit(context, terms, row.rhs, row.strict)
                     ?: return agreementDeclined(context)
-                if (context.boolValue(atom.positive.literal ushr 1) != (atom.positive.literal and 1 == 0)) {
+                if (context.litTruth(atom.positive.literal) != true) {
                     val result = context.publish(SearchDecision.Theory(atom.positive))
                     if (result != ComponentResult.Consistent) return result
                 }
