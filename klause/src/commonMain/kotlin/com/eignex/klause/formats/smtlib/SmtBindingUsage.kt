@@ -196,37 +196,21 @@ private fun parseUnsignedBase(digits: String, radix: Int): BigInt {
     return acc
 }
 
-internal fun smtSortContainsArray(root: SmtSort, step: () -> Unit): Boolean {
-    val pending = ArrayDeque<SmtSort>()
-    pending.addLast(root)
-    while (pending.isNotEmpty()) {
-        step()
-        when (val sort = pending.removeLast()) {
-            is SmtSort.Array -> return true
-            is SmtSort.Uninterpreted -> for (arg in sort.arguments) pending.addLast(arg)
-            else -> Unit
-        }
-    }
-    return false
-}
+internal fun smtSortContainsArray(root: SmtSort, step: () -> Unit): Boolean = root.anyPart(step) { it is SmtSort.Array }
 
-internal fun smtSortContainsAnyNamed(root: SmtSort, names: Set<String>, step: () -> Unit): Boolean {
-    if (names.isEmpty()) return false
+internal fun smtSortContainsAnyNamed(root: SmtSort, names: Set<String>, step: () -> Unit): Boolean =
+    names.isNotEmpty() && root.anyPart(step) {
+        it is SmtSort.Uninterpreted && polynomialSymbol(it.name) in names
+    }
+
+private inline fun SmtSort.anyPart(step: () -> Unit, holds: (SmtSort) -> Boolean): Boolean {
     val pending = ArrayDeque<SmtSort>()
-    pending.addLast(root)
+    pending.addLast(this)
     while (pending.isNotEmpty()) {
         step()
-        when (val sort = pending.removeLast()) {
-            is SmtSort.Array -> {
-                pending.addLast(sort.index)
-                pending.addLast(sort.element)
-            }
-            is SmtSort.Uninterpreted -> {
-                if (polynomialSymbol(sort.name) in names) return true
-                for (arg in sort.arguments) pending.addLast(arg)
-            }
-            else -> Unit
-        }
+        val sort = pending.removeLast()
+        if (holds(sort)) return true
+        pending.addAll(sort.children())
     }
     return false
 }

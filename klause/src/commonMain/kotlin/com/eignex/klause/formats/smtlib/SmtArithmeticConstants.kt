@@ -11,14 +11,10 @@ import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
-import com.eignex.util.numbers.div
-import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.parseBigInt
-import com.eignex.util.numbers.remainderOf
 import com.eignex.util.numbers.signum
 
 internal class SmtArithmeticConstants(private val control: ExecutionControl) {
@@ -108,8 +104,8 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
             val exact = closedReal(arguments.single()) ?: return null
             for (terms in listOf(4, 8, 16, 32)) {
                 val enclosure = arithmetic.enclose(exact, terms)
-                val lower = floor(enclosure.lower)
-                val upper = floor(enclosure.upper)
+                val lower = enclosure.lower.floorInteger()
+                val upper = enclosure.upper.floorInteger()
                 if (lower == upper) return if (operator == "to_int") literal(BigFraction.of(lower, BIG_ONE))
                 else if (arithmetic.compare(exact, arithmetic.rational(BigFraction.of(lower, BIG_ONE)),
                         maximumTerms = terms) == 0)
@@ -131,7 +127,7 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
                 }
             )
             "to_real" -> literal(values.single())
-            "to_int" -> literal(BigFraction.of(floor(values.single()), BIG_ONE))
+            "to_int" -> literal(BigFraction.of(values.single().floorInteger(), BIG_ONE))
             "is_int" -> SExpr.Atom(values.single().isInteger.toString())
             else -> null
         }
@@ -167,12 +163,6 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
             }
         }
         return values.single()
-    }
-
-    private fun floor(value: BigFraction): BigInt {
-        val quotient = value.num / value.den
-        return if (value.signum() < 0 && value.num.remainderOf(value.den) != BIG_ZERO) quotient - BIG_ONE
-        else quotient
     }
 
     private fun boolean(expression: SExpr): Boolean? = (expression as? SExpr.Atom)?.text?.let {
