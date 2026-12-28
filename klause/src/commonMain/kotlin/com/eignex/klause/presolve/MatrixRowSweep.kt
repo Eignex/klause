@@ -12,11 +12,19 @@ import com.eignex.klause.ir.impliedLinearRows
 import com.eignex.klause.ir.intdomain.boundRestrictionWork
 import com.eignex.klause.presolve.PresolveShared.fitsHalfLong
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RowActivityEnd
 import com.eignex.klause.util.RowGcds
 import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.ceilDivOrNull
 import com.eignex.klause.util.equalityIsIndivisible
 import com.eignex.klause.util.floorDivOrNull
+import com.eignex.klause.util.productUp
+import com.eignex.klause.util.sumDown
+import com.eignex.klause.util.sumUp
+import com.eignex.klause.util.termDown
+import com.eignex.klause.util.termUp
+import com.eignex.klause.util.unroundedDown
+import com.eignex.klause.util.unroundedUp
 import com.eignex.util.collections.DynamicBits
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -559,7 +567,7 @@ internal object MatrixRowSweep {
 
     private fun MatrixColumns.binary64End(ref: Int, lower: Boolean): Double = when {
         Term.isReal(ref) -> if (lower) realLower(Term.realVar(ref)) else realUpper(Term.realVar(ref))
-        hasEnd(ref, lower) -> end(ref, lower).toDouble()
+        hasEnd(ref, lower) -> end(ref, lower).toDouble().let { if (lower) it.unroundedDown() else it.unroundedUp() }
         lower -> Double.NEGATIVE_INFINITY
         else -> Double.POSITIVE_INFINITY
     }
@@ -816,8 +824,16 @@ internal object MatrixRowSweep {
         val hi = source.upper
         val scales = source.sideScales() ?: return RowOutcome.Keep(row)
 
-        val min = RowActivityEnd(n)
-        val max = RowActivityEnd(n)
+        val absTol = columns.absTolerance
+        val relTol = columns.relTolerance
+
+        // The nominal ends, and the ends that the bound slack of every real column moves outward.
+        var least = 0.0
+        var greatest = 0.0
+        val leastFeasible = RowActivityEnd(greatest = false, n)
+        val greatestFeasible = RowActivityEnd(greatest = true, n)
+        val leastMagnitude = RowActivityEnd(greatest = true, if (relTol > 0.0) n else 0)
+        val greatestMagnitude = RowActivityEnd(greatest = true, if (relTol > 0.0) n else 0)
         for (k in 0 until n) {
             if ((k and (ROW_SWEEP_POLL_STRIDE - 1)) == 0 && scan.poll()) return RowOutcome.Interrupted
             val ref = row.refs[k]
@@ -825,68 +841,72 @@ internal object MatrixRowSweep {
             val rising = c > 0.0
             val loEnd = columns.binary64End(ref, lower = rising)
             val hiEnd = columns.binary64End(ref, lower = !rising)
+            val leastTerm = termDown(c, loEnd)
+            val greatestTerm = termUp(c, hiEnd)
+            least = sumDown(least, leastTerm)
+            greatest = sumUp(greatest, greatestTerm)
             val isReal = Term.isReal(ref)
-            min.add(k, c * loEnd, if (isReal && loEnd.isFinite()) abs(c) * columns.boundSlack(loEnd) else 0.0)
-            max.add(k, c * hiEnd, if (isReal && hiEnd.isFinite()) abs(c) * columns.boundSlack(hiEnd) else 0.0)
+            leastFeasible.add(
+                k, if (isReal) sumDown(leastTerm, -termUp(abs(c), columns.boundSlack(loEnd))) else leastTerm,
+            )
+            greatestFeasible.add(
+                k, if (isReal) sumUp(greatestTerm, termUp(abs(c), columns.boundSlack(hiEnd))) else greatestTerm,
+            )
+            if (relTol > 0.0) {
+                leastMagnitude.add(k, termUp(abs(c), abs(loEnd)))
+                greatestMagnitude.add(k, termUp(abs(c), abs(hiEnd)))
+            }
         }
         scan.charge(n.toLong())
 
-        val gamma = (n + 2).toDouble() * HIGHAM_U
-        if (gamma >= 0.01) return RowOutcome.Keep(row)
-        val least = min.outward(gamma, sign = -1.0)
-        val greatest = max.outward(gamma, sign = 1.0)
-
         if (row.excluded) {
             if (!lo.isFinite()) return RowOutcome.Keep(row)
-            return if (least > lo || greatest < lo) settleRow(matrix, row, holds = true, scan) else RowOutcome.Keep(row)
+            val holds = least > lo.unroundedUp() || greatest < lo.unroundedDown()
+            return if (holds) settleRow(matrix, row, holds = true, scan) else RowOutcome.Keep(row)
         }
 
-        val absTol = columns.absTolerance
-        val relTol = columns.relTolerance
         val hasLo = lo.isFinite()
         val hasHi = hi.isFinite()
         val canRefuteRel = relTol < 0.5
 
-        val leastFeasible = min.outwardWithBoundSlack(gamma, sign = -1.0)
-        val greatestFeasible = max.outwardWithBoundSlack(gamma, sign = 1.0)
-        val lowerSlack = maxOf(absTol * scales.lower, relTol * abs(lo))
-        val upperSlack = maxOf(absTol * scales.upper, relTol * abs(hi))
+        val lowerSlack = maxOf(productUp(absTol, scales.lower), productUp(relTol, abs(lo)))
+        val upperSlack = maxOf(productUp(absTol, scales.upper), productUp(relTol, abs(hi)))
         val lowerViolated = hasLo && canRefuteRel && if (row.lowerStrict) {
-            greatestFeasible <= lo
+            greatestFeasible.value <= lo.unroundedDown()
         } else {
-            greatestFeasible < lo - (lowerSlack + relTol * max.magnitude)
+            val slack = sumUp(lowerSlack, productUp(relTol, greatestMagnitude.value))
+            greatestFeasible.value < sumDown(lo.unroundedDown(), -slack)
         }
         val upperViolated = hasHi && canRefuteRel && if (row.upperStrict) {
-            leastFeasible >= hi
+            leastFeasible.value >= hi.unroundedUp()
         } else {
-            leastFeasible > hi + (upperSlack + relTol * min.magnitude)
+            val slack = sumUp(upperSlack, productUp(relTol, leastMagnitude.value))
+            leastFeasible.value > sumUp(hi.unroundedUp(), slack)
         }
         if (lowerViolated || upperViolated) return settleRow(matrix, row, holds = false, scan)
 
         // Vacuousness uses zero slack so nominal constraints are never weakened.
-        val lowerVacuous = !hasLo || if (row.lowerStrict) least > lo else least >= lo
-        val upperVacuous = !hasHi || if (row.upperStrict) greatest < hi else greatest <= hi
+        val loUp = lo.unroundedUp()
+        val hiDown = hi.unroundedDown()
+        val lowerVacuous = !hasLo || if (row.lowerStrict) least > loUp else least >= loUp
+        val upperVacuous = !hasHi || if (row.upperStrict) greatest < hiDown else greatest <= hiDown
         if (lowerVacuous && upperVacuous) return settleRow(matrix, row, holds = true, scan)
 
         if (!row.isUnconditional || !canRefuteRel) return RowOutcome.Keep(row)
 
-        val remainder = DoubleArray(4)
-
         // A lower side is tightened as the upper side of the negated row, whose rounding mirrors it exactly.
-        fun tightenSide(end: RowActivityEnd, bound: Double, slack: Double, isUpper: Boolean): Boolean {
+        fun tightenSide(
+            end: RowActivityEnd,
+            magnitudes: RowActivityEnd,
+            bound: Double,
+            slack: Double,
+            isUpper: Boolean,
+        ): Boolean {
             val sign = if (isUpper) 1.0 else -1.0
             for (k in end.tightenable) {
                 if (matrix.infeasible) return false
-                end.remainderWithout(k, remainder)
-                val sumWithout = remainder[0]
-                val magWithout = remainder[1]
-                val slackWithout = remainder[2]
-                val errMag = remainder[3]
-                if (!sumWithout.isFinite() || !magWithout.isFinite() || !slackWithout.isFinite()) continue
-                val error = gamma * (errMag + abs(bound)) + RELAXED_ROUNDING_ERROR_FLOOR
-                val boundSlackPart = slackWithout * (1.0 + gamma)
-                val shiftedBound = sign * bound + slack + boundSlackPart
-                val raw = (shiftedBound - sign * sumWithout + relTol * magWithout + error).nextUp()
+                val relative = if (relTol > 0.0) productUp(relTol, magnitudes.without(k)) else 0.0
+                val raw = sumUp(sumUp(sumUp(sign * bound, slack), -sign * end.without(k)), relative)
                 if (!raw.isFinite()) continue
                 val rhs = sign * adjustForRelTol(raw, relTol)
                 if (!rhs.isFinite()) continue
@@ -894,10 +914,14 @@ internal object MatrixRowSweep {
             }
             return true
         }
-        if (hasHi && !upperVacuous && !row.upperStrict && !tightenSide(min, hi, upperSlack, isUpper = true)) {
+        if (hasHi && !upperVacuous && !row.upperStrict &&
+            !tightenSide(leastFeasible, leastMagnitude, hi.unroundedUp(), upperSlack, isUpper = true)
+        ) {
             return RowOutcome.Infeasible
         }
-        if (hasLo && !lowerVacuous && !row.lowerStrict && !tightenSide(max, lo, lowerSlack, isUpper = false)) {
+        if (hasLo && !lowerVacuous && !row.lowerStrict &&
+            !tightenSide(greatestFeasible, greatestMagnitude, lo.unroundedDown(), lowerSlack, isUpper = false)
+        ) {
             return RowOutcome.Infeasible
         }
         val dropsSide = hasLo && hasHi && (lowerVacuous || upperVacuous)
@@ -1273,6 +1297,6 @@ internal fun MatrixColumns.toleranceAdmitsIntegers(): Boolean =
 // The largest x with `x <= rhs + relTol * |x|`, rounded outward.
 internal fun adjustForRelTol(rhs: Double, relTol: Double): Double {
     if (relTol == 0.0) return rhs
-    val denom = if (rhs >= 0.0) (1.0 - relTol) else (1.0 + relTol)
+    val denom = if (rhs >= 0.0) (1.0 - relTol).nextDown() else (1.0 + relTol).nextUp()
     return (rhs / denom).nextUp()
 }
