@@ -147,6 +147,7 @@ internal class ResumableMinimize(
         }
     }
     private val hasPreparation = preparationBudget != null
+
     // Rebuilding an LP-bounded handle discards its persistent basis, cut pool, effort ladder, and node-query
     // funding, forcing duplicate root LP and primal-pump work; internal restarts already diversify its CP search.
     override val canReseed: Boolean
