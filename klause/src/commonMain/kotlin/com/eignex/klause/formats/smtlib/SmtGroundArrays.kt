@@ -9,7 +9,6 @@ import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
-import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.parseBigInt
@@ -1038,12 +1037,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
 
     private fun literal(expression: SExpr.Atom): Term {
         val text = expression.text
-        val sort = smtBitVectorLiteralSort(text) ?: when {
-            text in setOf("true", "false") -> SmtSort.Bool
-            text == "pi" || '.' in text -> SmtSort.Real
-            text.all { it in '0'..'9' } -> SmtSort.Int
-            else -> smtUnsupported("unbound array-lowering symbol '$text'")
-        }
+        val sort = smtConstantSort(text) ?: smtUnsupported("unbound array-lowering symbol '$text'")
         val term = atom(text, sort)
         if (term.id !in offsets) {
             literalOffset(text, sort)?.let { offsets[term.id] = it }
@@ -1170,19 +1164,15 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     }
 
     private fun literalOffset(text: String, sort: SmtSort): OffsetKey? = when (sort) {
-        SmtSort.Bool -> when (text) {
-            "true" -> OffsetKey(CONSTANT_BASE, BIG_ONE, BOOL_WIDTH)
-            "false" -> OffsetKey(CONSTANT_BASE, BIG_ZERO, BOOL_WIDTH)
-            else -> null
-        }
+        SmtSort.Bool -> OffsetKey(CONSTANT_BASE, if (text == "true") BIG_ONE else BIG_ZERO, BOOL_WIDTH)
         SmtSort.Int -> if (text.isNotEmpty() && text.all { it in '0'..'9' }) {
             OffsetKey(CONSTANT_BASE, parseBigInt(text), 0)
         } else null
         is SmtSort.BitVector -> {
             if (sort.width > ARRAY_MAX_OFFSET_WIDTH) return null
             val parsed = when {
-                text.startsWith("#b") -> parseRadixBits(text.drop(2), 1)
-                text.startsWith("#x") -> parseRadixBits(text.drop(2), 4)
+                text.startsWith("#b") -> parseUnsignedBase(text.drop(2), 2)
+                text.startsWith("#x") -> parseUnsignedBase(text.drop(2), 16)
                 else -> null
             }
             parsed?.let { OffsetKey(CONSTANT_BASE, it, sort.width) }
@@ -1435,21 +1425,6 @@ private data class SmtArrayOperationCheck(val result: String, val operation: Smt
         val expected = operation.value(values)
         return values.equal(values.value(result), expected) ?: throw SmtSourceCheckingUnavailable()
     }
-}
-
-private fun parseRadixBits(digits: String, bitsPerDigit: Int): BigInt? {
-    var total = BIG_ZERO
-    for (ch in digits) {
-        val digit = when {
-            bitsPerDigit == 1 && (ch == '0' || ch == '1') -> ch - '0'
-            bitsPerDigit == 4 && ch in '0'..'9' -> ch - '0'
-            bitsPerDigit == 4 && ch in 'a'..'f' -> ch - 'a' + 10
-            bitsPerDigit == 4 && ch in 'A'..'F' -> ch - 'A' + 10
-            else -> return null
-        }
-        total = (total shl bitsPerDigit) + bigIntOf(digit)
-    }
-    return total
 }
 
 private fun wrapBitVec(value: BigInt, width: Int): BigInt {

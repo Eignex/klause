@@ -24,8 +24,8 @@ import kotlin.coroutines.cancellation.CancellationException
 
 internal data class IncrementalCheckOutcome(
     val result: SmtSessionResult,
-    val unsatCoreNames: List<String>?,
-    val unsatAssumptionIndices: List<Int>?,
+    val unsatCoreNames: List<String>? = null,
+    val unsatAssumptionIndices: List<Int>? = null,
 )
 
 /**
@@ -249,21 +249,14 @@ internal class SmtLibIncrementalBackend(
                     targetFrame.sortAliases[key] = SortAlias(params, command.items[3])
                 }
 
-                "declare-const" -> {
+                "declare-const", "declare-fun" -> {
                     val spelling = (command.items[1] as SExpr.Atom).text
                     val key = smtSymbol(spelling)
-                    val smtSort = resolveSmtSort(command.items[2], emptyMap())
-                    val termSort = toTermSort(smtSort)
-                    val term = termSession.declareConst(spelling, termSort)
-                    val decl = SmtSourceDeclaration(spelling, emptyList(), smtSort)
-                    targetFrame.constants[key] = DeclaredConstant(decl, term)
-                }
-
-                "declare-fun" -> {
-                    val spelling = (command.items[1] as SExpr.Atom).text
-                    val key = smtSymbol(spelling)
-                    val paramSmtSorts = (command.items[2] as SExpr.SList).items.map { resolveSmtSort(it, emptyMap()) }
-                    val resultSmtSort = resolveSmtSort(command.items[3], emptyMap())
+                    val constant = head == "declare-const"
+                    val paramSmtSorts = if (constant) emptyList() else {
+                        (command.items[2] as SExpr.SList).items.map { resolveSmtSort(it, emptyMap()) }
+                    }
+                    val resultSmtSort = resolveSmtSort(command.items[if (constant) 2 else 3], emptyMap())
                     val resultTermSort = toTermSort(resultSmtSort)
                     val decl = SmtSourceDeclaration(spelling, paramSmtSorts, resultSmtSort)
                     if (paramSmtSorts.isEmpty()) {
@@ -297,9 +290,7 @@ internal class SmtLibIncrementalBackend(
                     if (assertionName == null && logicalDepth == 0) {
                         assertRootExpr(command.items[1])
                     } else {
-                        val lowered = lowerExpr(command.items[1], expectedSort = SmtTermSort.Bool)
-                        if (lowered.sort != SmtTermSort.Bool) bail()
-                        termSession.assertFormula(lowered, name = assertionName)
+                        termSession.assertFormula(lowerFormula(command.items[1]), name = assertionName)
                     }
                 }
 
@@ -348,11 +339,7 @@ internal class SmtLibIncrementalBackend(
                 val previous = targetFrame.definitions.put(key, funDefinition(def))
                 addedDefKeys.add(key to previous)
             }
-            assumptions.map { expr ->
-                val term = lowerExpr(expr, expectedSort = SmtTermSort.Bool, queryStop = controls.cancellation)
-                if (term.sort != SmtTermSort.Bool) bail()
-                term
-            }
+            assumptions.map { lowerFormula(it, queryStop = controls.cancellation) }
         } catch (_: Bailout) {
             rollbackExtraDefinitions()
             return null
@@ -364,8 +351,6 @@ internal class SmtLibIncrementalBackend(
                     reasonUnknown = "interrupted",
                     statistics = buildCheckStatistics(),
                 ),
-                unsatCoreNames = null,
-                unsatAssumptionIndices = null,
             )
         } catch (error: CancellationException) {
             rollbackExtraDefinitions()
@@ -411,11 +396,7 @@ internal class SmtLibIncrementalBackend(
         return when (verdict) {
             is SmtTermCheckResult.Satisfiable -> {
                 val model = lazySessionModel(verdict.model, modelCommands)
-                IncrementalCheckOutcome(
-                    result = SmtSessionResult("sat", model = model, statistics = stats),
-                    unsatCoreNames = null,
-                    unsatAssumptionIndices = null,
-                )
+                IncrementalCheckOutcome(SmtSessionResult("sat", model = model, statistics = stats))
             }
 
             is SmtTermCheckResult.Unsatisfiable -> {
@@ -426,13 +407,8 @@ internal class SmtLibIncrementalBackend(
                 )
             }
 
-            is SmtTermCheckResult.Unknown -> {
-                IncrementalCheckOutcome(
-                    result = SmtSessionResult("unknown", reasonUnknown = verdict.reason, statistics = stats),
-                    unsatCoreNames = null,
-                    unsatAssumptionIndices = null,
-                )
-            }
+            is SmtTermCheckResult.Unknown ->
+                IncrementalCheckOutcome(SmtSessionResult("unknown", reasonUnknown = verdict.reason, statistics = stats))
         }
     }
 
@@ -700,22 +676,9 @@ internal class SmtLibIncrementalBackend(
                         }
 
                         unshadowed && !negated && rawHead == "ite" && list.items.size == 4 -> {
-                            val cond = lowerExpr(list.items[1], expectedSort = SmtTermSort.Bool, initialLocals = locals)
-                            val thenTerm = lowerExpr(
-                                list.items[2],
-                                expectedSort = SmtTermSort.Bool,
-                                initialLocals = locals,
-                            )
-                            val elseTerm = lowerExpr(
-                                list.items[3],
-                                expectedSort = SmtTermSort.Bool,
-                                initialLocals = locals,
-                            )
-                            if (cond.sort != SmtTermSort.Bool || thenTerm.sort != SmtTermSort.Bool ||
-                                elseTerm.sort != SmtTermSort.Bool
-                            ) {
-                                bail()
-                            }
+                            val cond = lowerFormula(list.items[1], locals)
+                            val thenTerm = lowerFormula(list.items[2], locals)
+                            val elseTerm = lowerFormula(list.items[3], locals)
                             termSession.assertRootClause(listOf(termSession.not(cond), thenTerm))
                             termSession.assertRootClause(listOf(cond, elseTerm))
                         }
@@ -778,15 +741,7 @@ internal class SmtLibIncrementalBackend(
                             )
                         }
 
-                        else -> {
-                            val lowered = lowerExpr(
-                                expr,
-                                expectedSort = SmtTermSort.Bool,
-                                initialLocals = locals,
-                            )
-                            if (lowered.sort != SmtTermSort.Bool) bail()
-                            termSession.assertFormula(if (negated) termSession.not(lowered) else lowered)
-                        }
+                        else -> termSession.assertFormula(lowerFormula(expr, locals, negated))
                     }
                 }
             }
@@ -822,11 +777,7 @@ internal class SmtLibIncrementalBackend(
                 unshadowed && negated && rawHead == "and" -> {
                     for (i in list.items.lastIndex downTo 1) stack.addLast(list.items[i] to true)
                 }
-                else -> {
-                    val lowered = lowerExpr(expr, expectedSort = SmtTermSort.Bool, initialLocals = locals)
-                    if (lowered.sort != SmtTermSort.Bool) bail()
-                    disjuncts.add(if (negated) termSession.not(lowered) else lowered)
-                }
+                else -> disjuncts.add(lowerFormula(expr, locals, negated))
             }
         }
         termSession.assertRootClause(disjuncts)
@@ -841,6 +792,17 @@ internal class SmtLibIncrementalBackend(
             ">" -> termSession.assertPermanentLinearRelation(cr, LinearOp.LE, cl, strict = true)
             else -> termSession.assertPermanentLinearRelation(cr, LinearOp.LE, cl, strict = false)
         }
+    }
+
+    private fun lowerFormula(
+        expr: SExpr,
+        locals: HashMap<String, ArrayDeque<SmtTerm>>? = null,
+        negated: Boolean = false,
+        queryStop: ExecutionControl = ExecutionControl.Never,
+    ): SmtTerm {
+        val formula = lowerExpr(expr, SmtTermSort.Bool, queryStop, locals)
+        if (formula.sort != SmtTermSort.Bool) bail()
+        return if (negated) termSession.not(formula) else formula
     }
 
     private fun lowerExpr(
@@ -1351,22 +1313,16 @@ internal class SmtLibIncrementalBackend(
 
         fun arrayValueFor(sort: SmtSort.Array, rep: Int): SmtValue.Array {
             arrayRepValues[sort to rep]?.let { return it }
+            fun constant() = SmtValue.Array(sort, defaultValueFor(sort.element), emptyList())
             val result = if (rep in buildingArrayReps) {
-                SmtValue.Array(sort, defaultValueFor(sort.element), emptyList())
+                constant()
             } else {
                 buildingArrayReps.add(rep)
                 try {
                     val store = storeByResultRep[rep]
-                    val baseArray = if (store != null) {
-                        val baseRep = termModel.representative(store.base)
-                        if (baseRep >= 0 && baseRep !in buildingArrayReps) {
-                            arrayValueFor(sort, baseRep)
-                        } else {
-                            SmtValue.Array(sort, defaultValueFor(sort.element), emptyList())
-                        }
-                    } else {
-                        SmtValue.Array(sort, defaultValueFor(sort.element), emptyList())
-                    }
+                    val baseRep = if (store == null) -1 else termModel.representative(store.base)
+                    val extendsBase = baseRep >= 0 && baseRep !in buildingArrayReps
+                    val baseArray = if (extendsBase) arrayValueFor(sort, baseRep) else constant()
                     val entryMap = LinkedHashMap<SmtValue, SmtValue>()
                     for ((k, v) in baseArray.entries) entryMap[k] = v
                     for (sel in selectsByArrayRep[rep].orEmpty()) {

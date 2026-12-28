@@ -10,6 +10,7 @@ import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
 import kotlin.coroutines.cancellation.CancellationException
@@ -74,59 +75,72 @@ internal fun smtRationalValue(term: String, cancellation: ExecutionControl): Exa
     checkpoint(term.length.toLong())
     val roots = SExprReader(term).readAll()
     if (roots.size != 1) return@smtEqualityAttempt null
+    val number = smtRationalTerm(roots.single(), arithmetic.transcendental, ::checkpoint) { text ->
+        val pieces = text.split('/')
+        if (pieces.size == 2 && pieces.all { isDigits(it.removePrefix("-")) }) {
+            val denominator = parseBigInt(pieces[1])
+            if (denominator == BIG_ZERO) null else BigFraction.of(parseBigInt(pieces[0]), denominator)
+        } else {
+            val magnitude = smtDecimalValue(text.removePrefix("-"), arithmetic.transcendental, ::checkpoint)
+            checkpoint(text.length.toLong())
+            if (text.startsWith('-')) magnitude?.negated() else magnitude
+        }
+    }
+    number?.let(arithmetic::rational)
+}
+
+// Folds negations and binary quotients of the numbers [atom] reads, on an explicit stack.
+internal inline fun smtRationalTerm(
+    root: SExpr,
+    arithmetic: TranscendentalArithmetic,
+    checkpoint: (Long) -> Unit,
+    atom: (String) -> BigFraction?,
+): BigFraction? {
     val work = ArrayDeque<Pair<SExpr, Boolean>>()
     val values = ArrayDeque<BigFraction>()
-    work.addLast(roots.single() to false)
+    work.addLast(root to false)
     while (work.isNotEmpty()) {
-        checkpoint()
+        checkpoint(1)
         val (node, combine) = work.removeLast()
         when (node) {
-            is SExpr.Atom -> {
-                val pieces = node.text.split('/')
-                if (pieces.size == 2 && pieces.all {
-                        val digits = it.removePrefix("-")
-                        digits.isNotEmpty() && digits.all { c -> c in '0'..'9' }
-                    }) {
-                    val denominator = parseBigInt(pieces[1])
-                    if (denominator == com.eignex.util.numbers.BIG_ZERO) return@smtEqualityAttempt null
-                    values.addLast(BigFraction.of(parseBigInt(pieces[0]), denominator))
-                } else {
-                    val negative = node.text.startsWith('-')
-                    val parts = node.text.removePrefix("-").split('.')
-                    if (parts.size !in 1..2 || parts.any { it.isEmpty() || it.any { c -> c !in '0'..'9' } }) {
-                        return@smtEqualityAttempt null
-                    }
-                    checkpoint(node.text.length.toLong())
-                    val numerator = parseBigInt((if (negative) "-" else "") + parts.joinToString(""))
-                    var denominator = BigFraction.ONE
-                    if (parts.size == 2) repeat(parts[1].length) {
-                        checkpoint()
-                        denominator = arithmetic.transcendental.multiply(denominator, BigFraction.ofLong(10))
-                    }
-                    values.addLast(BigFraction.of(numerator, denominator.num))
-                }
-            }
+            is SExpr.Atom -> values.addLast(atom(node.text) ?: return null)
             is SExpr.SList -> {
-                val head = node.headText ?: return@smtEqualityAttempt null
-                val count = node.items.size - 1
-                if ((head != "-" && head != "/") || (head == "-" && count != 1) || (head == "/" && count != 2)) {
-                    return@smtEqualityAttempt null
-                }
-                if (combine) {
-                    val last = values.removeLast()
-                    if (head == "-") values.addLast(last.negated()) else {
-                        if (last.isZero) return@smtEqualityAttempt null
-                        values.addLast(arithmetic.transcendental.divide(values.removeLast(), last))
-                    }
-                } else {
+                val head = node.headText
+                if (node.items.size != (if (head == "-") 2 else 3) || (head != "-" && head != "/")) return null
+                if (!combine) {
                     work.addLast(node to true)
-                    for (argument in node.items.drop(1).asReversed()) work.addLast(argument to false)
+                    for (index in node.items.lastIndex downTo 1) work.addLast(node.items[index] to false)
+                    continue
                 }
+                val last = values.removeLast()
+                values.addLast(when {
+                    head == "-" -> last.negated()
+                    last.isZero -> return null
+                    else -> arithmetic.divide(values.removeLast(), last)
+                })
             }
         }
     }
-    arithmetic.rational(values.single())
+    return values.single()
 }
+
+// An unsigned numeral or decimal, or null for any other text.
+internal fun smtDecimalValue(
+    text: String,
+    arithmetic: TranscendentalArithmetic,
+    checkpoint: (Long) -> Unit,
+): BigFraction? {
+    val parts = text.split('.')
+    if (parts.size > 2 || !parts.all(::isDigits)) return null
+    var denominator = BigFraction.ONE
+    if (parts.size == 2) repeat(parts[1].length) {
+        checkpoint(1)
+        denominator = arithmetic.multiply(denominator, BigFraction.ofLong(10))
+    }
+    return BigFraction.of(parseBigInt(parts.joinToString("")), denominator.num)
+}
+
+private fun isDigits(text: String): Boolean = text.isNotEmpty() && text.all { it in '0'..'9' }
 
 private inline fun <T> smtEqualityAttempt(action: () -> T?): T? = try {
     action()

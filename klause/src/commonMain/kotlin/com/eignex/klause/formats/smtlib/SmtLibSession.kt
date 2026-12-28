@@ -481,7 +481,7 @@ class SmtLibSession private constructor(
                         incremental?.onCommand(definition, global, assertionName = null)
                     }
                 }
-                IncrementalCheckOutcome(fallback, unsatCoreNames = null, unsatAssumptionIndices = null)
+                IncrementalCheckOutcome(fallback)
             }
         } finally {
             if (!committed) {
