@@ -1,17 +1,12 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.projection.PreparedFactorProjections
-import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryRequest
@@ -30,6 +25,7 @@ import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.open.withSourceSemantics
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.linear.joinIndependentWitnesses
+import com.eignex.klause.solver.pipeline.linear.solveFiniteBlock
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -58,7 +54,6 @@ import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.saturatedAdd
-import kotlin.coroutines.cancellation.CancellationException
 import kotlin.time.TimeSource
 
 internal val PolynomialStrategyParams.hasNoAssumptions: Boolean
@@ -495,34 +490,12 @@ private fun solvePolynomialFiniteBlock(
     tuning: EngineTuning,
 ): OpenTheoryResult {
     val stop = share.timeout.withAccounting(share.cancellation) or share.cancellation or backtrack.cancellation
-    return try {
-        if (stop()) {
-            return OpenTheoryResult.Unknown(
-                blockIncompleteReason(share, stop, TerminationReason.Cancelled, backtrack.cancellation),
-                SolveStats.EMPTY,
-            )
-        }
-        val solveContext = LpSolveContext.forProblem(
-            selection.problem,
-            selection.problem.semantics.relaxesFeasibility,
-            tuning.lp.engine,
-        )
-        BacktrackSolver(
-            selection.problem.bake(selection, stop), solveContext, tuning = tuning.backtrack, lpTuning = tuning.lp,
-        ).solve(
-            backtrack.copy(
-                maxDecisions = minOf(backtrack.maxDecisions, share.maximumCandidates),
-                maxInstructions = backtrack.maxInstructions?.let { minOf(it, share.maximumCandidates) },
-                nodeBudget = share.nodeBudget,
-                cancellation = stop,
-            ),
-        ).openResult()
-    } catch (_: CancellationException) {
-        OpenTheoryResult.Unknown(
-            blockIncompleteReason(share, stop, TerminationReason.Cancelled, backtrack.cancellation),
-            SolveStats.EMPTY,
-        )
-    }
+    return solveFiniteBlock(selection, backtrack.copy(
+        maxDecisions = minOf(backtrack.maxDecisions, share.maximumCandidates),
+        maxInstructions = backtrack.maxInstructions?.let { minOf(it, share.maximumCandidates) },
+        nodeBudget = share.nodeBudget,
+        cancellation = stop,
+    ), tuning) { blockIncompleteReason(share, stop, TerminationReason.Cancelled, backtrack.cancellation) }
 }
 
 internal fun PolynomialTheoryParams.forBlock(share: BlockBudgetShare): PolynomialTheoryParams = copy(

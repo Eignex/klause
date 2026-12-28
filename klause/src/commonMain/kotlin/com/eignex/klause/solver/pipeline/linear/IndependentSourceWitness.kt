@@ -8,6 +8,7 @@ import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.forProblem
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryExecution
@@ -35,28 +36,38 @@ internal fun solveIndependentFinite(
     tuning: EngineTuning = EngineTuning.DEFAULT,
 ): OpenTheoryExecution {
     val stop = params.cancellation.includingStop(params.timeout)
-    val result = try {
-        if (stop()) return OpenTheoryExecution.Satisfy(
-            OpenTheoryResult.Unknown(params.preparationStopReason(stop), SolveStats.EMPTY))
-        val solveContext = LpSolveContext.forProblem(
-            projections.problem,
-            projections.problem.semantics.relaxesFeasibility,
-            tuning = tuning.lp.engine,
-        )
-        BacktrackSolver(
-            projections.problem.bake(projections, stop), solveContext, tuning = tuning.backtrack, lpTuning = tuning.lp,
-        ).solve(BacktrackParams(
-            maxDecisions = params.maxDecisions,
-            maxInstructions = params.maxInstructions,
-            nodeBudget = params.nodeBudget,
-            randomSeed = params.randomSeed,
-            cancellation = stop,
-        ))
+    return OpenTheoryExecution.Satisfy(solveFiniteBlock(projections, BacktrackParams(
+        maxDecisions = params.maxDecisions,
+        maxInstructions = params.maxInstructions,
+        nodeBudget = params.nodeBudget,
+        randomSeed = params.randomSeed,
+        cancellation = stop,
+    ), tuning) { params.preparationStopReason(stop) })
+}
+
+internal fun solveFiniteBlock(
+    projections: PreparedFactorProjections,
+    params: BacktrackParams,
+    tuning: EngineTuning,
+    stopReason: () -> TerminationReason,
+): OpenTheoryResult {
+    val stop = params.cancellation
+    try {
+        if (!stop()) {
+            val solveContext = LpSolveContext.forProblem(
+                projections.problem,
+                projections.problem.semantics.relaxesFeasibility,
+                tuning = tuning.lp.engine,
+            )
+            return BacktrackSolver(
+                projections.problem.bake(projections, stop), solveContext, tuning = tuning.backtrack,
+                lpTuning = tuning.lp,
+            ).solve(params).openResult()
+        }
     } catch (_: CancellationException) {
-        return OpenTheoryExecution.Satisfy(
-            OpenTheoryResult.Unknown(params.preparationStopReason(stop), SolveStats.EMPTY))
+        // Reported below as a stop before a verdict.
     }
-    return OpenTheoryExecution.Satisfy(result.openResult())
+    return OpenTheoryResult.Unknown(stopReason(), SolveStats.EMPTY)
 }
 
 internal fun joinIndependentWitnesses(
