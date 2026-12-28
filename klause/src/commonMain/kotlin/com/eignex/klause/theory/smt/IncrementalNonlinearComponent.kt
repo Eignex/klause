@@ -3,10 +3,9 @@ package com.eignex.klause.theory.smt
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.NonAssertingBrancher
+import com.eignex.klause.solver.search.LiteralSplitComponent
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundTerm
@@ -31,17 +30,13 @@ import com.eignex.util.numbers.magnitudeBitLength
 internal class IncrementalNonlinearComponent(
     private val lira: IncrementalLiraComponent,
     private val onBoolAllocated: (Int) -> Unit,
-) : NonAssertingBrancher() {
-    override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
-
+) : LiteralSplitComponent(SearchBranchKind.Arithmetic) {
     private val products = ArrayList<ProductEntry>()
     private val productByKey = HashMap<ProductKey, ProductEntry>()
     private val boundLits = HashMap<BoundLitKey, Int>()
     private val planeLits = HashMap<PlaneLitKey, Int>()
     private val relationLits = HashMap<RelationLitKey, Int>()
     private val pendingClauses = PendingLemmaQueue()
-    private var pendingSplit: List<SearchDecision.Bool>? = null
-    private var context: SearchContext? = null
     private var queryRefinements = 0
     private var refinementLimit = Int.MAX_VALUE
 
@@ -100,12 +95,8 @@ internal class IncrementalNonlinearComponent(
         return flushPendingClauses(context)
     }
 
-    override fun retract(decisionLevel: Int) {
-        pendingSplit = null
-    }
-
     override fun onRestart(context: SearchContext) {
-        pendingSplit = null
+        clearSplit()
         for (i in products.indices) {
             products[i].lastViolationX = null
             products[i].lastViolationY = null
@@ -117,12 +108,6 @@ internal class IncrementalNonlinearComponent(
         if (pendingClauses.isEmpty()) return ComponentResult.Consistent
         if (context.cancelled()) return ComponentResult.Indeterminate
         return flushPendingClauses(context)
-    }
-
-    override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-        val split = pendingSplit ?: return null
-        pendingSplit = null
-        return split.takeIf { context.boolValue(it[0].literal ushr 1) == null }
     }
 
     override fun check(context: SearchContext): ComponentCheck {
@@ -505,8 +490,8 @@ internal class IncrementalNonlinearComponent(
     }
 
     private fun proposeSplitIfUnassigned(context: SearchContext, preferredLit: Int) {
-        if (pendingSplit == null && context.boolValue(preferredLit ushr 1) == null) {
-            pendingSplit = listOf(SearchDecision.Bool(preferredLit), SearchDecision.Bool(preferredLit xor 1))
+        if (!splitPending && context.boolValue(preferredLit ushr 1) == null) {
+            splitOn(preferredLit)
         }
     }
 
