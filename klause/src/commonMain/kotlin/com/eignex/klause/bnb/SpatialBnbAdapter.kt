@@ -52,6 +52,7 @@ import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
+import com.eignex.klause.util.addTerm
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.toInwardLowerDouble
 import com.eignex.klause.util.toInwardUpperDouble
@@ -61,6 +62,7 @@ import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.sortedKeys
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -2883,11 +2885,11 @@ internal class SpatialBnbAdapter(
             val c = cut.argCoeffs[k]
             if (c == 0.0) continue
             val bf = BigFraction.ofDouble(c) ?: return null
-            accumulateCoeff(merged, op.arguments[cut.argIndices[k]], bf)
+            merged.addTerm(op.arguments[cut.argIndices[k]], bf)
         }
         if (cut.resultCoeff != 0.0) {
             val bf = BigFraction.ofDouble(cut.resultCoeff) ?: return null
-            accumulateCoeff(merged, op.result, bf)
+            merged.addTerm(op.result, bf)
         }
         val rhsBf = BigFraction.ofDouble(cut.rhs) ?: return null
         if (!rhsBf.fitsSpatialLp()) return null
@@ -3099,14 +3101,11 @@ internal class SpatialBnbAdapter(
         val merged = MutableIntObjectMap<BigFraction>(cut.argIndices.size + 1)
         for (k in cut.argIndices.indices) {
             val v = cut.argCoeffs[k]
-            if (v.isZero) continue
             if (!v.fitsSpatialLp()) return null
-            accumulateCoeff(merged, op.arguments[cut.argIndices[k]], v)
+            merged.addTerm(op.arguments[cut.argIndices[k]], v)
         }
-        if (!cut.resultCoeff.isZero) {
-            if (!cut.resultCoeff.fitsSpatialLp()) return null
-            accumulateCoeff(merged, op.result, cut.resultCoeff)
-        }
+        if (!cut.resultCoeff.fitsSpatialLp()) return null
+        merged.addTerm(op.result, cut.resultCoeff)
         val terms = sortedLpTerms(merged) ?: return null
         return BnbLocalRow(scopedRow(terms, ExactLpNumber.of(cut.rhs), cut.strict))
     }
@@ -3123,26 +3122,13 @@ internal class SpatialBnbAdapter(
             ExactLpRow(global = global, strict = strict))
     }
 
-    private fun accumulateCoeff(merged: MutableIntObjectMap<BigFraction>, col: Int, value: BigFraction) {
-        val prev = merged[col]
-        val next = if (prev == null) value else prev + value
-        if (next.isZero) merged.remove(col) else merged.put(col, next)
-    }
-
     private fun sortedLpTerms(
         merged: MutableIntObjectMap<BigFraction>,
         negate: Boolean = false,
     ): List<Pair<Int, ExactLpNumber>>? {
         if (merged.isEmpty()) return null
-        val cols = IntArray(merged.size)
-        var idx = 0
-        var fits = true
-        merged.forEach { col, v ->
-            if (!v.fitsSpatialLp()) fits = false
-            cols[idx++] = col
-        }
-        if (!fits) return null
-        cols.sort()
+        val cols = merged.sortedKeys()
+        if (cols.any { !merged.getValue(it).fitsSpatialLp() }) return null
         return List(cols.size) { i ->
             val col = cols[i]
             val v = merged.getValue(col)
@@ -3291,11 +3277,7 @@ internal class SpatialBnbAdapter(
         val zeroSide = ExactLpSide(ExactLpNumber.of(0L))
         for (row in rows) {
             val merged = MutableIntObjectMap<BigFraction>(row.columns.size)
-            for (k in row.columns.indices) {
-                val v = row.exactCoeff(k)
-                if (v.isZero) continue
-                accumulateCoeff(merged, row.columns[k], v)
-            }
+            for (k in row.columns.indices) merged.addTerm(row.columns[k], row.exactCoeff(k))
             if (merged.isEmpty()) continue
             val lo = row.exactLower
             val hi = row.exactUpper

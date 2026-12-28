@@ -11,6 +11,7 @@ import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
+import com.eignex.util.collections.sortedKeys
 import kotlin.math.abs
 import kotlin.math.hypot
 import kotlin.math.nextDown
@@ -205,11 +206,7 @@ internal class SparseSymmetricMatrix(
             for (r in 0 until dimension) {
                 val map = perRow[r]
                 if (map.isEmpty()) continue
-                val cs = IntArray(map.size)
-                var pos = 0
-                map.forEach { c, _ -> cs[pos++] = c }
-                cs.sort()
-                for (c in cs) {
+                for (c in map.sortedKeys()) {
                     outR[idx] = r
                     outC[idx] = c
                     outV[idx] = map.getOrDefault(c, 0.0)

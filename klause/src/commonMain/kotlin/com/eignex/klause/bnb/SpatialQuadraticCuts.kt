@@ -14,10 +14,12 @@ import com.eignex.klause.lp.cut.RltLinearRow
 import com.eignex.klause.lp.cut.RltProductRep
 import com.eignex.klause.lp.cut.RltSystem
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.addTerm
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.sortedKeys
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.nextUp
 
@@ -164,19 +166,9 @@ internal class SpatialQuadraticCuts private constructor(
                 val mergedExact = MutableIntObjectMap<BigFraction>()
                 for (row in graph.linearRows) {
                     mergedExact.clear()
-                    for (k in row.columns.indices) {
-                        val c = canonical[row.columns[k]]
-                        val v = row.exactCoeff(k)
-                        if (v.isZero) continue
-                        val prev = mergedExact[c]
-                        val next = if (prev == null) v else prev + v
-                        if (next.isZero) mergedExact.remove(c) else mergedExact.put(c, next)
-                    }
+                    for (k in row.columns.indices) mergedExact.addTerm(canonical[row.columns[k]], row.exactCoeff(k))
                     if (mergedExact.size < 2) continue
-                    val cols = IntArray(mergedExact.size)
-                    var out = 0
-                    mergedExact.forEach { c, _ -> cols[out++] = c }
-                    cols.sort()
+                    val cols = mergedExact.sortedKeys()
                     val exactList = ArrayList<BigFraction>(cols.size)
                     val dblCoeffs = DoubleArray(cols.size)
                     val coeffBoxes = Array(cols.size) { RealBox.ENTIRE }

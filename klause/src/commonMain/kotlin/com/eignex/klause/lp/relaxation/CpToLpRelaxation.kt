@@ -1050,9 +1050,7 @@ internal class CpToLpRelaxation(
                         rltRow.addTo(wCol, a)
                     }
                     rltRow.addTo(xiCol, -b) // Σ aₖwₖᵢ ≤ b·xᵢ
-                    val colsList = IntArrayList()
-                    rltRow.forEach { k, _ -> colsList.add(k) }
-                    val cols = colsList.toIntArray()
+                    val cols = rltRow.keysToIntArray()
                     builder.addRow(cols, LongArray(cols.size) { rltRow.getOrDefault(cols[it], 0L) }, Relation.LE, 0L)
                 }
             }

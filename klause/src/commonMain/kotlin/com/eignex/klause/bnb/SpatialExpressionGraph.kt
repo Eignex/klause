@@ -15,12 +15,14 @@ import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.addTerm
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntObjectMap
+import com.eignex.util.collections.sortedKeys
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.nextDown
@@ -365,21 +367,10 @@ internal class SpatialExpressionGraph(
             sourceRow: SpatialLinearRow?,
         ) {
             val merged = MutableIntObjectMap<BigFraction>(cols.size)
-            for (k in cols.indices) {
-                val c = cols[k]
-                val v = coeffs[k]
-                if (v.isZero) continue
-                val prev = merged[c]
-                val next = if (prev == null) v else prev + v
-                if (next.isZero) merged.remove(c) else merged.put(c, next)
-            }
+            for (k in cols.indices) merged.addTerm(cols[k], coeffs[k])
             if (merged.isEmpty()) return
             val rowIdx = rhsList.size
-            val sortedCols = IntArray(merged.size)
-            var idx = 0
-            merged.forEach { c, _ -> sortedCols[idx++] = c }
-            sortedCols.sort()
-            for (c in sortedCols) {
+            for (c in merged.sortedKeys()) {
                 colBuilders[c].add(ExactLpEntry(rowIdx, ExactLpNumber.of(merged.getValue(c))))
             }
             rhsList.add(ExactLpNumber.of(rhs))

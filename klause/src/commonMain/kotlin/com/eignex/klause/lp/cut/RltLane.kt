@@ -7,6 +7,7 @@ import com.eignex.klause.lp.engine.CutFamily
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.addTerm
 import com.eignex.klause.util.sortedRowTerms
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
@@ -259,7 +260,7 @@ internal class ExactRltLane(
         val rowRhs = checkNotNull(row.exactRhs)
         val product = rowRhs * bound
         coefficients.clear()
-        add(k, if (fromUpper) rowRhs else rowRhs.negated())
+        coefficients.addTerm(k, if (fromUpper) rowRhs else rowRhs.negated())
         rhs = if (fromUpper) product else product.negated()
         return true
     }
@@ -269,11 +270,11 @@ internal class ExactRltLane(
         return !coefficient.isZero
     }
 
-    override fun addScaled(col: Int, factor: Long) = add(col, coefficient * BigFraction.ofLong(factor))
+    override fun addScaled(col: Int, factor: Long) = coefficients.addTerm(col, coefficient * BigFraction.ofLong(factor))
 
     override fun addAtValue(col: Int, value: Long) {
         val point = BigFraction.ofLong(value)
-        add(col, coefficient * (if (fromUpper) bound - point else point - bound))
+        coefficients.addTerm(col, coefficient * (if (fromUpper) bound - point else point - bound))
     }
 
     override fun addConstant(value: Long) {
@@ -285,7 +286,7 @@ internal class ExactRltLane(
         val attaining = (if (coefficient.signum() > 0) lowerBounds[j] else upperBounds[j]) ?: return false
         val least = coefficient * attaining
         if (least.isZero) return true
-        add(k, if (fromUpper) least.negated() else least)
+        coefficients.addTerm(k, if (fromUpper) least.negated() else least)
         rhs = if (fromUpper) rhs - least * bound else rhs + least * bound
         return true
     }
@@ -307,12 +308,6 @@ internal class ExactRltLane(
             exactCoefficients = exact,
             exactRhs = rhs,
         )
-    }
-
-    private fun add(col: Int, delta: BigFraction) {
-        if (delta.isZero) return
-        val next = coefficients[col]?.plus(delta) ?: delta
-        if (next.isZero) coefficients.remove(col) else coefficients.put(col, next)
     }
 }
 
