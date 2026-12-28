@@ -29,6 +29,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.util.numbers.gcdMagnitude
 import com.eignex.util.numbers.mulExactOrNull
 import kotlin.math.abs
 import kotlin.math.floor
@@ -399,7 +400,7 @@ internal fun DoubleArray.integralRay(reals: Int, stop: ExecutionControl): Scaled
         val fraction = simplestLongFraction(this[reals + index] / largest, stop) ?: return null
         numerators[index] = fraction.first
         denominators[index] = fraction.second
-        val g = gcdLong(scale, fraction.second)
+        val g = gcdMagnitude(scale, fraction.second).toLong()
         scale = mulExactOrNull(scale / g, fraction.second) ?: return null
     }
     val intSteps = LongArray(intCount) { index ->
@@ -442,7 +443,7 @@ private fun simplestLongFraction(value: Double, stop: ExecutionControl): Pair<Lo
             val num = nextNumerator.toLong()
             val den = nextDenominator.toLong()
             if (den <= 0L) return null
-            val g = gcdLong(num, den)
+            val g = gcdMagnitude(num, den).toLong()
             val signed = if (value < 0.0) -(num / g) else num / g
             return signed to (den / g)
         }
@@ -452,15 +453,4 @@ private fun simplestLongFraction(value: Double, stop: ExecutionControl): Pair<Lo
         denominator = nextDenominator
         rest = 1.0 / remainder
     }
-}
-
-private fun gcdLong(left: Long, right: Long): Long {
-    var a = abs(left)
-    var b = abs(right)
-    while (b != 0L) {
-        val next = a % b
-        a = b
-        b = next
-    }
-    return a
 }
