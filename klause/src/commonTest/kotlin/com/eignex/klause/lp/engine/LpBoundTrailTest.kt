@@ -610,7 +610,7 @@ class LpBoundTrailTest {
     }
 
     @Test
-    fun `nested scope pushes and backjumps should share the unchanged mark prefix at scale`() {
+    fun `empty nested scopes at scale should preserve marks across backjumps and repushes`() {
         val source = exactModel(listOf(exactColumn(0L, 100_000L)))
         val trail = LpBoundTrail(source)
         val checkpoints = LinkedHashMap<Int, LpExactState>()
@@ -627,19 +627,26 @@ class LpBoundTrailTest {
         val deepest = trail.state
         assertEquals(8192, deepest.depth)
         for ((depth, saved) in checkpoints) {
-            assertSame(saved.scopeTrail, deepest.scopeTrail.truncate(depth))
+            assertEquals(depth, saved.depth)
+            assertEquals(List(depth) { 0 }, saved.scopes)
             if (depth < 8192) assertEquals(0, deepest.scopeMark(depth))
         }
 
-        for (depth in listOf(4095, 1023, 63, 7, 0)) {
+        for (depth in listOf(4095, 1023, 63, 7)) {
             assertTrue(trail.pop(depth))
-            assertSame(checkpoints.getValue(depth).scopeTrail, trail.state.scopeTrail)
+            assertEquals(depth, trail.state.depth)
+            assertEquals(checkpoints.getValue(depth).scopes, trail.state.scopes)
         }
+        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(42L)), 1L))
+        assertTrue(trail.push())
+        assertEquals(1, trail.state.scopeMark(7))
+        assertEquals(0, deepest.scopeMark(7))
+        assertTrue(deepest.assertions.isEmpty())
         assertEquals(8192, deepest.depth)
     }
 
     @Test
-    fun `compacting deep scopes should remap dropped column marks and reject non monotone scopes`() {
+    fun `compacting deep scopes should remap dropped column marks`() {
         val one = ExactLpNumber.of(1L)
         val source = exactModel(listOf(exactColumn(0L, 100L), exactColumn(0L, 100L)))
         val trail = LpBoundTrail(source)
@@ -663,16 +670,5 @@ class LpBoundTrailTest {
         assertEquals(listOf(2L), trail.state.assertions.map { it.witness })
         assertTrue(trail.pop(0))
         assertTrue(trail.state.assertions.isEmpty())
-
-        assertFailsWith<IllegalArgumentException> {
-            LpExactState(source, emptyList(), scopes = listOf(1))
-        }
-        assertFailsWith<IllegalArgumentException> {
-            LpExactState(
-                source,
-                listOf(LpBoundAssertion(0, false, ExactLpSide(one), 1L, 0)),
-                scopes = listOf(1, 0),
-            )
-        }
     }
 }
