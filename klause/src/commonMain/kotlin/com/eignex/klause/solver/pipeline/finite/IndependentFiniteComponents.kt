@@ -26,11 +26,13 @@ import com.eignex.klause.solver.plan.GroupCoordinates
 import com.eignex.klause.solver.plan.IndependentLayout
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.PreparedPlanDecline
+import com.eignex.klause.solver.plan.compactGroups
 import com.eignex.klause.solver.plan.extractGroupLayout
 import com.eignex.klause.solver.plan.objective
 import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.solver.plan.projectGroup
 import com.eignex.klause.solver.plan.projectGroups
+import com.eignex.klause.solver.plan.weighs
 import com.eignex.klause.solver.source.ExecutionOption
 import com.eignex.klause.solver.source.ProjectedDefinitionHints
 import com.eignex.klause.solver.source.partitionBlockHints
@@ -238,12 +240,8 @@ internal fun FinitePipeline.executeIndependent(
             first.reals + groupLayout.unusedReals)
     }
 
-    fun groupHasObjective(group: GroupCoordinates): Boolean {
-        if (!request.optimize || objective == null) return false
-        return group.bools.any { objective.boolWeightValues.getOrElse(it) { 0L } != 0L } ||
-            group.ints.any { objective.intCoefficientValues.getOrElse(it) { 0L } != 0L } ||
-            group.reals.any { objective.realCoefficientValues.getOrElse(it) { 0.0 } != 0.0 }
-    }
+    fun groupHasObjective(group: GroupCoordinates): Boolean =
+        request.optimize && objective?.weighs(group.bools, group.ints, group.reals) == true
 
     fun groupUnfixedVars(group: GroupCoordinates): Int {
         var count = group.reals.size
@@ -252,9 +250,9 @@ internal fun FinitePipeline.executeIndependent(
         return count
     }
 
-    // Merge zero-objective blocks during optimization and tiny discrete blocks when many exist
-    // so hundreds of trivial components do not pay per-block preparation and portfolio startup.
-    val compactedGroups = compactFiniteGroups(activeGroups, request.optimize, ::groupHasObjective)
+    val compactedGroups = compactGroups(activeGroups, COMPONENT_COMPACTION_MIN_GROUPS,
+        hasObjective = if (request.optimize) ::groupHasObjective else null,
+        isTiny = { it.factors.size <= COMPONENT_TINY_MAX_FACTORS && it.reals.isEmpty() }, merge = ::mergeGroups)
 
     // Solve feasibility-only blocks first (as satisfaction) and smallest blocks before larger ones.
     compactedGroups.sortWith(
@@ -871,38 +869,6 @@ private fun trivialComponentLowerBound(
         lower += bigIntOf(coefficient) * bigIntOf(extreme)
     }
     return lower
-}
-
-private fun compactFiniteGroups(
-    activeGroups: List<GroupCoordinates>,
-    optimize: Boolean,
-    hasObjective: (GroupCoordinates) -> Boolean,
-): ArrayList<GroupCoordinates> {
-    if (!optimize) return compactTinyDiscreteGroups(activeGroups)
-    val satBatch = ArrayList<GroupCoordinates>()
-    val optGroups = ArrayList<GroupCoordinates>()
-    for (group in activeGroups) {
-        if (hasObjective(group)) optGroups.add(group) else satBatch.add(group)
-    }
-    val compacted = ArrayList<GroupCoordinates>()
-    if (satBatch.size > 1) compacted.add(mergeGroups(satBatch)) else compacted.addAll(satBatch)
-    compacted.addAll(compactTinyDiscreteGroups(optGroups))
-    return compacted
-}
-
-private fun compactTinyDiscreteGroups(groups: List<GroupCoordinates>): ArrayList<GroupCoordinates> {
-    if (groups.size <= COMPONENT_COMPACTION_MIN_GROUPS) return ArrayList(groups)
-    val compacted = ArrayList<GroupCoordinates>()
-    val smallBatch = ArrayList<GroupCoordinates>()
-    for (group in groups) {
-        if (group.factors.size <= COMPONENT_TINY_MAX_FACTORS && group.reals.isEmpty()) {
-            smallBatch.add(group)
-        } else {
-            compacted.add(group)
-        }
-    }
-    if (smallBatch.size > 1) compacted.add(mergeGroups(smallBatch)) else compacted.addAll(smallBatch)
-    return compacted
 }
 
 private fun mergeGroups(groups: List<GroupCoordinates>): GroupCoordinates {
