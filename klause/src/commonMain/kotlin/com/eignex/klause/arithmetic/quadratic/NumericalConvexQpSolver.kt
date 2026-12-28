@@ -3,6 +3,8 @@ package com.eignex.klause.arithmetic.quadratic
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
+import com.eignex.klause.util.isExactProduct
+import com.eignex.klause.util.isExactSum
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
@@ -2135,11 +2137,11 @@ internal object NumericalConvexQpSolver {
                 val dp = block.pivots[p]
                 val alpha = alphas[p]
                 val scale = dp * alpha
-                if (!exactProductCheck(dp, alpha, scale)) return false
+                if (!isExactProduct(dp, alpha, scale)) return false
                 val contrib = scale * lv
-                if (!exactProductCheck(scale, lv, contrib)) return false
+                if (!isExactProduct(scale, lv, contrib)) return false
                 val next = acc + contrib
-                if (!twoSumExact(acc, contrib, next)) return false
+                if (!isExactSum(acc, contrib, next)) return false
                 acc = next
             }
         }
@@ -2153,19 +2155,13 @@ internal object NumericalConvexQpSolver {
             val coeff = row.coefficients[entryIdx]
             if (coeff == 0.0) continue
             val prod = coeff * yi
-            if (!exactProductCheck(coeff, yi, prod)) return false
+            if (!isExactProduct(coeff, yi, prod)) return false
             val negProd = -prod
             val next = acc + negProd
-            if (!twoSumExact(acc, negProd, next)) return false
+            if (!isExactSum(acc, negProd, next)) return false
             acc = next
         }
         return acc == 0.0
-    }
-
-    private fun twoSumExact(a: Double, b: Double, sum: Double): Boolean {
-        if (!sum.isFinite()) return false
-        val v = sum - a
-        return (a - (sum - v)) + (b - v) == 0.0
     }
 
     private fun maxStepLength(

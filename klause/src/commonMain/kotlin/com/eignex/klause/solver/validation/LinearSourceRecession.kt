@@ -20,14 +20,12 @@ import com.eignex.klause.util.FloatInterval
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
-import com.eignex.klause.util.finiteFloatInterval
+import com.eignex.klause.util.isPowerOfTwo
 import com.eignex.klause.util.outwardInterval
 import com.eignex.klause.util.outwardProduct
-import com.eignex.klause.util.outwardSum
+import com.eignex.klause.util.tightSum
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
-import kotlin.math.nextDown
-import kotlin.math.nextUp
 import kotlin.math.truncate
 
 // Whether `direction`, in declaration order, is a ray of the original source through the accepted `base` along
@@ -165,8 +163,8 @@ internal fun checkNumericalQuadraticSourceRecession(
                     val p2b = c1[u].intervalMul(c1[v]) ?: return false
                     val p2c = c2[u].intervalMul(v0) ?: return false
                     c0[r] = p0
-                    c1[r] = p1a.intervalAdd(p1b) ?: return false
-                    c2[r] = p2a.intervalAdd(p2b)?.intervalAdd(p2c) ?: return false
+                    c1[r] = p1a.tightSum(p1b) ?: return false
+                    c2[r] = p2a.tightSum(p2b)?.tightSum(p2c) ?: return false
                 }
             }
             is QuadraticSourceDefinition.Affine -> {
@@ -179,15 +177,15 @@ internal fun checkNumericalQuadraticSourceRecession(
                     val col = term.column
                     val v0 = c0[col]
                     s0 = if (s0 != null && v0 != null) {
-                        coeff.intervalMul(v0)?.let { s0.intervalAdd(it) }
+                        coeff.intervalMul(v0)?.let { s0.tightSum(it) }
                     } else null
                     if (c1[col] != ZERO_INTERVAL) {
                         val t1 = coeff.intervalMul(c1[col]) ?: return false
-                        s1 = s1.intervalAdd(t1) ?: return false
+                        s1 = s1.tightSum(t1) ?: return false
                     }
                     if (c2[col] != ZERO_INTERVAL) {
                         val t2 = coeff.intervalMul(c2[col]) ?: return false
-                        s2 = s2.intervalAdd(t2) ?: return false
+                        s2 = s2.tightSum(t2) ?: return false
                     }
                 }
                 c0[r] = s0
@@ -571,7 +569,7 @@ private fun intervalSlope(
         if (step == ZERO_INTERVAL) continue
         val coeff = term.coefficient.fraction().outwardInterval() ?: return null
         val rate = coeff.intervalMul(step) ?: return null
-        sum = sum.intervalAdd(rate) ?: return null
+        sum = sum.tightSum(rate) ?: return null
     }
     return sum
 }
@@ -584,28 +582,11 @@ private fun FloatInterval.intervalMul(other: FloatInterval): FloatInterval? {
     if (other == ONE_INTERVAL) return this
     if (this == MINUS_ONE_INTERVAL) return FloatInterval(-other.hi, -other.lo)
     if (other == MINUS_ONE_INTERVAL) return FloatInterval(-hi, -lo)
-    if (isSingleton && other.isSingleton && (lo.isExactPowerOfTwo() || other.lo.isExactPowerOfTwo())) {
+    if (isSingleton && other.isSingleton && (lo.isPowerOfTwo() || other.lo.isPowerOfTwo())) {
         val prod = lo * other.lo
         if (prod.isFinite() && abs(prod) >= MIN_NORMAL) return FloatInterval(prod, prod)
     }
     return outwardProduct(other)
-}
-
-private fun Double.isExactPowerOfTwo(): Boolean {
-    val mag = abs(this)
-    if (!mag.isFinite() || mag < MIN_NORMAL) return false
-    return (mag.toRawBits() and MANTISSA_MASK) == 0L
-}
-
-// A representable singleton sum keeps its exact zero when opposite affine terms cancel.
-private fun FloatInterval.intervalAdd(other: FloatInterval): FloatInterval? {
-    if (!isSingleton || !other.isSingleton) return outwardSum(other)
-    val sum = lo + other.lo
-    if (!sum.isFinite()) return null
-    val part = sum - lo
-    val error = (lo - (sum - part)) + (other.lo - part)
-    if (!error.isFinite()) return outwardSum(other)
-    return finiteFloatInterval(if (error < 0.0) sum.nextDown() else sum, if (error > 0.0) sum.nextUp() else sum)
 }
 
 private fun Double.isExactBinary64Integer(): Boolean =
@@ -616,7 +597,6 @@ private fun FloatInterval.isExactIntegerSingleton(): Boolean = isSingleton && lo
 private val ZERO_INTERVAL = FloatInterval(0.0, 0.0)
 private val ONE_INTERVAL = FloatInterval(1.0, 1.0)
 private val MINUS_ONE_INTERVAL = FloatInterval(-1.0, -1.0)
-private const val MANTISSA_MASK: Long = 0x000F_FFFF_FFFF_FFFFL
 
 // A row's slope along a ray, with the magnitudes and count of the products it sums.
 private class Slope(val value: BigFraction, val magnitude: BigFraction, val terms: Int) {

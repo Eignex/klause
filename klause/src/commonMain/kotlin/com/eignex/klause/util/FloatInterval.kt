@@ -49,6 +49,17 @@ internal fun FloatInterval.outwardSum(other: FloatInterval): FloatInterval? = wh
     else -> finiteFloatInterval((lo + other.lo).nextDown(), (hi + other.hi).nextUp())
 }
 
+// The sum, which keeps a singleton when both operands are singletons and their sum does not round, so that opposite
+// terms cancel to zero.
+internal fun FloatInterval.tightSum(other: FloatInterval): FloatInterval? {
+    if (!isSingleton || !other.isSingleton) return outwardSum(other)
+    val sum = lo + other.lo
+    if (!sum.isFinite()) return null
+    val tail = sumTail(lo, other.lo, sum)
+    if (!tail.isFinite()) return outwardSum(other)
+    return finiteFloatInterval(if (tail < 0.0) sum.nextDown() else sum, if (tail > 0.0) sum.nextUp() else sum)
+}
+
 internal fun FloatInterval.outwardProduct(other: FloatInterval): FloatInterval? {
     if (this == ZERO_FLOAT_INTERVAL || other == ZERO_FLOAT_INTERVAL) return ZERO_FLOAT_INTERVAL
     if (this == ONE_FLOAT_INTERVAL) return other

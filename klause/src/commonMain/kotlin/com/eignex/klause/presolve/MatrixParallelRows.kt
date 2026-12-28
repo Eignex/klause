@@ -1705,12 +1705,12 @@ internal class MatrixParallelRows {
 
         private fun divUp(num: Double, den: Double): Double {
             val q = MatrixColumns.normalizeZero(num / den)
-            return if (isExactDoubleDivision(num, den, q)) q else q.nextUp()
+            return if (isExactQuotient(num, den, q)) q else q.nextUp()
         }
 
         private fun divDown(num: Double, den: Double): Double {
             val q = MatrixColumns.normalizeZero(num / den)
-            return if (isExactDoubleDivision(num, den, q)) q else q.nextDown()
+            return if (isExactQuotient(num, den, q)) q else q.nextDown()
         }
     }
 }

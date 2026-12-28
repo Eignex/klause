@@ -7,9 +7,11 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.forEachEqualTermGroup
 import com.eignex.klause.ir.termOrderKey
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
-import com.eignex.klause.util.VELTKAMP_SPLIT
 import com.eignex.klause.util.ceilDivOrNull
 import com.eignex.klause.util.floorDivOrNull
+import com.eignex.klause.util.isExactProduct
+import com.eignex.klause.util.isExactSum
+import com.eignex.klause.util.isPowerOfTwo
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -631,7 +633,7 @@ internal sealed class MatrixRow(
                     rawCanonical[k] = Term.ofLit(Lit.make(Lit.variable(Term.lit(r)), true))
                     rawCoeffs[k] = MatrixColumns.normalizeZero(-c)
                     val nextShift = shift + c
-                    if (!isExactDoubleSum(shift, c, nextShift)) return null
+                    if (!isExactSum(shift, c, nextShift)) return null
                     shift = nextShift
                 } else {
                     rawCanonical[k] = r
@@ -649,7 +651,7 @@ internal sealed class MatrixRow(
                 {
                     val add = rawCoeffs[it]
                     val next = sum + add
-                    if (!isExactDoubleSum(sum, add, next)) rounded = true
+                    if (!isExactSum(sum, add, next)) rounded = true
                     sum = next
                 },
             ) { ref ->
@@ -662,14 +664,14 @@ internal sealed class MatrixRow(
             if (rounded) return null
             val finalLower = if (excluded || lower.isFinite()) {
                 val shifted = lower - shift
-                if (shift != 0.0 && !isExactDoubleSum(lower, -shift, shifted)) return null
+                if (shift != 0.0 && !isExactSum(lower, -shift, shifted)) return null
                 MatrixColumns.normalizeZero(shifted)
             } else {
                 Double.NEGATIVE_INFINITY
             }
             val finalUpper = if (!excluded && upper.isFinite()) {
                 val shifted = upper - shift
-                if (shift != 0.0 && !isExactDoubleSum(upper, -shift, shifted)) return null
+                if (shift != 0.0 && !isExactSum(upper, -shift, shifted)) return null
                 MatrixColumns.normalizeZero(shifted)
             } else {
                 Double.POSITIVE_INFINITY
@@ -907,34 +909,12 @@ internal sealed class MatrixRow(
     }
 }
 
-// Knuth TwoSum exactness check: true iff `a + b == sum` in binary64 with zero rounding error.
-internal fun isExactDoubleSum(a: Double, b: Double, sum: Double): Boolean {
-    if (!a.isFinite() || !b.isFinite() || !sum.isFinite()) return false
-    val bb = sum - a
-    return (a - (sum - bb)) + (b - bb) == 0.0
-}
-
-private fun isPowerOfTwo(value: Double): Boolean =
-    value.isFinite() && value != 0.0 && (value.toRawBits() and 0x000F_FFFF_FFFF_FFFFL) == 0L
-
-// Pure binary64 exactness check for q = b / a without touching exact rational arithmetic.
-internal fun isExactDoubleDivision(b: Double, a: Double, q: Double): Boolean {
-    if (b == 0.0) return q == 0.0
-    if (!q.isFinite() || !a.isFinite() || !b.isFinite()) return false
-    if (isPowerOfTwo(a)) return q * a == b
-    val absQ = abs(q)
-    val absA = abs(a)
-    if (absQ < 1e-140 || absQ > 1e140 || absA < 1e-140 || absA > 1e140) return false
-    val p = q * a
-    if (p != b) return false
-    val cq = VELTKAMP_SPLIT * q
-    val qHi = cq - (cq - q)
-    val qLo = q - qHi
-    val ca = VELTKAMP_SPLIT * a
-    val aHi = ca - (ca - a)
-    val aLo = a - aHi
-    val err = ((qHi * aHi - p) + qHi * aLo + qLo * aHi) + qLo * aLo
-    return err == 0.0
+// Whether `b / a` is exactly [q], without exact rational arithmetic.
+internal fun isExactQuotient(b: Double, a: Double, q: Double): Boolean = when {
+    b == 0.0 -> q == 0.0
+    !q.isFinite() || !a.isFinite() || !b.isFinite() -> false
+    a.isPowerOfTwo() -> q * a == b
+    else -> isExactProduct(q, a, b)
 }
 
 // The binary64 value of [exact], or null when rounding would change it.
@@ -1808,7 +1788,7 @@ private fun foldSingleIntFloatNumerical(
     // Tombstones only when every integer within the resulting column bound satisfies the original side.
     fun foldSide(origSide: Double, widened: Double, a: Double, below: Boolean) {
         val raw = widened / a
-        val exact = isExactDoubleDivision(widened, a, raw)
+        val exact = isExactQuotient(widened, a, raw)
         val unwidened = origSide / a
         if (below) {
             val cand = if (exact) raw else raw.nextDown()
@@ -1879,7 +1859,7 @@ private fun endpointSatisfiesRowSide(
     if (!prod.isFinite()) return false
     val isUpperOnRow = below == (a < 0.0)
     val violation = if (isUpperOnRow) prod - origSide else origSide - prod
-    if (row is MatrixRow.DoubleRow && violation <= 0.0 && (x == 0.0 || isExactDoubleDivision(prod, a, x))) {
+    if (row is MatrixRow.DoubleRow && violation <= 0.0 && (x == 0.0 || isExactQuotient(prod, a, x))) {
         return true
     }
     // Tombstoning requires a guaranteed lower bound on source slack, not the 2*|a| equilibration upper bound.

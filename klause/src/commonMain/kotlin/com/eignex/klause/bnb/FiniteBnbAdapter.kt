@@ -110,6 +110,7 @@ import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.OriginCounts
+import com.eignex.klause.util.sumTail
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BigFraction
@@ -667,9 +668,7 @@ internal class FiniteBnbAdapter(
         }
         val sum = base + cLo
         if (!sum.isFinite()) return Double.NEGATIVE_INFINITY
-        val v = sum - base
-        val err = (base - (sum - v)) + (cLo - v)
-        return if (err < 0.0) sum.nextDown() else sum
+        return if (sumTail(base, cLo, sum) < 0.0) sum.nextDown() else sum
     }
 
     override fun deferRootCutsForNextSlice(): Boolean {
