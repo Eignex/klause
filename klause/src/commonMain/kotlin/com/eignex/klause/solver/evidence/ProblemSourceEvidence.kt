@@ -166,15 +166,7 @@ fun Problem.sourceProofContext(
                     val checked = source.checkAbsSourceWitness(sample, cancellation)
                     if (checked != SourceEvidenceCheck.Checked) return checked
                 }
-                for (id in 0 until source.numIntVars) {
-                    if (cancellation()) return SourceEvidenceCheck.Unavailable("original-source check cancelled")
-                    val domain = source.intDomainOrNull(id) ?: continue
-                    val value = sample.exactIntValue(id)
-                    if (!value.fitsLong() || value.toLongExact() !in domain) {
-                        return SourceEvidenceCheck.Rejected("original integer value is outside its declared set")
-                    }
-                }
-                return SourceEvidenceCheck.Checked
+                return source.checkIntegerDomains(sample, cancellation)
             }
             if (source.factors.any {
                     it.variables.reals.isEmpty() &&
@@ -207,4 +199,17 @@ fun Problem.sourceProofContext(
     }
     return SourceProofContext(scope, coordinates, premises, coefficients,
         BigFraction.ofLong(objective?.constant ?: 0L), checker, semantics)
+}
+
+// Each integer's declared set, whose holes the affine premises leave out.
+internal fun Problem.checkIntegerDomains(sample: Sample, cancellation: ExecutionControl): SourceEvidenceCheck {
+    for (id in 0 until numIntVars) {
+        if (cancellation()) return SourceEvidenceCheck.Unavailable("original-source check cancelled")
+        val domain = intDomainOrNull(id) ?: continue
+        val value = sample.exactIntValue(id)
+        if (!value.fitsLong() || value.toLongExact() !in domain) {
+            return SourceEvidenceCheck.Rejected("original integer value is outside its declared set")
+        }
+    }
+    return SourceEvidenceCheck.Checked
 }
