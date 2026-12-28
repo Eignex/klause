@@ -147,7 +147,11 @@ class NumericalSpatialLocalSearchTest {
             val x = pt[0]
             val y = pt[1]
             if (x in -1e-6..3.0 + 1e-6 && y in -1e-6..3.0 + 1e-6 && abs(x * y - 4.0) <= 1e-5) {
-                SpatialWitnessOutcome.Accepted(0.0, BigFraction.ZERO, Sample(BooleanArray(0), LongArray(0), pt.copyOf()))
+                SpatialWitnessOutcome.Accepted(
+                    0.0,
+                    BigFraction.ZERO,
+                    Sample(BooleanArray(0), LongArray(0), pt.copyOf()),
+                )
             } else {
                 SpatialWitnessOutcome.Rejected
             }

@@ -82,8 +82,12 @@ internal fun executePolynomialRoute(
         ) {
             return PolynomialRouteExecution.Declined(TerminationReason.Unsupported, null)
         }
-        val backtrack = params.strategy.backtrack.withAssumptions(params.strategy.assumptions)
-        val hasAssumptions = !backtrack.assumptions.isEmpty || !backtrack.assumptions.deductions.isEmpty
+        val engine = invocation.request.engine
+        val backtrackAssumptions = params.strategy.backtrack.withAssumptions(params.strategy.assumptions).assumptions
+        val lsAssumptions = params.strategy.localSearch.withAssumptions(params.strategy.assumptions).assumptions
+        val hasAssumptions = !backtrackAssumptions.isEmpty || !backtrackAssumptions.deductions.isEmpty ||
+            ((engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.MIXED) &&
+                (!lsAssumptions.isEmpty || !lsAssumptions.deductions.isEmpty))
         val prepared = if (!hasAssumptions) {
             val protection = objective?.let { if (invocation.maximizeSourceObjective) it.negated() else it }
             original.prepareSource(

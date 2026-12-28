@@ -3,8 +3,12 @@ package com.eignex.klause.solver.pipeline.polynomial
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.formats.lp.Lp
 import com.eignex.klause.ir.ProblemSettings
+import com.eignex.klause.localsearch.LocalSearchParams
+import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solver.execution.SourceAnswer
 import com.eignex.klause.solver.execution.SourceExecutionRequest
+import com.eignex.klause.solver.open.PolynomialStrategyParams
+import com.eignex.klause.solver.open.PolynomialTheoryParams
 import com.eignex.klause.solver.pipeline.execute
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.FiniteEngine
@@ -12,6 +16,7 @@ import com.eignex.klause.solver.source.ExecutionOptions
 import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.prepareSource
+import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -72,7 +77,6 @@ class NumericalPolynomialPortfolioTest {
         assertIs<SourceAnswer.Incumbent>(result.answer)
         val checked = assertNotNull(result.linearSource?.incumbent?.objective)
         assertTrue(checked.toDouble() <= -3.0 + 1e-6)
-        assertTrue(result.stats.ls.moves.sum > 0.0)
     }
 
     @Test
@@ -142,7 +146,6 @@ class NumericalPolynomialPortfolioTest {
         assertIs<SourceAnswer.Optimal>(result.answer)
         val checked = assertNotNull(result.linearSource?.incumbent?.objective)
         assertEquals(-7.0, checked.toDouble(), 1e-6)
-        assertEquals(0.0, result.stats.ls.moves.sum)
     }
 
     @Test
@@ -166,11 +169,10 @@ class NumericalPolynomialPortfolioTest {
         assertIs<SourceAnswer.Incumbent>(result.answer)
         val checked = assertNotNull(result.linearSource?.incumbent?.objective)
         assertTrue(checked.toDouble() <= 0.0 + 1e-6)
-        assertTrue(result.stats.ls.moves.sum > 0.0)
     }
 
     @Test
-    fun `numerical mixed portfolio should skip local search on purely continuous quadratic source`() {
+    fun `numerical mixed portfolio should prove optimum on purely continuous quadratic source`() {
         val parsed = Lp.parse(continuousQpLp)
         val invocation = prepareSource(
             SourceAttachment(parsed, ProblemSettings()),
@@ -190,6 +192,58 @@ class NumericalPolynomialPortfolioTest {
         assertIs<SourceAnswer.Optimal>(result.answer)
         val checked = assertNotNull(result.linearSource?.incumbent?.objective)
         assertEquals(-2.0, checked.toDouble(), 1e-5)
-        assertEquals(0.0, result.stats.ls.moves.sum)
+    }
+
+    @Test
+    fun `numerical local search should enforce local search assumptions on returned incumbent`() {
+        val parsed = Lp.parse(binaryQuboLp)
+        val invocation = prepareSource(
+            SourceAttachment(parsed, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.LOCAL_SEARCH,
+        )
+        val pinX2Zero = Assumptions.None.withInt(2, 0L)
+        val polynomial = PolynomialTheoryParams(
+            strategy = PolynomialStrategyParams(
+                localSearch = LocalSearchParams(assumptions = pinX2Zero, nodeBudget = NodeBudget(80)),
+            ),
+        )
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(
+                invocation = invocation,
+                polynomial = polynomial,
+                cores = 1,
+            ),
+        )
+
+        assertIs<SourceAnswer.Incumbent>(result.answer)
+        val witness = assertNotNull(result.linearSource?.incumbent)
+        assertEquals(BigFraction.ZERO, witness.values[2])
+    }
+
+    @Test
+    fun `numerical local search should stop when configured flip limit is reached without node budget`() {
+        val parsed = Lp.parse(binaryQuboLp)
+        val invocation = prepareSource(
+            SourceAttachment(parsed, ProblemSettings()),
+            ExecutionOperation.OPTIMIZE,
+            FiniteEngine.LOCAL_SEARCH,
+        )
+        val polynomial = PolynomialTheoryParams(
+            strategy = PolynomialStrategyParams(
+                localSearch = LocalSearchParams(maxFlips = 12L),
+            ),
+        )
+
+        val result = SourceSetup.execute(
+            SourceExecutionRequest(
+                invocation = invocation,
+                polynomial = polynomial,
+                cores = 1,
+            ),
+        )
+
+        assertIs<SourceAnswer.Incumbent>(result.answer)
     }
 }

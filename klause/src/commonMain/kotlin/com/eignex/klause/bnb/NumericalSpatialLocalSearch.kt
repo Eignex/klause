@@ -137,6 +137,7 @@ internal class NumericalSpatialLocalSearch(
     seed: Long,
     private val profile: NumericalLsProfile = NumericalLsProfile.BALANCED,
     private val budgetGate: NumericalLsBudgetGate? = null,
+    private val maxMoves: Long = Long.MAX_VALUE,
     private val externalCutoff: () -> Double = { Double.POSITIVE_INFINITY },
     private val readSharedPoint: () -> DoubleArray? = { null },
     private val onAcceptedPoint: ((DoubleArray, Double) -> Unit)? = null,
@@ -567,6 +568,7 @@ internal class NumericalSpatialLocalSearch(
     }
 
     private fun budgetExhausted(): Boolean {
+        if (moves >= maxMoves) return true
         val gate = budgetGate
         if (gate != null) {
             if (gate.exhausted() || gate.movesExhausted()) return true
@@ -841,7 +843,7 @@ internal class NumericalSpatialLocalSearch(
             NumericalLsProfile.INTENSIFY_POLISH -> tuning.spatialLsMaxStallsBeforeRestart / 2
             NumericalLsProfile.FEASIBILITY_JUMP -> tuning.spatialLsMaxStallsBeforeRestart / 4
             NumericalLsProfile.BALANCED -> tuning.spatialLsMaxStallsBeforeRestart / 2
-        }.coerceAtLeast(4)
+        }.coerceAtLeast(tuning.spatialLsEscapeMinStalls)
         if (stalls < escapeThreshold && tryTabuFeasibleEscape(stop)) {
             checkedAtCurrentDiscrete = false
             return
@@ -874,14 +876,17 @@ internal class NumericalSpatialLocalSearch(
             val newWeighted = max(0.0, weightedViol + ev.weightedViolDelta)
             val dIdx = decisionIndexOfCol[col]
             val isTabu = dIdx >= 0 && stepCounter < tabuUntil[dIdx]
-            val aspiration = newRaw <= violTol || newRaw < bestWalkViol * (1.0 - 1e-9)
+            val aspiration = newRaw <= violTol ||
+                newRaw < bestWalkViol * (1.0 - SPATIAL_LS_ASPIRATION_REL_MARGIN)
             if (isTabu && !aspiration) return
             // Primary criterion: weighted violation reduction; tiny objective tie-break when close.
             val objTie = if (hasObjective && ev.objDelta.isFinite()) {
-                1e-6 * ev.objDelta / max(1.0, abs(currentObj))
+                SPATIAL_LS_OBJ_TIE_WEIGHT * ev.objDelta / max(1.0, abs(currentObj))
             } else 0.0
             val score = ev.weightedViolDelta + objTie
-            if (score < bestScore - 1e-12 || (abs(score - bestScore) <= 1e-12 && newRaw < bestNewRawViol)) {
+            if (score < bestScore - SPATIAL_LS_SCORE_TOL ||
+                (abs(score - bestScore) <= SPATIAL_LS_SCORE_TOL && newRaw < bestNewRawViol)
+            ) {
                 bestScore = score
                 bestCol = col
                 bestVal = clamped
@@ -891,9 +896,9 @@ internal class NumericalSpatialLocalSearch(
         }
 
         val noiseProb = when (profile) {
-            NumericalLsProfile.FEASIBILITY_JUMP -> 0.12
-            NumericalLsProfile.INTENSIFY_POLISH -> 0.03
-            NumericalLsProfile.BALANCED -> 0.05
+            NumericalLsProfile.FEASIBILITY_JUMP -> tuning.spatialLsFjumpNoiseProb
+            NumericalLsProfile.INTENSIFY_POLISH -> tuning.spatialLsPolishNoiseProb
+            NumericalLsProfile.BALANCED -> tuning.spatialLsBalancedNoiseProb
         }
         for (s in 0 until sampleCount) {
             if (stop()) break
@@ -923,7 +928,7 @@ internal class NumericalSpatialLocalSearch(
         }
 
         if (bestCol < 0) return false
-        val strictDrop = bestScore < -1e-12 || bestNewRawViol < rawViol - 1e-12
+        val strictDrop = bestScore < -SPATIAL_LS_SCORE_TOL || bestNewRawViol < rawViol - SPATIAL_LS_SCORE_TOL
         if (!strictDrop && rng.nextDouble() >= noiseProb) return false
         commitSingle(bestCol, bestVal)
         return strictDrop
@@ -942,7 +947,7 @@ internal class NumericalSpatialLocalSearch(
         }
         val cols = rowCols[r]
         val coeffs = rowCoeffs[r]
-        val limit = min(cols.size, MAX_ROW_REPAIR_VARS)
+        val limit = min(cols.size, tuning.spatialLsMaxRowRepairVars)
         val start = if (cols.size > limit) rng.nextInt(cols.size) else 0
         for (i in 0 until limit) {
             val k = (start + i) % cols.size
@@ -996,7 +1001,7 @@ internal class NumericalSpatialLocalSearch(
                 }
                 BnbColumnKind.REAL -> {
                     val span = finiteSpan(spec, cur)
-                    val step = 0.25 * span
+                    val step = tuning.spatialLsRealStepFraction * span
                     offer(arg, cur + step)
                     offer(arg, cur - step)
                     if (spec.lower.isFinite() && spec.upper.isFinite()) {
@@ -1097,11 +1102,11 @@ internal class NumericalSpatialLocalSearch(
                 }
                 BnbColumnKind.REAL -> {
                     val span = finiteSpan(spec, cur)
-                    var step = span * 0.25
+                    var step = span * tuning.spatialLsRealStepFraction
                     repeat(4) {
                         considerFeasible(col, cur + step)
                         considerFeasible(col, cur - step)
-                        step *= 0.25
+                        step *= tuning.spatialLsRealStepFraction
                     }
                     if (spec.lower.isFinite() && cur != spec.lower) considerFeasible(col, spec.lower)
                     if (spec.upper.isFinite() && cur != spec.upper) considerFeasible(col, spec.upper)
@@ -1139,7 +1144,7 @@ internal class NumericalSpatialLocalSearch(
                         bestVal = candidate
                     }
                 }
-                step *= 0.25
+                step *= tuning.spatialLsRealStepFraction
             }
         }
         objectiveCursor = (objectiveCursor + window) % max(1, realDecisions.size)
@@ -1264,8 +1269,9 @@ internal class NumericalSpatialLocalSearch(
         // Adopt polished point if it improved feasibility or feasible objective.
         val saved = point.copyOf()
         loadPoint(repaired)
-        val improvedFeas = rawViol < beforeViol - 1e-12
-        val improvedObj = rawViol <= violTol && (beforeViol > violTol || currentObj < beforeObj - 1e-12)
+        val improvedFeas = rawViol < beforeViol - SPATIAL_LS_SCORE_TOL
+        val improvedObj = rawViol <= violTol &&
+            (beforeViol > violTol || currentObj < beforeObj - SPATIAL_LS_SCORE_TOL)
         if (accepted || improvedFeas || improvedObj) {
             checkedAtCurrentDiscrete = true
             return true
@@ -1317,7 +1323,8 @@ internal class NumericalSpatialLocalSearch(
         val estObj = evaluateUnfoldedObjective(candidate)
         if (hasObjective && bestCheckedSample != null && estObj.isFinite()) {
             val cutoff = min(bestCheckedObj, extBefore)
-            if (cutoff.isFinite() && estObj >= cutoff + max(config.feasibilityTolerance, 1e-9 * abs(cutoff))) {
+            val skipMargin = max(config.feasibilityTolerance, SPATIAL_LS_CUTOFF_SKIP_REL_MARGIN * abs(cutoff))
+            if (cutoff.isFinite() && estObj >= cutoff + skipMargin) {
                 return false
             }
         }
@@ -1371,21 +1378,26 @@ internal class NumericalSpatialLocalSearch(
             lastAdoptedSharedVersion = shared
             loadPoint(shared)
             if (startIndex > 0L) {
-                perturbCurrentPoint(
-                    strengthFraction = if (profile == NumericalLsProfile.INTENSIFY_POLISH) 0.05 else 0.15,
-                )
+                val frac = if (profile == NumericalLsProfile.INTENSIFY_POLISH) {
+                    tuning.spatialLsSharedIntensifyPerturb
+                } else {
+                    tuning.spatialLsSharedPerturb
+                }
+                perturbCurrentPoint(strengthFraction = frac)
             }
             return
         }
         val anchor = bestCheckedPoint
         if (anchor != null && startIndex > 0L &&
-            (profile == NumericalLsProfile.INTENSIFY_POLISH || rng.nextDouble() < 0.65)
+            (profile == NumericalLsProfile.INTENSIFY_POLISH || rng.nextDouble() < tuning.spatialLsAnchorRestartProb)
         ) {
             loadPoint(anchor)
             val frac = when (profile) {
-                NumericalLsProfile.INTENSIFY_POLISH -> 0.04 + 0.04 * (startIndex % 3)
-                NumericalLsProfile.FEASIBILITY_JUMP -> 0.25
-                NumericalLsProfile.BALANCED -> 0.08 + 0.06 * (startIndex % 3)
+                NumericalLsProfile.INTENSIFY_POLISH ->
+                    tuning.spatialLsIntensifyPerturbBase * (1L + (startIndex % 3L))
+                NumericalLsProfile.FEASIBILITY_JUMP -> tuning.spatialLsFjumpPerturb
+                NumericalLsProfile.BALANCED ->
+                    tuning.spatialLsBalancedPerturbBase + tuning.spatialLsBalancedPerturbStep * (startIndex % 3L)
             }
             perturbCurrentPoint(frac)
             return
@@ -1409,7 +1421,7 @@ internal class NumericalSpatialLocalSearch(
         restarts++
         stalls = 0
         tabuUntil.fill(0L)
-        if (restarts % 4L == 0L) {
+        if (restarts % tuning.spatialLsWeightResetRestarts == 0L) {
             rowWeights.fill(1.0)
             boundWeights.fill(1.0)
             nonDefOpWeights.fill(1.0)
@@ -1429,12 +1441,13 @@ internal class NumericalSpatialLocalSearch(
                 BnbColumnKind.BOOLEAN -> if (updated[col] >= 0.5) 0.0 else 1.0
                 BnbColumnKind.INTEGER -> {
                     val span = finiteSpan(spec, updated[col])
-                    val jump = max(1.0, round(span * (0.1 + 0.3 * rng.nextDouble())))
+                    val scale = tuning.spatialLsIntPerturbBase + tuning.spatialLsIntPerturbSpan * rng.nextDouble()
+                    val jump = max(1.0, round(span * scale))
                     clampDecision(col, updated[col] + if (rng.nextBoolean()) jump else -jump)
                 }
                 BnbColumnKind.REAL -> {
                     val span = finiteSpan(spec, updated[col])
-                    val delta = (2.0 * rng.nextDouble() - 1.0) * 0.25 * span
+                    val delta = (2.0 * rng.nextDouble() - 1.0) * tuning.spatialLsRealStepFraction * span
                     clampDecision(col, updated[col] + delta)
                 }
             }
@@ -1460,24 +1473,31 @@ internal class NumericalSpatialLocalSearch(
 
     private fun randomSeed(spec: SpatialColumnSpec): Double = when (spec.kind) {
         BnbColumnKind.BOOLEAN -> if (rng.nextBoolean()) 1.0 else 0.0
-        BnbColumnKind.INTEGER -> when {
-            spec.lower.isFinite() && spec.upper.isFinite() -> {
-                val span = spec.upper - spec.lower
-                if (span <= Int.MAX_VALUE.toDouble()) {
-                    spec.lower + rng.nextInt(span.toInt() + 1).toDouble()
-                } else {
-                    round(spec.lower + rng.nextDouble() * span)
+        BnbColumnKind.INTEGER -> {
+            val intSpan = tuning.spatialLsUnboundedIntSeedSpan
+            when {
+                spec.lower.isFinite() && spec.upper.isFinite() -> {
+                    val span = spec.upper - spec.lower
+                    if (span < Int.MAX_VALUE.toDouble()) {
+                        spec.lower + rng.nextInt(span.toInt() + 1).toDouble()
+                    } else {
+                        round(spec.lower + rng.nextDouble() * span)
+                    }
                 }
+                spec.lower.isFinite() -> ceil(spec.lower) + rng.nextInt(intSpan).toDouble()
+                spec.upper.isFinite() -> floor(spec.upper) - rng.nextInt(intSpan).toDouble()
+                else -> (rng.nextInt(2 * intSpan + 1) - intSpan).toDouble()
             }
-            spec.lower.isFinite() -> ceil(spec.lower) + rng.nextInt(8).toDouble()
-            spec.upper.isFinite() -> floor(spec.upper) - rng.nextInt(8).toDouble()
-            else -> (rng.nextInt(17) - 8).toDouble()
         }
-        BnbColumnKind.REAL -> when {
-            spec.lower.isFinite() && spec.upper.isFinite() -> spec.lower + rng.nextDouble() * (spec.upper - spec.lower)
-            spec.lower.isFinite() -> spec.lower + rng.nextDouble() * 4.0
-            spec.upper.isFinite() -> spec.upper - rng.nextDouble() * 4.0
-            else -> (rng.nextDouble() * 2.0 - 1.0) * 4.0
+        BnbColumnKind.REAL -> {
+            val realSpan = tuning.spatialLsUnboundedRealSeedSpan
+            when {
+                spec.lower.isFinite() && spec.upper.isFinite() ->
+                    spec.lower + rng.nextDouble() * (spec.upper - spec.lower)
+                spec.lower.isFinite() -> spec.lower + rng.nextDouble() * realSpan
+                spec.upper.isFinite() -> spec.upper - rng.nextDouble() * realSpan
+                else -> (rng.nextDouble() * 2.0 - 1.0) * realSpan
+            }
         }
     }
 
@@ -1493,7 +1513,7 @@ internal class NumericalSpatialLocalSearch(
             }
             BnbColumnKind.REAL -> {
                 val span = finiteSpan(spec, cur)
-                clampDecision(col, cur + (2.0 * rng.nextDouble() - 1.0) * 0.25 * span)
+                clampDecision(col, cur + (2.0 * rng.nextDouble() - 1.0) * tuning.spatialLsRealStepFraction * span)
             }
         }
     }
@@ -1801,10 +1821,11 @@ internal class NumericalSpatialLocalSearch(
         stepCounter++
         val dIdx = decisionIndexOfCol[col]
         if (dIdx >= 0 && tuning.spatialLsTabuTenure > 0) {
-            tabuUntil[dIdx] = stepCounter + tuning.spatialLsTabuTenure + rng.nextInt(3)
+            val jitter = if (tuning.spatialLsTabuJitter > 0) rng.nextInt(tuning.spatialLsTabuJitter + 1) else 0
+            tabuUntil[dIdx] = stepCounter + tuning.spatialLsTabuTenure + jitter
         }
         // Recompute totals periodically to avoid floating-point drift on accumulated deltas.
-        if ((stepCounter and 63L) == 0L) {
+        if (stepCounter % tuning.spatialLsRecomputeCadence == 0L) {
             recomputeTotals()
         } else {
             rawViol = max(0.0, rawViol + ev.rawViolDelta)
@@ -1848,10 +1869,9 @@ internal class NumericalSpatialLocalSearch(
             else -> 0.0
         }
         if (excess == 0.0) return 0.0
-        val scale = max(
-            1.0,
-            max(if (spec.lower.isFinite()) abs(spec.lower) else 0.0, if (spec.upper.isFinite()) abs(spec.upper) else 0.0),
-        )
+        val loMag = if (spec.lower.isFinite()) abs(spec.lower) else 0.0
+        val hiMag = if (spec.upper.isFinite()) abs(spec.upper) else 0.0
+        val scale = max(1.0, max(loMag, hiMag))
         return excess / scale
     }
 
@@ -2086,9 +2106,5 @@ internal class NumericalSpatialLocalSearch(
         flushBudget()
         sink.ls.recordWork(moves = moves, restarts = restarts, stalls = totalStalls)
         sink.stop()
-    }
-
-    private companion object {
-        const val MAX_ROW_REPAIR_VARS = 32
     }
 }

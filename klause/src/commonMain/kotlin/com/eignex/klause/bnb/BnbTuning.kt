@@ -233,14 +233,37 @@ internal data class BnbTuning(
     //   without a global improvement retires the LS arm while spatial B&B continues. Standalone `LOCAL_SEARCH`
     //   and unbudgeted solves are not capped by these mixed-mode pool parameters.
     val spatialLsTabuTenure: Int = 7,
+    val spatialLsTabuJitter: Int = 2,
+    val spatialLsRecomputeCadence: Long = 64L,
+    val spatialLsMaxRowRepairVars: Int = 32,
     val spatialLsWeightSmoothCadence: Int = 32,
     val spatialLsWeightSmoothFactor: Double = 0.8,
+    val spatialLsWeightResetRestarts: Long = 4L,
     val spatialLsMaxStallsBeforeRestart: Int = 64,
+    val spatialLsEscapeMinStalls: Int = 4,
     val spatialLsPolishCadence: Int = 8,
     val spatialLsMaxConsecutivePolishSteps: Int = 4,
     val spatialLsSampleViolatedRows: Int = 4,
     val spatialLsObjectiveWindow: Int = 64,
     val spatialLsPairSwapSample: Int = 16,
+    // Profile noise probabilities, restart anchor adoption probability, perturbation ratios, and unbounded box
+    // sampling spans for `NumericalSpatialLocalSearch` (controlling exploration vs intensification without hard
+    // termination).
+    val spatialLsBalancedNoiseProb: Double = 0.05,
+    val spatialLsFjumpNoiseProb: Double = 0.12,
+    val spatialLsPolishNoiseProb: Double = 0.03,
+    val spatialLsAnchorRestartProb: Double = 0.65,
+    val spatialLsSharedIntensifyPerturb: Double = 0.05,
+    val spatialLsSharedPerturb: Double = 0.15,
+    val spatialLsIntensifyPerturbBase: Double = 0.04,
+    val spatialLsBalancedPerturbBase: Double = 0.08,
+    val spatialLsBalancedPerturbStep: Double = 0.06,
+    val spatialLsFjumpPerturb: Double = 0.25,
+    val spatialLsRealStepFraction: Double = 0.25,
+    val spatialLsIntPerturbBase: Double = 0.1,
+    val spatialLsIntPerturbSpan: Double = 0.3,
+    val spatialLsUnboundedIntSeedSpan: Int = 8,
+    val spatialLsUnboundedRealSeedSpan: Double = 4.0,
     val spatialLsCheckCadence: Int = 8,
     val spatialLsInitialProbeWork: Long = 24L,
     val spatialLsMinProbeWork: Long = 8L,
@@ -343,6 +366,9 @@ internal data class BnbTuning(
         }
         require(spatialPortfolioProbeSliceMillis > 0L) { "spatialPortfolioProbeSliceMillis must be > 0" }
         require(spatialLsTabuTenure >= 0) { "spatialLsTabuTenure must be >= 0" }
+        require(spatialLsTabuJitter >= 0) { "spatialLsTabuJitter must be >= 0" }
+        require(spatialLsRecomputeCadence > 0L) { "spatialLsRecomputeCadence must be > 0" }
+        require(spatialLsMaxRowRepairVars > 0) { "spatialLsMaxRowRepairVars must be > 0" }
         require(spatialLsWeightSmoothCadence > 0) { "spatialLsWeightSmoothCadence must be > 0" }
         require(
             spatialLsWeightSmoothFactor.isFinite() &&
@@ -351,12 +377,39 @@ internal data class BnbTuning(
         ) {
             "spatialLsWeightSmoothFactor must be in (0, 1]"
         }
+        require(spatialLsWeightResetRestarts > 0L) { "spatialLsWeightResetRestarts must be > 0" }
         require(spatialLsMaxStallsBeforeRestart > 0) { "spatialLsMaxStallsBeforeRestart must be > 0" }
+        require(spatialLsEscapeMinStalls > 0) { "spatialLsEscapeMinStalls must be > 0" }
         require(spatialLsPolishCadence > 0) { "spatialLsPolishCadence must be > 0" }
         require(spatialLsMaxConsecutivePolishSteps >= 0) { "spatialLsMaxConsecutivePolishSteps must be >= 0" }
         require(spatialLsSampleViolatedRows > 0) { "spatialLsSampleViolatedRows must be > 0" }
         require(spatialLsObjectiveWindow > 0) { "spatialLsObjectiveWindow must be > 0" }
         require(spatialLsPairSwapSample >= 0) { "spatialLsPairSwapSample must be >= 0" }
+        require(spatialLsBalancedNoiseProb in 0.0..1.0) { "spatialLsBalancedNoiseProb must be in [0, 1]" }
+        require(spatialLsFjumpNoiseProb in 0.0..1.0) { "spatialLsFjumpNoiseProb must be in [0, 1]" }
+        require(spatialLsPolishNoiseProb in 0.0..1.0) { "spatialLsPolishNoiseProb must be in [0, 1]" }
+        require(spatialLsAnchorRestartProb in 0.0..1.0) { "spatialLsAnchorRestartProb must be in [0, 1]" }
+        require(spatialLsSharedIntensifyPerturb in 0.0..1.0) { "spatialLsSharedIntensifyPerturb must be in [0, 1]" }
+        require(spatialLsSharedPerturb in 0.0..1.0) { "spatialLsSharedPerturb must be in [0, 1]" }
+        require(spatialLsIntensifyPerturbBase in 0.0..1.0) { "spatialLsIntensifyPerturbBase must be in [0, 1]" }
+        require(spatialLsBalancedPerturbBase in 0.0..1.0) { "spatialLsBalancedPerturbBase must be in [0, 1]" }
+        require(spatialLsBalancedPerturbStep >= 0.0 && spatialLsBalancedPerturbStep.isFinite()) {
+            "spatialLsBalancedPerturbStep must be finite and >= 0"
+        }
+        require(spatialLsFjumpPerturb in 0.0..1.0) { "spatialLsFjumpPerturb must be in [0, 1]" }
+        require(spatialLsRealStepFraction > 0.0 && spatialLsRealStepFraction <= 1.0) {
+            "spatialLsRealStepFraction must be in (0, 1]"
+        }
+        require(spatialLsIntPerturbBase >= 0.0 && spatialLsIntPerturbBase.isFinite()) {
+            "spatialLsIntPerturbBase must be finite and >= 0"
+        }
+        require(spatialLsIntPerturbSpan >= 0.0 && spatialLsIntPerturbSpan.isFinite()) {
+            "spatialLsIntPerturbSpan must be finite and >= 0"
+        }
+        require(spatialLsUnboundedIntSeedSpan > 0) { "spatialLsUnboundedIntSeedSpan must be > 0" }
+        require(spatialLsUnboundedRealSeedSpan > 0.0 && spatialLsUnboundedRealSeedSpan.isFinite()) {
+            "spatialLsUnboundedRealSeedSpan must be finite and > 0"
+        }
         require(spatialLsCheckCadence > 0) { "spatialLsCheckCadence must be > 0" }
         require(spatialLsMinProbeWork > 0L) { "spatialLsMinProbeWork must be > 0" }
         require(spatialLsInitialProbeWork >= spatialLsMinProbeWork) {
