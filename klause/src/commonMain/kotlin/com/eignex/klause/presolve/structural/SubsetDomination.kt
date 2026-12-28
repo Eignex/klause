@@ -78,7 +78,7 @@ internal class SubsetDomination {
                 matrix.liveSlotCount, matrix.numBoolVars, matrix.numIntVars, reals = matrix.numRealVars,
             )
         }, null) { invocation ->
-            val scan = Scan(cancellation, DEFAULT_PASS_WORK_WEIGHT)
+            val scan = ScanMeter(cancellation)
             invocation?.outcome = PresolveInvocationOutcome.ELIGIBILITY_SKIP
             if (matrix.numIntVars == 0 || matrix.infeasible) {
                 matrix.syncCursor(cursor)
@@ -104,7 +104,7 @@ internal class SubsetDomination {
     private fun analyzeOnMatrix(
         matrix: PresolveMatrix,
         cursor: MatrixChangeCursor,
-        scan: Scan,
+        scan: ScanMeter,
         invocation: PresolveInvocation?,
         cancellation: ExecutionControl,
     ): Boolean {
@@ -116,7 +116,7 @@ internal class SubsetDomination {
         while (pendingNormalize.isNotEmpty()) {
             val batch = pendingNormalize.first()
             while (normalizationOffset < batch.size) {
-                if (!scan.track()) return false
+                if (!scan.visitEntries()) return false
                 val slot = batch[normalizationOffset]
                 slotNormals.remove(slot)
                 if (matrix.isLive(slot)) {
@@ -165,11 +165,11 @@ internal class SubsetDomination {
         if (added.isNotEmpty() || removed.isNotEmpty()) {
             version++
             for (signature in added) {
-                if (!scan.track()) return false
+                if (!scan.visitEntries()) return false
                 anchorVersions.getOrPut(signature.columnAt(0)) { HashMap() }[signature.size] = version
             }
             for (signature in removed) {
-                if (!scan.track()) return false
+                if (!scan.visitEntries()) return false
                 anchorVersions.getOrPut(signature.columnAt(0)) { HashMap() }[signature.size] = version
             }
             for (signature in removed) dominatorVersion.remove(signature)
@@ -177,14 +177,14 @@ internal class SubsetDomination {
             previous = current
         }
         for (row in dominators.sortedBy { it.width }) {
-            if (!scan.track()) return false
+            if (!scan.visitEntries()) return false
             val stamped = Row(row.factor, row.normal, dominatorVersion.getValue(row.signature))
             byAnchor.getOrPut(row.anchor) { ArrayList() }.add(stamped)
         }
         val active = HashSet<Activity>()
         val activities = ArrayList<Pair<Row, Activity>>(candidates.size)
         for (candidate in candidates) {
-            if (!scan.track(candidate.width)) return false
+            if (!scan.visitEntries(candidate.width)) return false
             val signature = candidate.signature
             val activity = Activity(signature, List(signature.size) { index ->
                 val v = signature.columnAt(index)
@@ -199,19 +199,19 @@ internal class SubsetDomination {
         }
         val iterator = progress.iterator()
         while (iterator.hasNext()) {
-            if (!scan.track()) return false
+            if (!scan.visitEntries()) return false
             val entry = iterator.next()
             if (entry.key !in active) iterator.remove()
         }
 
         val dropped = IntHashSet()
         for ((candidate, activity) in activities) {
-            if (!scan.track(candidate.width)) break
+            if (!scan.visitEntries(candidate.width)) break
             var stamp = 0L
             for (index in 0 until candidate.width) {
                 val v = candidate.signature.columnAt(index)
                 for ((width, changedAt) in anchorVersions[v].orEmpty()) {
-                    if (!scan.track()) break
+                    if (!scan.visitEntries()) break
                     if (width < candidate.width) stamp = maxOf(stamp, changedAt)
                 }
             }
@@ -244,7 +244,7 @@ internal class SubsetDomination {
     private fun normalizeMatrixSlot(
         matrix: PresolveMatrix,
         slot: Int,
-        scan: Scan,
+        scan: ScanMeter,
         cancellation: ExecutionControl,
     ): List<Normal>? {
         val mRow = matrix.rowOrNull(slot)
@@ -258,12 +258,12 @@ internal class SubsetDomination {
             val singleSide = mRow.hasLower xor mRow.hasUpper
             val out = ArrayList<Normal>(if (singleSide) 1 else 2)
             if (mRow.hasUpper) {
-                if (!scan.visit(1 + 4 * mRow.size)) return null
-                normalizedLongRowSide(mRow, matrix.columns, isUpper = true, droppable = singleSide)?.let(out::add)
+                if (!scan.visitEntries(1 + 4 * mRow.size)) return null
+                normalizedSide(mRow, matrix.columns, isUpper = true, droppable = singleSide)?.let(out::add)
             }
             if (mRow.hasLower) {
-                if (!scan.visit(1 + 4 * mRow.size)) return null
-                normalizedLongRowSide(mRow, matrix.columns, isUpper = false, droppable = singleSide)?.let(out::add)
+                if (!scan.visitEntries(1 + 4 * mRow.size)) return null
+                normalizedSide(mRow, matrix.columns, isUpper = false, droppable = singleSide)?.let(out::add)
             }
             return out
         }
@@ -272,36 +272,42 @@ internal class SubsetDomination {
         val droppable = factor.linearForm is LinearForm.Conjunction && factor.linearRows.size == 1
         val out = ArrayList<Normal>()
         for (row in factor.impliedLinearRows) {
-            if (!scan.visit(1 + 4 * row.size)) return null
+            if (!scan.visitEntries(1 + 4 * row.size)) return null
             normalized(row, matrix.columns, droppable)?.let(out::add)
         }
         return out
     }
 
-    private fun normalizedLongRowSide(
+    private fun normalizedSide(
         row: MatrixRow.LongRow,
         columns: MatrixColumns,
         isUpper: Boolean,
         droppable: Boolean,
     ): Normal? {
         val bound = if (isUpper) row.upper else row.lower
-        if (bound == Long.MIN_VALUE) return null
-        for (k in 0 until row.size) {
-            if (row.coeffs[k] == Long.MIN_VALUE) return null
+        return normal(row.coeffs, bound, isUpper, columns, droppable) { scaled, upper ->
+            SparseLongRow.takeSorted(IntArray(row.size) { Term.intVar(row.refs[it]) }, scaled, upper = upper)
         }
+    }
+
+    // One side of a row as an upper bound over coprime coefficients, whose terms `signature` canonicalizes.
+    private inline fun normal(
+        coefficients: LongArray,
+        bound: Long,
+        isUpper: Boolean,
+        columns: MatrixColumns,
+        droppable: Boolean,
+        signature: (scaled: LongArray, upper: Long) -> SparseLongRow?,
+    ): Normal? {
+        if (bound == Long.MIN_VALUE || coefficients.any { it == Long.MIN_VALUE }) return null
         // A row whose numerical tolerance admits integer slack cannot prove a wider row redundant,
         // though an exact-tolerance row may still prove it redundant.
-        val canDominate = !columns.rowAdmitsIntegerSlack(row.coeffs)
+        val canDominate = !columns.rowAdmitsIntegerSlack(coefficients)
         if (!canDominate && !droppable) return null
-        val gcd = maxOf(1L, PresolveShared.gcdOf(row.coeffs))
+        val gcd = maxOf(1L, PresolveShared.gcdOf(coefficients))
         val sign = if (isUpper) 1L else -1L
-        val cols = IntArray(row.size) { Term.intVar(row.refs[it]) }
-        val coeffs = LongArray(row.size) { sign * (row.coeffs[it] / gcd) }
-        return Normal(
-            SparseLongRow.takeSorted(cols, coeffs, upper = (sign * bound).floorDiv(gcd)),
-            droppable,
-            canDominate,
-        )
+        val scaled = LongArray(coefficients.size) { sign * (coefficients[it] / gcd) }
+        return signature(scaled, (sign * bound).floorDiv(gcd))?.let { Normal(it, droppable, canDominate) }
     }
 
     @Suppress("LongParameterList")
@@ -311,7 +317,7 @@ internal class SubsetDomination {
         byAnchor: Map<Int, List<Row>>,
         state: Progress,
         dropped: IntHashSet,
-        scan: Scan,
+        scan: ScanMeter,
         invocation: PresolveInvocation?,
     ) {
         while (state.variable < candidate.width) {
@@ -319,14 +325,14 @@ internal class SubsetDomination {
             val possible = byAnchor[anchor].orEmpty()
             while (state.row < possible.size) {
                 val dominator = possible[state.row]
-                if (!scan.visit()) return
+                if (!scan.visitEntries()) return
                 if (dominator.width >= candidate.width) break
-                if (!scan.visit(dominator.width)) return
+                if (!scan.visitEntries(dominator.width)) return
                 if (dominator.factor == candidate.factor || dominator.addedVersion <= state.completedVersion) {
                     state.row++
                     continue
                 }
-                if (!scan.visit(candidate.width)) return
+                if (!scan.visitEntries(candidate.width)) return
                 invocation?.outcome = PresolveInvocationOutcome.COMPLETE_MISS
                 if (dominates(columns, dominator, candidate)) {
                     dropped.add(candidate.factor)
@@ -344,29 +350,20 @@ internal class SubsetDomination {
     }
 
     private fun normalized(row: LinearRow, columns: MatrixColumns, droppable: Boolean): Normal? {
-        if (!row.isIntegerOnly || !row.isLongUnconditional || row.bound == Long.MIN_VALUE ||
-            (row.relation != LinearOp.LE && row.relation != LinearOp.GE) ||
-            (0 until row.size).any { row.coeff(it) == Long.MIN_VALUE }
+        if (!row.isIntegerOnly || !row.isLongUnconditional ||
+            (row.relation != LinearOp.LE && row.relation != LinearOp.GE)
         ) return null
         val coefficients = LongArray(row.size) { row.coeff(it) }
-        val canDominate = !columns.rowAdmitsIntegerSlack(coefficients)
-        if (!canDominate && !droppable) return null
-        val gcd = maxOf(1L, PresolveShared.gcdOf(coefficients))
-        val sign = if (row.relation == LinearOp.LE) 1L else -1L
-        val terms = MutableIntLongMap()
-        for (index in coefficients.indices) {
-            val coefficient = coefficients[index]
-            if (coefficient == 0L) continue
-            val variable = Term.intVar(row.ref(index))
-            if (terms.containsKey(variable)) return null
-            terms.put(variable, sign * (coefficient / gcd))
+        return normal(coefficients, row.bound, row.relation == LinearOp.LE, columns, droppable) { scaled, upper ->
+            val terms = MutableIntLongMap()
+            for (index in scaled.indices) {
+                if (scaled[index] == 0L) continue
+                val variable = Term.intVar(row.ref(index))
+                if (terms.containsKey(variable)) return null
+                terms.put(variable, scaled[index])
+            }
+            if (terms.isEmpty()) null else SparseLongRow.of(terms, upper = upper)
         }
-        if (terms.isEmpty()) return null
-        return Normal(
-            SparseLongRow.of(terms, upper = (sign * row.bound).floorDiv(gcd)),
-            droppable,
-            canDominate,
-        )
     }
 
     // Strictly smaller supports make implication chains acyclic, including dropped dominators.
@@ -414,19 +411,5 @@ internal class SubsetDomination {
         return addExact(mulExact(scale, checkNotNull(narrower.upper)), extra) <= checkNotNull(wider.upper)
     }
 
-    private class Scan(
-        cancellation: ExecutionControl,
-        private val workWeight: Long,
-    ) {
-        private val meter = ScanMeter(cancellation)
-        val stopped get() = meter.stopped
-
-        fun visit(entries: Int = 1): Boolean = !stopped && meter.visit(workWeight * entries)
-
-        fun track(entries: Int = 1): Boolean = !stopped && meter.visit(workWeight * entries)
-
-        fun check(): Boolean = !stopped && meter.check()
-
-        fun flush() = meter.flush()
-    }
+    private fun ScanMeter.visitEntries(entries: Int = 1): Boolean = visit(DEFAULT_PASS_WORK_WEIGHT * entries)
 }

@@ -18,6 +18,7 @@ import com.eignex.klause.ir.FactorReduction
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.presolve.DEFAULT_PASS_WORK_WEIGHT
 import com.eignex.klause.presolve.MatrixChangeCursor
+import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveMatrixCodec
 import com.eignex.klause.presolve.PresolveScan
@@ -25,12 +26,11 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 
-internal class StructuralReductionResult(
-    val changed: Boolean,
-    val infeasible: Boolean,
-    val interrupted: Boolean,
-    val clippedDeclarations: Boolean = false,
-)
+internal class StructuralReductionResult(val pass: MatrixPassResult, val clippedDeclarations: Boolean = false) {
+    val changed get() = pass.changed
+    val infeasible get() = pass.infeasible
+    val interrupted get() = pass.interrupted
+}
 
 internal object StructuralReduction {
 
@@ -44,25 +44,12 @@ internal object StructuralReduction {
         isFinite: Boolean,
         control: ExecutionControl = ExecutionControl.Never,
     ): StructuralReductionResult {
-        if (matrix.infeasible) {
-            return StructuralReductionResult(changed = false, infeasible = true, interrupted = false)
-        }
-        if (matrix.numBoolVars == 0 && matrix.numIntVars == 0 && matrix.liveNonLinearCount == 0) {
-            matrix.syncCursor(cursor)
-            return StructuralReductionResult(changed = false, infeasible = false, interrupted = false)
-        }
-        if (matrix.changeLog.unchangedSince(cursor, ints = true)) {
-            return StructuralReductionResult(changed = false, infeasible = false, interrupted = false)
-        }
-        if (control()) {
-            return StructuralReductionResult(changed = false, infeasible = false, interrupted = true)
-        }
+        val empty = matrix.numBoolVars == 0 && matrix.numIntVars == 0 && matrix.liveNonLinearCount == 0
+        matrix.resultWithoutPass(cursor, control, empty, ints = true)?.let { return StructuralReductionResult(it) }
 
         val savedCursor = cursor.copy()
         return PresolveScan(control).use { scan ->
-            if (scan.poll()) {
-                return@use StructuralReductionResult(changed = false, infeasible = false, interrupted = true)
-            }
+            if (scan.poll()) return@use StructuralReductionResult(MatrixPassResult.INTERRUPTED)
             val initialSlotCount = matrix.slotCount
             val candidateSlots: IntArray?
             if (!cursor.hasVisitedSlots) {
@@ -78,7 +65,7 @@ internal object StructuralReduction {
                 for (v in dirtyInts) {
                     if (scan.poll()) {
                         cursor.restoreFrom(savedCursor)
-                        return@use StructuralReductionResult(changed = false, infeasible = false, interrupted = true)
+                        return@use StructuralReductionResult(MatrixPassResult.INTERRUPTED)
                     }
                     matrix.occurrences.forEachIntSlot(v, matrix, scan) { slot ->
                         if (matrix.factorOrNull(slot) !is Clause && seen.add(slot)) {
@@ -89,7 +76,7 @@ internal object StructuralReduction {
                 }
                 if (collected.isEmpty()) {
                     matrix.syncCursor(cursor)
-                    return@use StructuralReductionResult(changed = false, infeasible = false, interrupted = false)
+                    return@use StructuralReductionResult(MatrixPassResult.UNCHANGED)
                 }
                 candidateSlots = collected.toIntArray().also { it.sort() }
             }
@@ -162,11 +149,7 @@ internal object StructuralReduction {
                             changed = true
                             if (matrix.infeasible) {
                                 matrix.syncCursor(cursor)
-                                return@use StructuralReductionResult(
-                                    changed = true,
-                                    infeasible = true,
-                                    interrupted = false,
-                                )
+                                return@use StructuralReductionResult(MatrixPassResult.REFUTED)
                             }
                         }
                         ExpansionOutcome.SKIPPED -> Unit
@@ -195,7 +178,7 @@ internal object StructuralReduction {
                 val doms = ensureDomains()
                 if (matrix.infeasible) {
                     matrix.syncCursor(cursor)
-                    return@use StructuralReductionResult(changed = true, infeasible = true, interrupted = false)
+                    return@use StructuralReductionResult(MatrixPassResult.REFUTED)
                 }
                 if (doms == null || interrupted) {
                     interrupted = true
@@ -247,14 +230,13 @@ internal object StructuralReduction {
                         val hi = range.last.toLong()
                         if (lo > hi) {
                             matrix.markInfeasible()
-                            matrix.syncCursor(cursor)
-                            return@use StructuralReductionResult(changed = true, infeasible = true, interrupted = false)
+                        } else {
+                            matrix.tightenIntLower(v, lo, scan)
+                            matrix.tightenIntUpper(v, hi, scan)
                         }
-                        matrix.tightenIntLower(v, lo, scan)
-                        matrix.tightenIntUpper(v, hi, scan)
                         if (matrix.infeasible) {
                             matrix.syncCursor(cursor)
-                            return@use StructuralReductionResult(changed = true, infeasible = true, interrupted = false)
+                            return@use StructuralReductionResult(MatrixPassResult.REFUTED)
                         }
                         doms[v] = matrix.columns.closedIntDomainOrNull(v) ?: OPEN_PLACEHOLDER
                     }
@@ -267,12 +249,7 @@ internal object StructuralReduction {
             } else {
                 matrix.syncCursor(cursor)
             }
-            StructuralReductionResult(
-                changed = changed,
-                infeasible = matrix.infeasible,
-                interrupted = interrupted,
-                clippedDeclarations = clippedDeclarations,
-            )
+            StructuralReductionResult(MatrixPassResult(changed, matrix.infeasible, interrupted), clippedDeclarations)
         }
     }
 

@@ -80,8 +80,7 @@ internal object AffineSingletons {
                     // Eliminating a binary column takes it from binary-column substitution, leaving a would-be
                     // pseudo-Boolean model hybrid, which costs it the lane.
                     columns.isIntClosed(x) && columns.intLower(x) <= columns.intUpper(x) &&
-                        !(columns.intLower(x) == 0L && columns.intUpper(x) == 1L) &&
-                        columns.intDomainOrNull(x) == null
+                        !columns.isIntBinary(x) && columns.intDomainOrNull(x) == null
                 }
                 hasAnyHoles -> { x: Int, partners: Int ->
                     partners == 1 || columns.intDomainOrNull(x) == null

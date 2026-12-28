@@ -6,19 +6,20 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.holds
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.finiteIntegers
-import com.eignex.util.numbers.BIG_ONE
+import com.eignex.klause.util.ceilDivOrNull
+import com.eignex.klause.util.floorDivOrNull
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.minus
+import com.eignex.util.numbers.floorDiv
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toDouble
 import com.eignex.util.numbers.toLongExact
@@ -372,10 +373,8 @@ internal class SourceRebuilds(
         try {
             var n = step.constTerm
             for (k in step.termVars.indices) n = addExact(n, mulExact(step.termCoeffs[k], ints[step.termVars[k]]))
-            val divisor = step.divisor
-            if (n != Long.MIN_VALUE || divisor != -1L) {
-                val down = n.floorDiv(divisor)
-                val value = if (step.roundDown || n % divisor == 0L) down else down + 1L
+            val value = if (step.roundDown) floorDivOrNull(n, step.divisor) else ceilDivOrNull(n, step.divisor)
+            if (value != null) {
                 val clamp = step.clamp ?: return value
                 return if (step.roundDown) minOf(value, clamp) else maxOf(value, clamp)
             }
@@ -389,14 +388,7 @@ internal class SourceRebuilds(
         var n = bigIntOf(step.constTerm)
         for (k in step.termVars.indices) n += valueAt(step.termVars[k]) * bigIntOf(step.termCoeffs[k])
         val d = bigIntOf(step.divisor)
-        val truncated = n / d
-        val negative = (n.signum() < 0) xor (d.signum() < 0)
-        // Truncation rounds toward zero; step to the satisfying side when it rounded the wrong way.
-        val value = when {
-            truncated * d == n -> truncated
-            step.roundDown -> if (negative) truncated - BIG_ONE else truncated
-            else -> if (negative) truncated else truncated + BIG_ONE
-        }
+        val value = if (step.roundDown) floorDiv(n, d) else ceilDiv(n, d)
         val clamp = step.clamp?.let { bigIntOf(it) } ?: return value
         return if ((step.roundDown && value > clamp) || (!step.roundDown && value < clamp)) clamp else value
     }
@@ -415,51 +407,32 @@ internal class SourceRebuilds(
     }
 
     private fun rebuildBool(step: RebuildStep, bools: BooleanArray) {
-        run {
-            when (step) {
-                is RebuildStep.CopyLiteral ->
-                    bools[step.variable] = Lit.evaluate(step.source, bools[Lit.variable(step.source)])
+        when (step) {
+            is RebuildStep.CopyLiteral ->
+                bools[step.variable] = Lit.evaluate(step.source, bools[Lit.variable(step.source)])
 
-                is RebuildStep.SatisfyClauses -> {
-                    var value = false
-                    for (clause in step.clauses) {
-                        if (satisfiedIgnoring(clause, step.variable, bools)) continue
-                        value = valueSatisfying(clause, step.variable)
-                        break
-                    }
-                    bools[step.variable] = value
+            is RebuildStep.SatisfyClauses -> {
+                val v = step.variable
+                val open = step.clauses.firstOrNull { !satisfied(it, bools, ignoring = v) }
+                bools[v] = open?.firstOrNull { Lit.variable(it) == v }?.let(Lit::isPositive) ?: false
+            }
+
+            is RebuildStep.RepairClause ->
+                if (!satisfied(step.clause, bools)) {
+                    bools[Lit.variable(step.literal)] = Lit.isPositive(step.literal)
                 }
 
-                is RebuildStep.RepairClause ->
-                    if (!satisfied(step.clause, bools)) {
-                        bools[Lit.variable(step.literal)] = Lit.isPositive(step.literal)
-                    }
+            // Recovered by the value evaluators, which alone know the width to compute it at.
+            is RebuildStep.AffineValue, is RebuildStep.QuotientValue, is RebuildStep.RealAffineValue -> Unit
 
-                // Recovered by the value evaluators, which alone know the width to compute it at.
-                is RebuildStep.AffineValue, is RebuildStep.QuotientValue, is RebuildStep.RealAffineValue -> Unit
-
-                is RebuildStep.ComparisonValue, is RebuildStep.IntegerFromLiteral ->
-                    error("literal and comparison reconstruction requires integer coordinates")
-            }
+            is RebuildStep.ComparisonValue, is RebuildStep.IntegerFromLiteral ->
+                error("literal and comparison reconstruction requires integer coordinates")
         }
     }
 
-    private fun satisfiedIgnoring(clause: IntArray, v: Int, bools: BooleanArray): Boolean {
-        for (l in clause) {
-            if (Lit.variable(l) == v) continue
-            if (Lit.evaluate(l, bools[Lit.variable(l)])) return true
-        }
-        return false
-    }
-
-    private fun valueSatisfying(clause: IntArray, v: Int): Boolean {
-        for (l in clause) if (Lit.variable(l) == v) return Lit.isPositive(l)
-        return false
-    }
-
-    private fun satisfied(clause: IntArray, bools: BooleanArray): Boolean {
-        for (l in clause) if (Lit.evaluate(l, bools[Lit.variable(l)])) return true
-        return false
+    private fun satisfied(clause: IntArray, bools: BooleanArray, ignoring: Int = -1): Boolean = clause.any {
+        val v = Lit.variable(it)
+        v != ignoring && Lit.evaluate(it, bools[v])
     }
 
     companion object {

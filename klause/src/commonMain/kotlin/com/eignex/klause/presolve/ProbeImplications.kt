@@ -322,38 +322,16 @@ private fun binaryImplicationKey(col: Int, branchVal: Int, other: Int, otherVal:
 private fun vBoundKey(pCol: Int, branchVal: Int, targetAllCol: Int, isUpper: Boolean): Long =
     packOrderedPair((pCol shl 1) or branchVal, (targetAllCol shl 1) or (if (isUpper) 1 else 0))
 
-private fun binaryImplicationRow(pRef: Int, branchVal: Int, qRef: Int, otherVal: Int): MatrixRow = when {
-    branchVal == 1 && otherVal == 0 -> MatrixRow.ofLong(
+private fun binaryImplicationRow(pRef: Int, branchVal: Int, qRef: Int, otherVal: Int): MatrixRow {
+    // At least one of the two is set.
+    val covers = branchVal == 0 && otherVal == 1
+    return MatrixRow.ofLong(
         refs = intArrayOf(pRef, qRef),
-        coeffs = longArrayOf(1L, 1L),
-        hasLower = false,
-        lower = 0L,
-        hasUpper = true,
-        upper = 1L,
-    )
-    branchVal == 1 && otherVal == 1 -> MatrixRow.ofLong(
-        refs = intArrayOf(pRef, qRef),
-        coeffs = longArrayOf(1L, -1L),
-        hasLower = false,
-        lower = 0L,
-        hasUpper = true,
-        upper = 0L,
-    )
-    branchVal == 0 && otherVal == 0 -> MatrixRow.ofLong(
-        refs = intArrayOf(pRef, qRef),
-        coeffs = longArrayOf(-1L, 1L),
-        hasLower = false,
-        lower = 0L,
-        hasUpper = true,
-        upper = 0L,
-    )
-    else -> MatrixRow.ofLong(
-        refs = intArrayOf(pRef, qRef),
-        coeffs = longArrayOf(1L, 1L),
-        hasLower = true,
-        lower = 1L,
-        hasUpper = false,
-        upper = 0L,
+        coeffs = longArrayOf(if (branchVal == 1 || covers) 1L else -1L, if (otherVal == 0 || covers) 1L else -1L),
+        hasLower = covers,
+        lower = if (covers) 1L else 0L,
+        hasUpper = !covers,
+        upper = if (branchVal == 1 && otherVal == 0) 1L else 0L,
     )
 }
 
@@ -367,20 +345,16 @@ private fun intVBoundRow(
     branchBound: Long,
     d: Long,
 ): MatrixRow {
-    val yRef = Term.ofIntVar(yIntVar)
-    return if (isUpper) {
-        if (branchVal == 1) {
-            MatrixRow.ofLong(intArrayOf(yRef, pRef), longArrayOf(1L, d), false, 0L, true, rootBound)
-        } else {
-            MatrixRow.ofLong(intArrayOf(yRef, pRef), longArrayOf(1L, -d), false, 0L, true, branchBound)
-        }
-    } else {
-        if (branchVal == 1) {
-            MatrixRow.ofLong(intArrayOf(yRef, pRef), longArrayOf(1L, -d), true, rootBound, false, 0L)
-        } else {
-            MatrixRow.ofLong(intArrayOf(yRef, pRef), longArrayOf(1L, d), true, branchBound, false, 0L)
-        }
-    }
+    val slope = if ((branchVal == 1) == isUpper) d else -d
+    val bound = if (branchVal == 1) rootBound else branchBound
+    return MatrixRow.ofLong(
+        refs = intArrayOf(Term.ofIntVar(yIntVar), pRef),
+        coeffs = longArrayOf(1L, slope),
+        hasLower = !isUpper,
+        lower = if (isUpper) 0L else bound,
+        hasUpper = isUpper,
+        upper = if (isUpper) bound else 0L,
+    )
 }
 
 @Suppress("LongParameterList")
@@ -393,26 +367,16 @@ private fun buildRealVBoundRow(
     branchBound: Double,
     d: Double,
 ): MatrixRow.DoubleRow? {
-    val yRef = Term.ofRealVar(realVar)
-    return if (isUpper) {
-        if (branchVal == 1) {
-            val rhs = maxOf(boundEff, (branchBound + d).nextUp()).nextUp()
-            if (!rhs.isFinite()) return null
-            MatrixRow.ofDouble(intArrayOf(yRef, pRef), doubleArrayOf(1.0, d), Double.NEGATIVE_INFINITY, rhs)
-        } else {
-            val rhs = maxOf(branchBound, (boundEff - d).nextUp()).nextUp()
-            if (!rhs.isFinite()) return null
-            MatrixRow.ofDouble(intArrayOf(yRef, pRef), doubleArrayOf(1.0, -d), Double.NEGATIVE_INFINITY, rhs)
-        }
-    } else {
-        if (branchVal == 1) {
-            val lhs = minOf(boundEff, (branchBound - d).nextDown()).nextDown()
-            if (!lhs.isFinite()) return null
-            MatrixRow.ofDouble(intArrayOf(yRef, pRef), doubleArrayOf(1.0, -d), lhs, Double.POSITIVE_INFINITY)
-        } else {
-            val lhs = minOf(branchBound, (boundEff + d).nextDown()).nextDown()
-            if (!lhs.isFinite()) return null
-            MatrixRow.ofDouble(intArrayOf(yRef, pRef), doubleArrayOf(1.0, d), lhs, Double.POSITIVE_INFINITY)
-        }
-    }
+    val slope = if ((branchVal == 1) == isUpper) d else -d
+    // The side must admit the bound of the real where the binary is 0, and where it is 1 shifted by the slope.
+    val atZero = if (branchVal == 1) boundEff else branchBound
+    val atOne = (if (branchVal == 1) branchBound else boundEff) + slope
+    val bound = if (isUpper) maxOf(atZero, atOne.nextUp()).nextUp() else minOf(atZero, atOne.nextDown()).nextDown()
+    if (!bound.isFinite()) return null
+    return MatrixRow.ofDouble(
+        refs = intArrayOf(Term.ofRealVar(realVar), pRef),
+        coeffs = doubleArrayOf(1.0, slope),
+        lower = if (isUpper) Double.NEGATIVE_INFINITY else bound,
+        upper = if (isUpper) bound else Double.POSITIVE_INFINITY,
+    )
 }
