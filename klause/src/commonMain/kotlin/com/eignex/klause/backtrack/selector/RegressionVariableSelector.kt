@@ -80,11 +80,15 @@ class RegressionVariableSelector private constructor(
         for (c in candidates) {
             val f = features(session, c)
             val score = bandit.evaluate(0, DenseVector.wrap(f))
-            if (score > bestScore) {
+            if (score.isFinite() && score > bestScore) {
                 bestScore = score
                 best = c.ref
                 bestFeatures = f
             }
+        }
+        if (best == null) {
+            best = candidates[0].ref
+            bestFeatures = null
         }
         pendingFeatures = bestFeatures
         pendingPropCount = session.propagationCount
@@ -104,14 +108,14 @@ class RegressionVariableSelector private constructor(
         pendingFeatures = null
     }
 
-    private class Candidate(val ref: VarRef, val domSize: Int)
+    private class Candidate(val ref: VarRef, val domSize: Long)
 
     private fun collectCandidates(session: PropagationSession): List<Candidate> {
         val all = ArrayList<Candidate>()
         session.forEachOpenVariable(
-            onBool = { all.add(Candidate(VarRef.Bool(it), 2)) },
+            onBool = { all.add(Candidate(VarRef.Bool(it), 2L)) },
             onInt = {
-                val size = session.intDomain(it).valueCount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                val size = session.intDomain(it).valueCount.coerceAtLeast(1L)
                 all.add(Candidate(VarRef.IntVar(it), size))
             },
         )
@@ -128,12 +132,13 @@ class RegressionVariableSelector private constructor(
             session.projection.intOccurrences[c.ref.varId].size
         }
         val slot = if (isBool) c.ref.varId else numBoolVars + c.ref.varId
-        val act = checkNotNull(activity)[slot] / maxActivity
+        val act = if (maxActivity > 0.0) checkNotNull(activity)[slot] / maxActivity else 0.0
         val lc = checkNotNull(lastConflict)[slot]
         val recency = if (lc < 0L) 0.0 else 1.0 / (1.0 + (conflicts - lc))
+        val domSize = c.domSize.toDouble()
         return doubleArrayOf(
-            1.0 / c.domSize,
-            ln((c.domSize + 1).toDouble()) / lnDomScale,
+            1.0 / domSize,
+            ln(domSize + 1.0) / lnDomScale,
             min(degree / degreeScale, 1.0),
             min(session.decisionLevel / depthScale, 1.0),
             if (isBool) 1.0 else 0.0,
@@ -175,12 +180,11 @@ class RegressionVariableSelector private constructor(
         for (v in 0 until problem.numBoolVars) maxDegree = maxOf(maxDegree, session.projection.boolOccurrenceCount(v))
         for (v in 0 until problem.numIntVars) maxDegree = maxOf(maxDegree, session.projection.intOccurrences[v].size)
         degreeScale = maxDegree.toDouble()
-        var maxDom = 2
+        var maxDom = 2L
         for (v in 0 until problem.numIntVars) {
-            val values = session.rootIntDomain(v).valueCount
-            maxDom = maxOf(maxDom, values.coerceAtMost(Int.MAX_VALUE.toLong()).toInt())
+            maxDom = maxOf(maxDom, session.rootIntDomain(v).valueCount)
         }
-        lnDomScale = ln((maxDom + 1).toDouble())
+        lnDomScale = ln(maxDom.toDouble() + 1.0)
         depthScale = maxOf(1, n).toDouble()
     }
 
@@ -192,10 +196,22 @@ class RegressionVariableSelector private constructor(
         for (v in boolVars) bump(act, lc, v)
         for (v in intVars) bump(act, lc, numBoolVars + v)
         bumpInc /= activityDecay
-        if (bumpInc > REGRESSION_RESCALE_THRESHOLD) {
-            for (i in act.indices) act[i] /= REGRESSION_RESCALE_THRESHOLD
-            maxActivity /= REGRESSION_RESCALE_THRESHOLD
-            bumpInc /= REGRESSION_RESCALE_THRESHOLD
+        if (bumpInc > REGRESSION_RESCALE_THRESHOLD || maxActivity > REGRESSION_RESCALE_THRESHOLD) {
+            val scale = maxOf(REGRESSION_RESCALE_THRESHOLD, bumpInc, maxActivity)
+            if (!scale.isFinite()) {
+                act.fill(0.0)
+                maxActivity = 1.0
+                bumpInc = 1.0
+            } else {
+                var newMax = 0.0
+                for (i in act.indices) {
+                    val scaled = act[i] / scale
+                    act[i] = scaled
+                    newMax = maxOf(newMax, scaled)
+                }
+                maxActivity = if (newMax > 0.0) newMax else 1.0
+                bumpInc /= scale
+            }
         }
     }
 
