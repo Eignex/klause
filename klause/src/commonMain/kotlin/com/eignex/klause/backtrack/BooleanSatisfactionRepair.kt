@@ -6,7 +6,6 @@ import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.bounding.hasDefaultNumericalSettings
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.ConditionedClauseExchange
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
@@ -22,14 +21,8 @@ internal class BooleanSatisfactionRepair(
     init {
         require(solver.problem.numIntVars == 0 && solver.problem.numRealVars == 0 &&
             solver.problem.factors.all { it is Clause } && !solver.problem.hasSymmetryBreaking)
-        require(params.componentFactory == null && params.lpConfig == null &&
+        require(params.exchangesOnlyConditionedClauses() && params.lpConfig == null &&
             params.lpPlan.hasDefaultNumericalSettings() && !params.effectiveIntegerRowLearning(solver.problem))
-        require(params.objectiveBoundSupplier == null && params.sharedIncumbents == null &&
-            params.objectiveLowerBoundSupplier == null &&
-            params.globalVarLowerSupplier == null && params.globalVarUpperSupplier == null &&
-            params.toleranceCheck == null && params.cutExchange == null &&
-            (params.clauseExchange == null || params.clauseExchange is ConditionedClauseExchange) &&
-            params.improvedSolutionSink == null && params.pooledIncumbents == null)
     }
 
     private val problem = solver.problem
