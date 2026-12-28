@@ -612,17 +612,14 @@ internal class IncrementalBitVectorOpComponent(
     }
 
     private fun bindBitEquality(target: IntArray, source: List<Int>, emit: (IntArray) -> Unit) {
-        val falseLit = trueLit xor 1
         for (i in target.indices) {
             val a = target[i]
             val b = source[i]
             if (a == b) continue
+            val equal = equalityWithConstant(trueLit, a, b)
             when {
                 a == (b xor 1) -> emit(IntArray(0))
-                b == trueLit -> emit(intArrayOf(a))
-                b == falseLit -> emit(intArrayOf(a xor 1))
-                a == trueLit -> emit(intArrayOf(b))
-                a == falseLit -> emit(intArrayOf(b xor 1))
+                equal != Lit.NONE -> emit(intArrayOf(equal))
                 else -> {
                     emit(intArrayOf(a xor 1, b))
                     emit(intArrayOf(a, b xor 1))
@@ -886,6 +883,15 @@ internal class IncrementalBitVectorOpComponent(
 
         fun testBit(value: BigInt, index: Int): Boolean = ((value shr index) % BIG_TWO) != BIG_ZERO
     }
+}
+
+// The literal of `a = b` when one of the two is constant, [one] being the true literal, or [Lit.NONE].
+internal fun equalityWithConstant(one: Int, a: Int, b: Int): Int = when {
+    a == one -> b
+    a == (one xor 1) -> b xor 1
+    b == one -> a
+    b == (one xor 1) -> a xor 1
+    else -> Lit.NONE
 }
 
 // The constant that [literal] has become at the root, where [trueLiteral] is the true one, or [literal] itself.
