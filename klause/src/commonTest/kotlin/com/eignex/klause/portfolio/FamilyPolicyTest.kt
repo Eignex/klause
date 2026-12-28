@@ -135,4 +135,35 @@ class FamilyPolicyTest {
 
         assertEquals(setOf(ArmFamily.Backtrack), List(100) { policy.choose(listOf(ArmFamily.Backtrack)) }.toSet())
     }
+
+    @Test
+    fun `local search without progress before an incumbent should record failures`() {
+        val policy = FamilyPolicy(Random(3))
+
+        repeat(8) { policy.record(ArmFamily.LocalSearch, progressed = false, plateau = false) }
+
+        assertTrue(choicesOf(policy, ArmFamily.Backtrack) > 800)
+    }
+
+    @Test
+    fun `partial local search progress before an incumbent should record matching failures`() {
+        val policy = FamilyPolicy(Random(3))
+
+        repeat(8) { policy.record(ArmFamily.LocalSearch, progressed = true, plateau = false, reward = 0.1) }
+
+        assertTrue(choicesOf(policy, ArmFamily.Backtrack) > 700)
+    }
+
+    @Test
+    fun `unobservable backtrack segments before an incumbent should not fade local search evidence`() {
+        val baseline = FamilyPolicy(Random(3))
+        val interleaved = FamilyPolicy(Random(3))
+        for (policy in listOf(baseline, interleaved)) {
+            repeat(6) { policy.record(ArmFamily.LocalSearch, progressed = false, plateau = false) }
+        }
+
+        repeat(12) { interleaved.record(ArmFamily.Backtrack, progressed = false, plateau = false) }
+
+        assertEquals(List(1_000) { baseline.choose(pair) }, List(1_000) { interleaved.choose(pair) })
+    }
 }
