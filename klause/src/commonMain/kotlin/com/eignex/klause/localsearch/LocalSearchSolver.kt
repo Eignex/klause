@@ -56,8 +56,11 @@ class LocalSearchSolver(
 ) : ResumableSolver<LocalSearchParams>,
     ResumableOptimizer<LocalSearchParams> {
 
-    internal var engine: LocalSearchEngine = LocalSearchEngine(
-        LocalSearchModel.of(problem),
+    internal var engine: LocalSearchEngine = newEngine(LocalSearchTuning.DEFAULT)
+        private set
+
+    private fun newEngine(tuning: LocalSearchTuning): LocalSearchEngine = LocalSearchEngine(
+        LocalSearchModel.of(problem, tuning.scheduleWindow),
         strategy = strategy,
         optimizeStrategy = optimizeStrategy,
         restartPolicy = restartPolicy,
@@ -66,8 +69,8 @@ class LocalSearchSolver(
         perMoveInvariants = perMoveInvariants,
         seedImplicitOnRestart = seedImplicitOnRestart,
         completion = completion,
+        tuning = tuning,
     )
-        private set
 
     internal fun withTuning(tuning: LocalSearchTuning): LocalSearchSolver {
         if (tuning == engine.tuning) return this
@@ -82,18 +85,7 @@ class LocalSearchSolver(
             seedImplicitOnRestart = seedImplicitOnRestart,
             completion = completion,
         )
-        copy.engine = LocalSearchEngine(
-            LocalSearchModel.of(problem, tuning.scheduleWindow),
-            strategy = strategy,
-            optimizeStrategy = optimizeStrategy,
-            restartPolicy = restartPolicy,
-            greedyRepairOnRestart = greedyRepairOnRestart,
-            definitionalSweep = definitionalSweep,
-            perMoveInvariants = perMoveInvariants,
-            seedImplicitOnRestart = seedImplicitOnRestart,
-            completion = completion,
-            tuning = tuning,
-        ).also { it.objectiveBound = engine.objectiveBound }
+        copy.engine = newEngine(tuning).also { it.objectiveBound = engine.objectiveBound }
         return copy
     }
 
