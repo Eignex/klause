@@ -11,18 +11,17 @@ import com.eignex.util.collections.IntHashSet
  * the driving `IntSet(intVar, newValue)`. The first contributor to pin an int variable owns it, so sibling factors
  * cannot propose conflicting shifts.
  */
-class ChannelingSink internal constructor(intVar: Int, newValue: Long) {
-    private val driver = Move.IntSet(intVar, newValue)
+class ChannelingSink internal constructor(private val intVar: Int, private val newValue: Long) {
     private var parts: ArrayList<Move>? = null
     private var extraPins: IntHashSet? = null
     private var indicatorFlips: IntHashSet? = null
 
     /** True iff [intVar] is already claimed, so a contributor must not change it. */
-    fun isPinned(intVar: Int): Boolean = intVar == driver.varId || extraPins?.contains(intVar) == true
+    fun isPinned(intVar: Int): Boolean = intVar == this.intVar || extraPins?.contains(intVar) == true
 
     /** Claim [intVar] so no later contributor shifts it again. */
     fun pin(intVar: Int) {
-        if (intVar == driver.varId) return
+        if (intVar == this.intVar) return
         val pins = extraPins ?: IntHashSet().also { extraPins = it }
         pins.add(intVar)
     }
@@ -30,7 +29,7 @@ class ChannelingSink internal constructor(intVar: Int, newValue: Long) {
     /** Append [move] as a part of the synthesized compound. */
     fun add(move: Move) {
         val moves = parts ?: ArrayList<Move>(CHANNELING_SINK_INITIAL_PARTS).also {
-            it.add(driver)
+            it.add(Move.IntSet(intVar, newValue))
             parts = it
         }
         moves.add(move)
@@ -72,7 +71,9 @@ class ChannelingSink internal constructor(intVar: Int, newValue: Long) {
         }
     }
 
-    internal fun toMove(): Move = parts?.let { Move.Compound(it) } ?: driver
+    internal fun compoundOrNull(): Move.Compound? = parts?.let { Move.Compound(it) }
+
+    internal fun toMove(): Move = compoundOrNull() ?: Move.IntSet(intVar, newValue)
 }
 
 // The value a 0/1 variable takes when `row`, an equality on it alone, evaluates to `truth`; null for any other row.
