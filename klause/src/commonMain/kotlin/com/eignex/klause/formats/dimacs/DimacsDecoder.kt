@@ -3,6 +3,7 @@
 package com.eignex.klause.formats.dimacs
 
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -24,24 +25,10 @@ internal fun lowerCnfDocument(
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     if (document.triviallyUnsat) return DeferredSourceOutcome.Refuted(document.semantics)
     val numVars = document.numBoolVars
-    val factors = Array<Factor>(document.clauses.size) { index ->
-        val clause = document.clauses[index]
-        if (cancellation.stoppedAfter(clause.size.toLong().coerceAtLeast(1L))) {
-            return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        }
-        validateClauseLiterals(clause, numVars, index)
-        Clause(clause)
-    }
+    val factors = clauseFactors(document.clauses, numVars, cancellation)
+        ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-    val problem = Problem(
-        numVars,
-        0,
-        emptyArray(),
-        factors,
-        settings = settings,
-        semantics = document.semantics,
-        skipFactorValidation = true,
-    )
+    val problem = clauseProblem(numVars, factors, settings, document.semantics)
     return DeferredSourceOutcome.Ready(SourceAttachment(problem))
 }
 
@@ -53,14 +40,8 @@ internal fun lowerWcnfDocument(
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     if (document.triviallyUnsat) return DeferredSourceOutcome.Refuted(document.semantics)
     val numVars = document.numOriginalBoolVars
-    val hardFactors = Array<Factor>(document.hardClauses.size) { index ->
-        val clause = document.hardClauses[index]
-        if (cancellation.stoppedAfter(clause.size.toLong().coerceAtLeast(1L))) {
-            return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        }
-        validateClauseLiterals(clause, numVars, index)
-        Clause(clause)
-    }
+    val hardFactors = clauseFactors(document.hardClauses, numVars, cancellation)
+        ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
     val softLiterals = ArrayList<IntArray>(document.softClauses.size)
     val softWeights = LongArrayList(document.softClauses.size)
     var fixedCost = document.fixedCost
@@ -86,15 +67,7 @@ internal fun lowerWcnfDocument(
         }
     }
     if (cancellation()) return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-    val problem = Problem(
-        numVars,
-        0,
-        emptyArray(),
-        hardFactors,
-        settings = settings,
-        semantics = document.semantics,
-        skipFactorValidation = true,
-    )
+    val problem = clauseProblem(numVars, hardFactors, settings, document.semantics)
     val weighted = WeightedClauseSource(
         problem,
         document.numOriginalBoolVars,
@@ -107,6 +80,29 @@ internal fun lowerWcnfDocument(
         exactObjectiveValue = weighted::evaluateCost,
     )
 }
+
+private fun clauseFactors(clauses: List<IntArray>, numVars: Int, cancellation: ExecutionControl): Array<Factor>? =
+    Array<Factor>(clauses.size) { index ->
+        val clause = clauses[index]
+        if (cancellation.stoppedAfter(clause.size.toLong().coerceAtLeast(1L))) return null
+        validateClauseLiterals(clause, numVars, index)
+        Clause(clause)
+    }
+
+private fun clauseProblem(
+    numVars: Int,
+    factors: Array<Factor>,
+    settings: ProblemSettings,
+    semantics: EffectiveSourceSemantics,
+): Problem = Problem(
+    numVars,
+    0,
+    emptyArray(),
+    factors,
+    settings = settings,
+    semantics = semantics,
+    skipFactorValidation = true,
+)
 
 private fun validateClauseLiterals(literals: IntArray, numBoolVars: Int, factorId: Int) {
     for (lit in literals) {
