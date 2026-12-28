@@ -336,15 +336,21 @@ class SolverInvocationTest {
         assertEquals(null, result.exactObjective)
     }
 
-    @Test
-    fun `an unbounded source should retain its termination without reporting an optimum`() {
-        val lines = "o 0\nv x0=0\ns UNBOUNDED"
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `an unbounded source should record a proven unbounded verdict`(captureSourceObjectives: Boolean) {
+        val lines = "o 0\nv x0=0\ns UNBOUNDED\n"
 
-        val result = SolverInvocation.invoke(listOf("sh", "-c", "printf '%s\\n' '$lines'"),
-            SolverInvocation.Dialect.PB_COMPETITION, captureSourceObjectives = true)
+        val result = SolverInvocation.invoke(
+            listOf("fake"),
+            SolverInvocation.Dialect.PB_COMPETITION,
+            captureSourceObjectives = captureSourceObjectives,
+            startProcess = { SolverInvocationFakeProcess("".byteInputStream(), stdout = lines) },
+        )
 
+        assertEquals(true, result.feasible)
         assertEquals("unbounded", result.stats["optimizationStatus"])
-        assertFalse(result.proven)
+        assertTrue(result.proven)
     }
 
     @Test
@@ -449,7 +455,7 @@ class SolverInvocationTest {
 
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
-    fun `a MiniZinc UNBOUNDED verdict should retain unbounded status without reporting an optimum`(
+    fun `a MiniZinc UNBOUNDED verdict should record a proven unbounded verdict`(
         withIncumbent: Boolean,
     ) {
         val lines = if (withIncumbent) {
@@ -467,7 +473,7 @@ class SolverInvocationTest {
 
         assertEquals(true, result.feasible)
         assertEquals("unbounded", result.stats["optimizationStatus"])
-        assertFalse(result.proven)
+        assertTrue(result.proven)
     }
 
     @Test
@@ -552,11 +558,17 @@ class SolverInvocationTest {
     }
 
     @Test
-    fun `SMT partial and unbounded objectives should remain distinct from proved optima`() {
-        for (status in listOf("best-found", "unbounded", "unknown", "satisfiable", "unrecognized")) {
+    fun `SMT partial objectives should remain distinct from proved verdicts`() {
+        for (status in listOf("best-found", "unknown", "satisfiable", "unrecognized")) {
             val r = SolverInvocation.invoke(
-                listOf("sh", "-c", "printf '%s\\n' '; objective=-1/3' 'sat' '; optimizationStatus=$status'"),
+                listOf("fake"),
                 SolverInvocation.Dialect.SMT_LIB,
+                startProcess = {
+                    SolverInvocationFakeProcess(
+                        "".byteInputStream(),
+                        stdout = "; objective=-1/3\nsat\n; optimizationStatus=$status\n",
+                    )
+                },
             )
 
             assertEquals(true, r.feasible, status)
@@ -566,11 +578,38 @@ class SolverInvocationTest {
         }
     }
 
-    @Test
-    fun `SMT optimization metadata alone should not prove an optimum`() {
-        val r = SolverInvocation.invoke(
-            listOf("sh", "-c", "printf '%s\\n' '; objective=7' '; optimizationStatus=optimal'"),
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `an SMT unbounded verdict should record a proven unbounded verdict`(withObjective: Boolean) {
+        val stdout = if (withObjective) {
+            "; objective=-1/3\nsat\n; optimizationStatus=unbounded\n"
+        } else {
+            "sat\n; optimizationStatus=unbounded\n"
+        }
+
+        val result = SolverInvocation.invoke(
+            listOf("fake"),
             SolverInvocation.Dialect.SMT_LIB,
+            startProcess = { SolverInvocationFakeProcess("".byteInputStream(), stdout = stdout) },
+        )
+
+        assertEquals(true, result.feasible)
+        assertEquals("unbounded", result.stats["optimizationStatus"])
+        assertTrue(result.proven)
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = ["optimal", "unbounded"])
+    fun `SMT optimization metadata alone should not prove a verdict`(status: String) {
+        val r = SolverInvocation.invoke(
+            listOf("fake"),
+            SolverInvocation.Dialect.SMT_LIB,
+            startProcess = {
+                SolverInvocationFakeProcess(
+                    "".byteInputStream(),
+                    stdout = "; objective=7\n; optimizationStatus=$status\n",
+                )
+            },
         )
 
         assertEquals(7.0, r.objective)
