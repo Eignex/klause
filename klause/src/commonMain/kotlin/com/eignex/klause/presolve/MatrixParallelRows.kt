@@ -22,7 +22,6 @@ import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
-import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.ceilDiv
 import com.eignex.util.numbers.compareTo
@@ -34,7 +33,6 @@ import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.signum
-import com.eignex.util.numbers.subExactOrNull
 import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
@@ -770,130 +768,6 @@ internal class MatrixParallelRows {
         return key to IntegralEntry(slot, droppable, fromMatrix, canonLo, canonHi)
     }
 
-    private fun reconcileIntegralBucket(
-        matrix: PresolveMatrix,
-        key: IntegralKey,
-        entries: MutableList<IntegralEntry>,
-        scan: PresolveScan,
-    ): Boolean {
-        if (entries.isEmpty()) return true
-        scan.charge(workWeight * entries.size)
-        if (scan.poll()) return false
-
-        val useWide = key.wideCoeffs != null || entries.any { it.lowerWide != null || it.upperWide != null }
-        if (!useWide) {
-            return reconcileLongIntegralBucket(matrix, key, entries, scan)
-        }
-        return reconcileWideIntegralBucket(matrix, key, entries, scan)
-    }
-
-    private fun reconcileLongIntegralBucket(
-        matrix: PresolveMatrix,
-        key: IntegralKey,
-        entries: MutableList<IntegralEntry>,
-        scan: PresolveScan,
-    ): Boolean {
-        var hasLo = false
-        var bestLo = Long.MIN_VALUE
-        var hasHi = false
-        var bestHi = Long.MAX_VALUE
-        var offerHasLo = false
-        var offerLo = Long.MIN_VALUE
-        var offerHasHi = false
-        var offerHi = Long.MAX_VALUE
-
-        var hasExcluded = false
-        for (e in entries) {
-            if (e.excluded) {
-                hasExcluded = true
-                continue
-            }
-            if (e.hasLower) {
-                if (!hasLo || e.lowerLong > bestLo) {
-                    hasLo = true
-                    bestLo = e.lowerLong
-                }
-                if (!e.droppable && (!offerHasLo || e.lowerLong > offerLo)) {
-                    offerHasLo = true
-                    offerLo = e.lowerLong
-                }
-            }
-            if (e.hasUpper) {
-                if (!hasHi || e.upperLong < bestHi) {
-                    hasHi = true
-                    bestHi = e.upperLong
-                }
-                if (!e.droppable && (!offerHasHi || e.upperLong < offerHi)) {
-                    offerHasHi = true
-                    offerHi = e.upperLong
-                }
-            }
-        }
-
-        // Tighten endpoints past excluded points and check contradictions.
-        if (hasExcluded) {
-            var progressed = true
-            while (progressed) {
-                progressed = false
-                for (e in entries) {
-                    if (!e.excluded) continue
-                    val pt = e.lowerLong
-                    if (hasLo && pt == bestLo) {
-                        val next = addExactOrNull(bestLo, 1L)
-                            ?: return reconcileWideIntegralBucket(matrix, key, entries, scan)
-                        bestLo = next
-                        progressed = true
-                    }
-                    if (hasHi && pt == bestHi) {
-                        val next = subExactOrNull(bestHi, 1L)
-                            ?: return reconcileWideIntegralBucket(matrix, key, entries, scan)
-                        bestHi = next
-                        progressed = true
-                    }
-                }
-            }
-        }
-
-        if (hasLo && hasHi && bestLo > bestHi) {
-            matrix.markInfeasible()
-            return true
-        }
-
-        // Drop implied or duplicate excluded rows.
-        if (hasExcluded) {
-            val seen = HashSet<Long>()
-            dropRows(matrix, entries, scan) { e ->
-                val pt = e.lowerLong
-                val implied = (hasLo && pt < bestLo) || (hasHi && pt > bestHi)
-                e.excluded && (!seen.add(pt) || implied) && e.droppable
-            }
-        }
-
-        return foldIntervals(
-            matrix, entries, scan,
-            stated = offerHasLo == hasLo && offerHasHi == hasHi && offerLo == bestLo && offerHi == bestHi,
-            matches = { e ->
-                e.hasLower == hasLo && (!hasLo || e.lowerLong == bestLo) &&
-                    e.hasUpper == hasHi && (!hasHi || e.upperLong == bestHi)
-            },
-        ) { keep ->
-            val lower = if (hasLo) bestLo else 0L
-            val upper = if (hasHi) bestHi else 0L
-            val mergedRow = MatrixRow.ofLong(
-                refs = key.refs,
-                coeffs = checkNotNull(key.longCoeffs),
-                hasLower = hasLo,
-                lower = lower,
-                hasUpper = hasHi,
-                upper = upper,
-                activator = LinearRow.ALWAYS,
-            )
-            rewriteIntegral(matrix, key, entries, keep, mergedRow, scan) { slot ->
-                IntegralEntry(slot, droppable = true, fromMatrixRow = true, hasLo, lower, hasHi, upper)
-            }
-        }
-    }
-
     // A row standing for a non-linear factor is replaced by a new matrix row.
     private inline fun rewriteIntegral(
         matrix: PresolveMatrix,
@@ -917,12 +791,16 @@ internal class MatrixParallelRows {
         indexedSlots.put(slot, SlotRecord.Bucketed(integralBuckets, key, updated))
     }
 
-    private fun reconcileWideIntegralBucket(
+    private fun reconcileIntegralBucket(
         matrix: PresolveMatrix,
         key: IntegralKey,
         entries: MutableList<IntegralEntry>,
         scan: PresolveScan,
     ): Boolean {
+        if (entries.isEmpty()) return true
+        scan.charge(workWeight * entries.size)
+        if (scan.poll()) return false
+
         var bestLo: BigInt? = null
         var bestHi: BigInt? = null
         var offerLo: BigInt? = null
