@@ -33,9 +33,6 @@ internal class MpsSourceNumber private constructor(
             else -> MpsSourceNumber(SourceNumber.of(value), projection)
         }
 
-        fun bound(value: BigFraction): MpsSourceNumber =
-            MpsSourceNumber(SourceNumber.of(value), value.toDouble(), literalBound = true)
-
         fun ieee(value: Double, literalBound: Boolean = false): MpsSourceNumber {
             require(value.isFinite()) { "MPS source number must be finite" }
             return MpsSourceNumber(SourceNumber.ofDouble(value), value, literalBound)

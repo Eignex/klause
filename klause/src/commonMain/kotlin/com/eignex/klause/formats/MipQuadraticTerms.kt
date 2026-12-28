@@ -1,28 +1,13 @@
 package com.eignex.klause.formats
 
-import com.eignex.klause.ir.LinearSourceExtension
 import com.eignex.klause.ir.LinearSourceProblem
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.QuadraticSourceProblem
-import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lowering.QuadraticSourceActivities
 import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.QuadraticSourceTerm
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
-
-internal fun LinearSourceVariable.captureSemiRange(
-    index: Int,
-    extensions: MutableList<LinearSourceExtension>,
-    error: (String) -> Nothing,
-): LinearSourceVariable {
-    if (lower == null || lower < SemanticRational.ZERO || (upper != null && upper < SemanticRational.ZERO)) {
-        error("invalid active bounds for semi-continuous column '$name'")
-    }
-    if (lower == SemanticRational.ZERO) return this
-    extensions += LinearSourceExtension.SemiRange(index, lower, upper)
-    return copy(lower = SemanticRational.ZERO)
-}
 
 // Resolve terms as the activity visits them so named matrices need no second, indexed copy.
 internal class MipQuadraticTerms<T>(
@@ -35,8 +20,8 @@ internal fun <T> LinearSourceProblem.captureMipQuadratics(
     terms: MipQuadraticTerms<T>,
     stop: ExecutionControl,
     foldDeclarations: Boolean,
-    functions: List<MipFunctionalConstraint>,
-    expressions: MipExpressionSections?,
+    functions: List<MipFunctionalConstraint> = emptyList(),
+    expressions: MipExpressionSections? = null,
 ): QuadraticSourceProblem? {
     if (stop()) return null
     val expansion = QuadraticSourceBuilder(this)

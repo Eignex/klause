@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.mps
 
-import com.eignex.klause.formats.MipExactSource
-import com.eignex.klause.formats.MipPreparedMetadata
+import com.eignex.klause.formats.prepare
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.NumericAuthority
 import com.eignex.klause.ir.ObjectiveSense
@@ -12,7 +11,6 @@ import com.eignex.klause.ir.SourceSemantics
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.source.DeferredSource
 import com.eignex.klause.solver.source.DeferredSourceOutcome
-import com.eignex.klause.solver.source.SourceAttachment
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.runtime.identityHash
 
@@ -320,51 +318,15 @@ class MpsModel internal constructor(
             MpsQuadraticResolution.Cancelled -> return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
             is MpsQuadraticResolution.Resolved -> resolved.sections
         }
-        return when {
-            semantics.relaxesFeasibility && (hasFunctionConstraints || sections != null) -> {
-                val captured = captureQuadraticSource(
-                    sections, semantics, cancellation,
-                    extensions?.functions.orEmpty(), extensions?.expressions,
-                ) ?: return DeferredSourceOutcome.Declined(
-                    if (cancellation()) TerminationReason.Cancelled else TerminationReason.Unsupported,
-                )
-                DeferredSourceOutcome.Ready(
-                    attachment = SourceAttachment(captured.source, settings),
-                    metadata = MipPreparedMetadata(rowNames, droppedCoefficients = captured.droppedCoefficients),
-                )
-            }
-            hasFunctionConstraints || sections != null -> prepareExact(sections, settings, cancellation)
-            else -> {
-                val captured = captureLinearSource(semantics, cancellation)
-                    ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-                DeferredSourceOutcome.Ready(
-                    attachment = SourceAttachment(captured.source, settings),
-                    metadata = MipPreparedMetadata(rowNames, droppedCoefficients = captured.droppedCoefficients),
-                )
-            }
+        // A copy may declare a tolerance that its parsed numbers cannot serve.
+        if (!semantics.relaxesFeasibility && (hasFunctionConstraints || sections != null)) {
+            resolveCapture(captureOverrides)
         }
-    }
-
-    private fun prepareExact(
-        sections: MpsQuadraticSections?,
-        settings: ProblemSettings,
-        cancellation: ExecutionControl,
-    ): DeferredSourceOutcome {
-        val policy = resolveCapture(captureOverrides)
-        val source = if (sections != null) {
-            captureQuadraticSource(sections, policy, cancellation, foldDeclarations = true)?.let {
-                MipExactSource(
-                    it.source.affine, it.source, rowNames, settings, cancellation, it.droppedCoefficients,
-                )
-            }
-        } else {
-            captureLinearSource(policy, cancellation)?.let {
-                MipExactSource(it.source, null, rowNames, settings, cancellation, it.droppedCoefficients)
-            }
-        } ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
-        return if (hasFunctionConstraints) {
-            source.prepareFunctions(extensions?.functions.orEmpty(), extensions?.expressions, sense)
-        } else source.prepareQuadratics(embeddedObjectiveSense)
+        val quadratics = sections?.let {
+            quadraticTerms(it, semantics, cancellation)
+                ?: return DeferredSourceOutcome.Declined(TerminationReason.Cancelled)
+        }
+        return parsedMip(semantics, cancellation).prepare(semantics, quadratics, rowNames, settings, cancellation)
     }
 
     internal fun sourceNumbers(): MpsSourceNumbers? {

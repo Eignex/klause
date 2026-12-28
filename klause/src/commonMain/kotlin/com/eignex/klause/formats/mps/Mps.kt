@@ -1,8 +1,11 @@
 package com.eignex.klause.formats.mps
 
 import com.eignex.klause.formats.FormatException
+import com.eignex.klause.formats.MipBinary64Terms
 import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipExpressionTree
+import com.eignex.klause.formats.MipTerms
+import com.eignex.klause.formats.MipWrittenTerms
 import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.formats.parseSignedDecimalDouble
 import com.eignex.klause.formats.parseUnsignedDecimal
@@ -11,7 +14,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.io.CharSource
 import com.eignex.util.io.StringCharSource
 import com.eignex.util.io.lineSequence
@@ -176,17 +178,11 @@ object Mps {
         }
     }
 
-    // Stores sparse coefficients in primitive arrays with insertion order preserved; falls back to an
-    // unboxed column->slot map only when columns appear out of monotonic order.
+    // A row keeps binary64 coefficients, or the written ones beside their projections.
     private class Row(val name: String, val type: RowType, keepDecimals: Boolean) {
-        private var indices: IntArray = emptyIntArray()
-        private var doubleCoeffs: DoubleArray = emptyDoubleArray()
-        private var exactCoeffs: Array<MpsSourceNumber?>? = if (keepDecimals) emptyArray() else null
-        var size: Int = 0
-            private set
-        private var maxCol: Int = -1
-        private var posByCol: MutableIntIntMap? = null
-        private var duplicateBinarySums: HashMap<Int, SourceNumber>? = null
+        val binary: MipBinary64Terms? = if (keepDecimals) null else MipBinary64Terms(merges = true)
+        val exact: MipWrittenTerms<MpsSourceNumber>? =
+            if (keepDecimals) MipWrittenTerms(MpsSourceNumber::plus) else null
 
         var rhsDouble: Double = 0.0
         var rhsExact: MpsSourceNumber = MpsSourceNumber.ZERO
@@ -195,97 +191,12 @@ object Mps {
         var rangeExact: MpsSourceNumber? = null
         var indicator: MpsIndicator? = null
 
-        fun addBinary(colIndex: Int, value: Double) {
-            val existing = findSlot(colIndex)
-            if (existing >= 0) {
-                mergeBinaryDuplicate(existing, value)
-                return
+        fun binaryTerms(): MipTerms.Binary64 {
+            val terms = checkNotNull(binary)
+            mpsErrorIf(terms.overflowed) {
+                "summed coefficient in row '$name' exceeds binary64; use zero feasibility tolerance"
             }
-            val slot = size
-            if (slot == indices.size) growBinary()
-            indices[slot] = colIndex
-            doubleCoeffs[slot] = value
-            size = slot + 1
-            posByCol?.put(colIndex, slot)
-            if (colIndex > maxCol) maxCol = colIndex
-        }
-
-        fun addExact(colIndex: Int, value: MpsSourceNumber) {
-            val existing = findSlot(colIndex)
-            if (existing >= 0) {
-                val arr = checkNotNull(exactCoeffs)
-                arr[existing] = checkNotNull(arr[existing]).plus(value)
-                return
-            }
-            val slot = size
-            if (slot == indices.size) growExact()
-            indices[slot] = colIndex
-            checkNotNull(exactCoeffs)[slot] = value
-            size = slot + 1
-            posByCol?.put(colIndex, slot)
-            if (colIndex > maxCol) maxCol = colIndex
-        }
-
-        fun toIndicesArray(): IntArray = when {
-            size == 0 -> emptyIntArray()
-            size == indices.size -> indices
-            else -> indices.copyOf(size)
-        }
-
-        fun toBinaryCoeffsArray(): DoubleArray {
-            if (size == 0) return emptyDoubleArray()
-            if (duplicateBinarySums != null) {
-                for (i in 0 until size) {
-                    mpsErrorIf(!doubleCoeffs[i].isFinite()) {
-                        "summed coefficient in row '$name' exceeds binary64; use zero feasibility tolerance"
-                    }
-                }
-            }
-            return if (size == doubleCoeffs.size) doubleCoeffs else doubleCoeffs.copyOf(size)
-        }
-
-        fun toExactCoeffsList(): List<MpsSourceNumber> {
-            val arr = checkNotNull(exactCoeffs)
-            return List(size) { checkNotNull(arr[it]) }
-        }
-
-        private fun findSlot(colIndex: Int): Int {
-            if (colIndex > maxCol) return -1
-            if (size > 0 && indices[size - 1] == colIndex) return size - 1
-            val map = posByCol ?: MutableIntIntMap(maxOf(8, size * 2)).also { built ->
-                for (i in 0 until size) built.put(indices[i], i)
-                posByCol = built
-            }
-            return map.getOrDefault(colIndex, -1)
-        }
-
-        private fun mergeBinaryDuplicate(slot: Int, value: Double) {
-            val sums = duplicateBinarySums ?: HashMap<Int, SourceNumber>().also { duplicateBinarySums = it }
-            val current = doubleCoeffs[slot]
-            val previous = sums[slot]
-            val added = SourceNumber.ofDouble(value)
-            // The first addition rounds two binary64 inputs once by itself. A later one rounds the exact sum once,
-            // even when an intermediate sum exceeds binary64.
-            if (previous == null) {
-                sums[slot] = SourceNumber.ofDouble(current) + added
-                doubleCoeffs[slot] = current + value
-            } else {
-                val sum = previous.toFraction() + added.toFraction()
-                sums[slot] = SourceNumber.of(sum)
-                doubleCoeffs[slot] = if (current == 0.0 && value == 0.0) current + value else sum.toDouble()
-            }
-        }
-
-        private fun growBinary() {
-            val nextCap = if (indices.isEmpty()) 4 else indices.size * 2
-            indices = indices.copyOf(nextCap)
-            doubleCoeffs = doubleCoeffs.copyOf(nextCap)
-        }
-
-        private fun growExact() {
-            val nextCap = if (indices.isEmpty()) 4 else indices.size * 2
-            indices = indices.copyOf(nextCap)
-            exactCoeffs = checkNotNull(exactCoeffs).copyOf(nextCap)
+            return terms.toTerms()
         }
     }
 
@@ -661,10 +572,10 @@ object Mps {
                 val value = parseDoubleNum(
                     line, fields.starts[i + 1], fields.ends[i + 1], "coefficient", marker = false,
                 )
-                row.addBinary(v.index, value)
+                checkNotNull(row.binary).add(v.index, value)
             } else {
                 val number = parseDecimal(fields.text(line, i + 1), "coefficient")
-                row.addExact(v.index, number)
+                checkNotNull(row.exact).add(v.index, number)
             }
             i += 2
         }
@@ -1019,20 +930,17 @@ object Mps {
         val constraints = ArrayList<MpsConstraint>(rows.size)
         for (row in rows) {
             if (row.type == RowType.OBJECTIVE || row.type == RowType.FREE) continue
-            val indices = row.toIndicesArray()
-            val coeffs = row.toBinaryCoeffsArray()
+            val terms = row.binaryTerms()
             val (lower, upper) = binaryBounds(row)
-            constraints += MpsConstraint(row.name, indices, coeffs, lower, upper, row.indicator)
+            constraints += MpsConstraint(
+                row.name, terms.columns, terms.coefficients, lower, upper, row.indicator,
+            )
         }
         val objective = if (objectiveRow == null) {
             MpsObjective("", emptyIntArray(), emptyDoubleArray(), 0.0)
         } else {
-            MpsObjective(
-                objectiveRow.name,
-                objectiveRow.toIndicesArray(),
-                objectiveRow.toBinaryCoeffsArray(),
-                -objectiveRow.rhsDouble,
-            )
+            val terms = objectiveRow.binaryTerms()
+            MpsObjective(objectiveRow.name, terms.columns, terms.coefficients, -objectiveRow.rhsDouble)
         }
         val origins = vars.map {
             if (it.explicitLower || it.explicitUpper) MpsRangeOrigin.PARSED else MpsRangeOrigin.IMPLICIT
@@ -1061,8 +969,9 @@ object Mps {
         val constraintBounds = ArrayList<Pair<MpsSourceNumber?, MpsSourceNumber?>>(rows.size)
         for (row in rows) {
             if (row.type == RowType.OBJECTIVE || row.type == RowType.FREE) continue
-            val indices = row.toIndicesArray()
-            val decimals = row.toExactCoeffsList()
+            val terms = checkNotNull(row.exact)
+            val decimals = terms.coefficients
+            val indices = terms.columns()
             val coeffs = DoubleArray(indices.size) { decimals[it].double }
             val sides = exactBounds(row)
             constraints += MpsConstraint(
@@ -1073,11 +982,11 @@ object Mps {
         }
         // An objective RHS `b` names a constant `-b` on the objective's value (it sits on the rhs side).
         val objectiveConstant = objectiveRow?.rhsExact?.negated() ?: MpsSourceNumber.ZERO
-        val objectiveDecimals = objectiveRow?.toExactCoeffsList().orEmpty()
+        val objectiveDecimals = objectiveRow?.exact?.coefficients.orEmpty()
         val objective = if (objectiveRow == null) {
             MpsObjective("", emptyIntArray(), emptyDoubleArray(), 0.0)
         } else {
-            val indices = objectiveRow.toIndicesArray()
+            val indices = checkNotNull(objectiveRow.exact).columns()
             val coeffs = DoubleArray(indices.size) { objectiveDecimals[it].double }
             MpsObjective(objectiveRow.name, indices, coeffs, objectiveConstant.double)
         }
