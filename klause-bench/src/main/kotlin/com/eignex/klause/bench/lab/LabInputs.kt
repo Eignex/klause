@@ -277,6 +277,9 @@ internal object LabInputs {
             actual.resolveSibling(CorpusFiles.plainPath(actual.fileName.toString()))
         }
         val relative = root.relativize(logical).invariantPath()
+        fun corpusCache() = if (root != source) accounting?.cache() ?: CorpusFetcher.cache() else null
+        fun benchInput(input: String, sha256: String?) =
+            BenchInput(input, if (root == source) BenchInputRoot.SOURCE else BenchInputRoot.CORPUS, role, sha256)
         fun declare(content: Path): BenchInput {
             val sha256 = if (Files.isRegularFile(content)) hash(content) else null
             if (expected != null) {
@@ -291,26 +294,15 @@ internal object LabInputs {
                 } else {
                     portableCorpusPath(logical.fileName.toString(), sha256)
                 }
-                val cache = if (root != source) accounting?.cache() ?: CorpusFetcher.cache() else null
+                val cache = corpusCache()
                 val staged = stage(root, stagedRelative, content, sha256, packed, cache)
                 if (cache != null) recordStaged(actual.toFile(), staged, cache, accounting)
-                return BenchInput(
-                    root.relativize(staged.path).invariantPath(),
-                    if (root == source) BenchInputRoot.SOURCE else BenchInputRoot.CORPUS,
-                    role,
-                    sha256,
-                )
+                return benchInput(root.relativize(staged.path).invariantPath(), sha256)
             }
             if (packed != null) {
-                val cache = if (root != source) accounting?.cache() ?: CorpusFetcher.cache() else null
-                copyVerified(content, logical, requireNotNull(sha256), cache = cache)
+                copyVerified(content, logical, requireNotNull(sha256), cache = corpusCache())
             }
-            return BenchInput(
-                relative,
-                if (root == source) BenchInputRoot.SOURCE else BenchInputRoot.CORPUS,
-                role,
-                sha256,
-            )
+            return benchInput(relative, sha256)
         }
         return if (packed == null) {
             declare(actual)

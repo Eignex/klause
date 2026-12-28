@@ -135,7 +135,6 @@ internal object MpsLpQuery {
         }
     }
 
-    @Suppress("SpreadOperator") // Java reflection requires varargs at the constructor boundary.
     private fun newOwner(
         problem: Problem,
         objective: LinearObjective,
@@ -146,26 +145,11 @@ internal object MpsLpQuery {
         val route = routeType.enumConstants.single { it.toString() == "NODE" }
         val sinkType = Class.forName("com.eignex.klause.stats.SolveStatsSink")
         val sink = sinkType.getConstructor(String::class.java, routeType).newInstance("mps-lp-query", route)
-        val type = Class.forName("com.eignex.klause.lp.bounding.LpEngine")
-        val constructor = type.constructors.single { it.parameterTypes.last().simpleName == "DefaultConstructorMarker" }
-        val count = constructor.parameterCount - 2
-        require(count in 5..31)
-        val values = arrayOfNulls<Any>(constructor.parameterCount)
-        values[0] = problem
-        values[1] = objective
-        values[2] = LpParams(plan, cancellation = token, solveBudgetMillis = 30_000, randomSeed = 3)
-        values[3] = sink
-        for (index in 4 until count) {
-            values[index] = when (constructor.parameterTypes[index]) {
-                Boolean::class.javaPrimitiveType -> false
-                Int::class.javaPrimitiveType -> 0
-                Long::class.javaPrimitiveType -> 0L
-                Double::class.javaPrimitiveType -> 0.0
-                else -> null
-            }
-        }
-        values[count] = ((1 shl 0) or (1 shl 1) or (1 shl 2) or (1 shl 3)).inv()
-        return (constructor.newInstance(*values) as AutoCloseable) to sink
+        val params = LpParams(plan, cancellation = token, solveBudgetMillis = 30_000, randomSeed = 3)
+        val owner = JointRayInspection.createWithDefaults(
+            "com.eignex.klause.lp.bounding.LpEngine", problem, objective, params, sink,
+        )
+        return (owner as AutoCloseable) to sink
     }
 
     private fun checkedRootBound(owner: AutoCloseable, token: ExecutionControl): Double {

@@ -282,31 +282,28 @@ internal object SourceEligibility {
                 manifest.identities.flatMap { it.inputs } + manifest.relations.flatMap { it.members } + committed,
         )
         val aliases = identities.aliases(inputs).map { it.path }.distinct().sorted() - inputs.map { it.path }.toSet()
+        fun report(status: Status, reasons: List<String>, exposures: List<Match> = emptyList()) =
+            CaseReport(id, inputs, status, reasons, exposures, aliases)
+
         val stored = manifest.exposures.filter { exposure ->
             exposure.inputs.size == inputs.size && exposure.inputs.all { other ->
                 inputs.any { it.role == other.role && it.packedSha256 == other.packedSha256 }
             }
         }
         if (stored.isNotEmpty()) {
-            return CaseReport(
-                id,
-                inputs,
+            return report(
                 Status.EXPOSED,
                 listOf("identical stored bytes were already used"),
                 stored.map { it.match("stored-bytes") },
-                aliases,
             )
         }
         val ambiguous = inputs.filter { identities.ambiguous(it) }
         if (ambiguous.isNotEmpty()) {
-            return CaseReport(
-                id,
-                inputs,
+            return report(
                 Status.UNRESOLVED,
                 ambiguous.map {
                     "${it.path} joins conflicting decoded identities ${identities.decoded(it).sorted().joinToString()}"
                 },
-                aliases = aliases,
             )
         }
         val related = manifest.relations.filter { relation -> relation.members.any { identities.same(inputs, it) } }
@@ -318,9 +315,7 @@ internal object SourceEligibility {
             }.map { it.match("${relation.kind}: ${relation.reason}") }
         }
         if (exposures.isNotEmpty()) {
-            return CaseReport(
-                id,
-                inputs,
+            return report(
                 Status.EXPOSED,
                 exposures.map { it.via }.distinct().map {
                     if (it == "decoded-identity") {
@@ -330,22 +325,18 @@ internal object SourceEligibility {
                     }
                 },
                 exposures.distinct(),
-                aliases,
             )
         }
         val touched = (inputs + identities.aliases(inputs) + related.flatMap { it.members })
             .map { it.collection }.toSortedSet()
         val reasons = unresolved(inputs, manifest, identities, touched)
         return if (reasons.isEmpty()) {
-            CaseReport(
-                id,
-                inputs,
+            report(
                 Status.ELIGIBLE,
                 listOf("no recorded exposure under complete coverage of ${touched.joinToString()}"),
-                aliases = aliases,
             )
         } else {
-            CaseReport(id, inputs, Status.UNRESOLVED, reasons, aliases = aliases)
+            report(Status.UNRESOLVED, reasons)
         }
     }
 
