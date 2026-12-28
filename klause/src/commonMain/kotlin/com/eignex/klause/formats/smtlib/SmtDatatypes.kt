@@ -189,6 +189,9 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
         return if (instance.sort.arguments.isEmpty()) name else "(as $name ${instance.sort.toSmtLib()})"
     }
 
+    fun constructorNames(sort: SmtSort): Set<String>? =
+        instance(sort)?.constructors?.map { polynomialSymbol(it.name) }?.toSet()
+
     fun instance(sort: SmtSort): SmtDatatypeInstance? {
         val named = sort as? SmtSort.Uninterpreted ?: return null
         val definition = definitions[polynomialSymbol(named.name)] ?: return null
