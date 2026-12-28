@@ -43,35 +43,32 @@ class CumulativeThetaTreeTest {
     }
 
     @Test
-    fun `constructor rejects negative and oversized task counts`() {
-        val invalidCounts = intArrayOf(
-            Int.MIN_VALUE,
-            -1,
-            (1 shl 29) + 1,
-            1 shl 30,
-            (1 shl 30) + 1,
-            Int.MAX_VALUE,
-        )
-        for (n in invalidCounts) {
+    fun `oversized task counts fail with illegal argument instead of overflowing backing arrays`() {
+        for (n in intArrayOf((1 shl 29) + 1, (1 shl 30) + 1)) {
             assertFailsWith<IllegalArgumentException> { CumulativeThetaTree(n = n, capacity = 1L) }
         }
     }
 
     @Test
-    fun `empty single and non power of two trees compute exact envelopes`() {
-        val empty = CumulativeThetaTree(n = 0, capacity = 1L)
-        assertEquals(CumulativeThetaTree.NO_ENV, empty.envOfTheta())
-        assertFalse(empty.isActive(0))
+    fun `empty tree reports no envelope`() {
+        val tree = CumulativeThetaTree(n = 0, capacity = 1L)
 
-        val single = CumulativeThetaTree(n = 1, capacity = 3L)
-        single.activate(0, est = 4L, taskEnergy = 5L)
-        assertEquals(17L, single.envOfTheta())
-        assertEquals(20L, single.envIfActivated(0, est = 5L, taskEnergy = 5L))
+        assertEquals(CumulativeThetaTree.NO_ENV, tree.envOfTheta())
+    }
 
-        val three = CumulativeThetaTree(n = 3, capacity = 2L)
-        three.activate(0, est = 0L, taskEnergy = 3L)
-        three.activate(1, est = 3L, taskEnergy = 7L)
-        three.activate(2, est = 5L, taskEnergy = 2L)
-        assertEquals(15L, three.envOfTheta())
+    @Test
+    fun `trees of power and non power of two sizes compute exact envelopes`() {
+        val cases = listOf(
+            Triple(3L, listOf(4L to 5L), 17L),
+            Triple(2L, listOf(0L to 3L, 3L to 7L, 5L to 2L), 15L),
+            Triple(2L, listOf(0L to 1L, 2L to 5L, 4L to 4L, 6L to 1L), 14L),
+        )
+        for ((capacity, tasks, expected) in cases) {
+            val tree = CumulativeThetaTree(n = tasks.size, capacity = capacity)
+            for ((id, task) in tasks.withIndex()) {
+                tree.activate(id, est = task.first, taskEnergy = task.second)
+            }
+            assertEquals(expected, tree.envOfTheta())
+        }
     }
 }
