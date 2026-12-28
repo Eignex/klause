@@ -5,14 +5,13 @@ import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
-import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
+import com.eignex.klause.lowering.literalFormula
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
@@ -48,9 +47,7 @@ private val polynomialProduct = Encoder(EncoderSupport.DIRECT) { view, encoding 
             )
             alternatives += member
             if (choices.hasGuards) {
-                val literal = choices.literalAt(index)
-                val variable = PolynomialRealFormula.BooleanVariable(SourceBoolId(Lit.variable(literal)))
-                val guard = if (Lit.isPositive(literal)) variable else PolynomialRealFormula.Not(variable)
+                val guard = literalFormula(choices.literalAt(index))
                 encoding.polynomial(
                     PolynomialRealFormula.And(
                         listOf(
