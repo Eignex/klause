@@ -251,7 +251,7 @@ internal object PairedAudit {
     }
 
     private fun retained(record: SolveRecord): SolveRecord = record.copy(
-        stats = emptyMap(),
+        stats = record.stats.filterKeys { it == "optimizationStatus" },
         attribution = emptyList(),
         finalWitness = null,
         stderr = null,
