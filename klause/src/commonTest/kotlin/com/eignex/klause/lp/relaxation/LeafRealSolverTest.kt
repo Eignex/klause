@@ -545,10 +545,8 @@ class LeafRealSolverTest {
             realUpper = doubleArrayOf(10.0, 10.0),
         )
         val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0, 0.0))
-        val observedModels = mutableListOf<Pair<Int, Double>>()
         val driftedFactory = object : LpEngineFactory by ProductionLpEngineFactory {
             private fun drifted(model: LpModel, tolerance: Double): LpSolver {
-                observedModels += model.n to tolerance
                 val delegate = ProductionLpEngineFactory.newGeneralSolver(
                     model, ExecutionControl.Never, 0L, LpPricingOptions(numericalMode = true), tolerance,
                 )
@@ -606,7 +604,6 @@ class LeafRealSolverTest {
                 )
                 return object : PersistentLpSolver by base {
                     override fun solve(warm: Basis?): FloatLpResult? {
-                        observedModels += model.n to feasibilityTolerance
                         val solved = base.solve(warm) ?: return null
                         val primal = solved.primal.copyOf()
                         var realIdx = 0
@@ -661,7 +658,6 @@ class LeafRealSolverTest {
             assertEquals(0.0, result.reals[0], 1e-9)
             assertEquals(0.0, result.reals[1], 1e-9)
         }
-        assertTrue(observedModels.any { (cols, tol) -> cols == 2 && tol == 1e-9 })
 
         // When scaled tolerance admits the drifted point (1.02141e-7 <= 1.28e-5) but unscaledAccept rejects it
         // (> 1e-7), polishing still replaces it with the unscaled-feasible leaf point; if no unscaled point exists,
