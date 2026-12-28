@@ -10,6 +10,9 @@ import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
 import com.eignex.klause.factor.arithmetic.RealFunction
+import com.eignex.klause.factor.bool.Cardinality
+import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
@@ -192,6 +195,17 @@ internal fun checkExactRealRelation(
         else Verification.Rejected("real factor $id refutes the assignment")
     }
     return checkExactRealRows(id, factor, point, cancellation)
+}
+
+// Whether sample satisfies a clause, cardinality or parity factor. Null for every other kind.
+internal fun Factor.booleanTruth(sample: Sample): Boolean? {
+    fun holds(literal: Int) = Lit.evaluate(literal, sample.boolValue(Lit.variable(literal)))
+    return when (this) {
+        is Clause -> literals.any(::holds)
+        is Cardinality -> literals.count(::holds) in min..max
+        is Xor -> literals.count(::holds) and 1 == targetParity
+        else -> null
+    }
 }
 
 internal fun checkExactRealRows(

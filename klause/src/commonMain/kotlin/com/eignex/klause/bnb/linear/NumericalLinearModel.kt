@@ -29,6 +29,7 @@ import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.ExactRealPoint
+import com.eignex.klause.solver.validation.booleanTruth
 import com.eignex.klause.solver.validation.statesStrictMargin
 import com.eignex.klause.solver.validation.strictMargin
 import com.eignex.klause.solver.validation.strictRowMargin
@@ -148,22 +149,8 @@ internal class NumericalLinearModel private constructor(
 
     // FlatZinc integer and Boolean rows are discrete, even when the float rows read a tolerance.
     fun checksDiscreteRows(sample: Sample, stop: ExecutionControl): Boolean {
-        for (clause in clauses) {
-            if (stop()) return false
-            if (clause.literals.none { Lit.evaluate(it, sample.boolValue(Lit.variable(it))) }) return false
-        }
-        for (cardinality in cardinalities) {
-            if (stop()) return false
-            val count = cardinality.literals.count { Lit.evaluate(it, sample.boolValue(Lit.variable(it))) }
-            if (count !in cardinality.min..cardinality.max) return false
-        }
-        for (xor in xors) {
-            if (stop()) return false
-            var parity = 0
-            for (literal in xor.literals) {
-                if (Lit.evaluate(literal, sample.boolValue(Lit.variable(literal)))) parity = parity xor 1
-            }
-            if (parity != xor.targetParity) return false
+        for (family in listOf(clauses, cardinalities, xors)) {
+            for (factor in family) if (stop() || factor.booleanTruth(sample) == false) return false
         }
         val point = ExactRealPoint(sample, checkNotNull(sample.exactReals))
         for (group in groups) {
