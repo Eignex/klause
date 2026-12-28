@@ -3,7 +3,7 @@ package com.eignex.klause.util
 // A set of small ids emptied in constant time: an id is marked while its stamp is the current generation.
 internal class GenerationMarks(size: Int) {
     private var stamps = IntArray(size)
-    private var generation = 1
+    internal var generation = 1
 
     fun ensureCapacity(size: Int) {
         if (stamps.size < size) stamps = stamps.copyOf(maxOf(size, stamps.size * 2))
