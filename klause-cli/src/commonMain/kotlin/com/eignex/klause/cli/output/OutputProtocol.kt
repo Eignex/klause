@@ -25,6 +25,10 @@ internal enum class Verdict {
     UNSATISFIABLE,
 
     UNKNOWN,
+    ;
+
+    // A solution stands beside every verdict but a refutation and an unknown one.
+    val hasWitness: Boolean get() = this != UNSATISFIABLE && this != UNKNOWN
 }
 
 // An unknown verdict covers causes that call for different responses (a longer budget, a different
