@@ -1948,35 +1948,27 @@ class FiniteBnbAdapterTest {
         }
         val lpConfig = LpConfig(LpEmphasis.DEFAULT)
 
-        FiniteBnbSearch(
-            problem = problem,
-            objective = objective,
-            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig, toleranceCheck = check),
-            lpConfig = lpConfig,
-            solveContext = LpSolveContext.finite(true),
-            readExternalBound = { Double.POSITIVE_INFINITY },
-        ).use { search ->
-            val opt = assertIs<MinimizeResult.Optimal>(
-                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
-            )
-            assertEquals(7.0, opt.objective, 1e-6)
-            assertTrue(check(opt.assignment))
-        }
-
-        FiniteBnbSearch(
-            problem = problem,
-            objective = objective,
-            params = BacktrackParams(randomSeed = 0L, lpConfig = lpConfig),
-            lpConfig = lpConfig,
-            solveContext = LpSolveContext.finite(false),
-            readExternalBound = { Double.POSITIVE_INFINITY },
-        ).use { search ->
-            val opt = assertIs<MinimizeResult.Optimal>(
-                search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
-            )
-            assertEquals(7.0, opt.objective, 1e-6)
-            assertNotNull(opt.assignment.exactReals)
-            assertTrue(check(opt.assignment))
+        for (numerical in listOf(true, false)) {
+            FiniteBnbSearch(
+                problem = problem,
+                objective = objective,
+                params = BacktrackParams(
+                    randomSeed = 0L,
+                    lpConfig = lpConfig,
+                    toleranceCheck = if (numerical) check else null,
+                ),
+                lpConfig = lpConfig,
+                solveContext = LpSolveContext.finite(numerical),
+                readExternalBound = { Double.POSITIVE_INFINITY },
+            ).use { search ->
+                val opt = assertIs<MinimizeResult.Optimal>(
+                    search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {},
+                    "numerical=$numerical",
+                )
+                assertEquals(7.0, opt.objective, 1e-6, "numerical=$numerical")
+                if (!numerical) assertNotNull(opt.assignment.exactReals)
+                assertTrue(check(opt.assignment), "numerical=$numerical")
+            }
         }
     }
 

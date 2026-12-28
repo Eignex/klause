@@ -366,7 +366,7 @@ class DifferencePropagationTest {
     }
 
     @Test
-    fun `real difference guard sweep should bound open buckets per pass and imply across targets`() {
+    fun `real difference guard sweep should bound open buckets per pass and resume from its cursor`() {
         // 74 open targets with non-violated edges plus a violated edge on the last target:
         // one sweep pass charges every non-violated open bucket against the 64-head budget,
         // so the last target is reached only when the next pass resumes from the saved cursor.
@@ -401,8 +401,10 @@ class DifferencePropagationTest {
             assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
             assertEquals(false, session.boolValue(violatedBool))
         }
+    }
 
-        // Multiple violated guards across distinct target buckets should all be implied in a single sweep pass.
+    @Test
+    fun `one real difference guard sweep should imply violated guards across distinct target buckets`() {
         val multiCount = 8
         val multiFactors = ArrayList<Linear>()
         for (i in 0 until multiCount) {

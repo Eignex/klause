@@ -49,8 +49,7 @@ import kotlin.test.assertTrue
 
 class PresolveMatrixCodecTest {
 
-    @Test
-    fun `round trip across all linear and nonlinear factor shapes returns original problem when unchanged`() {
+    private fun everyFactorShape(): Problem {
         val b0 = Lit.make(0, true)
         val nb1 = Lit.make(1, false)
         val b2 = Lit.make(2, true)
@@ -102,7 +101,7 @@ class PresolveMatrixCodecTest {
             Table(intArrayOf(0, 1), longArrayOf(0L, 1L, 1L, 0L)),
             AllDifferent(intArrayOf(0, 1, 2)),
         )
-        val problem = Problem.of(
+        return Problem.of(
             numBoolVars = 5,
             intBounds = IntBounds.fromModelBounds(longArrayOf(0L, 0L, 0L), longArrayOf(5L, 5L, 1L), null, null),
             factors = factors,
@@ -110,6 +109,11 @@ class PresolveMatrixCodecTest {
             realLower = doubleArrayOf(0.0, 0.0, 0.0),
             realUpper = doubleArrayOf(10.0, 10.0, 10.0),
         )
+    }
+
+    @Test
+    fun `round trip across all linear and nonlinear factor shapes returns original problem when unchanged`() {
+        val problem = everyFactorShape()
 
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem))
         assertFalse(matrix.modified)
@@ -118,11 +122,14 @@ class PresolveMatrixCodecTest {
         assertEquals(6, matrix.liveNonLinearCount)
         assertEquals(16, matrix.liveSlotCount)
 
-        // Unchanged matrix returns original Problem reference.
         val unchanged = assertNotNull(PresolveMatrixCodec.materialize(matrix))
         assertSame(problem, unchanged)
+    }
 
-        // Forced materialization rebuilds every MatrixRow cleanly with non-negative Boolean weights.
+    @Test
+    fun `forced materialization rebuilds every factor with positive weights and source limits`() {
+        val matrix = assertNotNull(PresolveMatrixCodec.load(everyFactorShape()))
+
         val rebuilt = assertNotNull(PresolveMatrixCodec.materialize(matrix, reuseUnmodifiedOrigins = false))
         assertEquals(16, rebuilt.numFactors)
         val rebuiltPb = rebuilt.factors.filterIsInstance<PseudoBoolean>().single()
@@ -404,7 +411,7 @@ class PresolveMatrixCodecTest {
     }
 
     @Test
-    fun `coalesced ReifiedCardinality materializes after fixed literal edit and mixed activator rejects`() {
+    fun `coalesced ReifiedCardinality materializes after fixed literal edit`() {
         val b0 = Lit.make(0, true)
         val b1 = Lit.make(1, true)
         val b2 = Lit.make(2, true)
@@ -425,10 +432,12 @@ class PresolveMatrixCodecTest {
         assertEquals(1, rebuilt.min)
         assertEquals(2, rebuilt.max)
         assertEquals(listOf(b0, b0, b1), rebuilt.literals.toList())
+    }
 
-        // Vacuous and contradictory reified two-sided Boolean intervals emit unit clauses on the activator.
+    @Test
+    fun `vacuous and contradictory reified boolean intervals materialize as unit clauses on the activator`() {
         val vacuousRow = MatrixRow.ofLong(
-            intArrayOf(Term.ofLit(b0), Term.ofLit(b1)),
+            intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofLit(Lit.make(1, true))),
             longArrayOf(2L, 1L),
             hasLower = true,
             lower = 0L,
@@ -440,7 +449,7 @@ class PresolveMatrixCodecTest {
         assertEquals(listOf(Lit.make(3, true)), vacuousFactor.literals.toList())
 
         val impossibleRow = MatrixRow.ofLong(
-            intArrayOf(Term.ofLit(b0), Term.ofLit(b1)),
+            intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofLit(Lit.make(1, true))),
             longArrayOf(2L, 1L),
             hasLower = true,
             lower = 4L,
@@ -450,10 +459,12 @@ class PresolveMatrixCodecTest {
         )
         val impossibleFactor = assertIs<Clause>(PresolveMatrixCodec.materializeRow(impossibleRow).single())
         assertEquals(listOf(Lit.make(3, false)), impossibleFactor.literals.toList())
+    }
 
-        // Single-sided activated mixed Bool+Int row preserves its activator in Linear.
+    @Test
+    fun `single sided activated mixed row materializes as an equivalent linear on its activator`() {
         val mixedActivated = MatrixRow.ofLong(
-            intArrayOf(Term.ofLit(b0), Term.ofIntVar(0)),
+            intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofIntVar(0)),
             longArrayOf(1L, 1L),
             hasLower = false,
             lower = 0L,
@@ -465,10 +476,12 @@ class PresolveMatrixCodecTest {
         assertEquals(Linear.Reification.EQUIVALENT, mixedFactor.reification)
         assertEquals(3, mixedFactor.activatorBoolVar)
         assertTrue(mixedFactor.executionCapabilities().propagation != PropagationCapability.UNSUPPORTED)
+    }
 
-        // Two-sided activated mixed Bool+Int interval cannot split into equivalent comparisons.
+    @Test
+    fun `two sided activated mixed interval cannot materialize as equivalent comparisons`() {
         val mixedActivatedRange = MatrixRow.ofLong(
-            intArrayOf(Term.ofLit(b0), Term.ofIntVar(0)),
+            intArrayOf(Term.ofLit(Lit.make(0, true)), Term.ofIntVar(0)),
             longArrayOf(1L, 1L),
             hasLower = true,
             lower = 1L,
