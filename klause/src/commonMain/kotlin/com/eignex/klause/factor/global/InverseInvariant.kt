@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.global.internals.ReginAugmentScratch
 import com.eignex.klause.factor.global.internals.reginTryAugment
 import com.eignex.klause.factor.violationChange
 import com.eignex.klause.localsearch.Invariant
@@ -214,10 +215,9 @@ internal class InverseInvariant(
         }
         val matchVar = IntArray(n) { -1 }
         val matchVal = IntArray(n) { -1 }
-        val visited = BooleanArray(n)
+        val scratch = ReginAugmentScratch(n, n)
         for (i in 0 until n) {
-            visited.fill(false)
-            if (!reginTryAugment(i, valuesPerVar, matchVar, matchVal, visited)) return false
+            if (!reginTryAugment(i, valuesPerVar, matchVar, matchVal, scratch, scratch.nextStamp())) return false
         }
         for (i in 0 until n) {
             val vid = matchVar[i]
