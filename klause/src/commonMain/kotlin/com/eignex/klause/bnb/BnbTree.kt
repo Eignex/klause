@@ -55,11 +55,7 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
     fun push(node: BnbNode) {
         if (count == heap.size) {
             heap = heap.copyOf(heap.size * 2)
-            if (primaryToExact.isNotEmpty()) {
-                val oldSize = primaryToExact.size
-                primaryToExact = primaryToExact.copyOf(heap.size)
-                primaryToExact.fill(-1, oldSize, heap.size)
-            }
+            if (primaryToExact.isNotEmpty()) growExactIndex()
         }
         val insertIdx = count
         heap[insertIdx] = node
@@ -114,29 +110,19 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
             globalDualBound = frontierMin
             improved = true
         }
-        if (count == 0) {
-            if (activeExactDualBound != null) {
-                val prev = globalExactDualBound
-                if (prev == null || activeExactDualBound > prev) {
-                    globalExactDualBound = activeExactDualBound
-                    improved = true
-                }
-            }
-        } else if (exactNodesCount == count) {
-            val allExact = activeExactDualBound != null || activeDualBound == Double.POSITIVE_INFINITY
-            if (allExact) {
+        val frontierMinExact = when {
+            count == 0 -> activeExactDualBound
+            exactNodesCount != count -> null
+            activeExactDualBound == null && activeDualBound != Double.POSITIVE_INFINITY -> null
+            else -> {
                 val openMinExact = exactBoundAt(exactToPrimary[0])
-                val frontierMinExact = if (activeExactDualBound != null && activeExactDualBound < openMinExact) {
-                    activeExactDualBound
-                } else {
-                    openMinExact
-                }
-                val prev = globalExactDualBound
-                if (prev == null || frontierMinExact > prev) {
-                    globalExactDualBound = frontierMinExact
-                    improved = true
-                }
+                activeExactDualBound?.takeIf { it < openMinExact } ?: openMinExact
             }
+        }
+        val prev = globalExactDualBound
+        if (frontierMinExact != null && (prev == null || frontierMinExact > prev)) {
+            globalExactDualBound = frontierMinExact
+            improved = true
         }
         return improved
     }
@@ -178,10 +164,7 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
         for (i in write until count) heap[i] = null
         if (pruned > 0) {
             count = write
-            val hadExact = exactNodesCount > 0
-            exactNodesCount = 0
-            for (i in (count / 2) - 1 downTo 0) siftDown(i)
-            if (hadExact) rebuildExactHeap()
+            restoreOrder(hasExact = exactNodesCount > 0)
         }
         return pruned
     }
@@ -196,13 +179,14 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
                 anyChanged = true
             }
         }
-        if (anyChanged) {
-            val hasExact = exactNodesCount > 0 || exactFloor != null
-            exactNodesCount = 0
-            for (i in (count / 2) - 1 downTo 0) siftDown(i)
-            if (hasExact) rebuildExactHeap()
-        }
+        if (anyChanged) restoreOrder(hasExact = exactNodesCount > 0 || exactFloor != null)
         return anyChanged
+    }
+
+    private fun restoreOrder(hasExact: Boolean) {
+        exactNodesCount = 0
+        for (i in (count / 2) - 1 downTo 0) siftDown(i)
+        if (hasExact) rebuildExactHeap()
     }
 
     fun clear() {
@@ -287,12 +271,14 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
 
     private fun exactBoundAt(primaryIdx: Int): BigFraction = checkNotNull(heap[primaryIdx]?.exactDualBound)
 
+    private fun growExactIndex() {
+        val oldSize = primaryToExact.size
+        primaryToExact = primaryToExact.copyOf(heap.size)
+        primaryToExact.fill(-1, oldSize, heap.size)
+    }
+
     private fun insertExact(primaryIdx: Int) {
-        if (primaryToExact.size < heap.size) {
-            val oldSize = primaryToExact.size
-            primaryToExact = primaryToExact.copyOf(heap.size)
-            primaryToExact.fill(-1, oldSize, heap.size)
-        }
+        if (primaryToExact.size < heap.size) growExactIndex()
         if (exactNodesCount == exactToPrimary.size) {
             val newCap = if (exactToPrimary.isEmpty()) 64 else exactToPrimary.size * 2
             exactToPrimary = exactToPrimary.copyOf(newCap)
