@@ -28,7 +28,7 @@ import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
 import com.eignex.klause.solver.pipeline.polynomial.DeepeningSolve
-import com.eignex.klause.solver.pipeline.polynomial.NonlinearRealWorkerAdapter.Companion.downgradeHeuristic
+import com.eignex.klause.solver.pipeline.polynomial.NonlinearRealWorkerAdapter.downgradeHeuristic
 import com.eignex.klause.solver.pipeline.polynomial.PolynomialAlnsSolve
 import com.eignex.klause.solver.pipeline.polynomial.WITNESS_ITERATIONS
 import com.eignex.klause.solver.pipeline.polynomial.solveDeepening
