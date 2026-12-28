@@ -119,7 +119,6 @@ internal class PolynomialProjection private constructor(
             nonzeroVariables: Set<Int> = emptySet(),
             nonzeroPolynomials: List<Polynomial> = emptyList(),
             onElimination: ((Int, List<Polynomial>, Polynomial?) -> Unit)? = null,
-            onRootSection: () -> Unit = {},
             subresultantCache: ProjectionSubresultantCache? = null,
             onSection: () -> Unit = {},
         ): Iterator<PolynomialProjection?> = sequence {
@@ -200,10 +199,7 @@ internal class PolynomialProjection private constructor(
                     if (variable in polynomial.variables) top.add(polynomial) else lower.add(polynomial)
                 }
                 levels[level] = if (section == null) top.toList() else emptyList()
-                if (root != null) {
-                    roots[level] = root
-                    onRootSection()
-                }
+                if (root != null) roots[level] = root
                 if (section != null) {
                     sections[level] = section.replacement
                     val rewritten = HashMap<Polynomial, Polynomial>()

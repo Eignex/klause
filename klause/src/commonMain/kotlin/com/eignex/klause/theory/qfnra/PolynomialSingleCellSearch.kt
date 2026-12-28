@@ -266,7 +266,7 @@ private class SingleCellCadSolver(
             if (chosen != null) {
                 return assign(level, chosen)
             }
-            return explainEquationalConflict(level, eq, eqSpec, eqRoots, rejectors)
+            return explainEquationalConflict(level, eq, eqSpec, rejectors)
         }
         val trial = tryQuickRationalSamples(level, atoms, activeLearned)
         if (trial != null) {
@@ -1042,7 +1042,6 @@ private class SingleCellCadSolver(
         level: Int,
         eq: ActiveAtom,
         eqSpec: SpecializedPoly,
-        @Suppress("UNUSED_PARAMETER") eqRoots: List<AlgebraicReal>,
         rejectors: Array<RootRejector?>,
     ): Int {
         val coreSet = IntArrayList()
