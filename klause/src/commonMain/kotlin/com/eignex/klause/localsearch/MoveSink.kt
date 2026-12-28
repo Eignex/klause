@@ -235,6 +235,15 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
         addElementPreservingVariant(state) { compound ?: Move.IntSet(varId, newValue) }
     }
 
+    internal fun addChannelingRealSet(state: LocalSearchState, varId: Int, newValue: Double) {
+        val ops = state.realOperators
+        if (ops != null && ops.isDefined(varId)) {
+            ops.proposeInverseRepairs(state, varId, newValue, this)
+            return
+        }
+        addRealSet(varId, newValue)
+    }
+
     internal fun addChannelingCompound(state: LocalSearchState, parts: List<Move>) {
         addCompound(parts)
         if (parts.isNotEmpty()) {

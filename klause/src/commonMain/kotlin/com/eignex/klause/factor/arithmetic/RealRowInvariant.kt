@@ -440,7 +440,7 @@ internal class FloatLinearInvariant private constructor(
     private fun proposeRealStep(state: LocalSearchState, r: Int, c: Double, shift: Double, sink: MoveSink) {
         val cur = state.assignment.realValue(r)
         val target = (cur + shift / c).coerceIn(state.problem.realLower[r], state.problem.realUpper[r])
-        if (target.isFinite() && target != cur) sink.addRealSet(r, target)
+        if (target.isFinite() && target != cur) sink.addChannelingRealSet(state, r, target)
     }
 
     private fun proposeIntStep(state: LocalSearchState, v: Int, c: Double, shift: Double, sink: MoveSink) {

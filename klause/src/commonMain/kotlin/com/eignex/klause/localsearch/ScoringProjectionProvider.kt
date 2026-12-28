@@ -99,8 +99,8 @@ object BuiltInScoringProjectionProvider : ScoringProjectionProvider {
         is Product -> if (factor.isInteger) graded else heuristic
         is Power -> if (factor.base is Power.Coordinate.Integer) graded else heuristic
         is ObjectiveBoundFactor -> heuristic
-        is RealFiniteDomain -> if (factor.size == 0) emptyDomain else continuous
-        is RealFunction -> continuous
+        is RealFiniteDomain -> if (factor.size == 0) emptyDomain else heuristic
+        is RealFunction -> heuristic
         is GaussianXor -> redundant
         is SymmetryHandling -> symmetry
         is Table, is ConflictTable, is RootedTree, is Mdd, is Regular, is SparseRegular, is GlobalCardinality,

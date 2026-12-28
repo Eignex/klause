@@ -133,7 +133,7 @@ class FactorExecutionCapabilitiesTest {
             Product.mixed(0, 0, 1) to continuousLp,
             Product.real(0, 0, 1) to continuous,
             RealFiniteDomain(0, doubleArrayOf()) to emptyDomain,
-            RealFiniteDomain(0, doubleArrayOf(0.125, 0.375)) to inert,
+            RealFiniteDomain(0, doubleArrayOf(0.125, 0.375)) to continuous,
             Power(
                 Power.Coordinate.Real(SourceRealId(0)),
                 2,
@@ -171,7 +171,7 @@ class FactorExecutionCapabilitiesTest {
                 filtering,
             AllDifferent(List(2) { AllDifferent.Operand(intArrayOf(Term.ofRealVar(it)), listOf(BigFraction.ONE)) }) to
                 continuous,
-            RealFunction(RealFunction.Kind.EXP, 0, 1) to inert,
+            RealFunction(RealFunction.Kind.EXP, 0, 1) to continuous,
             Power(0, 2, 1) to domain,
             Power(Power.Coordinate.Real(SourceRealId(0)), 1, Power.Coordinate.Real(SourceRealId(1))) to continuousLp,
             Product.real(0, 1, 2, 0, doubleArrayOf(1.0)) to continuousLp,

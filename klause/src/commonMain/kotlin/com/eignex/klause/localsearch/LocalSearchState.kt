@@ -166,8 +166,14 @@ class LocalSearchState private constructor(
     internal val realDefinitions: RealLinearDefinitions? =
         RealLinearDefinitions.detect(problem, projection, factors)
 
+    internal var realOperators: RealOperatorDefinitions? = null
+
     // The factor whose maintained definition computes real column `r`, or -1 when the walk moves it.
-    internal fun realDefiningFactor(r: Int): Int = realDefinitions?.definingFactor(r) ?: -1
+    internal fun realDefiningFactor(r: Int): Int {
+        val linear = realDefinitions?.definingFactor(r) ?: -1
+        if (linear >= 0) return linear
+        return realOperators?.definingFactor(r) ?: -1
+    }
 
     internal var phaseTimer: LocalSearchPhaseTimer? = null
     internal var inspectionWork: WorkMeter? = null

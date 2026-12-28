@@ -130,29 +130,31 @@ internal class LocalSearchEngine(
     internal var sharedRootLpPoint: SharedRootLpPoint? = null
 
     // Every restart call site gets the same post-randomization seeding, sweep and recompute.
-    internal val restarts: RestartPolicy = if (definitionalSweep == null && !seedImplicitOnRestart) {
-        configuredRestart
-    } else {
-        object : RestartPolicy {
-            override fun shouldRestart(stepsSinceLastRestart: Int): Boolean =
-                configuredRestart.shouldRestart(stepsSinceLastRestart)
+    internal val restarts: RestartPolicy =
+        if (definitionalSweep == null && !seedImplicitOnRestart && problem.numRealVars == 0) {
+            configuredRestart
+        } else {
+            object : RestartPolicy {
+                override fun shouldRestart(stepsSinceLastRestart: Int): Boolean =
+                    configuredRestart.shouldRestart(stepsSinceLastRestart)
 
-            override fun onLocalOptimum(state: LocalSearchState, sample: Sample, objective: Double) =
-                configuredRestart.onLocalOptimum(state, sample, objective)
+                override fun onLocalOptimum(state: LocalSearchState, sample: Sample, objective: Double) =
+                    configuredRestart.onLocalOptimum(state, sample, objective)
 
-            override fun onFeasibleStall(state: LocalSearchState, sample: Sample, objective: Double) =
-                configuredRestart.onFeasibleStall(state, sample, objective)
+                override fun onFeasibleStall(state: LocalSearchState, sample: Sample, objective: Double) =
+                    configuredRestart.onFeasibleStall(state, sample, objective)
 
-            override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
-                val anchored = isAnchoredRestart(bestSoFar)
-                configuredRestart.restart(state, bestSoFar)
-                val seeded = !anchored && seedImplicitOnRestart
-                if (seeded) state.seedImplicitFeasible()
-                sweepDefinitions(state)
-                if (seeded || definitionalSweep != null) state.recompute()
+                override fun restart(state: LocalSearchState, bestSoFar: Sample?) {
+                    val anchored = isAnchoredRestart(bestSoFar)
+                    configuredRestart.restart(state, bestSoFar)
+                    val seeded = !anchored && seedImplicitOnRestart
+                    if (seeded) state.seedImplicitFeasible()
+                    sweepDefinitions(state)
+                    state.realOperators?.sweep(state)
+                    if (seeded || definitionalSweep != null || state.realOperators != null) state.recompute()
+                }
             }
         }
-    }
 
     private fun isAnchoredRestart(bestSoFar: Sample?): Boolean = when (configuredRestart) {
         is FixedCadenceRestart, is LubyRestart -> false
@@ -167,6 +169,7 @@ internal class LocalSearchEngine(
     private fun prepareAssignment(state: LocalSearchState) {
         if (seedImplicitOnRestart) state.seedImplicitFeasible()
         sweepDefinitions(state)
+        state.realOperators?.sweep(state)
     }
 
     private suspend fun <T> SequenceScope<T?>.initialRestart(
@@ -177,7 +180,10 @@ internal class LocalSearchEngine(
         // These reset policies start from an unanchored random draw; scoring before the sweep is redundant.
         val randomDraw = configuredRestart is FixedCadenceRestart || configuredRestart is AdaptivePerturbationRestart ||
             configuredRestart is IteratedLocalSearchRestart || configuredRestart is LubyRestart
-        if (!randomDraw || (!slicedInitialization(checkpoint) && definitionalSweep == null && !seedImplicitOnRestart)) {
+        if (!randomDraw ||
+            (!slicedInitialization(checkpoint) && definitionalSweep == null && !seedImplicitOnRestart &&
+                state.realOperators == null)
+        ) {
             restarts.restart(state, bestSoFar = null)
             return
         }
@@ -301,6 +307,7 @@ internal class LocalSearchEngine(
     ) {
         if (seedImplicitOnRestart) prepareSteps(state.seeding.seedSteps(state), params, checkpoint)
         sweepDefinitionSteps(state, params, checkpoint)
+        state.realOperators?.sweep(state)
     }
 
     private suspend fun <T> SequenceScope<T?>.sweepDefinitionSteps(
@@ -319,6 +326,7 @@ internal class LocalSearchEngine(
         seed: Long,
         checkpoint: LocalSearchCheckpoint?,
         timing: LocalSearchPhaseTimer?,
+        installRealOperators: Boolean = true,
     ): LocalSearchState {
         val prepared = preparedProjection(params, checkpoint)
         val state = preparedValue(
@@ -326,6 +334,9 @@ internal class LocalSearchEngine(
             params,
             checkpoint,
         )
+        if (installRealOperators && problem.numRealVars > 0) {
+            state.realOperators = RealOperatorDefinitions.detect(problem, state.realDefinitions)
+        }
         state.phaseTimer = timing
         state.inspectionWork = checkpoint
         state.chargeFactorRefreshes = params.cancellation.workScheduled
@@ -626,7 +637,7 @@ internal class LocalSearchEngine(
     ): LocalSearchState = timing.inPhase("seeding") {
         val seed = params.randomSeed ?: Random.Default.nextLong()
         val state = timing.inPhase("preparation") {
-            newState(params, effectiveAssumptions, seed, checkpoint, timing)
+            newState(params, effectiveAssumptions, seed, checkpoint, timing, installRealOperators = scorer == null)
         }
         warm?.let { prepareSteps(it.applySteps(state), params, checkpoint) }
         // A reused policy may still hold an incumbent of another arity from a previous solve.

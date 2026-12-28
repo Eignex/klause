@@ -4,6 +4,9 @@ import com.eignex.klause.factor.arithmetic.Abs
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
+import com.eignex.klause.factor.arithmetic.RealFunction
+import com.eignex.klause.factor.arithmetic.derivativeRealFunction
+import com.eignex.klause.factor.arithmetic.evaluateRealFunction
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
 import com.eignex.util.arrays.emptyIntArray
@@ -39,8 +42,24 @@ internal abstract class ComputedReal(val result: Int, val operands: IntArray) {
             is Abs -> if (factor.isReal) AbsoluteReal(factor.operand, factor.result) else null
             is ArrayMinMax -> if (factor.isReal) ExtremeReal(factor) else null
             is Element -> if (factor.isReal) SelectedReal(factor) else null
+            is RealFunction -> ElementaryReal(factor)
             else -> null
         }
+    }
+}
+
+private class ElementaryReal(private val factor: RealFunction) :
+    ComputedReal(factor.result, factor.arguments) {
+    override fun value(state: LocalSearchState, reals: RealReader): Double {
+        val a0 = reals.at(operands[0])
+        val a1 = if (operands.size > 1) reals.at(operands[1]) else 0.0
+        return evaluateRealFunction(factor.kind, a0, a1)
+    }
+
+    override fun slope(state: LocalSearchState, k: Int): Double {
+        val a0 = state.assignment.realValue(operands[0])
+        val a1 = if (operands.size > 1) state.assignment.realValue(operands[1]) else 0.0
+        return derivativeRealFunction(factor.kind, k, a0, a1)
     }
 }
 
