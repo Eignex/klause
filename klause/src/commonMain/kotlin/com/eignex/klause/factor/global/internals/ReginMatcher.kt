@@ -13,7 +13,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntLongMap
-import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
 
 internal fun interface ReginDeletionMirror {
@@ -105,7 +104,6 @@ private fun reginFallbackFilter(
 
     val matchVar = IntArray(n) { -1 }
     val matchVal = IntArray(numValues) { -1 }
-    val visited = BooleanArray(numValues)
     // Warm start from the previous matching's surviving edges: pruning is matching-independent, so this
     // changes speed, not results.
     if (cache != null) {
@@ -134,34 +132,15 @@ private fun reginFallbackFilter(
         }
     }
     if (!reginHopcroftKarp(n, valuesPerVar, matchVar, matchVal, IntArray(n), IntArray(n))) {
-        for (i in 0 until n) {
-            if (matchVar[i] != -1) continue
-            for (j in visited.indices) visited[j] = false
-            reginTryAugment(i, valuesPerVar, matchVar, matchVal, visited)
-            // The visited values' occupants and i form a Hall violator: their domains lie within those values.
-            val hall = IntArrayList()
-            hall.add(filteredVars[i])
-            for (vid in 0 until numValues) {
-                if (visited[vid] && matchVal[vid] >= 0) hall.add(filteredVars[matchVal[vid]])
-            }
-            return hall.toIntArray()
-        }
+        return reginHallViolator(valuesPerVar, matchVar, matchVal, filteredVars)
     }
 
-    // Matched value→var, unmatched var→value; variables are nodes 0 until n, values after.
     val total = n + numValues
     val (adj, radj) = cache?.graph?.buffers(total)
         ?: (Array(total) { IntArrayList() } to Array(total) { IntArrayList() })
-    for (i in 0 until n) {
-        for (vid in valuesPerVar[i]) {
-            if (matchVar[i] == vid) {
-                adj[n + vid].add(i)
-                radj[i].add(n + vid)
-            } else {
-                adj[i].add(n + vid)
-                radj[n + vid].add(i)
-            }
-        }
+    forEachMatchedArc(n, valuesPerVar, { matchVar[it] }) { from, to ->
+        adj[from].add(to)
+        radj[to].add(from)
     }
 
     val reachedFromFree = ReginReachability(n, total)
@@ -169,11 +148,7 @@ private fun reginFallbackFilter(
     val sccId = state.reginTarjanScc(adj, total)
 
     // An unmatched edge in a different SCC and unreachable from a free value is in no maximum matching.
-    val sccHallVars = MutableIntObjectMap<IntArray>()
-    val hallReasons = HashMap<Int, IntArray?>()
-    fun hallVarsFor(valNode: Int): IntArray = sccHallVars.getOrPut(sccId[valNode]) {
-        reachedFromFree.hall(valNode, adj, filteredVars)
-    }
+    val cuts = ReginHallCuts(state, filteredVars, reachedFromFree, adj, premises, mirror = null)
     for (i in 0 until n) {
         for (vid in valuesPerVar[i]) {
             if (matchVar[i] == vid) continue
@@ -182,13 +157,8 @@ private fun reginFallbackFilter(
             val valNode = n + vid
             if (sccId[i] == sccId[valNode]) continue
             if (reachedFromFree[valNode]) continue
-            val hall = hallVarsFor(valNode)
-            val ant = hallReasons.getOrPut(sccId[valNode]) { hallReason(state, hall, premises) }
-            if (!state.excludeIntValue(filteredVars[i], value, ant)) {
-                val withI = hall.copyOf(hall.size + 1)
-                withI[hall.size] = filteredVars[i]
-                return withI
-            }
+            val conflict = cuts.exclude(i, value, valNode, sccId[valNode])
+            if (conflict != null) return conflict
         }
     }
     if (cache != null) {
@@ -401,6 +371,42 @@ internal fun reginHopcroftKarp(
     }
     for (i in 0 until n) if (matchVar[i] == -1) return false
     return true
+}
+
+// After a failed `reginHopcroftKarp`, the first unmatched variable and the occupants of every value its search visits:
+// their domains lie within those values. Positions are mapped through `vars` when given.
+internal fun reginHallViolator(
+    valuesPerVar: Array<IntArray>,
+    matchVar: IntArray,
+    matchVal: IntArray,
+    vars: IntArray? = null,
+): IntArray {
+    val first = matchVar.indexOf(-1)
+    val visited = BooleanArray(matchVal.size)
+    reginTryAugment(first, valuesPerVar, matchVar, matchVal, visited)
+    val hall = IntArrayList()
+    hall.add(vars?.get(first) ?: first)
+    for (vid in visited.indices) {
+        val holder = matchVal[vid]
+        if (visited[vid] && holder >= 0) hall.add(vars?.get(holder) ?: holder)
+    }
+    return hall.toIntArray()
+}
+
+// The matching graph's arcs in row order: matched value→var, unmatched var→value. Variables are nodes 0 until n and
+// value ids the nodes after them.
+internal inline fun forEachMatchedArc(
+    n: Int,
+    valuesPerVar: Array<IntArray>,
+    matched: (Int) -> Int,
+    arc: (from: Int, to: Int) -> Unit,
+) {
+    for (i in 0 until n) {
+        val own = matched(i)
+        for (vid in valuesPerVar[i]) {
+            if (vid == own) arc(n + vid, i) else arc(i, n + vid)
+        }
+    }
 }
 
 // Marks a dead-ended variable so a later free variable in the same phase skips it.
