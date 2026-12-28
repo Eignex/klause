@@ -2,6 +2,7 @@ package com.eignex.klause.bench.profile
 
 import com.eignex.klause.bench.metric.InstalledBuild
 import com.eignex.klause.bench.metric.sha256
+import com.eignex.klause.bench.profile.NumericalResidualProfile.call
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.util.ExecutionControl
@@ -202,14 +203,6 @@ internal object ExactFeasibilityCapture {
             put("candidateDenseCells", projected.toLong() * (n.toLong() + 2L * projected + 1))
             put("projectionApplied", false)
         }
-    }
-
-    private fun call(owner: Any, name: String, vararg arguments: Any?): Any? {
-        val methods = owner.javaClass.methods.filter {
-            it.name.substringBefore('$') == name && it.parameterCount == arguments.size
-        }
-        val method = methods.singleOrNull() ?: error("ambiguous or missing ${owner.javaClass.name}.$name")
-        return method.invoke(owner, *arguments)
     }
 
     private fun launch(args: Array<String>, out: File) {
