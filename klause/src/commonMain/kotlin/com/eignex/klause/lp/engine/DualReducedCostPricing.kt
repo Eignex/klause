@@ -87,46 +87,13 @@ internal class DualReducedCostPricing(
             return
         }
 
-        val dense = touched < 0
-        val columnCount = if (dense) status.size else touched
-        work.add(columnCount.toLong() + 2L * row.count)
+        work.add((if (touched < 0) status.size else touched).toLong() + 2L * row.count)
         var maxBasicLeak = 0.0
         var maxColumnDrift = 0.0
         val cacheValues = cache.values
-        if (dense) {
-            for (column in status.indices) {
-                if (column == leaving || column == entering) continue
-                val entry = entries[column]
-                if (entry == 0.0) continue
+        forEachPivotEntry(touched) { column, entry ->
+            if (column != leaving && column != entering) {
                 val change = step * entry
-                if (!change.isFinite()) return clear()
-                if (status[column] == VarStatus.BASIC) {
-                    val absChange = abs(change)
-                    if (absChange > maxBasicLeak * stepScale) {
-                        maxBasicLeak = absChange / stepScale
-                        if (baseDrift + maxBasicLeak + maxColumnDrift > remainingDrift) return clear()
-                    }
-                } else if (cache.contains(column)) {
-                    val value = cacheValues[column]
-                    val reduced = value - change
-                    if (!reduced.isFinite()) return clear()
-                    if (change != 0.0) {
-                        val scale = maxOf(1.0, abs(reduced))
-                        val numer = maxOf(abs(value), abs(change)) * ROUNDING_MARGIN
-                        if (numer > maxColumnDrift * scale) {
-                            maxColumnDrift = numer / scale
-                            if (baseDrift + maxBasicLeak + maxColumnDrift > remainingDrift) return clear()
-                        }
-                    }
-                    cacheValues[column] = reduced
-                }
-            }
-        } else {
-            val touchedCols = workspace.touchedColumns
-            for (i in 0 until touched) {
-                val column = touchedCols[i]
-                if (column == leaving || column == entering) continue
-                val change = step * entries[column]
                 if (!change.isFinite()) return clear()
                 if (status[column] == VarStatus.BASIC) {
                     val absChange = abs(change)
@@ -175,6 +142,19 @@ internal class DualReducedCostPricing(
         cache.set(entering, 0.0)
         accumulatedDrift += baseDrift + maxBasicLeak + maxOf(maxColumnDrift, maxDualDrift)
         updates++
+    }
+
+    private inline fun forEachPivotEntry(touched: Int, action: (column: Int, entry: Double) -> Unit) {
+        val entries = workspace.pivotRowEntries
+        if (touched < 0) {
+            for (column in status.indices) {
+                val entry = entries[column]
+                if (entry != 0.0) action(column, entry)
+            }
+        } else {
+            val touchedColumns = workspace.touchedColumns
+            for (i in 0 until touched) action(touchedColumns[i], entries[touchedColumns[i]])
+        }
     }
 
     private class Columns(size: Int) {
