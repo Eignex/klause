@@ -5,7 +5,7 @@ import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.attemptMoves
-import com.eignex.klause.localsearch.forEachCandidate
+import com.eignex.klause.localsearch.firstCandidate
 import com.eignex.klause.localsearch.randomCandidate
 
 internal class ValuePrecedeInvariant(private val s: Long, private val t: Long, private val xs: IntArray) :
@@ -62,9 +62,7 @@ internal class ValuePrecedeInvariant(private val s: Long, private val t: Long, p
                 if (state.assignment.intValue(v) == t) return false
                 continue
             }
-            val d = state.rootDomains[v]
-            var pick: Long? = null
-            d.forEachCandidate(state.rng, state.tuning.wideDomainDraws) { if (pick == null && it != t) pick = it }
+            val pick = state.rootDomains[v].firstCandidate(state.rng, state.tuning.wideDomainDraws) { it != t }
             state.assignment.setInt(v, pick ?: return false)
         }
         return true

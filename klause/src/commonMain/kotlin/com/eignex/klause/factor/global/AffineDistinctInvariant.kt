@@ -3,11 +3,11 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.ir.randomValue
-import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.ValueSample
+import com.eignex.klause.localsearch.forEachCandidate
 import com.eignex.klause.localsearch.movesource.PairSwap
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
@@ -140,26 +140,11 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         }
         proposeSourceSwaps(state, variable, sink)
         val domain = state.rootDomains[variable]
-        val targets = LongArray(ALL_DIFFERENT_REPAIR_TARGETS)
-        var filled = 0
-        var candidates = 0
-        fun consider(source: Long) {
-            if (counts.contains(occupant, source)) return
-            candidates++
-            if (filled < targets.size) targets[filled++] = source else {
-                val slot = state.rng.nextInt(candidates)
-                if (slot < targets.size) targets[slot] = source
-            }
+        val targets = ValueSample(ALL_DIFFERENT_REPAIR_TARGETS, state.rng)
+        domain.forEachCandidate(state.rng, state.tuning.wideDomainDraws, DEFAULT_DOMAIN_WALK_CAP) { source ->
+            if (!counts.contains(occupant, source)) targets.offer(source)
         }
-        if (domain.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null) {
-            domain.values.forEach(::consider)
-        } else {
-            consider(domain.min)
-            consider(domain.max)
-            repeat(state.tuning.wideDomainDraws) { consider(domain.randomValue(state.rng)) }
-        }
-        for (i in 0 until filled) sink.addChannelingIntSet(state, variable, targets[i])
-        if (filled > 0) return
+        if (targets.propose(state, variable, sink)) return
         val current = state.assignment.intValue(variable)
         if (current < domain.max) sink.addChannelingIntSet(state, variable, domain.higher(current))
         if (current > domain.min) sink.addChannelingIntSet(state, variable, domain.lower(current))
