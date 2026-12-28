@@ -189,14 +189,6 @@ private class IndexedAffineAtoms(
         for ((slot, atom) in initial.withIndex()) {
             arithmetic.step()
             val polynomial = atom.polynomial
-            if (polynomial.isZero) {
-                if (!atom.holds(0)) {
-                    inconsistent = true
-                    break
-                }
-                atoms.add(null)
-                continue
-            }
             if (polynomial.variables.isEmpty()) {
                 if (!atom.holds(polynomial.coefficient(Monomial.ONE).signum())) {
                     inconsistent = true
@@ -234,15 +226,6 @@ private class IndexedAffineAtoms(
         for (oldVar in oldPoly.variables) {
             arithmetic.step()
             pivots.changeOccurrences(oldVar, -1)
-        }
-        if (newPoly.isZero) {
-            atoms[slot] = null
-            pivots.remove(slot)
-            if (!atom.holds(0)) {
-                inconsistent = true
-                return SlotSubstitution.INCONSISTENT
-            }
-            return SlotSubstitution.UPDATED
         }
         if (newPoly.variables.isEmpty()) {
             atoms[slot] = null
