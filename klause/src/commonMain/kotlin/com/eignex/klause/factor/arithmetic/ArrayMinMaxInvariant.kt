@@ -17,10 +17,10 @@ internal class ArrayMinMaxInvariant(private val result: Int, private val xs: Int
 
     private fun cmp(a: Long, b: Long): Boolean = if (max) a > b else a < b
 
-    private fun computeBest(state: LocalSearchState): Long {
-        var best = state.assignment.intValue(xs[0])
+    private fun computeBest(state: LocalSearchState, changed: Int = -1, value: Long = 0L): Long {
+        var best = if (xs[0] == changed) value else state.assignment.intValue(xs[0])
         for (i in 1 until xs.size) {
-            val v = state.assignment.intValue(xs[i])
+            val v = if (xs[i] == changed) value else state.assignment.intValue(xs[i])
             if (cmp(v, best)) best = v
         }
         return best
@@ -28,21 +28,6 @@ internal class ArrayMinMaxInvariant(private val result: Int, private val xs: Int
 
     private fun degreeFor(resultValue: Long, best: Long, softCap: Int): Int =
         compressViolation(saturatedDistance(resultValue, best), softCap)
-
-    private fun simulateBest(state: LocalSearchState, intVar: Int, newValue: Long): Long {
-        var best = Long.MIN_VALUE
-        var init = false
-        for (v in xs) {
-            val current = if (v == intVar) newValue else state.assignment.intValue(v)
-            if (!init) {
-                best = current
-                init = true
-            } else if (cmp(current, best)) {
-                best = current
-            }
-        }
-        return best
-    }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         state.refPayload[factorId] = ArrayMinMaxState(computeBest(state))
@@ -61,7 +46,7 @@ internal class ArrayMinMaxInvariant(private val result: Int, private val xs: Int
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         val s = state.refPayload[factorId] as ArrayMinMaxState
         val oldDeg = degreeFor(state.assignment.intValue(result), s.bestValue, state.violationSoftCap)
-        val newBest = simulateBest(state, intVar, newValue)
+        val newBest = computeBest(state, intVar, newValue)
         val newResult = if (intVar == result) newValue else state.assignment.intValue(result)
         return degreeFor(newResult, newBest, state.violationSoftCap) - oldDeg
     }
