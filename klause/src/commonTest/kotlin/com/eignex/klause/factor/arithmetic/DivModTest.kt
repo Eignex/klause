@@ -54,7 +54,9 @@ class DivModTest {
                     null
                 }
 
-                assertEquals(expected, relation.wordOutputs(a, b), "$convention $a $b")
+                var actual: Pair<Long, Long>? = null
+                relation.withWordOutputs(a, b) { q, r -> actual = q to r }
+                assertEquals(expected, actual, "$convention $a $b")
             }
         }
     }
