@@ -23,6 +23,7 @@ import com.eignex.klause.bnb.SpatialNumericalPresolve
 import com.eignex.klause.bnb.SpatialNumericalPresolveResult
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
+import com.eignex.klause.bnb.closedBound
 import com.eignex.klause.bnb.linear.NumericalSourceRays
 import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.bnb.trySolveDirectNumericalConvexQp
@@ -192,12 +193,8 @@ private class NumericalPolynomialExecution(
     private val costs = objective?.realCoefficientValues?.let { values ->
         DoubleArray(values.size) { sign * values[it] }
     } ?: DoubleArray(0)
-    private val absoluteGap = tolerance?.absolute?.let {
-        BigFraction.of(it.numerator, it.denominator).toDouble()
-    } ?: 0.0
-    private val relativeGap = tolerance?.relative?.let {
-        BigFraction.of(it.numerator, it.denominator).toDouble()
-    } ?: 0.0
+    private val absoluteGap = tolerance?.absolute?.toDouble() ?: 0.0
+    private val relativeGap = tolerance?.relative?.toDouble() ?: 0.0
     private val quadraticSource = invocation.linearSource?.takeIf { it.quadratic != null }
     private val factorQuadratic = invocation.factorQuadratic
     private val logisticRecession = quadraticSource?.quadratic?.takeIf { objective != null }?.let {
@@ -211,10 +208,8 @@ private class NumericalPolynomialExecution(
         RealToleranceScope.of(factorQuadratic?.original ?: model.source)
     } else null
     private val feasibility = requireNotNull(model.source.semantics.effective.feasibilityTolerance)
-    private val absoluteFeasibility: Double =
-        BigFraction.of(feasibility.absolute.numerator, feasibility.absolute.denominator).toDouble()
-    private val relativeFeasibility: Double =
-        BigFraction.of(feasibility.relative.numerator, feasibility.relative.denominator).toDouble()
+    private val absoluteFeasibility: Double = feasibility.absolute.toDouble()
+    private val relativeFeasibility: Double = feasibility.relative.toDouble()
     private var incumbent: Sample? = null
     private var value = Double.POSITIVE_INFINITY
     private var exactValue: BigFraction? = null
@@ -540,29 +535,9 @@ private class NumericalPolynomialExecution(
     private fun currentSharedPoint(): DoubleArray? = incumbentLock.withLock { sharedPresolvedPoint }
 
     private fun recordBnbTerminal(terminal: BnbTerminal?): Boolean {
-        if (terminal == null) return false
-        return when (terminal) {
-            is BnbTerminal.Optimal -> {
-                val bound = if (terminal.gapClosed && terminal.dualBound.isFinite()) {
-                    terminal.dualBound
-                } else if (terminal.dualBound.isFinite() && terminal.dualBound < terminal.objective) {
-                    terminal.dualBound
-                } else {
-                    terminal.objective
-                }
-                if (bound.isFinite()) incumbentLock.withLock { closedBound = minOf(closedBound, bound) }
-                true
-            }
-            BnbTerminal.Infeasible -> true
-            is BnbTerminal.ExhaustedByCutoff -> {
-                if (terminal.dualBound.isFinite()) {
-                    incumbentLock.withLock { closedBound = minOf(closedBound, terminal.dualBound) }
-                }
-                true
-            }
-            is BnbTerminal.Unbounded -> false
-            is BnbTerminal.Stopped -> false
-        }
+        val bound = terminal?.closedBound ?: return false
+        if (bound.isFinite()) incumbentLock.withLock { closedBound = minOf(closedBound, bound) }
+        return true
     }
 
     @Suppress("LongParameterList", "LongMethod")
@@ -586,36 +561,22 @@ private class NumericalPolynomialExecution(
         } else {
             ModelIdentity.of(model.source, objective)
         }
-        val bnbInvocation = if (quadObjective == null) {
-            EngineInvocation(preparedPlan, identity, objective, sourceAssumptions, backtrack.assumptions)
-        } else null
-        val lsInvocation = if (quadObjective == null) {
-            EngineInvocation(preparedPlan, identity, objective, sourceAssumptions, lsAssumptions)
-        } else null
-        val bnbBinding = if (bnbInvocation != null) {
-            SourceWorkerBinding(bnbInvocation, provesResults = true)
-        } else {
-            SourceWorkerBinding(
+        fun invocation(assumptions: Assumptions): EngineInvocation? = if (quadObjective != null) null else {
+            EngineInvocation(preparedPlan, identity, objective, sourceAssumptions, assumptions)
+        }
+        fun binding(invocation: EngineInvocation?, assumptions: Assumptions, provesResults: Boolean) =
+            if (invocation != null) SourceWorkerBinding(invocation, provesResults = provesResults)
+            else SourceWorkerBinding(
                 model = identity,
-                provesResults = true,
+                provesResults = provesResults,
                 preparedPlan = preparedPlan,
                 quadraticInvocation = preparedPlan.quadraticEngineInvocation(
-                    checkNotNull(quadObjective), quadSense, backtrack.assumptions,
+                    checkNotNull(quadObjective), quadSense, assumptions,
                 ),
             )
-        }
-        val lsBinding = if (lsInvocation != null) {
-            SourceWorkerBinding(lsInvocation, provesResults = false)
-        } else {
-            SourceWorkerBinding(
-                model = identity,
-                provesResults = false,
-                preparedPlan = preparedPlan,
-                quadraticInvocation = preparedPlan.quadraticEngineInvocation(
-                    checkNotNull(quadObjective), quadSense, lsAssumptions,
-                ),
-            )
-        }
+        val bnbInvocation = invocation(backtrack.assumptions)
+        val bnbBinding = binding(bnbInvocation, backtrack.assumptions, provesResults = true)
+        val lsBinding = binding(invocation(lsAssumptions), lsAssumptions, provesResults = false)
         val baseSeed = params.strategy.localSearch.randomSeed ?: params.strategy.backtrack.randomSeed ?: 1L
         val factories = ArrayList<PortfolioArmFactory>()
         var armId = 0
@@ -1055,7 +1016,7 @@ private class NumericalPolynomialExecution(
             val variable = source.view.source.variableValues[column]
             val bound = variable.lower ?: continue
             if (bound != variable.upper) continue
-            val value = BigFraction.of(bound.numerator, bound.denominator).toDouble()
+            val value = bound.toDouble()
             val id = Term.realVar(reference)
             if (!value.isFinite() || value == reals[id]) continue
             reals[id] = value

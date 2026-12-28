@@ -466,6 +466,16 @@ internal sealed interface BnbTerminal {
     ) : BnbTerminal
 }
 
+// The objective bound that closed the tree, positive infinity when it held no point, or null when it is still open.
+internal val BnbTerminal.closedBound: Double?
+    get() = when (this) {
+        is BnbTerminal.Optimal ->
+            if (dualBound.isFinite() && (gapClosed || dualBound < objective)) dualBound else objective
+        BnbTerminal.Infeasible -> Double.POSITIVE_INFINITY
+        is BnbTerminal.ExhaustedByCutoff -> dualBound
+        is BnbTerminal.Unbounded, is BnbTerminal.Stopped -> null
+    }
+
 internal fun effectiveDualBound(raw: Double, integralObjective: Boolean, tol: Double): Double {
     if (!raw.isFinite()) return raw
     if (!integralObjective) return raw

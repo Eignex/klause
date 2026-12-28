@@ -13,6 +13,7 @@ import com.eignex.klause.bnb.SpatialBnbGraphBuilder
 import com.eignex.klause.bnb.SpatialBnbGraphResult
 import com.eignex.klause.bnb.SpatialWitnessChecker
 import com.eignex.klause.bnb.SpatialWitnessOutcome
+import com.eignex.klause.bnb.closedBound
 import com.eignex.klause.bnb.linear.NumericalSourceRays
 import com.eignex.klause.bnb.toOutwardUpperDouble
 import com.eignex.klause.evidence.SourceValue
@@ -121,10 +122,8 @@ private class NumericalIntegerGoal(
     private val publication: SourcePublicationObserver,
     private val factorQuadratic: PreparedFactorQuadratic? = null,
 ) {
-    val absoluteGap = optimalityTolerance?.absolute?.let { BigFraction.of(it.numerator, it.denominator).toDouble() }
-        ?: 0.0
-    val relativeGap = optimalityTolerance?.relative?.let { BigFraction.of(it.numerator, it.denominator).toDouble() }
-        ?: 0.0
+    val absoluteGap = optimalityTolerance?.absolute?.toDouble() ?: 0.0
+    val relativeGap = optimalityTolerance?.relative?.toDouble() ?: 0.0
     var exactValue: BigFraction? = null
         private set
     var value = Double.POSITIVE_INFINITY
@@ -228,8 +227,8 @@ private fun searchNumericalNonlinearInteger(
         is SpatialBnbGraphResult.Ready -> {
             val build = built.build
             val tol = requireNotNull(source.semantics.effective.feasibilityTolerance)
-            val absTol = BigFraction.of(tol.absolute.numerator, tol.absolute.denominator).toDouble()
-            val relTol = BigFraction.of(tol.relative.numerator, tol.relative.denominator).toDouble()
+            val absTol = tol.absolute.toDouble()
+            val relTol = tol.relative.toDouble()
             val realScope = RealToleranceScope.of(source)
             val cpAssumptions = backtrack.assumptions.forFiniteNonlinearPeer(cp)
             val cpCheck = if (cp.problem.numFactors > 0) FinitePointCheck(cp.problem) else null
@@ -348,21 +347,7 @@ private fun searchNumericalNonlinearInteger(
         }
     }
     sink.stop()
-    val closed = when (terminal) {
-        is BnbTerminal.Optimal, BnbTerminal.Infeasible, is BnbTerminal.ExhaustedByCutoff -> true
-        else -> false
-    }
-    val dualBound = when (terminal) {
-        is BnbTerminal.Optimal -> if (terminal.gapClosed && terminal.dualBound.isFinite()) {
-            terminal.dualBound
-        } else if (terminal.dualBound.isFinite() && terminal.dualBound < terminal.objective) {
-            terminal.dualBound
-        } else {
-            terminal.objective
-        }
-        is BnbTerminal.ExhaustedByCutoff -> terminal.dualBound
-        else -> Double.NEGATIVE_INFINITY
-    }
+    val closedBound = terminal?.closedBound
     val reason = when {
         polynomial.timeout() || stop.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
         polynomial.cancellation() || backtrack.cancellation() -> TerminationReason.Cancelled
@@ -374,7 +359,8 @@ private fun searchNumericalNonlinearInteger(
         else -> TerminationReason.RepresentationDeclined
     }
     return NumericalIntegerSearch(
-        incumbent, closed && (goal != null || refutesNumerically) && !stop(), dualBound, reason, sink.snapshot(), scope,
+        incumbent, closedBound != null && (goal != null || refutesNumerically) && !stop(),
+        closedBound ?: Double.NEGATIVE_INFINITY, reason, sink.snapshot(), scope,
         unbounded = terminal is BnbTerminal.Unbounded && !stop(),
     )
 }
