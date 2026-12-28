@@ -634,11 +634,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 state.cutoffReasonDeclined = true
                 return false
             }
-            val built = state.reasonOf(raw) ?: return false
-            out.data = built
-            out.start = 0
-            out.end = built.size
-            return true
+            return out.cover(state.reasonOf(raw) ?: return false)
         }
         val fid = booleanReasons.factorAt(v)
         if (fid < 0) return false
@@ -812,11 +808,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             if (v < 0) return false
             val raw = booleanReasons.antecedentsAt(v)
             if (raw != null) {
-                val built = state.reasonOf(raw) ?: return false
-                out.data = built
-                out.start = 0
-                out.end = built.size
-                return true
+                return out.cover(state.reasonOf(raw) ?: return false)
             }
             val fid = booleanReasons.factorAt(v)
             if (fid < 0) return false
@@ -826,19 +818,11 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
             }
             if (state.nativeBaseClauseAt(fid)) {
                 val lits = (state.problem.factors[fid] as Clause).literals
-                if (lits.size <= 1) return false
-                out.data = lits
-                out.start = 0
-                out.end = lits.size
-                return true
+                return lits.size > 1 && out.cover(lits)
             }
             return false
         }
-        val ant = antecedentsOf(v) ?: return false
-        out.data = ant
-        out.start = 0
-        out.end = ant.size
-        return true
+        return out.cover(antecedentsOf(v) ?: return false)
     }
 
     override val denseLevels: IntArray?
