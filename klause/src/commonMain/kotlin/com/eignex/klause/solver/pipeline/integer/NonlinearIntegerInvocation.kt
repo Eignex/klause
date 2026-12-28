@@ -215,24 +215,9 @@ internal class NonlinearIntegerInvocation(
         }
         fun walk(adaptive: Boolean, cap: Long) {
             if (result != null || stop()) return
-            val centers = source.integerSeeds(stop) {
-                native = native.copy(workSpent = saturatedAdd(native.workSpent, 1))
-                external.charge(1)
-            }.mapIndexed { id, value ->
-                pins.lower[source.integerCoordinates[id]] ?: value
-            }
             NonlinearIntegerSharedState().use { shared ->
-                val completion = ExactNeighborhoodCompletion { condition, cancellation ->
-                    checkCondition(condition, cancellation, shared)
-                }
-                val neighborhood = ExactNeighborhood(
-                    source.boolCount, centers, completion,
-                    coordinateValues = { sample ->
-                        List(sample.numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE) }
-                    },
-                    adaptive = adaptive, seed = polynomial.strategy.localSearch.randomSeed ?: 1L,
-                    nodeBudget = nodeBudget?.allowance, maximumMoves = cap, nativeWork = { neighborhoodQueries },
-                )
+                val seed = polynomial.strategy.localSearch.randomSeed ?: 1L
+                val neighborhood = openNeighborhood(shared, adaptive, seed, maximumMoves = cap)
                 neighborhood.advance(stop, Long.MAX_VALUE)
                 val solved = neighborhood.solveResult(reason())
                 heuristicStats = heuristicStats.mergedWith(solved.stats)
@@ -285,9 +270,6 @@ internal class NonlinearIntegerInvocation(
         }
         val adaptive = strategy == ExecutionStrategy.ALNS
         val shared = slot.own(NonlinearIntegerSharedState())
-        val completion = ExactNeighborhoodCompletion { condition, cancellation ->
-            checkCondition(condition, cancellation, shared)
-        }
         return exactNeighborhoodWorker(
             "${strategy.labelPrefix}+exact-nia",
             strategy.arm,
@@ -297,25 +279,40 @@ internal class NonlinearIntegerInvocation(
             timeout = polynomial.timeout,
             exhausted = { stop() },
             open = {
-                val centers = source.integerSeeds(stop) {
-                    native = native.copy(workSpent = saturatedAdd(native.workSpent, 1))
-                    external.charge(1)
-                }.mapIndexed { id, value -> pins.lower[plan.integerCoordinate(id)] ?: value }
-                ExactNeighborhood(
-                    source.boolCount, centers, completion,
-                    coordinateValues = { sample ->
-                        List(sample.numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE) }
-                    }, adaptive = adaptive, seed = slot.seed, nodeBudget = nodeBudget?.allowance,
+                openNeighborhood(
+                    shared, adaptive, slot.seed,
                     maximumMoves = minOf(
                         params.maximumMoves,
                         polynomial.strategy.localSearch.maxFlips,
                         if (adaptive) polynomial.strategy.alnsIterations.toLong() else Long.MAX_VALUE,
                     ),
                     maximumInstructions = polynomial.strategy.localSearch.maxInstructions ?: Long.MAX_VALUE,
-                    nativeWork = { neighborhoodQueries },
                 )
             },
         ).bindEvidence(identity, provesResults = false)
+    }
+
+    private fun openNeighborhood(
+        shared: NonlinearIntegerSharedState,
+        adaptive: Boolean,
+        seed: Long,
+        maximumMoves: Long,
+        maximumInstructions: Long = Long.MAX_VALUE,
+    ): ExactNeighborhood {
+        val centers = source.integerSeeds(stop) {
+            native = native.copy(workSpent = saturatedAdd(native.workSpent, 1))
+            external.charge(1)
+        }.mapIndexed { id, value -> pins.lower[plan.integerCoordinate(id)] ?: value }
+        return ExactNeighborhood(
+            source.boolCount, centers,
+            { condition, cancellation -> checkCondition(condition, cancellation, shared) },
+            coordinateValues = { sample ->
+                List(sample.numIntVars) { BigFraction.of(sample.exactIntValue(it), BIG_ONE) }
+            },
+            adaptive = adaptive, seed = seed, nodeBudget = nodeBudget?.allowance,
+            maximumMoves = maximumMoves, maximumInstructions = maximumInstructions,
+            nativeWork = { neighborhoodQueries },
+        )
     }
 
     private fun openBnbSearch(): NonlinearIntegerBnbSearch = NonlinearIntegerBnbSearch(
