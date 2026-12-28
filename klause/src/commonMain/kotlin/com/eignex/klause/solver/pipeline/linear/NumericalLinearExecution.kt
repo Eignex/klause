@@ -4,10 +4,6 @@ import com.eignex.klause.bnb.linear.LinearAuthorityInvocation
 import com.eignex.klause.bnb.linear.NumericalLinearModel
 import com.eignex.klause.bnb.linear.NumericalLinearSearch
 import com.eignex.klause.evidence.SourceValue
-import com.eignex.klause.factor.bool.Cardinality
-import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.factor.bool.Xor
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.LinearSourceView
@@ -43,6 +39,7 @@ import com.eignex.klause.solver.source.check
 import com.eignex.klause.solver.source.workingGapTolerance
 import com.eignex.klause.solver.validation.ExactRealPoint
 import com.eignex.klause.solver.validation.LinearSourceCheck
+import com.eignex.klause.solver.validation.booleanTruth
 import com.eignex.klause.solver.validation.checkExactRealRows
 import com.eignex.klause.solver.validation.checkLinearSourceRecession
 import com.eignex.klause.solver.validation.verifyCapturedRealTolerance
@@ -326,24 +323,10 @@ private fun checksOriginalDiscreteFactors(
     val point = ExactRealPoint(lifted, exactReals)
     for ((id, factor) in original.factors.withIndex()) {
         if (stop()) return false
-        when (factor) {
-            is Clause -> if (factor.literals.none { Lit.evaluate(it, lifted.boolValue(Lit.variable(it))) }) return false
-            is Cardinality -> {
-                val count = factor.literals.count { Lit.evaluate(it, lifted.boolValue(Lit.variable(it))) }
-                if (count !in factor.min..factor.max) return false
-            }
-            is Xor -> {
-                var parity = 0
-                for (literal in factor.literals) {
-                    if (Lit.evaluate(literal, lifted.boolValue(Lit.variable(literal)))) parity = parity xor 1
-                }
-                if (parity != factor.targetParity) return false
-            }
-            else -> {
-                if (factor.variables.reals.isNotEmpty()) continue
-                if (checkExactRealRows(id, factor, point, ExecutionControl.Never) != null) return false
-            }
-        }
+        val holds = factor.booleanTruth(lifted)
+            ?: (factor.variables.reals.isNotEmpty() ||
+                checkExactRealRows(id, factor, point, ExecutionControl.Never) == null)
+        if (!holds) return false
     }
     return true
 }
