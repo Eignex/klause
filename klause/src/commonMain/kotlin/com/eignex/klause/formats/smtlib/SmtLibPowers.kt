@@ -6,6 +6,7 @@ import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.PolynomialRealLowering
+import com.eignex.klause.lowering.intVariableTerm
 import com.eignex.klause.lowering.isConstant
 import com.eignex.klause.lowering.powerBounds
 import com.eignex.util.numbers.BigFraction
@@ -46,7 +47,7 @@ internal fun Compiler.Builder.integerPower(base: IntComb, power: IntComb): IntCo
     }
     val result = newInt(bounds?.first, bounds?.last)
     factors.add(Power(productIntColumn(term, operand), exponent, result))
-    return IntComb.Narrow(LinComb(mapOf(result to 1L), 0L))
+    return intVariableTerm(result)
 }
 
 internal fun Compiler.Builder.realPower(base: RealComb, power: IntComb): Res.R {

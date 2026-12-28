@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.holds
+import com.eignex.klause.lowering.IntComb
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.WideLinComb
@@ -38,6 +39,11 @@ internal fun LinComb.toRealComb(): RealComb = RealComb(
     emptyMap(),
     BigFraction.ofLong(constant),
 )
+
+internal fun IntComb.toRealComb(): RealComb = when (this) {
+    is IntComb.Narrow -> lin.toRealComb()
+    is IntComb.Wide -> lin.toRealComb()
+}
 
 internal fun WideLinComb.toRealComb(): RealComb = RealComb(
     coeffs.mapValues { BigFraction.of(it.value, BIG_ONE) },
@@ -225,8 +231,6 @@ internal class SmtRealPredicates(private val cancellation: ExecutionControl, pri
         return literal
     }
 }
-
-internal fun Compiler.Builder.realIte(cond: Int, a: RealComb, b: RealComb): RealComb = realSelection(cond, a, b)
 
 internal fun Compiler.Builder.realAbs(x: RealComb): RealComb = if (x.isConstant) {
     RealComb(emptyMap(), emptyMap(), if (x.constant.signum() < 0) x.constant.negated() else x.constant)
