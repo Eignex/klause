@@ -1,7 +1,9 @@
 package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.lp.engine.LpBuilder
+import com.eignex.klause.lp.engine.Relation
 import com.eignex.util.arrays.emptyDoubleArray
 
 // Each integer or real variable enters as a single column with its native [l, u] bounds, open sides left absent.
@@ -63,4 +65,11 @@ internal fun openRelaxation(
         builder.addRealRow(cols, vals, rel, row.bound)
     }
     return OpenRelaxation(builder, col, realCol)
+}
+
+private fun relationOfLinear(f: Linear): Relation? = when (f.op) {
+    LinearOp.LE -> Relation.LE
+    LinearOp.GE -> Relation.GE
+    LinearOp.EQ -> Relation.EQ
+    else -> null
 }
