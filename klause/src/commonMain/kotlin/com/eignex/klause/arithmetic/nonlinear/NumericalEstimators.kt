@@ -3,6 +3,7 @@ package com.eignex.klause.arithmetic.nonlinear
 import kotlin.math.abs
 import kotlin.math.nextDown
 import kotlin.math.nextUp
+import kotlin.math.sqrt
 
 internal fun addFiniteCut(out: MutableList<NumericalLinearCut>, cut: NumericalLinearCut?) {
     if (cut != null && cut.isFinite()) out += cut
@@ -295,61 +296,6 @@ internal fun quotientNumericalEstimators(num: RealBox, den: RealBox, img: RealBo
     return cuts
 }
 
-internal fun euclideanNormNumericalEstimators(
-    args: List<RealBox>,
-    anchor: DoubleArray?,
-): List<NumericalLinearCut> {
-    val n = args.size
-    val cuts = ArrayList<NumericalLinearCut>(2 * n + 2)
-    // Component lower bounds: y >= x_i and y >= -x_i
-    for (i in 0 until n) {
-        cuts += NumericalLinearCut(intArrayOf(i), doubleArrayOf(1.0), -1.0, 0.0)
-        cuts += NumericalLinearCut(intArrayOf(i), doubleArrayOf(-1.0), -1.0, 0.0)
-    }
-    // Supporting hyperplane at anchor (or box center): sum (a_i / ||a||) * x_i <= y
-    val pt = DoubleArray(n) { i ->
-        val a = anchor?.getOrNull(i)
-        when {
-            a != null && a.isFinite() -> a
-            args[i].isBounded -> 0.5 * args[i].lower + 0.5 * args[i].upper
-            args[i].lower.isFinite() -> args[i].lower
-            args[i].upper.isFinite() -> args[i].upper
-            else -> 0.0
-        }
-    }
-    var sumSqHi = 0.0
-    for (v in pt) sumSqHi = outwardAddUpper(sumSqHi, productUpper(v, v))
-    if (sumSqHi > 0.0 && sumSqHi.isFinite()) {
-        val normHi = kotlin.math.sqrt(sumSqHi).nextUp()
-        // For any vector g with ||g||_2 <= 1, Cauchy-Schwarz gives g . x <= ||x||_2 = y everywhere!
-        val g = DoubleArray(n) { i ->
-            val v = pt[i]
-            if (v == 0.0) 0.0 else if (v > 0.0) divideLower(v, normHi) else divideUpper(v, normHi)
-        }
-        var gNormSqHi = 0.0
-        for (gi in g) gNormSqHi = outwardAddUpper(gNormSqHi, productUpper(gi, gi))
-        if (gNormSqHi <= 1.0) {
-            val indices = IntArray(n) { it }
-            addFiniteCut(cuts, NumericalLinearCut(indices, g, -1.0, 0.0))
-        }
-    }
-    // Upper bound over bounded box: y <= sum_i max(|x_i|) is already in forward box, and for sign-definite
-    // coordinates y <= sum_i s_i * x_i (triangle inequality: ||x||_2 <= ||x||_1).
-    val signCoeffs = DoubleArray(n)
-    var allSignDefinite = true
-    for (i in 0 until n) {
-        when {
-            args[i].lower >= 0.0 -> signCoeffs[i] = -1.0
-            args[i].upper <= 0.0 -> signCoeffs[i] = 1.0
-            else -> allSignDefinite = false
-        }
-    }
-    if (allSignDefinite) {
-        cuts += NumericalLinearCut(IntArray(n) { it }, signCoeffs, 1.0, 0.0)
-    }
-    return cuts
-}
-
 internal inline fun <T> forEachMcCormickPlane(
     lo: T,
     hi: T,
@@ -361,4 +307,60 @@ internal inline fun <T> forEachMcCormickPlane(
     emit(hi, otherHi, false)
     emit(hi, otherLo, true)
     emit(lo, otherHi, true)
+}
+
+// The plane through the origin along `anchor`, or along the box where no anchor is given. Cauchy-Schwarz puts
+// `g . x <= ||x||` everywhere for any `||g|| <= 1`, so only the rounded length of `g` needs a check.
+internal fun euclideanNormSupport(args: List<RealBox>, anchor: List<Double>?): NumericalLinearCut? {
+    val at = DoubleArray(args.size) { i ->
+        val value = anchor?.getOrNull(i)
+        when {
+            value != null && value.isFinite() -> value
+            args[i].isBounded -> args[i].midpoint()
+            args[i].lower.isFinite() -> args[i].lower
+            args[i].upper.isFinite() -> args[i].upper
+            else -> 0.0
+        }
+    }
+    val lengthSquared = squaredLengthUpper(at)
+    if (lengthSquared <= 0.0 || !lengthSquared.isFinite()) return null
+    val length = sqrt(lengthSquared).nextUp()
+    val direction = DoubleArray(at.size) { i ->
+        val value = at[i]
+        if (value == 0.0) 0.0 else if (value > 0.0) divideLower(value, length) else divideUpper(value, length)
+    }
+    if (squaredLengthUpper(direction) > 1.0) return null
+    return NumericalLinearCut(IntArray(at.size) { it }, direction, -1.0, 0.0).takeIf { it.isFinite() }
+}
+
+private fun squaredLengthUpper(vector: DoubleArray): Double =
+    vector.fold(0.0) { sum, value -> outwardAddUpper(sum, productUpper(value, value)) }
+
+internal fun bivariateMvtEstimators(
+    x0Box: RealBox,
+    x1Box: RealBox,
+    a0: Double,
+    a1: Double,
+    fAt: RealBox,
+    g0Box: RealBox,
+    g1Box: RealBox,
+): List<NumericalLinearCut> {
+    if (!fAt.isBounded || !g0Box.isBounded || !g1Box.isBounded) return emptyList()
+    val m0 = g0Box.midpoint()
+    val m1 = g1Box.midpoint()
+    if (!m0.isFinite() || !m1.isFinite()) return emptyList()
+    val e0 = maxOf(abs(g0Box.lower - m0), abs(g0Box.upper - m0)).nextUp()
+    val e1 = maxOf(abs(g1Box.lower - m1), abs(g1Box.upper - m1)).nextUp()
+    val d0 = maxOf((a0 - x0Box.lower).nextUp(), (x0Box.upper - a0).nextUp()).coerceAtLeast(0.0)
+    val d1 = maxOf((a1 - x1Box.lower).nextUp(), (x1Box.upper - a1).nextUp()).coerceAtLeast(0.0)
+    val err = outwardAddUpper(productUpper(e0, d0), productUpper(e1, d1))
+    if (!err.isFinite()) return emptyList()
+    val linLo = outwardAddLower(productLower(m0, a0), productLower(m1, a1))
+    val linHi = outwardAddUpper(productUpper(m0, a0), productUpper(m1, a1))
+    val loInt = ((fAt.lower - linHi).nextDown() - err).nextDown()
+    val hiInt = ((fAt.upper - linLo).nextUp() + err).nextUp()
+    val cuts = ArrayList<NumericalLinearCut>(2)
+    addFiniteCut(cuts, NumericalLinearCut(intArrayOf(0, 1), doubleArrayOf(m0, m1), -1.0, -loInt))
+    addFiniteCut(cuts, NumericalLinearCut(intArrayOf(0, 1), doubleArrayOf(-m0, -m1), 1.0, hiInt))
+    return cuts
 }
