@@ -18,6 +18,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.counting
 import com.eignex.klause.util.includingStop
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.concurrent.Mutex
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.acos
@@ -52,6 +53,69 @@ internal enum class NumericalLsProfile {
     INTENSIFY_POLISH,
 }
 
+// Thread-safe adaptive budget pool shared across numerical LS arms in budgeted mixed mode.
+// Every spent move and auxiliary work unit is billed directly to `parent.allowance`, strictly capped to
+// both the pool's current earned allowance and `parent`'s remaining budget so LS can never overdraw into
+// spatial branch-and-bound.
+internal class NumericalLsBudgetGate(
+    private val parent: NodeBudget,
+    initialCap: Long,
+    private val maxCap: Long,
+    private val improvementGrant: Long,
+    concurrent: Boolean,
+) {
+    private val lock = Mutex(concurrent = concurrent)
+    private var cap: Long = initialCap.coerceIn(0L, maxCap)
+    private var movesSpent: Long = 0L
+    private var auxWorkSpent: Long = 0L
+
+    private fun pricedMoves(m: Long): Long = (m / 4L) * 5L + (m % 4L) * 5L / 4L
+
+    private fun workLeftUnlocked(): Long {
+        val poolLeft = (cap - (auxWorkSpent + pricedMoves(movesSpent))).coerceAtLeast(0L)
+        return minOf(poolLeft, parent.decisionsLeft())
+    }
+
+    private fun movesLeftUnlocked(): Long {
+        val w = workLeftUnlocked()
+        val poolMoves = w / 5L * 4L + (w % 5L * 4L + 3L) / 5L
+        return minOf(poolMoves, parent.allowance.movesLeft())
+    }
+
+    fun exhausted(): Boolean = lock.withLock { workLeftUnlocked() <= 0L }
+
+    fun movesExhausted(): Boolean = lock.withLock { movesLeftUnlocked() <= 0L }
+
+    fun spendMoves(count: Long) {
+        if (count <= 0L) return
+        lock.withLock {
+            val allowed = minOf(count, movesLeftUnlocked())
+            if (allowed > 0L) {
+                movesSpent += allowed
+                parent.allowance.spendMoves(allowed)
+            }
+        }
+    }
+
+    fun spendWork(work: Long) {
+        if (work <= 0L) return
+        lock.withLock {
+            val allowed = minOf(work, workLeftUnlocked())
+            if (allowed > 0L) {
+                auxWorkSpent += allowed
+                parent.allowance.spendWork(allowed)
+            }
+        }
+    }
+
+    fun grantImprovement() {
+        if (improvementGrant <= 0L) return
+        lock.withLock {
+            cap = minOf(maxCap, cap + improvementGrant)
+        }
+    }
+}
+
 // Pure binary64 local search over a presolved `SpatialBnbGraphBuild`.
 //
 // Operates directly on the spatial expression graph without exact arithmetic:
@@ -72,6 +136,7 @@ internal class NumericalSpatialLocalSearch(
     private val nodeBudget: NodeBudget?,
     seed: Long,
     private val profile: NumericalLsProfile = NumericalLsProfile.BALANCED,
+    private val budgetGate: NumericalLsBudgetGate? = null,
     private val externalCutoff: () -> Double = { Double.POSITIVE_INFINITY },
     private val readSharedPoint: () -> DoubleArray? = { null },
     private val onAcceptedPoint: ((DoubleArray, Double) -> Unit)? = null,
@@ -168,6 +233,8 @@ internal class NumericalSpatialLocalSearch(
     private var bestCheckedSample: Sample? = null
     private var bestCheckedPoint: DoubleArray? = null
     private var checkedAtCurrentDiscrete = false
+    private var uncheckedImprovingMoves = 0
+    private var movesSinceGlobalImprovement = 0L
     private var initialized = false
     private var closed = false
     private var solvedSat: SolveResult.Sat? = null
@@ -499,6 +566,16 @@ internal class NumericalSpatialLocalSearch(
         return executeSolveSlice(global, sliceMillis, instructions, sliceNodes)
     }
 
+    private fun budgetExhausted(): Boolean {
+        val gate = budgetGate
+        if (gate != null) {
+            if (gate.exhausted() || gate.movesExhausted()) return true
+            if (movesSinceGlobalImprovement >= tuning.spatialLsMaxBudgetedStalls.toLong()) return true
+            return false
+        }
+        return nodeBudget?.allowance?.movesLeft() == 0L || nodeBudget?.exhausted() == true
+    }
+
     private fun executeOptimizeSlice(
         global: ExecutionControl,
         sliceMillis: Long,
@@ -510,12 +587,12 @@ internal class NumericalSpatialLocalSearch(
         check(!closed) { "numerical spatial local search is closed" }
         val stop = lifetimeStop.includingStop(global)
         if (stop()) return finishOptimize(stopReason(stop))
-        if (nodeBudget?.exhausted() == true || nodeBudget?.allowance?.movesLeft() == 0L) {
+        if (budgetExhausted()) {
             return finishOptimize(TerminationReason.BudgetExhausted)
         }
         runSteps(stop, sliceMillis, sliceInstructions, sliceWork, onIncumbent)
         if (stop()) return finishOptimize(stopReason(stop))
-        if (nodeBudget?.exhausted() == true || nodeBudget?.allowance?.movesLeft() == 0L) {
+        if (budgetExhausted()) {
             return finishOptimize(TerminationReason.BudgetExhausted)
         }
         return null
@@ -531,7 +608,7 @@ internal class NumericalSpatialLocalSearch(
         check(!closed) { "numerical spatial local search is closed" }
         val stop = lifetimeStop.includingStop(global)
         if (stop()) return finishSolve(stopReason(stop))
-        if (nodeBudget?.exhausted() == true || nodeBudget?.allowance?.movesLeft() == 0L) {
+        if (budgetExhausted()) {
             return finishSolve(TerminationReason.BudgetExhausted)
         }
         runSteps(stop, sliceMillis, sliceInstructions, sliceWork, onIncumbent = null)
@@ -541,7 +618,7 @@ internal class NumericalSpatialLocalSearch(
             return it
         }
         if (stop()) return finishSolve(stopReason(stop))
-        if (nodeBudget?.exhausted() == true || nodeBudget?.allowance?.movesLeft() == 0L) {
+        if (budgetExhausted()) {
             return finishSolve(TerminationReason.BudgetExhausted)
         }
         return null
@@ -567,7 +644,7 @@ internal class NumericalSpatialLocalSearch(
             if (sliceStop() || solvedSat != null) return true
             if (sliceInstructions != Long.MAX_VALUE && (moves - startMoves) >= sliceInstructions) return true
             if (sliceWork > 0L && (work - startWork) >= sliceWork) return true
-            return nodeBudget?.allowance?.movesLeft() == 0L || nodeBudget?.exhausted() == true
+            return budgetExhausted()
         }
 
         if (!initialized) {
@@ -600,6 +677,13 @@ internal class NumericalSpatialLocalSearch(
             }
             recordMove()
             flushBudget()
+        }
+        // Flush any batched improving move before yielding the slice so the best reached point is checked.
+        if (!checkedAtCurrentDiscrete && rawViol <= violTol && solvedSat == null && !stop()) {
+            if (bestCheckedSample == null || !hasObjective || currentObj < bestCheckedObj) {
+                checkCandidate(stop, onIncumbent)
+                flushBudget()
+            }
         }
         sink.ls.recordWork(moves = moves, restarts = restarts, stalls = totalStalls)
     }
@@ -655,6 +739,16 @@ internal class NumericalSpatialLocalSearch(
         stop: ExecutionControl,
         onIncumbent: ((MinimizeResult.WithSample) -> Unit)?,
     ) {
+        val shared = readSharedPoint()
+        if (shared != null && shared.size == n && shared !== lastAdoptedSharedVersion) {
+            lastAdoptedSharedVersion = shared
+            loadPoint(shared)
+            stalls = 0
+            if (rawViol <= violTol) {
+                checkCandidate(stop, onIncumbent)
+            }
+            return
+        }
         if (tryInfeasibleRepairMove(stop)) {
             if (rawViol <= violTol) {
                 stalls = 0
@@ -712,7 +806,10 @@ internal class NumericalSpatialLocalSearch(
         if (tryFeasibleSingleDescent(stop)) {
             stalls = 0
             checkedAtCurrentDiscrete = false
-            if (currentObj < bestCheckedObj || bestCheckedSample == null) {
+            uncheckedImprovingMoves++
+            if (bestCheckedSample == null ||
+                (uncheckedImprovingMoves >= tuning.spatialLsCheckCadence && currentObj < bestCheckedObj)
+            ) {
                 checkCandidate(stop, onIncumbent)
             }
             return
@@ -1157,7 +1254,7 @@ internal class NumericalSpatialLocalSearch(
         var polishCharge = 0L
         val countedStop = stop.counting { polishCharge += it }
         val polished = pointPolish.polish(start, countedStop)
-        auxVisits += polishCharge * POLISH_ENTRIES_PER_CHARGE
+        auxVisits += polishCharge
         if (polished == null || stop()) return false
         val repaired = graph.repairForwardNumerical(polished, stop)
         val beforeViol = rawViol
@@ -1202,6 +1299,7 @@ internal class NumericalSpatialLocalSearch(
         onIncumbent: ((MinimizeResult.WithSample) -> Unit)?,
     ): Boolean {
         checkedAtCurrentDiscrete = true
+        uncheckedImprovingMoves = 0
         if (stop()) return false
         val candidate = buildFullCandidate()
         val repaired = graph.repairForwardNumerical(candidate, stop)
@@ -1215,10 +1313,10 @@ internal class NumericalSpatialLocalSearch(
     ): Boolean {
         if (stop()) return false
         // Skip redundant check if we already have a strictly better checked objective and no improvement possible.
-        val ext = externalCutoff()
+        val extBefore = externalCutoff()
         val estObj = evaluateUnfoldedObjective(candidate)
         if (hasObjective && bestCheckedSample != null && estObj.isFinite()) {
-            val cutoff = min(bestCheckedObj, ext)
+            val cutoff = min(bestCheckedObj, extBefore)
             if (cutoff.isFinite() && estObj >= cutoff + max(config.feasibilityTolerance, 1e-9 * abs(cutoff))) {
                 return false
             }
@@ -1235,6 +1333,12 @@ internal class NumericalSpatialLocalSearch(
         val improvesLocal = bestCheckedSample == null ||
             (exact != null && prevExact != null && exact < prevExact) ||
             obj < bestCheckedObj
+        val improvesGlobal = !extBefore.isFinite() ||
+            (hasObjective && obj < extBefore - SPATIAL_LS_GLOBAL_IMPROVE_REL_TOL * max(1.0, abs(extBefore)))
+        if (improvesGlobal) {
+            movesSinceGlobalImprovement = 0L
+            budgetGate?.grantImprovement()
+        }
         if (improvesLocal) {
             bestCheckedObj = obj
             bestCheckedExact = exact
@@ -1263,10 +1367,14 @@ internal class NumericalSpatialLocalSearch(
         val shared = readSharedPoint()
         val useShared = shared != null && shared.size == n &&
             (shared !== lastAdoptedSharedVersion || profile == NumericalLsProfile.INTENSIFY_POLISH)
-        if (useShared && startIndex > 0L) {
+        if (useShared) {
             lastAdoptedSharedVersion = shared
             loadPoint(shared)
-            perturbCurrentPoint(strengthFraction = if (profile == NumericalLsProfile.INTENSIFY_POLISH) 0.05 else 0.15)
+            if (startIndex > 0L) {
+                perturbCurrentPoint(
+                    strengthFraction = if (profile == NumericalLsProfile.INTENSIFY_POLISH) 0.05 else 0.15,
+                )
+            }
             return
         }
         val anchor = bestCheckedPoint
@@ -1908,19 +2016,35 @@ internal class NumericalSpatialLocalSearch(
 
     private fun recordMove() {
         moves++
+        movesSinceGlobalImprovement++
     }
 
     private fun flushBudget() {
         val dm = moves - chargedMoves
-        if (dm > 0L) {
-            chargedMoves = moves
-            nodeBudget?.allowance?.spendMoves(dm)
-        }
         val curAuxWork = auxVisits / PROPAGATION_WORK_PER_NODE
         val da = curAuxWork - chargedAuxWork
+        val gate = budgetGate
+        if (gate != null) {
+            if (dm > 0L) {
+                chargedMoves = moves
+                gate.spendMoves(dm)
+            }
+            if (da > 0L) {
+                chargedAuxWork = curAuxWork
+                gate.spendWork(da)
+            }
+            return
+        }
+        val nb = nodeBudget ?: return
+        if (dm > 0L) {
+            chargedMoves = moves
+            val allowedMoves = minOf(dm, nb.allowance.movesLeft())
+            if (allowedMoves > 0L) nb.allowance.spendMoves(allowedMoves)
+        }
         if (da > 0L) {
             chargedAuxWork = curAuxWork
-            nodeBudget?.allowance?.spendWork(da)
+            val allowedWork = minOf(da, nb.decisionsLeft())
+            if (allowedWork > 0L) nb.allowance.spendWork(allowedWork)
         }
     }
 

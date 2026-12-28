@@ -293,6 +293,7 @@ internal class NumericalSpatialBnbSearch(
             integralityTolerance = config.integralityTolerance,
             preIncumbentPlungeLimit = config.tuning.spatialPreIncumbentPlungeLimit,
             dfsTieBreak = true,
+            preemptOnSliceDeadline = false,
             tuning = config.tuning,
         )
         engine = BnbEngine(opened, bnbConfig)
@@ -326,19 +327,13 @@ internal class NumericalSpatialBnbSearch(
         } ?: sliceNodes
 
         slice.begin(sliceMillis, sliceNodes)
-        val lpStart = currentLpWork()
-        val lpPerNode = config.tuning.bnbLpWorkPerNode
-        val lpAllowance = if (sliceNodes > 0L) {
-            sliceNodes.coerceAtMost(Long.MAX_VALUE / lpPerNode) * lpPerNode
-        } else 0L
+        // Spatial nodes run McCormick LP, OBBT, cuts, and primal polish; avoid mid-node LP preemption
+        // so completed node work is never discarded and re-solved across slices.
         val done = eng.runSlice(
             budgetedStop,
             sliceMillis,
             effectiveSliceNodes,
-            lpPause = {
-                pause.isCancelled() ||
-                    (lpAllowance > 0L && (currentLpWork() - lpStart) >= lpAllowance)
-            },
+            lpPause = null,
         ) {
             flushNodes()
             slice.charge()

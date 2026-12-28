@@ -199,11 +199,11 @@ internal data class BnbTuning(
     val compactRefutationMaxDepth: Int = 32,
     val compactRefutationMaxVisited: Int = 128,
     // Numerical polynomial portfolio slicing (when mixed mode interleaves spatial B&B with numerical LS on fewer
-    // cores than workers): `spatialPortfolioBaseSliceWork` (32 nodes, growing by 1.5x up to
-    // `spatialPortfolioMaxSliceWork`) and `spatialPortfolioProbeSliceMillis` (500 ms) let easy spatial B&B solves
-    // finish in their first probe before constructing LS, while ensuring harder solves yield to LS within tight
-    // node budgets.
-    val spatialPortfolioBaseSliceWork: Long = 32L,
+    // cores than workers): `spatialPortfolioBaseSliceWork` (64 work units, growing by 1.5x up to
+    // `spatialPortfolioMaxSliceWork`) and `spatialPortfolioProbeSliceMillis` (500 ms) allow a productive LS arm
+    // to complete an initial ~50-move descent burst in one slice while letting spatial B&B complete nodes
+    // cleanly between slices.
+    val spatialPortfolioBaseSliceWork: Long = 64L,
     val spatialPortfolioMaxSliceWork: Long = 1024L,
     val spatialPortfolioProbeSliceMillis: Long = 500L,
     // Numerical spatial local search (`NumericalSpatialLocalSearch`):
@@ -220,6 +220,18 @@ internal data class BnbTuning(
     //   per infeasible repair pick; `spatialLsObjectiveWindow` (64) caps the rotating window of decision columns
     //   scanned per feasible descent step; `spatialLsPairSwapSample` (16) caps opposite-value discrete pair swaps
     //   probed at feasible 1-move local optima; exceeding each cap defers remaining candidates to subsequent steps.
+    // - `spatialLsCheckCadence` (8) batches source verification during rapid improving 1-move descent once an
+    //   initial checked incumbent is published; the first feasible point, every local optimum, and every slice
+    //   boundary are still verified immediately so `timeToFirstFeasible` and soundness are unaffected.
+    // - Budgeted mixed-mode LS pooling (`spatialLsInitialProbeWork`, `spatialLsMinProbeWork`,
+    //   `spatialLsInitialProbeDivisor`, `spatialLsImprovementGrantWork`, `spatialLsMaxBudgetDivisor`,
+    //   `spatialLsMaxBudgetedStalls`): under a fixed node budget in mixed mode, LS starts with a small pooled
+    //   probe `min(spatialLsInitialProbeWork, max(spatialLsMinProbeWork, limit / spatialLsInitialProbeDivisor))`
+    //   so unproductive LS retires early without starving spatial B&B; each global checked incumbent improvement
+    //   earns `+spatialLsImprovementGrantWork` up to `limit / spatialLsMaxBudgetDivisor` (preserving at least half
+    //   the fixed budget for spatial B&B); exceeding the pool cap or stalling `spatialLsMaxBudgetedStalls` moves
+    //   without a global improvement retires the LS arm while spatial B&B continues. Standalone `LOCAL_SEARCH`
+    //   and unbudgeted solves are not capped by these mixed-mode pool parameters.
     val spatialLsTabuTenure: Int = 7,
     val spatialLsWeightSmoothCadence: Int = 32,
     val spatialLsWeightSmoothFactor: Double = 0.8,
@@ -229,6 +241,13 @@ internal data class BnbTuning(
     val spatialLsSampleViolatedRows: Int = 4,
     val spatialLsObjectiveWindow: Int = 64,
     val spatialLsPairSwapSample: Int = 16,
+    val spatialLsCheckCadence: Int = 8,
+    val spatialLsInitialProbeWork: Long = 24L,
+    val spatialLsMinProbeWork: Long = 8L,
+    val spatialLsInitialProbeDivisor: Long = 16L,
+    val spatialLsImprovementGrantWork: Long = 16L,
+    val spatialLsMaxBudgetDivisor: Long = 2L,
+    val spatialLsMaxBudgetedStalls: Int = 16,
 ) {
     val spatialExactCutAnchorMaxBits: Int get() = spatialExactRoundingBits
     val spatialExactBoundMaxBits: Int get() = 2 * spatialExactRoundingBits
@@ -338,6 +357,15 @@ internal data class BnbTuning(
         require(spatialLsSampleViolatedRows > 0) { "spatialLsSampleViolatedRows must be > 0" }
         require(spatialLsObjectiveWindow > 0) { "spatialLsObjectiveWindow must be > 0" }
         require(spatialLsPairSwapSample >= 0) { "spatialLsPairSwapSample must be >= 0" }
+        require(spatialLsCheckCadence > 0) { "spatialLsCheckCadence must be > 0" }
+        require(spatialLsMinProbeWork > 0L) { "spatialLsMinProbeWork must be > 0" }
+        require(spatialLsInitialProbeWork >= spatialLsMinProbeWork) {
+            "spatialLsInitialProbeWork must be >= spatialLsMinProbeWork"
+        }
+        require(spatialLsInitialProbeDivisor > 0L) { "spatialLsInitialProbeDivisor must be > 0" }
+        require(spatialLsImprovementGrantWork >= 0L) { "spatialLsImprovementGrantWork must be >= 0" }
+        require(spatialLsMaxBudgetDivisor >= 1L) { "spatialLsMaxBudgetDivisor must be >= 1" }
+        require(spatialLsMaxBudgetedStalls > 0) { "spatialLsMaxBudgetedStalls must be > 0" }
     }
 
     companion object {

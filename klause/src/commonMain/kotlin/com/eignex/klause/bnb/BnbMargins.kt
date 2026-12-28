@@ -145,3 +145,7 @@ internal fun spatialCutoffFbbtMargin(cutoff: Double, feasibilityTolerance: Doubl
 // invokes source checking: follows `spatialViolationTolerance` directly.
 internal fun spatialLsViolationTolerance(feasibilityTolerance: Double): Double =
     spatialViolationTolerance(feasibilityTolerance)
+
+// Minimum relative improvement over the standing global checked incumbent required for a budgeted mixed-mode
+// numerical LS arm to earn an additional work grant, preventing micro-noise steps from consuming B&B nodes.
+internal const val SPATIAL_LS_GLOBAL_IMPROVE_REL_TOL: Double = 1e-4
