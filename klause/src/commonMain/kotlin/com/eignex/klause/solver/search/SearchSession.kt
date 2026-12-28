@@ -512,23 +512,8 @@ class SearchSession(
 
             is SearchDecision.Theory -> Unit
         }
-        if (singleComponent != null) {
-            val component = singleComponent
-            if (component !== source) {
-                activeComponent = component
-                val result = component.assert(decision, this)
-                activeComponent = null
-                if (result !is ComponentResult.Consistent) return recordConflict(component, result)
-            }
-        } else {
-            for (component in components) {
-                if (component === source) continue
-                activeComponent = component
-                val result = component.assert(decision, this)
-                activeComponent = null
-                if (result !is ComponentResult.Consistent) return recordConflict(component, result)
-            }
-        }
+        val result = runComponents(skip = source) { it.assert(decision, this) }
+        if (result !is ComponentResult.Consistent) return result
         return propagate()
     }
 
@@ -1281,27 +1266,27 @@ class SearchSession(
         return value == (literal and 1 == 0)
     }
 
-    private fun runComponents(
+    private inline fun forEachComponent(action: (SearchComponent) -> Unit) {
+        when {
+            singleComponent != null -> action(singleComponent)
+            components is RandomAccess -> for (index in components.indices) action(components[index])
+            else -> components.forEach(action)
+        }
+    }
+
+    private inline fun runComponents(
         stopOnPublication: Boolean = false,
+        skip: SearchComponent? = null,
         call: (SearchComponent) -> ComponentResult,
     ): ComponentResult {
-        singleComponent?.let { component ->
-            activeComponent = component
-            val result = call(component)
-            activeComponent = null
-            return if (result is ComponentResult.Consistent) {
-                ComponentResult.Consistent
-            } else {
-                recordConflict(component, result)
-            }
-        }
-        for (component in components) {
+        forEachComponent { component ->
+            if (component === skip) return@forEachComponent
             activeComponent = component
             val result = call(component)
             activeComponent = null
             if (result !is ComponentResult.Consistent) return recordConflict(component, result)
             if (stopOnPublication && (trail.pendingAssertions.isNotEmpty() || selfPublicationsPending)) {
-                break
+                return ComponentResult.Consistent
             }
         }
         return ComponentResult.Consistent
