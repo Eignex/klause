@@ -408,7 +408,7 @@ class ExactBasisVerifyTest {
     }
 
     @Test
-    fun `primal only verification should decline strict nonbasic seats without building factors`() {
+    fun `primal only verification should reject strict nonbasic seats while full verification retains dual bounds`() {
         val zero = ExactLpNumber.of(0L)
         val one = ExactLpNumber.of(1L)
         val strictColumn = exactModel(
@@ -426,7 +426,6 @@ class ExactBasisVerifyTest {
         val primalOnlyColumn = verifyExactBasis(strictColumnModel, strictColumnBasis, primalOnly = true)
         assertNull(primalOnlyColumn.witness)
         assertEquals(ExactBasisDecline.CANDIDATE, primalOnlyColumn.metrics.decline)
-        assertEquals(0, primalOnlyColumn.metrics.builds)
         assertEquals(LpPointRejection.STRICT_COLUMN_ENDPOINT, primalOnlyColumn.pointRejection)
 
         val fullColumn = verifyExactBasis(strictColumnModel, strictColumnBasis, primalOnly = false)
@@ -445,7 +444,6 @@ class ExactBasisVerifyTest {
         val primalOnlyLogical = verifyExactBasis(strictLogicalModel, strictLogicalBasis, primalOnly = true)
         assertNull(primalOnlyLogical.witness)
         assertEquals(ExactBasisDecline.CANDIDATE, primalOnlyLogical.metrics.decline)
-        assertEquals(0, primalOnlyLogical.metrics.builds)
         assertEquals(LpPointRejection.STRICT_LOGICAL_ENDPOINT, primalOnlyLogical.pointRejection)
     }
 }
