@@ -892,7 +892,6 @@ internal class FloatDeductionCertificate private constructor(
             if (openCount == 0) return null
             val nudged = initialDuals.copyOf()
             val rowDirection = ByteArray(view.m)
-            val toleranceCap = openDualNudgeCap(feasibilityTolerance)
             var converged = false
             for (pass in 0 until openCount) {
                 if (cancellation.pollStop()) {
@@ -925,7 +924,7 @@ internal class FloatDeductionCertificate private constructor(
                     if (rows.value.impliedBy(j, lowSide = openBelow) != null) continue
                     val target = maxOf(OPEN_COLUMN_NUDGE_FACTOR * error, OPEN_DUAL_MIN_TARGET)
                     val need = if (openAbove) target - d else target + d
-                    val maxNeed = maxOf(2.0 * target, toleranceCap)
+                    val maxNeed = openDualNudgeCap(feasibilityTolerance, target)
                     if (!(need > 0.0) || !need.isFinite() || need > maxNeed) return null
                     val wantYDotA = if (openAbove) -need else need
                     var bestRow = -1

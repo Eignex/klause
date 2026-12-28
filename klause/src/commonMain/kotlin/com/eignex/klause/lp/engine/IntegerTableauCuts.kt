@@ -1252,7 +1252,10 @@ private fun deriveNumericalGmiCut(
             }
         }
         val openNegFloor = if (maxAbs > 0.0) {
-            maxOf(TABLEAU_CUT_MIN_COEFF, (maxAbs / (TABLEAU_CUT_MAX_DYNAMISM * 0.5)).nextUp())
+            maxOf(
+                TABLEAU_CUT_MIN_COEFF,
+                (maxAbs / (TABLEAU_CUT_MAX_DYNAMISM * TABLEAU_CUT_OPEN_NEG_DYNAMISM_HEADROOM)).nextUp(),
+            )
         } else {
             TABLEAU_CUT_MIN_COEFF
         }
