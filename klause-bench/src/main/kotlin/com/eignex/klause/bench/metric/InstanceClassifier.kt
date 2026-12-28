@@ -5,6 +5,8 @@ import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.lab.LabInputs
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
+import com.eignex.klause.bench.source.mpsFields
+import com.eignex.klause.bench.source.mpsIntegerMarker
 import java.io.File
 import java.nio.file.Path
 
@@ -352,7 +354,11 @@ internal object InstanceClassifier {
                 continue
             }
             when (section) {
-                "COLUMNS" -> if (mpsIntegerMarker(line) == true) hasInteger = true
+                "COLUMNS" -> if (line.contains("MARKER", ignoreCase = true) &&
+                    mpsIntegerMarker(mpsFields(line)) == true
+                ) {
+                    hasInteger = true
+                }
                 "BOUNDS" -> if (firstToken(line).uppercase() in MPS_INTEGER_BOUNDS) hasInteger = true
                 else -> if (section in MPS_QUADRATIC_SECTIONS &&
                     firstToken(line).let { it.isNotEmpty() && !it.startsWith('$') }
@@ -390,17 +396,6 @@ internal object InstanceClassifier {
             logic = logic,
             themes = setOf(theme),
         )
-    }
-
-    private fun mpsIntegerMarker(line: String): Boolean? {
-        if (!line.contains("MARKER", ignoreCase = true)) return null
-        val fields = line.trim().split(WHITESPACE_REGEX).takeWhile { !it.startsWith('$') }
-        if (fields.size !in 2..3 || !fields[fields.size - 2].removeSurrounding("'").equals("MARKER", true)) return null
-        return when (fields.last().removeSurrounding("'").uppercase()) {
-            "INTORG" -> true
-            "INTEND" -> false
-            else -> null
-        }
     }
 
     private fun firstToken(line: String): String {

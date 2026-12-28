@@ -1,8 +1,6 @@
 package com.eignex.klause.bench.source
 
 import java.io.File
-import java.nio.file.Files
-import java.security.MessageDigest
 import java.util.Locale
 
 // Relaxes an MPS mixed-integer model to its continuous LP relaxation while preserving MPS default-bound semantics.
@@ -13,16 +11,9 @@ internal object MpsRelaxation {
     private val VALUELESS_BOUNDS = setOf("FR", "MI", "PL", "BV")
     private val LOWER_BOUNDS = setOf("LO", "FX", "FR", "MI", "BV", "LI")
     private val UPPER_BOUNDS = setOf("UP", "FX", "FR", "PL", "BV", "UI", "SC", "SI")
-    private val WHITESPACE = Regex("\\s+")
 
-    fun resolve(source: File, directory: File = File(CorpusFetcher.cacheRoot, ".mps-relaxation")): File {
-        val transformed = transform(CorpusFiles.readText(source))
-        val hash = MessageDigest.getInstance("SHA-256").digest(transformed.toByteArray())
-            .joinToString("") { "%02x".format(Locale.ROOT, it) }
-        return File(directory, "$hash.mps").also { file ->
-            if (!file.isFile) CorpusFiles.replace(file, "mps-") { Files.writeString(it, transformed) }
-        }
-    }
+    fun resolve(source: File, directory: File = File(CorpusFetcher.cacheRoot, ".mps-relaxation")): File =
+        transformedMps(source, directory, ::transform)
 
     private class BoundScan {
         val markerIntegers = LinkedHashSet<String>()
@@ -57,7 +48,7 @@ internal object MpsRelaxation {
                 output.add(line)
                 continue
             }
-            val fields = fields(line)
+            val fields = mpsFields(line)
             if (fields.isEmpty()) {
                 output.add(line)
                 continue
@@ -77,7 +68,7 @@ internal object MpsRelaxation {
                 continue
             }
             when (section) {
-                "COLUMNS" -> if (!isIntegerMarker(fields)) output.add(line)
+                "COLUMNS" -> if (mpsIntegerMarker(fields) == null) output.add(line)
 
                 "BOUNDS" -> {
                     val parsed = parseBoundLine(fields)
@@ -98,7 +89,7 @@ internal object MpsRelaxation {
         var inIntMarker = false
         for (line in lines) {
             if (line.isBlank() || line.startsWith('*')) continue
-            val fields = fields(line)
+            val fields = mpsFields(line)
             if (fields.isEmpty()) continue
             if (!line.first().isWhitespace()) {
                 section = fields.first().uppercase(Locale.ROOT)
@@ -107,7 +98,7 @@ internal object MpsRelaxation {
             }
             when (section) {
                 "COLUMNS" -> {
-                    val toggle = integerMarkerToggle(fields)
+                    val toggle = mpsIntegerMarker(fields)
                     if (toggle != null) {
                         inIntMarker = toggle
                     } else if (inIntMarker) {
@@ -205,19 +196,4 @@ internal object MpsRelaxation {
         if (mantissa.none { it in '1'..'9' }) return 0
         return if (normalized.startsWith('-')) -1 else 1
     }
-
-    private fun isIntegerMarker(fields: List<String>): Boolean = integerMarkerToggle(fields) != null
-
-    private fun integerMarkerToggle(fields: List<String>): Boolean? {
-        if (fields.size !in 2..3) return null
-        if (!fields[fields.size - 2].removeSurrounding("'").equals("MARKER", ignoreCase = true)) return null
-        return when (fields.last().removeSurrounding("'").uppercase(Locale.ROOT)) {
-            "INTORG" -> true
-            "INTEND" -> false
-            else -> null
-        }
-    }
-
-    private fun fields(line: String): List<String> =
-        line.trim().split(WHITESPACE).takeWhile { !it.startsWith('$') }
 }
