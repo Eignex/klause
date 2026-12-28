@@ -820,13 +820,122 @@ internal class FloatDeductionCertificate private constructor(
             buildWithScale(
                 view, rows, duals, 1.0, scale, declined, retainDeductions, feasibilityTolerance, finish,
             )?.let { return it }
-            if (declined[0] != "OPEN_SIDE_ROUNDING") return null
-            val (objectiveScale, wholeDuals) = scaledWholeDuals(duals) ?: return null
-            val repairedWhole = repairedDuals(view, wholeDuals, objectiveScale) ?: return null
-            return buildWithScale(
-                view, rows, repairedWhole, objectiveScale, scale, declined, retainDeductions,
-                feasibilityTolerance, finish,
+            if (declined[0] == "OPEN_SIDE_ROUNDING") {
+                scaledWholeDuals(duals)?.let { (objectiveScale, wholeDuals) ->
+                    repairedDuals(view, wholeDuals, objectiveScale)?.let { repairedWhole ->
+                        buildWithScale(
+                            view, rows, repairedWhole, objectiveScale, scale, declined, retainDeductions,
+                            feasibilityTolerance, finish,
+                        )?.let { return it }
+                    }
+                }
+            }
+            if (declined[0] != "OPEN_SIDE_ROUNDING" && declined[0] != "OPEN_COLUMN") return null
+            return buildWithNudgedOpenDuals(
+                view, rows, duals, scale, declined, retainDeductions, feasibilityTolerance, finish,
             )
+        }
+
+        // Nudges dual multipliers within slack feasibility so one-sided open columns with near-zero or tiny
+        // wrong-sign reduced costs sit strictly on their finite side, then re-certifies from scratch via
+        // `buildWithScale` so soundness never depends on the nudge heuristic.
+        @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth")
+        private fun <T> buildWithNudgedOpenDuals(
+            view: FloatEvidenceModel,
+            rows: Lazy<RowView>,
+            initialDuals: DoubleArray,
+            scale: Double,
+            declined: Array<String>,
+            retainDeductions: Boolean,
+            feasibilityTolerance: Double,
+            finish: (LpModel, DoubleArray, Double, DoubleArray?, ByteArray?, BooleanArray?, Double, Double) -> T,
+        ): T? {
+            val hurtIfDeltaPos = IntArray(view.m)
+            val hurtIfDeltaNeg = IntArray(view.m)
+            for (j in 0 until view.n) {
+                val openBelow = !view.lower(j).isFinite()
+                val openAbove = !view.upper(j).isFinite()
+                if (!openBelow && !openAbove) continue
+                view.forEachInColumn(j) { row, a ->
+                    if (a == 0.0 || !a.isFinite()) return@forEachInColumn
+                    if (openAbove) {
+                        if (a > 0.0) hurtIfDeltaPos[row]++ else hurtIfDeltaNeg[row]++
+                    }
+                    if (openBelow) {
+                        if (a < 0.0) hurtIfDeltaPos[row]++ else hurtIfDeltaNeg[row]++
+                    }
+                }
+            }
+            val nudged = initialDuals.copyOf()
+            val toleranceCap = openDualNudgeCap(feasibilityTolerance)
+            for (pass in 0 until OPEN_COLUMN_DUAL_REPAIR_PASSES) {
+                var changed = false
+                val forward = pass and 1 == 0
+                for (step in 0 until view.n) {
+                    val j = if (forward) step else view.n - 1 - step
+                    val lower = view.lower(j)
+                    val upper = view.upper(j)
+                    val openAbove = lower.isFinite() && !upper.isFinite()
+                    val openBelow = !lower.isFinite() && upper.isFinite()
+                    if (!openAbove && !openBelow) continue
+                    val (d, error) = reducedCost(view, nudged, j, trackUnderflow = true, objectiveScale = 1.0)
+                    if (!d.isFinite() || !error.isFinite()) return null
+                    if (openAbove && d > error) continue
+                    if (openBelow && d < -error) continue
+                    if (rows.value.impliedBy(j, lowSide = openBelow) != null) continue
+                    val target = maxOf(OPEN_COLUMN_NUDGE_FACTOR * error, OPEN_DUAL_MIN_TARGET)
+                    val need = if (openAbove) target - d else target + d
+                    val maxNeed = maxOf(2.0 * target, toleranceCap)
+                    if (!(need > 0.0) || !need.isFinite() || need > maxNeed) return null
+                    val wantYDotA = if (openAbove) -need else need
+                    var bestRow = -1
+                    var bestPenalty = Int.MAX_VALUE
+                    var bestActive = false
+                    var bestAbsA = 0.0
+                    var bestDelta = 0.0
+                    view.forEachInColumn(j) { row, a ->
+                        if (a == 0.0 || !a.isFinite()) return@forEachInColumn
+                        val delta = wantYDotA / a
+                        val nextY = nudged[row] + delta
+                        if (!delta.isFinite() || !nextY.isFinite()) return@forEachInColumn
+                        val slack = view.n + row
+                        val slackCost = view.cost(slack)
+                        val slackErr = 6.0 * UNIT_ROUNDOFF * (abs(slackCost) + abs(nextY)) + 6.0 * Double.MIN_VALUE
+                        val feasible = (
+                            view.lower(slack) != Double.NEGATIVE_INFINITY ||
+                                nextY == slackCost ||
+                                nextY - slackCost > slackErr
+                            ) && (
+                            view.upper(slack) != Double.POSITIVE_INFINITY ||
+                                nextY == slackCost ||
+                                slackCost - nextY > slackErr
+                            )
+                        if (!feasible) return@forEachInColumn
+                        val penalty = if (delta > 0.0) hurtIfDeltaPos[row] else hurtIfDeltaNeg[row]
+                        val active = nudged[row] != 0.0 || view.lower(slack) == view.upper(slack)
+                        val better = bestRow < 0 ||
+                            penalty < bestPenalty ||
+                            (penalty == bestPenalty && active && !bestActive) ||
+                            (penalty == bestPenalty && active == bestActive && abs(a) > bestAbsA)
+                        if (better) {
+                            bestRow = row
+                            bestPenalty = penalty
+                            bestActive = active
+                            bestAbsA = abs(a)
+                            bestDelta = delta
+                        }
+                    }
+                    if (bestRow < 0) return null
+                    nudged[bestRow] += bestDelta
+                    changed = true
+                }
+                if (!changed) return null
+                buildWithScale(
+                    view, rows, nudged, 1.0, scale, declined, retainDeductions, feasibilityTolerance, finish,
+                )?.let { return it }
+                if (declined[0] != "OPEN_SIDE_ROUNDING" && declined[0] != "OPEN_COLUMN") return null
+            }
+            return null
         }
 
         @Suppress("ReturnCount", "CyclomaticComplexMethod", "LongMethod", "LongParameterList")

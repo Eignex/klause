@@ -462,6 +462,33 @@ class FloatEvidenceTest {
         assertFalse(floatRecedes(model, recession.direction))
         assertNull(numericalLpUnboundedness(model, solver, null, { true }, ExecutionControl.Never, null))
     }
+
+    @Test
+    fun `floatDeductionCertificate should certify bound on open-sided column with non-dyadic cut duals`() {
+        val model = LpBuilder().apply {
+            val z = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = -1.0)
+            val x1 = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = 0.0)
+            val x2 = addRealVar(0.0, Double.POSITIVE_INFINITY, cost = 0.0)
+            val y1 = addVar(0L, 1L, cost = 0L)
+            val y2 = addVar(0L, 1L, cost = 0L)
+            addRealRow(
+                intArrayOf(z, x1),
+                doubleArrayOf(2.718281828459045, -1.4142135623730951),
+                Relation.LE,
+                0.5,
+            )
+            addRealRow(intArrayOf(x1, x2), doubleArrayOf(5.0, -5.0), Relation.LE, 0.0)
+            addRealRow(intArrayOf(x2, y1, y2), doubleArrayOf(2.0, -1.0, -1.0), Relation.EQ, 0.0)
+        }.build(Sense.MINIMIZE).authorityWorkingModel()
+        RevisedSimplex(model).use { simplex ->
+            val sol = assertNotNull(simplex.solve())
+            assertTrue(sol.optimal)
+            val cert = assertNotNull(FloatDeductionCertificate.of(model, sol.duals))
+            assertTrue(cert.lowerBound.isFinite())
+            assertTrue(cert.lowerBound >= sol.objective - 1e-5)
+            assertTrue(cert.lowerBound <= sol.objective + 1e-6)
+        }
+    }
 }
 
 private const val UPPER_SIDE = 2

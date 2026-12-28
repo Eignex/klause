@@ -142,6 +142,12 @@ internal const val OPEN_COLUMN_MAX_NUDGE: Double = 1e-6
 // within `TABLEAU_CUT_MAX_DYNAMISM`. Values needing larger weakening are rejected instead of distorting the cut.
 internal const val TABLEAU_CUT_OPEN_NEG_WEAKEN_CAP: Double = 1e-5
 
+// Target reduced-cost floor and cap when nudging float duals onto the finite side of an open-sided structural column
+// in `FloatDeductionCertificate`: the floor sits well above binary64 summation rounding (`~1e-15`) and well below
+// simplex feasibility (`1e-7`), and the cap scales with `feasibilityTolerance` to reject genuine dual infeasibility.
+internal const val OPEN_DUAL_MIN_TARGET: Double = 1e-13
+internal fun openDualNudgeCap(feasibilityTolerance: Double): Double = 10.0 * feasibilityTolerance
+
 // Relative residual tolerance triggering adaptive basis refactorization in RefactorPolicyConfig, and the ceiling
 // reached by adaptive backoff when fresh factorizations of an ill-conditioned basis exceed the base threshold
 // (stays strictly below TABLEAU_BASIC_RESIDUAL_LIMIT = 1e-4 so gross corruption always triggers recovery).
