@@ -72,6 +72,7 @@ import com.eignex.klause.lp.primal.LpPrimalScope
 import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.lp.primal.LpRoundingMode
 import com.eignex.klause.lp.primal.PumpPinOutcome
+import com.eignex.klause.lp.primal.allDiscreteFixed
 import com.eignex.klause.lp.primal.pinGuidedCrossover
 import com.eignex.klause.lp.primal.pinTowardLp
 import com.eignex.klause.lp.primal.pumpColTarget
@@ -689,7 +690,7 @@ internal class FiniteBnbAdapter(
         stop: ExecutionControl,
     ): BnbNodeLpResult {
         if (rootCutsApplied || !lpConfig.resolved(LpTechnique.CUTS)) return initial
-        if (allDiscreteFixed()) {
+        if (allDiscreteFixed(problem, session)) {
             rootCutsApplied = true
             return initial
         }
@@ -1686,7 +1687,7 @@ internal class FiniteBnbAdapter(
 
         // Propagation or reduced-cost fixing may already have fixed every discrete variable in session,
         // even when the pre-fixing LP primal vector still has fractional entries.
-        if (allDiscreteFixed()) {
+        if (allDiscreteFixed(problem, session)) {
             return checkFixedLeaf(if (hasReals) stop else params.cancellation, result)
         }
 
@@ -1695,7 +1696,7 @@ internal class FiniteBnbAdapter(
             val verifyStop = if (hasReals) stop else params.cancellation
             when (val outcome = tryVerifyRoundedPoint(result, verifyStop)) {
                 is LeafOutcome.Feasible -> {
-                    val fixedLeaf = allDiscreteFixed() && outcome.optimalCompletion
+                    val fixedLeaf = allDiscreteFixed(problem, session) && outcome.optimalCompletion
                     val numLpOptimal = numericalMode && outcome.optimalCompletion && result.objective.isFinite() &&
                         outcome.check.objective <= result.objective + objectiveClosureTolerance
                     return outcome.check.copy(canCloseLeaf = isSatisfactionComplete() || fixedLeaf || numLpOptimal)
@@ -2247,16 +2248,6 @@ internal class FiniteBnbAdapter(
             }
         }
         return total
-    }
-
-    private fun allDiscreteFixed(): Boolean {
-        for (b in 0 until problem.numBoolVars) {
-            if (session.boolValue(b) == null) return false
-        }
-        for (i in 0 until problem.numIntVars) {
-            if (!session.intDomain(i).isFixed) return false
-        }
-        return true
     }
 
     private fun boolBranch(id: Int, preferred: Boolean): BnbBranch {
