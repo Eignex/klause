@@ -78,7 +78,13 @@ internal class ParityGateFolder(
     private var clauseStamp = IntArray(0)
     private var currentStamp = 0
 
-    private val remTable = RemainderMaskTable()
+    private val remTable = RemainderMaskTable(maxWidth)
+    private val remScratch = IntArray(maxWidth)
+    private val subsetScratch = IntArray(maxWidth)
+    private val subsetIdxScratch = IntArray(maxWidth)
+    private val polarityPosCounts = IntArray(4)
+    private val polarityNegCounts = IntArray(4)
+    private var subsetWorkSteps = 0
 
     private var litOccStart = IntArray(0)
     private var litOcc = IntArray(0)
@@ -393,26 +399,23 @@ internal class ParityGateFolder(
         if (touched.size < 3) return null
 
         if (!remTable.reset(touched.size, budget)) return null
-        val remBuf = IntArray(maxWidth)
         var anyBothBits = 0
         var anyPosBits = 0
-        var minEntryLen = Int.MAX_VALUE
         for (i in 0 until touched.size) {
             if ((i and 3) == 0 && !budget.visit(1)) return null
             val cid = touched[i]
             val start = buffer.offsets[cid]
             val end = buffer.offsets[cid + 1]
-            val packed = extractRemainderBits(buffer.lits, start, end, lo, hi, remBuf)
+            val packed = extractRemainderBits(buffer.lits, start, end, lo, hi, remScratch)
             val remLen = packed ushr 16
             val bits = packed and 0xF
             val both = (packed ushr 4) and 0xF
             anyBothBits = anyBothBits or both
             anyPosBits = anyPosBits or bits
-            if (remLen < minEntryLen) minEntryLen = remLen
-            remTable.record(remBuf, remLen, bits, both)
+            remTable.record(remScratch, remLen, bits, both)
         }
         if (anyBothBits == 0) return null
-        return selectBestPolarity(lo, hi, anyBothBits, anyPosBits, minEntryLen, budget)
+        return selectBestPolarity(lo, hi, anyBothBits, anyPosBits, budget)
     }
 
     private fun collectPairClauses(
@@ -434,31 +437,79 @@ internal class ParityGateFolder(
         }
     }
 
-    @Suppress("LongParameterList")
     private fun selectBestPolarity(
         lo: Int,
         hi: Int,
         anyBothBits: Int,
         anyPosBits: Int,
-        minEntryLen: Int,
         budget: InprocessingBudget,
     ): GateCandidate? {
+        var eligiblePolarities = 0
+        for (p in 0..3) {
+            val negBit = 1 shl p
+            val posBits = 0xF xor negBit
+            if ((anyBothBits and negBit) != 0 && (anyPosBits and posBits) == posBits) {
+                eligiblePolarities = eligiblePolarities or negBit
+            }
+        }
+        if (eligiblePolarities == 0) return null
+        if (!tallyPolarities(eligiblePolarities, budget)) return null
+        return pickBestPolarity(lo, hi, eligiblePolarities)
+    }
+
+    private fun tallyPolarities(eligiblePolarities: Int, budget: InprocessingBudget): Boolean {
+        remTable.buildShorterMasks()
+        polarityPosCounts.fill(0)
+        polarityNegCounts.fill(0)
+        for (id in 0 until remTable.entryCount) {
+            if (!chargeSubsetWork(1, budget)) return false
+            if (!tallyEntryPolarities(id, eligiblePolarities, budget)) return false
+        }
+        return true
+    }
+
+    private fun tallyEntryPolarities(id: Int, eligiblePolarities: Int, budget: InprocessingBudget): Boolean {
+        val raw = remTable.masks[id].toInt() and 0xF
+        val both = remTable.bothBits[id].toInt() and 0xF
+        val supLen = remTable.lengths[id]
+        val shorterOr = if (supLen >= 2) remTable.shorterMaskOr[supLen] else 0
+        var needWeakening = 0
+        var rem = eligiblePolarities
+        while (rem != 0) {
+            val p = rem.countTrailingZeroBits()
+            val negBit = 1 shl p
+            rem = rem xor negBit
+            if ((both and negBit) != 0) polarityNegCounts[p]++
+            val posBits = 0xF xor negBit
+            val rawPos = raw and posBits
+            if (rawPos == posBits) {
+                polarityPosCounts[p]++
+            } else if (rawPos != 0 && supLen >= 2 && ((raw or shorterOr) and posBits) == posBits) {
+                needWeakening = needWeakening or negBit
+            }
+        }
+        if (needWeakening == 0) return true
+        val eff = weakenMaskForPolarities(id, raw, needWeakening, budget)
+        if (eff < 0) return false
+        var w = needWeakening
+        while (w != 0) {
+            val p = w.countTrailingZeroBits()
+            val negBit = 1 shl p
+            w = w xor negBit
+            val posBits = 0xF xor negBit
+            if ((eff and posBits) == posBits) polarityPosCounts[p]++
+        }
+        return true
+    }
+
+    private fun pickBestPolarity(lo: Int, hi: Int, eligiblePolarities: Int): GateCandidate? {
         var bestP = -1
         var bestMin = 0
         var bestSum = 0
         for (p in 0..3) {
-            val negBit = 1 shl p
-            val posBits = 0xF xor negBit
-            if ((anyBothBits and negBit) == 0 || (anyPosBits and posBits) != posBits) continue
-            var posCount = 0
-            var negCount = 0
-            for (id in 0 until remTable.entryCount) {
-                val raw = remTable.masks[id].toInt() and 0xF
-                val effPos = effectivePosMask(id, raw, posBits, minEntryLen, budget)
-                if (effPos < 0) return null
-                if ((effPos and posBits) == posBits) posCount++
-                if ((remTable.bothBits[id].toInt() and negBit) != 0) negCount++
-            }
+            if ((eligiblePolarities and (1 shl p)) == 0) continue
+            val posCount = polarityPosCounts[p]
+            val negCount = polarityNegCounts[p]
             if (posCount == 0 || negCount == 0) continue
             val minSide = minOf(posCount, negCount)
             val sum = posCount + negCount
@@ -471,35 +522,163 @@ internal class ParityGateFolder(
         return if (bestP >= 0) GateCandidate(lo, hi, bestP, bestSum) else null
     }
 
-    // Weakens shorter subset remainders R' into partially covered remainders R (R' subset of R):
-    // any clause (R' | X) implies (R | X), recovering partially-subsumed multi-gate clauses.
-    // Returns -1 if the work budget stops.
-    private fun effectivePosMask(
+    private fun effectiveSinglePolarityMask(
         id: Int,
-        rawMask: Int,
+        raw: Int,
+        negBit: Int,
         posBits: Int,
-        minEntryLen: Int,
         budget: InprocessingBudget,
     ): Int {
-        var mask = rawMask and posBits
-        if (mask == 0 || mask == posBits) return rawMask
+        val rawPos = raw and posBits
+        if (rawPos == 0 || rawPos == posBits) return raw
         val supLen = remTable.lengths[id]
-        if (supLen < 2 || supLen <= minEntryLen) return rawMask
+        if (supLen < 2 || ((raw or remTable.shorterMaskOr[supLen]) and posBits) != posBits) return raw
+        return weakenMaskForPolarities(id, raw, negBit, budget)
+    }
+
+    // Weakens shorter subset remainders R' into partially covered remainders R (R' subset of R):
+    // any clause (R' | X) implies (R | X), recovering partially-subsumed multi-gate clauses.
+    // Restricts search to shorter length buckets whose bitmask union can still complete an active
+    // polarity, choosing bucket scan or direct subset hash probing by smaller iteration count.
+    // Returns -1 if the work budget stops.
+    private fun weakenMaskForPolarities(
+        id: Int,
+        rawMask: Int,
+        polarityMask: Int,
+        budget: InprocessingBudget,
+    ): Int {
+        val supLen = remTable.lengths[id]
         val supStart = remTable.offsets[id]
-        var scanned = 0
-        for (sub in 0 until remTable.entryCount) {
-            if ((++scanned and 15) == 0 && !budget.visit(1)) return -1
-            if (sub == id) continue
-            val subLen = remTable.lengths[sub]
-            if (subLen >= supLen) continue
-            val subPos = remTable.masks[sub].toInt() and posBits
-            if ((subPos and mask.inv()) == 0) continue
-            if (isSortedSubset(remTable.pool, remTable.offsets[sub], subLen, supStart, supLen)) {
-                mask = mask or subPos
-                if (mask == posBits) break
+        var mask = rawMask
+        var activePolarities = polarityMask
+        if (remTable.bucketSize(0) > 0) {
+            mask = mask or remTable.lengthMaskOr[0]
+            activePolarities = pruneActivePolarities(activePolarities, mask, remTable.maskOrRange(1, supLen))
+            if (activePolarities == 0) return mask
+        }
+        for (subLen in 1 until supLen) {
+            val bucketSize = remTable.bucketSize(subLen)
+            if (bucketSize == 0) continue
+            val needed = neededBitsForPolarities(activePolarities, mask)
+            if ((remTable.lengthMaskOr[subLen] and needed) != 0) {
+                val subsets = subsetCount(supLen, subLen)
+                mask = if (bucketSize <= subsets) {
+                    weakenFromBucket(subLen, supStart, supLen, mask, needed, budget)
+                } else {
+                    weakenFromSubsetProbes(supStart, supLen, subLen, mask, needed, budget)
+                }
+                if (mask < 0) return -1
+            }
+            if (subLen + 1 < supLen) {
+                val remainingOr = remTable.maskOrRange(subLen + 1, supLen)
+                activePolarities = pruneActivePolarities(activePolarities, mask, remainingOr)
+                if (activePolarities == 0) return mask
             }
         }
-        return rawMask or mask
+        return mask
+    }
+
+    @Suppress("LongParameterList")
+    private fun weakenFromBucket(
+        subLen: Int,
+        supStart: Int,
+        supLen: Int,
+        initialMask: Int,
+        initialNeeded: Int,
+        budget: InprocessingBudget,
+    ): Int {
+        var mask = initialMask
+        var needed = initialNeeded
+        val bucket = remTable.bucket(subLen)
+        val pool = remTable.pool
+        val offsets = remTable.offsets
+        val masks = remTable.masks
+        for (bi in 0 until bucket.size) {
+            if (!chargeSubsetWork(1, budget)) return -1
+            val sub = bucket[bi]
+            val subMask = masks[sub].toInt() and 0xF
+            if ((subMask and needed) == 0) continue
+            if (isSortedSubset(pool, offsets[sub], subLen, supStart, supLen)) {
+                mask = mask or subMask
+                needed = needed and mask.inv()
+                if (needed == 0) break
+            }
+        }
+        return mask
+    }
+
+    @Suppress("LongParameterList")
+    private fun weakenFromSubsetProbes(
+        supStart: Int,
+        supLen: Int,
+        subLen: Int,
+        initialMask: Int,
+        initialNeeded: Int,
+        budget: InprocessingBudget,
+    ): Int {
+        var mask = initialMask
+        var needed = initialNeeded
+        val pool = remTable.pool
+        val subBuf = subsetScratch
+        val idx = subsetIdxScratch
+        for (k in 0 until subLen) idx[k] = k
+        while (true) {
+            if (!chargeSubsetWork(4, budget)) return -1
+            for (k in 0 until subLen) subBuf[k] = pool[supStart + idx[k]]
+            val subMask = remTable.findMask(subBuf, subLen)
+            if ((subMask and needed) != 0) {
+                mask = mask or subMask
+                needed = needed and mask.inv()
+                if (needed == 0) return mask
+            }
+            var pos = subLen - 1
+            while (pos >= 0 && idx[pos] == supLen - subLen + pos) pos--
+            if (pos < 0) return mask
+            val next = ++idx[pos]
+            for (k in pos + 1 until subLen) idx[k] = next + (k - pos)
+        }
+    }
+
+    private fun pruneActivePolarities(activePolarities: Int, mask: Int, remainingOr: Int): Int {
+        var active = activePolarities
+        var rem = activePolarities
+        while (rem != 0) {
+            val p = rem.countTrailingZeroBits()
+            val negBit = 1 shl p
+            rem = rem xor negBit
+            val posBits = 0xF xor negBit
+            if ((mask and posBits) == posBits || ((mask or remainingOr) and posBits) != posBits) {
+                active = active xor negBit
+            }
+        }
+        return active
+    }
+
+    private fun neededBitsForPolarities(activePolarities: Int, mask: Int): Int {
+        var needed = 0
+        var rem = activePolarities
+        while (rem != 0) {
+            val p = rem.countTrailingZeroBits()
+            val negBit = 1 shl p
+            rem = rem xor negBit
+            needed = needed or ((0xF xor negBit) and mask.inv())
+        }
+        return needed
+    }
+
+    private fun subsetCount(supLen: Int, subLen: Int): Int {
+        val k = minOf(subLen, supLen - subLen)
+        var count = 1
+        for (i in 1..k) count = (count * (supLen - k + i)) / i
+        return count
+    }
+
+    private fun chargeSubsetWork(steps: Int, budget: InprocessingBudget): Boolean {
+        subsetWorkSteps += steps
+        if (subsetWorkSteps < 16) return true
+        val units = subsetWorkSteps ushr 4
+        subsetWorkSteps = subsetWorkSteps and 15
+        return budget.visit(units)
     }
 
     private fun isSortedSubset(pool: IntArray, subStart: Int, subLen: Int, supStart: Int, supLen: Int): Boolean {
@@ -604,7 +783,6 @@ internal class ParityGateFolder(
 
         if (!remTable.reset(state.touched.size, ctx.budget)) return
         state.touchedEntries.clear()
-        var minEntryLen = Int.MAX_VALUE
         for (i in 0 until state.touched.size) {
             if (!ctx.budget.visit(1)) return
             val cid = state.touched[i]
@@ -612,13 +790,12 @@ internal class ParityGateFolder(
             val end = workOffsets[cid + 1]
             val packed = extractRemainderBits(workLits, start, end, gate.lo, gate.hi, state.remBuf)
             val remLen = packed ushr 16
-            if (remLen < minEntryLen) minEntryLen = remLen
             val id = remTable.record(state.remBuf, remLen, packed and 0xF, (packed ushr 4) and 0xF)
             state.touchedEntries.add(id)
         }
 
         val entryEmitted = BooleanArray(remTable.entryCount)
-        emitRemaindersForGate(gate, localGateCol, globalGateCol, minEntryLen, entryEmitted, state, ctx)
+        emitRemaindersForGate(gate, localGateCol, globalGateCol, entryEmitted, state, ctx)
         if (ctx.budget.stopped()) return
         if (exclusive) {
             for (i in 0 until state.touched.size) {
@@ -633,17 +810,18 @@ internal class ParityGateFolder(
         gate: GateCandidate,
         localGateCol: Int,
         globalGateCol: Int,
-        minEntryLen: Int,
         entryEmitted: BooleanArray,
         state: FoldLoopState,
         ctx: FoldingContext,
     ) {
+        remTable.buildShorterMasks()
         val negBit = 1 shl gate.polarity
         val posBits = 0xF xor negBit
         val posEmitted = BooleanArray(remTable.entryCount)
         for (id in 0 until remTable.entryCount) {
+            if (!chargeSubsetWork(1, ctx.budget)) return
             val raw = remTable.masks[id].toInt() and 0xF
-            val effPos = effectivePosMask(id, raw, posBits, minEntryLen, ctx.budget)
+            val effPos = effectiveSinglePolarityMask(id, raw, negBit, posBits, ctx.budget)
             if (effPos < 0) return
             val emitPos = (effPos and posBits) == posBits
             val hasNeg = (remTable.bothBits[id].toInt() and negBit) != 0
@@ -1027,11 +1205,15 @@ internal class ParityGateFolder(
     }
 
     // Reusable open-addressed table mapping sorted literal remainders R to dense entry ids with 4-bit masks.
-    // Tracks occupied slot indices per entry so reset clears only previously occupied entries in O(entryCount).
-    private class RemainderMaskTable {
+    // Tracks occupied slot indices per entry so reset clears only previously occupied entries in O(entryCount),
+    // and buckets entries by length so subset weakening checks only plausible shorter remainders.
+    private class RemainderMaskTable(private val maxRemLen: Int) {
         private var tableCapacity: Int = 16
         private var slotToId: IntArray = IntArray(16) { -1 }
         private var entrySlots: IntArray = IntArray(16)
+        private val idsByLength: Array<IntArrayList> = Array(maxRemLen) { IntArrayList() }
+        val lengthMaskOr: IntArray = IntArray(maxRemLen)
+        val shorterMaskOr: IntArray = IntArray(maxRemLen)
         var entryCount: Int = 0
             private set
         var offsets: IntArray = IntArray(16)
@@ -1047,10 +1229,32 @@ internal class ParityGateFolder(
             private set
         private var poolSize: Int = 0
 
+        fun bucket(len: Int): IntArrayList = idsByLength[len]
+
+        fun bucketSize(len: Int): Int = idsByLength[len].size
+
+        fun buildShorterMasks() {
+            var acc = 0
+            for (len in 0 until maxRemLen) {
+                shorterMaskOr[len] = acc
+                acc = acc or lengthMaskOr[len]
+            }
+        }
+
+        fun maskOrRange(fromLen: Int, toLenExclusive: Int): Int {
+            var acc = 0
+            for (len in fromLen until toLenExclusive) acc = acc or lengthMaskOr[len]
+            return acc
+        }
+
         fun reset(expectedEntries: Int, budget: InprocessingBudget): Boolean {
             if (entryCount > 0) {
                 if (!budget.visit((entryCount + 3) ushr 2)) return false
                 for (id in 0 until entryCount) slotToId[entrySlots[id]] = -1
+                for (len in 0 until maxRemLen) {
+                    idsByLength[len].clear()
+                    lengthMaskOr[len] = 0
+                }
             }
             val target = maxOf(16, parityHighestPowerOfTwo(maxOf(16, expectedEntries * 2)) * 2)
             if (target > tableCapacity) {
@@ -1065,6 +1269,7 @@ internal class ParityGateFolder(
 
         fun record(rem: IntArray, len: Int, bits: Int, both: Int): Int {
             if (entryCount * 2 >= tableCapacity) growTable()
+            lengthMaskOr[len] = lengthMaskOr[len] or bits
             val h = hashRem(rem, len)
             val mask = tableCapacity - 1
             var slot = h and mask
@@ -1086,12 +1291,27 @@ internal class ParityGateFolder(
                     bothBits[newId] = both.toByte()
                     entrySlots[newId] = slot
                     slotToId[slot] = newId
+                    idsByLength[len].add(newId)
                     return newId
                 }
                 if (lengths[id] == len && hashes[id] == h && matches(offsets[id], rem, len)) {
                     masks[id] = (masks[id].toInt() or bits).toByte()
                     bothBits[id] = (bothBits[id].toInt() or both).toByte()
                     return id
+                }
+                slot = (slot + 1) and mask
+            }
+        }
+
+        fun findMask(rem: IntArray, len: Int): Int {
+            val h = hashRem(rem, len)
+            val mask = tableCapacity - 1
+            var slot = h and mask
+            while (true) {
+                val id = slotToId[slot]
+                if (id < 0) return 0
+                if (lengths[id] == len && hashes[id] == h && matches(offsets[id], rem, len)) {
+                    return masks[id].toInt() and 0xF
                 }
                 slot = (slot + 1) and mask
             }
