@@ -25,6 +25,8 @@ internal class PseudoBooleanInvariant(
     private val op get() = source.op
     private val bound get() = words.bound
     private val maxFlip = largestFlip()
+    private val singlePolarity = source.boolVars.size == literals.size
+    private val firstVariable = source.boolVars.firstOrNull() ?: 0
 
     private fun largestFlip(): Long {
         if (op == PbOp.EQ) return 0L
@@ -44,6 +46,11 @@ internal class PseudoBooleanInvariant(
     }
 
     private fun signedForVar(variable: Int, weights: LongConstList = words.coefficients): Long {
+        // A consecutive prefix needs no search. A gap or a second polarity can shift the term index.
+        val offset = variable - firstVariable
+        if (singlePolarity && offset in literals.indices && Lit.variable(literals[offset]) == variable) {
+            return signed(literals[offset], weights.at(offset))
+        }
         val first = literals.binarySearchInt(Lit.make(variable, positive = true))
         var term = if (first < 0) first.inv() else first
         var weight = 0L
