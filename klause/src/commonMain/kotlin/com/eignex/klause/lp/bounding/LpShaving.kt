@@ -21,6 +21,9 @@ import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.isAtLeast
+import com.eignex.klause.util.isAtMost
+import com.eignex.klause.util.sumDown
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -133,13 +136,13 @@ internal fun LpEngine.redundantConstraintReductions(token: ExecutionControl): Re
                     val others = othersThan(i)
                     val a = LongArray(problem.numIntVars)
                     for (k in f.vars.indices) a[f.vars[k]] += row.coeff(k)
-                    val b = row.bound.toDouble()
+                    val b = row.bound
                     val redundant = when (relation) {
-                        LinearOp.LE -> safeMax(others, a, token)?.let { it <= b } ?: false
-                        LinearOp.GE -> safeMin(others, a, token)?.let { it >= b } ?: false
+                        LinearOp.LE -> safeMax(others, a, token)?.isAtMost(b) ?: false
+                        LinearOp.GE -> safeMin(others, a, token)?.isAtLeast(b) ?: false
                         LinearOp.EQ -> {
                             val mx = safeMax(others, a, token)
-                            mx != null && mx <= b && (safeMin(others, a, token)?.let { it >= b } ?: false)
+                            mx != null && mx.isAtMost(b) && (safeMin(others, a, token)?.isAtLeast(b) ?: false)
                         }
                     }
                     if (redundant) {
@@ -157,10 +160,8 @@ internal fun LpEngine.redundantConstraintReductions(token: ExecutionControl): Re
                     val a = LongArray(problem.numIntVars)
                     val coeffs = storage.coefficients.toLongArray()
                     for (k in f.vars.indices) a[f.vars[k]] += coeffs[k]
-                    val hiBound = hi?.toDouble()
-                    val loBound = lo?.toDouble()
-                    val hiRedundant = hiBound != null && (safeMax(others, a, token)?.let { it <= hiBound } ?: false)
-                    val loRedundant = loBound != null && (safeMin(others, a, token)?.let { it >= loBound } ?: false)
+                    val hiRedundant = hi != null && (safeMax(others, a, token)?.isAtMost(hi) ?: false)
+                    val loRedundant = lo != null && (safeMin(others, a, token)?.isAtLeast(lo) ?: false)
                     if (!hiRedundant && !loRedundant) continue
                     removed.add(i)
                     val dropAll = (lo == null || loRedundant) && (hi == null || hiRedundant)
@@ -228,7 +229,7 @@ private fun LpEngine.certifiedMinimum(relaxation: LpRelaxation, token: Execution
         }
     } ?: return null
     val lower = objectiveLowerBound(relaxation.model, result.duals, rootCertificationObserver()) ?: return null
-    return lower + relaxation.objectiveConstant.toDouble()
+    return sumDown(lower, relaxation.objectiveConstant)
 }
 
 private fun LpEngine.safeMin(prob: Problem, coeffs: LongArray, token: ExecutionControl): Double? {

@@ -110,7 +110,7 @@ import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.OriginCounts
-import com.eignex.klause.util.sumTail
+import com.eignex.klause.util.sumDown
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BigFraction
@@ -118,7 +118,6 @@ import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
 import kotlin.math.floor
-import kotlin.math.nextDown
 import kotlin.math.round
 import kotlin.time.TimeSource
 
@@ -623,7 +622,7 @@ internal class FiniteBnbAdapter(
                 workingModel, res.duals, observer, feasibilityTolerance = feasibilityTolerance,
             )
             if (cert != null) {
-                val full = addObjectiveConstantDownward(cert.roundedLowerBound, relaxation.objectiveConstant)
+                val full = sumDown(cert.roundedLowerBound, relaxation.objectiveConstant)
                 if (full.isFinite()) return full to null
             }
             // Fallback only if duals could not form a FloatDeductionCertificate (e.g. open side):
@@ -656,19 +655,6 @@ internal class FiniteBnbAdapter(
             return (rounded.lowerBoundDouble() ?: Double.NEGATIVE_INFINITY) to rounded
         }
         return Double.NEGATIVE_INFINITY to null
-    }
-
-    // Downward-rounded sum `base + constant` in binary64 so a large objective constant never rounds a dual bound up.
-    private fun addObjectiveConstantDownward(base: Double, constant: Long): Double {
-        if (constant == 0L || !base.isFinite()) return base
-        val cLo = if (constant in -MAX_EXACT_INTEGER..MAX_EXACT_INTEGER) {
-            constant.toDouble()
-        } else {
-            constant.toDouble().nextDown()
-        }
-        val sum = base + cLo
-        if (!sum.isFinite()) return Double.NEGATIVE_INFINITY
-        return if (sumTail(base, cLo, sum) < 0.0) sum.nextDown() else sum
     }
 
     override fun deferRootCutsForNextSlice(): Boolean {
