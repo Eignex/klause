@@ -6,6 +6,8 @@ import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.PollStride
 import com.eignex.klause.util.UNIT_ROUNDOFF
+import com.eignex.klause.util.isExactDouble
+import com.eignex.klause.util.toLongOrNull
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.addExactOrNull
@@ -538,11 +540,11 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
         if (source != null) {
             for (entry in source.columnEntries(column)) {
                 val weight = weights[entry.row]
-                if (weight != 0.0) action(weight, entry.number.approximation, entry.number.roundTripsThroughFloat())
+                if (weight != 0.0) action(weight, entry.number.approximation, entry.number.isExactDouble())
             }
         } else if (model.doubleView == null) {
             model.forEachInColumn(column) { row, a ->
-                if (weights[row] != 0.0) action(weights[row], a.toDouble(), a.roundTripsThroughFloat())
+                if (weights[row] != 0.0) action(weights[row], a.toDouble(), a.isExactDouble())
             }
         } else {
             model.forEachInColumnD(column) { row, a -> if (weights[row] != 0.0) action(weights[row], a, a.isFinite()) }
@@ -580,8 +582,8 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
         arithmetic.reset()
         if (source == null && model.doubleView?.inexactCoefficients == true) return false
         val costRepresented = when {
-            source != null -> source.objective.cost(column).roundTripsThroughFloat()
-            model.doubleView == null -> model.cost[column].roundTripsThroughFloat()
+            source != null -> source.objective.cost(column).isExactDouble()
+            model.doubleView == null -> model.cost[column].isExactDouble()
             else -> model.costD(column).isFinite()
         }
         if (!costRepresented) return false
@@ -600,13 +602,7 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
     }
 }
 
-private fun Long.roundTripsThroughFloat(): Boolean {
-    val approx = toDouble()
-    return approx < Long.MAX_VALUE.toDouble() && approx.toLong() == this
-}
-
-private fun ExactLpNumber.roundTripsThroughFloat(): Boolean =
-    ieeeBits != null || exactLong()?.roundTripsThroughFloat() == true
+private fun ExactLpNumber.isExactDouble(): Boolean = ieeeBits != null || exactLong()?.isExactDouble() == true
 
 // Shared by the certificates priced against one node model.
 internal class FloatNodeView(
@@ -667,11 +663,7 @@ internal class FloatDeductionCertificate private constructor(
         duals[row] != 0.0 || checkNotNull(rows) { "certificate citations were not retained" }[row]
     override fun reducedCostSign(col: Int): Int = sign(reduced[col]).toInt()
     override fun objectiveBoundCeil(extraConstant: Long): Long? {
-        val ceiling = ceil(lowerBound)
-        if (!ceiling.isFinite() || ceiling < Long.MIN_VALUE.toDouble() || ceiling >= Long.MAX_VALUE.toDouble()) {
-            return null
-        }
-        return addExactOrNull(ceiling.toLong(), extraConstant)
+        return addExactOrNull(ceil(lowerBound).toLongOrNull() ?: return null, extraConstant)
     }
     override fun improvingGapNonNegative(improvingMax: Long, sourceConstant: Long): Boolean =
         gap(improvingMax.toDouble(), sourceConstant) >= 0.0
@@ -699,18 +691,14 @@ internal class FloatDeductionCertificate private constructor(
     private fun permitsMovementWithinGap(col: Int, steps: Long, gap: Double): Boolean {
         if (!(gap >= 0.0)) return false
         if (steps <= 0L) return true
-        val stepLower = steps.toDouble().let {
-            if (it == Long.MAX_VALUE.toDouble() || it.toLong() > steps) it.nextDown() else it
-        }
-        val lowerProduct = (abs(reduced[col]) * stepLower).nextDown().coerceAtLeast(0.0)
+        val lowerProduct = (abs(reduced[col]) * lowerBoundAsDouble(steps)).nextDown().coerceAtLeast(0.0)
         return lowerProduct <= gap
     }
 
     private fun steps(col: Int, gap: Double): Long? {
         val cost = abs(reduced[col])
         if (cost == 0.0 || !(gap >= 0.0)) return null
-        val steps = floor((gap / cost).nextUp())
-        return if (steps < Long.MAX_VALUE.toDouble()) steps.toLong() else null
+        return floor((gap / cost).nextUp()).toLongOrNull()
     }
 
     internal class ChildBounds(
