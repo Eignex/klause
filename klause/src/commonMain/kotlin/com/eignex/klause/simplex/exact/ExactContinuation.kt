@@ -167,13 +167,18 @@ internal class ContinuationBudget(val limits: ExactContinuationLimits, val token
     }
 
     fun fraction(value: BigFraction): BigFraction {
+        chargeFraction(value)
+        return value
+    }
+
+    fun chargeFraction(value: BigFraction): Int {
         step()
         val bits = value.maxBitLength()
         if (bits > limits.maxBits) throw ContinuationStop(ContinuationDecline.BITS)
         // Compact BigFraction stores two Longs without BigInt allocation; wide adds two BigInts.
         val bytes = if (bits <= 63) 40L else 64L + (bits.toLong() + 7L) / 4L
         step(bytes = bytes)
-        return value
+        return bits
     }
 
     fun preflight(a: BigFraction, b: BigFraction) {
@@ -303,8 +308,8 @@ internal class ExactContinuation(private var input: ExactContinuationInput) {
     private fun validate(input: ExactContinuationInput, budget: ContinuationBudget) {
         if (normalizedScalarPeak > budget.limits.maxBits) throw ContinuationStop(ContinuationDecline.BITS)
         fun visit(value: BigFraction): BigFraction {
-            val bits = value.maxBitLength()
-            return budget.fraction(value).also { admitScalarPeak(bits) }
+            admitScalarPeak(budget.chargeFraction(value))
+            return value
         }
         budget.step()
         val limits = budget.limits
@@ -397,10 +402,6 @@ private class RationalContinuationLane(
     private var conflictChecked = false
     val ready get() = position == input.m && ordered
     private var scalarPeak = 0
-        set(value) {
-            field = value
-            admitScalarPeak(value)
-        }
     val normalizedScalarPeak get() = scalarPeak
 
     init {
@@ -752,8 +753,11 @@ private class RationalContinuationLane(
     }
 
     private fun admit(value: BigFraction, budget: ContinuationBudget): BigFraction {
-        budget.fraction(value)
-        scalarPeak = maxOf(scalarPeak, value.maxBitLength())
+        val bits = budget.chargeFraction(value)
+        if (bits > scalarPeak) {
+            scalarPeak = bits
+            admitScalarPeak(bits)
+        }
         return value
     }
 
