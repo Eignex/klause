@@ -29,36 +29,26 @@ internal class LocalSearchSolveRun(
     override fun runScheduledSlice(
         global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
         instructionsPerWork: Double,
-    ): SolveResult? = executeSlice(global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork)
+    ): SolveResult? =
+        closingOnFailure { advance(global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork) }
 
     override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
-        executeSlice(global, sliceMillis, LocalSearchRunControl.instructionAllowance(sliceNodes), sliceNodes)
+        closingOnFailure {
+            advance(global, sliceMillis, LocalSearchRunControl.instructionAllowance(sliceNodes), sliceNodes)
+        }
 
     override fun runInstructionSlice(
         global: ExecutionControl,
         sliceMillis: Long,
         sliceInstructions: Long,
-    ): SolveResult? = executeSlice(global, sliceMillis, sliceInstructions, -1L)
-
-    private fun executeSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceNodes: Long,
-        instructionsPerWork: Double = LS_INSTRUCTIONS_PER_WORK,
-    ): SolveResult? = runCatching {
-        advance(global, sliceMillis, sliceInstructions, sliceNodes, instructionsPerWork)
-    }.getOrElse {
-        close()
-        throw it
-    }
+    ): SolveResult? = closingOnFailure { advance(global, sliceMillis, sliceInstructions, -1L) }
 
     private fun advance(
         global: ExecutionControl,
         sliceMillis: Long,
         sliceInstructions: Long,
         sliceNodes: Long,
-        instructionsPerWork: Double,
+        instructionsPerWork: Double = LS_INSTRUCTIONS_PER_WORK,
     ): SolveResult? {
         verdict?.let { return it }
         checkOpen()
