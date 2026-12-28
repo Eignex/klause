@@ -192,8 +192,6 @@ internal class SpatialBnbAdapter(
     }
     private val singleObjPositive: Boolean =
         singleObjColumn >= 0 && (graph.objective?.coefficients?.get(singleObjColumn) ?: 0.0) > 0.0
-    private val rcFixingTolerance = reducedCostFixingTolerance(solveContext.feasibilityTolerance)
-    private val rcFixingSafety = reducedCostFixingSafety(solveContext.feasibilityTolerance)
     private var pseudocosts: PseudocostStore? = null
     private var bestLocalIncumbentObjective: Double = Double.POSITIVE_INFINITY
     private var dependedOnExternalCutoff: Boolean = false
@@ -984,86 +982,45 @@ internal class SpatialBnbAdapter(
         } else {
             cert.continuousLowerBound
         }
-        if (!lowerBound.isFinite()) return BnbPropagationOutcome.Consistent()
-        val roundingMargin = reducedCostGapRoundingMargin(cutoff, 0.0, lowerBound)
-        val gap = cutoff - lowerBound + roundingMargin
-        if (!gap.isFinite()) return BnbPropagationOutcome.Consistent()
+        val fixing = ReducedCostFixing.of(
+            workingModel, cert, cutoff, solveContext.feasibilityTolerance, lowerBound = lowerBound,
+        ) ?: return BnbPropagationOutcome.Consistent()
         val fromExternal = externalCutoff() < bestLocalIncumbentObjective
-        if (gap < -rcFixingTolerance) {
+        fun infeasible(): BnbPropagationOutcome {
             if (fromExternal) dependedOnExternalCutoff = true
             return BnbPropagationOutcome.Infeasible()
         }
-        val safeGap = maxOf(0.0, gap)
+        if (fixing.infeasible) return infeasible()
         val n = minOf(workingModel.n, graph.numColumns)
         val changes = ArrayList<BnbBoundChange>()
         val minImp = config.tuning.spatialMinImprovement
         for (col in 0 until n) {
-            if (workingModel.fixed(col)) continue
-            val rc = cert.reducedCost(col)
-            if (!rc.isFinite() || abs(rc) <= rcFixingTolerance) continue
-            val moveLimit = safeGap / abs(rc)
-            if (!moveLimit.isFinite()) continue
-            val spec = graph.columns[col]
+            val limit = fixing.moveLimit(col)
+            if (limit.isNaN()) continue
+            val upper = fixing.boundsAbove(col)
+            val real = graph.columns[col].kind == BnbColumnKind.REAL
             val box = nodeBoxes[col]
-            if (rc > 0.0) {
-                if (!box.lower.isFinite()) continue
-                val nextHi = if (spec.kind != BnbColumnKind.REAL) {
-                    val intMove = floor(moveLimit.nextUp() + rcFixingSafety)
-                    if (intMove < 0.0) continue
-                    floor(outwardAddUpper(box.lower, intMove))
-                } else {
-                    val padded = (moveLimit.nextUp() + rcFixingSafety * maxOf(1.0, abs(box.lower))).nextUp()
-                    outwardAddUpper(box.lower, padded)
-                }
-                if (!nextHi.isFinite()) continue
-                if (nextHi < box.lower) {
-                    if (fromExternal) dependedOnExternalCutoff = true
-                    return BnbPropagationOutcome.Infeasible()
-                }
-                if (nextHi >= box.upper || abs(nextHi) > maxFbbtLpBound) continue
-                val tightened = RealBox(box.lower, nextHi)
-                if (spec.kind == BnbColumnKind.REAL &&
-                    !shouldRefreshNumericalBox(box, tightened, minImp)
-                ) {
-                    continue
-                }
-                val bf = BigFraction.ofDouble(nextHi)?.takeIf { it.fitsSpatialLp() } ?: continue
-                changes.add(BnbBoundChange(col, upper = true, ExactLpNumber.of(bf)))
-            } else {
-                if (!box.upper.isFinite()) continue
-                val nextLo = if (spec.kind != BnbColumnKind.REAL) {
-                    val intMove = floor(moveLimit.nextUp() + rcFixingSafety)
-                    if (intMove < 0.0) continue
-                    ceil(outwardAddLower(box.upper, -intMove))
-                } else {
-                    val padded = (moveLimit.nextUp() + rcFixingSafety * maxOf(1.0, abs(box.upper))).nextUp()
-                    outwardAddLower(box.upper, -padded)
-                }
-                if (!nextLo.isFinite()) continue
-                if (nextLo > box.upper) {
-                    if (fromExternal) dependedOnExternalCutoff = true
-                    return BnbPropagationOutcome.Infeasible()
-                }
-                if (nextLo <= box.lower || abs(nextLo) > maxFbbtLpBound) continue
-                val tightened = RealBox(nextLo, box.upper)
-                if (spec.kind == BnbColumnKind.REAL &&
-                    !shouldRefreshNumericalBox(box, tightened, minImp)
-                ) {
-                    continue
-                }
-                val bf = BigFraction.ofDouble(nextLo)?.takeIf { it.fitsSpatialLp() } ?: continue
-                changes.add(BnbBoundChange(col, upper = false, ExactLpNumber.of(bf)))
-            }
+            val side = if (upper) box.lower else box.upper
+            if (!side.isFinite()) continue
+            val move = if (real) fixing.realMove(limit, side) else fixing.integerMove(limit)
+            val moved = if (upper) outwardAddUpper(side, move) else outwardAddLower(side, -move)
+            val next = if (real) moved else if (upper) floor(moved) else ceil(moved)
+            if (!next.isFinite()) continue
+            val empty = if (upper) next < side else next > side
+            if (empty) return infeasible()
+            val redundant = if (upper) next >= box.upper else next <= box.lower
+            if (redundant || abs(next) > maxFbbtLpBound) continue
+            val tightened = if (upper) RealBox(side, next) else RealBox(next, side)
+            if (real && !shouldRefreshNumericalBox(box, tightened, minImp)) continue
+            val bf = BigFraction.ofDouble(next)?.takeIf { it.fitsSpatialLp() } ?: continue
+            changes.add(BnbBoundChange(col, upper, ExactLpNumber.of(bf)))
         }
         if (changes.isEmpty()) return BnbPropagationOutcome.Consistent()
         val cp = session
         if (cp != null) {
             when (applyBoundsToCp(cp, changes)) {
                 true -> Unit
-                false -> {
-                    if (fromExternal) dependedOnExternalCutoff = true
-                    return BnbPropagationOutcome.Infeasible()
-                }
+                false -> return infeasible()
                 null -> return BnbPropagationOutcome.Indeterminate(TerminationReason.Cancelled)
             }
         }

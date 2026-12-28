@@ -8,9 +8,7 @@ import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbIncumbentCheck
 import com.eignex.klause.bnb.BnbNodeLpResult
 import com.eignex.klause.bnb.BnbTuning
-import com.eignex.klause.bnb.reducedCostFixingSafety
-import com.eignex.klause.bnb.reducedCostFixingTolerance
-import com.eignex.klause.bnb.reducedCostGapRoundingMargin
+import com.eignex.klause.bnb.ReducedCostFixing
 import com.eignex.klause.evidence.SourceCondition
 import com.eignex.klause.evidence.SourceCoordinate
 import com.eignex.klause.ir.IntDomain
@@ -24,8 +22,6 @@ import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpFloatTermination
-import com.eignex.klause.lp.engine.exactBounds
-import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.exactRow
 import com.eignex.klause.lp.optimization.NumericalLinearLp
@@ -45,7 +41,6 @@ import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.toLongExact
 import kotlin.math.abs
 import kotlin.math.floor
-import kotlin.math.nextUp
 import kotlin.math.round
 
 internal sealed interface NumericalLinearStep {
@@ -102,8 +97,6 @@ internal class NumericalLinearSearch(
         feasibilityTolerance = budget.context.feasibilityTolerance,
         tuning = LpPrimalTuning.DEFAULT,
     )
-    private val rcFixingTolerance = reducedCostFixingTolerance(budget.context.feasibilityTolerance)
-    private val rcFixingSafety = reducedCostFixingSafety(budget.context.feasibilityTolerance)
     private var heuristicAttempts = 0L
     private val objective = source.context.scope.objective != null
     private var region: Region? = null
@@ -314,12 +307,10 @@ internal class NumericalLinearSearch(
         if (nInt == 0 || result.duals.isEmpty()) return ReducedCostFixingOutcome()
         val (workingModel, cert) = lp.floatReducedCostCertificate(ctx.rows, result.duals, stop)
             ?: return ReducedCostFixingOutcome()
-        val offsetDouble = ctx.offset.toDouble()
-        val roundingMargin = reducedCostGapRoundingMargin(cutoff, offsetDouble, cert.lowerBound)
-        val gap = cutoff - offsetDouble - cert.lowerBound + roundingMargin
-        if (!gap.isFinite()) return ReducedCostFixingOutcome()
-        if (gap < -rcFixingTolerance) return ReducedCostFixingOutcome(infeasible = true)
-        val safeGap = maxOf(0.0, gap)
+        val fixing = ReducedCostFixing.of(
+            workingModel, cert, cutoff, budget.context.feasibilityTolerance, ctx.offset.toDouble(),
+        ) ?: return ReducedCostFixingOutcome()
+        if (fixing.infeasible) return ReducedCostFixingOutcome(infeasible = true)
 
         var updated = condition
         val changes = ArrayList<BnbBoundChange>()
@@ -327,38 +318,18 @@ internal class NumericalLinearSearch(
         for (id in 0 until nInt) {
             if (stop()) break
             val col = nReal + id
-            if (col >= workingModel.n || workingModel.fixed(col)) continue
-            val rc = cert.reducedCost(col)
-            if (!rc.isFinite() || abs(rc) <= rcFixingTolerance) continue
-            val moveLimit = safeGap / abs(rc)
-            if (!moveLimit.isFinite() || moveLimit >= Long.MAX_VALUE.toDouble() / 2.0) continue
-            val intMove = floor(moveLimit.nextUp() + rcFixingSafety).toLong()
-            if (intMove < 0L) continue
-            val bounds = workingModel.exactBounds(col)
-            val shift = workingModel.exactShift(col)
-            val curLo = ctx.box.lower[id]?.numeratorLongOrNull()
-            val curHi = ctx.box.upper[id]?.numeratorLongOrNull()
-            if (rc > 0.0) {
-                val lowerSide = bounds.lower ?: continue
-                val endpoint = ExactLpNumber.of(shift + lowerSide.number.value).exactLong() ?: continue
-                val newMax = if (endpoint > Long.MAX_VALUE - intMove) Long.MAX_VALUE else endpoint + intMove
-                if (curLo != null && newMax < curLo) return ReducedCostFixingOutcome(infeasible = true)
-                if (curHi == null || newMax < curHi) {
-                    val exact = ExactLpNumber.of(newMax)
-                    updated = updated.bound(source.coordinate(id), exact.value, upper = true)
-                    changes.add(BnbBoundChange(col, upper = true, exact))
-                    lpAssertions.add(LpBoundAssertion(col, true, ExactLpSide(exact), 0L, 1))
-                }
-            } else {
-                val upperSide = bounds.upper ?: continue
-                val endpoint = ExactLpNumber.of(shift + upperSide.number.value).exactLong() ?: continue
-                val newMin = if (endpoint < Long.MIN_VALUE + intMove) Long.MIN_VALUE else endpoint - intMove
-                if (curHi != null && newMin > curHi) return ReducedCostFixingOutcome(infeasible = true)
-                if (curLo == null || newMin > curLo) {
-                    val exact = ExactLpNumber.of(newMin)
-                    updated = updated.bound(source.coordinate(id), exact.value, upper = false)
-                    changes.add(BnbBoundChange(col, upper = false, exact))
-                    lpAssertions.add(LpBoundAssertion(col, false, ExactLpSide(exact), 0L, 1))
+            if (col >= workingModel.n) continue
+            fixing.onIntegerBound(col, moveCap = Long.MAX_VALUE.toDouble() / 2.0) { upper, bound ->
+                val curLo = ctx.box.lower[id]?.numeratorLongOrNull()
+                val curHi = ctx.box.upper[id]?.numeratorLongOrNull()
+                val empty = if (upper) curLo != null && bound < curLo else curHi != null && bound > curHi
+                if (empty) return ReducedCostFixingOutcome(infeasible = true)
+                val tighter = if (upper) curHi == null || bound < curHi else curLo == null || bound > curLo
+                if (tighter) {
+                    val exact = ExactLpNumber.of(bound)
+                    updated = updated.bound(source.coordinate(id), exact.value, upper)
+                    changes.add(BnbBoundChange(col, upper, exact))
+                    lpAssertions.add(LpBoundAssertion(col, upper, ExactLpSide(exact), 0L, 1))
                 }
             }
         }
