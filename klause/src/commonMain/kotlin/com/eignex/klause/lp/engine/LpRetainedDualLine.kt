@@ -145,10 +145,8 @@ internal fun checkNumericalDualPair(
             return null
         }
         val workBefore = meter.work
-        val bound = try {
+        val bound = unlessStopped {
             checker.lowerBound(dual, FloatChildSide(column, upper, endpoint.toDouble()))
-        } catch (_: LpProjectionStop) {
-            null
         }
         val decline = when {
             cancellation() -> LpProbeDecline.CANCELLED
