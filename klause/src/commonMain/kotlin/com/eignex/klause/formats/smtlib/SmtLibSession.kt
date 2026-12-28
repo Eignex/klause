@@ -3,6 +3,7 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.theory.smt.SmtIncrementalQueryControls
+import com.eignex.klause.theory.smt.SmtProbeLimits
 import com.eignex.klause.util.ExecutionControl
 import kotlin.coroutines.cancellation.CancellationException
 
@@ -755,6 +756,25 @@ class SmtLibSession private constructor(
             queryControls: (() -> SmtIncrementalQueryControls)? = null,
             onIncrementalResult: ((SmtSessionResult) -> Unit)? = null,
             checks: SmtCheckObserver = SmtCheckObserver.None,
+        ): SmtLibSession = forIncremental(
+            SmtProbeLimits.Nonlinear, fallbackSolve, respond, cancellation, diagnostic, openAppend, version, authors,
+            queryControls, onIncrementalResult, checks,
+        )
+
+        internal fun forIncremental(
+            nonlinearLimits: SmtProbeLimits,
+            fallbackSolve: (SmtSessionSnapshot) -> SmtSessionResult,
+            respond: (String) -> Unit,
+            cancellation: ExecutionControl = ExecutionControl.Never,
+            diagnostic: (String) -> Unit = {},
+            openAppend: (String) -> SmtSessionSink = {
+                throw UnsupportedSmtException("no append destination is configured")
+            },
+            version: String = "unknown",
+            authors: String = "Eignex",
+            queryControls: (() -> SmtIncrementalQueryControls)? = null,
+            onIncrementalResult: ((SmtSessionResult) -> Unit)? = null,
+            checks: SmtCheckObserver = SmtCheckObserver.None,
         ): SmtLibSession = SmtLibSession(
             respond,
             cancellation,
@@ -763,7 +783,7 @@ class SmtLibSession private constructor(
             version,
             authors,
             defaultSessionValidate,
-            SmtLibIncrementalBackend(cancellation),
+            SmtLibIncrementalBackend(cancellation, nonlinearLimits),
             queryControls,
             onIncrementalResult,
             checks,

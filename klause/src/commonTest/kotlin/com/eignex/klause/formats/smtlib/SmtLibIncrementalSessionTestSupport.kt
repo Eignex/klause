@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.theory.smt.SmtProbeLimits
 import kotlin.test.assertEquals
 
 internal fun nativeReplies(script: String): List<String> {
@@ -12,10 +13,15 @@ internal fun nativeReplies(script: String): List<String> {
 internal fun repliesWithUnknownFallback(script: String): List<String> =
     runSession(script) { SmtSessionResult("unknown") }.second
 
-private fun runSession(script: String, fallback: () -> SmtSessionResult): Pair<Int, List<String>> {
+internal fun runSession(
+    script: String,
+    nonlinearLimits: SmtProbeLimits = SmtProbeLimits.Nonlinear,
+    fallback: () -> SmtSessionResult,
+): Pair<Int, List<String>> {
     var fallbackCalls = 0
     val replies = ArrayList<String>()
     SmtLibSession.forIncremental(
+        nonlinearLimits = nonlinearLimits,
         fallbackSolve = {
             fallbackCalls++
             fallback()
