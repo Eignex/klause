@@ -8,12 +8,7 @@ internal fun FlatZincCompiler.emitFloatSelection(c: FznConstraint) {
     expectArity(c, 3)
     val idx = resolveIntVar(c.args[0])
     val arr = evalFloatConstArray(c.args[1])
-    val xRef = resolveFloatVarOrConst(c.args[2])
-    val x = when (xRef) {
-        is FloatRef.Var -> xRef.bk
-        is FloatRef.Const -> resolveFloatElement(c.args[2])
-    }
-
+    val x = resolveFloatElement(c.args[2])
     factors.add(Element.real(idx, x.varId, arr))
 }
 
@@ -36,7 +31,7 @@ private fun FlatZincCompiler.postRealExtremum(operands: List<FloatRef>, result: 
     val columns = operands.filterIsInstance<FloatRef.Var>().map { it.bk.varId }.toIntArray()
     val resultId = resolveFloatElement(result).varId
     if (columns.isEmpty()) {
-        postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(resultId), LinearOp.EQ, checkNotNull(constant))
+        postFloatBound(resultId, LinearOp.EQ, checkNotNull(constant))
     } else {
         factors.add(ArrayMinMax.real(resultId, columns, max, constant))
     }

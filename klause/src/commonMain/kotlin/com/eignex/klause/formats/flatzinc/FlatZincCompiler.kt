@@ -222,8 +222,8 @@ internal class FlatZincCompiler(
                 if (ref.value >= type.lo && ref.value <= type.hi) return constFloat(ref.value)
                 // Out-of-range alias posts disjoint tolerance rows; keep a dedicated column off the constant cache.
                 val fresh = newFloat(ref.value)
-                postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(fresh.varId), LinearOp.GE, type.lo)
-                postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(fresh.varId), LinearOp.LE, type.hi)
+                postFloatBound(fresh.varId, LinearOp.GE, type.lo)
+                postFloatBound(fresh.varId, LinearOp.LE, type.hi)
                 return fresh
             }
         }
@@ -233,8 +233,8 @@ internal class FlatZincCompiler(
         val narrowed = builder.narrowReal(id, type.lo, type.hi)
         if (narrowed == null) {
             // Disjoint intervals can still overlap within tolerance. Keep the column valid for the LP.
-            postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(id), LinearOp.GE, type.lo)
-            postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(id), LinearOp.LE, type.hi)
+            postFloatBound(id, LinearOp.GE, type.lo)
+            postFloatBound(id, LinearOp.LE, type.hi)
         } else if (narrowed.lo != coordinate.lo || narrowed.hi != coordinate.hi) {
             narrowedFloats[id] = narrowed
         }

@@ -28,3 +28,6 @@ internal fun FlatZincCompiler.postExactFloatLinear(
         factors.add(Clause(intArrayOf(reifier, Lit.negate(atom))))
     }
 }
+
+internal fun FlatZincCompiler.postFloatBound(variable: Int, op: LinearOp, bound: Double) =
+    postExactFloatLinear(doubleArrayOf(1.0), intArrayOf(variable), op, bound)
