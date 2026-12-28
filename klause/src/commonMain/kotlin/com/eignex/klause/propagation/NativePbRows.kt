@@ -4,6 +4,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.solver.search.LearnedKind
 import com.eignex.klause.solver.search.LearnedStage
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
@@ -398,17 +399,8 @@ internal class NativePbRows(state: PropagationState) : PbSlackRows<NativePbRows.
         return true
     }
 
-    private fun firstRowAtLeast(minAdmissionKey: Long): Int {
-        if (minAdmissionKey <= 0L || rows.isEmpty()) return 0
-        if (rows[rows.size - 1].admissionKey < minAdmissionKey) return rows.size
-        var lo = 0
-        var hi = rows.size
-        while (lo < hi) {
-            val mid = (lo + hi) ushr 1
-            if (rows[mid].admissionKey < minAdmissionKey) lo = mid + 1 else hi = mid
-        }
-        return lo
-    }
+    private fun firstRowAtLeast(minAdmissionKey: Long): Int =
+        partitionPoint(0, rows.size) { rows[it].admissionKey < minAdmissionKey }
 
     fun onRetraction(newTrailSize: Int, newLevel: Int) = retractRows(newTrailSize, newLevel) { rowId, row ->
         val weights = row.compactWeights
