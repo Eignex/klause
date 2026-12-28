@@ -1,5 +1,6 @@
 package com.eignex.klause.factor.scheduling
 
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.argsortBy
 
 // Sweep-line pair count over positive-size rectangles; exact in Long, including ends overflowing Long.MAX_VALUE.
@@ -12,13 +13,12 @@ internal fun countPositiveRectOverlaps(
 ): Long {
     if (count < 2) return 0L
     val uniqueY = compressYCoordinates(ys, heights, count)
-    val uniqueYCount = uniqueY.size
-    val infRank = uniqueYCount + 1
-    val yStartRank = IntArray(count) { k -> lowerBound(uniqueY, uniqueYCount, ys[k]) + 1 }
+    val infRank = uniqueY.size + 1
+    val yStartRank = IntArray(count) { k -> rankOf(uniqueY, ys[k]) + 1 }
     val yEndRank = IntArray(count) { k ->
         val y = ys[k]
         val h = heights[k]
-        if (y <= Long.MAX_VALUE - h) lowerBound(uniqueY, uniqueYCount, y + h) + 1 else infRank
+        if (y <= Long.MAX_VALUE - h) rankOf(uniqueY, y + h) + 1 else infRank
     }
     val eventX = LongArray(count * 2)
     val eventCode = IntArray(count * 2)
@@ -86,15 +86,7 @@ private fun sweepYIntervals(
     return overlaps
 }
 
-private fun lowerBound(sorted: LongArray, size: Int, target: Long): Int {
-    var lo = 0
-    var hi = size
-    while (lo < hi) {
-        val mid = (lo + hi) ushr 1
-        if (sorted[mid] < target) lo = mid + 1 else hi = mid
-    }
-    return lo
-}
+private fun rankOf(uniqueY: LongArray, y: Long): Int = partitionPoint(0, uniqueY.size) { uniqueY[it] < y }
 
 private fun bitAdd(bit: IntArray, index: Int, delta: Int) {
     var i = index
