@@ -160,8 +160,6 @@ class SparseSourceLpTest {
         val model = prepared.model
 
         assertNull(preparation.decline)
-        assertEquals(3L, preparation.metrics.inputEntries)
-        assertEquals(2L, preparation.metrics.emittedEntries)
         assertEquals(third, model.entries(0).single().number.value)
         assertEquals(1, model.entries(1).single().row)
         assertEquals(columns[0], model.column(0))

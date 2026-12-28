@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.polynomialSource
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -109,7 +110,11 @@ class PolynomialBooleanDefinitionTest {
     fun `containing cancellation withholds a partially substituted Boolean formula`() {
         val source = polynomialSource("(= b (> x 0))", reals = "x", bools = "b")
         val formula = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
-        val arithmetic = PolynomialArithmetic(ExecutionControl { true })
+        var charged = 0L
+        var limit = Long.MAX_VALUE
+        val arithmetic = PolynomialArithmetic(ExecutionControl({ charged >= limit }, WorkMeter { charged += it }))
+        assertNotNull(formula.reduceBooleanDefinitions(arithmetic))
+        limit = charged + charged / 2
 
         assertFailsWith<PolynomialInterrupted> { formula.reduceBooleanDefinitions(arithmetic) }
     }

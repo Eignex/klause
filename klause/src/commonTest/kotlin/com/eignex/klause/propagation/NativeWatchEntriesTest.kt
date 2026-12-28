@@ -38,6 +38,6 @@ class NativeWatchEntriesTest {
         entries.truncateTo(0)
 
         assertEquals(0, entries.size)
-        assertEquals(24L, entries.primitiveBytes)
+        assertEquals(NativeWatchEntries().primitiveBytes, entries.primitiveBytes)
     }
 }

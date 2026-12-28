@@ -64,9 +64,11 @@ class TablePropagatorTest {
         }
         val problem = intProblem(Table(intArrayOf(0, 1, 2), tuples), *Array(3) { IntDomain(0, 2) })
 
-        PropagationReasonOracle.assertReasonsImply(problem, "indexed-delta") { state ->
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "indexed-delta") { state ->
             state.setInt(0, 0) && state.excludeIntValue(1, 1)
         }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
     }
 
     @Test
@@ -387,9 +389,11 @@ class TablePropagatorTest {
             IntDomain(0, 1), SurvivorsDomain(0, 130, longArrayOf(0, 63, 64, 130)),
         )
 
-        PropagationReasonOracle.assertReasonsImply(problem, "interval words") { state ->
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "interval words") { state ->
             state.excludeIntValue(1, 63) && state.tightenIntMin(0, 1)
         }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
     }
 
     @Test

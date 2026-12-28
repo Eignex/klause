@@ -12,8 +12,6 @@ import com.eignex.klause.backtrack.selector.RandomVariable
 import com.eignex.klause.backtrack.selector.SmallestDomain
 import com.eignex.klause.backtrack.selector.Vsids
 import com.eignex.klause.boolProblem
-import com.eignex.klause.brute.BruteForceParams
-import com.eignex.klause.brute.BruteForceSolver
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.bool.Clause
@@ -392,14 +390,12 @@ class BacktrackSolverTest {
         )
         val objective = LinearObjective(intCoefficients = longArrayOf(-1L, 2L, -1L))
 
-        val truth = assertIs<MinimizeResult.Optimal>(
-            BruteForceSolver(problem.bake()).minimize(objective, BruteForceParams()),
-        )
-        val got = assertIs<MinimizeResult.WithSample>(
+        val got = assertIs<MinimizeResult.Optimal>(
             BacktrackSolver(problem.bake()).minimize(objective, BacktrackParams(randomSeed = 3L)),
         )
 
-        assertEquals(truth.objective, got.objective)
+        assertEquals(-6.0, got.objective)
+        assertEquals(listOf(3L, 0L, 3L), got.sample.ints.toList())
     }
 
     @Test
@@ -437,10 +433,9 @@ class BacktrackSolverTest {
             SmallestDomain,
         )
         for (selector in listOf(InputOrder, SmallestDomain, RandomVariable, Vsids(), DomWdeg(), Chb(), tiered)) {
-            val result = BacktrackSolver(problem).solve(BacktrackParams(variableSelector = selector, randomSeed = 0L))
+            val params = BacktrackParams(variableSelector = selector, randomSeed = 0L, maxDecisions = 0)
 
-            assertIs<SolveResult.Sat>(result)
-            assertEquals(0.0, result.stats.search.nodes.sum)
+            assertIs<SolveResult.Sat>(BacktrackSolver(problem).solve(params))
         }
     }
 

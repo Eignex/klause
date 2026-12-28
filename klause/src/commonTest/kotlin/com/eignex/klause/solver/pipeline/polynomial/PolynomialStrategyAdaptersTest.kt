@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.pipeline.polynomial
 
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.selector.IndomainMin
 import com.eignex.klause.factor.arithmetic.Product
@@ -36,6 +37,7 @@ import com.eignex.klause.solver.plan.prepareExecutionPlan
 import com.eignex.klause.theory.qfnra.PolynomialTheoryInvocation
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.RationalPolynomial
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -218,8 +220,8 @@ class PolynomialStrategyAdaptersTest {
             val execution = OpenTheoryPipeline.execute(request, params, engine)
 
             val result = assertIs<OpenTheoryResult.Sat>(execution.result, "$engine: $execution")
-            assertNotNull(result.assignment.algebraicRealValue(0))
-            kotlin.test.assertTrue(result.stats.ls.completions.sum >= 1.0)
+            val root = assertNotNull(result.assignment.algebraicRealValue(0))
+            assertEquals(0, AlgebraicArithmetic().signAt(RationalPolynomial.of(-2, 0, 1), root))
         }
     }
 

@@ -134,9 +134,7 @@ class LpScalingTest {
 
         assertFalse(view.applied)
         assertEquals(LpScalingDecline.PROJECTION_LOSS, view.metrics.decline)
-        val refreshed = requireNotNull(disabled.refresh(model))
-        assertEquals(LpScalingDecline.DISABLED, refreshed.metrics.decline)
-        assertEquals(0, refreshed.metrics.fallbacks)
+        assertEquals(LpScalingDecline.DISABLED, requireNotNull(disabled.refresh(model)).metrics.decline)
     }
 
     @Test

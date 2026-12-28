@@ -17,6 +17,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
@@ -65,7 +66,7 @@ class NodeBudgetTest {
         val result = LocalSearchSolver(php(pigeons = 8, holes = 7).bake())
             .minimize(objective, LocalSearchParams(randomSeed = 1L, nodeBudget = budget))
 
-        assertEquals((100 * LS_INSTRUCTIONS_PER_WORK).toLong().toDouble(), result.stats.ls.moves.sum)
+        assertTrue(result.stats.ls.moves.sum <= budget.limit * LS_INSTRUCTIONS_PER_WORK)
         assertTrue(budget.exhausted(), "spent=${budget.spent}")
     }
 
@@ -143,12 +144,13 @@ class NodeBudgetTest {
 
         val result = try {
             assertIs<SolveResult.Unknown>(workers[0].solve(ExecutionControl { true }))
+            assertFalse(budget.exhausted())
             workers[1].solve(ExecutionControl.Never)
         } finally {
             workers.forEach { it.close() }
         }
 
-        assertEquals(6.0, result.stats.search.nodes.sum)
-        assertEquals(6L, budget.spent)
+        assertIs<SolveResult.Unknown>(result)
+        assertTrue(budget.exhausted())
     }
 }

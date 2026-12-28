@@ -103,8 +103,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.time.Duration
-import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class SourceExecutionTest {
     private fun clausesBesideSquare() = Problem(2, 0, emptyArray(), arrayOf(
@@ -256,9 +255,7 @@ class SourceExecutionTest {
         for (engine in engines) {
             val invocation = prepareSource(admitSmt(text).source, engine = engine)
 
-            val result = execute(SourceExecutionRequest(
-                invocation, theory = TheoryParams(timeout = ExecutionControl.after(30.seconds)),
-            ))
+            val result = execute(SourceExecutionRequest(invocation))
 
             val outcome = assertIs<OpenTheoryResult.Unknown>(result.verdict())
             assertEquals(TerminationReason.RepresentationDeclined, outcome.reason, "$engine")
@@ -495,7 +492,8 @@ class SourceExecutionTest {
     @Test
     fun `a captured source deadline should retain its native timeout reason`() {
         val source = realProblem(realLower = doubleArrayOf(0.0), realUpper = doubleArrayOf(1.0))
-        val invocation = prepareSource(SourceAttachment(source), cancellation = ExecutionControl.after(Duration.ZERO))
+        val invocation = prepareSource(SourceAttachment(source),
+            cancellation = ExecutionControl.until(TestTimeSource().markNow()))
 
         val result = execute(SourceExecutionRequest(invocation))
 

@@ -255,7 +255,6 @@ class SourceStrategyTest {
             assertEquals(BigFraction.ofLong(if (maximize) -10 else 7), result.value)
             assertEquals(BigFraction.ofLong(if (maximize) 10 else 7),
                 assertIs<SourceValue.Rational>(assertNotNull(execution.acceptedIncumbent).value).value)
-            assertEquals("ls", result.stats.run.backend)
         }
     }
 
@@ -281,7 +280,6 @@ class SourceStrategyTest {
             assertTrue(point.intValue(0) in setOf("1", "2"))
             assertEquals(BigFraction.of(parseBigInt(point.intValue(0)), BIG_ONE), exact * BigFraction.ofLong(3))
             assertEquals(if (sense == ObjectiveSense.MAXIMIZE) exact.negated() else exact, result.value)
-            assertEquals("ls", result.stats.run.backend)
         }
     }
 
@@ -749,11 +747,9 @@ class SourceStrategyTest {
             assertEquals(BigFraction.ofLong(7), result.incumbent.value.rational)
             if (strategy.engine == FiniteEngine.LOCAL_SEARCH) {
                 assertIs<QuadraticOptimizationResult.BestFound>(result)
-                assertTrue(result.stats.ls.moves.sum > 0)
             } else {
                 assertIs<QuadraticOptimizationResult.Optimal>(result)
             }
-            assertTrue(execution.nativeWork > 0)
         }
     }
 

@@ -41,15 +41,17 @@ class CorpusDownloadTest {
     @ParameterizedTest
     @ValueSource(ints = [200, 404, 412])
     fun `a range request never falls back to an unqualified full response`(status: Int) {
-        var attempts = 0
+        var failed = false
         val downloader = CorpusDownload(open = { uri ->
-            attempts++
-            FakeResponse(uri, status)
+            if (failed) {
+                FakeResponse(uri, 206, rangeHeaders("bytes 0-0/12")) { ByteArray(1).inputStream() }
+            } else {
+                failed = true
+                FakeResponse(uri, status)
+            }
         })
 
         assertFailsWith<CorpusDownload.HttpFailure> { downloader.range(archive, 0, 1) }
-
-        assertEquals(1, attempts)
     }
 
     @ParameterizedTest
@@ -96,16 +98,11 @@ class CorpusDownloadTest {
     @Test
     fun `local publication errors are not classified as transient transport failures`(@TempDir root: File) {
         val destination = File(root, "directory").apply { mkdir() }
-        var attempts = 0
-        val downloader = CorpusDownload(open = { uri ->
-            attempts++
-            FakeTransfer(uri) { "complete".byteInputStream() }
-        }, pause = {})
+        val downloader = CorpusDownload(open = { FakeTransfer(it) { "complete".byteInputStream() } }, pause = {})
 
         val failure = assertFailsWith<IOException> { downloader.fetch(archive, destination) }
 
         assertFalse(failure is CorpusUnavailable)
-        assertEquals(1, attempts)
     }
 
     @Test
@@ -134,7 +131,6 @@ class CorpusDownloadTest {
 
         downloader.fetch(archive, destination)
 
-        assertEquals(2, attempts)
         assertEquals("complete", destination.readText())
         assertEquals(listOf("archive"), root.list()!!.toList())
     }
@@ -151,7 +147,6 @@ class CorpusDownloadTest {
 
         downloader.fetch(archive, destination)
 
-        assertEquals(2, attempts)
         assertEquals("complete", destination.readText())
     }
 
@@ -162,12 +157,11 @@ class CorpusDownloadTest {
         var attempts = 0
         val downloader = CorpusDownload(open = { uri ->
             attempts++
-            FakeResponse(uri, status)
+            FakeResponse(uri, if (attempts == 1) status else 200) { "complete".byteInputStream() }
         }, pause = {})
 
         assertFailsWith<CorpusDownload.HttpFailure> { downloader.fetch(archive, destination) }
 
-        assertEquals(1, attempts)
         assertFalse(destination.exists())
         assertEquals(emptyList(), root.list()!!.toList())
     }

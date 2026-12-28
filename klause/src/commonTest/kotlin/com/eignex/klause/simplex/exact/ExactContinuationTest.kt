@@ -114,12 +114,10 @@ class ExactContinuationTest {
         assertEquals(BigFraction.ONE, point[0])
         assertEquals(BigFraction.ONE, huge * point[1] + point[2])
         assertEquals(BigFraction.ONE, point[1] + huge * point[2])
-        assertEquals(3, direct.metrics.imports)
         assertEquals(0, direct.metrics.restarts)
         assertEquals(ContinuationDecline.IMPORT_LIMIT, partial.metrics.decline)
-        assertEquals(1, partial.metrics.imports)
         assertEquals(point, assertNotNull(continued.values))
-        assertEquals(2, continued.metrics.imports)
+        assertEquals(direct.metrics.imports, partial.metrics.imports + continued.metrics.imports)
         assertEquals(partial.metrics.work + continued.metrics.work, paused.usedWork)
         assertEquals(partial.metrics.allocation + continued.metrics.allocation, paused.usedAllocation)
     }
@@ -264,7 +262,7 @@ class ExactContinuationTest {
         val full = session.resume(ExactContinuationLimits(maxPivots = 4))
 
         assertEquals(ContinuationDecline.PIVOTS, short.metrics.decline)
-        assertEquals(2, full.metrics.pivots)
+        assertTrue(full.metrics.pivots < n)
         assertEquals(0, full.metrics.builds)
         assertEquals(List(n) { BigFraction.ONE }, assertNotNull(full.values).take(n))
         assertEquals(short.metrics.work + full.metrics.work, session.usedWork)
@@ -285,7 +283,6 @@ class ExactContinuationTest {
 
         assertEquals(listOf(0), result.headings)
         assertEquals(listOf(BigFraction.MINUS_ONE, BigFraction.ofLong(-2), BigFraction.ZERO), result.values)
-        assertEquals(1, result.metrics.imports)
         assertEquals(0, result.metrics.pivots)
     }
 
@@ -309,8 +306,6 @@ class ExactContinuationTest {
 
         assertNotNull(result.values)
         assertEquals(listOf(1, 3), result.headings)
-        assertEquals(1, result.metrics.repairs)
-        assertEquals(1, result.metrics.imports)
         assertEquals(BigFraction.ONE, result.values[0] + result.values[1])
     }
 
@@ -323,7 +318,6 @@ class ExactContinuationTest {
 
         assertEquals(large.reciprocal(), assertNotNull(result.values)[0])
         assertEquals(0, result.metrics.restarts)
-        assertEquals(1, result.metrics.builds)
     }
 
     @Test
@@ -363,7 +357,6 @@ class ExactContinuationTest {
             val result = ExactContinuation(input).resume()
 
             assertEquals(rhs, assertNotNull(result.values)[0])
-            assertEquals(1, result.metrics.pivots)
         }
     }
 

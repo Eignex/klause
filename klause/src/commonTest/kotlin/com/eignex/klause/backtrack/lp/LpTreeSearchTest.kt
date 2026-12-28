@@ -74,12 +74,9 @@ class LpTreeSearchTest {
     fun `the subsolver should dive to an optimal incumbent on a small problem`() {
         val p = triangleCover()
         val obj = LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 1))
-        val sink = SolveStatsSink(backend = "lbtree")
-        val lp = boundingEngine(p, obj, sink)
-        val sample = lp.lbTreeSearch(obj, ExecutionControl.Never)?.sample
+        val sample = engine(p, obj).lbTreeSearch(obj, ExecutionControl.Never)?.sample
         assertTrue(sample != null)
         assertEquals(2.0, obj.evaluate(sample))
-        assertTrue(sink.snapshot().lp.rootPasses.sum > 0.0)
     }
 
     @Test

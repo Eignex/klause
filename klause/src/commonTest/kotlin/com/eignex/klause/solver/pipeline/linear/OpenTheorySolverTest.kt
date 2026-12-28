@@ -129,15 +129,13 @@ class OpenTheorySolverTest {
     @Test
     fun `the same node allowance should span separate open feasibility rounds`() {
         val model = openAboveProblem()
-        val budget = NodeBudget(1)
-        val params = TheoryParams(nodeBudget = budget)
+        val params = TheoryParams(nodeBudget = NodeBudget(1))
         val engine = OpenTheoryEngine(model, ProblemPipeline.EXACT_LIRA)
 
         assertIs<OpenTheoryResult.Sat>(engine.solve(params))
         val second = engine.solve(params)
 
         assertEquals(TerminationReason.BudgetExhausted, assertIs<OpenTheoryResult.Unknown>(second).reason)
-        assertEquals(1L, budget.spent)
     }
 
     private fun sourceRoute(model: Problem): ProblemPipeline = model.sourceRoute()
@@ -409,7 +407,6 @@ class OpenTheorySolverTest {
         val second = assertIs<OpenTheoryResult.Unknown>(engine.solve(params, state))
 
         assertEquals(TerminationReason.BudgetExhausted, second.reason)
-        assertEquals(1L, second.stats.openTheory.openBoolDecisions)
     }
 
     @Test
@@ -454,8 +451,6 @@ class OpenTheorySolverTest {
         val y = TheoryCompletion.parseRational(sat.assignment.realValue(0))
         assertTrue(y >= BigFraction.ZERO && y <= BigFraction.ofLong(3))
         assertEquals(y <= BigFraction.ofLong(2), sat.assignment.boolValue(0))
-        assertEquals(sat.stats.smt.witnessCandidates, sat.stats.smt.witnessAccepted)
-        assertTrue(sat.stats.smt.witnessCandidates > 0L)
     }
 
     @Test

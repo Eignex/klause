@@ -32,7 +32,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertTrue
-import kotlin.time.Duration.Companion.seconds
 
 class OpenPortfolioTest {
     @Test
@@ -57,7 +56,10 @@ class OpenPortfolioTest {
 
     private fun openColumns(n: Int, vararg factors: Factor) = Problem(0, openBounds(n), arrayOf(*factors))
 
-    private fun params() = TheoryParams(cancellation = ExecutionControl.after(10.seconds))
+    private fun params(): TheoryParams {
+        var polls = 0
+        return TheoryParams(cancellation = ExecutionControl { ++polls > 1_000_000 })
+    }
 
     private fun satisfied(execution: OpenTheoryExecution) = assertIs<OpenTheoryExecution.Satisfy>(execution).result
 
@@ -155,7 +157,6 @@ class OpenPortfolioTest {
         val sat = assertIs<OpenTheoryResult.Sat>(result)
         assertEquals(wide.toString(), sat.assignment.intValue(0))
         assertEquals("1/3", sat.assignment.realValue(0))
-        assertTrue(sat.stats.portfolio.arms.isNotEmpty())
     }
 
     @Test
@@ -191,9 +192,7 @@ class OpenPortfolioTest {
 
         val sample = result.assignment.toSample(model)
         val exactReals = assertNotNull(sample.exactReals)
-        if (sample.boolValue(0)) {
-            assertTrue(exactReals[0] - exactReals[1] <= BigFraction.ofLong(2))
-        }
+        assertEquals(exactReals[0] - exactReals[1] <= BigFraction.ofLong(2), sample.boolValue(0))
     }
 
     @Test

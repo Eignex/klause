@@ -228,20 +228,16 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
     @Test
     fun `distinct guarded sources should combine into a multi guard mapped consequence`() {
         val native = guardedSourcesSession()
-        val trace = native.traceLearning()
         val cp = CpSearchComponent(native, intArrayOf(4, 7, 9, 12))
         val shared = startedSession(2, cp, decisions = bothGuards + SearchDecision.IntAtMost(12, 11))
 
         assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(4, 2)))
 
-        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause,
-            trace.events.joinToString { it.kind + ":" + it.data.joinToString() })
+        val learned = assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
         assertTerms(intArrayOf(0, 1, 3), longArrayOf(4, 1, -1), learned.row)
         assertContentEquals(intArrayOf(Lit.make(0, true), Lit.make(1, true)), learned.row.guards)
         assertEquals(learned.fallbackClause.backjumpLevel, learned.backjumpLevel)
         assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
-        assertEquals(1L, native.learnedLifecycle()["learningIntegerAdmitted"])
-        assertEquals(1L, native.learnedLifecycle()["learningIntegerConsumed"])
         shared.popTo(0)
         assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
         assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(1, true))))
@@ -297,7 +293,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
                     Linear(IntArray(17) { if (it == 16) -1 else 1 }, IntArray(17) { it + 2 }, LinearOp.LE, 0),
                     Linear(intArrayOf(2, 1, -1), intArrayOf(0, 1, 2), LinearOp.LE, 0),
                 )), pbLearning = false).apply { enableIntegerRowLearning() }
-            val trace = native.traceLearning()
             val cp = CpSearchComponent(native)
             val shared = startedSession(0, cp)
             if (!root) assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(18, 11)))
@@ -309,7 +304,7 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
                 longArrayOf(4, 1) + LongArray(15) { if (it == 14) -1 else 1 }, learned.row)
             assertEquals(if (root) 0 else 1, learned.backjumpLevel)
             assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
-            assertEquals(1L, native.learnedLifecycle()["learningIntegerConsumed"])
+            assertTrue(native.intDomain(0).max <= 2L)
         }
     }
 
@@ -615,7 +610,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
             assertTrue(session.explanationState.forgetLearnedClauses(maxWork = 16_000_000L,
                 maxScratchBytes = 16_000_000L, cancelled = { session.cancelRequested }) { _, _ -> false })
             assertFalse(session.explanationState.learned.integerRows?.contains(retained) == true)
-            assertTrue((session.learnedLifecycle()["learningIntegerRetired"] ?: 0L) > 0L)
         }
     }
 
@@ -642,7 +636,6 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
         native.forgetLearnedClauses { _, _ -> false }
 
         assertTrue(state.learned.integerRows.isNullOrEmpty())
-        assertEquals(1L, native.learnedLifecycle()["learningIntegerRetired"])
         assertIs<PropagationResult.Implied>(native.pinIntAtMost(2, 11))
         assertIs<PropagationResult.Implied>(native.pinBool(0, true))
         assertEquals(5L, native.intDomain(0).max)

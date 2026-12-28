@@ -18,7 +18,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
-import kotlin.time.TimeSource
 
 class SourceLpTest {
     @Test
@@ -143,10 +142,11 @@ class SourceLpTest {
     @Test
     fun `operation token should use the caller deadline unless an active cap ends sooner`() {
         val rows = listOf(exactColumnUpper(0, BigFraction.ONE))
-        val caller = TimeSource.Monotonic.markNow() + 1.hours
+        val control = ExecutionControl.after(1.hours)
+        val caller = assertNotNull(control.deadline())
         val cases = listOf(SourceLpBudget() to true, SourceLpBudget(maxActiveNanos = 1_000_000_000L) to false)
         for ((budget, callerBinds) in cases) {
-            val stated = assertNotNull(budget.run(rows, 1, ExecutionControl.until(caller)) { it.deadline() })
+            val stated = assertNotNull(budget.run(rows, 1, control) { it.deadline() })
 
             assertEquals(callerBinds, stated == caller)
             assertTrue(stated <= caller)

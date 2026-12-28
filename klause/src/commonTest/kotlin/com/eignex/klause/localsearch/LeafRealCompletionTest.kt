@@ -245,7 +245,6 @@ class LeafRealCompletionTest {
             .complete(candidate(2, 0.4), ExecutionControl.Never)
 
         assertIs<Completion.Undecided>(completion)
-        assertEquals(2, calls)
     }
 
     @Test

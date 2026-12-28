@@ -13,6 +13,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class RevisedSimplexScalingTest {
@@ -145,9 +146,8 @@ class RevisedSimplexScalingTest {
 
         assertFalse(solver.scalingMetrics.applied)
         assertEquals(LpScalingDecline.UPDATE_UNSAFE, solver.scalingMetrics.decline)
-        assertEquals(1, solver.scalingMetrics.fallbacks)
         assertTrue(solver.adopt(trail.state, ExecutionControl.Never))
-        assertEquals(1, solver.scalingMetrics.fallbacks)
+        assertFalse(solver.scalingMetrics.applied)
     }
 
     @Test
@@ -166,11 +166,10 @@ class RevisedSimplexScalingTest {
             solver.adopt(trail.state, ExecutionControl.Never)
         }
 
-        assertEquals("owner", failure.message)
+        assertSame(tracker.failure, failure)
         assertTrue(failure.suppressedExceptions.isEmpty())
         assertEquals(1, tracker.ownerCloses)
         assertFalse(solver.scalingMetrics.applied)
-        assertEquals(1, solver.scalingMetrics.fallbacks)
         solver.close()
         assertEquals(1, tracker.ownerCloses)
     }
@@ -197,7 +196,6 @@ class RevisedSimplexScalingTest {
 
         assertEquals(2, owners)
         assertFalse(solver.scalingMetrics.applied)
-        assertEquals(1, solver.scalingMetrics.fallbacks)
         assertTrue(result.refactorizations >= 2)
         assertTrue(solver.lastWorkOps > unscaled.lastWorkOps)
     }
@@ -233,6 +231,7 @@ class RevisedSimplexScalingTest {
 }
 
 private class FallbackCleanupTracker {
+    val failure = IllegalStateException("owner")
     var ownerCloses = 0
 }
 
@@ -241,6 +240,6 @@ private class FallbackCleanupSolver(private val delegate: BasisSolver, private v
     override fun close() {
         tracker.ownerCloses++
         delegate.close()
-        throw IllegalStateException("owner")
+        throw tracker.failure
     }
 }

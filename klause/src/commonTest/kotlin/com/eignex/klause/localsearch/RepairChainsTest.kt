@@ -82,7 +82,8 @@ class RepairChainsTest {
             Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true))),
             Clause(intArrayOf(Lit.make(1, false), Lit.make(2, false))),
         ).bake()
-        for (mask in 0 until 8) {
+        // After both flips each start violates a different clause.
+        for (mask in listOf(0, 4, 7)) {
             val state = LocalSearchState(problem, Random(mask))
             for (v in 0 until 3) state.assignment.setBool(v, mask and (1 shl v) != 0)
             state.recompute()

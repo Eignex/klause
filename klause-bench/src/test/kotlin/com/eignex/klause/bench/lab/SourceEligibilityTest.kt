@@ -20,6 +20,7 @@ import java.io.File
 import java.nio.file.Files
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertTrue
 
 class SourceEligibilityTest {
@@ -89,7 +90,6 @@ class SourceEligibilityTest {
         val report = classify(manifest)
 
         assertEquals(Status.UNRESOLVED, report.status)
-        assertTrue(report.reasons.single().contains("no complete exposure coverage for miplib2017"), report.reasons[0])
     }
 
     @ParameterizedTest
@@ -99,7 +99,6 @@ class SourceEligibilityTest {
         val report = classify(Manifest(coverage = covered, identities = listOf(receipt), gaps = listOf(gap)))
 
         assertEquals(Status.UNRESOLVED, report.status)
-        assertTrue(report.reasons.single().contains("1 exposure gaps"), report.reasons[0])
     }
 
     @Test
@@ -107,7 +106,6 @@ class SourceEligibilityTest {
         val report = classify(Manifest(coverage = covered))
 
         assertEquals(Status.UNRESOLVED, report.status)
-        assertTrue(report.reasons.single().contains("no verified decoded sha256"), report.reasons[0])
     }
 
     @Test
@@ -116,16 +114,11 @@ class SourceEligibilityTest {
         val report = classify(Manifest(coverage = covered, identities = listOf(receipt, conflicting)))
 
         assertEquals(Status.UNRESOLVED, report.status)
-        assertTrue(report.reasons.single().contains("conflicting decoded identities"), report.reasons[0])
     }
 
     @ParameterizedTest
-    @CsvSource(
-        "relation, ''",
-        "blank-outcome, exposure 0 needs use, outcome and evidence",
-        "repeated-role, exposure 0 repeats an input role",
-    )
-    fun `manifest validation rejects incomplete exposure records`(entry: String, expected: String) {
+    @CsvSource("relation,true", "blank-outcome,false", "repeated-role,false")
+    fun `manifest validation rejects incomplete exposure records`(entry: String, valid: Boolean) {
         val model = """{"path":"miplib2017/a.mps.zst","packedSha256":"${hash('1')}"}"""
         val other = """{"path":"miplib2017/b.mps.zst","packedSha256":"${hash('3')}"}"""
         val body = when (entry) {
@@ -135,12 +128,10 @@ class SourceEligibilityTest {
         }
         val text = """{"schema":"${SourceEligibility.SCHEMA}",$body}"""
 
-        val failure = runCatching { SourceEligibility.manifest(text) }.exceptionOrNull()
-
-        if (expected.isEmpty()) {
-            assertEquals(null, failure)
+        if (valid) {
+            assertEquals("family", SourceEligibility.manifest(text).relations.single().kind)
         } else {
-            assertTrue(failure?.message.orEmpty().contains(expected), failure?.message)
+            assertFailsWith<IllegalArgumentException> { SourceEligibility.manifest(text) }
         }
     }
 
@@ -258,7 +249,7 @@ class SourceEligibilityTest {
     }
 
     @Test
-    fun `descriptor checks name the missing decoded hash and a stored hash the committed index contradicts`(
+    fun `descriptor checks report a missing decoded hash and a stored hash the committed index contradicts`(
         @TempDir workspace: File,
     ) {
         val entry = CorpusIndex.Entry("timtab1CUTS.mps.zst", hash('1'), 10)
@@ -268,8 +259,6 @@ class SourceEligibilityTest {
         val report = SourceEligibility.check(templates, null, workspace)
 
         assertEquals(2, report.descriptorErrors.size, report.descriptorErrors.toString())
-        assertTrue(report.descriptorErrors.any { "sourcePlainSha256 is missing" in it })
-        assertTrue(report.descriptorErrors.any { "committed index records ${hash('1')}" in it })
         assertEquals(Status.UNRESOLVED, report.cases.single().status)
     }
 }

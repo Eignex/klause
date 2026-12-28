@@ -44,6 +44,14 @@ class PbConflictResolventTest {
         }
     }
 
+    private fun assertLearnedPbReason(native: PropagationSession, variable: Int) {
+        val state = native.explanationState
+        val reason = state.boolReason[variable]
+        assertTrue(reason in state.baseFactorCount until state.totalFactorCount)
+        val factor = state.factorAt(reason)
+        assertTrue(factor is PseudoBooleanPropagator || factor is LearnedExactPbPropagator)
+    }
+
     @Test
     fun `an exhausted arithmetic allowance should preserve clause analysis`() {
         for (limits in listOf(ArithmeticLearningLimits(work = 0), ArithmeticLearningLimits(allocationBytes = 0))) {
@@ -81,7 +89,10 @@ class PbConflictResolventTest {
 
                 assertIs<SearchResult.Satisfied>(shared.solve(6, booleanBranching = trueThenFalseBranching))
 
-                assertTrue(native.learnedLifecycle().getValue("learningPbConsumed") > 0L)
+                shared.popTo(0)
+                assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(5, truth))))
+                assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
+                assertLearnedPbReason(native, 1)
                 shared.popTo(0)
                 assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(5, !truth))))
                 assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
@@ -103,7 +114,9 @@ class PbConflictResolventTest {
 
         assertIs<SearchResult.Satisfied>(shared.solve(5, booleanBranching = trueThenFalseBranching))
 
-        assertTrue(native.learnedLifecycle().getValue("learningPbConsumed") > 0L)
+        shared.popTo(0)
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
+        assertLearnedPbReason(native, 1)
     }
 
     @Test
@@ -167,8 +180,6 @@ class PbConflictResolventTest {
 
             assertTrue(native.explanationState.learned.store.any { it is PseudoBooleanPropagator }, "mode=$mode")
             assertTrue(consumed, "mode=$mode")
-            assertTrue(native.learnedLifecycle().getValue("learningPbAdmitted") > 0L, "mode=$mode")
-            assertTrue(native.learnedLifecycle().getValue("learningPbConsumed") > 0L, "mode=$mode")
             if (mode == 3) {
                 assertTrue(restarted)
                 shared.popTo(0)

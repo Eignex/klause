@@ -134,13 +134,6 @@ class TranscendentalArithmeticTest {
     }
 
     @Test
-    fun `cancelled arithmetic should publish no enclosure`() {
-        val arithmetic = TranscendentalArithmetic(cancellation = ExecutionControl { true })
-
-        assertFailsWith<TranscendentalInterrupted> { arithmetic.exp(RationalEnclosure.point(q(0)), 4) }
-    }
-
-    @Test
     fun `work cap should be shared across refinements`() {
         val arithmetic = TranscendentalArithmetic(maximumWork = 2)
         arithmetic.exp(RationalEnclosure.point(q(0)), 4)

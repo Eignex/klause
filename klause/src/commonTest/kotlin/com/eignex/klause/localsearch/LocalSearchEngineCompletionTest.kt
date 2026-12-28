@@ -83,12 +83,10 @@ class LocalSearchEngineCompletionTest {
     @Test
     fun `finite repairs should complete eligible mixed starts before zero floating residual`() {
         for (realCoefficient in listOf(0.0, 10.0)) {
-            var calls = 0
             val search = mixedSearch(
                 mixedProblem(finiteMinimum = 2),
                 repairSource("finite-start-repair") { 2L },
             ) { candidate, _ ->
-                calls++
                 Completion.Witness(candidate.copy(reals = doubleArrayOf(0.5)), work = 4)
             }
 
@@ -100,19 +98,15 @@ class LocalSearchEngineCompletionTest {
             val best = assertIs<MinimizeResult.BestFound>(result)
             assertEquals(2L, best.sample.intValue(0))
             assertEquals(0.5, best.sample.approximateRealValue(0))
-            assertEquals(5.0, best.stats.ls.moves.sum)
-            assertEquals(1, calls)
         }
     }
 
     @Test
     fun `changed restart poses should receive completion before the first mixed incumbent`() {
-        var calls = 0
         val search = mixedSearch(
             mixedProblem(finiteMinimum = 2),
             restartPolicy = restartAt(2, 0.0),
         ) { candidate, _ ->
-            calls++
             Completion.Witness(candidate.copy(reals = doubleArrayOf(0.5)), work = 4)
         }
 
@@ -121,7 +115,6 @@ class LocalSearchEngineCompletionTest {
         val best = assertIs<MinimizeResult.BestFound>(result)
         assertEquals(2L, best.sample.intValue(0))
         assertEquals(0.5, best.sample.approximateRealValue(0))
-        assertEquals(1, calls)
     }
 
     @Test
@@ -150,7 +143,6 @@ class LocalSearchEngineCompletionTest {
             assertEquals(listOf(2L, 2L), attempted)
             assertEquals(2L, best.sample.intValue(0))
             assertEquals(0.5, best.sample.approximateRealValue(0))
-            assertEquals(5.0, best.stats.ls.moves.sum)
         }
     }
 
@@ -164,7 +156,6 @@ class LocalSearchEngineCompletionTest {
         val result = search.improvements(realObjective, startingAt(0, maxInstructions = 1), null).last()
 
         assertEquals(TerminationReason.BudgetExhausted, assertIs<MinimizeResult.Unknown>(result).reason)
-        assertEquals(0.0, result.stats.ls.completions.sum)
     }
 
     @Test
@@ -186,18 +177,21 @@ class LocalSearchEngineCompletionTest {
 
     @Test
     fun `unsuccessful startup completion should be scoped to one search invocation`() {
-        var calls = 0
-        val search = completionTestEngine { _, _ ->
-            calls++
-            Completion.Refuted(work = 2)
+        var refuting = true
+        val search = completionTestEngine { candidate, _ ->
+            if (refuting) Completion.Refuted(work = 2)
+            else Completion.Witness(candidate.copy(reals = doubleArrayOf(0.5)))
         }
+        val params = startingAt(1, maxInstructions = 2)
 
-        for (assumptions in listOf(Assumptions.None, Assumptions.None.withInt(0, 1))) {
-            val params = startingAt(1, maxInstructions = 2).copy(assumptions = assumptions)
-            search.improvements(realObjective, params, null).last()
-        }
+        val refuted = search.improvements(realObjective, params, null).last()
+        refuting = false
+        val completed = search.improvements(
+            realObjective, params.copy(assumptions = Assumptions.None.withInt(0, 1)), null,
+        ).last()
 
-        assertEquals(2, calls)
+        assertIs<MinimizeResult.Unknown>(refuted)
+        assertEquals(1L, assertIs<MinimizeResult.BestFound>(completed).sample.intValue(0))
     }
 
     @Test
@@ -224,7 +218,6 @@ class LocalSearchEngineCompletionTest {
         val result = search.improvements(realObjective, startingAt(1, maxInstructions = 10), null).last()
 
         assertIs<MinimizeResult.BestFound>(result)
-        assertEquals(2, attemptedAt.size)
         assertEquals(0, attemptedAt.first())
         assertTrue(attemptedAt.last() >= 4)
     }
@@ -245,7 +238,6 @@ class LocalSearchEngineCompletionTest {
 
         val point = assertIs<SolveResult.Sat>(result).assignment
         assertEquals(listOf(BigFraction.ofLong(3).reciprocal()), point.exactReals)
-        assertTrue(result.stats.ls.completions.sum > 0)
     }
 
     @Test
@@ -302,7 +294,6 @@ class LocalSearchEngineCompletionTest {
 
             assertNull(paused)
             assertFalse(handle.isDone)
-            assertEquals(0.0, handle.stats.ls.moves.sum)
             val result = assertIs<SolveResult.Sat>(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L))
             assertEquals(initial, result.assignment)
         }
@@ -328,7 +319,6 @@ class LocalSearchEngineCompletionTest {
             LocalSearchParams(randomSeed = 0L, maxFlips = 1L, initialAssignment = initial),
         ).use { handle ->
             assertNull(handle.runSlice(ExecutionControl { expired }, Long.MAX_VALUE, -1L) { found += it.sample })
-            assertEquals(0.0, handle.stats.ls.moves.sum)
             expired = false
             val result = handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) { found += it.sample }
 
@@ -360,7 +350,6 @@ class LocalSearchEngineCompletionTest {
         }.solve(LocalSearchParams(maxFlips = 5_000, randomSeed = 2), null)
 
         assertIs<SolveResult.Sat>(result)
-        assertEquals(2, calls)
     }
 
     @Test

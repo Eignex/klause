@@ -42,9 +42,15 @@ class ImpliedLinearPropagatorTest {
                     numBoolVars = 1,
                 )
 
-                PropagationReasonOracle.assertReasonsImply(problem, "$op positive=$positive active") { state ->
-                    state.pinBool(0, positive) && (op != LinearOp.NE || state.tightenIntMax(0, 0L))
+                val outcome = PropagationReasonOracle.assertReasonsImply(problem, "$op $positive active") { state ->
+                    state.pinBool(0, positive) && when (op) {
+                        LinearOp.LE, LinearOp.EQ -> true
+                        LinearOp.GE -> state.tightenIntMax(0, 1L)
+                        LinearOp.NE -> state.tightenIntMax(0, 0L)
+                    }
                 }
+
+                assertEquals(Outcome.DEDUCTION, outcome)
             }
         }
     }
@@ -81,7 +87,7 @@ class ImpliedLinearPropagatorTest {
                     numBoolVars = 1,
                 )
 
-                PropagationReasonOracle.assertReasonsImply(problem, "$op positive=$positive falsify") { state ->
+                val outcome = PropagationReasonOracle.assertReasonsImply(problem, "$op $positive falsify") { state ->
                     when (op) {
                         LinearOp.LE -> state.tightenIntMin(0, 3L) && state.tightenIntMin(1, 2L)
                         LinearOp.GE -> state.tightenIntMax(0, 1L) && state.tightenIntMax(1, 2L)
@@ -90,6 +96,8 @@ class ImpliedLinearPropagatorTest {
                             state.tightenIntMin(1, 2L) && state.tightenIntMax(1, 2L)
                     }
                 }
+
+                assertEquals(Outcome.DEDUCTION, outcome)
             }
         }
     }
@@ -102,9 +110,10 @@ class ImpliedLinearPropagatorTest {
             numBoolVars = 1,
         )
 
-        PropagationReasonOracle.assertReasonsImply(problem, "single eq hole") { state ->
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "single eq hole") { state ->
             state.excludeIntValue(0, 2L)
         }
+        assertEquals(Outcome.DEDUCTION, outcome)
         val state = PropagationState(problem, Assumptions.None)
         assertTrue(state.excludeIntValue(0, 2L))
         assertNull(state.runToFixpoint(allFactors = true))
@@ -121,12 +130,15 @@ class ImpliedLinearPropagatorTest {
                 numBoolVars = 1,
             )
 
-            PropagationReasonOracle.assertReasonsImply(problem, "binary active $positive") { state ->
+            val active = PropagationReasonOracle.assertReasonsImply(problem, "binary active $positive") { state ->
                 state.pinBool(0, positive)
             }
-            PropagationReasonOracle.assertReasonsImply(problem, "binary mismatch $positive") { state ->
+            val mismatch = PropagationReasonOracle.assertReasonsImply(problem, "binary mismatch $positive") { state ->
                 state.tightenIntMax(0, 0L)
             }
+
+            assertEquals(Outcome.DEDUCTION, active)
+            assertEquals(Outcome.DEDUCTION, mismatch)
         }
     }
 

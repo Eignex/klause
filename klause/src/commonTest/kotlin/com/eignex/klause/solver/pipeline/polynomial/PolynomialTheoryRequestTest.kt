@@ -81,7 +81,6 @@ class PolynomialTheoryRequestTest {
 
         val witness = assertIs<OpenTheoryResult.Sat>(execution.result)
         assertNotNull(witness.assignment.algebraicRealValue(0))
-        assertTrue(witness.stats.ls.moves.sum > 0)
     }
 
     @Test

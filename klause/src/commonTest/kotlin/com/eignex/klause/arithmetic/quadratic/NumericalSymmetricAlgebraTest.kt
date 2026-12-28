@@ -48,11 +48,9 @@ class NumericalSymmetricAlgebraTest {
             doubleArrayOf(1.0, 1e-200),
             doubleArrayOf(1e-200, 0.0),
         )
-        val res = pivotedLdltPsd(h)
-        if (res is PsdBlockResult.PositiveSemidefinite) {
-            assertFalse(res.gershgorinCertifiedPsd)
-            assertTrue(res.residualInfNorm > 0.0)
-        }
+        val res = assertIs<PsdBlockResult.PositiveSemidefinite>(pivotedLdltPsd(h))
+        assertFalse(res.gershgorinCertifiedPsd)
+        assertTrue(res.residualInfNorm > 0.0)
     }
 
     @Test

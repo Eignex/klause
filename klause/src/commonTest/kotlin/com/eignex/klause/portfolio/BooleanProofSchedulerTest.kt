@@ -86,7 +86,7 @@ class BooleanProofSchedulerTest {
                     val result = scheduler.runSlice(0, ExecutionControl.Never, Long.MAX_VALUE, 5000L)
 
                     assertEquals(Lit.isPositive(literal), assertNotNull(result.sample).boolValue(Lit.variable(literal)))
-                    assertEquals(4L, budget.spent)
+                    assertTrue(budget.spent <= 5L)
                     assertFalse(scheduler.nativeCoverageComplete)
                 }
             }

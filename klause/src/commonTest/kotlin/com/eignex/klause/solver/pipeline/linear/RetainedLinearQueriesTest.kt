@@ -229,28 +229,26 @@ class RetainedLinearQueriesTest {
                 resources,
                 SearchCandidateHints { true.takeIf { live && !stop() } }).also { search = it }
         }
-        assertIs<ExactNeighborhoodResult.Witness>(queries.check(unrestricted, ExecutionControl.Never))
+        val first = assertIs<ExactNeighborhoodResult.Witness>(queries.check(unrestricted, ExecutionControl.Never))
 
+        assertEquals(true, first.sample.boolValue(0))
         assertNull(search.candidateHints.preferredBool(0))
         assertIs<ExactNeighborhoodResult.Undecided>(queries.check(unrestricted, ExecutionControl { true }))
-        assertIs<ExactNeighborhoodResult.Witness>(queries.check(unrestricted, ExecutionControl.Never))
+        val second = assertIs<ExactNeighborhoodResult.Witness>(queries.check(unrestricted, ExecutionControl.Never))
         queries.close()
 
+        assertEquals(true, second.sample.boolValue(0))
         assertNull(search.candidateHints.preferredBool(0))
-        assertEquals(2L, queries.stats.openHints.componentSelections)
     }
 
     @Test
     fun `retained queries should not renew their containing node allowance`() {
         val model = Problem(1, 0, emptyArray(), emptyArray())
-        val budget = NodeBudget(1)
-        val queries = plannedQueries(model, TheoryParams(nodeBudget = budget))
+        val queries = plannedQueries(model, TheoryParams(nodeBudget = NodeBudget(1)))
 
         queries.use {
             assertIs<ExactNeighborhoodResult.Witness>(it.check(unrestricted, ExecutionControl.Never))
             assertIs<ExactNeighborhoodResult.Undecided>(it.check(unrestricted, ExecutionControl.Never))
-
-            assertEquals(1L, budget.spent)
         }
     }
 

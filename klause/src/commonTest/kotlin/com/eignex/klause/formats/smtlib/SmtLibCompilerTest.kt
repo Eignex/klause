@@ -16,7 +16,7 @@ class SmtLibCompilerTest {
             admitSmt("(declare-const x Int) (declare-const x Bool)")
         }
 
-        assertTrue(error.message!!.contains("duplicate declaration of 'x'"))
+        assertTrue("'x'" in error.message.orEmpty(), error.message)
     }
 
     @Test
@@ -25,7 +25,7 @@ class SmtLibCompilerTest {
             admitSmt("(declare-const x Int) (assert (= x (ite true 1)))")
         }
 
-        assertTrue(error.message!!.contains("ite"))
+        assertTrue("ite" in error.message.orEmpty(), error.message)
     }
 
     @Test
@@ -34,7 +34,7 @@ class SmtLibCompilerTest {
             admitSmt("(define-fun f ((x BitVec)) Int x)")
         }
 
-        assertTrue(error.message!!.contains("unsupported sort 'BitVec'"))
+        assertTrue("'BitVec'" in error.message.orEmpty(), error.message)
     }
 
     @Test

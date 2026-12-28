@@ -176,17 +176,16 @@ class PortfolioScoredObjectiveTest {
 
     @Test
     fun `an exception from the objective should end the run`() {
+        class CallerFailure : RuntimeException()
         var calls = 0
         val objective = Objective { sample ->
-            if (++calls == 3) error("caller failure")
+            if (++calls == 3) throw CallerFailure()
             productScore(sample)
         }
 
-        val failure = assertFailsWith<IllegalStateException> {
+        assertFailsWith<CallerFailure> {
             minimize(objective, PortfolioScenario.sequential(Kind.COP))
         }
-
-        assertEquals("caller failure", failure.message)
     }
 
     @Test

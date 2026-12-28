@@ -112,16 +112,16 @@ class PortfolioTest {
 
     @Test
     fun `parallel callback failure should propagate cleanly while sibling lanes conclude`() {
+        class CallbackFailure : RuntimeException()
         val handles = List(4) { arm -> ScriptedSearch({ true }, start = 100.0 - arm) {} }
         val workers = handles.mapIndexed { arm, handle -> trackingWorker("arm$arm", arm, handle) }
 
-        val failure = assertFailsWith<IllegalStateException> {
+        assertFailsWith<CallbackFailure> {
             Portfolio.thompson(workers, lanes = 4).use { portfolio ->
-                portfolio.minimize { throw IllegalStateException("callback-boom") }
+                portfolio.minimize { throw CallbackFailure() }
             }
         }
 
-        assertEquals("callback-boom", failure.message)
         for (handle in handles) {
             assertEquals(if (handle.sliceCount > 0) 1 else 0, handle.closes)
         }

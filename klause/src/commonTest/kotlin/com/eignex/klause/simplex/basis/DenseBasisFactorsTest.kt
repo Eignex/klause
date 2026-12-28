@@ -87,7 +87,6 @@ class DenseBasisFactorsTest {
 
             assertEquals(1.0, solution[0])
             assertEquals(0.0, solution[1])
-            assertEquals(1L, assertNotNull(solver.basisWork.build).denseAttempts)
             assertTrue(solver.basisOperationWork.refactorization.units > dense.report.units)
             assertTrue(solver.basisOperationWork.complete)
         }

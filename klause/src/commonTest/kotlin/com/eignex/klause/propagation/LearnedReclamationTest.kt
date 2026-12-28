@@ -249,7 +249,6 @@ class LearnedReclamationTest {
         assertEquals(1, session.learnedClauseCount)
         assertEquals(7, session.learnedClauseOrigin(0))
         assertEquals(true, session.boolValue(1))
-        assertEquals(1L, session.learnedLifecycle().getValue("learningClauseConsumed"))
     }
 
     @Test
@@ -261,7 +260,6 @@ class LearnedReclamationTest {
 
         assertTrue(published)
         assertEquals(0, session.learnedClauseCount)
-        assertEquals(1L, session.learnedLifecycle().getValue("learningPbRetired"))
     }
 
     @Test
@@ -276,7 +274,6 @@ class LearnedReclamationTest {
 
             assertEquals(0, session.learnedClauseCount)
             assertEquals(work, session.work)
-            assertEquals(1L, session.learnedLifecycle().getValue("learningClauseAdmitted"))
         }
     }
 
@@ -348,7 +345,6 @@ class LearnedReclamationTest {
             assertEquals(1, active)
             assertEquals(true, session.boolValue(1))
             assertTrue(finished)
-            assertEquals(1L, session.learnedLifecycle().getValue("learningClauseConsumed"))
         }
     }
 

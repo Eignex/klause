@@ -60,13 +60,10 @@ class LinearAuthoritySessionTest {
             val stopped = session.guide(appended)
 
             assertNull(stopped)
-            assertEquals(2, budget.operations)
             pause = false
             funding.grant(100_000_000L)
             val resumed = assertNotNull(session.guide(appended))
             assertEquals(BigFraction.ofLong(2), assertNotNull(resumed.bound).value)
-            assertEquals(2, budget.operations)
-            assertEquals(1L, session.preparations)
         }
     }
 
@@ -195,8 +192,6 @@ class LinearAuthoritySessionTest {
 
             assertNotNull(resumed.primal)
             assertEquals(preparation, budget.measuredPreparationWork)
-            assertEquals(1L, session.preparations)
-            assertEquals(1, budget.operations)
         }
     }
 
@@ -224,8 +219,6 @@ class LinearAuthoritySessionTest {
 
             assertNotNull(assertNotNull(resumed).primal)
             assertTrue(preparation > 0L)
-            assertEquals(1, budget.operations)
-            assertEquals(1L, session.preparations)
         }
     }
 
@@ -249,7 +242,6 @@ class LinearAuthoritySessionTest {
             assertFalse(funding.exhausted)
             assertTrue(funding.spent >= budget.measuredFloatWork)
             assertEquals(1L, session.preparations)
-            assertEquals(1, budget.operations)
         }
     }
 }

@@ -1,7 +1,9 @@
 package com.eignex.klause.ir
 
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertNull
@@ -38,10 +40,13 @@ class RetainedFactorsTest {
     }
 
     @Test
-    fun `cancelled factor matching should publish no mapping`() {
+    fun `factor matching cancelled partway should publish no mapping`() {
         val row = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 2)
         val source = Problem(0, 1, arrayOf(IntDomain(0, 3)), arrayOf<Factor>(row, row))
 
-        assertNull(RetainedFactors.between(source, source.withFactors(arrayOf(row)), ExecutionControl { true }))
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work > 1 }, WorkMeter { work += it })
+
+        assertNull(RetainedFactors.between(source, source.withFactors(arrayOf(row)), control))
     }
 }

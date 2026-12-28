@@ -42,9 +42,8 @@ class RefinementLifecycleTest {
 
                 assertEquals(if (rounds == 64) LpVerdict.FEASIBLE else LpVerdict.ATTAINED_OPTIMUM, result.verdict,
                     result.refinement.toString())
-                val metrics = assertNotNull(result.refinement)
-                assertEquals(rounds, metrics.rounds)
-                assertEquals(if (rounds == 64) LpRefinementDecline.ROUNDS else null, metrics.decline)
+                assertEquals(if (rounds == 64) LpRefinementDecline.ROUNDS else null,
+                    assertNotNull(result.refinement).decline)
                 assertNull(result.continuation)
             }
         }

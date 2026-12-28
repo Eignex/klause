@@ -125,7 +125,6 @@ class LpExactStateTest {
 
         assertSame(owner, repeated)
         assertEquals(9.0, repeated.upperD(0))
-        assertEquals(1L, meter.work)
         assertEquals(0L, meter.allocation)
         assertNull(state.ownerWorkingModel(LpProjectionMeter(cancellation = ExecutionControl { true })))
         assertSame(owner, assertNotNull(state.ownerWorkingModel()))

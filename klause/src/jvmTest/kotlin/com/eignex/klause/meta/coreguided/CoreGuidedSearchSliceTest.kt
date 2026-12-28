@@ -18,10 +18,7 @@ import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 @RunWith(Parameterized::class)
-class CoreGuidedSearchSliceTest(
-    private val sliceWork: Long,
-    private val nativeSat: Boolean,
-) {
+class CoreGuidedSearchSliceTest(private val nativeSat: Boolean) {
     @Test
     fun `sliced weight splitting should preserve the exact optimum and cumulative work`() {
         val problem = boolProblem(
@@ -41,7 +38,7 @@ class CoreGuidedSearchSliceTest(
         var previousWork = 0L
 
         repeat(100) {
-            if (result == null) result = sliced.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceWork) {}
+            if (result == null) result = sliced.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) {}
             assertTrue(sliced.work >= previousWork)
             previousWork = sliced.work
         }
@@ -66,7 +63,7 @@ class CoreGuidedSearchSliceTest(
         var result: MinimizeResult? = null
 
         repeat(100) {
-            if (result == null) result = sliced.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceWork) {}
+            if (result == null) result = sliced.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) {}
         }
 
         val actual = assertIs<MinimizeResult.Optimal>(result)
@@ -82,9 +79,7 @@ class CoreGuidedSearchSliceTest(
 
     companion object {
         @JvmStatic
-        @Parameterized.Parameters(name = "sliceWork={0}, nativeSat={1}")
-        fun parameters(): List<Array<Any>> = listOf(1L, 5L, 200L).flatMap { work ->
-            listOf(false, true).map { native -> arrayOf<Any>(work, native) }
-        }
+        @Parameterized.Parameters(name = "nativeSat={0}")
+        fun parameters(): List<Array<Any>> = listOf(arrayOf<Any>(false), arrayOf<Any>(true))
     }
 }

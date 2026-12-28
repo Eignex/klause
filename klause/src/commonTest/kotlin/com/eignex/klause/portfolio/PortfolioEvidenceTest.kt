@@ -174,13 +174,14 @@ class PortfolioEvidenceTest {
         val worker = PortfolioWorker.ofSolve("foreign", 0) { _, _ ->
             SolveResult.Sat(Sample(booleanArrayOf(true), LongArray(0)))
         }.bindEvidence(ModelIdentity.of(Any()))
-        val portfolio = Portfolio.thompson(listOf(worker))
+        val faults = mutableListOf<ArmFault>()
+        val portfolio = Portfolio.thompson(listOf(worker), onFault = faults::add)
         portfolio.evidenceVerification = PortfolioEvidence(model, CandidateVerifier.trusting())
 
         val result = portfolio.use { it.solve() }
 
         assertIs<SolveResult.Unknown>(result)
-        assertEquals(1L, result.stats.portfolio.arms.single().faults)
+        assertEquals("foreign", faults.single().workerLabel)
     }
 
     @Test
@@ -200,7 +201,6 @@ class PortfolioEvidenceTest {
 
         assertIs<MinimizeResult.Unknown>(result)
         assertEquals(0, publications)
-        assertEquals(0L, result.stats.portfolio.arms.single().faults)
     }
 
     @Test
@@ -231,7 +231,6 @@ class PortfolioEvidenceTest {
         val result = Portfolio.thompson(listOf(worker)).use { it.solve() }
 
         assertIs<SolveResult.Unknown>(result)
-        assertEquals(0L, result.stats.portfolio.arms.single().faults)
     }
 
     @Test
@@ -247,7 +246,6 @@ class PortfolioEvidenceTest {
         val result = Portfolio.thompson(listOf(worker)).use { it.minimize() }
 
         assertEquals(point, assertIs<MinimizeResult.BestFound>(result).sample)
-        assertEquals(0L, result.stats.portfolio.arms.single().faults)
     }
 
     @Test

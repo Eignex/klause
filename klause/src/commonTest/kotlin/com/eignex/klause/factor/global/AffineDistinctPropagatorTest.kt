@@ -133,10 +133,12 @@ class AffineDistinctPropagatorTest {
         val factor = translatedDistinct(0, 1, -1)
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 3) }, arrayOf(factor))
 
-        PropagationReasonOracle.assertReasonsImply(problem, "source Hall holes") { state ->
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "source Hall holes") { state ->
             state.tightenIntMin(0, 1) && state.excludeIntValue(0, 2) &&
                 state.tightenIntMax(1, 2) && state.excludeIntValue(1, 1)
         }
+
+        assertEquals(Outcome.DEDUCTION, outcome)
     }
 
     @Test
@@ -197,10 +199,12 @@ class AffineDistinctPropagatorTest {
         val factor = translatedDistinct(0, 1, -1, 10)
         val problem = Problem(0, 4, Array(4) { IntDomain(0, 3) }, arrayOf(factor))
 
-        PropagationReasonOracle.assertReasonsImply(problem, "source Hall conflict") { state ->
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "source Hall conflict") { state ->
             state.tightenIntMax(0, 1) && state.tightenIntMax(1, 0) &&
                 state.tightenIntMin(2, 1) && state.tightenIntMax(2, 2)
         }
+
+        assertEquals(Outcome.CONFLICT, outcome)
     }
 
     @Test

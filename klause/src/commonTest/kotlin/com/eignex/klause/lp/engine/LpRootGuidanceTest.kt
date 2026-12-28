@@ -23,8 +23,6 @@ class LpRootGuidanceTest {
             assertNotNull(guide.conflictSupport)
             assertNull(guide.primal)
             assertNull(guide.bound)
-            assertEquals(0, guide.certificateMetrics?.pointChecks)
-            assertTrue(assertNotNull(guide.certificateMetrics).raySuccesses > 0)
         }
     }
 

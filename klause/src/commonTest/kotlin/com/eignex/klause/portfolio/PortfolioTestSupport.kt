@@ -115,7 +115,6 @@ internal class TrackingResumableSearch(
     private val result: MinimizeResult?,
     private val incumbent: MinimizeResult.WithSample? = null,
     private val onRun: () -> Unit = {},
-    private val statsFailure: String? = null,
     private val closeFailure: String? = null,
     override val preparationPending: Boolean = false,
 ) : SlicedSearch() {
@@ -124,12 +123,6 @@ internal class TrackingResumableSearch(
         incumbent?.let(slice.onIncumbent)
         return result
     }
-
-    override val stats: SolveStats
-        get() {
-            statsFailure?.let(::error)
-            return SolveStats.EMPTY
-        }
 
     override fun close() {
         super.close()

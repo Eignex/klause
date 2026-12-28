@@ -74,7 +74,6 @@ class PolynomialTheoryServiceTest {
         )
         val service = PolynomialTheoryService(source.formula, source.boolCount, source.realCount)
         val complete = service.invocation().use { assertIs<QfNraResult.Unsatisfiable>(it.check()) }
-        assertTrue(complete.stats.projectedPolynomials > 0 || complete.stats.envelopeRefutations > 0)
 
         service.invocation(QfNraParams(maximumWork = complete.stats.workSpent + 1)).use { invocation ->
             val pending = invocation.prepareCheck()
@@ -89,7 +88,6 @@ class PolynomialTheoryServiceTest {
             assertTrue(pauses > 0)
             assertEquals(complete.stats, result.stats)
             assertEquals(complete.stats, invocation.stats)
-            assertEquals(1L, invocation.queries)
         }
     }
 
@@ -217,7 +215,6 @@ class PolynomialTheoryServiceTest {
             assertTrue(assertIs<QfNraResult.Satisfiable>(repeated).assignment.boolValue(0))
             assertEquals(0L, repeated.stats.projectedPolynomials)
             assertEquals(initial + repeated.stats.workSpent, invocation.stats.workSpent)
-            assertEquals(2L, invocation.queries)
         }
     }
 

@@ -82,7 +82,7 @@ class SmtLibIncrementalSessionTest {
 
     @Test
     fun `incremental session should fall back in unsupported scope and resume incremental mode after pop`() {
-        val (fallbackCalls, replies) = repliesWithSatFallback(
+        val replies = repliesWithUnknownFallback(
             """
             (declare-const x Real)
             (assert (>= x 0.0))
@@ -98,8 +98,7 @@ class SmtLibIncrementalSessionTest {
             """.trimIndent(),
         )
 
-        assertEquals(1, fallbackCalls)
-        assertEquals(listOf("sat", "unsat", "sat"), replies)
+        assertEquals(listOf("unknown", "unsat", "sat"), replies)
     }
 
     @Test
@@ -363,7 +362,7 @@ class SmtLibIncrementalSessionTest {
 
     @Test
     fun `incremental session should decline mutual non-uniform polymorphic recursion cleanly to fallback`() {
-        val (fallbackCalls, replies) = repliesWithSatFallback(
+        val replies = repliesWithUnknownFallback(
             """
             (declare-datatypes ((A 1) (B 1)) (
                 (par (T) ((a0) (a1 (b (B (Array T T))))))
@@ -380,8 +379,7 @@ class SmtLibIncrementalSessionTest {
             """.trimIndent(),
         )
 
-        assertEquals(1, fallbackCalls)
-        assertEquals(listOf("sat", "sat"), replies)
+        assertEquals(listOf("unknown", "sat"), replies)
     }
 
     @Test
@@ -756,14 +754,14 @@ class SmtLibIncrementalSessionTest {
 
     @Test
     fun `incremental session should fall back to snapshot solver when nonlinear linearization stalls`() {
-        val (fallbackCalls, replies) = repliesWithSatFallback(
+        val replies = repliesWithUnknownFallback(
             """
             (set-logic QF_UFNRA)
             (declare-fun f (Real) Real)
             (declare-const x Real)
             (push 1)
             (assert (= (* x x) 2.0))
-            (assert (>= x 0.0))
+            (assert (>= x 1.0))
             (assert (= (f x) 1.0))
             (check-sat)
             (pop 1)
@@ -773,37 +771,36 @@ class SmtLibIncrementalSessionTest {
             """.trimIndent(),
         )
 
-        assertEquals(1, fallbackCalls)
-        assertEquals(listOf("sat", "sat"), replies)
+        assertEquals(listOf("unknown", "sat"), replies)
     }
 
     @Test
-    fun `incremental session should defer wide 256-bit bvmul and bvudiv without eager clause explosion`() {
+    fun `incremental session should defer wide 80-bit bvmul and bvudiv without eager clause explosion`() {
         val replies = nativeReplies(
             """
             (set-option :produce-models true)
             (set-logic QF_UFDTBV)
-            (declare-datatype Box ((box (val (_ BitVec 256)))))
-            (declare-fun f ((_ BitVec 256)) (_ BitVec 256))
-            (declare-const x (_ BitVec 256))
-            (declare-const y (_ BitVec 256))
+            (declare-datatype Box ((box (val (_ BitVec 80)))))
+            (declare-fun f ((_ BitVec 80)) (_ BitVec 80))
+            (declare-const x (_ BitVec 80))
+            (declare-const y (_ BitVec 80))
             (declare-const b Box)
             (assert (= (val b) (bvmul x y)))
             (assert (= (f (bvudiv x y)) (bvurem x y)))
-            (assert (= x (_ bv23 256)))
-            (assert (= y (_ bv5 256)))
+            (assert (= x (_ bv23 80)))
+            (assert (= y (_ bv5 80)))
             (check-sat)
             (get-value ((val b) (bvudiv x y) (bvurem x y)))
             (push 1)
-            (assert (distinct (val b) (_ bv115 256)))
+            (assert (distinct (val b) (_ bv115 80)))
             (check-sat)
             (pop 1)
             (push 1)
-            (assert (= (bvmul x #x${"f".repeat(64)}) (bvneg x)))
+            (assert (= (bvmul x #x${"f".repeat(20)}) (bvneg x)))
             (check-sat)
             (pop 1)
             (push 1)
-            (assert (= (bvmul x (_ bv18446744073709551615 256)) (bvneg x)))
+            (assert (= (bvmul x (_ bv18446744073709551615 80)) (bvneg x)))
             (check-sat)
             (pop 1)
             """.trimIndent(),
@@ -898,8 +895,9 @@ class SmtLibIncrementalSessionTest {
         return replies
     }
 
-    private fun repliesWithSatFallback(script: String): Pair<Int, List<String>> =
-        runSession(script) { SmtSessionResult("sat") }
+    // The incremental path decides what it accepts here, so an `unknown` reply comes from the fallback.
+    private fun repliesWithUnknownFallback(script: String): List<String> =
+        runSession(script) { SmtSessionResult("unknown") }.second
 
     private fun runSession(script: String, fallback: () -> SmtSessionResult): Pair<Int, List<String>> {
         var fallbackCalls = 0

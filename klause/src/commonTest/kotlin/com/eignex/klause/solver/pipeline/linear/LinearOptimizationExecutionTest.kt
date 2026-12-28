@@ -220,7 +220,6 @@ class LinearOptimizationExecutionTest {
         val claim = assertIs<SourceClaim.Limit>(assertNotNull(result.terminal).claim)
         assertEquals(SourceEvidenceCheck.Checked, result.evidence.verify(claim, context.withLinearAuthority()))
         assertEquals(result.value, accepted.last())
-        assertEquals(1L, result.stats.openTheory.openTheoryChecks)
     }
 
     @Test
@@ -230,13 +229,12 @@ class LinearOptimizationExecutionTest {
         )
         val invocation = LinearAuthorityInvocation(context, TheoryParams())
 
-        val failure = assertFailsWith<IllegalArgumentException> {
+        assertFailsWith<IllegalArgumentException> {
             invocation.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) { _, _ ->
                 throw IllegalArgumentException("publication failed")
             }
         }
 
-        assertEquals("publication failed", failure.message)
         assertFailsWith<IllegalStateException> {
             invocation.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) { _, _ -> }
         }

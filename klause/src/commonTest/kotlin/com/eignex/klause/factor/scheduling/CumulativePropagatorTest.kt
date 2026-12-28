@@ -147,12 +147,15 @@ class CumulativePropagatorTest {
                         intArrayOf(if (alias) 0 else 4, 2, 0, 1, 3), LongArray(5) { 1 }, longArrayOf(1, 2, 2, 2, 2), 3,
                     )))
 
-                    PropagationReasonOracle.assertReasonsImply(problem, "subset $lower $offset $alias") { state ->
+                    val label = "subset $lower $offset $alias"
+                    val outcome = PropagationReasonOracle.assertReasonsImply(problem, label) { state ->
                         state.cumulativeUnarySubsets = true
                         (0 until 3).all {
                             if (lower) state.tightenIntMax(it, offset + 2) else state.tightenIntMin(it, offset + 2)
                         } && state.excludeIntValue(3, offset + 1)
                     }
+
+                    assertEquals(Outcome.DEDUCTION, outcome)
                 }
             }
         }

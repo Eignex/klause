@@ -26,7 +26,6 @@ import com.eignex.kumulant.stat.summary.SumResult
 import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
-import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.milliseconds
@@ -171,8 +170,6 @@ class PortfolioSchedulingTest {
 
         assertIs<MinimizeResult.Unknown>(result)
         assertTrue(slices[0] > 2 * slices[1], "complete search ran ${slices[0]} of ${slices.sum()} slices")
-        assertTrue(result.stats.portfolio.arms[1].credit.getValue("Violation") > 0.0)
-        assertFalse(result.stats.portfolio.arms[1].credit.containsKey("FirstSolution"))
     }
 
     @Test
@@ -403,7 +400,6 @@ class PortfolioSchedulingTest {
         assertTrue(elapsed[0] >= (elapsed.sum() - 2_000L) / 2 - 500L)
         assertEquals(1, complete.closes)
         assertEquals(1, preparing.closes)
-        assertEquals(0L, result.stats.portfolio.arms[0].work)
     }
 
     @Test
@@ -459,10 +455,10 @@ class PortfolioSchedulingTest {
     @Test
     fun `the first incumbent should admit improvement variants at their base allowance`() {
         val slices = IntArray(2)
+        val variant = ScriptedSearch({ true }, start = 500.0) { slices[1]++ }
         val workers = listOf(
             trackingWorker("finder", 0, ScriptedSearch({ it == 2 }) { slices[0]++ }),
-            trackingWorker("variant", 1, ScriptedSearch({ true }, start = 500.0) { slices[1]++ })
-                .also { it.improvementOnly = true },
+            trackingWorker("variant", 1, variant).also { it.improvementOnly = true },
         )
 
         val result = Portfolio.thompson(workers, baseSliceWork = 7L).use {
@@ -470,7 +466,7 @@ class PortfolioSchedulingTest {
         }
 
         assertEquals(499.0, assertIs<MinimizeResult.WithSample>(result).objectiveValue)
-        assertEquals(7L, result.stats.portfolio.arms[1].work)
+        assertEquals(7L, variant.work)
         assertEquals(listOf(3, 1), slices.toList())
     }
 
@@ -688,7 +684,6 @@ class PortfolioSchedulingTest {
             if (productive) {
                 assertEquals(listOf(0) + List(14) { 1 }, reached)
             } else {
-                assertEquals(60_000L, probe.work)
                 assertEquals(listOf(0, 0), reached.takeLast(2))
             }
         }

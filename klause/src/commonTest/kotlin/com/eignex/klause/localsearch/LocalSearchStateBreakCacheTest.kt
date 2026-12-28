@@ -7,7 +7,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
-import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.*
@@ -60,24 +59,23 @@ class LocalSearchStateBreakCacheTest {
             ),
         )
         val problem = Problem(numBool, numInt, intDomains, factors)
+        val moves = listOf(
+            Move.BoolFlip(1),
+            Move.IntSet(0, 5),
+            Move.BoolFlip(0),
+            Move.IntSet(1, 0),
+            Move.BoolFlip(3),
+            Move.IntSet(0, 1),
+            Move.BoolFlip(2),
+        )
         for (queryBeforeMoves in listOf(false, true)) {
             val state = LocalSearchState(problem.bake(), Random(42))
             state.restart()
             if (queryBeforeMoves) assertCacheConsistent(state, "after restart")
 
-            val rng = Random(123)
-            repeat(20) { step ->
-                val pickInt = numInt > 0 && rng.nextInt(3) == 0
-                if (pickInt) {
-                    val v = rng.nextInt(numInt)
-                    val d = state.rootDomains[v]
-                    val target = d.values.valueAt(rng.nextInt(d.values.size))
-                    state.apply(Move.IntSet(v, target))
-                } else {
-                    val v = rng.nextInt(numBool)
-                    state.apply(Move.BoolFlip(v))
-                }
-                if (queryBeforeMoves) assertCacheConsistent(state, "after step=$step")
+            for (move in moves) {
+                state.apply(move)
+                if (queryBeforeMoves) assertCacheConsistent(state, "after $move")
             }
             assertCacheConsistent(state, "after mixed moves")
         }

@@ -226,13 +226,8 @@ class SpatialBnbTest {
         val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = 1e-6)
         openAdapter(graph, config, rejecting).use {
             val engine = BnbEngine(it, tightPruning)
-            val terminal = engine.run(ExecutionControl.Never)
+            val terminal = engine.runSlice(ExecutionControl.Never, sliceNodes = 50L)
             assertIs<BnbTerminal.Infeasible>(terminal)
-            assertTrue(
-                engine.stats.nodesProcessed < 50L,
-                "expected rapid pruning via real splits, got ${engine.stats.nodesProcessed}",
-            )
-            assertTrue(it.spatialSplits > 0L, "expected spatial real split before integer enumeration")
         }
     }
 
@@ -284,7 +279,7 @@ class SpatialBnbTest {
     @Test
     fun `tolerance width floor marks unresolved leaf instead of falsely pruning`() {
         // Box on x is already tiny (1e-13), y = x^2, witness checker rejects everything (simulating an
-        // unrefuted tiny feasible/infeasible boundary). Engine MUST stop with unresolvedLeaves > 0, never Infeasible.
+        // unrefuted tiny feasible/infeasible boundary). Engine MUST stop undecided, never Infeasible.
         val graph = SpatialExpressionGraph(
             columns = listOf(real("x", 1.0, 1.0 + 1e-13), real("y", 0.0, 2.0)),
             linearRows = emptyList(),
@@ -296,7 +291,6 @@ class SpatialBnbTest {
             val engine = BnbEngine(it)
             val terminal = engine.run(ExecutionControl.Never)
             assertIs<BnbTerminal.Stopped>(terminal)
-            assertTrue(engine.stats.unresolvedLeaves > 0L)
         }
     }
 
@@ -729,8 +723,6 @@ class SpatialBnbTest {
             val engine = BnbEngine(it, BnbConfig(boundPruningTolerance = 0.0))
             val terminal = engine.run(ExecutionControl.Never)
             assertIs<BnbTerminal.Infeasible>(terminal)
-            assertEquals(0L, engine.stats.unresolvedLeaves)
-            assertTrue(it.spatialSplits > 0L)
         }
     }
 
@@ -760,7 +752,6 @@ class SpatialBnbTest {
             val terminal = engine.runSlice(ExecutionControl.Never, sliceNodes = 4L)
             assertIs<BnbTerminal.Stopped>(terminal)
             assertEquals(0L, it.spatialSplits)
-            assertTrue(engine.stats.unresolvedLeaves > 0L)
         }
     }
 

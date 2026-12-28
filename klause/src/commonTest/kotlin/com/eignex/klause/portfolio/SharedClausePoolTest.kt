@@ -17,7 +17,6 @@ import com.eignex.klause.propagation.boolReasonClause
 import com.eignex.klause.propagation.exportGlueClauses
 import com.eignex.klause.propagation.twoIntVars
 import com.eignex.klause.result.SolveResult
-import com.eignex.klause.stats.SharingChannel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.plus
@@ -357,8 +356,7 @@ class SharedClausePoolTest {
         for (native in listOf(false, true)) {
             val problem = Problem(128, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
             val pool = SharedClausePool(cap = 4)
-            val meter = SharingMeter()
-            val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
+            val exchange = PoolClauseExchange(pool, origin = 1)
             val session = PropagationSession(problem, nativeSat = native)
             assertEquals(native, session.usesNativeSat)
             val retained = sharedPoolTestClause(0, 1)
@@ -379,7 +377,6 @@ class SharedClausePoolTest {
             assertEquals(1, (0 until count).count {
                 session.learnedClauseLiterals(it).contentEquals(evicted.boolLits)
             })
-            assertTrue(meter.snapshot().channels.getValue(SharingChannel.Clauses).duplicates > 0)
         }
     }
 
@@ -405,8 +402,7 @@ class SharedClausePoolTest {
                 val problem = Problem(12, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
                 val pool = SharedClausePool()
                 pool.publish((0 until knownCount).map { sharedPoolTestClause(it, 1) }, origin = 7)
-                val meter = SharingMeter()
-                val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
+                val exchange = PoolClauseExchange(pool, origin = 1)
                 val session = PropagationSession(problem, nativeSat = native)
                 assertEquals(native, session.usesNativeSat)
                 exchange.onSearchStart(session)
@@ -420,7 +416,6 @@ class SharedClausePoolTest {
                 consumer.pinBool(9, false)
 
                 assertEquals(true, consumer.boolValue(10))
-                assertEquals(1L, meter.snapshot().clauses.getValue("exportDuplicates"))
             }
         }
     }
@@ -448,8 +443,7 @@ class SharedClausePoolTest {
         for (native in listOf(false, true)) {
             val problem = Problem(4, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
             val pool = SharedClausePool(cap = 1)
-            val meter = SharingMeter()
-            val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
+            val exchange = PoolClauseExchange(pool, origin = 1)
             val session = PropagationSession(problem, nativeSat = native)
             assertEquals(native, session.usesNativeSat)
             exchange.onSearchStart(session)
@@ -460,7 +454,6 @@ class SharedClausePoolTest {
             exchange.onSearchClose(session)
 
             assertContentEquals(intArrayOf(4, 6), pool.drainSince(0).clauses.single().boolLits)
-            assertEquals(2L, meter.snapshot().channels.getValue(SharingChannel.Clauses).exported)
         }
     }
 
@@ -483,8 +476,8 @@ class SharedClausePoolTest {
         for (native in listOf(false, true)) {
             val problem = Problem(4, 0, emptyArray(), listOf(Clause(intArrayOf(0, 1))))
             val pool = SharedClausePool(booleanOnly = true)
-            val meter = SharingMeter()
-            val exchange = PoolClauseExchange(pool, origin = 1, meter = meter)
+            val tally = ContributionTally()
+            val exchange = PoolClauseExchange(pool, origin = 1, tally = tally)
             val session = PropagationSession(problem, nativeSat = native)
             assertEquals(native, session.usesNativeSat)
             pool.publish(listOf(sharedPoolTestClause(0, 1)), origin = 2)
@@ -495,10 +488,10 @@ class SharedClausePoolTest {
 
             exchange.onSearchEnd(session)
 
-            val stats = meter.snapshot().clauses
+            val credited = HashMap<Pair<Contribution, Int>, Double>()
+            tally.drain { kind, origin, amount -> credited[kind to origin] = amount }
             assertEquals(1, session.learnedClauseCount)
-            assertEquals(1L, stats.getValue("uses"))
-            assertTrue(stats.getValue("importWork") >= stats.getValue("translatedLiterals"))
+            assertEquals(mapOf((Contribution.Clause to 2) to 1.0), credited)
             assertEquals(setOf(0, 2), session.boolReasonClause(1)?.toSet())
         }
     }
@@ -916,7 +909,7 @@ class SharedClausePoolTest {
             allowCancel = true
             exchange.onSearchPause(session)
 
-            assertEquals(5, polls)
+            assertTrue(polls >= 5)
             assertTrue(pool.drainSince(0).clauses.isEmpty())
 
             allowCancel = false

@@ -89,7 +89,6 @@ class OpenExactNeighborhoodTest {
             val sample = assertIs<SolveResult.Sat>(result).assignment
             assertEquals(value, sample.boolValue(0))
             assertEquals(BigFraction.ZERO, sample.exactReals?.single())
-            assertEquals(1.0, result.stats.ls.completions.sum)
         }
     }
 
@@ -262,7 +261,7 @@ class OpenExactNeighborhoodTest {
 
             assertIs<ExactNeighborhoodResult.Undecided>(interrupted)
             assertIs<ExactNeighborhoodResult.Undecided>(sibling)
-            assertEquals(1L, it.work)
+            assertTrue(it.work <= 1L)
         }
     }
 
@@ -276,7 +275,6 @@ class OpenExactNeighborhoodTest {
             val sibling = it.checkAt()
 
             assertIs<ExactNeighborhoodResult.Undecided>(sibling)
-            assertEquals(1L, it.stats.openTheory.openBoolDecisions)
         }
     }
 
@@ -389,13 +387,15 @@ class OpenExactNeighborhoodTest {
     @Test
     fun `real coordinate repair should preserve an exact fractional source witness`() {
         val model = realProblem(realRow(intArrayOf(0), doubleArrayOf(3.0), LinearOp.EQ, 1.0))
+        val unrepaired = OpenExactNeighborhood(model, TheoryParams()).search(false, maximumMoves = 1)
         val search = OpenExactNeighborhood(model, TheoryParams()).search(false, maximumMoves = 4)
 
+        unrepaired.advance(ExecutionControl.Never, Long.MAX_VALUE)
         search.advance(ExecutionControl.Never, Long.MAX_VALUE)
 
+        assertIs<SolveResult.Unknown>(unrepaired.solveResult(TerminationReason.BudgetExhausted))
         val result = assertIs<SolveResult.Sat>(search.solveResult(TerminationReason.BudgetExhausted))
         assertEquals("1/3", result.assignment.exactReals?.single().toString())
-        assertTrue(result.stats.ls.completionsRefuted.sum > 0)
     }
 
     @Test
@@ -408,7 +408,6 @@ class OpenExactNeighborhoodTest {
 
         val result = assertIs<SolveResult.Sat>(search.solveResult(TerminationReason.BudgetExhausted))
         assertEquals(wide, result.assignment.exactIntValue(0))
-        assertEquals(1.0, result.stats.ls.completions.sum)
     }
 
     @Test

@@ -7,7 +7,6 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
-import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -65,15 +64,10 @@ class ResumableSatisfactionRealLeafTest(private val tolerant: Boolean) {
         val params = BacktrackParams(randomSeed = 0L, valueSelector = IndomainMin, toleranceCheck = check,
             lpPlan = LpPlan(bounding = false, probe = false, rootCutHarvest = false))
         val baseline = assertIs<SolveResult.Sat>(BacktrackSolver(problem).solve(params))
-        var queries = 0
-        val context = LpSolveContext(onQuery = { query ->
-            queries++
-            assertEquals(0L, query.workLimit)
-        })
         var result: SolveResult? = null
         var pausedNodes: Double? = null
 
-        BacktrackSolver(problem, context).resumableSolve(params).use { search ->
+        BacktrackSolver(problem).resumableSolve(params).use { search ->
             repeat(256) {
                 if (result == null) {
                     result = search.runSlice(ExecutionControl.Never, 60_000L, 1L)
@@ -90,7 +84,6 @@ class ResumableSatisfactionRealLeafTest(private val tolerant: Boolean) {
             assertEquals(baseline.assignment.ints.toList(), sample.ints.toList())
             assertEquals(baseline.assignment.reals.toList(), sample.reals.toList())
             assertEquals(baseline.stats.lp.standaloneWorkOps.sum, search.stats.lp.standaloneWorkOps.sum)
-            assertEquals(1, queries)
         }
     }
 

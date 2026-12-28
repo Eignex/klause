@@ -9,6 +9,7 @@ import com.eignex.klause.propagation.recordingState
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import kotlin.test.Test
+import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
@@ -27,9 +28,11 @@ class AllDifferentTuplesPropagatorTest {
         val problem = Problem(0, 3, Array(3) { IntDomain(0, 1) },
             arrayOf(AllDifferentTuples(listOf(intArrayOf(0, 0), intArrayOf(1, 2)))))
 
-        PropagationReasonOracle.assertReasonsImply(problem, "equal tuples") { state ->
+        val outcome = PropagationReasonOracle.assertReasonsImply(problem, "equal tuples") { state ->
             state.tightenIntMax(0, 0) && state.tightenIntMax(1, 0) && state.tightenIntMax(2, 0)
         }
+
+        assertEquals(PropagationReasonOracle.Outcome.CONFLICT, outcome)
     }
 
     @Test

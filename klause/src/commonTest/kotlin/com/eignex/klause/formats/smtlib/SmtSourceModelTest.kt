@@ -106,11 +106,16 @@ class SmtSourceModelTest {
     }
 
     @Test
-    fun `cancelled reconstruction should not publish a partial model`() {
+    fun `cancellation while reading values should not publish a partial model`() {
         val source = admitSmt("(declare-const flag Bool)")
+        var stopped = false
+        val readFlag = { _: Int ->
+            stopped = true
+            true
+        }
 
         assertFailsWith<CancellationException> {
-            source.reconstructModel({ true }, { "0" }, { "0.0" }, ExecutionControl { true })
+            source.reconstructModel(readFlag, { "0" }, { "0.0" }, ExecutionControl { stopped })
         }
     }
 

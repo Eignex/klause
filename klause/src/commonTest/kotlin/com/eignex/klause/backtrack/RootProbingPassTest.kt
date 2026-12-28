@@ -25,18 +25,15 @@ import kotlin.test.assertTrue
 
 class RootProbingPassTest {
     @Test
-    fun `failed literal probing should assert a consumed unconditional unit`() {
+    fun `failed literal probing should assert an unconditional unit`() {
         for ((native, positive) in listOf(false to false, false to true, true to false, true to true)) {
             val literal = Lit.make(0, positive)
             val session = rootSession(native, intArrayOf(literal, 2), intArrayOf(literal, 3))
-            val stats = SearchStatsSink()
 
-            RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 2), stats)
+            RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 2), null)
 
             assertEquals(positive, session.boolValue(0))
             assertEquals(0, session.decisionLevel)
-            assertTrue(session.learnedLifecycle().getValue("learningClauseConsumed") > 0L)
-            assertEquals(2L, stats.inprocessProbes)
             assertIs<PropagationResult.Unsat>(session.pinBool(0, !positive))
         }
     }
@@ -62,34 +59,43 @@ class RootProbingPassTest {
     @Test
     fun `disabled implication capture should retain consistent probes without new clauses`() {
         for (native in listOf(false, true)) {
-            val session = rootSession(native, intArrayOf(1, 2), intArrayOf(1, 4), intArrayOf(3, 5, 6))
-            val stats = SearchStatsSink()
+            for (capture in listOf(false, true)) {
+                val session = rootSession(native, intArrayOf(1, 2), intArrayOf(1, 4), intArrayOf(3, 5, 6))
+                val before = session.work
 
-            RootProbingPass().run(session, BacktrackParams(
-                randomSeed = 0L,
-                rootProbeBatch = 1, rootProbeImplications = false,
-            ), stats)
+                RootProbingPass().run(session, BacktrackParams(
+                    randomSeed = 0L,
+                    rootProbeBatch = 1, rootProbeImplications = capture,
+                ), null)
 
-            assertEquals(1L, stats.inprocessProbes)
-            assertEquals(0, session.learnedClauseCount)
-            assertEquals(0, session.decisionLevel)
-            for (variable in 0..3) assertNull(session.boolValue(variable))
+                assertTrue(session.work > before)
+                assertEquals(if (capture) 1 else 0, session.learnedClauseCount)
+                assertEquals(0, session.decisionLevel)
+                for (variable in 0..3) assertNull(session.boolValue(variable))
+            }
         }
     }
 
     @Test
-    fun `binary admission should restrict only requested Native probes without propagation opportunities`() {
-        for ((native, gate) in listOf(true to true, true to false, false to true)) {
-            val session = rootSession(native, intArrayOf(0, 2, 4))
-            val stats = SearchStatsSink()
+    fun `binary admission should save work only on Native probes without propagation opportunities`() {
+        for (native in listOf(false, true)) {
+            val open = binaryAdmissionWork(native, gate = false)
+            val gated = binaryAdmissionWork(native, gate = true)
 
-            RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 1,
-                rootProbeImplications = false, rootProbeBinaryGate = gate), stats)
-
-            assertEquals(if (native && gate) 0L else 1L, stats.inprocessProbes)
-            assertEquals(0, session.decisionLevel)
-            assertEquals(0, session.learnedClauseCount)
+            if (native) assertTrue(gated < open) else assertEquals(open, gated)
         }
+    }
+
+    private fun binaryAdmissionWork(native: Boolean, gate: Boolean): Long {
+        val session = rootSession(native, intArrayOf(1, 3, 5))
+        val before = session.work
+
+        RootProbingPass().run(session, BacktrackParams(randomSeed = 0L, rootProbeBatch = 1,
+            rootProbeImplications = false, rootProbeBinaryGate = gate), null)
+
+        assertEquals(0, session.decisionLevel)
+        assertEquals(0, session.learnedClauseCount)
+        return session.work - before
     }
 
     @Test
@@ -98,46 +104,44 @@ class RootProbingPassTest {
         val pass = RootProbingPass()
         val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
             rootProbeBinaryGate = true, inprocessingProbeInterval = 10000L)
-        val stats = SearchStatsSink()
         assertTrue(pass.optionalWorkDue(0L, params))
-        pass.run(session, params, stats)
+        pass.run(session, params, null)
         val work = session.work
-        pass.run(session, params, stats)
+        pass.run(session, params, null)
         assertEquals(work, session.work)
-        assertEquals(0L, stats.inprocessProbes)
 
         session.addLearnedClause(Clause(intArrayOf(1, 3)), 2)
         assertTrue(pass.optionalWorkDue(0L, params))
-        pass.run(session, params, stats)
+        pass.run(session, params, null)
 
-        assertEquals(1L, stats.inprocessProbes)
         assertEquals(false, session.boolValue(0))
-        assertTrue(session.learnedLifecycle().getValue("learningClauseConsumed") > 0L)
         assertFalse(pass.optionalWorkDue(9999L, params))
         assertTrue(pass.optionalWorkDue(10000L, params))
     }
 
     @Test
     fun `discovered binary eligibility should last until scope reset`() {
-        val session = rootSession(true, intArrayOf(0, 2, 4))
+        val session = rootSession(true, intArrayOf(1, 3, 5))
         session.addLearnedClause(Clause(intArrayOf(0, 2)), 2)
         val pass = RootProbingPass()
         val params = BacktrackParams(
             randomSeed = 0L,
             rootProbeBatch = 1, rootProbeImplications = false, rootProbeBinaryGate = true,
         )
-        val stats = SearchStatsSink()
-        pass.run(session, params, stats)
-        assertEquals(1L, stats.inprocessProbes)
+        fun runWork(): Long {
+            val before = session.work
+            pass.run(session, params, null)
+            return session.work - before
+        }
+        runWork()
         session.forgetLearnedClauses { _, _ -> false }
         assertEquals(0, session.learnedClauseCount)
 
-        pass.run(session, params, stats)
-        assertEquals(2L, stats.inprocessProbes)
+        val eligible = runWork()
         pass.reset()
-        pass.run(session, params, stats)
+        val restricted = runWork()
 
-        assertEquals(2L, stats.inprocessProbes)
+        assertTrue(restricted < eligible)
     }
 
     @Test

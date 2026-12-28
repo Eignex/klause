@@ -40,7 +40,6 @@ import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
 import kotlin.test.assertNotNull
 import kotlin.test.assertSame
-import kotlin.test.assertTrue
 
 class FactorExecutionCapabilitiesTest {
     @Test
@@ -213,14 +212,11 @@ class FactorExecutionCapabilitiesTest {
     }
 
     @Test
-    fun `structural-only custom factor should refuse execution with a route reason`() {
+    fun `structural-only custom factor should refuse execution`() {
         val factor = object : Factor by Clause(intArrayOf(Lit.make(0, true))) {}
 
-        val propagation = assertFailsWith<IllegalStateException> { factor.propagatorProjection() }
-        val localSearch = assertFailsWith<IllegalStateException> { factor.invariantProjection() }
-
-        assertTrue(propagation.message.orEmpty().contains("unsupported propagation route"))
-        assertTrue(localSearch.message.orEmpty().contains("unsupported local-search route"))
+        assertFailsWith<IllegalStateException> { factor.propagatorProjection() }
+        assertFailsWith<IllegalStateException> { factor.invariantProjection() }
     }
 
     @Test

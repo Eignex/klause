@@ -95,7 +95,6 @@ class RootInprocessingTest {
                     loop.onRestart(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 1L))
                 }
             }
-            assertEquals(2L, stats.snapshot().learning.getValue("inprocessRootCandidates"))
             assertEquals(2, session.learnedClauseCount)
             session.forgetLearnedClauses { index, _ -> index == 1 }
             assertEquals(1, session.learnedClauseCount)
@@ -264,8 +263,9 @@ class RootInprocessingTest {
             var other = -1
 
             repeat(2) { attempt ->
+                val interrupted = attempt == 1 && interrupt
                 val cancellation = ExecutionControl {
-                    attempt == 1 && interrupt &&
+                    interrupted &&
                         (stats.snapshot().learning["inprocessProbeImplicationFallbacks"] ?: 0L) > 0L
                 }
                 val current = params.copy(cancellation = cancellation)
@@ -275,8 +275,8 @@ class RootInprocessingTest {
                 assertIs<PropagationResult.Implied>(session.probeRootLiteral(0))
                 implications.capture(session, 0, pins, budget)
                 session.popLast()
-                val completed = implications.advance(session, current, budget)
-                if (!completed) {
+                assertEquals(!interrupted, implications.advance(session, current, budget))
+                if (interrupted) {
                     assertTrue(implications.hasContinuation)
                     assertTrue(implications.advance(session, params,
                         InprocessingBudget(session, params, stats, InprocessingKind.Probe, 4096L)))

@@ -262,7 +262,6 @@ class PolynomialBooleanEqualityRegionsTest {
 
         val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
         for (variable in 0..32) assertEquals(BigFraction.ZERO, witness.realValue(variable).rational)
-        assertEquals(1L, result.stats.equationalSections)
     }
 
     @Test

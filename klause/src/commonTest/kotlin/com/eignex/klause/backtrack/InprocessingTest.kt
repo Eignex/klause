@@ -285,22 +285,23 @@ class InprocessingTest {
     fun `probe intervals should exclude maintenance while cheap passes continue`() {
         for (native in listOf(false, true)) {
             val session = PropagationSession(problem().bake(), nativeSat = native)
-            val cheap = CountingPass(work = 50L)
-            val stats = SearchStatsSink()
-            val loop = Inprocessing(listOf(RootProbingPass(), cheap), cadence = 1, stats = stats)
+            val cheapWork = 50L
+            val loop = Inprocessing(listOf(RootProbingPass(), CountingPass(work = cheapWork)), cadence = 1)
             val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, rootProbeImplications = false,
                 inprocessingProbeInterval = 100L)
-            loop.onRestart(session, params)
+            fun restartWork(): Long {
+                val before = session.work
+                loop.onRestart(session, params)
+                return session.work - before
+            }
 
-            repeat(3) { loop.onRestart(session, params) }
+            assertTrue(restartWork() > cheapWork)
+            repeat(3) { assertEquals(cheapWork, restartWork()) }
             session.chargeInprocessingWork(99L)
-            loop.onRestart(session, params)
-            assertEquals(1L, stats.inprocessProbes)
+            assertEquals(cheapWork, restartWork())
             session.chargeInprocessingWork(1L)
-            loop.onRestart(session, params)
 
-            assertEquals(2L, stats.inprocessProbes)
-            assertEquals(6, cheap.runs)
+            assertTrue(restartWork() > cheapWork)
         }
     }
 

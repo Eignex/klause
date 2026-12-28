@@ -30,16 +30,17 @@ class ResumableMinimizeNodeSliceTest {
     @Test
     fun `a local pause stops before the next shared decision`() {
         val budget = NodeBudget(1_000L)
+        val pauseAt = 2L
         val search = BacktrackSolver(sixVariableCover().bake()).resumable(
             objective(), BacktrackParams(randomSeed = 0L, nodeBudget = budget),
         )
 
         assertIs<SlicePausableSearch>(search).use {
             val result = it.runSliceWithPause(ExecutionControl.Never, 60_000L, 1_000L,
-                Cancellation { budget.spent >= 2L }) { }
+                Cancellation { budget.spent >= pauseAt }) { }
 
             assertNull(result)
-            assertEquals(2L, budget.spent)
+            assertEquals(pauseAt, budget.spent)
             assertIs<MinimizeResult.Optimal>(it.runSlice(ExecutionControl.Never, 60_000L, -1L) { })
         }
     }
@@ -109,7 +110,6 @@ class ResumableMinimizeNodeSliceTest {
 
             val terminal = search.runSlice(ExecutionControl.Never, sliceMillis = 60_000, sliceNodes = budget) { }
 
-            assertTrue(search.stats.lp.workOps.sum + search.stats.lp.overheadOps.sum > 0.0)
             assertTrue(search.work > search.stats.search.nodes.sum)
             assertTrue(
                 terminal == null && search.stats.search.nodes.sum < budget,
@@ -148,7 +148,6 @@ class ResumableMinimizeNodeSliceTest {
             assertIs<MinimizeResult.Optimal>(terminal).objective,
         )
         assertEquals(whole.stats.search.nodes, search.stats.search.nodes)
-        assertTrue(search.stats.search.propagationWork.sum > 0.0)
     }
 
     @Test

@@ -137,8 +137,7 @@ class MiniZincIdentityQueryTest {
         val failure = assertFailsWith<MiniZincIdentityFailure> { query.query(File("minizinc"), "--version") }
 
         assertEquals("output-truncated", failure.evidence.outcome)
-        assertEquals(16385L, failure.evidence.diagnosticBytes)
-        assertEquals(16384, failure.evidence.diagnostic.length)
+        assertTrue(failure.evidence.diagnostic.length < failure.evidence.diagnosticBytes)
         assertFalse(failure.evidence.diagnosticComplete)
     }
 

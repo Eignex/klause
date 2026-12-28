@@ -27,7 +27,6 @@ import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
 import com.eignex.klause.util.ExecutionControl
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -394,26 +393,25 @@ class GlobalCardinalityPropagatorTest {
 
     @Test
     fun `global cardinality reasons should cover saturated and overfull counts`() {
-        val rng = Random(0x6CC0)
-        repeat(2) { iter ->
-            val n = 5
+        for ((members, closed, expected) in listOf(
+            Triple(listOf(1, 3), false, Outcome.DEDUCTION),
+            Triple(listOf(0, 2, 4), true, Outcome.CONFLICT),
+        )) {
             val problem = intProblem(
                 GlobalCardinality(
-                    xs = IntArray(n) { it },
+                    xs = IntArray(5) { it },
                     cover = longArrayOf(0, 1, 2, 3),
                     countLow = intArrayOf(0, 1, 0, 1),
                     countHigh = intArrayOf(2, 2, 2, 2),
-                    closed = rng.nextBoolean(),
+                    closed = closed,
                 ),
-                *Array(n) { IntDomain(0, 3) },
+                *Array(5) { IntDomain(0, 3) },
             )
-            val value = rng.nextInt(4).toLong()
-            val members = (0 until n).shuffled(rng).take(if (iter % 2 == 0) 2 else 3)
-            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "gcc#$iter") { state ->
-                members.all { state.setInt(it, value) }
+            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "gcc $members") { state ->
+                members.all { state.setInt(it, 1) }
             }
 
-            assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome)
+            assertEquals(expected, outcome)
         }
     }
 

@@ -43,7 +43,6 @@ class RevisedSimplexObjectiveWarmStartTest {
             val result = assertNotNull(solver.resolveBounds())
 
             assertEquals(1.0, result.objective)
-            assertEquals(1, solver.lastMetrics.objectiveWarmHits)
             assertEquals(0, result.refactorizations)
             assertEquals(
                 BigFraction.ONE,

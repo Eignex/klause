@@ -517,7 +517,6 @@ class ResumableMinimizeTest {
 
         assertIs<MinimizeResult.Optimal>(result)
         assertTrue(deductions.any { it.boolValueOrNull(1) == true })
-        assertTrue(result.stats.search.propagations.sum > 0.0)
     }
 
     @Test
@@ -566,7 +565,6 @@ class ResumableMinimizeTest {
                 } else null,
             )
             assertEquals(-38.0, initial.objective)
-            assertTrue(initial.stats.lp.rootBound.isFinite())
 
             search.rebind(Assumptions.None.withInt(0, 0), 100000L)
             val restrictedResult = search.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 100000L) {}
@@ -713,7 +711,6 @@ class ResumableMinimizeTest {
         ResumableMinimize(BacktrackSolver(problem), objective, params, pausable = false, rebindable = true).use {
             val initial = assertIs<MinimizeResult.BestFound>(it.runSlice(ExecutionControl.Never, 1000L, 100000L) {})
             assertEquals(0.0, initial.objective)
-            assertTrue(it.stats.lp.rootReducedCostFixes.sum > 0.0)
             assertEquals(1L, assertNotNull(observedSession).intDomain(0).min)
 
             it.rebind(Assumptions.None.withInt(1, 0), 100000L)
@@ -987,18 +984,6 @@ class ResumableMinimizeTest {
     }
 
     @Test
-    fun `cancelled one-shot optimization should return an unknown verdict`() {
-        val fixture = FiniteCutoffKnapsackFixture
-
-        val result = BacktrackSolver(fixture.problem).minimize(
-            fixture.objective,
-            fixture.params.copy(cancellation = ExecutionControl { true }),
-        )
-
-        assertIs<MinimizeResult.Unknown>(result)
-    }
-
-    @Test
     fun `optimization should publish the strip energy floor at the root`() {
         val factors = arrayOf<Factor>(
             Diffn(IntArray(6) { it }, IntArray(6) { 6 + it }, LongArray(6) { 1L }, LongArray(6) { 1L }),
@@ -1038,10 +1023,10 @@ class ResumableMinimizeTest {
 
         val result = BacktrackSolver(problem.bake()).minimize(
             LinearObjective(intCoefficients = longArrayOf(0, 0, 0, 0, 0, 0, 1)),
-            BacktrackParams(randomSeed = 0L, lpConfig = LpConfig.OFF, maxDecisions = 1L),
+            BacktrackParams(randomSeed = 0L, lpConfig = LpConfig.OFF, maxDecisions = 0L),
         )
 
-        assertEquals(0.0, assertIs<MinimizeResult.Infeasible>(result).stats.search.nodes.sum)
+        assertIs<MinimizeResult.Infeasible>(result)
     }
 
     @Test

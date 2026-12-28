@@ -130,9 +130,8 @@ class LpSolveSessionTest {
     fun `failed query observers should release borrowed views and permit another solve`() {
         val model = ownerModel(upper = 5.0, cost = 1.0)
         val primary = IllegalArgumentException("capture stopped")
-        val factory = RecordingLpEngineFactory()
         val queries = ArrayList<LpQueryObservation>()
-        val context = LpSolveContext(factory, onQuery = { query ->
+        val context = LpSolveContext(onQuery = { query ->
             queries += query
             if (query.sequence == 1L) throw primary
         })
@@ -142,7 +141,7 @@ class LpSolveSessionTest {
             assertEquals(BigFraction.ONE, owner.solve(model).lowerBound)
         }
 
-        assertEquals(2, factory.calls.count { it.kind == EngineConstruction.PERSISTENT })
+        assertEquals(listOf(1L, 2L), queries.map { it.sequence })
         for (query in queries) {
             assertFailsWith<IllegalStateException> { query.model }
             assertFailsWith<IllegalStateException> { query.captureBasis() }

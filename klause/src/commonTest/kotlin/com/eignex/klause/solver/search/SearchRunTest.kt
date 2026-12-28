@@ -453,11 +453,17 @@ class SearchRunTest {
 
     @Test
     fun `restarts and learned conflicts should preserve a retained Boolean root`() {
+        var restarted = false
+        val restartListener = object : SearchComponent {
+            override fun onRestart(context: SearchContext) {
+                restarted = true
+            }
+        }
         val session = initializedSession(leafCheck { context ->
             if (context.boolValue(1) == false) {
                 ComponentCheck.Infeasible(SearchExplanation(intArrayOf(Lit.make(1, true))))
             } else ComponentCheck.Feasible
-        })
+        }, restartListener)
         var pause = true
         val run = session.openRun(2, SearchSolveParams(maxDecisions = 4, restart = SearchRestart.Every(1)),
             modelContinuation = SearchModelContinuation.Chronological,
@@ -473,7 +479,7 @@ class SearchRunTest {
 
         assertEquals(false, model.valueOf(SearchBoolValue(0)))
         assertEquals(true, model.valueOf(SearchBoolValue(1)))
-        assertEquals(2L, session.learnedClauseStats().restarts)
+        assertTrue(restarted)
         assertIs<SearchRunEvent.Exhausted>(run.next())
     }
 

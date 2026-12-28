@@ -159,8 +159,6 @@ class LpScopedSolverProgressTest {
             assertEquals(assertNotNull(expected.first).objective, assertNotNull(resumed).objective)
             assertEquals(expected.second.workOps, total.workOps)
             assertEquals(expected.second.pivots, total.pivots)
-            assertEquals(1L, owner.metrics.createdOwners)
-            assertEquals(0L, owner.metrics.closedOwners)
         }
     }
 
@@ -232,8 +230,6 @@ class LpScopedSolverProgressTest {
             assertEquals(assertNotNull(expected.first).objective, assertNotNull(result).objective)
             assertEquals(expected.second.workOps, work.workOps)
             assertFalse(owner.floatPaused)
-            assertEquals(1L, owner.metrics.createdOwners)
-            assertEquals(0L, owner.metrics.closedOwners)
         }
     }
 
@@ -243,12 +239,9 @@ class LpScopedSolverProgressTest {
             assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
 
             assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(3L)), 1L))
-            val result = owner.solve()
 
             assertFalse(owner.floatPaused)
-            assertEquals(BigFraction.ofLong(3L), assertNotNull(result).lowerBound)
-            assertEquals(1L, owner.metrics.closedOwners)
-            assertEquals(2L, owner.metrics.createdOwners)
+            assertEquals(BigFraction.ofLong(3L), assertNotNull(owner.solve()).lowerBound)
         }
     }
 
@@ -266,12 +259,9 @@ class LpScopedSolverProgressTest {
                     assertTrue(owner.append(LpScopedRow(1L, listOf(0 to ExactLpNumber.of(-1L)),
                         ExactLpNumber.of(-2L), exactColumn(0L)), false))
                 }
-                val result = owner.solve()
 
                 assertFalse(owner.floatPaused)
-                assertEquals(BigFraction.ofLong(2L), assertNotNull(result).lowerBound)
-                assertEquals(1L, owner.metrics.closedOwners)
-                assertEquals(2L, owner.metrics.createdOwners)
+                assertEquals(BigFraction.ofLong(2L), assertNotNull(owner.solve()).lowerBound)
             }
         }
     }
@@ -279,8 +269,9 @@ class LpScopedSolverProgressTest {
     @Test
     fun `global cancellation should retire a paused owner without a result`() {
         var cancelled = false
-        val owner = LpScopedSolver(LpExactState(scopedLowerBoundModel()), ExecutionControl { cancelled })
-        owner.use {
+        var closes = 0
+        LpScopedSolver(LpExactState(scopedLowerBoundModel()), ExecutionControl { cancelled },
+            onFactorClose { closes++ }).use { owner ->
             assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
             cancelled = true
 
@@ -288,13 +279,14 @@ class LpScopedSolverProgressTest {
 
             assertFalse(owner.floatPaused)
             assertNull(owner.lastResult)
-            assertEquals(owner.metrics.createdOwners, owner.metrics.closedOwners)
+            assertEquals(1, closes)
         }
     }
 
     @Test
     fun `cancellation while preparing an advance should retire the paused owner`() {
-        LpScopedSolver(LpExactState(scopedLowerBoundModel())).use { owner ->
+        var closes = 0
+        LpScopedSolver(LpExactState(scopedLowerBoundModel()), context = onFactorClose { closes++ }).use { owner ->
             assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
             var polls = 0
             val token = ExecutionControl { ++polls >= 2 }
@@ -302,7 +294,7 @@ class LpScopedSolverProgressTest {
             assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100), token))
 
             assertFalse(owner.floatPaused)
-            assertEquals(owner.metrics.createdOwners, owner.metrics.closedOwners)
+            assertEquals(1, closes)
         }
     }
 
@@ -341,14 +333,23 @@ class LpScopedSolverProgressTest {
 
     @Test
     fun `closing a paused owner should release its numerical factors`() {
-        val owner = LpScopedSolver(LpExactState(scopedLowerBoundModel()))
+        var closes = 0
+        val owner = LpScopedSolver(LpExactState(scopedLowerBoundModel()), context = onFactorClose { closes++ })
         assertNull(owner.advanceFloat(1L, LpFloatAllowance(100_000L, 100)))
 
         owner.close()
 
         assertFalse(owner.floatPaused)
-        assertEquals(owner.metrics.createdOwners, owner.metrics.closedOwners)
+        assertEquals(1, closes)
     }
+
+    private fun onFactorClose(record: () -> Unit) = LpSolveContext(persistentEngineFactory { request ->
+        RevisedSimplex(request.model, request.cancellation, pricing = request.pricing,
+            basisSolverFactory = hookedBasisSolvers(onClose = { close ->
+                record()
+                close()
+            }))
+    })
 
     // Advances the paused solve by single work units until it offers the multipliers of its rows.
     private fun LpScopedSolver.advanceToDualProposal(): DoubleArray {

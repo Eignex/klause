@@ -78,7 +78,9 @@ class GuardedIntegerSourceTest {
         assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
 
         assertEquals(1L, shared.intUpperBound(4))
-        assertTrue((native.learnedLifecycle()["learningIntegerConsumed"] ?: 0L) > 0L)
+        shared.popTo(0)
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(9, 11)))
+        assertEquals(2L, shared.intUpperBound(4))
     }
 
     @Test
@@ -116,11 +118,11 @@ class GuardedIntegerSourceTest {
         val cp = CpSearchComponent(native, intArrayOf(4, 7))
         val shared = startedSession(1, cp, decisions = listOf(SearchDecision.Bool(guard)))
         assertIs<ComponentResult.Conflict>(shared.push(SearchDecision.IntAtLeast(4, 2)))
+        assertIs<ConflictAnalyzer.AnalysisResult.LearnedIntegerRow>(cp.lastConflict?.learnedClause)
 
         assertIs<SearchLearnedConflictResult.Resume>(applyLearnedConflict(cp, shared))
 
         assertEquals(1L, shared.intUpperBound(4))
-        assertTrue((native.learnedLifecycle()["learningIntegerConsumed"] ?: 0L) > 0L)
     }
 
     @Test

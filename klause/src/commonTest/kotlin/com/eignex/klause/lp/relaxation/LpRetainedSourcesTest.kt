@@ -24,7 +24,9 @@ import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpScopedSolver
+import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.engine.LpStructuralColumn
+import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.exactColumn
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.propagation.PropagationSession
@@ -406,12 +408,13 @@ class LpRetainedSourcesTest {
         )
         val sources = LpRetainedSources(problem, relaxer)
         val domains = RootDomains(problem)
-        LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
+        val factory = RecordingLpEngineFactory()
+        LpScopedSolver(LpExactState(LpRetainedSources.emptyModel()), context = LpSolveContext(factory)).use { owner ->
             owner.install(sources, domains)
             assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
             sources.relaxation(owner.state, domains)
             val before = owner.state
-            val owners = owner.metrics.createdOwners
+            val owners = factory.calls.size
             for (id in 0L until 64L) catalog.source(CutAuxiliaryDefinition(listOf(id), emptyList(), 1L, true))
             val stale = assertNotNull(sources.prepareCompaction(before))
             catalog.source(CutAuxiliaryDefinition(listOf(64L), emptyList(), 1L, true))
@@ -427,7 +430,7 @@ class LpRetainedSourcesTest {
             assertEquals(0, catalog.size)
             assertEquals(0L, catalog.storageUnits)
             assertSame(before, owner.state)
-            assertEquals(owners, owner.metrics.createdOwners)
+            assertEquals(owners, factory.calls.size)
             assertEquals(CutSource(CutSourceKind.INTEGER, 0),
                 assertNotNull(sources.relaxation(owner.state, domains).sourceMap).column(0)?.source)
             assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
@@ -542,10 +545,12 @@ class LpRetainedSourcesTest {
             problem,
             CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1L))),
         )
-        LpScopedSolver(LpExactState(LpRetainedSources.emptyModel())).use { owner ->
+        val factory = RecordingLpEngineFactory()
+        LpScopedSolver(LpExactState(LpRetainedSources.emptyModel()), context = LpSolveContext(factory)).use { owner ->
             owner.install(sources, domains)
             val original = sources.relaxation(owner.state, domains)
             assertEquals(BigFraction.ofLong(4L), assertNotNull(owner.solve()).lowerBound)
+            val owners = factory.calls.size
             assertTrue(owner.push())
             live = root.withMinAtLeast(5L)
 
@@ -559,7 +564,7 @@ class LpRetainedSourcesTest {
             val rebound = sources.relaxation(owner.state, domains)
             assertSame(original.rowFactorIds, rebound.rowFactorIds)
             assertEquals(BigFraction.ofLong(5L), assertNotNull(owner.solve()).lowerBound)
-            assertEquals(1L, owner.metrics.createdOwners)
+            assertEquals(owners, factory.calls.size)
         }
     }
 

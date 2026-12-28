@@ -19,7 +19,6 @@ import com.eignex.klause.propagation.restrictIntToSurvivors
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.DeducedRestrictions
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
@@ -210,48 +209,41 @@ class AllDifferentPropagatorTest {
 
     @Test
     fun `alldifferent matching deductions should be implied by their reasons with and without an excepted zero`() {
-        for ((seed, lowest, excepted) in listOf(
-            Triple(0xAD01, 0L, longArrayOf()),
-            Triple(0xAD04, 1L, longArrayOf(0)),
-        )) {
-            val rng = Random(seed)
-            repeat(2) { iter ->
-                val n = 4
-                val problem = intProblem(
-                    AllDifferent(IntArray(n) { it }, exceptSet = excepted),
-                    *Array(n) { IntDomain(0, 4) },
-                )
-                val hall = (lowest..4L).shuffled(rng).take(2)
-                val members = (0 until n).shuffled(rng).take(if (iter % 2 == 0) 2 else 3)
-                val label = "alldiff except ${excepted.toList()}#$iter"
+        for ((excepted, hall) in listOf(longArrayOf() to listOf(1L, 3L), longArrayOf(0) to listOf(2L, 4L))) {
+            val problem = intProblem(
+                AllDifferent(IntArray(4) { it }, exceptSet = excepted),
+                *Array(4) { IntDomain(0, 4) },
+            )
+            for ((members, expected) in listOf(
+                listOf(0, 2) to Outcome.DEDUCTION,
+                listOf(0, 1, 2) to Outcome.CONFLICT,
+            )) {
+                val label = "except ${excepted.toList()} members $members"
                 val outcome = PropagationReasonOracle.assertReasonsImply(problem, label) { state ->
                     members.all { v -> (0L..4L).filter { it !in hall }.all { state.excludeIntValue(v, it) } }
                 }
 
-                assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome, label)
+                assertEquals(expected, outcome, label)
             }
         }
     }
 
     @Test
     fun `bounds-consistent alldifferent reasons should cover Hall deductions and conflicts`() {
-        val rng = Random(0xAD02)
-        repeat(2) { iter ->
-            val n = 4
-            val problem = intProblem(
-                AllDifferent(IntArray(n) { it }, boundsConsistent = true),
-                *Array(n) { IntDomain(0, 4) },
-            )
-            val lo = rng.nextInt(3).toLong()
-            val members = (0 until n).shuffled(rng).take(if (iter % 2 == 0) 2 else 3)
-            val outside = (0 until n).first { it !in members }
-            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "alldiff-bounds#$iter") { state ->
-                members.all { v ->
-                    state.tightenIntMin(v, lo) && state.tightenIntMax(v, lo + 1)
-                } && state.tightenIntMin(outside, lo)
+        val problem = intProblem(
+            AllDifferent(IntArray(4) { it }, boundsConsistent = true),
+            *Array(4) { IntDomain(0, 4) },
+        )
+        for ((members, expected) in listOf(
+            listOf(0, 2) to Outcome.DEDUCTION,
+            listOf(0, 1, 2) to Outcome.CONFLICT,
+        )) {
+            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "members $members") { state ->
+                members.all { v -> state.tightenIntMin(v, 1) && state.tightenIntMax(v, 2) } &&
+                    state.tightenIntMin(3, 1)
             }
 
-            assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome)
+            assertEquals(expected, outcome)
         }
     }
 
