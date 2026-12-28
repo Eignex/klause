@@ -371,9 +371,10 @@ internal class ReconstructionAuthority private constructor(
                 column.toList()
             }.also { source?.retainReconstructionColumns(it) }
         } else {
-            for (column in retained) {
+            for (j in retained.indices) {
                 meter.step()
-                for ((_, value) in column) admit(value)
+                val column = retained[j]
+                for (i in column.indices) admit(column[i].second)
             }
             retained
         }
