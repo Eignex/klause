@@ -90,12 +90,7 @@ internal fun PreparedFactorProjections.linearTheoryModel(
         onDecline(EncoderDecline.RESOURCE)
         return null
     }
-    return EncodedTheoryModel(problem, factors.toTypedArray(),
-        problem.impliedFactorMask?.let { mask ->
-            BooleanArray(factors.size) { local ->
-                mask[origins[local]]
-            }
-        }, allocator.count)
+    return EncodedTheoryModel(problem, factors.toTypedArray(), problem.impliedMaskAt(origins), allocator.count)
 }
 
 internal fun PreparedFactorProjections.installLinearFactor(

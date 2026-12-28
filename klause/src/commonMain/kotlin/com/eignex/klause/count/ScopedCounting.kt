@@ -20,13 +20,10 @@ internal fun BakedProblem.countingScope(
     val conditioned = conditionedRoot(assumptions, cancellation)
     // Hashing rebuilds source rows, so Boolean restrictions must survive outside the root cache.
     val deductions = conditioned.rootDeductions as? PropagationResult.Implied ?: return conditioned
-    val pins = Array(deductions.boolKeys.size) {
+    val pins = List(deductions.boolKeys.size) {
         Clause(intArrayOf(Lit.make(deductions.boolKeys[it], deductions.boolValues[it])))
     }
-    return conditioned.withFactors(
-        newFactors = conditioned.factors + pins,
-        newImpliedFactorMask = conditioned.impliedFactorMask?.let { it + BooleanArray(pins.size) },
-    ).bake(cancellation)
+    return conditioned.withAppendedFactors(pins).bake(cancellation)
 }
 
 internal fun BakedProblem.countingScopeOrNull(

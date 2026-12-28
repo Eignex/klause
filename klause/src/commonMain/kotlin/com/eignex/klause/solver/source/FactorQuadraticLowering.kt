@@ -164,24 +164,22 @@ internal fun lowerFactorQuadratic(
         return id
     }
 
+    // A real column equal to a discrete coordinate.
+    fun linkedReal(variable: QuadraticVariable, lower: Double, upper: Double): Int {
+        val real = addRealColumn(lower, upper)
+        addedFactors += Linear.exact(
+            intArrayOf(variable.toTermRef(), Term.ofRealVar(real)),
+            listOf(BigFraction.ONE, BigFraction.MINUS_ONE), LinearOp.EQ, BigFraction.ZERO,
+        )
+        return real
+    }
+
     fun realOperand(variable: QuadraticVariable): Int = when (variable) {
         is QuadraticVariable.Real -> variable.id.index
         is QuadraticVariable.Int -> intRealLinks.getOrPut(variable.id.index) {
-            val real = addRealColumn()
-            addedFactors += Linear.exact(
-                intArrayOf(Term.ofIntVar(variable.id.index), Term.ofRealVar(real)),
-                listOf(BigFraction.ONE, BigFraction.MINUS_ONE), LinearOp.EQ, BigFraction.ZERO,
-            )
-            real
+            linkedReal(variable, Double.NEGATIVE_INFINITY, Double.POSITIVE_INFINITY)
         }
-        is QuadraticVariable.Bool -> boolRealLinks.getOrPut(variable.id.index) {
-            val real = addRealColumn(0.0, 1.0)
-            addedFactors += Linear.exact(
-                intArrayOf(Term.ofLit(Lit.make(variable.id.index, true)), Term.ofRealVar(real)),
-                listOf(BigFraction.ONE, BigFraction.MINUS_ONE), LinearOp.EQ, BigFraction.ZERO,
-            )
-            real
-        }
+        is QuadraticVariable.Bool -> boolRealLinks.getOrPut(variable.id.index) { linkedReal(variable, 0.0, 1.0) }
     }
 
     val rowRefs = ArrayList<Int>(terms.linear.size + terms.quadratic.size + 1)
@@ -209,7 +207,9 @@ internal fun lowerFactorQuadratic(
     addedFactors += Linear.exact(rowRefs.toIntArray(), rowCoeffs, LinearOp.EQ, constant.negated())
     if (stop()) return null
 
-    val lowered = working.withAppendedRealFactors(realLower.toDoubleArray(), realUpper.toDoubleArray(), addedFactors)
+    val lowered = working.withAdditionalOpenReals(realLower.size - working.numRealVars)
+        .withRealBounds(realLower.toDoubleArray(), realUpper.toDoubleArray())
+        .withAppendedFactors(addedFactors)
     val linearObjective = LinearObjective(
         realCoefficients = DoubleArray(lowered.numRealVars) { if (it == objectiveColumn) 1.0 else 0.0 },
     )
@@ -220,32 +220,6 @@ internal fun lowerFactorQuadratic(
         objectiveColumn,
     )
     return PreparedFactorQuadratic(original, objective, maximize, lowered, linearObjective, auxiliaries)
-}
-
-private fun Problem.withAppendedRealFactors(
-    realLower: DoubleArray,
-    realUpper: DoubleArray,
-    addedFactors: List<Factor>,
-): Problem {
-    val allFactors = Array<Factor>(factors.size + addedFactors.size) { index ->
-        if (index < factors.size) factors[index] else addedFactors[index - factors.size]
-    }
-    val implied = impliedFactorMask?.let { mask ->
-        BooleanArray(allFactors.size) { index -> if (index < mask.size) mask[index] else false }
-    }
-    return Problem(
-        numBoolVars = numBoolVars,
-        numIntVars = numIntVars,
-        declaredIntDomains = declaredIntDomains,
-        factors = allFactors,
-        impliedFactorMask = implied,
-        hasSymmetryBreaking = hasSymmetryBreaking,
-        numRealVars = realLower.size,
-        realLower = realLower,
-        realUpper = realUpper,
-        settings = settings,
-        semantics = semantics,
-    )
 }
 
 private fun QuadraticVariable.toTermRef(): Int = when (this) {

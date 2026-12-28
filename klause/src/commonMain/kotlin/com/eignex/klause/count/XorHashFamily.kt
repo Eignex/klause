@@ -67,8 +67,5 @@ class XorHashFamily(
 // tractable, which per-hash Xor factors are not.
 internal fun BakedProblem.withHashes(hashes: List<Xor>): Problem {
     if (hashes.isEmpty()) return this
-    return withFactors(
-        newFactors = factors + GaussianXor(hashes),
-        newImpliedFactorMask = impliedFactorMask?.let { it + false },
-    )
+    return withAppendedFactors(listOf(GaussianXor(hashes)))
 }

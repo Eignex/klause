@@ -244,7 +244,7 @@ internal class RationalTheoryDescent(
                         roundGapBound = cutoff.takeIf { it < incumbentValue }
                         objective.below(cutoff)
                     }
-                    base.withRows(listOf(boundRow))
+                    base.withAppendedFactors(listOf(boundRow))
                 } ?: base
                 val route = model.componentPlan().theoryPipeline
                 if (route == ProblemPipeline.UNSUPPORTED_OPEN || route == ProblemPipeline.FINITE_CP) {
@@ -479,7 +479,7 @@ internal class RationalTheoryDescent(
         }
         condition.lower.forEach { (coordinate, value) -> bound(coordinate, value, LinearOp.GE) }
         condition.upper.forEach { (coordinate, value) -> bound(coordinate, value, LinearOp.LE) }
-        return if (rows.isEmpty()) source else source.withRows(rows)
+        return if (rows.isEmpty()) source else source.withAppendedFactors(rows)
     }
 
     private fun SourceProofContext.resultOf(
