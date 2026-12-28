@@ -78,13 +78,11 @@ internal fun forgetWindow(
 
 // Retaining the batch prevents repeated attachments when retirement must wait for another slice.
 internal class VivificationPass(
-    startCursor: Int = 0,
     private val tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
 ) : InprocessingPass {
     override val preservesVariables: Boolean get() = true
     override val spending = InprocessingSpending(InprocessingKind.Vivification)
-    var cursor = startCursor
-        private set
+    private var cursor = 0
     private var revision = -1L
     private var batch = DerivedClauseBatch()
     private var preparing = true
@@ -144,14 +142,6 @@ internal class VivificationPass(
     }
 }
 
-internal fun vivify(
-    session: PropagationSession,
-    params: BacktrackParams,
-    startCursor: Int,
-    stats: SearchStatsSink? = null,
-    tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-): Int = VivificationPass(startCursor, tuning).also { it.run(session, params, stats) }.cursor
-
 private fun vivifyClause(
     session: PropagationSession,
     literals: IntArray,
@@ -195,11 +185,6 @@ private fun vivifyClause(
         if (!params.cancellation()) session.probeCancelled = priorCancelled
     }
 }
-
-internal fun snapshotAssignment(session: PropagationSession): Sample = Sample(
-    BooleanArray(session.problem.numBoolVars) { session.boolValue(it) ?: false },
-    LongArray(session.problem.numIntVars) { session.intDomain(it).min },
-)
 
 internal fun BacktrackSolver.farEnough(candidate: Sample, window: ArrayDeque<Sample>, minDistance: Int): Boolean =
     minDistance <= 0 || window.all { candidate.hammingDistanceTo(it) >= minDistance }

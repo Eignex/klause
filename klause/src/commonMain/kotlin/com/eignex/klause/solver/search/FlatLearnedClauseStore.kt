@@ -142,7 +142,6 @@ internal class FlatLearnedClauseStore(
 
     fun lbdOf(id: Int): Int = clauseLbd[id]
     fun lengthOf(id: Int): Int = clauseLength[id]
-    fun reasonCount(id: Int): Int = clauseReasonCount[id]
     fun incrementReasonCount(id: Int) {
         clauseReasonCount[id]++
     }

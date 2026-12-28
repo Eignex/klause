@@ -1,6 +1,7 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.siftHeapDown
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
@@ -1165,20 +1166,11 @@ internal class ParityGateFolder(
             capacity = next
         }
 
-        private fun siftDown(start: Int) {
-            var idx = start
-            while (true) {
-                val left = (idx shl 1) + 1
-                if (left >= heapSize) break
-                val right = left + 1
-                val bestChild = if (right < heapSize && higherPriority(heap[right], heap[left])) right else left
-                if (!higherPriority(heap[bestChild], heap[idx])) break
-                val tmp = heap[idx]
-                heap[idx] = heap[bestChild]
-                heap[bestChild] = tmp
-                idx = bestChild
-            }
-        }
+        private fun siftDown(start: Int) = siftHeapDown(
+            start, heapSize,
+            precedes = { a, b -> higherPriority(heap[a], heap[b]) },
+            swap = { a, b -> heap[a] = heap[b].also { heap[b] = heap[a] } },
+        )
 
         private fun higherPriority(a: Int, b: Int): Boolean {
             val wa = pairWide[a]
