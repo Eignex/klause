@@ -27,13 +27,11 @@ import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.sortedRowColumns
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.negate
 import com.eignex.util.numbers.toLongExact
 
 internal sealed interface ExactLiraReduction {
@@ -283,24 +281,8 @@ internal class ExactReducedLiraSystem(private val reduction: ExactLiraReduction.
         }
         for (branch in node.reducedBranches) {
             val column = realColumns + branch.variable
-            branch.lower?.let { lower ->
-                rows.add(
-                    ExactRationalInequality(
-                        intArrayOf(column),
-                        listOf(BigFraction.MINUS_ONE),
-                        BigFraction.of(lower.negate(), BIG_ONE),
-                    ),
-                )
-            }
-            branch.upper?.let { upper ->
-                rows.add(
-                    ExactRationalInequality(
-                        intArrayOf(column),
-                        listOf(BigFraction.ONE),
-                        BigFraction.of(upper, BIG_ONE),
-                    ),
-                )
-            }
+            branch.lower?.let { rows += exactColumnLower(column, it.asFraction()) }
+            branch.upper?.let { rows += exactColumnUpper(column, it.asFraction()) }
         }
         for (atom in node.sourceBranches) {
             rows += atom.sourceRows(realColumns).map(reduction.system::transform)
