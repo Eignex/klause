@@ -24,6 +24,7 @@ import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpRootPointDisposition
 import com.eignex.klause.lp.bounding.LpRootPointObserver
 import com.eignex.klause.lp.bounding.LpRootPointStage
+import com.eignex.klause.lp.bounding.RootRoundingWarmStart
 import com.eignex.klause.lp.bounding.harvestRootRelaxation
 import com.eignex.klause.lp.bounding.linearLowerBound
 import com.eignex.klause.lp.bounding.rootLpRelaxationBound
@@ -1588,59 +1589,24 @@ internal class ResumableMinimize(
             !lpEngine.retainedRootEnabled -> LpRootPointDisposition.NOT_RETAINED
             else -> null
         }
-        if (declined != null) {
-            if (lpEngine.rootPointObservationEnabled) {
-                lpEngine.observeRootPoint(LpRootPointStage.HANDOFF, declined)
-            }
-            return false
-        }
-        val pending = lpEngine.rootRoundingWarmStart ?: run {
-            if (lpEngine.rootPointObservationEnabled) {
-                lpEngine.observeRootPoint(LpRootPointStage.HANDOFF, LpRootPointDisposition.NO_GUIDANCE)
-            }
-            return false
-        }
+        if (declined != null) return declineHandoff(declined)
+        val pending = lpEngine.rootRoundingWarmStart
+            ?: return declineHandoff(LpRootPointDisposition.NO_GUIDANCE)
         if (pending.primal == null) {
             lpEngine.retainRootPartialPrimalGuidance(pending.relaxation, rootToken)
         }
-        val guide = lpEngine.rootRoundingWarmStart ?: run {
-            if (lpEngine.rootPointObservationEnabled) {
-                lpEngine.observeRootPoint(LpRootPointStage.HANDOFF, LpRootPointDisposition.NO_GUIDANCE)
-            }
-            return false
-        }
-        if (guide.primal == null) {
-            if (lpEngine.rootPointObservationEnabled) {
-                lpEngine.observeRootPoint(LpRootPointStage.HANDOFF, LpRootPointDisposition.NO_POINT,
-                    guide.relaxation.model)
-            }
-            return false
-        }
-        if (rootToken()) {
-            if (lpEngine.rootPointObservationEnabled) {
-                lpEngine.observeRootPoint(LpRootPointStage.HANDOFF, LpRootPointDisposition.CANCELLED,
-                    guide.relaxation.model, guide.primal)
-            }
-            return false
-        }
+        val guide = lpEngine.rootRoundingWarmStart
+            ?: return declineHandoff(LpRootPointDisposition.NO_GUIDANCE)
+        if (guide.primal == null) return declineHandoff(LpRootPointDisposition.NO_POINT, guide)
+        if (rootToken()) return declineHandoff(LpRootPointDisposition.CANCELLED, guide)
         if (lpEngine.rootPrimalTargets?.coordinates !== guide.primal &&
             !lpEngine.retainRootPrimalTargets(rootToken)
         )
             return false
         if (lpEngine.prepareRootComponentTrial(objective, rootToken)) {
-            if (lpEngine.rootPointObservationEnabled) {
-                lpEngine.observeRootPoint(LpRootPointStage.HANDOFF, LpRootPointDisposition.COMPONENT_TRIAL,
-                    guide.relaxation.model, guide.primal)
-            }
-            return false
+            return declineHandoff(LpRootPointDisposition.COMPONENT_TRIAL, guide)
         }
-        if (rootToken()) {
-            if (lpEngine.rootPointObservationEnabled) {
-                lpEngine.observeRootPoint(LpRootPointStage.HANDOFF, LpRootPointDisposition.CANCELLED,
-                    guide.relaxation.model, guide.primal)
-            }
-            return false
-        }
+        if (rootToken()) return declineHandoff(LpRootPointDisposition.CANCELLED, guide)
         rootStage = RootStage.Complete
         lpEngine.rootRoundingInterrupted = false
         lpEngine.rootRoundingWarmStart = null
@@ -1651,6 +1617,11 @@ internal class ResumableMinimize(
                 partial = guide.knownColumns != null)
         }
         return true
+    }
+
+    private fun declineHandoff(disposition: LpRootPointDisposition, guide: RootRoundingWarmStart? = null): Boolean {
+        lpEngine.observeRootPoint(LpRootPointStage.HANDOFF, disposition, guide?.relaxation?.model, guide?.primal)
+        return false
     }
 
     private fun canResumeRootRounding(): Boolean {
