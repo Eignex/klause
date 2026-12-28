@@ -30,7 +30,7 @@ internal class LpBoundTrail(initial: LpExactState) {
     fun push(token: ExecutionControl = ExecutionControl.Never): Boolean {
         if (token() || state.depth == Int.MAX_VALUE) return false
         val mark = state.assertionTrail.size
-        val next = snapshot(scopes = state.scopeTrail().push(mark), sharedPrefixHint = mark)
+        val next = state.derive(scopes = state.scopeTrail().push(mark), sharedPrefixHint = mark)
         return commit(next, token)
     }
 
@@ -43,7 +43,7 @@ internal class LpBoundTrail(initial: LpExactState) {
             if (token.admission?.exhausted == true || token()) return false
             scopes = scopes.push(mark)
         }
-        return commit(snapshot(scopes = scopes, sharedPrefixHint = mark), token)
+        return commit(state.derive(scopes = scopes, sharedPrefixHint = mark), token)
     }
 
     fun assertBound(
@@ -61,7 +61,7 @@ internal class LpBoundTrail(initial: LpExactState) {
         ) {
             return false
         }
-        val next = snapshot(
+        val next = state.derive(
             assertions = before.append(LpBoundAssertion(column, upper, side, witness, state.depth)),
             boundRevision = state.boundRevision + 1L,
             changedColumns = intArrayOf(column),
@@ -137,7 +137,7 @@ internal class LpBoundTrail(initial: LpExactState) {
                 break
             }
         }
-        val next = snapshot(
+        val next = state.derive(
             assertions = before.appendAll(assertions, count),
             boundRevision = state.boundRevision + count,
             changedColumns = distinctAscending(count) { assertions[it].column },
@@ -182,7 +182,7 @@ internal class LpBoundTrail(initial: LpExactState) {
         val changedColumns = distinctAscending(dropped + changedRows.size) {
             if (it < dropped) beforeAssertions[retained + it].column else state.model.n + changedRows[it - dropped]
         }
-        val next = snapshot(
+        val next = state.derive(
             assertions = assertions,
             // The same rows object when none go, so the popped state can derive from this one.
             rows = rows,
@@ -202,7 +202,7 @@ internal class LpBoundTrail(initial: LpExactState) {
             !state.rows.row(it).active && !objective.cost(state.model.n + it).value.isZero
         }
         if (pricesInactiveRow) return false
-        val next = snapshot(
+        val next = state.derive(
             baseModel = state.baseModel.withObjective(objective),
             objectiveRevision = state.objectiveRevision + 1L,
             sharedPrefixHint = state.assertionTrail.size,
@@ -241,7 +241,7 @@ internal class LpBoundTrail(initial: LpExactState) {
         })
         val changed = IntArrayList()
         for (j in 0 until state.model.n) if (origins[j] != state.model.column(j).origin) changed.add(j)
-        val next = snapshot(
+        val next = state.derive(
             baseModel = base,
             assertions = assertions,
             boundRevision = state.boundRevision + 1L,
@@ -292,7 +292,7 @@ internal class LpBoundTrail(initial: LpExactState) {
             })
         }
         return commit(
-            snapshot(
+            state.derive(
                 baseModel = state.baseModel.appendScopedRows(columns, rows),
                 assertions = assertions,
                 rows = identities,
@@ -355,7 +355,7 @@ internal class LpBoundTrail(initial: LpExactState) {
             out.sort()
         }
         return commit(
-            snapshot(
+            state.derive(
                 rows = rows(),
                 boundRevision = state.boundRevision + 1L,
                 rowRevision = state.rowRevision + 1L,
@@ -401,7 +401,7 @@ internal class LpBoundTrail(initial: LpExactState) {
             remapped
         }
         return commit(
-            snapshot(
+            state.derive(
                 baseModel = state.baseModel.compactLayout(remap),
                 assertions = LpAssertionTrail.of(assertions),
                 scopes = nextScopes,
@@ -448,32 +448,6 @@ internal class LpBoundTrail(initial: LpExactState) {
         if (indices.any { !state.model.objective.cost(state.model.n + it).value.isZero }) return false
         return assertions.none { it.column >= state.model.n && it.column - state.model.n in indices }
     }
-
-    private fun snapshot(
-        baseModel: ExactLpModel = state.baseModel,
-        assertions: LpAssertionTrail = state.assertionTrail,
-        scopes: LpScopeMarks = state.scopeTrail(),
-        boundRevision: Long = state.boundRevision,
-        objectiveRevision: Long = state.objectiveRevision,
-        popRevision: Long = state.popRevision,
-        changedColumns: IntArray = EMPTY_INT_ARRAY,
-        matrixRevision: Long = state.matrixRevision,
-        rows: LpScopedRows = state.rows,
-        rowRevision: Long = state.rowRevision,
-        sharedPrefixHint: Int = -1,
-    ): LpExactState = state.derive(
-        baseModel = baseModel,
-        assertions = assertions,
-        scopes = scopes,
-        boundRevision = boundRevision,
-        objectiveRevision = objectiveRevision,
-        popRevision = popRevision,
-        changedColumns = changedColumns,
-        matrixRevision = matrixRevision,
-        rows = rows,
-        rowRevision = rowRevision,
-        sharedPrefixHint = sharedPrefixHint,
-    )
 
     private fun commit(next: LpExactState, token: ExecutionControl): Boolean {
         if (token.admission?.exhausted == true || token.pollStop()) return false
