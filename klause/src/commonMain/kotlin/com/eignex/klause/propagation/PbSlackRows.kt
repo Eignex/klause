@@ -420,7 +420,7 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
     internal companion object {
         private const val RETIRED_UNDO = Int.MIN_VALUE
 
-        private fun packPosting(rowId: Int, termIndex: Int): Long =
+        fun packPosting(rowId: Int, termIndex: Int): Long =
             (termIndex.toLong() shl 32) or (rowId.toLong() and 0xFFFFFFFFL)
 
         // Heaviest term first. Terms heavier than the minimum weight are partitioned ahead of the tail, so a

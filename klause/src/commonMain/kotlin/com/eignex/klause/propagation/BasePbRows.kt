@@ -5,7 +5,6 @@ import com.eignex.klause.factor.bool.CardinalityPropagator
 import com.eignex.klause.factor.bool.IndexedPseudoBooleanPropagator
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.LongConstList
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.model.PbOp
 import com.eignex.klause.util.ExecutionControl
@@ -32,17 +31,8 @@ internal class BasePbCatalog(
     val rowCount: Int get() = factorIds.size
 
     companion object {
-        fun build(problem: Problem, propagators: Array<out Propagator>): BasePbCatalog? {
-            if (problem.numBoolVars == 0 || !hasIndexedPb(propagators)) return null
-            val builder = Builder(problem)
-            for (fid in propagators.indices) {
-                when (propagators[fid]) {
-                    IndexedPseudoBooleanPropagator -> builder.addFactor(fid, problem.factors[fid] as PseudoBoolean)
-                    is CardinalityPropagator -> builder.addCardinality(fid, problem.factors[fid] as Cardinality)
-                }
-            }
-            return builder.finish()
-        }
+        fun build(problem: Problem, propagators: Array<out Propagator>): BasePbCatalog? =
+            preparation(problem, propagators).last()
 
         fun preparation(problem: Problem, propagators: Array<out Propagator>): Sequence<BasePbCatalog?> = sequence {
             if (problem.numBoolVars == 0) {
@@ -103,7 +93,7 @@ internal class BasePbCatalog(
                 val rowLits = literals[rowId]
                 for (term in rowLits.indices) {
                     val lit = rowLits[term]
-                    postings[counts[lit]++] = packPosting(rowId, term)
+                    postings[counts[lit]++] = PbSlackRows.packPosting(rowId, term)
                 }
                 visits += rowLits.size + 1
                 if (visits >= PROPAGATION_PREPARATION_BATCH_SIZE) {
@@ -113,16 +103,6 @@ internal class BasePbCatalog(
             }
             yield(builder.complete(offsets, postings))
         }
-
-        private fun hasIndexedPb(propagators: Array<out Propagator>): Boolean {
-            for (prop in propagators) {
-                if (isBasePbManaged(prop)) return true
-            }
-            return false
-        }
-
-        private fun packPosting(rowId: Int, termIndex: Int): Long =
-            (termIndex.toLong() shl 32) or (rowId.toLong() and 0xFFFFFFFFL)
 
         private class Builder(problem: Problem) {
             private val seenStamp = IntArray(problem.numBoolVars)
@@ -143,7 +123,8 @@ internal class BasePbCatalog(
             // with `hi - lo <= Long.MAX_VALUE` and non-MIN_VALUE `lo - bound` and `hi - bound`, avoiding overflow.
             fun addFactor(fid: Int, source: PseudoBoolean): Int {
                 val words = checkNotNull(source.integerConstants)
-                val constShift = collapseTerms(fid + 1, words.coefficients, source.literals)
+                val coefficients = words.coefficients
+                val constShift = collapseTerms(fid + 1, source.literals) { coefficients.at(it) }
                 val nonZero = countNonZeroTerms()
                 val bound = words.bound
                 val op = source.op
@@ -171,7 +152,7 @@ internal class BasePbCatalog(
                     addRootInfeasible(fid)
                     return srcLits.size + 1
                 }
-                val constShift = collapseUnitTerms(fid + 1, srcLits)
+                val constShift = collapseTerms(fid + 1, srcLits) { 1L }
                 val nonZero = countNonZeroTerms()
                 if (nonZero == 0) {
                     if (constShift < source.min.toLong() || constShift > source.max.toLong()) {
@@ -191,42 +172,12 @@ internal class BasePbCatalog(
                 return srcLits.size + nonZero * 2 + 1
             }
 
-            private fun collapseUnitTerms(stamp: Int, srcLits: IntArray): Long {
+            private inline fun collapseTerms(stamp: Int, srcLits: IntArray, weightAt: (Int) -> Long): Long {
                 termVars.clear()
                 termCoeffs.clear()
                 var constShift = 0L
                 for (k in srcLits.indices) {
-                    val lit = srcLits[k]
-                    val v = Lit.variable(lit)
-                    val signed = if (Lit.isPositive(lit)) {
-                        1L
-                    } else {
-                        constShift += 1L
-                        -1L
-                    }
-                    if (seenStamp[v] != stamp) {
-                        seenStamp[v] = stamp
-                        varSlot[v] = termVars.size
-                        termVars.add(v)
-                        termCoeffs.add(signed)
-                    } else {
-                        val slot = varSlot[v]
-                        termCoeffs[slot] = termCoeffs[slot] + signed
-                    }
-                }
-                return constShift
-            }
-
-            private fun collapseTerms(
-                stamp: Int,
-                coeffs: LongConstList,
-                srcLits: IntArray,
-            ): Long {
-                termVars.clear()
-                termCoeffs.clear()
-                var constShift = 0L
-                for (k in srcLits.indices) {
-                    val w = coeffs.at(k)
+                    val w = weightAt(k)
                     if (w == 0L) continue
                     val lit = srcLits[k]
                     val v = Lit.variable(lit)
@@ -325,28 +276,6 @@ internal class BasePbCatalog(
                 literals.add(rowLiterals)
                 if (rowWeights.isNotEmpty() && rowWeights[0] > limit) initialCheckRows.add(rowId)
                 for (lit in rowLiterals) literalCounts[lit]++
-            }
-
-            fun finish(): BasePbCatalog? {
-                if (rowCount == 0) return null
-                val literalCount = literalCounts.size
-                val offsets = IntArray(literalCount + 1)
-                var total = 0
-                for (lit in 0 until literalCount) {
-                    offsets[lit] = total
-                    total += literalCounts[lit]
-                }
-                offsets[literalCount] = total
-                val postings = LongArray(total)
-                for (lit in 0 until literalCount) literalCounts[lit] = offsets[lit]
-                for (rowId in literals.indices) {
-                    val rowLits = literals[rowId]
-                    for (term in rowLits.indices) {
-                        val lit = rowLits[term]
-                        postings[literalCounts[lit]++] = packPosting(rowId, term)
-                    }
-                }
-                return complete(offsets, postings)
             }
 
             fun complete(offsets: IntArray, postings: LongArray): BasePbCatalog = BasePbCatalog(
