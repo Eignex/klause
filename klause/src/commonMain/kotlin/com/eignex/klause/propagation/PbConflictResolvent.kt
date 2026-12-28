@@ -563,21 +563,16 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
         val activeCount = acc.activeCount()
         budget.spend(work = activeCount.toLong())
         val reasons = state.booleanReasons
-        var total = 0L
+        val rebuildTotal = !compactTrackingValid
+        var total = if (rebuildTotal) 0L else compactTotalAbs
         var falseBelow = 0L
         var maxAbs = 0L
         var maxAboveTop = 0L
         var maxAtCurrent = 0L
-        var overflow = false
         acc.forEachCompactTerm { v, c ->
-            if (c == 0L || overflow) return@forEachCompactTerm
+            if (c == 0L) return@forEachCompactTerm
             val w = if (c < 0L) -c else c
-            val nextTotal = addExactOrNull(total, w)
-            if (nextTotal == null) {
-                overflow = true
-                return@forEachCompactTerm
-            }
-            total = nextTotal
+            if (rebuildTotal) total = addExactOrNull(total, w) ?: return isAssertingWide(currentLevel)
             if (w > maxAbs) maxAbs = w
             val rawLvl = if (state.boolAssignedAt(v)) reasons.levelAt(v).coerceAtLeast(0) else currentLevel
             val lvl = if (rawLvl > currentLevel) currentLevel else rawLvl
@@ -585,7 +580,6 @@ internal class PbConflictResolvent(private val state: PropagationState, private 
             if (lvl == currentLevel && w > maxAtCurrent) maxAtCurrent = w
             if (lvl < currentLevel && state.litFalse(Lit.make(v, c > 0L))) falseBelow += w
         }
-        if (overflow) return isAssertingWide(currentLevel)
         acc.tightenCompactMaxAbs(maxAbs)
         compactTotalAbs = total
         compactFalseBelow = falseBelow

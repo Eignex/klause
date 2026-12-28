@@ -272,4 +272,51 @@ class ConflictAnalyzerTest {
         )
         assertTrue(!learned.asserting)
     }
+
+    @Test
+    fun `native pure boolean resolution should learn minimized 1UIP across consecutive conflicts`() {
+        val problem = clauses(
+            6,
+            intArrayOf(Lit.make(0, false), Lit.make(1, true)),
+            intArrayOf(Lit.make(2, false), Lit.make(3, true)),
+            intArrayOf(Lit.make(2, false), Lit.make(4, true)),
+            intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(3, false), Lit.make(4, false)),
+            intArrayOf(Lit.make(5, false), Lit.make(0, true)),
+            intArrayOf(Lit.make(5, false), Lit.make(1, false)),
+        )
+        val session = PropagationSession(problem, nativeSat = true)
+
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        val first = assertIs<PropagationResult.Unsat>(session.pinBool(2, true))
+        val firstLearned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(first.learnedClause)
+        assertEquals(setOf(Lit.make(0, false), Lit.make(2, false)), firstLearned.literals.toSet())
+        assertEquals(1, firstLearned.backjumpLevel)
+        assertTrue(firstLearned.asserting)
+
+        session.popToLevel(0)
+        val second = assertIs<PropagationResult.Unsat>(session.pinBool(5, true))
+        val secondLearned = assertIs<ConflictAnalyzer.AnalysisResult.Learned>(second.learnedClause)
+        assertEquals(setOf(Lit.make(5, false)), secondLearned.literals.toSet())
+        assertEquals(0, secondLearned.backjumpLevel)
+        assertTrue(secondLearned.asserting)
+    }
+
+    @Test
+    fun `enabling position tracking after native pins should backfill earlier trail positions`() {
+        val problem = clauses(
+            4,
+            intArrayOf(Lit.make(0, false), Lit.make(1, true)),
+            intArrayOf(Lit.make(1, false), Lit.make(2, true)),
+        )
+        val session = PropagationSession(problem, nativeSat = true)
+        assertIs<PropagationResult.Implied>(session.pinBool(0, true))
+        val state = session.explanationState
+
+        state.enableBoolPositionTracking()
+
+        val pos0 = state.booleanReasons.positionAt(0)
+        val pos1 = state.booleanReasons.positionAt(1)
+        val pos2 = state.booleanReasons.positionAt(2)
+        assertTrue(pos0 < pos1 && pos1 < pos2)
+    }
 }

@@ -30,6 +30,20 @@ internal class PendingIndices(capacity: Int, var all: Boolean) {
         for (i in 0 until indices.size) marks[indices[i]] = false
         indices.clear()
     }
+
+    fun retain(predicate: (Int) -> Boolean) {
+        if (all || indices.isEmpty()) return
+        var write = 0
+        for (i in 0 until indices.size) {
+            val index = indices[i]
+            if (predicate(index)) {
+                indices[write++] = index
+            } else {
+                marks[index] = false
+            }
+        }
+        indices.truncateTo(write)
+    }
 }
 
 // Static Problem row index tracking Boolean-to-row occurrence lists, index-guarded disjunctions,
@@ -132,7 +146,17 @@ internal class StaticSourceRowIndex(
         assertedAsDisequality[rowIndex] = disequality
     }
 
-    fun retractAssertions(decisionLevel: Int, incrementalSourceRows: Boolean): Long {
+    fun retractAssertions(
+        decisionLevel: Int,
+        incrementalSourceRows: Boolean,
+        node: SearchNode,
+        bools: IntArray,
+    ): Long {
+        if (incrementalSourceRows && !pendingSourceRows.all && pendingSourceRows.size > 0) {
+            pendingSourceRows.retain { row ->
+                sourceAssertionLevels[row] < 0 && isRowStillActive(row, node, bools)
+            }
+        }
         var invalidated = 0L
         while (!scopedSourceAssertions.isEmpty()) {
             val index = scopedSourceAssertions.last()
@@ -141,7 +165,7 @@ internal class StaticSourceRowIndex(
             sourceAssertionLevels[index] = -1
             val wasDisequality = assertedAsDisequality[index]
             assertedAsDisequality[index] = false
-            if (incrementalSourceRows) {
+            if (incrementalSourceRows && isRowStillActive(index, node, bools)) {
                 pendingSourceRows.mark(index)
                 if (wasDisequality) markPendingDisequality(index)
                 invalidated++
@@ -151,6 +175,17 @@ internal class StaticSourceRowIndex(
             changedIntVars.all = true
         }
         return invalidated
+    }
+
+    private fun isRowStillActive(index: Int, node: SearchNode, bools: IntArray): Boolean {
+        val prepared = preparedRows[index]
+        val boolGuard = boolGuardedByFactor[prepared.address.factor]
+        if (boolGuard != null) {
+            if (index != boolGuard.payloadPreparedIndex || !boolGuard.isActive(bools)) return false
+        } else if (prepared.disjunction && prepared.address !in node.rowAssertions) {
+            return false
+        }
+        return node.rowTruth(prepared, bools) != null
     }
 
     fun releaseRecheckBuffers() {
@@ -250,8 +285,9 @@ internal class StaticSourceRowIndex(
         var index = 0
         while (index < changedSourceBooleans.size) {
             val variable = changedSourceBooleans[index++]
-            val from = starts[variable]
-            val to = starts[variable + 1]
+            val unassigned = bools[variable] == LIRA_UNASSIGNED
+            val from = if (unassigned) 0 else starts[variable]
+            val to = if (unassigned) 0 else starts[variable + 1]
             val rowCount = to - from
             operationAccounting?.charge(rowCount.toLong() + 1L)
             if (lpStop.poll()) {
@@ -264,13 +300,19 @@ internal class StaticSourceRowIndex(
                 return null
             }
             changedSourceBooleanMarks[variable] = false
-            if (!pendingSourceRows.all) {
-                for (pos in from until to) pendingSourceRows.mark(rows[pos])
+            if (!unassigned && !pendingSourceRows.all) {
+                for (pos in from until to) {
+                    val row = rows[pos]
+                    if (sourceAssertionLevels[row] < 0) pendingSourceRows.mark(row)
+                }
             }
         }
         changedSourceBooleans.clear()
         // Disjunction choices and active disequalities can change without assigning a source Boolean.
-        operationAccounting?.charge(recurringSourceRows.size.toLong() + pendingDisequalityRows.size + 1L)
+        val hasRowAssertions = node.rowAssertions.isNotEmpty()
+        operationAccounting?.charge(
+            (if (hasRowAssertions) recurringSourceRows.size.toLong() else 0L) + pendingDisequalityRows.size + 1L,
+        )
         if (lpStop.poll()) return null
         if (refreshRoot || pendingSourceRows.all) {
             val count = preparedRows.size
@@ -278,7 +320,13 @@ internal class StaticSourceRowIndex(
             if (lpStop.poll()) return null
             return ALL_SOURCE_ROWS_SENTINEL
         }
-        for (row in recurringSourceRows) pendingSourceRows.mark(row)
+        if (hasRowAssertions) {
+            for (row in recurringSourceRows) {
+                if (sourceAssertionLevels[row] < 0 && preparedRows[row].address in node.rowAssertions) {
+                    pendingSourceRows.mark(row)
+                }
+            }
+        }
         if (!pendingDisequalityRows.isEmpty()) {
             var write = 0
             for (i in 0 until pendingDisequalityRows.size) {
@@ -317,6 +365,7 @@ internal class StaticSourceRowIndex(
         starts: IntArray,
         operationAccounting: WorkMeter?,
         lpStop: LinearOperationCancellation,
+        includeRecurring: Boolean = true,
     ): IntArrayList? {
         val rows = sourceRowBoolRows
         var stamps = recheckRowStamps
@@ -347,7 +396,9 @@ internal class StaticSourceRowIndex(
             if (lpStop.poll()) return null
             for (entry in from until to) add(rows[entry])
         }
-        for (row in recurringSourceRows) add(row)
+        if (includeRecurring) {
+            for (row in recurringSourceRows) add(row)
+        }
         for (i in 0 until pendingDisequalityRows.size) add(pendingDisequalityRows[i])
         return recheckRows
     }

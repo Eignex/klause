@@ -108,15 +108,19 @@ internal class FamilyPolicy(
         }
     }
 
-    // plateau is set once an incumbent exists. Before that only an observable family's progress counts, since
-    // complete-search deductions are no evidence that its family is closer to a witness. After it, a segment
-    // without progress counts against an observable family, and an explicit reward prices zero-yield segments
-    // of every family. weight scales fading and evidence by paid exposure.
+    // Observable families update both successes and failures on every recorded segment so pre-incumbent
+    // progress cannot accumulate without matching failure evidence. Complete search is unobservable before an
+    // incumbent (plateau == false), so its segments supply no family evidence and do not fade peer evidence;
+    // once plateau is set, its progress counts and an explicit reward prices zero-yield segments of every
+    // family. weight scales fading and evidence by paid exposure.
     fun record(family: ArmFamily, progressed: Boolean, plateau: Boolean,
         reward: Double? = null, weight: Double = 1.0) {
         require(reward == null || reward in 0.0..1.0) { "family reward must be in [0, 1]" }
         require(weight.isFinite() && weight >= 0.0) { "family evidence weight must be finite and nonnegative" }
         if (weight == 0.0) return
+        val recordsSuccess = plateau || family.observable
+        val recordsFailure = family.observable || (plateau && (progressed || reward != null))
+        if (!recordsSuccess && !recordsFailure) return
         val success = reward ?: if (progressed) 1.0 else 0.0
         val unitRetention = 2.0.pow(-1.0 / halfLife)
         val retained = if (weight == 1.0) unitRetention else 2.0.pow(-weight / halfLife)
@@ -126,10 +130,8 @@ internal class FamilyPolicy(
             successes[i] *= retained
             failures[i] *= retained
         }
-        if (plateau || family.observable) successes[family.ordinal] += success * evidence
-        if (plateau && (family.observable || progressed || reward != null)) {
-            failures[family.ordinal] += (1.0 - success) * evidence
-        }
+        if (recordsSuccess) successes[family.ordinal] += success * evidence
+        if (recordsFailure) failures[family.ordinal] += (1.0 - success) * evidence
     }
 }
 

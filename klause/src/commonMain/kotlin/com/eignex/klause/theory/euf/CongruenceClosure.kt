@@ -45,11 +45,8 @@ internal class CongruenceClosure {
     private val undoRepB = IntArrayList()
     private val undoOldClassSizeB = IntArrayList()
     private val undoOldUseSizeB = IntArrayList()
-    private val undoRemovedStart = IntArrayList()
     private val undoInsertedStart = IntArrayList()
     private val undoProofStart = IntArrayList()
-    private val trailRemovedSigKeys = LongArrayList()
-    private val trailRemovedSigApps = IntArrayList()
     private val trailInsertedSigKeys = LongArrayList()
     private val trailProofNodes = IntArrayList()
     private val lateApps = ArrayList<LateApp>()
@@ -168,16 +165,6 @@ internal class CongruenceClosure {
                     if (cancelled()) return false
                 }
                 pendingHead++
-                val removedStart = trailRemovedSigKeys.size
-                for (i in 0 until usesA.size) {
-                    val app = usesA[i]
-                    val oldSig = packPair(rep[left[app]], rep[right[app]])
-                    if (signatureTable.getOrDefault(oldSig, -1) == app) {
-                        signatureTable.remove(oldSig)
-                        trailRemovedSigKeys.add(oldSig)
-                        trailRemovedSigApps.add(app)
-                    }
-                }
                 val proofStart = trailProofNodes.size
                 addProofEdge(u, v, lit, p, q)
                 val membersB = classMembers[repB]
@@ -189,6 +176,8 @@ internal class CongruenceClosure {
                 }
                 val usesB = useList[repB]
                 val oldUseSizeB = usesB.size
+                // Every old signature here contains repA. Only current representatives can be
+                // queried, so those entries stay dormant until undo restores repA and its uses.
                 val insertedStart = trailInsertedSigKeys.size
                 for (i in 0 until usesA.size) {
                     val app = usesA[i]
@@ -210,7 +199,6 @@ internal class CongruenceClosure {
                 undoRepB.add(repB)
                 undoOldClassSizeB.add(oldClassSizeB)
                 undoOldUseSizeB.add(oldUseSizeB)
-                undoRemovedStart.add(removedStart)
                 undoInsertedStart.add(insertedStart)
                 undoProofStart.add(proofStart)
                 if (!onMerge(repA, repB)) {
@@ -246,7 +234,6 @@ internal class CongruenceClosure {
             undoRepB.truncateTo(newSize)
             undoOldClassSizeB.truncateTo(newSize)
             undoOldUseSizeB.truncateTo(newSize)
-            undoRemovedStart.truncateTo(newSize)
             undoInsertedStart.truncateTo(newSize)
             undoProofStart.truncateTo(newSize)
         }
@@ -306,7 +293,6 @@ internal class CongruenceClosure {
             undoRepB.add(if (rr != rl) rr else -1)
             undoOldClassSizeB.add(0)
             undoOldUseSizeB.add(0)
-            undoRemovedStart.add(trailRemovedSigKeys.size)
             undoInsertedStart.add(insertedStart)
             undoProofStart.add(trailProofNodes.size)
         }
@@ -341,12 +327,6 @@ internal class CongruenceClosure {
         for (i in 0 until membersA.size) {
             rep[membersA[i]] = repA
         }
-        val removedStart = undoRemovedStart[index]
-        for (i in trailRemovedSigKeys.size - 1 downTo removedStart) {
-            signatureTable.put(trailRemovedSigKeys[i], trailRemovedSigApps[i])
-        }
-        trailRemovedSigKeys.truncateTo(removedStart)
-        trailRemovedSigApps.truncateTo(removedStart)
         undoProofEdge(undoProofStart[index])
     }
 

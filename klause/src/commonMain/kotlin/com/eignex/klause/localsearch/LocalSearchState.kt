@@ -237,6 +237,7 @@ class LocalSearchState private constructor(
     internal val moveIntSeeds = IntArrayList(2)
     internal val moveBoolSeeds = IntArrayList(2)
     internal var definitionTraversal: DefinitionTraversal? = null
+    internal var extremumEvaluation: ExtremumEvaluation? = null
     internal var definitionValues: DefinitionValues? = null
     internal var moveActive = false
     internal var repairInitializing = false
@@ -470,6 +471,7 @@ class LocalSearchState private constructor(
             check(!probe.active && !moveActive) { "cannot replace definitions during a move" }
             field = value
             definitionTraversal = null
+            extremumEvaluation = null
             definitionValues = null
             moveSink.setInvariants(value)
         }

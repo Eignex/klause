@@ -70,4 +70,38 @@ class ClauseMinimizerTest {
 
         assertContentEquals(intArrayOf(Lit.make(0, false), Lit.make(1, false)), reduced)
     }
+
+    @Test
+    fun `cyclic antecedent graphs should keep literals and leave marks clean for the next conflict`() {
+        val state = PropagationState(Problem(4, 0, emptyArray(), emptyList()), Assumptions.None)
+        var cyclic = true
+        val graph = object : ReasonGraph {
+            override fun universeSize(): Int = 4
+
+            override fun levelOf(v: Int): Int = when (v) {
+                0, 1 -> 1
+                2 -> 2
+                else -> 0
+            }
+
+            override fun antecedentsOf(v: Int): IntArray? = when {
+                cyclic && v == 0 -> intArrayOf(Lit.make(1, false))
+                cyclic && v == 1 -> intArrayOf(Lit.make(0, false))
+                !cyclic && v == 0 -> intArrayOf(Lit.make(3, false))
+                else -> null
+            }
+        }
+        val minimizer = ClauseMinimizer(state, graph)
+        val learned = IntArrayList().also {
+            it.add(Lit.make(0, false))
+            it.add(Lit.make(2, false))
+        }
+
+        assertContentEquals(
+            intArrayOf(Lit.make(0, false), Lit.make(2, false)),
+            minimizer.reduce(learned, 2).toIntArray(),
+        )
+        cyclic = false
+        assertContentEquals(intArrayOf(Lit.make(2, false)), minimizer.reduce(learned, 2).toIntArray())
+    }
 }

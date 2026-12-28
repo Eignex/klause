@@ -284,6 +284,24 @@ class RootProbingPassTest {
     }
 
     @Test
+    fun `root probes should preserve saved phases on the flat boolean phase sink`() {
+        val source = rootProblem(intArrayOf(1, 2))
+        val session = PropagationSession(source.bake(), nativeSat = true)
+        val params = BacktrackParams(randomSeed = 0L, rootProbeBatch = 1, phaseSaving = true)
+        val phase = PhaseSaving(source.numBoolVars, 0, params)
+        session.flatBoolPhaseSink = phase.denseBoolPhase
+        session.pinBool(1, false)
+        session.popLast()
+
+        RootProbingPass().run(session, params, null)
+
+        assertEquals(0L, phase.applyPhase(VarRef.Bool(1), sequenceOf(0L, 1L)).first())
+        session.pinBool(1, true)
+        session.popLast()
+        assertEquals(1L, phase.applyPhase(VarRef.Bool(1), sequenceOf(0L, 1L)).first())
+    }
+
+    @Test
     fun `a short learned neighborhood should reach a failed literal within one funded probe`() {
         for (native in listOf(false, true)) {
             val source = boolProblem(8, Clause(intArrayOf(14, 2)), Clause(intArrayOf(14, 3)))

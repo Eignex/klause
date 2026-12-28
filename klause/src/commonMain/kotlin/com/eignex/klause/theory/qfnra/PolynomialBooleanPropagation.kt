@@ -225,7 +225,7 @@ internal class PolynomialBooleanPropagation(
                 }
             }
             val beforeLearned = trail.booleanCount
-            val learnedResult = learning.propagate(learnedWatchHost, trail.boolTrail)
+            val learnedResult = learning.propagate(learnedWatchHost, trail)
             if (learnedResult !is ComponentResult.Consistent) return false
             if (trail.booleanCount == beforeLearned) return true
         }

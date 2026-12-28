@@ -195,7 +195,8 @@ the shared bound meets the best solution within the [optimality
 tolerance](02-models.md#exact-and-approximate-meaning), when one solution is all that was
 asked for, or when the budget is gone.
 
-Workers may fail individually. If one cannot represent the model, or hits an error, it
+Workers may fail or step aside individually. If one cannot represent the model, hits an
+error, or its linear relaxation solves no nodes alongside another complete worker, it
 retires and the others carry on. Where the portfolio checks solutions itself — for
 arithmetic theories, weighted MaxSAT and caller-scored objectives — or when any worker
 fails an evidence or soundness check, that worker is quarantined and its later claims are

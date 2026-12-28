@@ -586,8 +586,10 @@ internal class RootProbingPass(
         val start = session.work
         val token = ExecutionControl { session.work - start >= limit }
         val retracting = session.retractingListener
+        val phaseSink = session.flatBoolPhaseSink
         // Speculative retractions must not overwrite phases saved by ordinary search.
         session.retractingListener = null
+        session.flatBoolPhaseSink = null
         return try {
             session.withCancellation(token) {
                 action()
@@ -602,6 +604,7 @@ internal class RootProbingPass(
             }
         } finally {
             session.retractingListener = retracting
+            session.flatBoolPhaseSink = phaseSink
         }
     }
 }
