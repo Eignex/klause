@@ -859,14 +859,14 @@ internal class RevisedSimplex(
         transpose: Boolean,
         cadenceChecked: Boolean = false,
     ) {
-        if ((!cadenceChecked && !shouldSampleQuality()) || (cadenceChecked && cancellation())) return
+        if ((!cadenceChecked && !shouldSampleQuality(transpose)) || (cadenceChecked && cancellation())) return
         val quality = try {
             solver.solveQuality(rhs, solution, transpose)
         } catch (_: ArithmeticException) {
             BasisSolveQuality(Double.POSITIVE_INFINITY, Double.POSITIVE_INFINITY)
         }
         if (solver.updateCount == 0) {
-            refactorPolicy.recordFreshResidual(quality)
+            refactorPolicy.recordFreshResidual(quality, transpose)
             return
         }
         val pending = pendingSolveQuality
@@ -877,9 +877,12 @@ internal class RevisedSimplex(
         }
     }
 
-    private fun shouldSampleQuality(): Boolean =
-        refactorPolicy.shouldSample(cancelled = false, updateCount = basisLifecycle.current?.updateCount ?: 0) &&
-            !cancellation()
+    private fun shouldSampleQuality(transpose: Boolean = false): Boolean =
+        refactorPolicy.shouldSample(
+            cancelled = false,
+            updateCount = basisLifecycle.current?.updateCount ?: 0,
+            transpose = transpose,
+        ) && !cancellation()
 
     private fun denseColumn(column: Int): DoubleArray = qualityRhs.also { dense ->
         dense.fill(0.0)
@@ -907,7 +910,7 @@ internal class RevisedSimplex(
             operationDelta(before, operationWork(solver)) { it.ftran },
             boundUpdateFtran,
         )
-        if (qualitySampleDue || shouldSampleQuality()) {
+        if (qualitySampleDue || shouldSampleQuality(transpose = false)) {
             qualitySampleDue = false
             sampleSolveQuality(solver, b, carrier, transpose = false, cadenceChecked = true)
         }
@@ -935,7 +938,7 @@ internal class RevisedSimplex(
         if (objective) observations.objectiveTransposeSolves++
         profiled(SimplexProfilePhase.BTRAN) { solver.btran(carrier, expectedDensity = 1.0) }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
-        if (qualitySampleDue || shouldSampleQuality()) {
+        if (qualitySampleDue || shouldSampleQuality(transpose = true)) {
             qualitySampleDue = false
             sampleSolveQuality(solver, b, carrier, transpose = true, cadenceChecked = true)
         }
@@ -954,7 +957,7 @@ internal class RevisedSimplex(
             chargeSparseSolve(rhsCount, spikeVec.count, SimplexBasisOperation.ENTERING_FTRAN)
         }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
-        if (qualitySampleDue || shouldSampleQuality()) {
+        if (qualitySampleDue || shouldSampleQuality(transpose = false)) {
             qualitySampleDue = false
             sampleSolveQuality(solver, denseColumn(q), spikeVec, transpose = false, cadenceChecked = true)
         }
@@ -1012,7 +1015,7 @@ internal class RevisedSimplex(
             chargeSparseSolve(1, pivotEtaVec.count, SimplexBasisOperation.PIVOTAL_BTRAN)
         }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.btran })
-        if (shouldSampleQuality()) qualitySampleDue = true
+        if (solver.updateCount > 0 && shouldSampleQuality(transpose = true)) qualitySampleDue = true
         btranDensity = pivotEtaVec.density
     }
 
