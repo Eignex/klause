@@ -183,8 +183,9 @@ internal class SpatialPointPolish(
     private inner class System(val point: DoubleArray) {
         private val scale = DoubleArray(point.size) { if (movable[it]) max(1.0, abs(point[it])) else 0.0 }
         private val starts = IntArrayList().apply { add(0) }
-        private val columns = IntArrayList()
         private var slopes = DoubleArray(POLISH_INITIAL_ENTRIES)
+        private var columns = IntArray(slopes.size)
+        private var entries = 0
         private var gaps = DoubleArray(POLISH_INITIAL_ROWS)
 
         var error = 0.0
@@ -243,24 +244,28 @@ internal class SpatialPointPolish(
 
         private fun entry(column: Int, slope: Double) {
             if (slope == 0.0 || !movable[column]) return
-            if (columns.size == slopes.size) slopes = slopes.copyOf(2 * slopes.size)
-            slopes[columns.size] = slope * scale[column]
-            columns.add(column)
+            if (entries == slopes.size) {
+                slopes = slopes.copyOf(2 * entries)
+                columns = columns.copyOf(slopes.size)
+            }
+            slopes[entries] = slope * scale[column]
+            columns[entries] = column
+            entries++
         }
 
         private fun finish(gap: Double) {
             val from = starts[starts.size - 1]
             var norm = 0.0
-            for (k in from until columns.size) norm += slopes[k] * slopes[k]
+            for (k in from until entries) norm += slopes[k] * slopes[k]
             norm = sqrt(norm)
             // Without a movable column the row is for the caller's check to judge.
             if (norm == 0.0) return
-            for (k in from until columns.size) slopes[k] /= norm
+            for (k in from until entries) slopes[k] /= norm
             val row = starts.size - 1
             if (row == gaps.size) gaps = gaps.copyOf(2 * gaps.size)
             gaps[row] = gap / norm
             error = max(error, abs(gaps[row]))
-            starts.add(columns.size)
+            starts.add(entries)
         }
 
         // The smallest change that closes the gaps to first order, by conjugate gradients on the normal equations.
@@ -334,7 +339,7 @@ internal class SpatialPointPolish(
             val settled = energy * POLISH_GRADIENT_DECREASE * POLISH_GRADIENT_DECREASE
             for (iteration in 0 until minOf(rows, maxIterations)) {
                 if (energy <= settled) break
-                stop.charge(1L + columns.size / POLISH_ENTRIES_PER_CHARGE)
+                stop.charge(1L + entries / POLISH_ENTRIES_PER_CHARGE)
                 if (stop()) return null
                 multiply(direction, image)
                 val curvature = image.squared()
