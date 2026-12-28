@@ -150,15 +150,9 @@ internal fun FlatZincCompiler.checkedIntConstant(value: Long): Int {
     return value.toInt()
 }
 
-internal fun FlatZincCompiler.evalIntConstArray(e: FznExpr): IntArray = when (e) {
-    is FznExpr.ArrayLit -> IntArray(e.elements.size) { checkedIntConstant(evalIntConst(e.elements[it])) }
-
-    is FznExpr.Ident -> when (val arr = arrays[e.name]) {
-        is FlatZincArray.IntParam -> IntArray(arr.values.size) { checkedIntConstant(arr.values[it]) }
-        else -> failHere("`${e.name}` is not an int parameter array")
-    }
-
-    else -> failHere("expected int array, got ${e::class.simpleName}")
+internal fun FlatZincCompiler.evalIntConstArray(e: FznExpr): IntArray {
+    val values = evalIntConstArrayLong(e)
+    return IntArray(values.size) { checkedIntConstant(values[it]) }
 }
 
 // Linear coefficients may exceed 32-bit range.

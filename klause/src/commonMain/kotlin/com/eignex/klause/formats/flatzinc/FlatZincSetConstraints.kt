@@ -66,25 +66,9 @@ internal fun FlatZincCompiler.pinnedSetLayout(name: String, universe: IntArray, 
     return layout
 }
 
-internal fun FlatZincCompiler.resolveCompactSet(e: FznExpr): FlatZincIntSet = when (e) {
-    is FznExpr.IntSetLit -> FlatZincIntSet.ofValues(e.values)
-
-    is FznExpr.IntRangeLit -> FlatZincIntSet.range(e.lo, e.hi)
-
-    is FznExpr.Ident -> {
-        val pv = params[e.name] ?: failHere("undefined set parameter `${e.name}`")
-        when (pv) {
-            is FlatZincCompiler.ParamValue.IntSet -> pv.set
-            else -> failHere("`${e.name}` is not a set parameter")
-        }
-    }
-
-    is FznExpr.ArrayAccess -> {
-        val arr = arrays[e.name] as? FlatZincArray.IntSetParam
-            ?: failHere("`${e.name}` is not a set parameter array")
-        arr.values[arrayOffset(arr.values.size, e.index, e.name)]
-    }
-
+internal fun FlatZincCompiler.resolveCompactSet(e: FznExpr): FlatZincIntSet = tryResolveCompactSet(e) ?: when (e) {
+    is FznExpr.Ident -> failHere("`${e.name}` is not a set parameter")
+    is FznExpr.ArrayAccess -> failHere("`${e.name}` is not a set parameter array")
     else -> failHere("expected a set literal, got ${e::class.simpleName}")
 }
 
