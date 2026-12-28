@@ -253,7 +253,7 @@ class InvariantNetwork private constructor(data: DefinitionIndex) {
             val n = nodeArr[work[position++]]
             if (n.outIsBool) seedBool(n.out) else seedInt(n.out)
         }
-        work.borrowBackingArray().sort(0, work.size)
+        traversal.orderNodes()
         traversal.remember(seedInts, intCount, seedBools, boolCount)
         return work
     }
