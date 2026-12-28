@@ -1470,7 +1470,7 @@ class CoreGuidedSearchTest {
         ))
         var jumped = false
         val providers = observingHard(firstClause) { state ->
-            if (!jumped && state.decisionLevel > 0) {
+            if (!jumped && state.numDecisions > 0) {
                 jumped = true
                 clock += 200.milliseconds
             }
@@ -1548,7 +1548,7 @@ class CoreGuidedSearchTest {
         ))
         var jumped = false
         val providers = observingHard(firstClause) { state ->
-            if (!jumped && state.decisionLevel > 0) {
+            if (!jumped && state.numDecisions > 0) {
                 jumped = true
                 clock += 200.milliseconds
             }
