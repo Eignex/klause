@@ -2,6 +2,7 @@ package com.eignex.klause.lp
 
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
+import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
@@ -17,6 +18,7 @@ import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.ceilDivOrNull
 import com.eignex.klause.util.floorDivOrNull
 import com.eignex.util.arrays.emptyDoubleArray
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
@@ -245,7 +247,10 @@ private fun fbbtTightenOpenIntBounds(
             for (sign in ROW_SIDES) {
                 if (b.crossed || !f.op.states(sign)) continue
                 val tightened = if (numericalMode) {
-                    propagateNumericalIntRow(coeffs, f.vars, row.bound, sign.toDouble(), b, absTol, relTol)
+                    val side = MixedRowSide(
+                        sign.toDouble(), f.vars, emptyIntArray(), coeffs, null, row.bound.toDouble(), b, rLo, rUp,
+                    )
+                    propagateNumericalRow(side, absTol, relTol)
                 } else {
                     propagateRow(coeffs, f.vars, row.bound, sign, b)
                 }
@@ -255,13 +260,15 @@ private fun fbbtTightenOpenIntBounds(
         for (f in mixed) {
             if (spent || b.crossed || budgetSpent()) break
             cancellation.charge(FBBT_WORK_WEIGHT * (1L + f.vars.size + f.realVars.size))
+            val row = f.realConstants ?: continue
+            if (numericalMode && row.strict) continue
+            val ints = row.intCoefficients.sourceVariables(f.vars)
+            val reals = row.realCoefficients.sourceVariables(f.realVars)
             for (sign in ROW_SIDES) {
                 if (b.crossed || !f.op.states(sign)) continue
-                val tightened = if (numericalMode) {
-                    propagateNumericalRealRow(f, sign.toDouble(), b, rLo, rUp, absTol, relTol)
-                } else {
-                    propagateRealRow(f, sign.toDouble(), b, rLo, rUp)
-                }
+                val side = MixedRowSide(sign.toDouble(), ints, reals, null, row, row.bound, b, rLo, rUp)
+                val tightened =
+                    if (numericalMode) propagateNumericalRow(side, absTol, relTol) else propagateOutwardRow(side)
                 if (tightened) changed = true
             }
         }
@@ -294,13 +301,6 @@ private fun IntervalBounds.tighten(i: Int, upper: Boolean, value: Long): Boolean
         if (!loOpen(i) && value <= loVal(i)) return false
         setLo(i, value)
     }
-    return true
-}
-
-private fun tightenReal(lower: DoubleArray, upper: DoubleArray, i: Int, isUpper: Boolean, value: Double): Boolean {
-    val side = if (isUpper) upper else lower
-    if (!(if (isUpper) value < side[i] else value > side[i])) return false
-    side[i] = value
     return true
 }
 
@@ -413,92 +413,94 @@ internal fun rowRefuted(
     false
 }
 
+// One direction `Σ coefficient(k)·x(k) ≤ bound` of a row, its integer terms before its real ones.
+private class MixedRowSide(
+    private val sign: Double,
+    private val ints: IntArray,
+    private val reals: IntArray,
+    private val integral: LongArray?,
+    private val sources: RealConstants?,
+    bound: Double,
+    private val bounds: MutableIntBounds,
+    private val rLo: DoubleArray,
+    private val rUp: DoubleArray,
+) {
+    val bound: Double = sign * bound
+    val size: Int = ints.size + reals.size
+    val crossed: Boolean get() = bounds.crossed
+
+    fun isInteger(k: Int): Boolean = k < ints.size
+
+    fun coefficient(k: Int): Double = sign * when {
+        integral != null -> integral[k].toDouble()
+        isInteger(k) -> checkNotNull(sources).intCoefficients.sourceAt(k)
+        else -> checkNotNull(sources).realCoefficients.sourceAt(k - ints.size)
+    }
+
+    fun lower(k: Int): Double = when {
+        !isInteger(k) -> rLo[reals[k - ints.size]]
+        bounds.loOpen(ints[k]) -> Double.NEGATIVE_INFINITY
+        else -> bounds.loVal(ints[k]).toDouble()
+    }
+
+    fun upper(k: Int): Double = when {
+        !isInteger(k) -> rUp[reals[k - ints.size]]
+        bounds.hiOpen(ints[k]) -> Double.POSITIVE_INFINITY
+        else -> bounds.hiVal(ints[k]).toDouble()
+    }
+
+    // The end of column `k` at which a term of coefficient `a` is least.
+    fun least(k: Int, a: Double): Double = if (a > 0.0) lower(k) else upper(k)
+
+    // Whether a term that is not finite at the least end of `k` overflowed there instead of standing for an open side.
+    fun overflowed(k: Int, a: Double): Boolean = isInteger(k) && least(k, a).isFinite()
+
+    fun tighten(k: Int, upper: Boolean, value: Double): Boolean {
+        if (isInteger(k)) return bounds.tighten(ints[k], upper, (if (upper) floor(value) else ceil(value)).toLong())
+        val side = if (upper) rUp else rLo
+        val v = reals[k - ints.size]
+        if (!(if (upper) value < side[v] else value > side[v])) return false
+        side[v] = value
+        return true
+    }
+}
+
 // Every candidate is widened outward by a margin scaled to the accumulated magnitude before it is
 // committed, so a derived bound is always implied by the row.
-@Suppress("ReturnCount", "LoopWithTooManyJumpStatements", "CyclomaticComplexMethod", "LongMethod")
-private fun propagateRealRow(
-    f: Linear,
-    sign: Double,
-    b: MutableIntBounds,
-    rLo: DoubleArray,
-    rUp: DoubleArray,
-): Boolean {
-    val row = f.realConstants ?: return false
-    val effBound = sign * row.bound
-    if (!effBound.isFinite()) return false
-    val ints = row.intCoefficients.sourceVariables(f.vars)
-    val reals = row.realCoefficients.sourceVariables(f.realVars)
-    val terms = ints.size + reals.size
+@Suppress("ReturnCount", "LoopWithTooManyJumpStatements", "CyclomaticComplexMethod")
+private fun propagateOutwardRow(row: MixedRowSide): Boolean {
+    if (!row.bound.isFinite()) return false
     var act = 0.0
     var mag = 0.0
     var numInf = 0
-    var infInt = -1
-    var infReal = -1
-    for (k in ints.indices) {
-        val a = sign * row.intCoefficients.sourceAt(k)
+    var infIdx = -1
+    for (k in 0 until row.size) {
+        val a = row.coefficient(k)
         if (a == 0.0) continue
         if (!a.isFinite()) return false
-        val v = ints[k]
-        val open = if (a > 0.0) b.loOpen(v) else b.hiOpen(v)
-        if (open) {
-            numInf++
-            infInt = k
-            if (numInf > 1) return false
-        } else {
-            val m = a * (if (a > 0.0) b.loVal(v) else b.hiVal(v)).toDouble()
+        val m = a * row.least(k, a)
+        if (m.isFinite()) {
             act += m
             mag += abs(m)
-        }
-    }
-    for (j in reals.indices) {
-        val c = sign * row.realCoefficients.sourceAt(j)
-        if (c == 0.0) continue
-        if (!c.isFinite()) return false
-        val rv = reals[j]
-        val m = c * (if (c > 0.0) rLo[rv] else rUp[rv])
-        if (m == Double.NEGATIVE_INFINITY || m.isNaN()) {
-            numInf++
-            infReal = j
-            if (numInf > 1) return false
         } else {
-            act += m
-            mag += abs(m)
+            if (m > 0.0 || row.overflowed(k, a)) return false
+            numInf++
+            infIdx = k
+            if (numInf > 1) return false
         }
     }
-    val margin = REAL_FBBT_ROUNDING_MARGIN * (mag + abs(effBound)) * (terms + 4)
+    val margin = REAL_FBBT_ROUNDING_MARGIN * (mag + abs(row.bound)) * (row.size + 4)
     var changed = false
-    for (k in ints.indices) {
-        if (b.crossed) break
-        val a = sign * row.intCoefficients.sourceAt(k)
-        if (a == 0.0) continue
-        val v = ints[k]
-        val own = if (numInf == 0) {
-            a * (if (a > 0.0) b.loVal(v) else b.hiVal(v)).toDouble()
-        } else {
-            if (infInt != k) continue
-            0.0
-        }
-        val cand = widen(effBound - (act - own), margin) / a
-        if (!cand.isFinite() || abs(cand) >= REAL_FBBT_CANDIDATE_LIMIT) continue
+    for (k in 0 until row.size) {
+        if (row.crossed) break
+        val a = row.coefficient(k)
+        if (a == 0.0 || (numInf > 0 && infIdx != k)) continue
+        val own = if (numInf == 0) a * row.least(k, a) else 0.0
+        val cand = widen(row.bound - (act - own), margin) / a
+        if (cand.isNaN()) continue
+        if (row.isInteger(k) && abs(cand) >= REAL_FBBT_CANDIDATE_LIMIT) continue
         val roundoff = REAL_FBBT_ROUNDING_MARGIN * abs(cand)
-        val next = if (a > 0.0) floor(cand + roundoff) else ceil(cand - roundoff)
-        if (b.tighten(v, a > 0.0, next.toLong())) changed = true
-    }
-    for (j in reals.indices) {
-        if (b.crossed) break
-        val c = sign * row.realCoefficients.sourceAt(j)
-        if (c == 0.0) continue
-        val rv = reals[j]
-        val own = if (numInf == 0) {
-            c * (if (c > 0.0) rLo[rv] else rUp[rv])
-        } else {
-            if (infReal != j) continue
-            0.0
-        }
-        val raw = widen(effBound - (act - own), margin) / c
-        if (raw.isNaN()) continue
-        val roundoff = REAL_FBBT_ROUNDING_MARGIN * abs(raw)
-        if (tightenReal(rLo, rUp, rv, c > 0.0, if (c > 0.0) raw + roundoff else raw - roundoff)) changed = true
+        if (row.tighten(k, a > 0.0, if (a > 0.0) cand + roundoff else cand - roundoff)) changed = true
     }
     return changed
 }
@@ -506,142 +508,50 @@ private fun propagateRealRow(
 private fun widen(residual: Double, margin: Double): Double =
     residual + margin + REAL_FBBT_ROUNDING_MARGIN * abs(residual)
 
-@Suppress("LongParameterList")
-private fun propagateNumericalIntRow(
-    coeffs: LongArray,
-    vars: IntArray,
-    bound: Long,
-    sign: Double,
-    b: MutableIntBounds,
-    absTol: Double,
-    relTol: Double,
-): Boolean = propagateNumericalLinearRow(
-    ints = vars,
-    intCoeffAt = { sign * coeffs[it].toDouble() },
-    reals = IntArray(0),
-    realCoeffAt = { 0.0 },
-    effBound = sign * bound.toDouble(),
-    b = b,
-    rLo = emptyDoubleArray(),
-    rUp = emptyDoubleArray(),
-    absTol = absTol,
-    relTol = relTol,
-)
-
-@Suppress("LongParameterList", "ReturnCount")
-private fun propagateNumericalRealRow(
-    f: Linear,
-    sign: Double,
-    b: MutableIntBounds,
-    rLo: DoubleArray,
-    rUp: DoubleArray,
-    absTol: Double,
-    relTol: Double,
-): Boolean {
-    val row = f.realConstants ?: return false
-    if (row.strict) return false
-    val ints = row.intCoefficients.sourceVariables(f.vars)
-    val reals = row.realCoefficients.sourceVariables(f.realVars)
-    return propagateNumericalLinearRow(
-        ints = ints,
-        intCoeffAt = { sign * row.intCoefficients.sourceAt(it) },
-        reals = reals,
-        realCoeffAt = { sign * row.realCoefficients.sourceAt(it) },
-        effBound = sign * row.bound,
-        b = b,
-        rLo = rLo,
-        rUp = rUp,
-        absTol = absTol,
-        relTol = relTol,
-    )
-}
-
 // Tolerance-widened binary64 FBBT: widens every implied bound by the row's equilibrated absolute slack,
 // relative activity slack (when bounded), and binary64 summation/division rounding so no tolerance-feasible
 // integer or real point is excluded.
-@Suppress("ReturnCount", "LoopWithTooManyJumpStatements", "CyclomaticComplexMethod", "LongMethod", "LongParameterList")
-private fun propagateNumericalLinearRow(
-    ints: IntArray,
-    intCoeffAt: (Int) -> Double,
-    reals: IntArray,
-    realCoeffAt: (Int) -> Double,
-    effBound: Double,
-    b: MutableIntBounds,
-    rLo: DoubleArray,
-    rUp: DoubleArray,
-    absTol: Double,
-    relTol: Double,
-): Boolean {
+@Suppress("ReturnCount", "LoopWithTooManyJumpStatements", "CyclomaticComplexMethod", "LongMethod")
+private fun propagateNumericalRow(row: MixedRowSide, absTol: Double, relTol: Double): Boolean {
+    val effBound = row.bound
     if (!effBound.isFinite()) return false
     if (relTol >= 1.0) return false
-    val terms = ints.size + reals.size
-    val intTermMax = if (relTol > 0.0) DoubleArray(ints.size) else emptyDoubleArray()
-    val realTermMax = if (relTol > 0.0) DoubleArray(reals.size) else emptyDoubleArray()
+    val terms = row.size
+    val termMaxima = if (relTol > 0.0) DoubleArray(terms) else emptyDoubleArray()
     var act = 0.0
     var mag = 0.0
     var maxAbsCoeff = 0.0
     var numInf = 0
-    var infInt = -1
-    var infReal = -1
+    var infIdx = -1
     var maxAbsSum = 0.0
     var numMaxInf = 0
-    var maxInfInt = -1
-    var maxInfReal = -1
-    for (k in ints.indices) {
-        val a = intCoeffAt(k)
+    var maxInfIdx = -1
+    for (k in 0 until terms) {
+        val a = row.coefficient(k)
         if (a == 0.0) continue
         if (!a.isFinite()) return false
         maxAbsCoeff = maxOf(maxAbsCoeff, abs(a))
-        val v = ints[k]
-        val open = if (a > 0.0) b.loOpen(v) else b.hiOpen(v)
-        if (open) {
-            numInf++
-            infInt = k
-            if (numInf > 1) return false
-        } else {
-            val m = a * (if (a > 0.0) b.loVal(v) else b.hiVal(v)).toDouble()
-            if (!m.isFinite()) return false
+        val m = a * row.least(k, a)
+        if (m.isFinite()) {
             act += m
             mag += abs(m)
-        }
-        if (relTol > 0.0) {
-            if (b.loOpen(v) || b.hiOpen(v)) {
-                numMaxInf++
-                maxInfInt = k
-                if (numMaxInf > 1) return false
-            } else {
-                val termMax = abs(a) * maxOf(abs(b.loVal(v).toDouble()), abs(b.hiVal(v).toDouble()))
-                if (!termMax.isFinite()) return false
-                intTermMax[k] = termMax
-                maxAbsSum += termMax
-            }
-        }
-    }
-    for (j in reals.indices) {
-        val c = realCoeffAt(j)
-        if (c == 0.0) continue
-        if (!c.isFinite()) return false
-        maxAbsCoeff = maxOf(maxAbsCoeff, abs(c))
-        val rv = reals[j]
-        val side = if (c > 0.0) rLo[rv] else rUp[rv]
-        val m = c * side
-        if (!m.isFinite()) {
-            numInf++
-            infReal = j
-            if (numInf > 1) return false
         } else {
-            act += m
-            mag += abs(m)
+            if (row.overflowed(k, a)) return false
+            numInf++
+            infIdx = k
+            if (numInf > 1) return false
         }
         if (relTol > 0.0) {
-            if (!rLo[rv].isFinite() || !rUp[rv].isFinite()) {
+            val lower = row.lower(k)
+            val upper = row.upper(k)
+            if (!lower.isFinite() || !upper.isFinite()) {
                 numMaxInf++
-                maxInfReal = j
+                maxInfIdx = k
                 if (numMaxInf > 1) return false
             } else {
-                val termMax = abs(c) * maxOf(abs(rLo[rv]), abs(rUp[rv]))
+                val termMax = abs(a) * maxOf(abs(lower), abs(upper))
                 if (!termMax.isFinite()) return false
-                realTermMax[j] = termMax
+                termMaxima[k] = termMax
                 maxAbsSum += termMax
             }
         }
@@ -650,88 +560,47 @@ private fun propagateNumericalLinearRow(
     val absSlack = absTol * maxOf(1.0, 2.0 * maxAbsCoeff)
     if (!absSlack.isFinite()) return false
 
-    // Outward-rounded sum of remaining terms' max-abs magnitudes. At most one term can exceed half of
+    // Outward-rounded sum of the other terms' max-abs magnitudes. At most one term can exceed half of
     // `maxAbsSum`, so rescanning directly when it does avoids catastrophic cancellation in O(terms) total.
-    fun otherMaxAbs(skipInt: Int, skipReal: Int, ownMax: Double): Double {
+    fun otherMaxAbs(skip: Int): Double {
         val factor = (terms + 4) * UNIT_ROUNDOFF
         if (numMaxInf > 0) {
             return maxAbsSum + factor * maxAbsSum + terms * Double.MIN_VALUE
         }
+        val ownMax = termMaxima[skip]
         if (ownMax <= 0.5 * maxAbsSum) {
             return maxOf(0.0, maxAbsSum - ownMax) + factor * maxAbsSum + terms * Double.MIN_VALUE
         }
         var sum = 0.0
-        for (i in intTermMax.indices) if (i != skipInt) sum += intTermMax[i]
-        for (i in realTermMax.indices) if (i != skipReal) sum += realTermMax[i]
+        for (i in termMaxima.indices) if (i != skip) sum += termMaxima[i]
         return sum + factor * sum + terms * Double.MIN_VALUE
     }
 
-    fun widenedRhs(res: Double, otherMax: Double?): Double {
+    fun widenedRhs(res: Double, otherMax: Double): Double {
         val roundErr = (terms + 4) * UNIT_ROUNDOFF * (mag + abs(effBound) + abs(res)) + terms * Double.MIN_VALUE
         val u1 = res + absSlack + roundErr
         if (relTol == 0.0) return u1
-        val maxOther = otherMax ?: return Double.NaN
         val u2 = res + relTol * abs(effBound) + roundErr
-        val baseU = res + relTol * maxOther + roundErr
+        val baseU = res + relTol * otherMax + roundErr
         val u3Raw = if (baseU >= 0.0) baseU / (1.0 - relTol) else baseU / (1.0 + relTol)
         val u3 = u3Raw + 4.0 * UNIT_ROUNDOFF * abs(u3Raw)
         return maxOf(u1, u2, u3)
     }
 
     var changed = false
-    for (k in ints.indices) {
-        if (b.crossed) break
-        val a = intCoeffAt(k)
-        if (a == 0.0) continue
-        val v = ints[k]
-        val own = if (numInf == 0) {
-            a * (if (a > 0.0) b.loVal(v) else b.hiVal(v)).toDouble()
-        } else if (infInt == k) {
-            0.0
-        } else {
-            continue
-        }
-        val otherMax = if (relTol == 0.0) {
-            0.0
-        } else if (numMaxInf == 0 || maxInfInt == k) {
-            otherMaxAbs(skipInt = k, skipReal = -1, ownMax = intTermMax[k])
-        } else {
-            continue
-        }
-        val rhs = widenedRhs(effBound - (act - own), otherMax)
+    for (k in 0 until terms) {
+        if (row.crossed) break
+        val a = row.coefficient(k)
+        if (a == 0.0 || (numInf > 0 && infIdx != k) || (numMaxInf > 0 && maxInfIdx != k)) continue
+        val own = if (numInf == 0) a * row.least(k, a) else 0.0
+        val rhs = widenedRhs(effBound - (act - own), if (relTol == 0.0) 0.0 else otherMaxAbs(k))
         if (!rhs.isFinite()) continue
         val raw = rhs / a
         if (!raw.isFinite()) continue
         val divErr = 4.0 * UNIT_ROUNDOFF * abs(raw) + Double.MIN_VALUE
         val cand = if (a > 0.0) raw + divErr else raw - divErr
-        if (!cand.isFinite() || abs(cand) >= REAL_FBBT_CANDIDATE_LIMIT) continue
-        if (b.tighten(v, a > 0.0, (if (a > 0.0) floor(cand) else ceil(cand)).toLong())) changed = true
-    }
-    for (j in reals.indices) {
-        if (b.crossed) break
-        val c = realCoeffAt(j)
-        if (c == 0.0) continue
-        val rv = reals[j]
-        val own = if (numInf == 0) {
-            c * (if (c > 0.0) rLo[rv] else rUp[rv])
-        } else if (infReal == j) {
-            0.0
-        } else {
-            continue
-        }
-        val otherMax = if (relTol == 0.0) {
-            0.0
-        } else if (numMaxInf == 0 || maxInfReal == j) {
-            otherMaxAbs(skipInt = -1, skipReal = j, ownMax = realTermMax[j])
-        } else {
-            continue
-        }
-        val rhs = widenedRhs(effBound - (act - own), otherMax)
-        if (!rhs.isFinite()) continue
-        val raw = rhs / c
-        if (!raw.isFinite()) continue
-        val divErr = 4.0 * UNIT_ROUNDOFF * abs(raw) + Double.MIN_VALUE
-        if (tightenReal(rLo, rUp, rv, c > 0.0, if (c > 0.0) raw + divErr else raw - divErr)) changed = true
+        if (row.isInteger(k) && (!cand.isFinite() || abs(cand) >= REAL_FBBT_CANDIDATE_LIMIT)) continue
+        if (row.tighten(k, a > 0.0, cand)) changed = true
     }
     return changed
 }
