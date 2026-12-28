@@ -18,7 +18,22 @@ import kotlin.test.assertTrue
 
 class NumericalSpatialBnbTest {
     @Test
-    fun `parallel spatial search needs both sides of a split before certifying a cosine minimum`() {
+    fun `parallel spatial search stops when the budget permits only the root`() {
+        val budget = NodeBudget(1)
+        val result = solveCosine(budget)
+        assertEquals(TerminationReason.BudgetExhausted, assertIs<BnbTerminal.Stopped>(result).reason)
+        assertTrue(budget.exhausted())
+    }
+
+    @Test
+    fun `parallel spatial search certifies the cosine minimum across a split`() {
+        val budget = NodeBudget(64)
+        val result = solveCosine(budget)
+        assertEquals(-1.0, assertIs<BnbTerminal.Optimal>(result).objective, 2e-3)
+        assertTrue(!budget.exhausted())
+    }
+
+    private fun solveCosine(budget: NodeBudget): BnbTerminal? {
         val graph = SpatialExpressionGraph(
             columns = listOf(
                 SpatialColumnSpec("x", BnbColumnKind.REAL, 0.0, 4.0),
@@ -35,20 +50,12 @@ class NumericalSpatialBnbTest {
             if (x !in 0.0..4.0 || abs(y - cos(x)) > 1e-6) SpatialWitnessOutcome.Rejected
             else SpatialWitnessOutcome.Accepted(y, null, sample)
         }
-
-        fun solve(budget: NodeBudget) = executionScope(3) { scope ->
+        return executionScope(3) { scope ->
             NumericalSpatialBnbSearch(
                 build, null, BacktrackParams(nodeBudget = budget), SolveStatsSink("spatial"),
                 SpatialBnbConfig(optimalityTolerance = OptimalityTolerance(SemanticRational.fromDouble(1e-3))),
                 checker, null, null, ExecutionControl.Never, scope = scope,
             ).use { it.runToEnd() }
         }
-
-        val short = NodeBudget(1)
-        assertEquals(TerminationReason.BudgetExhausted, assertIs<BnbTerminal.Stopped>(solve(short)).reason)
-        assertTrue(short.exhausted())
-        val full = NodeBudget(64)
-        assertEquals(-1.0, assertIs<BnbTerminal.Optimal>(solve(full)).objective, 2e-3)
-        assertTrue(!full.exhausted())
     }
 }
