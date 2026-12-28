@@ -337,7 +337,7 @@ internal object OpenTheoryPipeline {
             if (stop()) params.preparationStopReason(stop) else TerminationReason.BudgetExhausted)
         val prepared = preparedSource ?: model.preparedWithComponents(checkNotNull(selected),
             objective = values?.original, maximize = values?.maximize ?: false)
-        if (engine != FiniteEngine.LOCAL_SEARCH && engine != FiniteEngine.ALNS &&
+        if (!engine.isWitnessOnly &&
             prepared.componentPlan?.theoryPipeline == ProblemPipeline.UNSUPPORTED_OPEN
         ) {
             val independent = requireNotNull(prepared.factorProjections).independentOpenComponents(stop)

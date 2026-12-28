@@ -28,7 +28,6 @@ import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.withSourceSemantics
-import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.independentLayout
 import com.eignex.klause.solver.plan.objective
@@ -60,9 +59,7 @@ internal fun executeNumericalOpenLinear(
     val retained = params.copy(cancellation = params.cancellation.retainStop(), timeout = params.timeout.retainStop())
     val stop = retained.cancellation.includingStop(retained.timeout)
     val presolveStop = request.presolveCancellation.includingStop(stop)
-    val prepared = if (invocation.request.engine != FiniteEngine.LOCAL_SEARCH &&
-        invocation.request.engine != FiniteEngine.ALNS
-    ) {
+    val prepared = if (!invocation.request.engine.isWitnessOnly) {
         PresolvePipeline.prepareSource(
             problem = model,
             config = request.presolveConfig,
@@ -96,7 +93,7 @@ internal fun executeNumericalOpenLinear(
         linear?.quadratic == null &&
         linear?.hasNumericalAuxiliaries != true &&
         linear?.view?.source?.extensions.isNullOrEmpty() &&
-        invocation.request.engine != FiniteEngine.LOCAL_SEARCH && invocation.request.engine != FiniteEngine.ALNS
+        !invocation.request.engine.isWitnessOnly
     ) {
         val blocks = selection.projectBlocks(layout.groups, stop)
         val hasPositiveTolerance = invocation.source.semantics.effective.feasibilityTolerance?.isExact == false
@@ -176,7 +173,7 @@ private fun numericalLinearSearch(
     }
     fun incomplete(reason: TerminationReason) =
         incompleteOpenExecution(request.objective, reason).withSourceSemantics(semantics)
-    if (invocation.request.engine == FiniteEngine.LOCAL_SEARCH || invocation.request.engine == FiniteEngine.ALNS) {
+    if (invocation.request.engine.isWitnessOnly) {
         return incomplete(TerminationReason.Unsupported)
     }
     val rangedIndicators = linear?.view?.source?.extensions?.isNotEmpty() == true

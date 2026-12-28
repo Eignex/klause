@@ -46,8 +46,8 @@ internal fun OpenTheoryPipeline.execute(
 internal fun TranscendentalTheoryParams.supportsInvocation(engine: FiniteEngine, protectFiniteScope: Boolean): Boolean {
     val complete = strategy.backtrack
     val local = strategy.localSearch
-    val traversal = engine in setOf(FiniteEngine.BACKTRACK, FiniteEngine.FIXED, FiniteEngine.MIXED)
-    val heuristic = engine in setOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS, FiniteEngine.MIXED)
+    val traversal = !engine.isWitnessOnly
+    val heuristic = engine.usesLocalSearch
     if (complete.componentFactory != null || complete.toleranceCheck != null) return false
     if (traversal && complete.onEvent != null) return false
     if (protectFiniteScope && (traversal || engine == FiniteEngine.ALNS) && (

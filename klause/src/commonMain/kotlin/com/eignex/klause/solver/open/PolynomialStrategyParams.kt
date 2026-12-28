@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.plan.FiniteEngine
 
 /** Finite strategy controls for polynomial satisfaction and finite-objective optimization. */
 data class PolynomialStrategyParams(
@@ -22,4 +23,14 @@ data class PolynomialStrategyParams(
 
     // The allowance shared by every arm when the invocation sets none of its own.
     internal val nodeBudget: NodeBudget? get() = backtrack.nodeBudget ?: localSearch.nodeBudget
+
+    internal fun nodeBudget(engine: FiniteEngine): NodeBudget? =
+        if (engine.isWitnessOnly) localSearch.nodeBudget else nodeBudget
+
+    // The pins every arm of engine shares. A mixed run pins only what the invocation does.
+    internal fun assumptions(engine: FiniteEngine): Assumptions = when (engine) {
+        FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> backtrack.assumptions
+        FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS -> localSearch.assumptions
+        FiniteEngine.MIXED -> Assumptions.None
+    }.mergedWith(assumptions)
 }

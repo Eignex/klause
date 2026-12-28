@@ -167,7 +167,8 @@ internal class QuadraticIntegerOptimization(
     private val algebraic: AlgebraicArithmetic get() = relaxation.algebraic
     private lateinit var root: PolynomialCondition
     private val identity = ModelIdentity.of(plan.originalSource, objective)
-    private val scope = plan.quadraticEngineInvocation(objective, sense, quadraticAssumptions(controls, engine))
+    private val pinned = quadraticAssumptions(controls, engine)
+    private val scope = plan.quadraticEngineInvocation(objective, sense, pinned)
     private var relevantBooleans: Set<Int> = emptySet()
     private val sink = SolveStatsSink("quadratic-integer").also { it.start() }
     private var neighborhoodPoint: QuadraticIncumbent? = null
@@ -285,24 +286,13 @@ internal class QuadraticIntegerOptimization(
     override fun close() = runtime.close()
 
     private fun assumptions(): PolynomialCondition {
-        fun pins(local: Boolean): PolynomialCondition {
-            val worker = if (local) controls.strategy.localSearch.assumptions
-            else controls.strategy.backtrack.assumptions
-            val fixed = worker.mergedWith(controls.strategy.assumptions)
-            require(fixed.deductions.isEmpty) { "quadratic open integer assumptions require explicit pins" }
-            require(fixed.bools.keys.all { it in 0 until source.boolCount }) { "quadratic Boolean pin out of range" }
-            val integers = fixed.ints.map { (id, value) ->
-                require(id in source.integerCoordinates.indices) { "quadratic integer pin out of range" }
-                source.integerCoordinates[id] to BigFraction.ofLong(value)
-            }.toMap()
-            return PolynomialCondition(fixed.bools.toMap(), integers, integers)
-        }
-        val local = engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS
-        val selected = pins(local)
-        if (engine == FiniteEngine.MIXED) require(selected == pins(true)) {
-            "quadratic mixed workers require the same invocation assumptions"
-        }
-        return selected
+        require(pinned.deductions.isEmpty) { "quadratic open integer assumptions require explicit pins" }
+        require(pinned.bools.keys.all { it in 0 until source.boolCount }) { "quadratic Boolean pin out of range" }
+        val integers = pinned.ints.map { (id, value) ->
+            require(id in source.integerCoordinates.indices) { "quadratic integer pin out of range" }
+            source.integerCoordinates[id] to BigFraction.ofLong(value)
+        }.toMap()
+        return PolynomialCondition(pinned.bools.toMap(), integers, integers)
     }
 
     private fun complete(): QuadraticOptimizationResult {

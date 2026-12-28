@@ -626,5 +626,5 @@ internal fun quadraticAssumptions(params: PolynomialTheoryParams, engine: Finite
             "quadratic mixed workers require the same invocation assumptions"
         }
     }
-    return (if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) ls else cp).snapshot()
+    return (if (engine.isWitnessOnly) ls else cp).snapshot()
 }
