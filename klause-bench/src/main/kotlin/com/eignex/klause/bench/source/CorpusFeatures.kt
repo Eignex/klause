@@ -3,6 +3,7 @@ package com.eignex.klause.bench.source
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
+import com.eignex.klause.bench.catalog.untransformed
 import com.eignex.klause.bench.metric.InstanceClassifier
 import com.eignex.lab.bench.BenchInput
 import com.eignex.lab.bench.BenchInputRoot
@@ -111,12 +112,11 @@ internal object CommittedCorpusFeatures {
         inputs: List<BenchInput>,
         workspace: File? = runCatching { CorpusFetcher.workspaceRoot() }.getOrNull(),
     ): CorpusFeatureEntry? {
+        val unwrapped = ref.source.untransformed()
         if (ref.source is ProblemSource.MpsRelaxation) {
-            val unwrapped = unwrapSource(ref.source)
             val relPath = (unwrapped as? ProblemSource.External)?.relPath?.let(CorpusFiles::plainPath).orEmpty()
             return CorpusFeatureEntry(relPath, "arithmetic", "LP", setOf("mp-lp"))
         }
-        val unwrapped = unwrapSource(ref.source)
         val (collectionId, relPath) = when (unwrapped) {
             is ProblemSource.External -> unwrapped.collection.id to CorpusFiles.plainPath(unwrapped.relPath)
             else -> {
@@ -149,12 +149,6 @@ internal object CommittedCorpusFeatures {
             }
             .toList()
         return CorpusFeatureTable(id, entries)
-    }
-
-    private fun unwrapSource(source: ProblemSource): ProblemSource = when (source) {
-        is ProblemSource.MpsFeasibility -> unwrapSource(source.source)
-        is ProblemSource.MpsRelaxation -> unwrapSource(source.source)
-        else -> source
     }
 
     private fun capture(cache: File, workspace: File, selection: File) {
