@@ -1092,7 +1092,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
         }.first(usedNames::add)
         val term = atom(name, sort)
         if (sort !is SmtSort.Array) {
-            output.add(queryPosition ?: output.size, form2(ATOM_DECLARE_CONST, term.expression, sortSyntax(sort)))
+            output.add(queryPosition ?: output.size, form2(ATOM_DECLARE_CONST, term.expression, smtSortSyntax(sort)))
             queryPosition = queryPosition?.plus(1)
             privateBindings[name] = SmtReconstruction.Scalar(name, sort)
         }
@@ -1571,4 +1571,3 @@ private fun form2(head: SExpr, first: SExpr, second: SExpr): SExpr.SList = SExpr
 private fun form3(head: SExpr, first: SExpr, second: SExpr, third: SExpr): SExpr.SList =
     SExpr.SList(listOf(head, first, second, third))
 private fun assertion(expression: SExpr): SExpr.SList = form1(ATOM_ASSERT, expression)
-private fun sortSyntax(sort: SmtSort): SExpr = SExprReader(sort.toSmtLib()).readAll().single()

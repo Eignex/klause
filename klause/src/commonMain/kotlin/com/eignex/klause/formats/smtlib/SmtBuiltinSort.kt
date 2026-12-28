@@ -54,8 +54,10 @@ internal fun smtBuiltinIdentifierAtRank(identifier: SExpr, arguments: List<SmtSo
         smtForm("as", identifier, SExpr.Atom("Real"))
     } else identifier
 
-private fun numericSmtResult(arguments: List<SmtSort>): SmtSort? = when {
+internal fun numericSmtResult(arguments: List<SmtSort>): SmtSort? = when {
     arguments.any { it != SmtSort.Int && it != SmtSort.Real } -> null
     SmtSort.Real in arguments -> SmtSort.Real
     else -> SmtSort.Int
 }
+
+internal fun smtSortSyntax(sort: SmtSort): SExpr = SExprReader(sort.toSmtLib()).readAll().single()

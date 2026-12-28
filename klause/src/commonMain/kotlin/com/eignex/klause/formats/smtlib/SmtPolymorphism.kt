@@ -128,7 +128,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                             Value(SExpr.Atom("false"), sort), Value(SExpr.Atom("true"), sort))
                         else {
                             val name = freshName()
-                            declarations += smtForm("declare-const", SExpr.Atom(name), sortExpression(sort))
+                            declarations += smtForm("declare-const", SExpr.Atom(name), smtSortSyntax(sort))
                             listOf(Value(SExpr.Atom(name), sort))
                         }
                         val next = ArrayList<List<Value>>()
@@ -256,7 +256,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                             val identifier = if (datatype.kind == SmtTypedDatatypeKind.TESTER)
                                 smtForm("_", SExpr.Atom("is"), SExpr.Atom(datatype.name))
                             else SExpr.Atom(datatype.name)
-                            val qualified = smtForm("as", identifier, sortExpression(result))
+                            val qualified = smtForm("as", identifier, smtSortSyntax(result))
                             if (arguments.isEmpty()) qualified
                             else SExpr.SList(listOf(qualified) + arguments.map { it.expression })
                         } else if (node.operator.startsWith("literal:")) SExpr.Atom(head)
@@ -309,7 +309,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
             }
             val name = if (polymorphic) freshName() else declaration.name
             declarations += smtForm("declare-fun", SExpr.Atom(name),
-                SExpr.SList(parameters.map { sortExpression(it) }), sortExpression(result))
+                SExpr.SList(parameters.map(::smtSortSyntax)), smtSortSyntax(result))
             bindings += SmtSourceBinding(declaration, SmtReconstruction.Scalar(name, result), key = name)
             name
         }
@@ -409,6 +409,5 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
         "@klause.poly.${nextName++}"
     }.first(names::add)
 
-    private fun sortExpression(sort: SmtSort): SExpr = SExprReader(sort.toSmtLib()).readAll().single()
     private fun step() = cancellation.polynomialSourceCheckpoint(1)
 }

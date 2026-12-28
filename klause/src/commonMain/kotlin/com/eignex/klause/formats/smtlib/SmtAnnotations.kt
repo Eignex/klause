@@ -87,7 +87,7 @@ internal fun normalizeSmtSourceCommands(
                                     ?: smtUnsupported(":named requires a fresh symbol and a closed well-sorted term")
                                 normalized += SExpr.SList(listOf(SExpr.Atom("define-fun"), label,
                                     SExpr.SList(emptyList()),
-                                    SExprReader(sort.toSmtLib()).readAll().single(), body))
+                                    smtSortSyntax(sort), body))
                             }
                         }
                         values += body
