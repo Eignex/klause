@@ -285,10 +285,7 @@ internal object FinitePortfolioLpCapture {
                         }
                         var observed = request
                         if (limit > 0) {
-                            val attach = request.javaClass.methods.single {
-                                it.name.startsWith("withPortfolioLpQueryObserver") && it.parameterCount == 1
-                            }
-                            observed = attach.invoke(observed, observer) as SourceExecutionRequest
+                            observed = attachObserver(observed, "withPortfolioLpQueryObserver", observer)
                         }
                         if (captureGuidance) {
                             val guidanceObserver: (String, Any) -> Unit = { worker, observation ->
@@ -317,10 +314,7 @@ internal object FinitePortfolioLpCapture {
                                     guidanceObserverNs += System.nanoTime() - started
                                 }
                             }
-                            val attach = observed.javaClass.methods.single {
-                                it.name.startsWith("withPortfolioGuidanceObserver") && it.parameterCount == 1
-                            }
-                            observed = attach.invoke(observed, guidanceObserver) as SourceExecutionRequest
+                            observed = attachObserver(observed, "withPortfolioGuidanceObserver", guidanceObserver)
                         }
                         if (captureJoint) {
                             val jointObserver: (String, Long, Any) -> Unit = { worker, workerSeed, observation ->
@@ -334,19 +328,13 @@ internal object FinitePortfolioLpCapture {
                                     jointObserverNs += System.nanoTime() - started
                                 }
                             }
-                            val attach = observed.javaClass.methods.single {
-                                it.name.startsWith("withPortfolioJointRepairObserver") && it.parameterCount == 1
-                            }
-                            observed = attach.invoke(observed, jointObserver) as SourceExecutionRequest
+                            observed = attachObserver(observed, "withPortfolioJointRepairObserver", jointObserver)
                         }
                         if (rootPoints != null) {
                             val rootObserver: (String, Any) -> Unit = { worker, event ->
                                 rootPoints.observe(worker, event, System.nanoTime() - executionStarted)
                             }
-                            val attach = observed.javaClass.methods.single {
-                                it.name.startsWith("withPortfolioRootPointObserver") && it.parameterCount == 1
-                            }
-                            observed = attach.invoke(observed, rootObserver) as SourceExecutionRequest
+                            observed = attachObserver(observed, "withPortfolioRootPointObserver", rootObserver)
                         }
                         val result = SourceSetup.execute(observed, SourceExecutionCallbacks(
                             onLinearSourceIncumbent = { witness ->
@@ -991,6 +979,10 @@ internal object FinitePortfolioLpCapture {
             (get(model, "N") as Int).toLong() + (get(model, "M") as Int) > 8192) return null
         return call(query, "captureExactWithin", "finite-portfolio-query", 65_536, 1_048_576, 4096, stop) as ByteArray?
     }
+
+    internal fun attachObserver(request: SourceExecutionRequest, name: String, observer: Any): SourceExecutionRequest =
+        request.javaClass.methods.single { it.name.startsWith(name) && it.parameterCount == 1 }
+            .invoke(request, observer) as SourceExecutionRequest
 
     internal fun writeBasis(query: Any, file: File?): String? {
         if (file == null) return null

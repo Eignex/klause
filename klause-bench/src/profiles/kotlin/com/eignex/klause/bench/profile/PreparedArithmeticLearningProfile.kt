@@ -4,6 +4,7 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.bench.metric.InstalledBuild
 import com.eignex.klause.bench.metric.sha256
+import com.eignex.klause.bench.profile.NumericalResidualProfile.call
 import com.eignex.klause.bench.report.Reports
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.formats.flatzinc.parseFlatZinc
@@ -259,14 +260,10 @@ internal object PreparedArithmeticLearningProfile {
             .getConstructor(Int::class.javaPrimitiveType, Int::class.javaPrimitiveType).newInstance(maxEvents, maxWords)
 
         init {
-            trace.javaClass.getMethod("setCaptureFirstInteger", Boolean::class.javaPrimitiveType)
-                .invoke(trace, captureFirstInteger)
-            trace.javaClass.getMethod("setCaptureFirstPb", Boolean::class.javaPrimitiveType)
-                .invoke(trace, captureFirstPb)
-            trace.javaClass.getMethod("setCaptureFirstIntegerAttachment", Boolean::class.javaPrimitiveType)
-                .invoke(trace, captureFirstIntegerAttachment)
-            trace.javaClass.getMethod("setCaptureIntegerLineage", Boolean::class.javaPrimitiveType)
-                .invoke(trace, captureIntegerLineage)
+            call(trace, "setCaptureFirstInteger", captureFirstInteger)
+            call(trace, "setCaptureFirstPb", captureFirstPb)
+            call(trace, "setCaptureFirstIntegerAttachment", captureFirstIntegerAttachment)
+            call(trace, "setCaptureIntegerLineage", captureIntegerLineage)
             field.set(LivePropagationState.require(native), trace)
         }
 
@@ -287,24 +284,22 @@ internal object PreparedArithmeticLearningProfile {
             put("schemaVersion", 1)
             put("eventLimit", maxEvents)
             put("wordLimit", maxWords)
-            put("truncated", trace.javaClass.getMethod("getTruncated").invoke(trace) as Boolean)
-            put("truncationCause", trace.javaClass.getMethod("getTruncationCause").invoke(trace) as String?)
-            put("omittedPayloads", trace.javaClass.getMethod("getOmittedPayloads").invoke(trace) as Int)
-            put("focusedIntegerId", trace.javaClass.getMethod("getFocusedIntegerId").invoke(trace) as Int?)
-            put("focusedPbId", trace.javaClass.getMethod("getFocusedPbId").invoke(trace) as Int?)
+            put("truncated", call(trace, "getTruncated") as Boolean)
+            put("truncationCause", call(trace, "getTruncationCause") as String?)
+            put("omittedPayloads", call(trace, "getOmittedPayloads") as Int)
+            put("focusedIntegerId", call(trace, "getFocusedIntegerId") as Int?)
+            put("focusedPbId", call(trace, "getFocusedPbId") as Int?)
             for (name in listOf("discardedWindows", "discardedEvents", "discardedWords", "omittedObservations",
                 "overflowedWindows")) {
-                val getter = "get" + name.replaceFirstChar { it.uppercase() }
-                put(name, trace.javaClass.getMethod(getter).invoke(trace) as Long)
+                put(name, call(trace, "get" + name.replaceFirstChar { it.uppercase() }) as Long)
             }
-            put("words", trace.javaClass.getMethod("getWords").invoke(trace) as Int)
+            put("words", call(trace, "getWords") as Int)
             put("events", buildJsonArray {
-                for (event in trace.javaClass.getMethod("getEvents").invoke(trace) as List<*>) {
+                for (event in call(trace, "getEvents") as List<*>) {
                     requireNotNull(event)
                     add(buildJsonObject {
-                        put("kind", event.javaClass.getMethod("getKind").invoke(event) as String)
-                        put("data", JsonArray((event.javaClass.getMethod("getData").invoke(event) as LongArray)
-                            .map(::JsonPrimitive)))
+                        put("kind", call(event, "getKind") as String)
+                        put("data", JsonArray((call(event, "getData") as LongArray).map(::JsonPrimitive)))
                     })
                 }
             })
