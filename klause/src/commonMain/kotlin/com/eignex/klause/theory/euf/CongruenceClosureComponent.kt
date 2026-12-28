@@ -54,7 +54,8 @@ class CongruenceClosureComponent : SearchComponent {
     private val lateEqWatches = ArrayList<LateEqWatch>()
     private val pendingRecheckWatches = IntArrayList()
 
-    private val activeDiseqs = ArrayList<ActiveDiseq>()
+    // The activation's undo record carries both the watch index and its original decision level.
+    private val diseqActivations = IntArrayList()
     private val unconditionalEqualities = ArrayList<UnconditionalEdge>()
 
     // Distinct interpreted constants per group: if two distinct terms in the same group merge, conflict.
@@ -250,7 +251,7 @@ class CongruenceClosureComponent : SearchComponent {
         val lits = IntHashSet()
         val diseq = findActiveDisequality(a, b)
         val (sideOfA, sideOfB) = if (diseq != null) {
-            lits.add(diseq.literal xor 1)
+            lits.add(diseq.literal)
             if (cc.find(diseq.lhs) == cc.find(a)) diseq.lhs to diseq.rhs else diseq.rhs to diseq.lhs
         } else {
             findDistinctConflictPair(a, b) ?: return null
@@ -295,9 +296,10 @@ class CongruenceClosureComponent : SearchComponent {
     }
 
     internal fun forEachActiveDisequality(action: (lhs: Int, rhs: Int, level: Int) -> Unit) {
-        for (i in 0 until activeDiseqs.size) {
-            val diseq = activeDiseqs[i]
-            action(diseq.lhs, diseq.rhs, diseq.level)
+        for (i in 0 until diseqActivations.size) {
+            val activation = diseqActivations[i]
+            val watch = eqWatches[watchUndoC[activation]]
+            action(watch.lhs, watch.rhs, watchUndoLevel[activation])
         }
     }
 
@@ -348,6 +350,8 @@ class CongruenceClosureComponent : SearchComponent {
                 WATCH_UNDO_EQ_MERGE -> eqWatchesByRep[watchUndoA[top]].truncateTo(watchUndoB[top])
 
                 WATCH_UNDO_DISEQ_ADD -> {
+                    eqWatches[watchUndoC[top]].diseqActive = false
+                    diseqActivations.truncateTo(diseqActivations.size - 1)
                     val repR = watchUndoB[top]
                     val repL = watchUndoA[top]
                     diseqsByRep[repR].truncateTo(diseqsByRep[repR].size - 1)
@@ -394,10 +398,6 @@ class CongruenceClosureComponent : SearchComponent {
             watchUndoC.truncateTo(newUndoSize)
             watchUndoD.truncateTo(newUndoSize)
             watchUndoE.truncateTo(newUndoSize)
-        }
-        while (activeDiseqs.isNotEmpty() && activeDiseqs.last().level > decisionLevel) {
-            val popped = activeDiseqs.removeAt(activeDiseqs.lastIndex)
-            if (popped.watchIndex >= 0) eqWatches[popped.watchIndex].diseqActive = false
         }
         if (cc.currentLevel > decisionLevel) cc.retract(decisionLevel)
         if (unconditionalEqualities.isNotEmpty()) {
@@ -526,13 +526,7 @@ class CongruenceClosureComponent : SearchComponent {
             cc.enqueueEquality(watch.lhs, watch.rhs, watch.literal)
             context.requestPropagation()
         } else if (watch.reified) {
-            val conflict = assertDisequality(
-                watch.lhs,
-                watch.rhs,
-                watch.literal xor 1,
-                context.decisionLevel,
-                watchIndex,
-            )
+            val conflict = assertDisequality(watchIndex, context.decisionLevel)
             if (conflict != null) pendingConflict = conflict
             context.requestPropagation()
         }
@@ -568,13 +562,7 @@ class CongruenceClosureComponent : SearchComponent {
             }
         } else if (watch.reified) {
             if (!watch.diseqActive) {
-                val conflict = assertDisequality(
-                    watch.lhs,
-                    watch.rhs,
-                    watch.literal xor 1,
-                    context.decisionLevel,
-                    watchIndex,
-                )
+                val conflict = assertDisequality(watchIndex, context.decisionLevel)
                 if (conflict != null) {
                     pendingConflict = conflict
                     return false
@@ -584,28 +572,21 @@ class CongruenceClosureComponent : SearchComponent {
         return true
     }
 
-    private fun assertDisequality(
-        lhs: Int,
-        rhs: Int,
-        literal: Int,
-        level: Int,
-        watchIndex: Int = -1,
-    ): SearchExplanation? {
+    private fun assertDisequality(watchIndex: Int, level: Int): SearchExplanation? {
+        val watch = eqWatches[watchIndex]
+        val lhs = watch.lhs
+        val rhs = watch.rhs
         if (cc.areEqual(lhs, rhs)) {
-            return buildDiseqConflict(lhs, rhs, literal)
+            return buildDiseqConflict(watch)
         }
-        if (watchIndex >= 0) {
-            val watch = eqWatches[watchIndex]
-            if (watch.diseqActive) return null
-            watch.diseqActive = true
-        }
-        val index = activeDiseqs.size
-        activeDiseqs.add(ActiveDiseq(lhs, rhs, literal, level, watchIndex))
+        if (watch.diseqActive) return null
+        watch.diseqActive = true
         val repL = cc.find(lhs)
         val repR = cc.find(rhs)
-        diseqsByRep[repL].add(index)
-        diseqsByRep[repR].add(index)
-        pushWatchUndo(level, WATCH_UNDO_DISEQ_ADD, repL, repR)
+        diseqsByRep[repL].add(watchIndex)
+        diseqsByRep[repR].add(watchIndex)
+        diseqActivations.add(watchUndoLevel.size)
+        pushWatchUndo(level, WATCH_UNDO_DISEQ_ADD, repL, repR, watchIndex)
         for (i in 0 until diseqListeners.size) diseqListeners[i](lhs, rhs, level)
         return null
     }
@@ -640,9 +621,9 @@ class CongruenceClosureComponent : SearchComponent {
             val oldDiseqSizeB = diseqsB.size
             for (i in 0 until diseqsA.size) {
                 val idx = diseqsA[i]
-                val diseq = activeDiseqs[idx]
+                val diseq = eqWatches[idx]
                 if (cc.areEqual(diseq.lhs, diseq.rhs)) {
-                    pendingConflict = buildDiseqConflict(diseq.lhs, diseq.rhs, diseq.literal)
+                    pendingConflict = buildDiseqConflict(diseq)
                     diseqsB.truncateTo(oldDiseqSizeB)
                     return false
                 }
@@ -698,13 +679,12 @@ class CongruenceClosureComponent : SearchComponent {
         watchUndoE.add(e)
     }
 
-    private fun buildDiseqConflict(lhs: Int, rhs: Int, diseqLiteral: Int): SearchExplanation {
-        val eqProof = cc.explainEquality(lhs, rhs, ::chargeContext) ?: IntArray(0)
-        val negDiseq = diseqLiteral xor 1
+    private fun buildDiseqConflict(watch: EqualityWatch): SearchExplanation {
+        val eqProof = cc.explainEquality(watch.lhs, watch.rhs, ::chargeContext) ?: IntArray(0)
         for (lit in eqProof) {
-            if (lit == negDiseq) return SearchExplanation(eqProof)
+            if (lit == watch.literal) return SearchExplanation(eqProof)
         }
-        return SearchExplanation(eqProof + negDiseq)
+        return SearchExplanation(eqProof + watch.literal)
     }
 
     private fun queuePropagation(literal: Int, lhs: Int, rhs: Int) {
@@ -731,7 +711,7 @@ class CongruenceClosureComponent : SearchComponent {
             if (literal == watch.literal) {
                 cc.enqueueEquality(watch.lhs, watch.rhs, watch.literal)
             } else if (watch.reified && literal == (watch.literal xor 1)) {
-                val conflict = assertDisequality(watch.lhs, watch.rhs, literal, level, watchIndex)
+                val conflict = assertDisequality(watchIndex, level)
                 if (conflict != null) return conflict
             }
         }
@@ -769,13 +749,13 @@ class CongruenceClosureComponent : SearchComponent {
         return ComponentResult.Consistent
     }
 
-    private fun findActiveDisequality(a: Int, b: Int): ActiveDiseq? {
+    private fun findActiveDisequality(a: Int, b: Int): EqualityWatch? {
         val repA = cc.find(a)
         val repB = cc.find(b)
         if (repA == repB) return null
         val list = if (diseqsByRep[repA].size <= diseqsByRep[repB].size) diseqsByRep[repA] else diseqsByRep[repB]
         for (i in 0 until list.size) {
-            val diseq = activeDiseqs[list[i]]
+            val diseq = eqWatches[list[i]]
             val dl = cc.find(diseq.lhs)
             val dr = cc.find(diseq.rhs)
             if ((dl == repA && dr == repB) || (dl == repB && dr == repA)) return diseq
@@ -810,13 +790,6 @@ class CongruenceClosureComponent : SearchComponent {
     )
     private class LateEqWatch(val watchIndex: Int, override var minSeenLevel: Int) : LateEntry
     private class LateDistinct(val term: Int, val group: Int, override var minSeenLevel: Int) : LateEntry
-    private data class ActiveDiseq(
-        val lhs: Int,
-        val rhs: Int,
-        val literal: Int,
-        val level: Int,
-        val watchIndex: Int = -1,
-    )
     private class UnconditionalEdge(val lhs: Int, val rhs: Int, var appliedLevel: Int)
 
     private companion object {
