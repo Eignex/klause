@@ -8,7 +8,6 @@ import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.util.stoppedAfter
-import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TWO
@@ -116,10 +115,7 @@ internal object AnytimeCounter {
         config: ExactCountConfig,
         budget: CountCheckBudget,
     ): Sequence<ExactCountInterval> = sequence {
-        val boolVars = config.samplingSet?.distinct()?.toIntArray()
-            ?: if (config.intSamplingSet == null) problem.allBoolVars() else emptyIntArray()
-        val intVars = config.intSamplingSet?.distinct()?.toIntArray()
-            ?: if (config.samplingSet == null) IntArray(problem.numIntVars) { it } else emptyIntArray()
+        val (boolVars, intVars) = problem.countedVars(config.samplingSet, config.intSamplingSet)
         val depth = boolVars.size + intVars.size
         val (exactFromDepth, suffixTail) = buildSuffixTail(problem, boolVars, intVars, depth)
 

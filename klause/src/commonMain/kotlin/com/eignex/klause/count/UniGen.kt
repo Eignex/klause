@@ -52,7 +52,7 @@ internal object UniGen {
         // Gate on the bounded enumeration, not the lossy estimate: a capped set is a search-order-biased
         // truncation, so it falls through to hashing.
         if (count <= hiThresh) {
-            val all = cellCount(ctx, hashes = emptyList(), cap = hiThresh, cancellation = cancellation)
+            val all = ctx.countCell(hashes = emptyList(), cap = hiThresh, cancellation = cancellation)
             if (all.complete) {
                 if (all.representatives.isEmpty()) return@sequence
                 while (true) {
@@ -114,7 +114,7 @@ internal object UniGen {
                     val next = family.drawNext(cancellation) ?: return DrawOutcome.Rejected
                     drawnHashes.add(next)
                 }
-                val cell = cellCount(ctx, drawnHashes.subList(0, m), cap = hiThresh, cancellation = cancellation)
+                val cell = ctx.countCell(drawnHashes.subList(0, m), cap = hiThresh, cancellation = cancellation)
                 // Every hash family has the same zero-hash cell in this conditioned projection.
                 if (m == 0 && cell.capped) unhashedOverCap = true
                 if (cell.complete && cell.count in loThresh..hiThresh) {

@@ -1,9 +1,8 @@
 package com.eignex.klause.count
 
-import com.eignex.klause.factor.bool.Xor
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Sample
-import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.arrays.emptyIntArray
 
 // count is the number of distinct projections observed, capped at cap + 1; capped means more than cap were found.
 // complete means enumeration certified exhaustion; otherwise the count is only a lower bound. indeterminate marks a
@@ -17,11 +16,12 @@ internal data class CellResult(
     val indeterminate: Boolean = false,
 )
 
-internal fun cellCount(
-    ctx: CellContext,
-    hashes: List<Xor>,
-    cap: Int,
-    cancellation: ExecutionControl = ExecutionControl.Never,
-): CellResult = ctx.countCell(hashes, cap, cancellation = cancellation)
-
 internal fun Problem.allBoolVars(): IntArray = IntArray(numBoolVars) { it }
+
+// Both sets null projects over every variable; a set given alone projects over its own kind only.
+internal fun Problem.countedVars(boolSet: IntArray?, intSet: IntArray?): Pair<IntArray, IntArray> =
+    if (boolSet == null && intSet == null) {
+        allBoolVars() to IntArray(numIntVars) { it }
+    } else {
+        (boolSet?.distinct()?.toIntArray() ?: emptyIntArray()) to (intSet?.distinct()?.toIntArray() ?: emptyIntArray())
+    }
