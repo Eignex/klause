@@ -19,6 +19,7 @@ import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.qfnra.QfNraReason
 import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.theory.qfnra.QfNraStats
+import com.eignex.klause.theory.qfnra.tighten
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
@@ -223,14 +224,8 @@ internal class NonlinearIntegerCursor(
             val upper = condition.upper.toMutableMap()
             for (id in coordinates) {
                 arithmetic.step()
-                bounds.lower[id]?.let {
-                    val bound = it.ceil()
-                    if (lower[id]?.let { previous -> bound > previous } != false) lower[id] = bound
-                }
-                bounds.upper[id]?.let {
-                    val bound = it.floor()
-                    if (upper[id]?.let { previous -> bound < previous } != false) upper[id] = bound
-                }
+                bounds.lower[id]?.let { lower.tighten(id, it.ceil(), upper = false) }
+                bounds.upper[id]?.let { upper.tighten(id, it.floor(), upper = true) }
             }
             condition = PolynomialCondition(condition.bools, lower, upper)
             if (condition.lower.any { (id, value) -> condition.upper[id]?.let { it < value } == true }) {
@@ -565,16 +560,15 @@ internal class NonlinearIntegerCursor(
     }
 
     private fun conditioned(fixed: Map<Int, BigFraction>): PolynomialCondition {
-        fun intersect(bounds: Map<Int, BigFraction>, lower: Boolean): Map<Int, BigFraction> {
+        fun intersect(bounds: Map<Int, BigFraction>, upper: Boolean): Map<Int, BigFraction> {
             val merged = bounds.toMutableMap()
             for ((id, value) in fixed) {
                 arithmetic.step()
-                val bound = merged[id]
-                merged[id] = if (bound == null || if (lower) value > bound else value < bound) value else bound
+                merged.tighten(id, value, upper)
             }
             return merged
         }
-        return PolynomialCondition(condition.bools, intersect(condition.lower, true), intersect(condition.upper, false))
+        return PolynomialCondition(condition.bools, intersect(condition.lower, false), intersect(condition.upper, true))
     }
 
     private fun integral(assignment: QfNraAssignment): Boolean = coordinates.all {

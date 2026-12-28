@@ -24,6 +24,7 @@ import com.eignex.klause.theory.qfnra.QfNraAssignment
 import com.eignex.klause.theory.qfnra.QfNraParams
 import com.eignex.klause.theory.qfnra.polynomialPointFixings
 import com.eignex.klause.theory.qfnra.preparePolynomialObjectiveImage
+import com.eignex.klause.theory.qfnra.tighten
 import com.eignex.klause.theory.qfnra.tryConvexPolynomialOptimum
 import com.eignex.klause.theory.qfnra.tryPolynomialIntegerRecession
 import com.eignex.klause.util.AlgebraicReal
@@ -141,8 +142,8 @@ internal fun <R : Any> boundQuadraticCondition(
             val upper = proposed.upper.toMutableMap()
             for ((id, value) in pointFixings.under(proposed.bools, arithmetic::step)) {
                 arithmetic.step()
-                lower[id] = lower[id]?.let { if (it > value) it else value } ?: value
-                upper[id] = upper[id]?.let { if (it < value) it else value } ?: value
+                lower.tighten(id, value, upper = false)
+                upper.tighten(id, value, upper = true)
             }
             val condition = PolynomialCondition(proposed.bools, lower, upper)
             fun proof(bound: SourceDerivation) =

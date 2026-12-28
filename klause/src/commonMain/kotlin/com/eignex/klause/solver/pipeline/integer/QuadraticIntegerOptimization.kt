@@ -66,6 +66,7 @@ import com.eignex.klause.theory.qfnia.integerBounds
 import com.eignex.klause.theory.qfnia.integerSeeds
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraAssignment
+import com.eignex.klause.theory.qfnra.tighten
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
@@ -507,16 +508,15 @@ internal class QuadraticIntegerOptimization(
     private fun intersect(
         condition: PolynomialCondition, lower: Map<Int, BigFraction>, upper: Map<Int, BigFraction>,
     ): PolynomialCondition {
-        fun merge(existing: Map<Int, BigFraction>, added: Map<Int, BigFraction>, minimum: Boolean) =
+        fun merge(existing: Map<Int, BigFraction>, added: Map<Int, BigFraction>, isUpper: Boolean) =
             existing.toMutableMap().also { bounds ->
                 for ((id, value) in added) {
                     relaxation.arithmetic.step()
-                    val old = bounds[id]
-                    if (old == null || if (minimum) value > old else value < old) bounds[id] = value
+                    bounds.tighten(id, value, isUpper)
                 }
             }
         return PolynomialCondition(
-            condition.bools, merge(condition.lower, lower, true), merge(condition.upper, upper, false),
+            condition.bools, merge(condition.lower, lower, false), merge(condition.upper, upper, true),
         )
     }
 

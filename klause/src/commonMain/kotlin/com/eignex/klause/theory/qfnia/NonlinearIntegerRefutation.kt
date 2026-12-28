@@ -8,6 +8,7 @@ import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.theory.qfnra.PolynomialAtom
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PureIntegerAtomTightening
+import com.eignex.klause.theory.qfnra.tighten
 import com.eignex.klause.theory.qfnra.tightenPureIntegerAtom
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -428,14 +429,8 @@ internal fun refuteFastNonlinearIntegerRegion(
     } else {
         val nextLo = condition.lower.toMutableMap()
         val nextHi = condition.upper.toMutableMap()
-        for ((coord, bound) in cheap.lower) {
-            val frac = BigFraction.of(bound, BIG_ONE)
-            if (nextLo[coord]?.let { frac > it } != false) nextLo[coord] = frac
-        }
-        for ((coord, bound) in cheap.upper) {
-            val frac = BigFraction.of(bound, BIG_ONE)
-            if (nextHi[coord]?.let { frac < it } != false) nextHi[coord] = frac
-        }
+        for ((coord, bound) in cheap.lower) nextLo.tighten(coord, BigFraction.of(bound, BIG_ONE), upper = false)
+        for ((coord, bound) in cheap.upper) nextHi.tighten(coord, BigFraction.of(bound, BIG_ONE), upper = true)
         PolynomialCondition(condition.bools, nextLo, nextHi)
     }
     return refuteFastIntegerCongruence(atoms, integerCoordinates, effectiveCondition, arithmetic)
