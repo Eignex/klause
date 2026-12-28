@@ -29,6 +29,10 @@ internal class MutableIntObjectIndex<V : Any> {
     val primitiveCapacityBytes: Long get() = 12L + size * 4L + (size - 1).coerceAtLeast(0) * 8L
     val referenceCapacity: Long get() = 1L + size * 3L + (size - 1).coerceAtLeast(0) * 3L
 
+    // Bounds the work of inserting [key], for callers that reserve it first.
+    fun insertionWork(key: Int): Long =
+        if (size == 0) 8L else (Int.SIZE_BITS - key.countLeadingZeroBits()) * 2L + 18L
+
     operator fun get(key: Int): V? {
         lastWork = 0L
         return closest(key)?.takeIf { it.key == key }?.value

@@ -8,17 +8,15 @@ internal open class LearnedPolicyRows(
     private val retiredFlag: Int,
     private val objectColumns: Boolean,
 ) {
-    private class Page(capacity: Int, columns: Int, objectColumns: Boolean) {
+    private class Page(capacity: Int, columns: Int, objectColumns: Boolean) : DirectoryPage<Page>() {
         var values = IntArray(capacity * columns)
         var admissions = LongArray(capacity)
         var propagators: Array<LearnedPropagator?>? = if (objectColumns) arrayOfNulls(capacity) else null
         var payloads: Array<Any?>? = if (objectColumns) arrayOfNulls(capacity) else null
         var retained = 0
         var pending = 0
-        var queued = 0
-        var slot: MutableIntObjectIndex.Slot<Page>? = null
         var nextRetired: Page? = null
-        var nextEmpty: Page? = null
+        override val occupied: Boolean get() = retained != 0
         val bytes: Long get() = values.size.toLong() * Int.SIZE_BYTES + admissions.size.toLong() * Long.SIZE_BYTES
         val capacity: Int get() = admissions.size
     }
@@ -36,8 +34,7 @@ internal open class LearnedPolicyRows(
     private var chunkPages = IntArray(1)
     private var retiredHead: Page? = null
     private var retiredTail: Page? = null
-    private var emptyHead: Page? = null
-    private var emptyTail: Page? = null
+    private val emptied = EmptyPages(::unlink)
     var size = 0
         private set
     private val rowBytes: Long get() = columns.toLong() * Int.SIZE_BYTES + Long.SIZE_BYTES
@@ -97,8 +94,8 @@ internal open class LearnedPolicyRows(
     }
 
     private fun allocationWork(page: Page?, required: Int): Long = when {
-        page == null -> capacityFor(required) * rowWork * 2L + 8L
-        required > page.capacity -> capacityFor(required) * rowWork * 2L + page.bytes / Int.SIZE_BYTES +
+        page == null -> pageCapacityFor(required) * rowWork * 2L + 8L
+        required > page.capacity -> pageCapacityFor(required) * rowWork * 2L + page.bytes / Int.SIZE_BYTES +
             (if (objectColumns) page.capacity * 2L else 0L) + 8L
         else -> 0L
     }
@@ -107,8 +104,8 @@ internal open class LearnedPolicyRows(
         get() {
             val index = size ushr PAGE_SHIFT
             val page = pageAt(index)
-            val insertion = if (index == 0 || page != null) 0L else tableInstallWork(index) +
-                if (directory.size == 0) 8L else (Int.SIZE_BITS - index.countLeadingZeroBits()) * 2L + 18L
+            val insertion =
+                if (index == 0 || page != null) 0L else tableInstallWork(index) + directory.insertionWork(index)
             return (if (objectColumns) 9L else 7L) + insertion + allocationWork(page, (size and PAGE_MASK) + 1)
         }
 
@@ -116,7 +113,7 @@ internal open class LearnedPolicyRows(
         val page = pageAt(index)
         allocated(allocationWork(page, required))
         if (page == null) {
-            val created = Page(capacityFor(required), columns, objectColumns)
+            val created = Page(pageCapacityFor(required), columns, objectColumns)
             if (index == 0) primary = created else {
                 created.slot = directory.getOrPutSlot(index) { created }
                 allocated(directory.lastWork + tableInstallWork(index))
@@ -124,7 +121,7 @@ internal open class LearnedPolicyRows(
             }
             return created
         }
-        if (required > page.capacity) resize(page, capacityFor(required))
+        if (required > page.capacity) resize(page, pageCapacityFor(required))
         return page
     }
 
@@ -262,34 +259,15 @@ internal open class LearnedPolicyRows(
         }
         page.retained = 0
         page.pending = 0
-        if (page.queued != 0) return
-        page.queued = 1
-        if (emptyTail == null) emptyHead = page else checkNotNull(emptyTail).nextEmpty = page
-        emptyTail = page
+        emptied.add(page)
     }
 
-    private fun unlinkingWork(page: Page): Long = when {
-        page.retained != 0 -> 8L
-        page.slot == null -> 12L
-        else -> 24L
-    }
+    fun sweepDirectory(active: ReclamationPreparation) = emptied.drain({
+        active.visit(it)
+        active.visit(0L)
+    }, active::advanced)
 
-    fun sweepDirectory(active: ReclamationPreparation) {
-        while (true) {
-            val page = emptyHead ?: return
-            active.visit(unlinkingWork(page))
-            active.visit(0L)
-            unlinkEmpty(page)
-            active.advanced()
-        }
-    }
-
-    private fun unlinkEmpty(page: Page) {
-        emptyHead = page.nextEmpty
-        if (emptyHead == null) emptyTail = null
-        page.nextEmpty = null
-        page.queued = 0
-        if (page.retained != 0) return
+    private fun unlink(page: Page) {
         val slot = page.slot
         if (slot == null) {
             check(primary === page)
@@ -360,11 +338,7 @@ internal open class LearnedPolicyRows(
             work += 8L
             pending = next
         }
-        while (emptyHead != null) {
-            val page = checkNotNull(emptyHead)
-            work += unlinkingWork(page)
-            unlinkEmpty(page)
-        }
+        emptied.drain({ work += it })
         size = count
         return work
     }
@@ -391,6 +365,5 @@ internal open class LearnedPolicyRows(
         const val PAGE_SHIFT = 4
         const val PAGE_SIZE = 1 shl PAGE_SHIFT
         const val PAGE_MASK = PAGE_SIZE - 1
-        fun capacityFor(required: Int): Int = 1 shl (Int.SIZE_BITS - (required - 1).countLeadingZeroBits())
     }
 }
