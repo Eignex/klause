@@ -2,6 +2,7 @@ package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.PolynomialSourceInterrupted
+import com.eignex.klause.lowering.constantLit
 import com.eignex.klause.lowering.trueLit
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.lowering.tseitinIff
@@ -38,11 +39,11 @@ private fun Compiler.Builder.reifyLogical(literals: List<Int>, conjunction: Bool
             if (value == !conjunction) return literal
             if (value == conjunction) continue
         }
-        if (Lit.negate(literal) in kept) return if (conjunction) Lit.negate(trueLit()) else trueLit()
+        if (Lit.negate(literal) in kept) return constantLit(!conjunction)
         kept += literal
     }
     return when (kept.size) {
-        0 -> if (conjunction) trueLit() else Lit.negate(trueLit())
+        0 -> constantLit(conjunction)
         1 -> kept.single()
         else -> if (conjunction) tseitinAnd(kept.toList()) else tseitinOr(kept.toList())
     }

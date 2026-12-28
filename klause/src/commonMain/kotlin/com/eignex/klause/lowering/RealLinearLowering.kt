@@ -4,6 +4,7 @@ import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.holds
 import com.eignex.util.arrays.emptyDoubleArray
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BigFraction
@@ -15,33 +16,10 @@ internal fun CnfLowering.reifyRealLinear(
     bound: Double,
     strict: Boolean = false,
 ): Int {
-    if (variables.isEmpty()) {
-        val holds = when (op) {
-            LinearOp.LE -> if (strict) 0.0 < bound else 0.0 <= bound
-            LinearOp.GE -> if (strict) 0.0 > bound else 0.0 >= bound
-            LinearOp.EQ -> 0.0 == bound
-            LinearOp.NE -> 0.0 != bound
-        }
-        return if (holds) trueLit() else Lit.negate(trueLit())
-    }
-    return when (op) {
-        LinearOp.EQ -> tseitinAnd(
-            listOf(
-                reifyRealLinear(coefficients, variables, LinearOp.LE, bound),
-                reifyRealLinear(coefficients, variables, LinearOp.GE, bound),
-            ),
-        )
-
-        LinearOp.NE -> Lit.negate(reifyRealLinear(coefficients, variables, LinearOp.EQ, bound))
-
-        LinearOp.LE, LinearOp.GE -> {
-            val aux = newBool()
-            val auxLit = Lit.make(aux, true)
-            factors.add(
-                Linear.reified(auxLit, emptyIntArray(), emptyDoubleArray(), variables, coefficients, op, bound, strict),
-            )
-            auxLit
-        }
+    // Adding zero turns -0.0 into 0.0, which compareTo tells apart.
+    if (variables.isEmpty()) return constantLit(op.holds(0.0.compareTo(bound + 0.0), strict))
+    return reifyRealRelation(op, strict) { lit, side, strictSide ->
+        Linear.reified(lit, emptyIntArray(), emptyDoubleArray(), variables, coefficients, side, bound, strictSide)
     }
 }
 
@@ -53,35 +31,28 @@ internal fun CnfLowering.reifyExactRealLinear(
     strict: Boolean = false,
 ): Int {
     if (variables.isEmpty() || coefficients.all { it.isZero }) {
-        val holds = when (op) {
-            LinearOp.LE -> if (strict) BigFraction.ZERO < bound else BigFraction.ZERO <= bound
-            LinearOp.GE -> if (strict) BigFraction.ZERO > bound else BigFraction.ZERO >= bound
-            LinearOp.EQ -> BigFraction.ZERO == bound
-            LinearOp.NE -> BigFraction.ZERO != bound
-        }
-        return if (holds) trueLit() else Lit.negate(trueLit())
+        return constantLit(op.holds(BigFraction.ZERO.compareTo(bound), strict))
     }
-    return when (op) {
-        LinearOp.EQ -> tseitinAnd(
-            listOf(
-                reifyExactRealLinear(coefficients, variables, LinearOp.LE, bound),
-                reifyExactRealLinear(coefficients, variables, LinearOp.GE, bound),
-            ),
+    return reifyRealRelation(op, strict) { lit, side, strictSide ->
+        val refs = IntArray(variables.size) { Term.ofRealVar(variables[it]) }
+        Linear.exact(
+            refs, coefficients, side, bound, strictSide,
+            reification = Linear.Reification.EQUIVALENT, activatorLit = lit,
         )
-
-        LinearOp.NE -> Lit.negate(reifyExactRealLinear(coefficients, variables, LinearOp.EQ, bound))
-
-        LinearOp.LE, LinearOp.GE -> {
-            val aux = newBool()
-            val auxLit = Lit.make(aux, true)
-            val refs = IntArray(variables.size) { Term.ofRealVar(variables[it]) }
-            factors.add(
-                Linear.exact(
-                    refs, coefficients, op, bound, strict,
-                    reification = Linear.Reification.EQUIVALENT, activatorLit = auxLit,
-                ),
-            )
-            auxLit
-        }
     }
+}
+
+private fun CnfLowering.reifyRealRelation(
+    op: LinearOp,
+    strict: Boolean,
+    row: (lit: Int, side: LinearOp, strict: Boolean) -> Linear,
+): Int {
+    fun reify(side: LinearOp, strictSide: Boolean): Int {
+        val lit = Lit.make(newBool(), true)
+        factors.add(row(lit, side, strictSide))
+        return lit
+    }
+    if (op == LinearOp.LE || op == LinearOp.GE) return reify(op, strict)
+    val equal = tseitinAnd(listOf(reify(LinearOp.LE, false), reify(LinearOp.GE, false)))
+    return if (op == LinearOp.EQ) equal else Lit.negate(equal)
 }

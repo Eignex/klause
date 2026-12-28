@@ -83,11 +83,7 @@ internal fun Compiler.Builder.reifyRelation(op: String, a: IntComb, b: IntComb):
             noteEqAtom(it, linOp, rel.coeffs, rel.vars, rel.bound)
         }
 
-        is LinRelation.WideRel -> if (rel.vars.isEmpty()) {
-            if (constRelationHolds(linOp, rel.bound)) trueLit() else Lit.negate(trueLit())
-        } else {
-            reifyLinear(rel.coeffs, rel.vars, linOp, rel.bound)
-        }
+        is LinRelation.WideRel -> reifyLinear(rel.coeffs, rel.vars, linOp, rel.bound)
     }
 }
 
