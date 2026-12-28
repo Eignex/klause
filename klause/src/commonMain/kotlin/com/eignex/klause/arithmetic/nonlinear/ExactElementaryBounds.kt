@@ -449,7 +449,8 @@ private fun TranscendentalArithmetic.exactSCurveLower(
     val error = multiply(add(slopes.upper, slopes.lower.negated()), distance)
     val onConvex = add(add(value.lower, multiply(slopes.lower, at).negated()), error.negated())
     val onEnd = add(atEnd.lower, multiply(slopes.lower, concaveEnd).negated())
-    return exactBoundedLine(domain, slopes.lower, minOf(onConvex, atZero.lower, onEnd), upper = false)
+    val onEnds = if (atZero.lower <= onEnd) atZero.lower else onEnd
+    return exactBoundedLine(domain, slopes.lower, if (onConvex <= onEnds) onConvex else onEnds, upper = false)
 }
 
 internal fun TranscendentalArithmetic.anchorOrMidpoint(domain: RationalEnclosure, anchor: BigFraction?): BigFraction =
