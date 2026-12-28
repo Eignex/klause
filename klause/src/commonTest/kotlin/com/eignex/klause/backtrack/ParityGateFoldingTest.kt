@@ -314,19 +314,6 @@ class ParityGateFoldingTest {
         Clause(intArrayOf(Lit.make(z, false), Lit.make(b, true), Lit.make(d, true))),
     )
 
-    private fun subsumedTwoGateRhs0(z: Int, a: Int, b: Int, c: Int, d: Int): List<Clause> = listOf(
-        Clause(intArrayOf(Lit.make(z, false), Lit.make(a, false), Lit.make(b, false),
-            Lit.make(c, false), Lit.make(d, false))),
-        Clause(intArrayOf(Lit.make(z, true), Lit.make(a, false), Lit.make(b, false), Lit.make(c, true))),
-        Clause(intArrayOf(Lit.make(z, true), Lit.make(a, false), Lit.make(b, false), Lit.make(d, true))),
-        Clause(intArrayOf(Lit.make(z, true), Lit.make(a, true), Lit.make(c, false), Lit.make(d, false))),
-        Clause(intArrayOf(Lit.make(z, true), Lit.make(b, true), Lit.make(c, false), Lit.make(d, false))),
-        Clause(intArrayOf(Lit.make(z, false), Lit.make(a, true), Lit.make(c, true))),
-        Clause(intArrayOf(Lit.make(z, false), Lit.make(a, true), Lit.make(d, true))),
-        Clause(intArrayOf(Lit.make(z, false), Lit.make(b, true), Lit.make(c, true))),
-        Clause(intArrayOf(Lit.make(z, false), Lit.make(b, true), Lit.make(d, true))),
-    )
-
     private fun collectCompatiblePairs(
         index: PartialCoverIndex,
         masks: ByteArray,
@@ -380,15 +367,61 @@ class ParityGateFoldingTest {
     }
 
     @Test
-    fun `large same mask partial covers should recover multi gate union and prove root unsat within work budget`() {
-        val distractorCount = 1_200
-        val distractorBase = 6
+    fun `large same mask partial covers should prove root unsat within work budget`() {
+        val distractorCount = 1_000
+        val distractorBase = 5
         val distractorVars = 50
-        val distractors = ArrayList<Clause>(distractorCount)
+        val distractors = ArrayList<Clause>(distractorCount + 4)
+        distractors.add(
+            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true), Lit.make(4, true))),
+        )
+        distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, true), Lit.make(4, true))))
+        distractors.add(Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(3, true), Lit.make(4, true))))
+        distractors.add(Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true), Lit.make(4, true))))
         var u = 0
         var v = 1
-        while (distractors.size < distractorCount) {
+        while (distractors.size < distractorCount + 4) {
             distractors.add(
+                Clause(
+                    intArrayOf(
+                        Lit.make(0, true),
+                        Lit.make(1, true),
+                        Lit.make(distractorBase + u, true),
+                        Lit.make(distractorBase + v, true),
+                    ),
+                ),
+            )
+            if (++v >= distractorVars) {
+                u++
+                v = u + 1
+            }
+        }
+        val xorBase = distractorBase + distractorVars
+        val problem = parityProblem(
+            xorBase + 6,
+            distractors,
+            camouflagedRow(xorBase, xorBase + 1, xorBase + 2, xorBase + 3),
+            camouflagedRow(xorBase + 4, xorBase + 5, xorBase + 2, xorBase + 3),
+            xorClauses(xorBase, xorBase + 1, xorBase + 4, xorBase + 5, rhs = 1),
+        )
+        val session = PropagationSession(problem, nativeSat = true)
+
+        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 30_000L), null)
+
+        assertTrue(session.isUnsatAtRoot)
+    }
+
+    @Test
+    fun `same mask distractors with compatible union should emit folded xor row within work budget`() {
+        val distractorCount = 1_000
+        val distractorBase = 5
+        val distractorVars = 50
+        val numVars = distractorBase + distractorVars
+        val clauses = ArrayList<Clause>(distractorCount + 9)
+        var u = 0
+        var v = 1
+        while (clauses.size < distractorCount) {
+            clauses.add(
                 Clause(
                     intArrayOf(
                         Lit.make(1, true),
@@ -403,32 +436,42 @@ class ParityGateFoldingTest {
                 v = u + 1
             }
         }
-        val irredundantTwoGate = listOf(
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false),
-                Lit.make(3, false), Lit.make(4, false))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(4, true))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, false), Lit.make(4, false))),
-            Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true), Lit.make(3, false), Lit.make(4, false))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(4, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, false),
-                Lit.make(3, false), Lit.make(4, true))),
-            Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true),
-                Lit.make(3, true), Lit.make(4, false))),
+        clauses.addAll(
+            listOf(
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, false),
+                    Lit.make(3, false), Lit.make(4, false))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(3, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, false), Lit.make(2, false), Lit.make(4, true))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(1, true), Lit.make(3, false), Lit.make(4, false))),
+                Clause(intArrayOf(Lit.make(0, true), Lit.make(2, true), Lit.make(3, false), Lit.make(4, false))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(3, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(2, true), Lit.make(4, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, true), Lit.make(2, false),
+                    Lit.make(3, false), Lit.make(4, true))),
+                Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true),
+                    Lit.make(3, true), Lit.make(4, false))),
+            ),
         )
-        val problem = parityProblem(
-            distractorBase + distractorVars,
-            distractors,
-            irredundantTwoGate,
-            subsumedTwoGateRhs0(5, 1, 2, 3, 4),
-            xorClauses(0, 5, rhs = 1),
-        )
+        val problem = parityProblem(numVars, clauses)
         val session = PropagationSession(problem, nativeSat = true)
+        val params = BacktrackParams(randomSeed = 0L)
+        val fillBudget = InprocessingBudget(session, params, null, InprocessingKind.Parity, Long.MAX_VALUE)
+        val buffer = ParityClauseBuffer()
+        val scratch = IntArray(BacktrackTuning.DEFAULT.parityMaxClauseWidth)
+        for (clause in clauses) {
+            assertTrue(buffer.addSortedGlobalClause(clause.literals, clause.literals.size, scratch, fillBudget))
+        }
+        val folder = ParityGateFolder(buffer, BacktrackTuning.DEFAULT, BacktrackTuning.DEFAULT.parityMaxBytes)
+        val budget = InprocessingBudget(session, params, null, InprocessingKind.Parity, 25_000L)
+        val foldedTable = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, 1 shl 29)
+        val rowsBuilder = ExtractedRowsBuilder(numVars)
+        val directPins = IntArrayList()
+        val zeroGates = IntArrayList()
 
-        ParityInprocessingPass().run(session, BacktrackParams(randomSeed = 0L, inprocessingRootWork = 60_000L), null)
+        val completed = folder.foldPriority(foldedTable, null, rowsBuilder, directPins, zeroGates, budget)
 
-        assertTrue(session.isUnsatAtRoot)
+        assertTrue(completed, "expected foldPriority to finish within budget (spent=${budget.spent})")
+        assertTrue(foldedTable.hasCompleteCube, "expected compatible union to complete folded XOR cube")
     }
 
     @Test
