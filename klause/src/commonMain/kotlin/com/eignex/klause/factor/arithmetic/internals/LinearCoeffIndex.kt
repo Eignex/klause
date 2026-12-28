@@ -4,6 +4,10 @@ import com.eignex.util.collections.IntIntMap
 
 internal class LinearCoeffIndex(private val coeffs: LongArray, vars: IntArray) {
     private val coefficient = coeffs.firstOrNull() ?: 0L
+    // A difference row needs only its two endpoints and the sign of the first term.
+    private val difference = vars.takeIf {
+        it.size == 2 && it[0] != it[1] && (coefficient == 1L || coefficient == -1L) && coeffs[1] == -coefficient
+    }
     private val minimum = vars.minOrNull() ?: 0
     private val members: LongArray?
     private val index: IntIntMap?
@@ -24,10 +28,19 @@ internal class LinearCoeffIndex(private val coeffs: LongArray, vars: IntArray) {
         } else {
             null
         }
-        index = if (members == null) IntIntMap.build(vars, IntArray(vars.size) { it }, absent = -1) else null
+        index = if (members == null && difference == null) {
+            IntIntMap.build(vars, IntArray(vars.size) { it }, absent = -1)
+        } else {
+            null
+        }
     }
 
     fun coeffOf(intVar: Int): Long {
+        if (difference != null) return when (intVar) {
+            difference[0] -> coefficient
+            difference[1] -> -coefficient
+            else -> 0L
+        }
         val words = members
         if (words != null) {
             val offset = intVar.toLong() - minimum
