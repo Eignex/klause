@@ -454,7 +454,7 @@ internal class FloatEvidenceModel(val model: LpModel, private val child: FloatCh
     val constant: Double get() = source?.objective?.constant?.approximation ?: model.objConstantD
     val externalConstant: Double get() = source?.objective?.externalConstant?.approximation ?: 0.0
 
-    fun cost(column: Int): Double = dv?.cost?.get(column)
+    fun cost(column: Int): Double = dv?.costD(column)
         ?: source?.objective?.cost(column)?.approximation
         ?: model.costD(column)
     fun rhs(row: Int): Double = dv?.rhs?.get(row) ?: source?.rhs(row)?.approximation ?: model.rhsD(row)
