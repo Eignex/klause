@@ -298,26 +298,18 @@ internal class LpExactShifts(
         val subLower = ArrayList<BigFraction>()
         val subColumns = IntArrayList()
         val subUpper = ArrayList<BigFraction>()
-        for (c in takenColumns.indices) {
-            lower(takenColumns[c])?.let {
-                subLowerCols.add(c)
+        fun takeSides(source: Int, column: Int) {
+            lower(source)?.let {
+                subLowerCols.add(column)
                 subLower.add(it)
             }
-            upper(takenColumns[c])?.let {
-                subColumns.add(c)
+            upper(source)?.let {
+                subColumns.add(column)
                 subUpper.add(it)
             }
         }
-        for (r in takenRows.indices) {
-            lower(sourceStructuralColumns + takenRows[r])?.let {
-                subLowerCols.add(takenColumns.size + r)
-                subLower.add(it)
-            }
-            upper(sourceStructuralColumns + takenRows[r])?.let {
-                subColumns.add(takenColumns.size + r)
-                subUpper.add(it)
-            }
-        }
+        for (c in takenColumns.indices) takeSides(takenColumns[c], c)
+        for (r in takenRows.indices) takeSides(sourceStructuralColumns + takenRows[r], takenColumns.size + r)
         return LpExactShifts(
             subRows.toIntArray(),
             subRhs,
