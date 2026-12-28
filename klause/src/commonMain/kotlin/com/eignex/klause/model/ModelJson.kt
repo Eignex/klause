@@ -72,11 +72,13 @@ private val andChainDescriptor = chainNodeDescriptor("and")
 private val orChainDescriptor = chainNodeDescriptor("or")
 
 // Encodes an n-ary operator as left-nested binary pairs using an explicit heap stack so flat chains never overflow.
+// False, with nothing written, when the operands already fit one pair.
 private fun <T> JsonEncoder.encodeLeftChain(
     operatorDescriptor: SerialDescriptor,
     children: List<T>,
     serializer: KSerializer<T>,
-) {
+): Boolean {
+    if (children.size <= 2) return false
     val pairCount = children.size - 1
     val objects = arrayOfNulls<CompositeEncoder>(pairCount)
     val arrays = arrayOfNulls<CompositeEncoder>(pairCount)
@@ -101,6 +103,7 @@ private fun <T> JsonEncoder.encodeLeftChain(
         arr.endStructure(chainListDescriptor)
         checkNotNull(objects[i]).endStructure(operatorDescriptor)
     }
+    return true
 }
 
 // Peels left-nested chains iteratively so decoding mirrors the DSL without recursing per pair.
@@ -193,23 +196,13 @@ object IntExprSerializer : CompactSerializer<IntExpr>(
     }
 
     override fun serialize(encoder: Encoder, value: IntExpr) {
-        if (encoder is JsonEncoder) {
-            when {
-                value is IntSum && value.children.size > 2 -> {
-                    encoder.encodeLeftChain(addChainDescriptor, value.children, this)
-                    return
-                }
-                value is IntMin && value.children.size > 2 -> {
-                    encoder.encodeLeftChain(minChainDescriptor, value.children, this)
-                    return
-                }
-                value is IntMax && value.children.size > 2 -> {
-                    encoder.encodeLeftChain(maxChainDescriptor, value.children, this)
-                    return
-                }
-            }
+        val chained = encoder is JsonEncoder && when (value) {
+            is IntSum -> encoder.encodeLeftChain(addChainDescriptor, value.children, this)
+            is IntMin -> encoder.encodeLeftChain(minChainDescriptor, value.children, this)
+            is IntMax -> encoder.encodeLeftChain(maxChainDescriptor, value.children, this)
+            else -> false
         }
-        super.serialize(encoder, value)
+        if (!chained) super.serialize(encoder, value)
     }
 
     override fun deserialize(decoder: Decoder): IntExpr {
@@ -291,19 +284,12 @@ object BoolExprSerializer : CompactSerializer<BoolExpr>(
     }
 
     override fun serialize(encoder: Encoder, value: BoolExpr) {
-        if (encoder is JsonEncoder) {
-            when {
-                value is And && value.children.size > 2 -> {
-                    encoder.encodeLeftChain(andChainDescriptor, value.children, this)
-                    return
-                }
-                value is Or && value.children.size > 2 -> {
-                    encoder.encodeLeftChain(orChainDescriptor, value.children, this)
-                    return
-                }
-            }
+        val chained = encoder is JsonEncoder && when (value) {
+            is And -> encoder.encodeLeftChain(andChainDescriptor, value.children, this)
+            is Or -> encoder.encodeLeftChain(orChainDescriptor, value.children, this)
+            else -> false
         }
-        super.serialize(encoder, value)
+        if (!chained) super.serialize(encoder, value)
     }
 
     override fun deserialize(decoder: Decoder): BoolExpr {
