@@ -1731,20 +1731,9 @@ internal class ResumableMinimize(
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
             slice.charge()
             if (pausable && slice.workExpired()) return SearchNodeDisposition.Pause
-            when (traversal.simplify(context, false)) {
-                SearchRunDisposition.Exhausted -> return SearchNodeDisposition.Prune
-                SearchRunDisposition.Pause -> return SearchNodeDisposition.Pause
-                SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
-                SearchRunDisposition.Continue -> Unit
-            }
+            traversal.nodeStop(traversal.simplify(context, false))?.let { return it }
             if (context.decisionLevel == run.rootLevel) {
-                when (followCutoffAtRoot()) {
-                    // A root with no frame left to try, so the prune exhausts the search.
-                    SearchRunDisposition.Exhausted -> return SearchNodeDisposition.Prune
-                    SearchRunDisposition.Pause -> return SearchNodeDisposition.Pause
-                    SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
-                    SearchRunDisposition.Continue -> Unit
-                }
+                traversal.nodeStop(followCutoffAtRoot())?.let { return it }
             }
             val externalBound = externalCutoff()
             val effectiveBound = if (externalBound < bestObj) externalBound else bestObj
@@ -1796,16 +1785,7 @@ internal class ResumableMinimize(
             if (!pruned) {
                 return SearchNodeDisposition.Expand
             }
-            val learned = cp.mappedLearnedConstraint(lpEngine.lastBackjump())
-            return if (learned != null &&
-                learned.asserting &&
-                !session.learnedConstraintSatisfied(learned)
-            ) {
-                sink.lp.observeBackjump()
-                SearchNodeDisposition.Backjump(LpLearnedConflict(learned, cp))
-            } else {
-                SearchNodeDisposition.Prune
-            }
+            return traversal.refutedByLp(lpEngine.lastBackjump(), sink.lp)
         }
     }
 

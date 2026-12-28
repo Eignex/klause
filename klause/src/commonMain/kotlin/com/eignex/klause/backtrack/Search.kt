@@ -885,27 +885,13 @@ private class CpSatisfactionTraversalPolicy(
     override val nodePolicy: SearchNodePolicy = object : SearchNodePolicy {
         override fun beforeBranch(context: SearchContext): SearchNodeDisposition {
             if (slice?.beforeBranch?.invoke() == true) return SearchNodeDisposition.Pause
-            when (simplify(context, false)) {
-                SearchRunDisposition.Continue -> Unit
-                SearchRunDisposition.Exhausted -> return SearchNodeDisposition.Prune
-                SearchRunDisposition.Pause -> return SearchNodeDisposition.Pause
-                SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
-            }
+            nodeStop(simplify(context, false))?.let { return it }
             if (scored?.prunes(session) == true) return SearchNodeDisposition.Prune
             val feasibility = lp() ?: return SearchNodeDisposition.Expand
             if (!feasibility.engine.pruneNode(session, Double.POSITIVE_INFINITY, -1, true)) {
                 return SearchNodeDisposition.Expand
             }
-            val learned = cp.mappedLearnedConstraint(feasibility.engine.lastBackjump())
-            return if (learned != null &&
-                learned.asserting &&
-                !session.learnedConstraintSatisfied(learned)
-            ) {
-                sink?.lp?.observeBackjump()
-                SearchNodeDisposition.Backjump(LpLearnedConflict(learned, cp))
-            } else {
-                SearchNodeDisposition.Prune
-            }
+            return refutedByLp(feasibility.engine.lastBackjump(), sink?.lp)
         }
     }
 
