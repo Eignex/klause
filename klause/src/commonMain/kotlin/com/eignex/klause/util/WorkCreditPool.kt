@@ -117,3 +117,25 @@ internal fun reserveWork(
         }
     }
 }
+
+// Admits work against [pools] first, then against the source that contains [owner]. An owner without a metered
+// source is charged as the work settles.
+internal abstract class PooledWorkSource(
+    owner: ExecutionControl,
+    private val pools: List<WorkCreditPool>,
+) : ArithmeticWorkSource {
+    private val containing = owner.admission
+    private val meter = owner.accounting
+
+    protected abstract val drained: Boolean
+    protected open fun settled(units: Long) = Unit
+
+    override val quotaOwner get() = containing?.quotaOwner
+    override val quotaRemaining get() = containing?.quotaRemaining
+    override val quotaAvailable get() = containing?.quotaAvailable
+    override val exhausted get() = drained || containing?.exhausted == true
+    override fun reserve(maximum: Int): WorkReservation? = reserveWork(maximum, pools, containing) {
+        settled(it.toLong())
+        if (containing?.metered != true) meter?.charge(it.toLong())
+    }
+}

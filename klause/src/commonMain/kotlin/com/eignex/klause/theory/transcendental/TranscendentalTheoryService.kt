@@ -28,10 +28,9 @@ import com.eignex.klause.theory.qfnra.QfNraResult
 import com.eignex.klause.util.ArithmeticWorkSource
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.PooledWorkSource
 import com.eignex.klause.util.WorkCreditPool
 import com.eignex.klause.util.WorkMeter
-import com.eignex.klause.util.WorkReservation
-import com.eignex.klause.util.reserveWork
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 
@@ -81,6 +80,7 @@ internal class TranscendentalTheoryService(
     private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ) {
     private val pool = WorkCreditPool(maximumWork)
+    private val pools = listOf(pool)
     val work: Long get() = pool.spent
     var representationDeclined: Boolean = false
         private set
@@ -95,21 +95,8 @@ internal class TranscendentalTheoryService(
         override fun isCancelled(): Boolean = cancellation() || worker() || exhausted
         override val accounting: WorkMeter get() = meter
         override fun deadline() = cancellation.deadline()
-        override val admission: ArithmeticWorkSource get() {
-            val parentAccounting = cancellation.admission
-            val parentMeter = cancellation.accounting
-            return object : ArithmeticWorkSource {
-                override val quotaOwner get() = parentAccounting?.quotaOwner
-                override val quotaRemaining get() = parentAccounting?.quotaRemaining
-                override val quotaAvailable get() = parentAccounting?.quotaAvailable
-                override val exhausted get() = this@TranscendentalTheoryService.exhausted ||
-                    parentAccounting?.exhausted == true
-                override fun reserve(maximum: Int): WorkReservation? = reserveWork(
-                    maximum,
-                    listOf(pool),
-                    parentAccounting,
-                ) { if (parentAccounting?.metered != true) parentMeter?.charge(it.toLong()) }
-            }
+        override val admission: ArithmeticWorkSource get() = object : PooledWorkSource(cancellation, pools) {
+            override val drained get() = this@TranscendentalTheoryService.exhausted
         }
     }
     private val transcendental = TranscendentalArithmetic(stop, maximumBits)
