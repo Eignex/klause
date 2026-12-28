@@ -8,13 +8,9 @@ import com.eignex.klause.lp.SparseSourceLpRowPolicy
 import com.eignex.klause.lp.engine.BnbProbeResult
 import com.eignex.klause.lp.engine.CertifiedLpResult
 import com.eignex.klause.lp.engine.ExactLpBounds
-import com.eignex.klause.lp.engine.ExactLpColumn
-import com.eignex.klause.lp.engine.ExactLpEntry
 import com.eignex.klause.lp.engine.ExactLpModel
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.ExactLpObjective
-import com.eignex.klause.lp.engine.ExactLpRow
-import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpCertifier
 import com.eignex.klause.lp.engine.LpCertifierCost
@@ -25,6 +21,7 @@ import com.eignex.klause.lp.engine.LpPhaseMetrics
 import com.eignex.klause.lp.engine.LpRootGuidancePhase
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveMetrics
+import com.eignex.klause.lp.inequalityLpModel
 import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
@@ -145,29 +142,12 @@ internal class LinearAuthorityLp(
                 costs.map(ExactLpNumber::of) + List(workingRows.size) { zero },
                 ExactLpNumber.of(constant),
             )
-            fun model(): ExactLpModel? {
-                val matrix = List(costs.size) { ArrayList<ExactLpEntry>() }
-                for ((index, row) in workingRows.withIndex()) {
-                    if (active()) return null
-                    active.charge(row.columns.size.toLong() + 1L)
-                    for (entry in row.columns.indices) {
-                        val column = row.columns[entry]
-                        if (column !in matrix.indices) return null
-                        matrix[column] += ExactLpEntry(index, ExactLpNumber.of(row.coefficients[entry]))
-                    }
-                }
-                return ExactLpModel(
-                    matrix,
-                    workingRows.map { ExactLpNumber.of(it.rhs) },
-                    (if (retained == null) packed.columns else packed.columns.map {
-                        it.copy(bounds = ExactLpBounds())
-                    }) + workingRows.map {
-                        ExactLpColumn(ExactLpBounds(ExactLpSide(zero, it.strict)), integral = false)
-                    },
-                    workingRows.map { ExactLpRow(strict = it.strict) },
-                    objective,
-                )
-            }
+            fun model(): ExactLpModel? = inequalityLpModel(
+                workingRows,
+                if (retained == null) packed.columns else packed.columns.map { it.copy(bounds = ExactLpBounds()) },
+                objective,
+                active,
+            )
             val owner = if (retained != null) {
                 retained.bind(packed, objective, active, ::model) ?: return@runPrepared null
             } else {

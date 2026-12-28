@@ -484,25 +484,12 @@ internal class SourceLp(
         recordedPreparation = preparation
     }
 
-    private fun model(token: ExecutionControl): ExactLpModel? {
-        val zero = ExactLpNumber.of(0L)
-        val columns = List(variables) { ArrayList<ExactLpEntry>() }
-        for ((index, row) in rows.withIndex()) {
-            if (token()) return null
-            token.charge(row.columns.size.toLong() + 1L)
-            for (entry in row.columns.indices) {
-                columns[row.columns[entry]] += ExactLpEntry(index, ExactLpNumber.of(row.coefficients[entry]))
-            }
-        }
-        return ExactLpModel(
-            columns,
-            rows.map { ExactLpNumber.of(it.rhs) },
-            List(variables) { ExactLpColumn(columnBounds(it), integral = false) } +
-                rows.map { ExactLpColumn(ExactLpBounds(ExactLpSide(zero, it.strict)), integral = false) },
-            rows.map { ExactLpRow(strict = it.strict) },
-            ExactLpObjective(List(variables + rows.size) { zero }),
-        )
-    }
+    private fun model(token: ExecutionControl): ExactLpModel? = inequalityLpModel(
+        rows,
+        List(variables) { ExactLpColumn(columnBounds(it), integral = false) },
+        ExactLpObjective(List(variables + rows.size) { ExactLpNumber.of(0L) }),
+        token,
+    )
 
     override fun close() {
         if (closed) return
@@ -512,6 +499,33 @@ internal class SourceLp(
         owner = null
         budget.closeOwner(current)
     }
+}
+
+// One row per inequality, with a nonnegative slack that is positive when the inequality is strict.
+internal fun inequalityLpModel(
+    rows: List<ExactRationalInequality>,
+    columns: List<ExactLpColumn>,
+    objective: ExactLpObjective,
+    token: ExecutionControl,
+): ExactLpModel? {
+    val matrix = List(columns.size) { ArrayList<ExactLpEntry>() }
+    for ((index, row) in rows.withIndex()) {
+        if (token()) return null
+        token.charge(row.columns.size.toLong() + 1L)
+        for (entry in row.columns.indices) {
+            val column = row.columns[entry]
+            if (column !in matrix.indices) return null
+            matrix[column] += ExactLpEntry(index, ExactLpNumber.of(row.coefficients[entry]))
+        }
+    }
+    val zero = ExactLpNumber.of(0L)
+    return ExactLpModel(
+        matrix,
+        rows.map { ExactLpNumber.of(it.rhs) },
+        columns + rows.map { ExactLpColumn(ExactLpBounds(ExactLpSide(zero, it.strict)), integral = false) },
+        rows.map { ExactLpRow(strict = it.strict) },
+        objective,
+    )
 }
 
 internal fun List<BigFraction>.satisfiesSourceRows(

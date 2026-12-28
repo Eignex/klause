@@ -354,7 +354,7 @@ private fun sameObjective(left: ExactLpObjective, right: ExactLpObjective): Bool
     left.size == right.size && left.constant == right.constant &&
         (0 until left.size).all { left.cost(it) == right.cost(it) }
 
-private fun sameRows(left: List<ExactRationalInequality>, right: List<ExactRationalInequality>): Boolean =
+internal fun sameRows(left: List<ExactRationalInequality>, right: List<ExactRationalInequality>): Boolean =
     left.size == right.size && left.indices.all { id ->
         val a = left[id]
         val b = right[id]

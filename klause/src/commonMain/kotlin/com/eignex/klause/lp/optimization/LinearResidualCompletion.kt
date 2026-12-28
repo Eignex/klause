@@ -55,13 +55,7 @@ internal class LinearResidualCompletion(
         if (cancellation()) return null
         val previous = rows
         require(costs == null || costs.size == variables)
-        val same = previous != null && columns == variables && objective == costs && previous.size == residual.size &&
-            previous.indices.all { id ->
-                val a = previous[id]
-                val b = residual[id]
-                a.columns.contentEquals(b.columns) && a.coefficients == b.coefficients &&
-                    a.rhs == b.rhs && a.strict == b.strict
-            }
+        val same = previous != null && columns == variables && objective == costs && sameRows(previous, residual)
         if (!same) {
             close()
             rows = residual
