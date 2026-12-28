@@ -337,7 +337,7 @@ internal class ResumableMinimize(
 
     private lateinit var cp: CpSearchComponent
     private val session: PropagationSession get() = cp.session
-    private var decisionLimit = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
+    private var decisionLimit = params.decisionLimit
     private lateinit var brancher: BacktrackBrancher
     private lateinit var searchSession: SearchSession
     private lateinit var run: SearchRun

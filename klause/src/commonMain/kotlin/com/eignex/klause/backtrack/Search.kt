@@ -826,7 +826,7 @@ private class CpSatisfactionTraversalPolicy(
         if (pauses()) SearchRunDisposition.Pause else SearchRunDisposition.Continue
 
     var retainedRoot = false
-    private var activeMaxDecisions = minOf(params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE)
+    private var activeMaxDecisions = params.decisionLimit
     private var activeNodeBudget = params.nodeBudget
 
     private var queryDecisions = 0L
@@ -842,10 +842,8 @@ private class CpSatisfactionTraversalPolicy(
     }
 
     override val solveParams = SearchSolveParams(
-        maxDecisions = if (rebindable) Long.MAX_VALUE else minOf(
-            params.maxDecisions, params.maxInstructions ?: Long.MAX_VALUE,
-            params.nodeBudget?.allowance?.decisionsLeft() ?: Long.MAX_VALUE,
-        ),
+        maxDecisions = if (rebindable) Long.MAX_VALUE
+        else minOf(params.decisionLimit, params.nodeBudget?.allowance?.decisionsLeft() ?: Long.MAX_VALUE),
         restart = restart,
     )
     val executionAccounting: SearchExecutionAccounting = if (rebindable) {
@@ -914,7 +912,7 @@ private class CpSatisfactionTraversalPolicy(
         queryDecisions = 0L
         if (querySink !== sink) sink = querySink
         if (queryParams != null) {
-            activeMaxDecisions = minOf(queryParams.maxDecisions, queryParams.maxInstructions ?: Long.MAX_VALUE)
+            activeMaxDecisions = queryParams.decisionLimit
             activeNodeBudget = queryParams.nodeBudget
             brancher.resetForQuery(querySink, queryParams.onEvent, queryParams.branchObserver)
         }
