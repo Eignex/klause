@@ -52,15 +52,7 @@ class ObjectiveSeed : MoveSource {
         if (size == 0) return
         val boolWeights = obj.boolWeightValues
         val intCoefficients = obj.intCoefficientValues
-        var cursor = state.shaping.proposalLeafCursor % size
-        var emitted = 0
-        var scanned = 0
-        while (scanned < size && emitted < OBJECTIVE_SEED_MAX_PROPOSALS) {
-            state.checkScoringWork()
-            val index = cursor
-            cursor = if (cursor + 1 == size) 0 else cursor + 1
-            scanned++
-            val before = sink.size
+        proposeRotating(state, sink, size) { index ->
             if (index < boolVars.size) {
                 val v = boolVars[index]
                 val w = boolWeights[v]
@@ -79,6 +71,21 @@ class ObjectiveSeed : MoveSource {
                     sink.addChannelingIntSet(state, v, d.higher(cur))
                 }
             }
+        }
+    }
+
+    // Visits indices from the shared cursor until enough of them propose; an interrupt leaves the cursor in place.
+    private inline fun proposeRotating(state: LocalSearchState, sink: MoveSink, size: Int, propose: (Int) -> Unit) {
+        var cursor = state.shaping.proposalLeafCursor % size
+        var emitted = 0
+        var scanned = 0
+        while (scanned < size && emitted < OBJECTIVE_SEED_MAX_PROPOSALS) {
+            state.checkScoringWork()
+            val index = cursor
+            cursor = if (cursor + 1 == size) 0 else cursor + 1
+            scanned++
+            val before = sink.size
+            propose(index)
             if (sink.size > before) emitted++
         }
         state.shaping.proposalLeafCursor = cursor
@@ -94,23 +101,9 @@ class ObjectiveSeed : MoveSource {
             for (v in ints) addSteps(state, sink, v)
             return
         }
-        var cursor = state.shaping.proposalLeafCursor % size
-        var emitted = 0
-        var scanned = 0
-        while (scanned < size && emitted < OBJECTIVE_SEED_MAX_PROPOSALS) {
-            state.checkScoringWork()
-            val index = cursor
-            cursor = if (cursor + 1 == size) 0 else cursor + 1
-            scanned++
-            val before = sink.size
-            if (index < bools.size) {
-                sink.addBoolFlip(bools[index])
-            } else {
-                addSteps(state, sink, ints[index - bools.size])
-            }
-            if (sink.size > before) emitted++
+        proposeRotating(state, sink, size) { index ->
+            if (index < bools.size) sink.addBoolFlip(bools[index]) else addSteps(state, sink, ints[index - bools.size])
         }
-        state.shaping.proposalLeafCursor = cursor
     }
 
     // Pure ±1 steps descend a wide-domain coordinate objective far too slowly.
