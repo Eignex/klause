@@ -578,9 +578,10 @@ class KotlinBasisSolverTest {
         val big = 1.0e18
         val source = SparseMatrix.ofColumns(
             2,
-            arrayOf(
-                doubleArrayOf(big, 1.0),
-                doubleArrayOf(-big, 1.0),
+            2,
+            listOf(
+                listOf(0 to big, 1 to 1.0),
+                listOf(0 to -big, 1 to 1.0),
             ),
         )
         KotlinBasisSolver(source).use { solver ->
@@ -602,10 +603,11 @@ class KotlinBasisSolverTest {
         val big = 1.0e18
         val source = SparseMatrix.ofColumns(
             3,
-            arrayOf(
-                doubleArrayOf(big, 1.0, 0.0),
-                doubleArrayOf(-big, 1.0, 0.0),
-                doubleArrayOf(0.0, 0.0, 1.0),
+            3,
+            listOf(
+                listOf(0 to big, 1 to 1.0),
+                listOf(0 to -big, 1 to 1.0),
+                listOf(2 to 1.0),
             ),
         )
         KotlinBasisSolver(source).use { solver ->
