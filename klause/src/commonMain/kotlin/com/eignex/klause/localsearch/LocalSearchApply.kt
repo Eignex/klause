@@ -182,12 +182,8 @@ private fun LocalSearchState.refreshForBoolFlip(touched: IntArray, boolVar: Int)
 
 private fun LocalSearchState.refreshBoolFactor(factorId: Int, boolVar: Int): Int {
     val factor = factors[factorId]
-    return if (factor is DegreeUpdatingInvariant) {
-        factor.applyBoolFlipDegree(this, factorId, boolVar)
-    } else {
-        factor.applyBoolFlip(this, factorId, boolVar)
-        factor.violationDegree(this, factorId)
-    }
+    factor.applyBoolFlip(this, factorId, boolVar)
+    return factor.violationDegree(this, factorId)
 }
 
 private fun LocalSearchState.rollbackBoolFlip(touched: IntArray, boolVar: Int, applied: Int) {
@@ -237,12 +233,8 @@ private fun LocalSearchState.refreshForIntSet(touched: IntArray, intVar: Int, ol
 
 internal fun LocalSearchState.refreshIntFactor(factorId: Int, intVar: Int, old: Long): Int {
     val factor = factors[factorId]
-    return if (factor is DegreeUpdatingInvariant) {
-        factor.applyIntSetDegree(this, factorId, intVar, old)
-    } else {
-        factor.applyIntSet(this, factorId, intVar, old)
-        factor.violationDegree(this, factorId)
-    }
+    factor.applyIntSet(this, factorId, intVar, old)
+    return factor.violationDegree(this, factorId)
 }
 
 private fun LocalSearchState.rollbackIntSet(
