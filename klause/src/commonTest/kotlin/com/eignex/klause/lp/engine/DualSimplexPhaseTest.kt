@@ -591,7 +591,6 @@ class DualSimplexPhaseTest {
                 }
             },
             scalingOptions = LpScalingOptions(enabled = false),
-            tuning = LpEngineTuning.DEFAULT.copy(optimalResidualCheckMinUpdates = 1),
         ).use { solver ->
             val result = assertNotNull(solver.solve())
 

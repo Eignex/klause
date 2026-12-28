@@ -62,9 +62,10 @@ internal data class LpEngineTuning(
     // bases; residual sampling, fill-growth (5x), and solve-work-growth (2x) triggers still rebuild earlier
     // whenever accuracy or sparsity degrades.
     val defaultRefactorUpdateLimit: Int = 200,
-    // Minimum basis update count at optimality before checking source primal/bound residuals for a single fresh
-    // basis recovery rebuild. Matching the prior 64-update ceiling keeps short warm-started node solves
-    // overhead-free while catching primal drift accumulated over longer update chains permitted by
+    // Minimum basis update count at optimality on non-root child solves (depth > 0) before checking source
+    // primal/bound residuals for a single fresh basis recovery rebuild. Root and standalone solves check on
+    // any updated basis (updates >= 1); matching the prior 64-update ceiling on child solves keeps short
+    // warm-started node LPs overhead-free while catching drift over longer chains under
     // defaultRefactorUpdateLimit (200).
     val optimalResidualCheckMinUpdates: Int = 64,
     // Relative residual tolerance and adaptive backoff ceiling for basis refactorization (`FloatLpMargins.kt`).
