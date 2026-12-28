@@ -46,9 +46,6 @@ internal class MatrixChangeLog(
     private val colMarks = GenerationMarks(maxOf(numBoolVars, numIntVars, numRealVars))
 
     val slotLogSize: Int get() = slotLog.size
-    val boolColLogSize: Int get() = boolColLog.size
-    val intColLogSize: Int get() = intColLog.size
-    val realColLogSize: Int get() = realColLog.size
 
     fun recordSlot(slot: Int) {
         slotLog.add(slot)

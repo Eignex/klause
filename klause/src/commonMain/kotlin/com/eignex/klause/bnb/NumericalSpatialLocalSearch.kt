@@ -854,7 +854,6 @@ internal class NumericalSpatialLocalSearch(
             val ev = evaluateSingle(col, clamped)
             if (!ev.valid) return
             val newRaw = max(0.0, rawViol + ev.rawViolDelta)
-            val newWeighted = max(0.0, weightedViol + ev.weightedViolDelta)
             val aspiration = newRaw <= violTol ||
                 newRaw < bestWalkViol * (1.0 - SPATIAL_LS_ASPIRATION_REL_MARGIN)
             if (isTabu(col) && !aspiration) return

@@ -308,7 +308,7 @@ class DuplicateColumnsTest {
             IntDomain(-7, 3) to IntDomain(-2, 8),
         )
         for ((keep, drop) in cases) {
-            val merge = DuplicateColumnMerge(listOf(ColumnMerge(0, 1, keep, drop)))
+            val merge = DuplicateColumnMerges(listOf(listOf(ColumnMerge(0, 1, keep, drop))))
             for (z in (keep.min + drop.min)..(keep.max + drop.max)) {
                 val result = merge.reconstruct(Sample(BooleanArray(0), longArrayOf(z, 0))).ints
 
@@ -321,7 +321,7 @@ class DuplicateColumnsTest {
 
     @Test
     fun `an aggregate outside the feasible sum should reject reconstruction`() {
-        val merge = DuplicateColumnMerge(listOf(ColumnMerge(0, 1, IntDomain(-3, 2), IntDomain(1, 4))))
+        val merge = DuplicateColumnMerges(listOf(listOf(ColumnMerge(0, 1, IntDomain(-3, 2), IntDomain(1, 4)))))
 
         assertFailsWith<IllegalStateException> {
             merge.reconstruct(Sample(BooleanArray(0), longArrayOf(-3, 0)))

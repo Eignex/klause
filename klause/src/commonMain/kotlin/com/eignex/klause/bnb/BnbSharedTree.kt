@@ -224,10 +224,6 @@ internal class BnbSharedTree(
 
     fun allocateId(): Long = lock.guarded { tree.allocateId() }
 
-    fun pushOpen(node: BnbNode) = lock.guarded {
-        tree.push(node)
-    }
-
     fun releasePlunge(slot: WorkerSlot): Boolean = lock.guarded { requeuePlunge(slot) }
 
     // Claim the next node for `slot`: prefer its own local plunge child for warm-start LU reuse,
