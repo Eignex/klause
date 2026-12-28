@@ -57,20 +57,9 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
         }
         // No node succeeds itself in a full circuit: a fact, so a self-loop bound move cites only the bound it left.
         for (i in succ.indices) {
-            val v = succ[i]
-            val d = state.intDomains[v]
-            if (d.min == i.toLong() && d.min < d.max) {
-                val ant = explain(state).lower(v).build()
-                if (!state.tightenIntMin(v, d.min + 1, ant)) return fail(explain(state).addAll(ant).upper(v))
-            } else if (d.max == i.toLong() && d.min < d.max) {
-                val ant = explain(state).upper(v).build()
-                if (!state.tightenIntMax(v, d.max - 1, ant)) return fail(explain(state).addAll(ant).lower(v))
-            } else if (d.min == d.max && d.min == i.toLong()) {
-                return fail(explain(state).fixed(i))
-            } else if (i.toLong() in d) {
-                val ant = if (state.currentLevel == 0) null else emptyIntArray()
-                if (!state.excludeIntValue(v, i.toLong(), ant)) return fail(explain(state).fixed(i))
-            }
+            if (i.toLong() !in state.intDomains[succ[i]]) continue
+            val ant = if (state.currentLevel == 0) null else emptyIntArray()
+            if (!exclude(state, i, i.toLong(), ant)) return false
         }
         val pred = arcs.pred
         pred.fill(-1)
@@ -105,22 +94,28 @@ internal class CircuitPropagator(private val succ: IntArray, private val n: Int)
             } else if (startLong in d) {
                 val ant = if (state.currentLevel == 0) null else chainReason(state, pred, i).literals()
                 // Moving to the chain's head would close a cycle short of n.
-                if (startLong == d.min && d.min < d.max) {
-                    val own = explain(state).addAll(ant).lower(v).build()
-                    if (!state.tightenIntMin(v, d.min + 1, own)) return fail(explain(state).addAll(own).upper(v))
-                } else if (startLong == d.max && d.min < d.max) {
-                    val own = explain(state).addAll(ant).upper(v).build()
-                    if (!state.tightenIntMax(v, d.max - 1, own)) return fail(explain(state).addAll(own).lower(v))
-                } else if (d.min == d.max && d.min == startLong) {
-                    return fail(explain(state).addAll(ant).fixed(i))
-                } else if (!state.excludeIntValue(v, startLong, ant)) {
-                    return fail(explain(state).addAll(ant).fixed(i))
-                }
+                if (!exclude(state, i, startLong, ant)) return false
             }
         }
         if (n >= 2 && !stronglyConnected(state, arcs)) return false
         if (n >= 2 && !dominatorFilter(state, arcs)) return false
         return true
+    }
+
+    // Removes a value of i's domain; at a bound, the move also cites the bound it left.
+    private fun exclude(state: PropagationState, i: Int, value: Long, ant: IntArray?): Boolean {
+        val v = succ[i]
+        val d = state.intDomains[v]
+        if (d.min == d.max) return fail(explain(state).addAll(ant).fixed(i))
+        if (value == d.min) {
+            val own = explain(state).addAll(ant).lower(v).build()
+            return state.tightenIntMin(v, d.min + 1, own) || fail(explain(state).addAll(own).upper(v))
+        }
+        if (value == d.max) {
+            val own = explain(state).addAll(ant).upper(v).build()
+            return state.tightenIntMax(v, d.max - 1, own) || fail(explain(state).addAll(own).lower(v))
+        }
+        return state.excludeIntValue(v, value, ant) || fail(explain(state).addAll(ant).fixed(i))
     }
 
     // The fixed edges of the chain ending at i: they claim every node on it but its head.
