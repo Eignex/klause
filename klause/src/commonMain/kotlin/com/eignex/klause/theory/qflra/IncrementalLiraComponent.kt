@@ -399,6 +399,12 @@ class IncrementalLiraComponent : SearchComponent,
             )?.let { return@withinOperation it }
             if (acceptsRetainedPoint()) return@withinOperation ComponentResult.Consistent
             val partial = solveContext.certificationPolicy === ProductionLpCertificationPolicy
+            // The graph checks active differences on the trail. Keep the full LP check at the root
+            // and before integer branching or model completion, where an exact point is required.
+            if (partial && differences.active && context.decisionLevel > 0) {
+                core.clearFloatCandidate()
+                return@withinOperation settled(null, exactPending = true)
+            }
             if (partial) {
                 val floatPt = retainedFloatPoint
                 if (floatPt != null && core.acceptsFloatPoint(floatPt, lpStop)) {

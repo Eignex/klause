@@ -22,6 +22,8 @@ internal class IncrementalDifferences {
     private var values = IntArray(0)
     private var levels = IntArray(0)
 
+    val active: Boolean get() = graph != null
+
     fun register(row: NormalizedLinearRelation, guard: Int = RealDifferenceEdge.ALWAYS) {
         val added = appendRealDifferenceEdges(
             row.ordered.columns, row.ordered::coefficientAt, row.op, row.rhs, row.strict,
