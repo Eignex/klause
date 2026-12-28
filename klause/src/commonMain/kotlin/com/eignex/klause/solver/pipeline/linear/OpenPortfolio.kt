@@ -48,6 +48,7 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.evidence.absSourceWitnessContext
+import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.incumbent.Candidate
 import com.eignex.klause.solver.incumbent.CandidateVerifier
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -66,9 +67,8 @@ import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.SourcePublicationObserver
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.linearAuthorityContext
-import com.eignex.klause.solver.open.preparationStopReason
+import com.eignex.klause.solver.open.startRefusal
 import com.eignex.klause.solver.plan.FiniteEngine
-import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.prepareExecutionPlan
@@ -129,27 +129,16 @@ internal class OpenPortfolio(
         )
     }
 
-    private fun workerParams(slot: PortfolioWorkerSlot): TheoryParams = theoryParams.copy(
+    private fun workerParams(slot: PortfolioWorkerSlot): TheoryParams = theoryParams.within(slot).copy(
         randomSeed = slot.seed,
-        openWorkLimit = slot.nativeAllowance(theoryParams.openWorkLimit),
-        maxLeaves = slot.nativeAllowance(theoryParams.maxLeaves),
-        maxDecisions = slot.nativeAllowance(theoryParams.maxDecisions),
-        maxFlips = slot.heuristicAllowance(theoryParams.maxFlips),
-        maxInstructions = theoryParams.maxInstructions?.let(slot::heuristicAllowance),
         sourceLpWorkLimit = slot.nativeAllowance(theoryParams.sourceLpWorkLimit),
         sourceLpAllocationLimit = slot.nativeAllowance(theoryParams.sourceLpAllocationLimit),
         cancellation = theoryParams.cancellation.includingStop( slot.cancellation),
-        nodeBudget = slot.nodeBudget,
     )
 
     fun solve(cancellation: ExecutionControl): OpenTheoryResult {
         val stop = lifetime.includingStop( cancellation)
-        if (stop() || preparedPlan.decline == PreparedPlanDecline.RESOURCE) {
-            return OpenTheoryResult.Unknown(
-                if (stop()) theoryParams.preparationStopReason(stop) else TerminationReason.BudgetExhausted,
-                SolveStats.EMPTY,
-            )
-        }
+        theoryParams.startRefusal(preparedPlan, stop)?.let { return OpenTheoryResult.Unknown(it, SolveStats.EMPTY) }
         val firstLocalArm = if (request != null) 1 else 0
         val localSearch = localSearchFactories(firstLocalArm, lifetime.includingStop( cancellation), objective = null)
         val clausePool = if (request != null && model.numBoolVars > 0) {
@@ -193,12 +182,7 @@ internal class OpenPortfolio(
                 probeWeights = probeWeights,
             )
         }
-        val result = portfolio.use { it.solve(cancellation) }
-        return when (result) {
-            is SolveResult.Sat -> OpenTheoryResult.Sat(assignmentOf(result.assignment), result.stats)
-            is SolveResult.Unsat -> OpenTheoryResult.Unsat(result.stats)
-            is SolveResult.Unknown -> OpenTheoryResult.Unknown(result.reason, result.stats)
-        }
+        return portfolio.use { it.solve(cancellation) }.openResult()
     }
 
     // `objective` is the model's objective in minimized form; `minimizer` is the theory's descent over it, or null
@@ -209,13 +193,8 @@ internal class OpenPortfolio(
         cancellation: ExecutionControl,
     ): OpenTheoryOptimum {
         val stop = lifetime.includingStop( cancellation)
-        if (stop() || preparedPlan.decline == PreparedPlanDecline.RESOURCE) {
-            return OpenTheoryOptimum.Bounded(
-                null,
-                null,
-                if (stop()) theoryParams.preparationStopReason(stop) else TerminationReason.BudgetExhausted,
-                SolveStats.EMPTY,
-            )
+        theoryParams.startRefusal(preparedPlan, stop)?.let {
+            return OpenTheoryOptimum.Bounded(null, null, it, SolveStats.EMPTY)
         }
         descentVerdict.store(null)
         require(minimizer == null || objective.realCoefficientValues.none { it != 0.0 }) {
@@ -753,6 +732,15 @@ internal class OpenPortfolio(
         }
     }
 }
+
+internal fun TheoryParams.within(slot: PortfolioWorkerSlot): TheoryParams = copy(
+    openWorkLimit = slot.nativeAllowance(openWorkLimit),
+    maxLeaves = slot.nativeAllowance(maxLeaves),
+    maxDecisions = slot.nativeAllowance(maxDecisions),
+    maxFlips = slot.heuristicAllowance(maxFlips),
+    maxInstructions = maxInstructions?.let(slot::heuristicAllowance),
+    nodeBudget = slot.nodeBudget,
+)
 
 internal fun openWitnessVerifier(
     model: Problem,

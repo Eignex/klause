@@ -17,6 +17,7 @@ import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.incompleteReason
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.closesDeclaredGap
@@ -80,9 +81,7 @@ internal class OpenLinearPortfolioResults(
         val reason = terminal?.result?.reason ?: when {
             timeout() -> TerminationReason.Timeout
             cancellation() -> TerminationReason.Cancelled
-            result is MinimizeResult.BestFound -> result.reason
-            result is MinimizeResult.Unknown -> result.reason
-            else -> TerminationReason.BudgetExhausted
+            else -> result.incompleteReason ?: TerminationReason.BudgetExhausted
         }
         val authority = LinearOptimizationResult(original.scope, terminal?.result?.terminal, bound,
             pooled?.assignment, pooled?.objective?.source, reason, result.stats, original.semantics,
