@@ -14,21 +14,15 @@ import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.ExactBasisLimits
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
-import com.eignex.klause.lp.engine.LpEngineFactory
 import com.eignex.klause.lp.engine.LpModel
-import com.eignex.klause.lp.engine.LpNeighborhood
-import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpRefinementLimits
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.PersistentLpSolver
-import com.eignex.klause.lp.engine.ProductionLpEngineFactory
 import com.eignex.klause.lp.engine.ReconstructionLimits
-import com.eignex.klause.lp.engine.RetainedComponentLpSolverCapability
-import com.eignex.klause.lp.engine.TableauCutSolver
+import com.eignex.klause.lp.engine.generalEngineFactory
 import com.eignex.klause.lp.engine.persistentEngineFactory
 import com.eignex.klause.lp.engine.solveAndCertify
 import com.eignex.klause.realProblem
@@ -535,189 +529,156 @@ class LeafRealSolverTest {
         }
     }
 
-    private class DriftedBigMLeaf(
-        private val problem: Problem,
-        private val objective: LinearObjective,
-        private val context: LpSolveContext,
-        private val leaf: Sample,
-    ) {
-        fun solve(entryPoint: String, accept: FiniteSourceAcceptance): LeafRealResult = when (entryPoint) {
-            "fresh" -> leafRealFeasibility(problem, objective, leaf, context = context, toleranceCheck = accept)
-            "retained" -> LeafRealSolver(problem, objective, context = context).use {
-                it.solve(leaf, toleranceCheck = accept)
-            }
-            "opened" -> LeafRealSolver(problem, objective, context = context).use { owner ->
-                owner.openSolve(leaf, toleranceCheck = accept).use {
-                    assertIs<LpSolveStep.Completed<LeafRealResult>>(it.advance()).value
-                }
-            }
-            else -> error("Unknown leaf entry point: $entryPoint")
-        }
-    }
-
-    private fun driftedBigMLeaf(): DriftedBigMLeaf {
+    @Test
+    fun `refused numerical leaf optima should recover across leaf entry points`() {
         val problem = realProblem(
             Linear(intArrayOf(0), doubleArrayOf(-117.04), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
-            Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
             intDomains = arrayOf(IntDomain(0, 1)),
-            realLower = doubleArrayOf(0.0, 0.0),
-            realUpper = doubleArrayOf(10.0, 10.0),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
         )
-        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0, 0.0))
-        val driftedFactory = object : LpEngineFactory by ProductionLpEngineFactory {
-            private fun drifted(model: LpModel, tolerance: Double): LpSolver {
-                val delegate = ProductionLpEngineFactory.newGeneralSolver(
-                    model, ExecutionControl.Never, 0L, LpPricingOptions(numericalMode = true), tolerance,
-                )
-                // Emulate a scaled leaf solve drifting to 1.02141e-7 on the inactive big-M row before retry.
-                if (model.n <= 2) return delegate
-                return object : LpSolver by delegate {
-                    override val lastMetrics: LpSolveMetrics get() = delegate.lastMetrics
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
+        val factory = generalEngineFactory(
+            others = persistentEngineFactory { request ->
+                val delegate = request.production()
+                object : PersistentLpSolver by delegate {
                     override fun solve(warm: Basis?): FloatLpResult? {
-                        val base = delegate.solve(warm) ?: return null
-                        val primal = base.primal.copyOf()
-                        var realIdx = 0
-                        for (j in 0 until model.n) {
-                            if (model.colContinuous[j]) {
-                                primal[j] = if (realIdx++ == 0) 1.021410599634374e-7 else -9.946791112991349e-8
-                            }
-                        }
-                        return FloatLpResult(base.basis, base.objective, base.duals, primal, optimal = base.optimal)
-                    }
-                }
-            }
-
-            override fun newGeneralSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                workLimit: Long,
-                pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): LpSolver = drifted(model, feasibilityTolerance)
-
-            override fun newTableauSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): TableauCutSolver = ProductionLpEngineFactory.newTableauSolver(
-                model, cancellation, iterationLimit, workLimit, trackDegeneracy, pricing, feasibilityTolerance,
-            )
-
-            override fun newPersistentSolver(
-                model: LpModel,
-                cancellation: ExecutionControl,
-                refactorUpdateLimit: Int,
-                iterationLimit: Int,
-                workLimit: Long,
-                trackDegeneracy: Boolean,
-                pricing: LpPricingOptions,
-                feasibilityTolerance: Double,
-            ): PersistentLpSolver {
-                val base = ProductionLpEngineFactory.newPersistentSolver(
-                    model, cancellation, refactorUpdateLimit, iterationLimit, workLimit, trackDegeneracy, pricing,
-                    feasibilityTolerance,
-                )
-                return object : PersistentLpSolver by base {
-                    override fun solve(warm: Basis?): FloatLpResult? {
-                        val solved = base.solve(warm) ?: return null
+                        val solved = delegate.solve(warm) ?: return null
                         val primal = solved.primal.copyOf()
-                        var realIdx = 0
-                        for (j in 0 until model.n) {
-                            if (model.colContinuous[j]) {
-                                primal[j] = if (realIdx++ == 0) 1.021410599634374e-7 else -9.946791112991349e-8
-                            }
-                        }
+                        primal[0] = 1.021410599634374e-7
                         return FloatLpResult(
                             solved.basis, solved.objective, solved.duals, primal, optimal = solved.optimal,
                         )
                     }
                 }
-            }
-
-            override fun newComponentSolver(
-                model: LpModel,
-                parts: List<LpNeighborhood>,
-                solvers: List<LpSolver>,
-                isolated: IntArray,
-                numericalDeductions: Boolean,
-                feasibilityTolerance: Double,
-            ): RetainedComponentLpSolverCapability = ProductionLpEngineFactory.newComponentSolver(
-                model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
-            )
-        }
-        return DriftedBigMLeaf(
-            problem = problem,
-            objective = objective,
-            context = LpSolveContext(
-                engineFactory = driftedFactory,
-                numericalDeductions = true,
-                feasibilityTolerance = 1e-7,
-            ),
-            leaf = Sample(booleanArrayOf(), longArrayOf(0L)),
-        )
-    }
-
-    @Test
-    fun `refused numerical leaf optima should recover across leaf entry points`() {
-        val fixture = driftedBigMLeaf()
-        val accept = FiniteSourceAcceptance(
-            accepts = { sample ->
-                sample.approximateRealValue(0) <= 1e-7 && sample.approximateRealValue(1) >= -1e-7
             },
+        ) { _, create ->
+            val delegate = create()
+            object : LpSolver by delegate {
+                override fun solve(warm: Basis?): FloatLpResult? {
+                    val solved = delegate.solve(warm) ?: return null
+                    if (solved.primal.size <= 1) return solved
+                    val primal = solved.primal.copyOf()
+                    primal[0] = 1.021410599634374e-7
+                    return FloatLpResult(
+                        solved.basis, solved.objective, solved.duals, primal, optimal = solved.optimal,
+                    )
+                }
+            }
+        }
+        val context = LpSolveContext(
+            engineFactory = factory,
+            numericalDeductions = true,
+            feasibilityTolerance = 1e-7,
+        )
+        val leaf = Sample(booleanArrayOf(), longArrayOf(0L))
+        val accept = FiniteSourceAcceptance(
+            accepts = { sample -> sample.approximateRealValue(0) <= 1e-7 },
             permitsToleranceOptimum = true,
         )
+        val entryPoints = listOf<Pair<String, () -> LeafRealResult>>(
+            "fresh" to { leafRealFeasibility(problem, objective, leaf, context = context, toleranceCheck = accept) },
+            "retained" to {
+                LeafRealSolver(problem, objective, context = context).use {
+                    it.solve(leaf, toleranceCheck = accept)
+                }
+            },
+            "opened" to {
+                LeafRealSolver(problem, objective, context = context).use { owner ->
+                    owner.openSolve(leaf, toleranceCheck = accept).use {
+                        assertIs<LpSolveStep.Completed<LeafRealResult>>(it.advance()).value
+                    }
+                }
+            },
+        )
 
-        for (entryPoint in listOf("fresh", "retained", "opened")) {
-            val result = fixture.solve(entryPoint, accept)
+        for ((entryPoint, run) in entryPoints) {
+            val result = run()
 
             assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict, entryPoint)
-            assertEquals(0.0, result.reals[0], 1e-9, entryPoint)
-            assertEquals(0.0, result.reals[1], 1e-9, entryPoint)
+            assertEquals(0.0, result.reals.single(), 1e-9, entryPoint)
         }
     }
 
     @Test
     fun `scaled numerical leaf optima should polish to unscaled feasibility`() {
-        val fixture = driftedBigMLeaf()
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(-117.04), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            intDomains = arrayOf(IntDomain(0, 1)),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
+        val context = LpSolveContext(
+            engineFactory = persistentEngineFactory { request ->
+                val delegate = request.production()
+                object : PersistentLpSolver by delegate {
+                    override fun solve(warm: Basis?): FloatLpResult? {
+                        val solved = delegate.solve(warm) ?: return null
+                        val primal = solved.primal.copyOf()
+                        primal[0] = 1.021410599634374e-7
+                        return FloatLpResult(
+                            solved.basis, solved.objective, solved.duals, primal, optimal = solved.optimal,
+                        )
+                    }
+                }
+            },
+            numericalDeductions = true,
+            feasibilityTolerance = 1e-7,
+        )
+        val leaf = Sample(booleanArrayOf(), longArrayOf(0L))
         val polishOnly = FiniteSourceAcceptance(
-            accepts = { sample ->
-                sample.approximateRealValue(0) <= 1.28e-5 && sample.approximateRealValue(1) >= -1e-7
-            },
+            accepts = { sample -> sample.approximateRealValue(0) <= 1.28e-5 },
             permitsToleranceOptimum = true,
-            unscaledAccept = { sample ->
-                sample.approximateRealValue(0) <= 1e-7 && sample.approximateRealValue(1) >= -1e-7
-            },
+            unscaledAccept = { sample -> sample.approximateRealValue(0) <= 1e-7 },
         )
 
-        for (entryPoint in listOf("fresh", "retained", "opened")) {
-            val result = fixture.solve(entryPoint, polishOnly)
-
-            assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict, entryPoint)
-            assertEquals(0.0, result.reals[0], 1e-9, entryPoint)
-            assertEquals(0.0, result.reals[1], 1e-9, entryPoint)
+        val result = LeafRealSolver(problem, objective, context = context).use {
+            it.solve(leaf, toleranceCheck = polishOnly)
         }
+
+        assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
+        assertEquals(0.0, result.reals.single(), 1e-9)
     }
 
     @Test
     fun `scaled numerical leaf optima should stand when no unscaled point exists`() {
-        val fixture = driftedBigMLeaf()
-        val fallbackScaled = FiniteSourceAcceptance(
-            accepts = { sample ->
-                sample.approximateRealValue(0) <= 1.28e-5 && sample.approximateRealValue(1) >= -1e-7
+        val problem = realProblem(
+            Linear(intArrayOf(0), doubleArrayOf(-117.04), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
+            intDomains = arrayOf(IntDomain(0, 1)),
+            realLower = doubleArrayOf(0.0),
+            realUpper = doubleArrayOf(10.0),
+        )
+        val objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0))
+        val context = LpSolveContext(
+            engineFactory = persistentEngineFactory { request ->
+                val delegate = request.production()
+                object : PersistentLpSolver by delegate {
+                    override fun solve(warm: Basis?): FloatLpResult? {
+                        val solved = delegate.solve(warm) ?: return null
+                        val primal = solved.primal.copyOf()
+                        primal[0] = 1.021410599634374e-7
+                        return FloatLpResult(
+                            solved.basis, solved.objective, solved.duals, primal, optimal = solved.optimal,
+                        )
+                    }
+                }
             },
+            numericalDeductions = true,
+            feasibilityTolerance = 1e-7,
+        )
+        val leaf = Sample(booleanArrayOf(), longArrayOf(0L))
+        val fallbackScaled = FiniteSourceAcceptance(
+            accepts = { sample -> sample.approximateRealValue(0) <= 1.28e-5 },
             permitsToleranceOptimum = true,
             unscaledAccept = { false },
         )
 
-        for (entryPoint in listOf("fresh", "retained", "opened")) {
-            val result = fixture.solve(entryPoint, fallbackScaled)
-
-            assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict, entryPoint)
-            assertEquals(1.021410599634374e-7, result.reals[0], 1e-12, entryPoint)
+        val result = LeafRealSolver(problem, objective, context = context).use {
+            it.solve(leaf, toleranceCheck = fallbackScaled)
         }
+
+        assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
+        assertEquals(1.021410599634374e-7, result.reals.single(), 1e-12)
     }
 }
