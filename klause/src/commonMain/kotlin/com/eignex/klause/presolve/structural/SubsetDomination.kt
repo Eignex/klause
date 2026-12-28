@@ -23,7 +23,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.klause.util.linearRowActivity
-import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
@@ -59,7 +59,7 @@ internal class SubsetDomination {
 
     // Incremental per-slot normalization cache for PresolveMatrix sessions.
     private val slotNormals = MutableIntObjectMap<List<Normal>>()
-    private val pendingNormalize = IntArrayList()
+    private val pendingNormalize = IntArrayDeque()
     private var allMatrixComplete = false
 
     // Matrix-native subset domination: reads live MatrixRows and non-linear Factors directly via
@@ -110,28 +110,19 @@ internal class SubsetDomination {
         // Drain newly changed slot IDs into the pending normalization queue.
         if (!cursor.hasVisitedSlots || matrix.changeLog.hasPendingSlots(cursor)) {
             val touched = matrix.changeLog.drainSlotIds(cursor, matrix.slotCount) { matrix.isLive(it) }
-            for (slot in touched) pendingNormalize.add(slot)
+            for (slot in touched) pendingNormalize.addLast(slot)
         }
-        // Normalize pending slots incrementally (resuming if interrupted).
-        var processed = 0
-        while (processed < pendingNormalize.size) {
-            if (!scan.track()) {
-                compactPending(processed)
-                return false
-            }
-            val slot = pendingNormalize[processed]
+        // Keep the head queued until every side of the row has finished.
+        while (pendingNormalize.isNotEmpty()) {
+            if (!scan.track()) return false
+            val slot = pendingNormalize[0]
             slotNormals.remove(slot)
             if (matrix.isLive(slot)) {
-                val norms = normalizeMatrixSlot(matrix, slot, scan, cancellation)
-                if (norms == null) {
-                    compactPending(processed)
-                    return false
-                }
+                val norms = normalizeMatrixSlot(matrix, slot, scan, cancellation) ?: return false
                 if (norms.isNotEmpty()) slotNormals.put(slot, norms)
             }
-            processed++
+            pendingNormalize.removeFirst()
         }
-        pendingNormalize.clear()
         // Advance int-col cursor now that we are about to read current column ranges.
         matrix.changeLog.drainIntCols(cursor)
 
@@ -243,15 +234,6 @@ internal class SubsetDomination {
         if (!scan.stopped) matrix.syncCursor(cursor)
         invocation?.outcome = PresolveInvocationOutcome.CHANGED
         return true
-    }
-
-    private fun compactPending(processed: Int) {
-        if (processed <= 0) return
-        val remaining = pendingNormalize.size - processed
-        for (i in 0 until remaining) {
-            pendingNormalize[i] = pendingNormalize[i + processed]
-        }
-        pendingNormalize.truncateTo(remaining)
     }
 
     private fun normalizeMatrixSlot(

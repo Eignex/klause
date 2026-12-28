@@ -179,6 +179,27 @@ class SubsetDominationTest {
     }
 
     @Test
+    fun `rows appended between short slices should follow unfinished dominators`() {
+        val count = 8
+        val domains = Array(count + 1) { IntDomain(0, 1) }
+        val narrow = List(count) { Linear(intArrayOf(1), intArrayOf(it), LinearOp.LE, 0) }
+        val wide = List(count) { Linear(intArrayOf(2, 1), intArrayOf(it, count), LinearOp.LE, 1) }
+        val cold = Sweeps(Problem(0, domains.size, domains, narrow + wide))
+        assertTrue(cold.removeDominated())
+        val sweeps = Sweeps(Problem(0, domains.size, domains, narrow))
+
+        for (row in wide) {
+            // A slice can finish a unary row but stops within a two-term row.
+            assertFalse(sweeps.removeDominated(slice = 100L))
+            sweeps.matrix.addRow(PresolveMatrixCodec.rowFromLinear(row), origin = row, foldSingleVar = false)
+        }
+
+        assertTrue(sweeps.removeDominated())
+        assertEquals(narrow, assertNotNull(PresolveMatrixCodec.materialize(sweeps.matrix)).factors.toList())
+        assertTrue(sweeps.budget.invocations.last().work < cold.budget.invocations.single().work)
+    }
+
+    @Test
     fun `bounded calls should resume row normalization until the comparison drops its target`() {
         val count = 14
         val small = Linear(intArrayOf(1), intArrayOf(0), LinearOp.LE, 0)
