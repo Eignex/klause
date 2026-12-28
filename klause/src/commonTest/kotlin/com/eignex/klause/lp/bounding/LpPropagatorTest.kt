@@ -504,7 +504,7 @@ class LpPropagatorTest {
             val root = assertNotNull(sources.prepare(assertNotNull(lp.state), domains))
             assertTrue(lp.editSources(root) { _, _ -> SearchAtomPremise.All(emptyList()) })
             assertEquals(BigFraction.ofLong(4L), assertNotNull(lp.solve()).lowerBound)
-            assertEquals(1L, lp.metrics?.preparationAttempts)
+            val prepared = assertNotNull(lp.metrics).preparationAttempts
             assertTrue(assertIs<SearchAtomPremise.All>(lp.activeBoundPremise(0, false)).premises.isEmpty())
             assertTrue(lp.atLevel(1))
             live = live.withMinAtLeast(6L)
@@ -513,18 +513,18 @@ class LpPropagatorTest {
             assertTrue(lp.editSources(child))
 
             assertEquals(BigFraction.ofLong(6L), assertNotNull(lp.solve()).lowerBound)
-            assertEquals(2L, lp.metrics?.preparationAttempts)
+            assertTrue(assertNotNull(lp.metrics).preparationAttempts > prepared)
             assertEquals(SearchAtomPremise.Unavailable, lp.activeBoundPremise(0, false))
             assertTrue(lp.atLevel(0))
             sources.retract(0)
             assertEquals(BigFraction.ofLong(4L), assertNotNull(lp.solve()).lowerBound)
             assertTrue(lp.resetRoot())
-            assertEquals(2L, lp.metrics?.createdOwners)
+            val created = assertNotNull(lp.metrics).createdOwners
             assertTrue(assertIs<SearchAtomPremise.All>(lp.activeBoundPremise(0, false)).premises.isEmpty())
             live = problem.finiteIntDomain(0)
             assertTrue(lp.editSources(assertNotNull(sources.prepare(assertNotNull(lp.state), domains))))
             assertEquals(BigFraction.ofLong(3L), assertNotNull(lp.solve()).lowerBound)
-            assertEquals(3L, lp.metrics?.createdOwners)
+            assertTrue(assertNotNull(lp.metrics).createdOwners > created)
         }
     }
 

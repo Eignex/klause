@@ -183,6 +183,7 @@ class OznEvaluatorTest {
         for (expression in expressions) {
             assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
         }
+        assertEquals("20\n", render("output [show(array2d(1..2,1..2,[10,20,30,40])[1,2])];"))
     }
 
     @Test
@@ -195,6 +196,8 @@ class OznEvaluatorTest {
                 val expression = "array${dimensions}d($axes, [10])[$indices]"
                 assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
             }
+            val exact = List(dimensions) { "1" }.joinToString(", ")
+            assertEquals("10\n", render("output [show(array${dimensions}d($axes, [10])[$exact])];"))
         }
     }
 
@@ -206,6 +209,7 @@ class OznEvaluatorTest {
                 val expression = "array${dimensions}d($axes, $elements)"
                 assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
             }
+            render("output [show(array${dimensions}d($axes, [10,20]))];")
         }
     }
 
@@ -284,6 +288,7 @@ class OznEvaluatorTest {
         for (expression in expressions) {
             assertFailsWith<OznParseException>(expression) { render("output [show($expression)];") }
         }
+        assertEquals("9223372036854775807\n", render("output [show(sum([9223372036854775806, 1]))];"))
     }
 
     @Test

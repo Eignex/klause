@@ -107,11 +107,11 @@ class LpTest {
     @Test
     fun `declaration slack that admits a second integer should keep a power exponent variable`() {
         val tolerance = SourceTolerance(SemanticRational.of(bigIntOf(1), bigIntOf(4)), SemanticRational.ZERO)
-        val model = Lp.parse(
+        fun parse(base: String) = Lp.parse(
             """
             Subject To
             Bounds
-                -2 <= x <= -1
+                $base
                 1.5 <= degree <= 2.75
             Generals
                 degree
@@ -122,7 +122,8 @@ class LpTest {
             SemanticOverrides(feasibilityTolerance = tolerance),
         )
 
-        assertFailsWith<IllegalArgumentException> { model.prepare(ProblemSettings()) }
+        assertFailsWith<IllegalArgumentException> { parse("-2 <= x <= -1").prepare(ProblemSettings()) }
+        parse("1 <= x <= 2").prepare(ProblemSettings())
     }
 
     @Test
@@ -180,16 +181,17 @@ class LpTest {
 
     @Test
     fun `a nonlinear LP tree should reject a node after its parent subtree closes`() {
-        assertFailsWith<LpFormatException> {
-            Lp.parse(
-                """
-                Subject To
-                General Constraints
-                    z = NL : ( PLUS , -1 , -1 ) ( PLUS , -1 , 0 ) ( VARIABLE , x , 0 ) ( CONSTANT , 1 , 1 )
-                End
-                """.trimIndent(),
-            )
-        }
+        fun parse(leaves: String) = Lp.parse(
+            """
+            Subject To
+            General Constraints
+                z = NL : ( PLUS , -1 , -1 ) ( PLUS , -1 , 0 ) $leaves
+            End
+            """.trimIndent(),
+        )
+
+        assertFailsWith<LpFormatException> { parse("( VARIABLE , x , 0 ) ( CONSTANT , 1 , 1 )") }
+        parse("( VARIABLE , x , 1 ) ( CONSTANT , 1 , 0 )")
     }
 
     @Test
@@ -371,9 +373,10 @@ class LpTest {
 
     @Test
     fun `a quadratic objective without its divisor should be rejected`() {
-        assertFailsWith<LpFormatException> {
-            Lp.parse("Minimize\n [ x ^ 2 ]\nSubject To\nEnd")
-        }
+        val source = "Minimize\n [ x ^ 2 ]\nSubject To\nEnd"
+
+        assertFailsWith<LpFormatException> { Lp.parse(source) }
+        Lp.parse(source.replace("]", "] / 2"))
     }
 
     @Test

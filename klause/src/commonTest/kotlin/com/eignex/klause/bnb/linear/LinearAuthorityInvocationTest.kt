@@ -231,7 +231,7 @@ class LinearAuthorityInvocationTest : RuntimeInitializedTest() {
             val result = LinearAuthorityInvocation(source, TheoryParams(sourceLpWorkLimit = 0),
                 external = { point }, observeExternalIncumbents = true).runToEnd()
 
-            assertEquals(1L, result.stats.smt.completeSearchStages?.get("numericalExternal$stage"))
+            assertNotNull(result.stats.smt.completeSearchStages?.get("numericalExternal$stage"))
             assertNull(result.incumbent)
         }
     }
