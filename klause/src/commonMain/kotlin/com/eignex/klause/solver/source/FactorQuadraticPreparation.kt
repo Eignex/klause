@@ -4,8 +4,6 @@ import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.presolve.OpenPresolveResult
-import com.eignex.klause.presolve.observePreparation
-import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.presolve.presolveBudget
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.projection.withPreparationStop
@@ -16,10 +14,8 @@ import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.plan.PreparedExecution
 import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
-import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.plan.observedPolynomialPlan
 import com.eignex.klause.stats.LpStats
-import com.eignex.klause.stats.PresolveLane
-import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.util.ExecutionControl
 
 internal fun prepareFactorQuadratic(
@@ -46,16 +42,10 @@ internal fun prepareFactorQuadratic(
     if (quadratic != null && source.semantics.relaxesFeasibility) {
         return prepareNumericalFactorQuadratic(request, source, bounded, quadratic, polynomialStop, stop)
     }
-    val plan = request.boundCancellation.presolveBudget().observePreparation(
-        PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.SOURCE, bounded, polynomialStop,
-    ) { token, observation ->
-        bounded.preparePolynomialExecutionPlan(
-            original = source,
-            providers = request.providers,
-            projections = projections.forEngineView(bounded),
-            cancellation = token,
-        ).also { if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted() }
-    }.bindObjective(request)
+    val plan = bounded.observedPolynomialPlan(
+        request.boundCancellation.presolveBudget(), projections.forEngineView(bounded), polynomialStop,
+        original = source,
+    ).bindObjective(request)
     if (stop()) return SourceRouteSelection(request, request.declined(), stop)
     val route = plan.sourceRoute(request, PolynomialRouteForm.EXACT_OBJECTIVE, request.objective)
     return SourceRouteSelection(request, route, stop)
@@ -75,18 +65,11 @@ private fun prepareNumericalFactorQuadratic(
             request.declined(if (stop()) TerminationReason.Cancelled else TerminationReason.Unsupported),
             stop,
         )
-    val loweredProjections = request.providers.prepare(lowered.lowered)
     val sense = if (request.maximize) ObjectiveSense.MAXIMIZE else ObjectiveSense.MINIMIZE
-    val plan = request.boundCancellation.presolveBudget().observePreparation(
-        PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.SOURCE, lowered.lowered, polynomialStop,
-    ) { token, observation ->
-        lowered.lowered.preparePolynomialExecutionPlan(
-            original = source,
-            providers = request.providers,
-            projections = loweredProjections,
-            cancellation = token,
-        ).also { if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted() }
-    }.withObjective(quadratic, sense, lowered.linearObjective)
+    val plan = lowered.lowered.observedPolynomialPlan(
+        request.boundCancellation.presolveBudget(), request.providers.prepare(lowered.lowered), polynomialStop,
+        original = source,
+    ).withObjective(quadratic, sense, lowered.linearObjective)
     if (stop()) return SourceRouteSelection(request, request.declined(), stop)
     val route = plan.sourceRoute(request, PolynomialRouteForm.FACTOR_MODEL, null)
     return SourceRouteSelection(request, route, stop, factorQuadratic = lowered)
