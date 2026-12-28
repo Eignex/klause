@@ -181,12 +181,7 @@ internal object FloatDependentEqualities {
                 for (k in 0 until n) {
                     val termErr = CONVERSION_EPS * abs(normVals[k])
                     droppedCoeff += termErr
-                    val vBound = columns.maxMagnitude(colRefs[cols[k]])
-                    droppedAct = if (!vBound.isFinite() || !droppedAct.isFinite()) {
-                        Double.POSITIVE_INFINITY
-                    } else {
-                        droppedAct + termErr * vBound
-                    }
+                    droppedAct = plusDropped(droppedAct, termErr, columns.maxMagnitude(colRefs[cols[k]]))
                 }
                 if (!coeffErr.isFinite()) coeffErr = Double.POSITIVE_INFINITY
             }
@@ -480,22 +475,12 @@ internal object FloatDependentEqualities {
             if (!sum.isFinite() || !err.isFinite()) return null
             if (err > 0.0) {
                 droppedCoeff += err
-                val vBound = columns.maxMagnitude(ref)
-                droppedAct = if (!vBound.isFinite() || !droppedAct.isFinite()) {
-                    Double.POSITIVE_INFINITY
-                } else {
-                    droppedAct + err * vBound
-                }
+                droppedAct = plusDropped(droppedAct, err, columns.maxMagnitude(ref))
             }
             if (sum == 0.0) continue
             if (abs(sum) <= maxOf(err, CANCEL_EPS * sumAbs) && abs(sum) < sumAbs) {
                 droppedCoeff += abs(sum)
-                val vBound = columns.maxMagnitude(ref)
-                droppedAct = if (!vBound.isFinite() || !droppedAct.isFinite()) {
-                    Double.POSITIVE_INFINITY
-                } else {
-                    droppedAct + abs(sum) * vBound
-                }
+                droppedAct = plusDropped(droppedAct, abs(sum), columns.maxMagnitude(ref))
                 continue
             }
             outRefs[outSize] = ref
@@ -547,6 +532,9 @@ internal object FloatDependentEqualities {
             vals[k] = tmpVals[order[k]]
         }
     }
+
+    private fun plusDropped(activity: Double, factor: Double, bound: Double): Double =
+        if (activity.isFinite() && bound.isFinite()) activity + factor * bound else Double.POSITIVE_INFINITY
 
     private fun sumErrorBound(a: Double, b: Double, sum: Double): Double {
         val error = abs(sumTail(a, b, sum))
@@ -811,17 +799,8 @@ internal object FloatDependentEqualities {
         }
 
         private fun commitPivot(p: Int, c: Int) {
-            rowActive[p] = false
-            bucketRemove(p)
             colActive[c] = false
-            val pCols = rowCols[p]
-            for (k in pCols.indices) {
-                val col = pCols[k]
-                colCount[col]--
-                if (col != c && colActive[col] && colCount[col] == 1) {
-                    singletonCols.addLast(col)
-                }
-            }
+            retireRow(p)
         }
 
         private fun retireRow(q: Int) {
@@ -830,12 +809,14 @@ internal object FloatDependentEqualities {
             bucketRemove(q)
             val qCols = rowCols[q]
             for (k in qCols.indices) {
-                val col = qCols[k]
-                colCount[col]--
-                if (colActive[col] && colCount[col] == 1) {
-                    singletonCols.addLast(col)
-                }
+                releaseColumn(qCols[k])
             }
+        }
+
+        // A row stops using [col].
+        private fun releaseColumn(col: Int) {
+            colCount[col]--
+            if (colActive[col] && colCount[col] == 1) singletonCols.addLast(col)
         }
 
         // Returns 0 to continue, OUTCOME_INFEASIBLE on contradiction, OUTCOME_INTERRUPTED on cancellation.
@@ -896,21 +877,12 @@ internal object FloatDependentEqualities {
                 }
                 val nextCombSlack = combSlack[q] + absMult * pCombSlack
                 var nextDroppedCoeff = droppedCoeffNorm[q] + absMult * pDroppedCoeff
-                var nextDroppedAct = if (!droppedActivity[q].isFinite() || !pDroppedAct.isFinite()) {
-                    Double.POSITIVE_INFINITY
-                } else {
-                    droppedActivity[q] + absMult * pDroppedAct
-                }
+                var nextDroppedAct = plusDropped(droppedActivity[q], absMult, pDroppedAct)
 
                 fun recordCoeffError(col: Int, errMag: Double) {
                     if (errMag == 0.0) return
                     nextDroppedCoeff += errMag
-                    val vBound = colMaxAbsVar[col]
-                    nextDroppedAct = if (!vBound.isFinite() || !nextDroppedAct.isFinite()) {
-                        Double.POSITIVE_INFINITY
-                    } else {
-                        nextDroppedAct + errMag * vBound
-                    }
+                    nextDroppedAct = plusDropped(nextDroppedAct, errMag, colMaxAbsVar[col])
                 }
 
                 removedCols.clear()
@@ -1067,9 +1039,7 @@ internal object FloatDependentEqualities {
 
                 // Commit column counts and row state.
                 for (k in 0 until removedCols.size) {
-                    val col = removedCols[k]
-                    colCount[col]--
-                    if (colActive[col] && colCount[col] == 1) singletonCols.addLast(col)
+                    releaseColumn(removedCols[k])
                 }
                 for (k in 0 until fillCols.size) {
                     val col = fillCols[k]
