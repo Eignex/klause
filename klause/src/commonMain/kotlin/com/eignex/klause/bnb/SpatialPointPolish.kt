@@ -300,7 +300,8 @@ internal class SpatialPointPolish(
             val projectedScaled = if (rows == 0) {
                 negGrad
             } else {
-                val rhs = applied(negGrad, rows)
+                val rhs = DoubleArray(rows)
+                multiply(negGrad, rhs)
                 val correction = leastChangeScaled(rhs, stop, frozen) ?: return null
                 DoubleArray(n) { c -> if (frozen[c]) 0.0 else negGrad[c] - correction[c] }
             }
@@ -325,45 +326,48 @@ internal class SpatialPointPolish(
             val rows = rhs.size
             val change = DoubleArray(scale.size)
             val residual = rhs
-            val gradient = transposed(residual, frozen)
+            val gradient = DoubleArray(scale.size)
+            accumulateTranspose(residual, frozen, gradient)
             val direction = gradient.copyOf()
+            val image = DoubleArray(rows)
             var energy = gradient.squared()
             val settled = energy * POLISH_GRADIENT_DECREASE * POLISH_GRADIENT_DECREASE
             for (iteration in 0 until minOf(rows, maxIterations)) {
                 if (energy <= settled) break
                 stop.charge(1L + columns.size / POLISH_ENTRIES_PER_CHARGE)
                 if (stop()) return null
-                val image = applied(direction, rows)
+                multiply(direction, image)
                 val curvature = image.squared()
                 if (curvature == 0.0) break
                 val length = energy / curvature
                 for (c in change.indices) change[c] += length * direction[c]
                 for (r in residual.indices) residual[r] -= length * image[r]
-                val next = transposed(residual, frozen)
-                val nextEnergy = next.squared()
+                gradient.fill(0.0)
+                accumulateTranspose(residual, frozen, gradient)
+                val nextEnergy = gradient.squared()
                 val carried = nextEnergy / energy
-                for (c in direction.indices) direction[c] = next[c] + carried * direction[c]
+                for (c in direction.indices) direction[c] = gradient[c] + carried * direction[c]
                 energy = nextEnergy
             }
             for (c in change.indices) if (!change[c].isFinite()) return null
             return change
         }
 
-        private fun applied(vector: DoubleArray, rows: Int) = DoubleArray(rows) { row ->
-            var sum = 0.0
-            for (k in starts[row] until starts[row + 1]) sum += slopes[k] * vector[columns[k]]
-            sum
+        private fun multiply(vector: DoubleArray, out: DoubleArray) {
+            for (row in out.indices) {
+                var sum = 0.0
+                for (k in starts[row] until starts[row + 1]) sum += slopes[k] * vector[columns[k]]
+                out[row] = sum
+            }
         }
 
-        private fun transposed(vector: DoubleArray, frozen: BooleanArray? = null): DoubleArray {
-            val out = DoubleArray(scale.size)
+        private fun accumulateTranspose(vector: DoubleArray, frozen: BooleanArray?, out: DoubleArray) {
             for (row in vector.indices) {
                 for (k in starts[row] until starts[row + 1]) {
                     val col = columns[k]
                     if (frozen == null || !frozen[col]) out[col] += slopes[k] * vector[row]
                 }
             }
-            return out
         }
 
         private fun DoubleArray.squared(): Double {
