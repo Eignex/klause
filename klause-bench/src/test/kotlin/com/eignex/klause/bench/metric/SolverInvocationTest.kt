@@ -339,7 +339,7 @@ class SolverInvocationTest {
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `an unbounded source should record a proven unbounded verdict`(captureSourceObjectives: Boolean) {
-        val lines = "o 0\nv x0=0\ns UNBOUNDED\n"
+        val lines = listOf("o 0", "v x0=0", "s UNBOUNDED").joinToString("\n", postfix = "\n")
 
         val result = SolverInvocation.invoke(
             listOf("fake"),
@@ -560,15 +560,12 @@ class SolverInvocationTest {
     @Test
     fun `SMT partial objectives should remain distinct from proved verdicts`() {
         for (status in listOf("best-found", "unknown", "satisfiable", "unrecognized")) {
+            val stdout = listOf("; objective=-1/3", "sat", "; optimizationStatus=$status")
+                .joinToString("\n", postfix = "\n")
             val r = SolverInvocation.invoke(
                 listOf("fake"),
                 SolverInvocation.Dialect.SMT_LIB,
-                startProcess = {
-                    SolverInvocationFakeProcess(
-                        "".byteInputStream(),
-                        stdout = "; objective=-1/3\nsat\n; optimizationStatus=$status\n",
-                    )
-                },
+                startProcess = { SolverInvocationFakeProcess("".byteInputStream(), stdout = stdout) },
             )
 
             assertEquals(true, r.feasible, status)
@@ -581,11 +578,12 @@ class SolverInvocationTest {
     @ParameterizedTest
     @ValueSource(booleans = [false, true])
     fun `an SMT unbounded verdict should record a proven unbounded verdict`(withObjective: Boolean) {
-        val stdout = if (withObjective) {
-            "; objective=-1/3\nsat\n; optimizationStatus=unbounded\n"
+        val lines = if (withObjective) {
+            listOf("; objective=-1/3", "sat", "; optimizationStatus=unbounded")
         } else {
-            "sat\n; optimizationStatus=unbounded\n"
+            listOf("sat", "; optimizationStatus=unbounded")
         }
+        val stdout = lines.joinToString("\n", postfix = "\n")
 
         val result = SolverInvocation.invoke(
             listOf("fake"),
