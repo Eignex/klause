@@ -17,7 +17,6 @@ import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.evaluate
 import com.eignex.klause.util.inverseCircularZeroArgument
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.runtime.identityHash
 
 internal class TranscendentalObjectiveQuery(
     private val expression: TranscendentalExpression,
@@ -128,12 +127,6 @@ private fun ExactRealExpression.closedExpression(step: () -> Unit): Transcendent
             is ExactRealExpression.Power -> TranscendentalExpression.Power(operands.single(), node.exponent)
         }
     }
-
-// Node hashing must not traverse shared subexpressions outside the work meter.
-internal class TranscendentalNodeIdentity(private val node: Any) {
-    override fun hashCode(): Int = identityHash(node)
-    override fun equals(other: Any?): Boolean = other is TranscendentalNodeIdentity && node === other.node
-}
 
 private fun ExactRealFunction.sourceFunction(): TranscendentalFunction = when (this) {
     ExactRealFunction.EXP -> TranscendentalFunction.EXP

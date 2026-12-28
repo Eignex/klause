@@ -3,13 +3,10 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.IdentityKey
 import com.eignex.klause.util.foldTree
-import com.eignex.util.runtime.identityHash
 
-internal class SmtExpressionIdentity(val expression: SExpr) {
-    override fun equals(other: Any?): Boolean = other is SmtExpressionIdentity && expression === other.expression
-    override fun hashCode(): Int = identityHash(expression)
-}
+internal typealias SmtExpressionIdentity = IdentityKey
 
 internal class SmtLibScope(
     private val cancellation: ExecutionControl,
