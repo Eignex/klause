@@ -133,6 +133,7 @@ internal class ExtremumEvaluation(private val net: InvariantNetwork) {
         }
         fun read(variable: Int): Long = evaluated.getOrDefault(variable, state.assignment.intValue(variable))
         val reader = ::read
+
         // Inline the lookup across wide extrema so their operand ids and values stay unboxed.
         fun compute(definition: FunctionalObjective.Node): Long =
             if (definition is FunctionalObjective.Extreme) definition.extremum(::read) else definition.compute(reader)
