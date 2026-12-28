@@ -102,7 +102,7 @@ internal class Inprocessing(
                 if (component === cp) cp.prepareInitialization(shared)
                 else sequenceOf(ComponentResult.Consistent).iterator()
             }
-            publicationVisits = session.problem.numBoolVars.toLong() + session.problem.numIntVars
+            publicationVisits = session.numBoolVars.toLong() + session.problem.numIntVars
         }
         var result: ComponentResult? = null
         while (result == null) {

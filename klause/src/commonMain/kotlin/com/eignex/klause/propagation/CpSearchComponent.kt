@@ -125,7 +125,7 @@ class CpSearchComponent(
             }
             for (guard in learned.row.guards) {
                 val variable = Lit.variable(guard)
-                val premise = if (variable < session.problem.numBoolVars) {
+                val premise = if (variable < session.numBoolVars) {
                     SearchAtomPremise.Asserted(SearchDecision.Bool(guard))
                 } else {
                     val atom = state.atomIdOf(variable)
@@ -178,7 +178,7 @@ class CpSearchComponent(
     }
 
     private fun SearchSession.canAnalyze(variable: Int): Boolean = boolValue(variable) == null ||
-        supportsNativeBooleanAnalysis(variable, this@CpSearchComponent, session.problem.numBoolVars)
+        supportsNativeBooleanAnalysis(variable, this@CpSearchComponent, session.numBoolVars)
 
     private fun boundPremiseUnusable(visit: AtomPremiseVisit): IntegerRowUnusable? = when (visit) {
         AtomPremiseVisit.Complete -> null
@@ -257,7 +257,7 @@ class CpSearchComponent(
         sharedContext = context
         if (session.fixpointCancelled) return ComponentResult.Indeterminate
         if (session.isUnsatAtRoot) return ComponentResult.Conflict()
-        for (variable in 0 until session.problem.numBoolVars) {
+        for (variable in 0 until session.numBoolVars) {
             checkPublication()
             val value = session.boolValue(variable) ?: continue
             val publication = context.publish(Lit.make(variable, value))
@@ -298,7 +298,7 @@ class CpSearchComponent(
             yield(ComponentResult.Conflict())
             return@sequence
         }
-        for (variable in 0 until session.problem.numBoolVars) {
+        for (variable in 0 until session.numBoolVars) {
             if ((variable + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
             val value = session.boolValue(variable) ?: continue
             val publication = context.publish(Lit.make(variable, value))
@@ -346,7 +346,7 @@ class CpSearchComponent(
         lastResult = null
         analysisSharedLevel = context.decisionLevel
         if (session.fixpointCancelled) return ComponentResult.Indeterminate
-        if (decision is SearchDecision.Bool && Lit.variable(decision.literal) >= session.problem.numBoolVars) {
+        if (decision is SearchDecision.Bool && Lit.variable(decision.literal) >= session.numBoolVars) {
             return if (context.atomLiteral(decision) != null) {
                 ComponentResult.Consistent
             } else {
@@ -450,7 +450,7 @@ class CpSearchComponent(
 
     private fun conflict(result: PropagationResult.Unsat): ComponentResult.Conflict = ComponentResult.Conflict(
         result.booleanConflictClause()
-            ?.takeIf { literals -> literals.all { Lit.variable(it) < session.problem.numBoolVars } }
+            ?.takeIf { literals -> literals.all { Lit.variable(it) < session.numBoolVars } }
             ?.let(::SearchExplanation),
     )
 
@@ -726,7 +726,7 @@ class CpSearchComponent(
         model.contribute(
             assignmentKey,
             Sample(
-                BooleanArray(session.problem.numBoolVars) { variable -> session.boolValue(variable) ?: false },
+                BooleanArray(session.numBoolVars) { variable -> session.boolValue(variable) ?: false },
                 LongArray(session.problem.numIntVars) { variable -> session.intDomain(variable).min },
             ),
         )

@@ -2,7 +2,7 @@ package com.eignex.klause.util
 
 // An untouched page reads as zero. The final page covers only the declared range.
 internal class PagedByteColumn private constructor(
-    private val size: Int,
+    private var size: Int,
     private val promotion: ContiguousColumnPromotion?,
     initialDense: ByteArray?,
 ) {
@@ -12,18 +12,47 @@ internal class PagedByteColumn private constructor(
         initialDense = null,
     )
 
-    private var pages = if (initialDense != null) emptyArray()
-    else arrayOfNulls<ByteArray>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
+    private var pageCount = if (initialDense != null) 0 else ((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt()
+    private var pages = if (initialDense != null) emptyArray() else arrayOfNulls<ByteArray>(pageCount)
     private var dense: ByteArray? = initialDense
     private var allocatedValues = if (initialDense != null) size.toLong() else 0L
 
     // A borrowed backing keeps its identity while propagation updates its entries.
-    fun borrowContiguous(): ByteArray? = dense ?: if (pages.size == 1) pages[0] else null
+    fun borrowContiguous(): ByteArray? = dense ?: if (pageCount == 1) pages[0] else null
+
+    fun grow(newSize: Int) {
+        if (newSize <= size) return
+        val contiguous = dense
+        if (contiguous != null) {
+            if (newSize > contiguous.size) {
+                dense = contiguous.copyOf(maxOf(newSize, contiguous.size * 2))
+            }
+            size = newSize
+            return
+        }
+        if (size > 0) {
+            val oldLastPage = (size - 1) ushr PAGE_SHIFT
+            val oldPage = pages[oldLastPage]
+            if (oldPage != null) {
+                val targetLen = minOf(PAGE_SIZE, newSize - (oldLastPage shl PAGE_SHIFT))
+                if (targetLen > oldPage.size) {
+                    pages[oldLastPage] = oldPage.copyOf(targetLen)
+                    allocatedValues += targetLen - oldPage.size
+                }
+            }
+        }
+        val nextPageCount = ((newSize.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt()
+        if (nextPageCount > pages.size) {
+            pages = pages.copyOf(maxOf(nextPageCount, pages.size * 2))
+        }
+        pageCount = nextPageCount
+        size = newSize
+    }
 
     fun copyFullyAllocatedPages(maxSize: Int): ByteArray? {
-        if (size > maxSize || pages.size <= 1 || allocatedValues != size.toLong()) return null
+        if (size > maxSize || pageCount <= 1 || allocatedValues != size.toLong()) return null
         val contiguous = ByteArray(size)
-        for (page in pages.indices) checkNotNull(pages[page]).copyInto(contiguous, page shl PAGE_SHIFT)
+        for (page in 0 until pageCount) checkNotNull(pages[page]).copyInto(contiguous, page shl PAGE_SHIFT)
         return contiguous
     }
 
@@ -53,9 +82,10 @@ internal class PagedByteColumn private constructor(
             installed[offset] = value
             pages[pageIndex] = installed
             allocatedValues += installed.size
-            if (allocatedValues == size.toLong() && promotion?.admit(pages.size, size) == true) {
-                dense = if (pages.size == 1) installed else checkNotNull(copyFullyAllocatedPages(size))
+            if (allocatedValues == size.toLong() && promotion?.admit(pageCount, size) == true) {
+                dense = if (pageCount == 1) installed else checkNotNull(copyFullyAllocatedPages(size))
                 pages = emptyArray()
+                pageCount = 0
             }
             return
         }

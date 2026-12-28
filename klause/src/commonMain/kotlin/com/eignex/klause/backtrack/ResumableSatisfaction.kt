@@ -122,6 +122,38 @@ internal class ResumableSatisfaction(
         return true
     }
 
+    internal val canAddIncrementalClauses: Boolean get() = traversal.canAddIncrementalClauses
+
+    internal fun withholdClauseExports() {
+        check(rebindable && !closed)
+        traversal.withholdClauseExports()
+    }
+
+    internal fun prepareIncrementalExtension(newNumBoolVars: Int, cancellation: ExecutionControl): Boolean {
+        check(canAddIncrementalClauses)
+        return try {
+            globalToken = (lifetimeToken or cancellation).bindStopControl()
+            slice.begin(Long.MAX_VALUE, -1L)
+            done = null
+            traversal.prepareIncrementalExtension(newNumBoolVars)
+        } catch (failure: Throwable) {
+            closeAfter(failure)
+            throw failure
+        }
+    }
+
+    internal fun addIncrementalClause(literals: IntArray, cancellation: ExecutionControl): Boolean {
+        check(canAddIncrementalClauses)
+        return try {
+            globalToken = (lifetimeToken or cancellation).bindStopControl()
+            slice.begin(Long.MAX_VALUE, -1L)
+            traversal.addIncrementalClause(literals)
+        } catch (failure: Throwable) {
+            closeAfter(failure)
+            throw failure
+        }
+    }
+
     internal fun rebind(assumptions: Assumptions, cancellation: ExecutionControl) {
         check(rebindable && !closed)
         try {
@@ -130,6 +162,24 @@ internal class ResumableSatisfaction(
             traversal.rebind(assumptions)
             this.assumptions = assumptions
             done = null
+        } catch (failure: Throwable) {
+            closeAfter(failure)
+            throw failure
+        }
+    }
+
+    // Zero-decision root propagation probe for core refinement without triggering clause-exchange traffic.
+    internal fun probeAssumptions(assumptions: Assumptions, cancellation: ExecutionControl): SolveResult.Unsat? {
+        check(rebindable && !closed)
+        try {
+            globalToken = (lifetimeToken or cancellation).bindStopControl()
+            slice.begin(Long.MAX_VALUE, -1L)
+            traversal.rebind(assumptions, runClauseExchange = false)
+            this.assumptions = assumptions
+            done = null
+            if (!traversal.hasRootOutcome) return null
+            val outcome = traversal.next() ?: return null
+            return solver.verdictOf(outcome, assumptions, sink, finish = false).also { done = it } as? SolveResult.Unsat
         } catch (failure: Throwable) {
             closeAfter(failure)
             throw failure

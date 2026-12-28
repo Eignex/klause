@@ -10,7 +10,7 @@ object InputOrder : VariableSelector {
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? {
         val problem = session.problem
-        for (v in 0 until problem.numBoolVars) {
+        for (v in 0 until session.numBoolVars) {
             if (session.needsBoolDecision(v)) return VarRef.Bool(v)
         }
         for (v in 0 until problem.numIntVars) {

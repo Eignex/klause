@@ -74,8 +74,8 @@ internal fun PropagationState.bindingScopedClause(literals: IntArray): IntArray?
         val variable = Lit.variable(literal)
         val level = when {
             truth == null -> Int.MAX_VALUE
-            variable < problem.numBoolVars -> booleanReasons.levelAt(variable)
-            else -> atomLevelForConflict(variable - problem.numBoolVars)
+            variable < numBoolVars -> booleanReasons.levelAt(variable)
+            else -> atomLevelForConflict(variable - numBoolVars)
         }
         if (level <= top) {
             if (truth == true) return null
