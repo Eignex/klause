@@ -234,12 +234,7 @@ private class ResidualRealComponent(
             LpVerdict.TOLERANCE_OPTIMUM,
             LpVerdict.UNBOUNDED,
             -> {
-                val sample = Sample(
-                    BooleanArray(problem.numBoolVars) { cp.session.boolValue(it) ?: false },
-                    LongArray(problem.numIntVars) { cp.session.intDomain(it).min },
-                    result.reals,
-                    result.exactReals,
-                )
+                val sample = discrete().copy(reals = result.reals, exactReals = result.exactReals)
                 val tolerated = result.toleranceCompletion && toleranceCheck?.invoke(sample) == true
                 if ((problem as? BakedProblem)?.factorProjections?.requiresRealSourceCheck == true && !tolerated &&
                     verifyRealCoordinates(problem, sample) !is Verification.Accepted
@@ -282,9 +277,8 @@ private class ResidualRealComponent(
         return when (val result = checked.result) {
             AbsRealCompletion.Result.Refuted -> ComponentCheck.Infeasible()
             AbsRealCompletion.Result.Undecided -> ComponentCheck.Indeterminate
-            is AbsRealCompletion.Result.Witness -> discrete.copy(
-                reals = DoubleArray(result.reals.size) { result.reals[it].toDouble() }, exactReals = result.reals,
-            ).takeIf { verifyRealCoordinates(problem, it, stop) is Verification.Accepted }
+            is AbsRealCompletion.Result.Witness -> discrete.withExactReals(result.reals)
+                .takeIf { verifyRealCoordinates(problem, it, stop) is Verification.Accepted }
                 ?.let { sample -> ComponentCheck.Feasible.also { completed = sample } }
                 ?: ComponentCheck.Indeterminate
         }

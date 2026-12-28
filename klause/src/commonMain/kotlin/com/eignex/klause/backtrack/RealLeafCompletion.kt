@@ -211,9 +211,6 @@ internal class RealLeafCompletion(
 
     // The leaf an optimization decided, with each point checked exactly against the source.
     private fun optimizedLeaf(sample: Sample, real: LeafRealResult, result: RealOptimizationResult): LeafRealResult {
-        fun completed(reals: List<BigFraction>) =
-            sample.copy(reals = DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals)
-
         fun accepted(point: Sample) = verifyRealCoordinates(problem, point) is Verification.Accepted
 
         // A point without an optimality proof completes the leaf without deciding it.
@@ -222,11 +219,11 @@ internal class RealLeafCompletion(
 
         return when (result) {
             RealOptimizationResult.Refuted -> LeafRealResult(LpVerdict.INFEASIBLE, doubleArrayOf())
-            is RealOptimizationResult.Optimum -> completed(result.reals).takeIf(::accepted)?.let { point ->
+            is RealOptimizationResult.Optimum -> sample.withExactReals(result.reals).takeIf(::accepted)?.let { point ->
                 LeafRealResult(LpVerdict.ATTAINED_OPTIMUM, point.reals, result.reals)
             } ?: real
             is RealOptimizationResult.Unbounded -> {
-                val point = completed(result.reals)
+                val point = sample.withExactReals(result.reals)
                 when {
                     !accepted(point) -> real
                     problem.provesUnbounded(objective, point, result.direction) ->
@@ -234,7 +231,7 @@ internal class RealLeafCompletion(
                     else -> incomplete(point)
                 }
             }
-            is RealOptimizationResult.Undecided -> result.incumbent?.let(::completed)?.takeIf(::accepted)
+            is RealOptimizationResult.Undecided -> result.incumbent?.let(sample::withExactReals)?.takeIf(::accepted)
                 ?.let { incomplete(it, result.infimum) } ?: real
         }
     }
@@ -249,11 +246,9 @@ internal class RealLeafCompletion(
             AbsRealCompletion.Result.Refuted -> LeafRealResult(LpVerdict.INFEASIBLE, doubleArrayOf())
             AbsRealCompletion.Result.Undecided -> real
             is AbsRealCompletion.Result.Witness -> {
-                val reals = DoubleArray(result.reals.size) { result.reals[it].toDouble() }
-                LeafRealResult(LpVerdict.ATTAINED_OPTIMUM, reals, result.reals).takeIf {
-                    verifyRealCoordinates(problem, sample.copy(reals = reals, exactReals = result.reals)) is
-                        Verification.Accepted
-                } ?: real
+                val point = sample.withExactReals(result.reals)
+                if (verifyRealCoordinates(problem, point) !is Verification.Accepted) real
+                else LeafRealResult(LpVerdict.ATTAINED_OPTIMUM, point.reals, result.reals)
             }
         }
         if (!stop()) cacheSearched(searched)
@@ -280,3 +275,6 @@ internal class RealLeafCompletion(
             LeafRealResult(LpVerdict.INDETERMINATE, doubleArrayOf())
     }
 }
+
+internal fun Sample.withExactReals(reals: List<BigFraction>): Sample =
+    copy(reals = DoubleArray(reals.size) { reals[it].toDouble() }, exactReals = reals)
