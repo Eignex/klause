@@ -16837,7 +16837,7 @@ public final class com/eignex/klause/theory/TheoryRealId {
 	public final synthetic fun unbox-impl ()I
 }
 
-public final class com/eignex/klause/theory/euf/ArrayTheoryComponent : com/eignex/klause/solver/search/SearchComponent {
+public final class com/eignex/klause/theory/euf/ArrayTheoryComponent : com/eignex/klause/solver/search/NonAssertingComponent, com/eignex/klause/solver/search/SearchComponent {
 	public fun <init> (Lcom/eignex/klause/theory/euf/CongruenceClosureComponent;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;)V
 	public synthetic fun <init> (Lcom/eignex/klause/theory/euf/CongruenceClosureComponent;Lkotlin/jvm/functions/Function3;Lkotlin/jvm/functions/Function2;ILkotlin/jvm/internal/DefaultConstructorMarker;)V
 	public final fun addSelect (II)I
@@ -16930,7 +16930,7 @@ public final class com/eignex/klause/theory/euf/DatatypeTheoryComponent : com/ei
 	public final fun snapshotModel ()Lcom/eignex/klause/theory/euf/DatatypeModelSnapshot;
 }
 
-public final class com/eignex/klause/theory/euf/EqualitySharingComponent : com/eignex/klause/solver/search/SearchBranchProposal, com/eignex/klause/solver/search/SearchBrancher, com/eignex/klause/solver/search/SearchComponent {
+public final class com/eignex/klause/theory/euf/EqualitySharingComponent : com/eignex/klause/solver/search/NonAssertingComponent, com/eignex/klause/solver/search/SearchBranchProposal, com/eignex/klause/solver/search/SearchBrancher, com/eignex/klause/solver/search/SearchComponent {
 	public fun <init> (Lcom/eignex/klause/theory/euf/CongruenceClosureComponent;Lcom/eignex/klause/theory/qflra/IncrementalLiraComponent;)V
 	public fun assert (Lcom/eignex/klause/solver/search/SearchDecision;Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentResult;
 	public fun check (Lcom/eignex/klause/solver/search/SearchContext;)Lcom/eignex/klause/solver/search/ComponentCheck;
