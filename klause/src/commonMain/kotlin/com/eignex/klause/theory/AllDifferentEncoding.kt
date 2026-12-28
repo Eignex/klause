@@ -13,6 +13,7 @@ import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.Term
 import com.eignex.klause.lowering.PolynomialRealLowering
+import com.eignex.klause.lowering.literalFormula
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
@@ -108,10 +109,7 @@ internal fun allDifferentPolynomialFormula(
             val b = integer(SourceIntId(factor.vars[j]))
             val choices = arrayListOf<PolynomialRealFormula>(PolynomialRealFormula.Atom(a, PolynomialRelation.NE, b))
             for (position in intArrayOf(i, j)) {
-                if (factor.presents.isEmpty()) continue
-                val literal = factor.presents[position]
-                val boolean = PolynomialRealFormula.BooleanVariable(SourceBoolId(Lit.variable(literal)))
-                choices += if (Lit.isPositive(literal)) PolynomialRealFormula.Not(boolean) else boolean
+                if (factor.presents.isNotEmpty()) choices += literalFormula(Lit.negate(factor.presents[position]))
             }
             for (value in factor.exceptSet) {
                 choices += PolynomialRealFormula.Atom(

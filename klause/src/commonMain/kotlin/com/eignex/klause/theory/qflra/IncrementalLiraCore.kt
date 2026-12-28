@@ -1177,8 +1177,8 @@ internal class IncrementalLiraCore(
     }
 
     // An accepted predecessor for the same point covers unchanged sides, including reusable affine definitions.
-    // Without an adjacent-state token every bounded column needs checking, [failedHint] first because it rejected
-    // this point last.
+    // Only an incompatible layout transition needs a full column scan, [failedHint] first because it rejected this
+    // point last.
     private fun holdsAtColumns(
         state: LpExactState,
         previous: LpExactState?,

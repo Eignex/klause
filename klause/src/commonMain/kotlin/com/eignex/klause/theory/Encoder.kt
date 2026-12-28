@@ -2,12 +2,14 @@ package com.eignex.klause.theory
 
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
+import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.SourceBoolId
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.VarRemap
+import com.eignex.klause.lowering.polynomialRow
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigInt
 import kotlin.jvm.JvmInline
@@ -180,3 +182,6 @@ interface TheoryEncoding {
         whenFalse: PolynomialExpression,
     ): PolynomialExpression
 }
+
+internal fun TheoryEncoding.polynomialRow(row: LinearRow): PolynomialRealFormula =
+    polynomialRow(row, { integer(SourceIntId(it)) }, { real(SourceRealId(it)) }, ::conditional)
