@@ -31,11 +31,9 @@ import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExactIntValue
 import com.eignex.klause.solver.search.SearchExactRealValue
 import com.eignex.klause.solver.search.SearchExplanation
-import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchIntegerBound
 import com.eignex.klause.solver.search.SearchModel
 import com.eignex.klause.solver.search.SearchStopCause
-import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.theory.LateEntry
@@ -154,15 +152,8 @@ class IncrementalLiraComponent : SearchComponent,
      * Can be called before initialization or mid-search at any decision level; the variable persists
      * across backtracking and restarts.
      */
-    fun addRealVariable(lower: BigFraction? = null, upper: BigFraction? = null): Int {
-        check(!core.closed) { "incremental linear component is closed" }
-        hasLinearStructure = true
-        val realId = core.addRealVariable(lower, upper)
-        invalidateRetainedPoints()
-        clearLeafConflict()
-        context?.requestPropagation()
-        return realId
-    }
+    fun addRealVariable(lower: BigFraction? = null, upper: BigFraction? = null): Int =
+        appended { core.addRealVariable(lower, upper) }
 
     /**
      * Allocate a new integer variable with optional exact integer bounds and return its variable id.
@@ -170,14 +161,17 @@ class IncrementalLiraComponent : SearchComponent,
      * Can be called before initialization or mid-search at any decision level; the variable persists
      * across backtracking and restarts.
      */
-    fun addIntVariable(lower: BigInt? = null, upper: BigInt? = null): Int {
+    fun addIntVariable(lower: BigInt? = null, upper: BigInt? = null): Int =
+        appended { core.addIntVariable(lower, upper) }
+
+    private inline fun appended(register: () -> Int): Int {
         check(!core.closed) { "incremental linear component is closed" }
         hasLinearStructure = true
-        val intId = core.addIntVariable(lower, upper)
+        val variable = register()
         invalidateRetainedPoints()
         clearLeafConflict()
         context?.requestPropagation()
-        return intId
+        return variable
     }
 
     /**
@@ -194,11 +188,7 @@ class IncrementalLiraComponent : SearchComponent,
         check(!core.closed) { "incremental linear component is closed" }
         hasLinearStructure = true
         val normalized = core.normalizeRelation(terms, op, rhs, strict) ?: return false
-        when (val reduced = core.reducePureInteger(normalized)) {
-            is ReducedIntegerRelation.Relation -> core.addUnconditionalRow(reduced.relation)
-            ReducedIntegerRelation.Tautology -> Unit
-            ReducedIntegerRelation.Contradiction -> core.addUnconditionalRow(CONSTANT_CONTRADICTION)
-        }
+        reducedOrContradiction(core.reducePureInteger(normalized))?.let(core::addUnconditionalRow)
         clearLeafConflict()
         context?.requestPropagation()
         return true
@@ -294,13 +284,8 @@ class IncrementalLiraComponent : SearchComponent,
             if (core.closed || core.declined || context.cancelled()) return ComponentResult.Indeterminate
             clearLeafConflict()
             for (i in bucket.indices) {
-                val row = bucket[i]
-                if (decision.literal == row.literal) {
-                    enqueueReduced(row.positive, SearchAtomPremise.Asserted(decision), context.decisionLevel)
-                } else if (row.reified && decision.literal == (row.literal xor 1)) {
-                    row.negative?.let {
-                        enqueueReduced(it, SearchAtomPremise.Asserted(decision), context.decisionLevel)
-                    }
+                bucket[i].enforcedBy(decision.literal)?.let {
+                    enqueueReduced(it, SearchAtomPremise.Asserted(decision), context.decisionLevel)
                 }
             }
             return ComponentResult.Consistent
@@ -326,15 +311,8 @@ class IncrementalLiraComponent : SearchComponent,
                         core.normalizeRelation(atom.terms, op, atom.threshold, atom.strict)
                     }
 
-                    is SearchIntegerBound -> {
-                        val op = if (payload.upper) LinearOp.LE else LinearOp.GE
-                        core.normalizeRelation(
-                            listOf(SourceBoundTerm(SearchIntValue(payload.variable), BigFraction.ONE)),
-                            op,
-                            payload.exactThreshold().asFraction(),
-                            strict = false,
-                        )
-                    }
+                    is SearchIntegerBound ->
+                        integerBound(payload.variable, payload.upper, payload.exactThreshold().asFraction())
 
                     else -> null
                 } ?: return ComponentResult.Consistent
@@ -342,41 +320,27 @@ class IncrementalLiraComponent : SearchComponent,
                 if (normalized.allInteger) core.recordIntBranch(context.decisionLevel)
             }
 
-            is SearchDecision.IntAtMost -> {
-                if (decision.variable !in 0 until core.intVarCount) return ComponentResult.Consistent
-                val rel = core.normalizeRelation(
-                    listOf(SourceBoundTerm(SearchIntValue(decision.variable), BigFraction.ONE)),
-                    LinearOp.LE,
-                    BigFraction.of(decision.upper, 1L),
-                    strict = false,
-                ) ?: return ComponentResult.Consistent
-                core.enqueueAssertion(rel, context.intUpperBoundPremise(decision.variable), context.decisionLevel)
-            }
+            is SearchDecision.IntAtMost ->
+                enqueueIntegerBound(decision.variable, upper = true, decision.upper, context)
 
-            is SearchDecision.IntAtLeast -> {
-                if (decision.variable !in 0 until core.intVarCount) return ComponentResult.Consistent
-                val rel = core.normalizeRelation(
-                    listOf(SourceBoundTerm(SearchIntValue(decision.variable), BigFraction.ONE)),
-                    LinearOp.GE,
-                    BigFraction.of(decision.lower, 1L),
-                    strict = false,
-                ) ?: return ComponentResult.Consistent
-                core.enqueueAssertion(rel, context.intLowerBoundPremise(decision.variable), context.decisionLevel)
-            }
+            is SearchDecision.IntAtLeast ->
+                enqueueIntegerBound(decision.variable, upper = false, decision.lower, context)
 
             is SearchDecision.IntEqual -> {
-                if (decision.variable !in 0 until core.intVarCount) return ComponentResult.Consistent
-                val value = BigFraction.of(decision.value, 1L)
-                val terms = listOf(SourceBoundTerm(SearchIntValue(decision.variable), BigFraction.ONE))
-                val loRel = core.normalizeRelation(terms, LinearOp.GE, value, strict = false)
-                    ?: return ComponentResult.Consistent
-                val hiRel = core.normalizeRelation(terms, LinearOp.LE, value, strict = false)
-                    ?: return ComponentResult.Consistent
-                core.enqueueAssertion(loRel, context.intLowerBoundPremise(decision.variable), context.decisionLevel)
-                core.enqueueAssertion(hiRel, context.intUpperBoundPremise(decision.variable), context.decisionLevel)
+                enqueueIntegerBound(decision.variable, upper = false, decision.value, context)
+                enqueueIntegerBound(decision.variable, upper = true, decision.value, context)
             }
         }
         return ComponentResult.Consistent
+    }
+
+    private fun integerBound(variable: Int, upper: Boolean, value: BigFraction): NormalizedLinearRelation? =
+        core.normalizeRelation(integerTerm(variable), if (upper) LinearOp.LE else LinearOp.GE, value, strict = false)
+
+    private fun enqueueIntegerBound(variable: Int, upper: Boolean, value: Long, context: SearchContext) {
+        val relation = integerBound(variable, upper, BigFraction.ofLong(value)) ?: return
+        val premise = if (upper) context.intUpperBoundPremise(variable) else context.intLowerBoundPremise(variable)
+        core.enqueueAssertion(relation, premise, context.decisionLevel)
     }
 
     override fun retract(decisionLevel: Int) {
@@ -403,12 +367,8 @@ class IncrementalLiraComponent : SearchComponent,
         if (core.closed || core.declined || context.cancelled()) return ComponentResult.Indeterminate
         this.context = context
         return withinOperation(context) {
-            if (!ensureLpInstalled(context)) return@withinOperation ComponentResult.Indeterminate
-            if (pendingLateRecheckRows.isNotEmpty()) {
-                recheckGuardedAtLevel(context)
-            }
-            val flushResult = core.flushPending(context)
-            if (flushResult !is ComponentResult.Consistent) return@withinOperation flushResult
+            val prepared = prepareRelaxation(context)
+            if (prepared !is ComponentResult.Consistent) return@withinOperation prepared
             if (!core.dirty && (core.candidatePoint != null || core.hasFloatCandidate || needsExactPoint)) {
                 return@withinOperation ComponentResult.Consistent
             }
@@ -416,22 +376,12 @@ class IncrementalLiraComponent : SearchComponent,
                 context,
                 fallbackPremises = { core.allActivePremise() },
             )?.let { return@withinOperation it }
-            val exact = retainedExactPoint
-            if (exact != null && core.acceptsPoint(exact, lpStop, immutable = true)) {
-                core.clearFloatCandidate()
-                core.candidatePoint = exact
-                core.dirty = false
-                needsExactPoint = false
-                return@withinOperation ComponentResult.Consistent
-            }
+            if (acceptsRetainedPoint()) return@withinOperation ComponentResult.Consistent
             val partial = solveContext.certificationPolicy === ProductionLpCertificationPolicy
             if (partial) {
                 val floatPt = retainedFloatPoint
                 if (floatPt != null && core.acceptsFloatPoint(floatPt, lpStop)) {
-                    core.candidatePoint = null
-                    core.dirty = false
-                    needsExactPoint = true
-                    return@withinOperation ComponentResult.Consistent
+                    return@withinOperation settled(null, exactPending = true)
                 }
             }
             solveCurrentRelaxation(context, partialConflictOnly = partial)
@@ -515,13 +465,7 @@ class IncrementalLiraComponent : SearchComponent,
                 LatticeReductionOutcome.Unavailable -> Unit
             }
         }
-        val value = point[core.intColumn(fractional)]
-        val atom = SourceBoundAtom.integerSplit(
-            context,
-            listOf(SourceBoundTerm(SearchIntValue(fractional), BigFraction.ONE)),
-            value,
-        ) ?: return null
-        return atom.alternatives()
+        return core.splitInteger(fractional, point[core.intColumn(fractional)], context)
     }
 
     override fun check(context: SearchContext): ComponentCheck {
@@ -629,33 +573,39 @@ class IncrementalLiraComponent : SearchComponent,
     }
 
     private fun enqueueReduced(reduced: ReducedIntegerRelation, premise: SearchAtomPremise, level: Int) {
-        when (reduced) {
-            is ReducedIntegerRelation.Relation -> core.enqueueAssertion(reduced.relation, premise, level)
-            ReducedIntegerRelation.Tautology -> Unit
-            ReducedIntegerRelation.Contradiction -> core.enqueueAssertion(CONSTANT_CONTRADICTION, premise, level)
-        }
+        reducedOrContradiction(reduced)?.let { core.enqueueAssertion(it, premise, level) }
     }
 
     private fun ensureExactCandidate(context: SearchContext): ComponentResult = withinOperation(context) {
-        if (!ensureLpInstalled(context)) return@withinOperation ComponentResult.Indeterminate
-        if (pendingLateRecheckRows.isNotEmpty()) {
-            recheckGuardedAtLevel(context)
-        }
-        val flushResult = core.flushPending(context)
-        if (flushResult !is ComponentResult.Consistent) return@withinOperation flushResult
+        val prepared = prepareRelaxation(context)
+        if (prepared !is ComponentResult.Consistent) return@withinOperation prepared
         core.solvePendingConflict(
             context,
             fallbackPremises = { core.allActivePremise() },
         )?.let { return@withinOperation it }
-        val exact = retainedExactPoint
-        if (exact != null && core.acceptsPoint(exact, lpStop, immutable = true)) {
-            core.clearFloatCandidate()
-            core.candidatePoint = exact
-            core.dirty = false
-            needsExactPoint = false
-            return@withinOperation ComponentResult.Consistent
-        }
+        if (acceptsRetainedPoint()) return@withinOperation ComponentResult.Consistent
         solveCurrentRelaxation(context, partialConflictOnly = false)
+    }
+
+    private fun prepareRelaxation(context: SearchContext): ComponentResult {
+        if (!ensureLpInstalled(context)) return ComponentResult.Indeterminate
+        if (pendingLateRecheckRows.isNotEmpty()) recheckGuardedAtLevel(context)
+        return core.flushPending(context)
+    }
+
+    private fun acceptsRetainedPoint(): Boolean {
+        val exact = retainedExactPoint
+        if (exact == null || !core.acceptsPoint(exact, lpStop, immutable = true)) return false
+        core.clearFloatCandidate()
+        settled(exact, exactPending = false)
+        return true
+    }
+
+    private fun settled(point: List<BigFraction>?, exactPending: Boolean): ComponentResult {
+        core.candidatePoint = point
+        core.dirty = false
+        needsExactPoint = exactPending
+        return ComponentResult.Consistent
     }
 
     private fun chargeRelaxation(work: Long) {
@@ -685,52 +635,24 @@ class IncrementalLiraComponent : SearchComponent,
 
     private fun activateGuardedIfAssigned(row: GuardedRow, context: SearchContext) {
         val value = context.boolValue(row.literal ushr 1) ?: return
-        val positive = (row.literal and 1) == 0
-        if (value == positive) {
-            enqueueReduced(
-                row.positive,
-                SearchAtomPremise.Asserted(SearchDecision.Bool(row.literal)),
-                context.decisionLevel,
-            )
-            context.requestPropagation()
-        } else if (row.reified) {
-            row.negative?.let {
-                enqueueReduced(
-                    it,
-                    SearchAtomPremise.Asserted(SearchDecision.Bool(row.literal xor 1)),
-                    context.decisionLevel,
-                )
-                context.requestPropagation()
-            }
-        }
+        val held = row.literal and 1.inv() or (if (value) 0 else 1)
+        val reduced = row.enforcedBy(held) ?: return
+        enqueueReduced(reduced, SearchAtomPremise.Asserted(SearchDecision.Bool(held)), context.decisionLevel)
+        context.requestPropagation()
     }
 
     private fun recheckGuardedAtLevel(context: SearchContext) {
         // Re-assert only late guarded rows whose activation literal is still active after backtracking.
         val activePremises = core.activeAssertedBoolPairs()
-        for (i in pendingLateRecheckRows.indices) {
-            val row = pendingLateRecheckRows[i]
+        for (row in pendingLateRecheckRows) {
             row.pendingRecheck = false
             val value = context.boolValue(row.literal ushr 1) ?: continue
-            val positive = (row.literal and 1) == 0
-            if (value == positive) {
-                val relation = reducedOrContradiction(row.positive) ?: continue
-                if (activePremises.add(relation to row.literal)) {
-                    core.enqueueAssertion(
-                        relation,
-                        SearchAtomPremise.Asserted(SearchDecision.Bool(row.literal)),
-                        context.decisionLevel,
-                    )
-                }
-            } else if (row.reified) {
-                val relation = row.negative?.let(::reducedOrContradiction) ?: continue
-                if (activePremises.add(relation to (row.literal xor 1))) {
-                    core.enqueueAssertion(
-                        relation,
-                        SearchAtomPremise.Asserted(SearchDecision.Bool(row.literal xor 1)),
-                        context.decisionLevel,
-                    )
-                }
+            val held = row.literal and 1.inv() or (if (value) 0 else 1)
+            val relation = row.enforcedBy(held)?.let(::reducedOrContradiction) ?: continue
+            if (activePremises.add(relation to held)) {
+                core.enqueueAssertion(
+                    relation, SearchAtomPremise.Asserted(SearchDecision.Bool(held)), context.decisionLevel,
+                )
             }
         }
         pendingLateRecheckRows.clear()
@@ -765,42 +687,28 @@ class IncrementalLiraComponent : SearchComponent,
                 if (partialConflictOnly) {
                     if (context.cancelled() || lpStop()) return ComponentResult.Indeterminate
                     retainPartialFloat(solved.certified?.float, hasStrict)
-                    core.candidatePoint = null
-                    core.dirty = false
-                    needsExactPoint = true
-                    ComponentResult.Consistent
-                } else if (core.captureFloatCandidate(solved.certified?.float, lpStop)) {
-                    core.candidatePoint = null
-                    core.dirty = false
-                    needsExactPoint = false
-                    ComponentResult.Consistent
+                    settled(null, exactPending = true)
                 } else {
-                    ComponentResult.Indeterminate
+                    settledOnFloat(solved.certified?.float)
                 }
             }
 
             is RelaxationSolveOutcome.Feasible -> {
                 if (hasStrict && !solved.marginSatisfied && !core.satisfiesActiveStrict(solved.primal)) {
-                    if (core.captureFloatCandidate(solved.certified.float, lpStop)) {
-                        core.candidatePoint = null
-                        core.dirty = false
-                        needsExactPoint = false
-                        ComponentResult.Consistent
-                    } else {
-                        ComponentResult.Indeterminate
-                    }
+                    settledOnFloat(solved.certified.float)
                 } else {
                     core.clearFloatCandidate()
                     retainedExactPoint = solved.certified.witness?.let(core::retainCertifiedPoint) ?: solved.primal
                     retainedFloatPoint = null
-                    core.candidatePoint = solved.primal
-                    core.dirty = false
-                    needsExactPoint = false
-                    ComponentResult.Consistent
+                    settled(solved.primal, exactPending = false)
                 }
             }
         }
     }
+
+    private fun settledOnFloat(result: FloatLpResult?): ComponentResult =
+        if (core.captureFloatCandidate(result, lpStop)) settled(null, exactPending = false)
+        else ComponentResult.Indeterminate
 
     private fun retainPartialFloat(floatRes: FloatLpResult?, hasStrict: Boolean) {
         if (floatRes == null || !floatRes.optimal) return
@@ -822,6 +730,12 @@ class IncrementalLiraComponent : SearchComponent,
         override var minSeenLevel: Int,
     ) : LateEntry {
         var pendingRecheck: Boolean = false
+
+        fun enforcedBy(held: Int): ReducedIntegerRelation? = when {
+            held == literal -> positive
+            reified && held == (literal xor 1) -> negative
+            else -> null
+        }
     }
 
     private companion object {
