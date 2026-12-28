@@ -128,8 +128,8 @@ class DatatypeTheoryComponent(
     private var splitCursor = 0
 
     // Incremental worklists filtered by decision level on retraction.
-    private val pendingCtorMerges = IntPairLevelQueue()
-    private val pendingTesterConflicts = IntPairLevelQueue()
+    private val pendingCtorMerges = IntLevelQueue(width = 2)
+    private val pendingTesterConflicts = IntLevelQueue(width = 2)
     private val pendingMutexTerms = IntLevelQueue()
     private val pendingCtorTesterTerms = IntLevelQueue()
     private val pendingCongruenceTerms = IntLevelQueue()
@@ -555,23 +555,12 @@ class DatatypeTheoryComponent(
                     commitCollapseCursor(startCursor, cursor, level)
                     return ComponentCheck.Indeterminate
                 }
-                val assigned = context.boolValue(eqLit ushr 1)
-                val positive = (eqLit and 1) == 0
-                if (assigned == positive) {
-                    context.requestPropagation()
-                    impliedAny = true
-                } else {
-                    val res = context.implyProven(
-                        eqLit,
-                        intArrayOf(lits[chosenCtor] xor 1),
-                        falsified = assigned != null,
-                    )
-                    if (res !is ComponentResult.Consistent) {
-                        commitCollapseCursor(startCursor, cursor, level)
-                        return res.toCheck()
-                    }
-                    impliedAny = true
+                val res = implyEquality(context, eqLit) { intArrayOf(lits[chosenCtor] xor 1) }
+                if (res !is ComponentResult.Consistent) {
+                    commitCollapseCursor(startCursor, cursor, level)
+                    return res.toCheck()
                 }
+                impliedAny = true
             }
             cursor++
         }
@@ -704,18 +693,24 @@ class DatatypeTheoryComponent(
         }
     }
 
+    // An equality that already holds only asks for the propagation that lets congruence closure merge its terms.
+    private inline fun implyEquality(context: SearchContext, literal: Int, proof: () -> IntArray): ComponentResult {
+        val assigned = context.boolValue(literal ushr 1)
+        val positive = (literal and 1) == 0
+        if (assigned == positive) {
+            context.requestPropagation()
+            return ComponentResult.Consistent
+        }
+        return context.implyProven(literal, proof(), falsified = assigned != null)
+    }
+
     private fun drainPendingCtorMerges(context: SearchContext): ComponentResult {
-        while (pendingCtorMerges.isNotEmpty()) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentResult.Indeterminate
-            val idxA = pendingCtorMerges.firstAtHead()
-            val idxB = pendingCtorMerges.secondAtHead()
+        return pendingCtorMerges.drain(context) {
+            val idxA = pendingCtorMerges.atHead()
+            val idxB = pendingCtorMerges.atHead(1)
             val appA = constructorApps[idxA]
             val appB = constructorApps[idxB]
-            if (!cc.areEqual(appA.term, appB.term)) {
-                pendingCtorMerges.advance()
-                continue
-            }
+            if (!cc.areEqual(appA.term, appB.term)) return@drain
             // Rule 1: Constructor clash.
             if (appA.ctorIndex != appB.ctorIndex) {
                 val proof = cc.explainEquality(appA.term, appB.term) ?: return ComponentResult.Indeterminate
@@ -728,34 +723,21 @@ class DatatypeTheoryComponent(
                 val b = appB.args[f]
                 if (cc.areEqual(a, b)) continue
                 val eqArg = equalityLiteralProvider(context, a, b) ?: return ComponentResult.Indeterminate
-                val assigned = context.boolValue(eqArg ushr 1)
-                val positive = (eqArg and 1) == 0
-                if (assigned == positive) {
-                    context.requestPropagation()
-                    continue
+                val res = implyEquality(context, eqArg) {
+                    cachedProof
+                        ?: cc.explainEquality(appA.term, appB.term)?.also { cachedProof = it }
+                        ?: return ComponentResult.Indeterminate
                 }
-                val proof = cachedProof
-                    ?: cc.explainEquality(appA.term, appB.term)?.also { cachedProof = it }
-                    ?: return ComponentResult.Indeterminate
-                val res = context.implyProven(eqArg, proof, falsified = assigned != null)
                 if (res !is ComponentResult.Consistent) return res
             }
-            pendingCtorMerges.advance()
         }
-        pendingCtorMerges.clear()
-        return ComponentResult.Consistent
     }
 
     private fun drainPendingTesterConflicts(context: SearchContext): ComponentResult {
-        while (pendingTesterConflicts.isNotEmpty()) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentResult.Indeterminate
-            val termA = pendingTesterConflicts.firstAtHead()
-            val termB = pendingTesterConflicts.secondAtHead()
-            if (!cc.areEqual(termA, termB)) {
-                pendingTesterConflicts.advance()
-                continue
-            }
+        return pendingTesterConflicts.drain(context) {
+            val termA = pendingTesterConflicts.atHead()
+            val termB = pendingTesterConflicts.atHead(1)
+            if (!cc.areEqual(termA, termB)) return@drain
             val ctorA = trueTesterOfTerm.getOrDefault(termA, -1)
             val ctorB = trueTesterOfTerm.getOrDefault(termB, -1)
             if (ctorA >= 0 && ctorB >= 0 && ctorA != ctorB) {
@@ -766,23 +748,15 @@ class DatatypeTheoryComponent(
                     return ComponentResult.Conflict(SearchExplanation(proof + intArrayOf(litA xor 1, litB xor 1)))
                 }
             }
-            pendingTesterConflicts.advance()
         }
-        pendingTesterConflicts.clear()
-        return ComponentResult.Consistent
     }
 
     private fun drainPendingMutexTerms(context: SearchContext): ComponentResult {
-        while (pendingMutexTerms.isNotEmpty()) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentResult.Indeterminate
+        return pendingMutexTerms.drain(context) {
             val term = pendingMutexTerms.atHead()
             val chosenCtor = trueTesterOfTerm.getOrDefault(term, -1)
             val lits = termTesters[term]
-            if (chosenCtor < 0 || lits == null || lits[chosenCtor] < 0) {
-                pendingMutexTerms.advance()
-                continue
-            }
+            if (chosenCtor < 0 || lits == null || lits[chosenCtor] < 0) return@drain
             val trueLit = lits[chosenCtor]
             val negTrueLit = intArrayOf(trueLit xor 1)
             // Rule 5a: Propagate mutual exclusion to all other allocated testers on this term.
@@ -800,34 +774,20 @@ class DatatypeTheoryComponent(
                 if (!cc.areEqual(term, witness)) {
                     val eqLit = equalityLiteralProvider(context, term, witness)
                         ?: return ComponentResult.Indeterminate
-                    val assigned = context.boolValue(eqLit ushr 1)
-                    val positive = (eqLit and 1) == 0
-                    if (assigned == positive) {
-                        context.requestPropagation()
-                    } else {
-                        val res = context.implyProven(eqLit, negTrueLit, falsified = assigned != null)
-                        if (res !is ComponentResult.Consistent) return res
-                    }
+                    val res = implyEquality(context, eqLit) { negTrueLit }
+                    if (res !is ComponentResult.Consistent) return res
                 }
             }
-            pendingMutexTerms.advance()
         }
-        pendingMutexTerms.clear()
-        return ComponentResult.Consistent
     }
 
     private fun drainPendingCtorTesterChecks(context: SearchContext): ComponentResult {
-        while (pendingCtorTesterTerms.isNotEmpty()) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentResult.Indeterminate
+        return pendingCtorTesterTerms.drain(context) {
             val term = pendingCtorTesterTerms.atHead()
             val rep = cc.representative(term)
             val ctorIdx = repCtor.getOrDefault(rep, -1)
             val lits = termTesters[term]
-            if (ctorIdx < 0 || lits == null) {
-                pendingCtorTesterTerms.advance()
-                continue
-            }
+            if (ctorIdx < 0 || lits == null) return@drain
             val ctorApp = constructorApps[ctorIdx]
             val c = ctorApp.ctorIndex
             var cachedProof: IntArray? = null
@@ -848,30 +808,19 @@ class DatatypeTheoryComponent(
                 val res = implyTesterLiteral(context, otherLit xor 1, proof)
                 if (res !is ComponentResult.Consistent) return res
             }
-            pendingCtorTesterTerms.advance()
         }
-        pendingCtorTesterTerms.clear()
-        return ComponentResult.Consistent
     }
 
     private fun drainPendingTesterCongruence(context: SearchContext): ComponentResult {
-        while (pendingCongruenceTerms.isNotEmpty()) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentResult.Indeterminate
+        return pendingCongruenceTerms.drain(context) {
             val term = pendingCongruenceTerms.atHead()
             val rep = cc.representative(term)
             val anchor = repTrueTesterTerm.getOrDefault(rep, -1)
-            if (anchor < 0 || anchor == term) {
-                pendingCongruenceTerms.advance()
-                continue
-            }
+            if (anchor < 0 || anchor == term) return@drain
             val anchorCtor = trueTesterOfTerm.getOrDefault(anchor, -1)
             val anchorLit = if (anchorCtor >= 0) termTesters[anchor]?.get(anchorCtor) ?: -1 else -1
             val lits = termTesters[term]
-            if (anchorLit < 0 || lits == null) {
-                pendingCongruenceTerms.advance()
-                continue
-            }
+            if (anchorLit < 0 || lits == null) return@drain
             var cachedPremise: IntArray? = null
             val targetLit = lits[anchorCtor]
             if (targetLit >= 0) {
@@ -895,65 +844,36 @@ class DatatypeTheoryComponent(
                     if (res !is ComponentResult.Consistent) return res
                 }
             }
-            pendingCongruenceTerms.advance()
         }
-        pendingCongruenceTerms.clear()
-        return ComponentResult.Consistent
     }
 
     private fun drainPendingSelectorChecks(context: SearchContext): ComponentResult {
-        while (pendingSelectorIndices.isNotEmpty()) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentResult.Indeterminate
+        return pendingSelectorIndices.drain(context) {
             val selIdx = pendingSelectorIndices.atHead()
             val sel = selectorApps[selIdx]
             val ctorIdx = repCtor.getOrDefault(cc.representative(sel.arg), -1)
-            if (ctorIdx < 0) {
-                pendingSelectorIndices.advance()
-                continue
-            }
+            if (ctorIdx < 0) return@drain
             val ctorApp = constructorApps[ctorIdx]
-            if (ctorApp.sortId != sel.sortId || ctorApp.ctorIndex != sel.ctorIndex) {
-                pendingSelectorIndices.advance()
-                continue
-            }
+            if (ctorApp.sortId != sel.sortId || ctorApp.ctorIndex != sel.ctorIndex) return@drain
             val fieldVal = ctorApp.args[sel.fieldIndex]
-            if (cc.areEqual(sel.term, fieldVal)) {
-                pendingSelectorIndices.advance()
-                continue
-            }
+            if (cc.areEqual(sel.term, fieldVal)) return@drain
             val eqVal = equalityLiteralProvider(context, sel.term, fieldVal)
                 ?: return ComponentResult.Indeterminate
-            val assigned = context.boolValue(eqVal ushr 1)
-            val positive = (eqVal and 1) == 0
-            if (assigned == positive) {
-                context.requestPropagation()
-                pendingSelectorIndices.advance()
-                continue
+            val res = implyEquality(context, eqVal) {
+                cc.explainEquality(sel.arg, ctorApp.term) ?: return ComponentResult.Indeterminate
             }
-            val proof = cc.explainEquality(sel.arg, ctorApp.term) ?: return ComponentResult.Indeterminate
-            val res = context.implyProven(eqVal, proof, falsified = assigned != null)
             if (res !is ComponentResult.Consistent) return res
-            pendingSelectorIndices.advance()
         }
-        pendingSelectorIndices.clear()
-        return ComponentResult.Consistent
     }
 
     private fun drainPendingExhaustiveness(context: SearchContext): ComponentResult {
-        while (pendingExhaustTerms.isNotEmpty()) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentResult.Indeterminate
+        return pendingExhaustTerms.drain(context) {
             val term = pendingExhaustTerms.atHead()
-            if (term in exhaustivenessEmitted) {
-                pendingExhaustTerms.advance()
-                continue
-            }
+            if (term in exhaustivenessEmitted) return@drain
             val spec = sorts[cc.sortOf(term)]
             val lits = termTesters[term]
             if (spec == null || lits == null || allocatedTesterCount.getOrDefault(term, 0) != spec.constructors.size) {
-                pendingExhaustTerms.advance()
-                continue
+                return@drain
             }
             var falseCount = 0
             var hasTrue = false
@@ -975,10 +895,7 @@ class DatatypeTheoryComponent(
                     return ComponentResult.Indeterminate
                 }
             }
-            pendingExhaustTerms.advance()
         }
-        pendingExhaustTerms.clear()
-        return ComponentResult.Consistent
     }
 
     private fun implyTesterLiteral(context: SearchContext, literal: Int, proof: IntArray): ComponentResult {
@@ -1497,13 +1414,14 @@ class DatatypeTheoryComponent(
         pendingExhaustTerms.retractAbove(decisionLevel)
     }
 
-    private class IntLevelQueue {
+    // Work items of [width] integers, each queued at the decision level that raised it.
+    private class IntLevelQueue(private val width: Int = 1) {
         private val items = IntArrayList()
         private val levels = IntArrayList()
         private var head = 0
 
-        fun isNotEmpty(): Boolean = head < items.size
-        fun atHead(): Int = items[head]
+        fun isNotEmpty(): Boolean = head < levels.size
+        fun atHead(part: Int = 0): Int = items[head * width + part]
         fun advance() {
             head++
         }
@@ -1513,6 +1431,24 @@ class DatatypeTheoryComponent(
             levels.add(level)
         }
 
+        fun add(first: Int, second: Int, level: Int) {
+            items.add(first)
+            items.add(second)
+            levels.add(level)
+        }
+
+        // An item that [visit] leaves by returning from the caller stays at the head.
+        inline fun drain(context: SearchContext, visit: () -> Unit): ComponentResult {
+            while (isNotEmpty()) {
+                context.executionControls.cancellation.charge(1L)
+                if (context.cancelled()) return ComponentResult.Indeterminate
+                visit()
+                advance()
+            }
+            clear()
+            return ComponentResult.Consistent
+        }
+
         fun clear() {
             items.clear()
             levels.clear()
@@ -1520,51 +1456,13 @@ class DatatypeTheoryComponent(
         }
 
         fun retractAbove(decisionLevel: Int) {
-            var end = items.size
+            var end = levels.size
             while (end > head && levels[end - 1] > decisionLevel) end--
-            if (end < items.size) {
-                items.truncateTo(end)
+            if (end < levels.size) {
+                items.truncateTo(end * width)
                 levels.truncateTo(end)
             }
-            if (items.size == head) clear()
-        }
-    }
-
-    private class IntPairLevelQueue {
-        private val first = IntArrayList()
-        private val second = IntArrayList()
-        private val levels = IntArrayList()
-        private var head = 0
-
-        fun isNotEmpty(): Boolean = head < first.size
-        fun firstAtHead(): Int = first[head]
-        fun secondAtHead(): Int = second[head]
-        fun advance() {
-            head++
-        }
-
-        fun add(a: Int, b: Int, level: Int) {
-            first.add(a)
-            second.add(b)
-            levels.add(level)
-        }
-
-        fun clear() {
-            first.clear()
-            second.clear()
-            levels.clear()
-            head = 0
-        }
-
-        fun retractAbove(decisionLevel: Int) {
-            var end = first.size
-            while (end > head && levels[end - 1] > decisionLevel) end--
-            if (end < first.size) {
-                first.truncateTo(end)
-                second.truncateTo(end)
-                levels.truncateTo(end)
-            }
-            if (first.size == head) clear()
+            if (levels.size == head) clear()
         }
     }
 
