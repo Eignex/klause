@@ -467,13 +467,9 @@ internal object FloatDependentEqualities {
                     if (!addContribution(rawRef, constants.exactCoeff(k).toDouble())) return null
                 }
                 is RealConstants -> {
-                    val coeffs = constants.coefficientsAt(k)
-                    val local = constants.localIndex(k)
-                    val start = coeffs.sourceStart(local)
-                    val end = coeffs.sourceStart(local + 1)
-                    for (pos in start until end) {
+                    constants.forEachSource(k) { coefficient ->
                         if ((polls++ and 63) == 0 && scan.poll()) return null
-                        if (!addContribution(rawRef, coeffs.sourceAt(pos))) return null
+                        if (!addContribution(rawRef, coefficient)) return null
                     }
                 }
             }

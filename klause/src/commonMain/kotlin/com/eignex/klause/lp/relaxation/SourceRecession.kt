@@ -8,6 +8,7 @@ import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.arithmetic.ProductChoices
 import com.eignex.klause.factor.arithmetic.RealFiniteDomain
+import com.eignex.klause.factor.arithmetic.reference
 import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.Factor
@@ -228,11 +229,6 @@ private inline fun ProductChoices.admit(point: Sample, matches: (Double) -> Bool
         if (hasGuards && point.holds(literalAt(index)) != taken) return false
     }
     return admitted
-}
-
-private fun Power.Coordinate.reference(): Int = when (this) {
-    is Power.Coordinate.Integer -> Term.ofIntVar(id.index)
-    is Power.Coordinate.Real -> Term.ofRealVar(id.index)
 }
 
 // Every operand stays on the envelope side within the slack, and one keeps the same slope as the result.
@@ -621,12 +617,8 @@ private fun LinearRow.keepsNumerical(
                 termCount = c.sourceSize,
             ) { emit ->
                 for (k in 0 until size) {
-                    val rc = c.coefficientsAt(k)
-                    val local = c.localIndex(k)
-                    val start = rc.sourceStart(local)
-                    val end = if (local + 1 < rc.size) rc.sourceStart(local + 1) else rc.sourceSize
                     val r = ref(k)
-                    for (pos in start until end) emit(r, rc.sourceAt(pos))
+                    c.forEachSource(k) { emit(r, it) }
                 }
             }
         }
