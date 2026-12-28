@@ -143,27 +143,9 @@ internal fun LpEngine.lpRoundingProbe(
         val seen = HashSet<String>()
         fun completeStage(stage: RootRoundingStage) {
             if (guidance == null) return
-            if (discrete) {
-                if (!directed) {
-                    guidance.roundingComplete = true
-                    return
-                }
-                when (stage) {
-                    RootRoundingStage.NEAREST, RootRoundingStage.SEED -> guidance.stage = RootRoundingStage.UP
-                    RootRoundingStage.UP -> guidance.stage = RootRoundingStage.DOWN
-                    RootRoundingStage.DOWN -> guidance.roundingComplete = true
-                }
-                return
-            }
-            when (stage) {
-                RootRoundingStage.NEAREST -> guidance.stage = RootRoundingStage.SEED
-                RootRoundingStage.SEED -> {
-                    guidance.seedSample = null
-                    guidance.stage = RootRoundingStage.UP
-                }
-                RootRoundingStage.UP -> guidance.stage = RootRoundingStage.DOWN
-                RootRoundingStage.DOWN -> guidance.roundingComplete = true
-            }
+            val next = if (discrete && !directed) null else stage.next(discrete)
+            if (next == null) guidance.roundingComplete = true else guidance.stage = next
+            if (stage == RootRoundingStage.SEED) guidance.seedSample = null
         }
         fun propose(stage: RootRoundingStage, rounding: LpRoundingMode, seed: Sample? = null): Sample? {
             if (cancellation()) {
@@ -282,12 +264,7 @@ internal fun LpEngine.lpRoundingProbe(
                 ) {
                     prepareComponentRounding(session, guidance, cancellation)?.let { return proposeComponents(it) }
                 }
-                stage = when (stage) {
-                    RootRoundingStage.NEAREST -> if (discrete) RootRoundingStage.UP else RootRoundingStage.SEED
-                    RootRoundingStage.SEED -> RootRoundingStage.UP
-                    RootRoundingStage.UP -> RootRoundingStage.DOWN
-                    RootRoundingStage.DOWN -> return null
-                }
+                stage = stage.next(discrete) ?: return null
                 guidance?.stage = stage
             }
         }
@@ -313,6 +290,14 @@ internal fun LpEngine.lpRoundingProbe(
         }
         sink.lp.observePrimalPhase("PRIMAL_ROUNDING", outcome, started.elapsedNow().inWholeNanoseconds)
     }
+}
+
+// Null after the last stage. A discrete model takes no seeded stage.
+private fun RootRoundingStage.next(discrete: Boolean): RootRoundingStage? = when (this) {
+    RootRoundingStage.NEAREST -> if (discrete) RootRoundingStage.UP else RootRoundingStage.SEED
+    RootRoundingStage.SEED -> RootRoundingStage.UP
+    RootRoundingStage.UP -> RootRoundingStage.DOWN
+    RootRoundingStage.DOWN -> null
 }
 
 // Pins most-confident variables first, each with pinIntTowardLp's two-sided fallback, so a non-null result is
