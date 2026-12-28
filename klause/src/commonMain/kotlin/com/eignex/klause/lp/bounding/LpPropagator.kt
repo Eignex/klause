@@ -131,14 +131,8 @@ internal class LpPropagator(
     private var closed = false
     private var invalidated = false
     private var nextWitness = 0L
-    private var preparedWork = 0L
-    private var preparedRefactors = 0L
-    private var preparedScalarStages = 0L
-    private var preparedScalarCopies = 0L
-    private var preparedScalarAdoptions = 0L
+    private var reportedMetrics: LpScopedMetrics? = null
     val componentOwnerIdentity: Any? get() = owner?.componentOwnerIdentity
-    private var preparedRowStages = 0L
-    private var preparedJoinStages = 0L
     private var solved = false
     private val witnesses = HashMap<Long, SearchAtomPremise>()
     var sourcePremises: LpSourcePremises? = null
@@ -319,13 +313,7 @@ internal class LpPropagator(
         if (assertions.isEmpty()) return@withOwner LpBoundBatchResult.Applied(0)
         // Retain the caller's per-bound allowance debit even when the numerical snapshot is shared.
         onEdit(current.state.model.numVars.toLong() * assertions.size)
-        val result = current.assertBounds(assertions)
-        if (result !is LpBoundBatchResult.Declined) {
-            for (index in 0 until result.count) witnesses[assertions[index].witness] = premises[index]
-            nextWitness += result.count
-            if (result.count > 0) lastMetrics = LpSolveMetrics()
-        }
-        result
+        assertBatch(current, assertions) { premises[it] }
     } ?: LpBoundBatchResult.Declined(0)
 
     fun assertBounds(lower: List<ExactLpSide?>, upper: List<ExactLpSide?>): LpBoundBatchResult {
@@ -356,11 +344,17 @@ internal class LpPropagator(
         if (cancellation.pollStop()) return LpBoundBatchResult.Declined(assertions.size)
         if (assertions.isEmpty()) return LpBoundBatchResult.Applied(0)
         onEdit(current.state.model.numVars.toLong())
+        return assertBatch(current, assertions) { SearchAtomPremise.Unavailable }
+    }
+
+    private inline fun assertBatch(
+        current: LpScopedSolver,
+        assertions: List<LpBoundAssertion>,
+        premise: (Int) -> SearchAtomPremise,
+    ): LpBoundBatchResult {
         val result = current.assertBounds(assertions)
         if (result !is LpBoundBatchResult.Declined) {
-            for (index in 0 until result.count) {
-                witnesses[assertions[index].witness] = SearchAtomPremise.Unavailable
-            }
+            for (index in 0 until result.count) witnesses[assertions[index].witness] = premise(index)
             nextWitness += result.count
             if (result.count > 0) lastMetrics = LpSolveMetrics()
         }
@@ -585,23 +579,18 @@ internal class LpPropagator(
 
     private fun takePreparationMetrics(current: LpScopedSolver): LpSolveMetrics {
         val metrics = current.metrics
-        val preparation = LpSolveMetrics(
-            workOps = metrics.measuredPreparationWork - preparedWork,
-            initialRefactorizations = (metrics.preparationRefactorizations - preparedRefactors).toInt(),
-            componentScalarStages = metrics.componentScalarStages - preparedScalarStages,
-            componentScalarCopies = metrics.componentScalarCopies - preparedScalarCopies,
-            componentScalarAdoptions = metrics.componentScalarAdoptions - preparedScalarAdoptions,
-            componentRowStages = metrics.componentRowStages - preparedRowStages,
-            componentJoinStages = metrics.componentJoinStages - preparedJoinStages,
+        val reported = reportedMetrics
+        reportedMetrics = metrics
+        return LpSolveMetrics(
+            workOps = metrics.measuredPreparationWork - (reported?.measuredPreparationWork ?: 0L),
+            initialRefactorizations =
+            (metrics.preparationRefactorizations - (reported?.preparationRefactorizations ?: 0L)).toInt(),
+            componentScalarStages = metrics.componentScalarStages - (reported?.componentScalarStages ?: 0L),
+            componentScalarCopies = metrics.componentScalarCopies - (reported?.componentScalarCopies ?: 0L),
+            componentScalarAdoptions = metrics.componentScalarAdoptions - (reported?.componentScalarAdoptions ?: 0L),
+            componentRowStages = metrics.componentRowStages - (reported?.componentRowStages ?: 0L),
+            componentJoinStages = metrics.componentJoinStages - (reported?.componentJoinStages ?: 0L),
         )
-        preparedWork = metrics.measuredPreparationWork
-        preparedRefactors = metrics.preparationRefactorizations
-        preparedScalarStages = metrics.componentScalarStages
-        preparedScalarCopies = metrics.componentScalarCopies
-        preparedScalarAdoptions = metrics.componentScalarAdoptions
-        preparedRowStages = metrics.componentRowStages
-        preparedJoinStages = metrics.componentJoinStages
-        return preparation
     }
 
     private inline fun <T> withPreparationReport(
@@ -698,13 +687,7 @@ internal class LpPropagator(
         onOwnerReleased()
         current.close()
         solved = false
-        preparedWork = 0L
-        preparedRefactors = 0L
-        preparedScalarStages = 0L
-        preparedScalarCopies = 0L
-        preparedScalarAdoptions = 0L
-        preparedRowStages = 0L
-        preparedJoinStages = 0L
+        reportedMetrics = null
         owner = newOwner(retained)
     }
 
@@ -719,13 +702,7 @@ internal class LpPropagator(
         witnesses.clear()
         solved = false
         nextWitness = 0L
-        preparedWork = 0L
-        preparedRefactors = 0L
-        preparedScalarStages = 0L
-        preparedScalarCopies = 0L
-        preparedScalarAdoptions = 0L
-        preparedRowStages = 0L
-        preparedJoinStages = 0L
+        reportedMetrics = null
         lastMetrics = LpSolveMetrics()
         previous?.close()
     }
