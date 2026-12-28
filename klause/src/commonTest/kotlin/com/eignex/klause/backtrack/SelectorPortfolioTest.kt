@@ -11,6 +11,7 @@ import com.eignex.klause.factor.global.AllDifferent
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
@@ -142,7 +143,7 @@ class SelectorPortfolioTest {
         assertEquals("vsids", portfolio.current.label)
         val first = assertNotNull(portfolio.variableSelector.pick(session, rng))
         val target = VarRef.Bool(if (first == VarRef.Bool(0)) 1 else 0)
-        portfolio.variableSelector.onConflict(target)
+        portfolio.variableSelector.onConflict(target, PropagationResult.Unsat())
         session.pinBool(target.varId, true)
         val second = assertNotNull(portfolio.variableSelector.pick(session, rng))
         assertNotEquals(target, second)
