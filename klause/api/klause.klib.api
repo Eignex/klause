@@ -8418,14 +8418,6 @@ final class com.eignex.klause.factor.scheduling.internals/CumulativeThetaTree { 
     }
 }
 
-final class com.eignex.klause.factor.scheduling.internals/DiffnLsState { // com.eignex.klause.factor.scheduling.internals/DiffnLsState|null[0]
-    constructor <init>(kotlin/Int) // com.eignex.klause.factor.scheduling.internals/DiffnLsState.<init>|<init>(kotlin.Int){}[0]
-
-    final var overlappingPairs // com.eignex.klause.factor.scheduling.internals/DiffnLsState.overlappingPairs|{}overlappingPairs[0]
-        final fun <get-overlappingPairs>(): kotlin/Int // com.eignex.klause.factor.scheduling.internals/DiffnLsState.overlappingPairs.<get-overlappingPairs>|<get-overlappingPairs>(){}[0]
-        final fun <set-overlappingPairs>(kotlin/Int) // com.eignex.klause.factor.scheduling.internals/DiffnLsState.overlappingPairs.<set-overlappingPairs>|<set-overlappingPairs>(kotlin.Int){}[0]
-}
-
 final class com.eignex.klause.factor.scheduling/Cumulative : com.eignex.klause.factor/OptionalFactor, com.eignex.klause.ir/Factor { // com.eignex.klause.factor.scheduling/Cumulative|null[0]
     constructor <init>(kotlin/IntArray, kotlin/LongArray, kotlin/LongArray, kotlin/Long, kotlin/IntArray = ..., kotlin/IntArray = ..., kotlin/IntArray = ..., kotlin/Int = ...) // com.eignex.klause.factor.scheduling/Cumulative.<init>|<init>(kotlin.IntArray;kotlin.LongArray;kotlin.LongArray;kotlin.Long;kotlin.IntArray;kotlin.IntArray;kotlin.IntArray;kotlin.Int){}[0]
 
