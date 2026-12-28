@@ -2,6 +2,7 @@ package com.eignex.klause.localsearch
 
 import com.eignex.klause.factor.DEFAULT_VIOLATION_SOFT_CAP
 import com.eignex.klause.factor.arithmetic.Linear
+import com.eignex.klause.factor.arithmetic.LinearInvariant
 import com.eignex.klause.factor.arithmetic.realResidualSolveTolerance
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AffineDistinctInvariant
@@ -159,6 +160,9 @@ class LocalSearchState private constructor(
     /** The problem's invariants, aliased so the hot LS loops read `factors` directly. */
     val factors: Array<out Invariant> = projection.invariants
     internal val hasSteppedInvariants: Boolean get() = projection.hasSteppedInvariants
+    private val channelingByVariable by lazy(LazyThreadSafetyMode.NONE) {
+        arrayOfNulls<IntArray>(problem.numIntVars)
+    }
     internal val realDefinitions: RealLinearDefinitions? =
         RealLinearDefinitions.detect(problem, projection, factors)
 
@@ -611,16 +615,35 @@ class LocalSearchState private constructor(
     fun synthesizeChannelingMove(intVar: Int, newValue: Long): Move =
         channelingCompound(intVar, newValue) ?: Move.IntSet(intVar, newValue)
 
+    internal fun channelingFactors(intVar: Int): IntArray {
+        val cache = channelingByVariable
+        cache[intVar]?.let { return it }
+        val occurrences = projection.intOccurrences[intVar]
+        // The first contributor claims its partner, so keep occurrence order and all custom invariants.
+        fun contributes(fid: Int): Boolean = when (val invariant = factors[fid]) {
+            is AllDifferentInvariant, is AffineDistinctInvariant -> false
+            is LinearInvariant -> invariant.canContributeChanneling
+            else -> true
+        }
+        val count = occurrences.count { contributes(it) }
+        val contributors = when (count) {
+            0 -> emptyIntArray()
+            occurrences.size -> occurrences
+            else -> IntArray(count).also { ids ->
+                var index = 0
+                for (fid in occurrences) if (contributes(fid)) ids[index++] = fid
+            }
+        }
+        cache[intVar] = contributors
+        return contributors
+    }
+
     internal fun channelingCompound(intVar: Int, newValue: Long): Move.Compound? {
         if (assignment.intValue(intVar) == newValue) return null
-        // Distinct constraints propose swaps but never add siblings to a single-coordinate move.
-        if (projection.intOccurrences[intVar].all { fid ->
-                val invariant = factors[fid]
-                invariant is AllDifferentInvariant || invariant is AffineDistinctInvariant
-            }
-        ) return null
+        val contributors = channelingFactors(intVar)
+        if (contributors.isEmpty()) return null
         val sink = ChannelingSink(intVar, newValue)
-        sink.contribute(this, intVar, newValue)
+        sink.contribute(this, intVar, newValue, contributors)
         sink.carryBinaryChannels(this, moveSink)
         return sink.compoundOrNull()
     }

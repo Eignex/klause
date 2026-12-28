@@ -71,9 +71,14 @@ class ChannelingSink internal constructor(private val intVar: Int, private val n
         }
     }
 
-    internal fun contribute(state: LocalSearchState, intVar: Int, newValue: Long) {
+    internal fun contribute(
+        state: LocalSearchState,
+        intVar: Int,
+        newValue: Long,
+        contributors: IntArray = state.channelingFactors(intVar),
+    ) {
         val current = state.assignment.intValue(intVar)
-        for (fid in state.projection.intOccurrences[intVar]) {
+        for (fid in contributors) {
             state.factors[fid].contributeChanneling(state, fid, intVar, current, newValue, this)
         }
     }
