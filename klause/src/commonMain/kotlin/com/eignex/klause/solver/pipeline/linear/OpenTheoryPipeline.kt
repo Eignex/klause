@@ -38,8 +38,8 @@ import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.solver.source.independentOpenComponents
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.LpStatsSink
-import com.eignex.klause.stats.PresolveStats
 import com.eignex.klause.stats.hasActivity
+import com.eignex.klause.stats.withComponents
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.util.includingStop
 import kotlin.time.TimeSource
@@ -265,9 +265,7 @@ internal object OpenTheoryPipeline {
                 request.preparedPlan, values, publication, lpTuning,
             )
         }
-        return whole.mapComponentStats { stats ->
-            stats.copy(presolve = (stats.presolve ?: PresolveStats()).copy(components = layout.stats))
-        }
+        return whole.mapComponentStats { it.withComponents(layout.stats) }
     }
 
     private fun unsupportedExecution(objective: LinearObjective?): OpenTheoryExecution =

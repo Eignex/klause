@@ -12,6 +12,7 @@ import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.independentShare
 import com.eignex.klause.solver.open.preparationStopReason
 import com.eignex.klause.solver.open.shortenDeadline
+import com.eignex.klause.solver.open.withStats
 import com.eignex.klause.solver.plan.IndependentSourceProjection
 import com.eignex.klause.solver.plan.componentSource
 import com.eignex.klause.solver.source.IndependentOpenComponent
@@ -76,11 +77,8 @@ internal fun checkIndependentComponents(
 internal fun OpenTheoryExecution.mapComponentStats(merged: (SolveStats) -> SolveStats): OpenTheoryExecution {
     val result = this
     return when (result) {
-        is OpenTheoryExecution.Satisfy -> OpenTheoryExecution.Satisfy(when (val verdict = result.result) {
-            is OpenTheoryResult.Sat -> verdict.copy(stats = merged(verdict.stats))
-            is OpenTheoryResult.Unsat -> verdict.copy(stats = merged(verdict.stats))
-            is OpenTheoryResult.Unknown -> verdict.copy(stats = merged(verdict.stats))
-        })
+        is OpenTheoryExecution.Satisfy ->
+            OpenTheoryExecution.Satisfy(result.result.withStats(merged(result.result.stats)))
         is OpenTheoryExecution.Optimize -> {
             val counted = when (val verdict = result.result) {
                 is OpenTheoryOptimum.Optimal -> verdict.copy(stats = merged(verdict.stats))
