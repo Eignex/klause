@@ -450,6 +450,7 @@ internal class CpSatisfactionTraversal(
         assumptions: Assumptions,
         queryParams: BacktrackParams? = null,
         querySink: SolveStatsSink? = activeSink,
+        runClauseExchange: Boolean = true,
     ) {
         check(rebindable && !closed)
         validateAssumptions(assumptions)
@@ -460,7 +461,7 @@ internal class CpSatisfactionTraversal(
         rootOutcome = when {
             baseRootOutcome != null || cp.session.isUnsatAtRoot -> rootUnsatOutcome()
             params.cancellation() -> SearchOutcome.BudgetCapped(executionControls.stopCause)
-            else -> bindAssumptions(session, assumptions)
+            else -> bindAssumptions(session, assumptions, runClauseExchange)
         }
         boundNativeLevel = cp.session.decisionLevel
         run?.resetAtCurrentLevel()
@@ -615,7 +616,11 @@ internal class CpSatisfactionTraversal(
         }
     }
 
-    private fun bindAssumptions(session: SearchSession, assumptions: Assumptions): SearchOutcome? {
+    private fun bindAssumptions(
+        session: SearchSession,
+        assumptions: Assumptions,
+        runClauseExchange: Boolean,
+    ): SearchOutcome? {
         val desired = assumptionsToDecisions(assumptions)
         val start = assumptionBinder.prepare(
             session, desired, forceReset = cp.session.fixpointCancelled, keptLevel = bindingKeptLevel(),
@@ -641,6 +646,7 @@ internal class CpSatisfactionTraversal(
         }
         if (status is ComponentResult.Consistent) status = propagateUnitsAtCurrentLevel(session)
         if (status is ComponentResult.Consistent) status = session.propagate()
+        if (status is ComponentResult.Consistent && runClauseExchange) params.clauseExchange?.onSearchStart(cp.session)
         return finalizeBindStatus(session, assumptions, status, conflictIndex, preConflictAtRoot, allTouched)
     }
 
@@ -653,7 +659,6 @@ internal class CpSatisfactionTraversal(
         allTouched: IntArray,
     ): SearchOutcome? = when (status) {
         ComponentResult.Consistent -> {
-            params.clauseExchange?.onSearchStart(cp.session)
             val deductions = assumptions.deductions
             if (deductions.intHoleVarIds.isNotEmpty() || deductions.intSetKeys.isNotEmpty()) {
                 beginBindingScope(session)

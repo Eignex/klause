@@ -73,7 +73,7 @@ private class AssumptionCoreProjection(
                 if (nativeClause.size > CORE_PROJECTION_MAX_LITERALS || !spend(nativeClause.size)) return null
                 return nativeClause
             }
-            return if (roots?.boolValueOrNull(variable) == assigned) {
+            return if (state.booleanReasons.levelAt(variable) == 0 || roots?.boolValueOrNull(variable) == assigned) {
                 intArrayOf(Lit.make(variable, assigned))
             } else null
         }

@@ -562,8 +562,9 @@ internal class CoreGuidedSearch(
         querySofts = IntArray(0)
         recordPreparation(projected.size.toLong())
         val original = projected.toIntArray()
+        if (preparationToken()) yield(Unit)
         val selected = when {
-            preparationToken() || original.size < CORE_REFINEMENT_MIN_LITERALS -> original
+            lifetime() || original.size < CORE_REFINEMENT_MIN_LITERALS -> original
             activeHandle != null -> with(CoreRefinement) {
                 val baseBudget = maxOf(
                     CORE_REFINEMENT_SESSION_BASE_WORK,
@@ -586,7 +587,7 @@ internal class CoreGuidedSearch(
                         weightOf = { requireNotNull(weights[it]) },
                         baseHard = baseHardPins(),
                         workBudget = maxOf(baseBudget, funded),
-                        cancellation = preparationToken.withLifetime(lifetime),
+                        cancellation = ExecutionControl { preparationToken() }.withLifetime(lifetime),
                         onProbe = { refinementProbes++ },
                         chargeOverhead = ::recordRefinement,
                         recordProbeWork = { refinementWork = saturatedAdd(refinementWork, it) },

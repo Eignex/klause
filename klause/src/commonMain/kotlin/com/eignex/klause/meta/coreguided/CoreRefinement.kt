@@ -59,12 +59,14 @@ internal object CoreRefinement {
             spendOverhead(subset.size.toLong() + 1L)
             val before = handle.propagationWork
             val pins = if (subset.isEmpty()) baseHard else baseHard.mergedWith(softAssumptionsOf(subset))
-            handle.rebind(pins, cancellation)
-            val res = handle.runSlice(cancellation, Long.MAX_VALUE, 0L)
+            val stop = cancellation or ExecutionControl {
+                (handle.propagationWork - startPropWork) + overheadWork >= workBudget
+            }
+            val res = handle.probeAssumptions(pins, stop)
             val delta = (handle.propagationWork - before).coerceAtLeast(0L)
             if (delta > 0L) recordProbeWork(delta)
             if (cancellation()) return null
-            return res as? SolveResult.Unsat
+            return res
         }
 
         fun probePrefix(confirmed: IntArrayList, prefix: IntArray, prefixLen: Int): SolveResult.Unsat? {
@@ -87,7 +89,8 @@ internal object CoreRefinement {
         if (original.size < CORE_REFINEMENT_MIN_LITERALS || context.workBudget <= 0L || context.cancellation()) {
             return original
         }
-        if (context.probe(emptyIntArray()) != null) return emptyIntArray()
+        if (!zeroDecisionCore && context.probe(emptyIntArray()) != null) return emptyIntArray()
+        yield(Unit)
         if (context.budgetExhausted()) return original
 
         var remaining = original.sortedWith { a, b -> context.weightOf(b).compareTo(context.weightOf(a)) }.toIntArray()
@@ -96,8 +99,8 @@ internal object CoreRefinement {
         if (!zeroDecisionCore) {
             val check = context.probe(remaining) ?: return original
             remaining = projectToCore(remaining, check.assumptionCore)
-            if (remaining.size <= 1 || context.budgetExhausted()) return remaining
             yield(Unit)
+            if (remaining.size <= 1 || context.budgetExhausted()) return remaining
         }
         return bisectCore(remaining, context)
     }
@@ -108,15 +111,18 @@ internal object CoreRefinement {
     ): IntArray {
         val confirmed = IntArrayList()
         var remLen = remaining.size
-        while (remLen > 0 && !context.budgetExhausted()) {
+        while (remLen > 0) {
+            yield(Unit)
+            if (context.budgetExhausted()) break
             val pivot = findPivot(confirmed, remaining, remLen, context)
             if (pivot < 0) return combineCertified(confirmed, remaining, pivot.inv())
             confirmed.add(remaining[pivot])
             remLen = pivot
             if (remLen == 0) break
+            yield(Unit)
+            if (context.budgetExhausted()) break
             val check = context.probePrefix(confirmed, remaining, 0)
             if (check != null) return projectToCore(confirmed.toIntArray(), check.assumptionCore)
-            yield(Unit)
         }
         return combineCertified(confirmed, remaining, remLen)
     }
@@ -130,16 +136,18 @@ internal object CoreRefinement {
     ): Int {
         var lo = 0
         var hi = remLen - 1
-        while (lo < hi && !context.budgetExhausted()) {
+        while (lo < hi) {
+            yield(Unit)
+            if (context.budgetExhausted()) break
             val mid = (lo + hi) ushr 1
             val unsat = context.probePrefix(confirmed, remaining, mid + 1)
-            if (context.cancellation()) return (hi + 1).inv()
             if (unsat != null) {
                 hi = narrowUpper(remaining, lo, mid, unsat.assumptionCore)
+            } else if (context.budgetExhausted()) {
+                return (hi + 1).inv()
             } else {
                 lo = mid + 1
             }
-            yield(Unit)
         }
         return if (lo < hi || context.cancellation()) (hi + 1).inv() else lo
     }

@@ -168,6 +168,24 @@ internal class ResumableSatisfaction(
         }
     }
 
+    // Zero-decision root propagation probe for core refinement without triggering clause-exchange traffic.
+    internal fun probeAssumptions(assumptions: Assumptions, cancellation: ExecutionControl): SolveResult.Unsat? {
+        check(rebindable && !closed)
+        try {
+            globalToken = (lifetimeToken or cancellation).bindStopControl()
+            slice.begin(Long.MAX_VALUE, -1L)
+            traversal.rebind(assumptions, runClauseExchange = false)
+            this.assumptions = assumptions
+            done = null
+            if (!traversal.hasRootOutcome) return null
+            val outcome = traversal.next() ?: return null
+            return solver.verdictOf(outcome, assumptions, sink, finish = false).also { done = it } as? SolveResult.Unsat
+        } catch (failure: Throwable) {
+            closeAfter(failure)
+            throw failure
+        }
+    }
+
     override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
         done?.let { return it }
         check(!closed) { "search is closed" }
