@@ -602,6 +602,42 @@ class ProbingTest {
     }
 
     @Test
+    fun `source probing should keep a literal feasible when a huge real bound absorbs the other terms`() {
+        val problem = Problem(
+            numBoolVars = 0,
+            intBounds = IntBounds.fromModelBounds(longArrayOf(0L), longArrayOf(1L), null, null),
+            factors = arrayOf(
+                Linear.real(
+                    intVars = IntArray(0),
+                    intCoeffs = DoubleArray(0),
+                    realVars = intArrayOf(0, 1),
+                    realCoeffs = doubleArrayOf(1.0, 1.0),
+                    op = LinearOp.LE,
+                    bound = 0.0,
+                ),
+                Linear.real(
+                    intVars = intArrayOf(0),
+                    intCoeffs = doubleArrayOf(-100.0),
+                    realVars = intArrayOf(0),
+                    realCoeffs = doubleArrayOf(1.0),
+                    op = LinearOp.GE,
+                    bound = -103.75,
+                ),
+            ),
+            numRealVars = 2,
+            realLower = doubleArrayOf(-1e16, 3.5),
+            realUpper = doubleArrayOf(0.0, 10.0),
+            semantics = mpsSemantics.resolve(),
+        )
+
+        val (matrix, result) = probeSource(problem)
+
+        // x = -3.6, y = 3.5 satisfies both rows with the binary at one.
+        assertFalse(result.infeasible)
+        assertEquals(1L, matrix.columns.intUpper(0))
+    }
+
+    @Test
     fun `real variable bound lifting admits large finite coefficients without an arbitrary cutoff`() {
         val problem = Problem(
             numBoolVars = 0,
