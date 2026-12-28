@@ -28,7 +28,7 @@ internal fun <T> quickXplainUnsatCore(
 
 internal fun topLevelAssertionName(term: SExpr): String? {
     val list = term as? SExpr.SList ?: return null
-    if ((list.items.firstOrNull() as? SExpr.Atom)?.text != "!") return null
+    if (list.headText != "!") return null
     var index = 2
     while (index < list.items.size) {
         val keyword = (list.items[index++] as? SExpr.Atom)?.text ?: return null

@@ -45,7 +45,7 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
             when (node) {
                 is SExpr.Atom -> values.addLast(atomRational(node.text) ?: return null)
                 is SExpr.SList -> {
-                    val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+                    val head = node.headText
                     if ((head != "-" && head != "/") || (head == "-" && node.items.size != 2) ||
                         (head == "/" && node.items.size != 3)) return null
                     if (pending.lastOrNull() !== node) {
@@ -83,9 +83,9 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
 
     fun literal(value: BigFraction): SExpr {
         fun integer(number: BigInt): SExpr = if (number.signum() < 0) {
-            form("-", SExpr.Atom(number.toString().drop(1)))
+            smtForm("-", SExpr.Atom(number.toString().drop(1)))
         } else SExpr.Atom(number.toString())
-        return if (value.isInteger) integer(value.num) else form("/", integer(value.num), integer(value.den))
+        return if (value.isInteger) integer(value.num) else smtForm("/", integer(value.num), integer(value.den))
     }
 
     fun fold(operator: String, arguments: List<SExpr>): SExpr? = try {
@@ -150,7 +150,7 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
                 continue
             }
             val list = node as? SExpr.SList ?: return null
-            val head = (list.items.firstOrNull() as? SExpr.Atom)?.text ?: return null
+            val head = list.headText ?: return null
             if (head !in setOf("exp", "log", "sin", "cos", "+", "-", "*")) return null
             if (!combine) {
                 work.addLast(node to true)
@@ -182,6 +182,4 @@ internal class SmtArithmeticConstants(private val control: ExecutionControl) {
             else -> null
         }
     }
-    private fun form(operator: String, vararg arguments: SExpr): SExpr =
-        SExpr.SList(listOf(SExpr.Atom(operator)) + arguments)
 }

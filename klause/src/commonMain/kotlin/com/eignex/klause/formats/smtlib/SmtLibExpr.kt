@@ -33,7 +33,7 @@ internal fun Compiler.Builder.assert(top: SExpr) = withScopedBindings {
             }
         }
         var lets = 0
-        while (node is SExpr.SList && (node.items.firstOrNull() as? SExpr.Atom)?.text == "let") {
+        while (node is SExpr.SList && node.headText == "let") {
             pushLetScope(node.items[1])
             lets++
             node = node.items[2]
@@ -75,7 +75,7 @@ internal fun Compiler.Builder.assert(top: SExpr) = withScopedBindings {
                 // Right-associative `(=> a1 .. an)` asserts the clause `!a1 or .. or !a(n-1) or an`.
                 h == "=>" && args.size >= 2 -> {
                     val consequent = args.last()
-                    if (consequent is SExpr.SList && (consequent.items.firstOrNull() as? SExpr.Atom)?.text == "=" &&
+                    if (consequent is SExpr.SList && consequent.headText == "=" &&
                         consequent.items.size == 3 && !isArithmeticRelation(consequent)
                     ) {
                         val guards = IntArray(args.size - 1) { Lit.negate(compileBool(args[it])) }
@@ -337,7 +337,7 @@ internal fun Compiler.Builder.isBoolExpr(t: SExpr): Boolean {
                     node.text in boolNames
             }
 
-            is SExpr.SList -> when (val head = (node.items.firstOrNull() as? SExpr.Atom)?.text) {
+            is SExpr.SList -> when (val head = node.headText) {
                 "and", "or", "not", "=>", "xor", "=", "distinct", "<", "<=", ">", ">=" -> return true
                 "+", "-", "*", "/", "^", "to_real", "to_int", "abs", "div", "mod" -> return false
                 "ite" -> node = node.argAt(2, "ite then branch")

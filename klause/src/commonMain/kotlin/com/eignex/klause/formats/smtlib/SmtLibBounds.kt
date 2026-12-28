@@ -149,7 +149,7 @@ private fun Compiler.Builder.hasSideEffectingTerm(t: SExpr): Boolean {
             is SExpr.Atom -> if (macros.containsKey(n.text)) return true
 
             is SExpr.SList -> {
-                val head = (n.items.firstOrNull() as? SExpr.Atom)?.text
+                val head = n.headText
                 if (head == "ite" || head == "abs" || head == "div" || head == "mod" || head == "to_int" ||
                     (head != null && macros.containsKey(head))
                 ) {

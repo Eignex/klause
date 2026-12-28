@@ -116,7 +116,7 @@ internal fun Compiler.Builder.evalTerm(root: SExpr, sort: Sort): Res = withScope
                     }
 
                     is SExpr.SList -> {
-                        val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+                        val head = node.headText
                         when {
                             head == "let" -> scheduleLet(node, fr.sort, work)
 
@@ -197,7 +197,7 @@ private fun Compiler.Builder.scheduleMacro(
 }
 
 private fun Compiler.Builder.childTasks(node: SExpr.SList, sort: Sort): List<Pair<SExpr, Sort>> {
-    val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+    val head = node.headText
         ?: smtUnsupported("malformed operator")
     val args = node.items.drop(1)
     val kids = when (sort) {

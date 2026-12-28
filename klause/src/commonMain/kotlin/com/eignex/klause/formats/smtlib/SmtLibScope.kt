@@ -459,7 +459,7 @@ internal class SmtLibScope(
                 })
                 is SExpr.SList -> {
                     val head = node.polynomialHead()
-                    if ((node.items.firstOrNull() as? SExpr.Atom)?.text == "_") {
+                    if (node.headText == "_") {
                         node.polynomialSize(3)
                         if (node.polynomialAtom(1) != "BitVec") smtUnsupported("unsupported indexed source sort")
                         val widthText = (node.items[2] as? SExpr.Atom)?.text
@@ -550,9 +550,7 @@ internal class SmtLibScope(
                     }
                     is SExpr.SList -> {
                         val identifier = node.items.firstOrNull() ?: return null
-                        val qualified = (identifier as? SExpr.SList)?.takeIf {
-                            (it.items.firstOrNull() as? SExpr.Atom)?.text == "as"
-                        }
+                        val qualified = (identifier as? SExpr.SList)?.takeIf { it.headText == "as" }
                         if (qualified != null && qualified.items.size != 3) return null
                         val qualification = qualified?.let { sourceSort(it.items[2]) }
                         val selected = qualified?.items?.get(1) ?: identifier

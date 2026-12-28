@@ -437,7 +437,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
                     val cached = rewritten[key]
                     if (cached != null) {
                         values.addLast(cached)
-                    } else if ((expression.items.firstOrNull() as? SExpr.Atom)?.text == "_") {
+                    } else if (expression.headText == "_") {
                         val normalized = smtBuiltinIdentifier(expression) as SExpr.SList
                         val sort = smtIndexedBitVectorSort(normalized, emptyList())
                             ?: smtUnsupported("invalid indexed bitvector literal")
@@ -460,9 +460,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
 
     private fun combine(head: SExpr, args: List<Term>): Term {
         val resolved = smtBuiltinIdentifier(head)
-        val qualification = (head as? SExpr.SList)?.takeIf {
-            (it.items.firstOrNull() as? SExpr.Atom)?.text == "as"
-        }?.let { sortScope.sourceSort(it.items[2]) }
+        val qualification = (head as? SExpr.SList)?.takeIf { it.headText == "as" }?.let { sortScope.sourceSort(it.items[2]) }
         val name = (resolved as? SExpr.Atom)?.text
         name?.let(symbols::get)?.let { binding ->
             if (args.isEmpty()) return binding
@@ -1324,7 +1322,7 @@ private class SmtGroundArrayReducer(private val input: SmtReduction, private val
     private fun deriveExtension(resolved: SExpr, args: List<Term>): ExtensionKey? {
         if (args.size != 1) return null
         val list = resolved as? SExpr.SList ?: return null
-        if ((list.items.firstOrNull() as? SExpr.Atom)?.text != "_") return null
+        if (list.headText != "_") return null
         val op = (list.items.getOrNull(1) as? SExpr.Atom)?.text ?: return null
         if (op != "zero_extend" && op != "sign_extend") return null
         val amount = (list.items.getOrNull(2) as? SExpr.Atom)?.text?.toIntOrNull() ?: return null
