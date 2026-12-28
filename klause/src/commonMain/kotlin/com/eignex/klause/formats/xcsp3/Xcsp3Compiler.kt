@@ -19,7 +19,6 @@ import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.LinRelation
 import com.eignex.klause.lowering.ProblemBuilder
 import com.eignex.klause.lowering.absBounds
-import com.eignex.klause.lowering.constProduct
 import com.eignex.klause.lowering.exactLinearBounds
 import com.eignex.klause.lowering.intAbs
 import com.eignex.klause.lowering.intVariableTerm
@@ -31,7 +30,6 @@ import com.eignex.klause.lowering.newIntExpression
 import com.eignex.klause.lowering.newIntExtreme
 import com.eignex.klause.lowering.newIntProductTerm
 import com.eignex.klause.lowering.newWideIntAbs
-import com.eignex.klause.lowering.scaleByConst
 import com.eignex.klause.lowering.scaleIntComb
 import com.eignex.klause.lowering.selectionBounds
 import com.eignex.klause.lowering.sumIntCombs
@@ -238,20 +236,19 @@ internal object Compiler {
             action: (Int) -> Unit,
         ) {
             if (dim == shape.dims.size) return action(flat)
-            val spec = specs[dim]
-            val start = shape.startIndex
+            for (i in axisRange(specs[dim], shape, dim, "domain target")) {
+                forEachCell(specs, shape, dim + 1, flat * shape.dims[dim] + (i - shape.startIndex), action)
+            }
+        }
+
+        private fun axisRange(spec: BracketSpec, shape: ArrayShape, dim: Int, what: String): IntRange {
             val size = shape.dims[dim]
-            if (size == 0) {
-                if (spec.wildcard) return
-                throw UnsupportedXcsp3Exception("domain target index out of range")
+            val axis = if (size == 0) IntRange.EMPTY else shape.startIndex..shape.startIndex + size - 1
+            if (spec.wildcard) return axis
+            if (spec.lo < axis.first || spec.hi > axis.last || spec.lo > spec.hi) {
+                throw UnsupportedXcsp3Exception("$what index out of range")
             }
-            val maxIndex = start + size - 1
-            val lo = if (spec.wildcard) start else spec.lo
-            val hi = if (spec.wildcard) maxIndex else spec.hi
-            if (lo < start || hi > maxIndex || lo > hi) {
-                throw UnsupportedXcsp3Exception("domain target index out of range")
-            }
-            for (i in lo..hi) forEachCell(specs, shape, dim + 1, flat * size + (i - start), action)
+            return spec.lo..spec.hi
         }
 
         internal fun addVar(name: String, dom: IntDomain) {
@@ -349,10 +346,20 @@ internal object Compiler {
             }
         }
 
+        internal fun postFalse() {
+            factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        }
+
+        // Posts a row only for a side the domain of [v] does not already imply.
+        internal fun restrict(v: Int, lo: Long, hi: Long) {
+            if (domains[v].min < lo) factors.add(Linear(longArrayOf(1L), intArrayOf(v), LinearOp.GE, lo))
+            if (domains[v].max > hi) factors.add(Linear(longArrayOf(1L), intArrayOf(v), LinearOp.LE, hi))
+        }
+
         // A constant relation posts a contradiction clause when false and nothing when true.
         internal fun postRel(r: RelParts) {
             val constant = r.constantOutcome()
-            if (constant == false) factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+            if (constant == false) postFalse()
             if (constant != null) return
             when (val rel = r.rel) {
                 is LinRelation.LongRel -> factors.add(Linear(rel.coeffs, rel.vars, r.op, rel.bound))
@@ -418,10 +425,8 @@ internal object Compiler {
             return LinearObjectiveSpec(intCoefficients = arr)
         }
 
-        internal fun linear(e: FExpr): IntComb = linearFold(e)
-
         // Exact affine forms carry wide arithmetic without allocating a column that stores a wide value.
-        private fun linearFold(e: FExpr): IntComb = when (e) {
+        internal fun linear(e: FExpr): IntComb = when (e) {
             is FExpr.Num -> IntComb.Narrow(LinComb(emptyMap(), e.value.toLong()))
 
             is FExpr.Ref -> intVariableTerm(ref(e.name))
@@ -451,20 +456,7 @@ internal object Compiler {
 
                 "pow" -> powerTerm(e.args)
 
-                "mul" -> {
-                    val parts = e.args.map { linear(it) }
-                    val nonConst = parts.filter { !it.isConstant() }
-                    val k = constProduct(parts.filter { it.isConstant() })
-                    when {
-                        k is IntComb.Narrow && k.lin.constant == 0L -> IntComb.Narrow(LinComb(emptyMap(), 0L))
-
-                        nonConst.isEmpty() -> k
-
-                        nonConst.size == 1 -> scaleByConst(nonConst[0], k)
-
-                        else -> scaleByConst(nonConst.reduce(::productTerm), k)
-                    }
-                }
+                "mul" -> checkNotNull(foldProduct(e.args.map { linear(it) }) { it.reduce(::productTerm) })
 
                 // A boolean-valued subexpression used arithmetically is its 0/1 truth value.
                 "in", "notin", in REL, in BOOL_FNS ->
@@ -610,6 +602,8 @@ internal object Compiler {
             else -> parseInts(text) ?: throw UnsupportedXcsp3Exception("non-constant <coeffs>")
         }
 
+        internal fun listNames(text: String): List<String> = text.splitWhitespace().flatMap { expandNames(it) }
+
         // Builds an IntArray directly: a large `<list>` would otherwise box every resolved id.
         internal fun refList(text: String): IntArray {
             val out = IntArrayList()
@@ -673,21 +667,8 @@ internal object Compiler {
                 if (varIds.containsKey(name)) out.add(name)
                 return
             }
-            val spec = specs[dim]
-            val start = shape.startIndex
-            val size = shape.dims[dim]
-            if (size == 0) {
-                if (spec.wildcard) return
-                throw UnsupportedXcsp3Exception("array index out of range")
-            }
-            val maxIndex = start + size - 1
-            val lo = if (spec.wildcard) start else spec.lo
-            val hi = if (spec.wildcard) maxIndex else spec.hi
-            if (lo < start || hi > maxIndex || lo > hi) {
-                throw UnsupportedXcsp3Exception("array index out of range")
-            }
             val mark = sb.length
-            for (i in lo..hi) {
+            for (i in axisRange(specs[dim], shape, dim, "array")) {
                 sb.append('[').append(i).append(']')
                 generateCells(specs, shape, dim + 1, sb, out)
                 sb.setLength(mark)
@@ -742,7 +723,7 @@ internal object Compiler {
             val listElem = lists[0]
             val template = e.children.firstOrNull { it.tag != "list" }
                 ?: throw UnsupportedXcsp3Exception("slide: missing template constraint")
-            val names = listElem.textContent.splitWhitespace().flatMap { expandNames(it) }
+            val names = listNames(listElem.textContent)
             val used = template.explicitParamIndices()
             val collect = listElem.attr("collect").toIntOrNull() ?: ((used.maxOrNull() ?: 0) + 1)
             require(collect >= 1) { "slide: collect must be >= 1" }
@@ -779,7 +760,7 @@ internal object Compiler {
             val used = template.explicitParamIndices()
             val intensionTemplate = intensionTemplateOf(template)
             for (args in e.children.filter { it.tag == "args" }) {
-                applyGroupRow(template, used, intensionTemplate, argsTokens(args))
+                applyGroupRow(template, used, intensionTemplate, listNames(args.textContent))
             }
         }
 
@@ -818,7 +799,7 @@ internal object Compiler {
             while (true) {
                 val tag = reader.nextChildTag() ?: break
                 require(tag == "args") { "group: expected <args>, found <$tag>" }
-                applyGroupRow(template, used, intensionTemplate, argsTokens(reader.materializeChild()))
+                applyGroupRow(template, used, intensionTemplate, listNames(reader.materializeChild().textContent))
             }
         }
 
@@ -841,9 +822,6 @@ internal object Compiler {
                 throw UnsupportedXcsp3Exception("reified or soft constraint attribute '$name'")
             }
         }
-
-        private fun argsTokens(args: XmlElement): List<String> =
-            args.textContent.splitWhitespace().flatMap { expandNames(it) }
 
         private fun applyGroupRow(
             template: XmlElement,
