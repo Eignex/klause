@@ -179,9 +179,4 @@ internal fun LocalSearchState.inverseOf(part: Move): Move = when (part) {
     is Move.Compound -> error("Compound parts are primitive by construction")
 }
 
-internal fun LocalSearchState.slotOf(part: Move): Int = when (part) {
-    is Move.BoolFlip -> part.varId
-    is Move.IntSet -> problem.numBoolVars + part.varId
-    is Move.RealSet -> problem.numBoolVars + problem.numIntVars + part.varId
-    is Move.Compound -> error("Compound parts are primitive by construction")
-}
+internal fun LocalSearchState.slotOf(part: Move): Int = tabu.slotOf(MoveSink.keyOf(part))

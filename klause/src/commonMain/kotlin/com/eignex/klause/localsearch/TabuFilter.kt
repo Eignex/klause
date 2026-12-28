@@ -52,12 +52,7 @@ sealed interface AspirationCriterion {
 
     /** Admit a tabu move that lowers violations or improves a feasible objective without adding violations. */
     data object OrImproving : AspirationCriterion {
-        override fun admitsTabu(state: LocalSearchState, move: Move): Boolean {
-            val delta = state.netDelta(move)
-            if (delta < 0L) return true
-            if (state.cost != 0L || delta != 0L) return false
-            val objective = state.shaping.objective ?: return false
-            return (state.objectiveDelta(objective, move) ?: 0.0) < 0.0
-        }
+        override fun admitsTabu(state: LocalSearchState, move: Move): Boolean =
+            state.improves(MoveSink.keyOf(move), MoveSink.operandOf(move), move)
     }
 }

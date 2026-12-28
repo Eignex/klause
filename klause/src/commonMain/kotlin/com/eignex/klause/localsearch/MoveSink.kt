@@ -27,21 +27,15 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
     val list: List<Move> get() = cachedList ?: materialize().also { cachedList = it }
 
     internal val size: Int get() = lane.size + (compounds?.size ?: 0)
-    internal val primitiveCount: Int get() = lane.size
 
-    internal fun isBoolFlipAt(index: Int): Boolean = (lane[index] and (KIND_BIT or REAL_BIT)) == 0L
-    internal fun isIntSetAt(index: Int): Boolean = (lane[index] and KIND_BIT) != 0L
-    internal fun isRealSetAt(index: Int): Boolean = (lane[index] and REAL_BIT) != 0L
-    internal fun varIdAt(index: Int): Int = (lane[index] and VAR_MASK).toInt()
-    internal fun intValueAt(index: Int): Long = valueLane[index]
-    internal fun realValueAt(index: Int): Double = Double.fromBits(valueLane[index])
-    internal fun compoundAt(index: Int): Move.Compound = compounds!![index - lane.size]
+    // The packed form of a candidate, as keyOf and operandOf give it for a materialized move.
+    internal fun keyAt(index: Int): Long = if (index < lane.size) lane[index] else COMPOUND_KEY
+    internal fun operandAt(index: Int): Long = if (index < lane.size) valueLane[index] else 0L
 
-    internal fun moveAt(index: Int): Move = if (index < lane.size) {
-        decode(lane[index], valueLane[index])
-    } else {
-        compounds!![index - lane.size]
-    }
+    internal fun compoundOrNullAt(index: Int): Move.Compound? =
+        if (index < lane.size) null else compounds!![index - lane.size]
+
+    internal fun moveAt(index: Int): Move = compoundOrNullAt(index) ?: decode(lane[index], valueLane[index])
 
     /** Replaces the pins this sink filters against. */
     fun setAssumptions(a: Assumptions) {
@@ -136,7 +130,7 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
         if (kept.isEmpty()) return
         if (kept.size == 1) {
             // Compound requires two parts; the survivor already passed the frozen/defined filters.
-            addPrimitive(kept[0])
+            addPrimitive(keyOf(kept[0]), operandOf(kept[0]))
             return
         }
         val side = compounds ?: ArrayList<Move.Compound>(2).also { compounds = it }
@@ -173,12 +167,11 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
         }
     }
 
-    private fun addPrimitive(p: Move) {
-        when (p) {
-            is Move.BoolFlip -> addBoolFlip(p.varId)
-            is Move.IntSet -> addIntSet(p.varId, p.newValue)
-            is Move.RealSet -> addRealSet(p.varId, p.newValue)
-            is Move.Compound -> error("unreachable: parts are primitive")
+    internal fun addPrimitive(key: Long, operand: Long) {
+        when {
+            isIntSet(key) -> addIntSet(varOf(key), operand)
+            isRealSet(key) -> addRealSet(varOf(key), Double.fromBits(operand))
+            else -> addBoolFlip(varOf(key))
         }
     }
 
@@ -297,6 +290,9 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
         private const val REAL_BIT: Long = 1L shl 62
         private const val VAR_MASK: Long = (1L shl 31) - 1L
 
+        // A primitive key sets at most one of these bits.
+        internal const val COMPOUND_KEY: Long = KIND_BIT or REAL_BIT
+
         internal fun encodeBoolFlip(varId: Int): Long = varId.toLong() and VAR_MASK
 
         // Bit 63 marks an IntSet, bit 62 a RealSet; bits 0..30 hold the var id.
@@ -304,10 +300,29 @@ class MoveSink(private var assumptions: Assumptions = Assumptions.None) {
 
         internal fun encodeRealSet(varId: Int): Long = REAL_BIT or (varId.toLong() and VAR_MASK)
 
+        internal fun isCompound(key: Long): Boolean = key and COMPOUND_KEY == COMPOUND_KEY
+        internal fun isBoolFlip(key: Long): Boolean = key and COMPOUND_KEY == 0L
+        internal fun isIntSet(key: Long): Boolean = key and KIND_BIT != 0L
+        internal fun isRealSet(key: Long): Boolean = key and REAL_BIT != 0L
+        internal fun varOf(key: Long): Int = (key and VAR_MASK).toInt()
+
+        internal fun keyOf(move: Move): Long = when (move) {
+            is Move.BoolFlip -> encodeBoolFlip(move.varId)
+            is Move.IntSet -> encodeIntSet(move.varId)
+            is Move.RealSet -> encodeRealSet(move.varId)
+            is Move.Compound -> COMPOUND_KEY
+        }
+
+        internal fun operandOf(move: Move): Long = when (move) {
+            is Move.IntSet -> move.newValue
+            is Move.RealSet -> move.newValue.toRawBits()
+            is Move.BoolFlip, is Move.Compound -> 0L
+        }
+
         internal fun decode(packed: Long, value: Long): Move = when {
-            packed and KIND_BIT != 0L -> Move.IntSet((packed and VAR_MASK).toInt(), value)
-            packed and REAL_BIT != 0L -> Move.RealSet((packed and VAR_MASK).toInt(), Double.fromBits(value))
-            else -> Move.BoolFlip((packed and VAR_MASK).toInt())
+            isIntSet(packed) -> Move.IntSet(varOf(packed), value)
+            isRealSet(packed) -> Move.RealSet(varOf(packed), Double.fromBits(value))
+            else -> Move.BoolFlip(varOf(packed))
         }
     }
 }
