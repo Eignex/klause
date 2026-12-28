@@ -3,6 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.factor.bool.PseudoBoolean
 import com.eignex.klause.factor.symmetry.SymmetryHandling
 import com.eignex.klause.factor.table.Table
+import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
@@ -152,27 +153,19 @@ internal class ProblemFacts(
                         val domain = problem.rootIntDomain(it.intVars.single())
                         if (domain.min >= 0L && domain.max <= 1L) return@all true
                     }
-                    val form = it.linearForm as? LinearForm.Conjunction ?: return@all false
-                    form.rows.isNotEmpty() && form.rows.all { row ->
-                        row.isLongUnconditional && (row.isIntegerOnly || binaryView)
-                    }
+                    it.hasRows { row -> row.isLongUnconditional && (row.isIntegerOnly || binaryView) }
                 },
                 mixedIntegerLinear = (problem.numBoolVars > 0 || problem.numIntVars > 0) &&
                     problem.numRealVars > 0 &&
                     problem.factors.any { it !is SymmetryHandling } &&
                     problem.factors.all {
-                        if (it is SymmetryHandling) return@all true
-                        val form = it.linearForm as? LinearForm.Conjunction ?: return@all false
-                        form.rows.isNotEmpty() && form.rows.all { row ->
-                            row.activator == LinearRow.ALWAYS && !row.strict
-                        }
+                        it is SymmetryHandling ||
+                            it.hasRows { row -> row.activator == LinearRow.ALWAYS && !row.strict }
                     },
                 pseudoBooleanLinear = profile.problemClass == ProblemClass.PseudoBoolean &&
                     problem.factors.any { it is PseudoBoolean && it.weights.any { w -> w > 1L || w < -1L } } &&
                     problem.factors.all {
-                        it is SymmetryHandling || (it.linearForm as? LinearForm.Conjunction)?.rows?.let { rows ->
-                            rows.isNotEmpty() && rows.all(LinearRow::isLongUnconditional)
-                        } == true
+                        it is SymmetryHandling || it.hasRows(LinearRow::isLongUnconditional)
                     },
                 booleanObjective = weightedClauses || objective?.let {
                     CoreGuidedSearch.eligible(problem, it) &&
@@ -224,9 +217,12 @@ private fun Problem.hasBinaryEqualityObjective(objective: LinearObjective?): Boo
         return false
     }
     return factors.isNotEmpty() && factors.all { factor ->
-        val form = factor.linearForm as? LinearForm.Conjunction ?: return@all false
-        form.rows.isNotEmpty() && form.rows.all { row ->
-            row.isLongUnconditional && row.isIntegerOnly && row.relation == LinearOp.EQ
-        }
+        factor.hasRows { row -> row.isLongUnconditional && row.isIntegerOnly && row.relation == LinearOp.EQ }
     }
+}
+
+// Whether this factor is a conjunction of linear rows that all pass `test`.
+private inline fun Factor.hasRows(test: (LinearRow) -> Boolean): Boolean {
+    val rows = (linearForm as? LinearForm.Conjunction)?.rows ?: return false
+    return rows.isNotEmpty() && rows.all(test)
 }
