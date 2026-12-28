@@ -170,3 +170,7 @@ internal fun smtForm(head: String, arguments: List<SExpr>): SExpr.SList =
     SExpr.SList(listOf(SExpr.Atom(head)) + arguments)
 
 internal fun smtForm(head: String, vararg arguments: SExpr): SExpr.SList = smtForm(head, arguments.asList())
+
+// A nullary application is written as its bare identifier.
+internal fun smtApplication(identifier: SExpr, arguments: List<SExpr>): SExpr =
+    if (arguments.isEmpty()) identifier else SExpr.SList(listOf(identifier) + arguments)
