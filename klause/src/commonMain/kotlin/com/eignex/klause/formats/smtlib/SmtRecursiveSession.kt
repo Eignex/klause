@@ -40,14 +40,8 @@ internal fun solveSmtRecursiveCommands(
     for (command in commands) {
         cancellation.polynomialSourceCheckpoint(1)
         when (command.headText) {
-            "define-fun-rec" -> definitions += RecursiveDefinition(command.items.drop(1))
-            "define-funs-rec" -> {
-                val signatures = command.items[1] as SExpr.SList
-                val bodies = command.items[2] as SExpr.SList
-                for ((index, signature) in signatures.items.withIndex()) {
-                    definitions += RecursiveDefinition((signature as SExpr.SList).items + bodies.items[index])
-                }
-            }
+            "define-fun-rec", "define-funs-rec" ->
+                smtRecursiveFields(command).mapTo(definitions, ::RecursiveDefinition)
             "check-sat", "get-model", "get-value" -> Unit
             else -> ordinary += command
         }
@@ -79,12 +73,8 @@ internal fun solveSmtRecursiveCommands(
         val byName = definitions.mapIndexed { index, definition -> definition.name to replacements[index] }.toMap()
         for (command in commands) {
             when (command.headText) {
-                "define-fun-rec" -> forms += byName.getValue(smtSessionSymbol((command.items[1] as SExpr.Atom).text))
-                "define-funs-rec" -> {
-                    for (signature in (command.items[1] as SExpr.SList).items) {
-                        val name = ((signature as SExpr.SList).items[0] as SExpr.Atom).text
-                        forms += byName.getValue(smtSessionSymbol(name))
-                    }
+                "define-fun-rec", "define-funs-rec" -> smtRecursiveFields(command).mapTo(forms) {
+                    byName.getValue(smtSessionSymbol((it[0] as SExpr.Atom).text))
                 }
                 "check-sat", "get-model", "get-value" -> Unit
                 else -> forms += command
