@@ -376,6 +376,7 @@ internal class BnbEngine(
 
     private class EvaluatedPoint {
         lateinit var point: BnbNodePoint
+        lateinit var cutoff: BnbCutoffInfo
         var bound = Double.NEGATIVE_INFINITY
         var exactBound: BigFraction? = null
         var cap = Double.POSITIVE_INFINITY
@@ -463,30 +464,11 @@ internal class BnbEngine(
                     pseudocosts.observe(node.branchColumn, node.branchUpper, delta, node.branchFraction)
                 }
 
-                val rawBound = maxOf(
-                    node.dualBound,
-                    effectiveDualBound(
-                        evaluation.certifiedBound,
-                        adapter.integralObjective,
-                        config.boundPruningTolerance,
-                    ),
-                )
-                val cappedByRc = syncDualBoundCap.isFinite() && rawBound > syncDualBoundCap
-                var nodeBound = if (cappedByRc) syncDualBoundCap else rawBound
-                var nodeExactBound = if (cappedByRc) {
-                    null
-                } else {
-                    strongerExactBound(node.exactDualBound, evaluation.exactBound)
-                }
-                frontier.updateBound(nodeBound, nodeExactBound)
-                refreshDualBound()
-
-                val cutoffInfo = shared.effectiveCutoffInfo(adapter)
-                if (pruneByBound(node, evaluation, nodeBound, nodeExactBound, cutoffInfo)) return NodeOutcome.Continue
-                checkGapClosed()?.let { done ->
-                    adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = evaluation.exactEvidence)
-                    return NodeOutcome.Done(done)
-                }
+                evaluated.bound = node.dualBound
+                evaluated.exactBound = node.exactDualBound
+                evaluated.cap = syncDualBoundCap
+                settleBound(node, evaluation, evaluated)?.let { return it }
+                val cutoffInfo = evaluated.cutoff
 
                 if (node.depth == 0) {
                     when (val imported = adapter.importRootClauses(sliceStop)) {
@@ -508,7 +490,6 @@ internal class BnbEngine(
                     }
                 }
 
-                var nodeDualBoundCap = syncDualBoundCap
                 if (evaluation is BnbLpPoint && !evaluation.result.isFallback && cutoffInfo.cutoff.isFinite()) {
                     val fix = evaluation.adapter.applyReducedCostFixing(
                         node, evaluation.result, cutoffInfo.cutoff, sliceStop,
@@ -528,13 +509,13 @@ internal class BnbEngine(
                                 shared.recordExternalPrune(cutoffInfo)
                             }
                             if (fix.dualBoundCap.isFinite()) {
-                                nodeDualBoundCap = minOf(nodeDualBoundCap, fix.dualBoundCap)
+                                evaluated.cap = minOf(evaluated.cap, fix.dualBoundCap)
                             }
                         }
                     }
                 }
 
-                var point: BnbNodePoint = evaluation
+                evaluated.point = evaluation
                 if (evaluation is BnbLpPoint && !evaluation.result.isFallback && !stop()) {
                     val separated = evaluation.adapter.separateNodeCuts(node, evaluation.result, sliceStop)
                     if (separated !== evaluation.result) {
@@ -548,8 +529,8 @@ internal class BnbEngine(
                                 return NodeOutcome.Continue
                             }
                             is BnbNodeLpResult.Unbounded -> return resolveRay(
-                                node, BnbLpRay(evaluation.adapter, separated), nodeBound, nodeExactBound,
-                                stop, sliceStop,
+                                node, BnbLpRay(evaluation.adapter, separated), evaluated.bound,
+                                evaluated.exactBound, stop, sliceStop,
                             )
                             is BnbNodeLpResult.Indeterminate -> {
                                 if (!stop() && (separated.paused || sliceStop() || shouldPauseLp?.invoke() == true)) {
@@ -559,48 +540,36 @@ internal class BnbEngine(
                                 return NodeOutcome.Done(shared.finishStopped(separated.reason))
                             }
                             is BnbNodeLpResult.Optimal -> {
-                                point = BnbLpPoint(evaluation.adapter, separated)
-                                val sepRawBound = maxOf(
-                                    nodeBound,
-                                    effectiveDualBound(
-                                        point.certifiedBound,
-                                        adapter.integralObjective,
-                                        config.boundPruningTolerance,
-                                    ),
-                                )
-                                val sepCapped = nodeDualBoundCap.isFinite() && sepRawBound > nodeDualBoundCap
-                                nodeBound = if (sepCapped) nodeDualBoundCap else sepRawBound
-                                nodeExactBound = if (sepCapped) {
-                                    null
-                                } else {
-                                    strongerExactBound(nodeExactBound, point.exactBound)
-                                }
-                                frontier.updateBound(nodeBound, nodeExactBound)
-                                refreshDualBound()
-                                if (pruneByBound(
-                                        node, point, nodeBound, nodeExactBound, shared.effectiveCutoffInfo(adapter),
-                                    )
-                                ) {
-                                    return NodeOutcome.Continue
-                                }
-                                checkGapClosed()?.let { done ->
-                                    adapter.onNodeClosed(
-                                        node, prunedByBound = true, exactEvidence = point.exactEvidence,
-                                    )
-                                    return NodeOutcome.Done(done)
-                                }
+                                val point = BnbLpPoint(evaluation.adapter, separated)
+                                evaluated.point = point
+                                settleBound(node, point, evaluated)?.let { return it }
                             }
                         }
                     }
                 }
-
-                evaluated.point = point
-                evaluated.bound = nodeBound
-                evaluated.exactBound = nodeExactBound
-                evaluated.cap = nodeDualBoundCap
                 return NodeOutcome.Check
             }
         }
+    }
+
+    // Raises the bound of the node to what its relaxation proved, up to the cap. A result closes the node.
+    private fun settleBound(node: BnbNode, point: BnbNodePoint, evaluated: EvaluatedPoint): NodeOutcome? {
+        val proved = maxOf(
+            evaluated.bound,
+            effectiveDualBound(point.certifiedBound, adapter.integralObjective, config.boundPruningTolerance),
+        )
+        val capped = evaluated.cap.isFinite() && proved > evaluated.cap
+        evaluated.bound = if (capped) evaluated.cap else proved
+        evaluated.exactBound = if (capped) null else strongerExactBound(evaluated.exactBound, point.exactBound)
+        frontier.updateBound(evaluated.bound, evaluated.exactBound)
+        refreshDualBound()
+        evaluated.cutoff = shared.effectiveCutoffInfo(adapter)
+        if (pruneByBound(node, point, evaluated.bound, evaluated.exactBound, evaluated.cutoff)) {
+            return NodeOutcome.Continue
+        }
+        val done = checkGapClosed() ?: return null
+        adapter.onNodeClosed(node, prunedByBound = true, exactEvidence = point.exactEvidence)
+        return NodeOutcome.Done(done)
     }
 
     private fun evaluateLp(
