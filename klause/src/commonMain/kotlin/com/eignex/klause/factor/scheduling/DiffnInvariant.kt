@@ -192,17 +192,19 @@ internal class DiffnInvariant(
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         if (!isViolated(state, factorId) || n < 2) return
         val startOffset = state.rng.nextInt(n)
+        val pairLimit = minOf(state.longPayload[factorId], DIFFN_REPAIR_PAIR_CAP.toLong()).toInt()
         var pairsProcessed = 0
         var compoundsAdded = 0
         for (oi in 0 until n) {
-            if (pairsProcessed >= DIFFN_REPAIR_PAIR_CAP) break
+            if (pairsProcessed >= pairLimit) break
             val i = (startOffset + oi) % n
             val xi = rx(state, i, -1, 0L)
             val yi = ry(state, i, -1, 0L)
             val wi = rw(state, i, -1, 0L)
             val hi = rh(state, i, -1, 0L)
             for (oj in oi + 1 until n) {
-                if (pairsProcessed >= DIFFN_REPAIR_PAIR_CAP) break
+                if (pairsProcessed >= pairLimit) break
+                state.checkScoringWork()
                 val j = (startOffset + oj) % n
                 val xj = rx(state, j, -1, 0L)
                 val yj = ry(state, j, -1, 0L)
