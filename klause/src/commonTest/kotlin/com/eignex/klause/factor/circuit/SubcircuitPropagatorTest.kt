@@ -7,6 +7,8 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationProblem
 import com.eignex.klause.propagation.PropagationResult.Implied
 import com.eignex.klause.propagation.PropagationResult.Unsat
@@ -22,15 +24,92 @@ import com.eignex.klause.propagation.rootPropagatedState
 import com.eignex.klause.propagation.setIntAsDecision
 import com.eignex.klause.propagation.undoTo
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
+import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class SubcircuitPropagatorTest {
+
+    @Test
+    fun `sparse successors should avoid probing every claimed target`() {
+        val half = 64
+        val factor = Circuit(IntArray(2 * half) { it }, subcircuit = true)
+        var probes = 0
+        val domains = Array<IntDomain>(factor.n) { i ->
+            if (i < half) return@Array IntDomain(i.toLong(), i.toLong())
+            val first = (i - i % 2).toLong()
+            val pair = IntDomain(first, first + 1)
+            object : IntDomain by pair {
+                override fun contains(value: Long): Boolean {
+                    probes++
+                    return value in pair
+                }
+            }
+        }
+        val state = recordingState(intProblem(domains, factor))
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        assertTrue(probes < 8 * half, "sparse domain probes = $probes")
+    }
+
+    @Test
+    fun `an interrupted claim scan should resume without a fresh domain event`() {
+        val half = 32
+        val factor = Circuit(IntArray(2 * half) { it }, subcircuit = true)
+        val domains = Array(factor.n) { i ->
+            when {
+                i < half -> IntDomain(i.toLong(), i.toLong())
+                i == factor.n - 1 -> IntDomain(half - 1L, factor.n - 1L)
+                else -> IntDomain(half.toLong(), factor.n - 1L)
+            }
+        }
+        val state = recordingState(intProblem(domains, factor))
+        val propagator = state.factorAt(0)
+        state.currentFactor = 0
+        var polls = 0
+        state.finiteWork.cancellation = ExecutionControl { ++polls >= 2 }
+
+        assertFailsWith<FinitePropagationInterrupted> { propagator.propagate(state, 0) }
+        assertTrue(half - 1L in state.intDomains.last())
+        state.finiteWork.cancellation = ExecutionControl.Never
+
+        assertTrue(propagator.propagate(state, 0))
+        assertFalse(half - 1L in state.intDomains.last())
+    }
+
+    @Test
+    fun `short chains should share the search for mandatory outsiders`() {
+        val half = 64
+        val factor = Circuit(IntArray(2 * half) { it }, subcircuit = true)
+        var probes = 0
+        val domains = Array<IntDomain>(factor.n) { i ->
+            if (i >= half) {
+                val head = (i - half).toLong()
+                return@Array intDomainFromSurvivors(longArrayOf(head, (head + 1) % half).sortedArray())
+            }
+            val tail = (i + half).toLong()
+            object : IntDomain by IntDomain(tail, tail) {
+                override fun contains(value: Long): Boolean {
+                    probes++
+                    return value == tail
+                }
+            }
+        }
+        val state = recordingState(intProblem(domains, factor))
+        state.currentFactor = 0
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        for (i in 0 until half) assertFalse(i.toLong() in state.intDomains[i + half])
+        assertTrue(probes < 8 * half, "mandatory head probes = $probes")
+    }
 
     @Test
     fun `a fixed incoming edge should exclude interior alternatives and retract with its premise`() {
