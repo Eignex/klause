@@ -179,16 +179,8 @@ internal class SpatialBnbAdapter(
     private val rootBoxes = Array(graph.numColumns) { graph.columns[it].numericalBox() }
     private val hasDiscreteColumns: Boolean = graph.columns.any { it.kind != BnbColumnKind.REAL }
     private val singleObjColumn: Int = run {
-        val obj = graph.objective ?: return@run -1
-        var col = -1
-        var count = 0
-        for (c in obj.coefficients.indices) {
-            if (obj.coefficients[c] != 0.0 || obj.exactCoefficients?.get(c)?.isZero == false) {
-                col = c
-                count++
-            }
-        }
-        if (count == 1 && col >= 0 && graph.columns[col].kind == BnbColumnKind.REAL) col else -1
+        val col = graph.singleObjectiveColumn()
+        if (col >= 0 && graph.columns[col].kind == BnbColumnKind.REAL) col else -1
     }
     private val singleObjPositive: Boolean =
         singleObjColumn >= 0 && (graph.objective?.coefficients?.get(singleObjColumn) ?: 0.0) > 0.0
@@ -237,14 +229,7 @@ internal class SpatialBnbAdapter(
     }
     private val rootBqpSeen = HashSet<String>()
     private val rootRltSeen = HashSet<String>()
-    private val maxFbbtLpBound: Double = run {
-        var maxOrig = SPATIAL_FBBT_LP_BOUND_BASE
-        for (col in graph.columns) {
-            if (col.lower.isFinite()) maxOrig = maxOf(maxOrig, abs(col.lower))
-            if (col.upper.isFinite()) maxOrig = maxOf(maxOrig, abs(col.upper))
-        }
-        (maxOrig * SPATIAL_FBBT_LP_BOUND_SCALE).coerceAtMost(SPATIAL_FBBT_LP_BOUND_CAP)
-    }
+    private val maxFbbtLpBound = graph.maxFbbtLpBound()
     private var nextLocalRowId = driver.solver.state.rows.lastId + 100_000L
     private var yieldedNodeLp: BnbNode? = null
     private var lastPauseCallback: (() -> Boolean)? = null
