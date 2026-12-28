@@ -26,39 +26,25 @@ internal class LocalSearchOptimizeRun(
         sliceWork: Long,
         instructionsPerWork: Double,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = executeSlice(
-        global, sliceMillis, sliceInstructions, sliceWork, onIncumbent, instructionsPerWork,
-    )
+    ): MinimizeResult? = closingOnFailure {
+        advance(global, sliceMillis, sliceInstructions, sliceWork, onIncumbent, instructionsPerWork)
+    }
 
     override fun runSlice(
         global: ExecutionControl,
         sliceMillis: Long,
         sliceNodes: Long,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = executeSlice(
-        global, sliceMillis, LocalSearchRunControl.instructionAllowance(sliceNodes), sliceNodes, onIncumbent,
-    )
+    ): MinimizeResult? = closingOnFailure {
+        advance(global, sliceMillis, LocalSearchRunControl.instructionAllowance(sliceNodes), sliceNodes, onIncumbent)
+    }
 
     override fun runInstructionSlice(
         global: ExecutionControl,
         sliceMillis: Long,
         sliceInstructions: Long,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = executeSlice(global, sliceMillis, sliceInstructions, -1L, onIncumbent)
-
-    private fun executeSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceNodes: Long,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        instructionsPerWork: Double = LS_INSTRUCTIONS_PER_WORK,
-    ): MinimizeResult? = runCatching {
-        advance(global, sliceMillis, sliceInstructions, sliceNodes, onIncumbent, instructionsPerWork)
-    }.getOrElse {
-        close()
-        throw it
-    }
+    ): MinimizeResult? = closingOnFailure { advance(global, sliceMillis, sliceInstructions, -1L, onIncumbent) }
 
     private fun advance(
         global: ExecutionControl,
@@ -66,7 +52,7 @@ internal class LocalSearchOptimizeRun(
         sliceInstructions: Long,
         sliceNodes: Long,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        instructionsPerWork: Double,
+        instructionsPerWork: Double = LS_INSTRUCTIONS_PER_WORK,
     ): MinimizeResult? {
         verdict?.let { return it }
         checkOpen()

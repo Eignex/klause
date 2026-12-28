@@ -176,6 +176,11 @@ internal abstract class LocalSearchRun<V>(
         check(!closed) { "the local-search handle is closed" }
     }
 
+    protected inline fun closingOnFailure(slice: () -> V?): V? = runCatching(slice).getOrElse {
+        close()
+        throw it
+    }
+
     protected abstract fun discardCursor()
 
     override fun close() {
