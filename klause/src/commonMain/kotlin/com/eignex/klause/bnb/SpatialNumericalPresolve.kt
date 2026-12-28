@@ -4,10 +4,9 @@ import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.outwardAddLower
 import com.eignex.klause.arithmetic.nonlinear.outwardAddUpper
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
-import com.eignex.klause.util.DEKKER_MAX_NORMAL
-import com.eignex.klause.util.DEKKER_MIN_NORMAL
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.VELTKAMP_SPLIT
+import com.eignex.klause.util.isExactProduct
+import com.eignex.klause.util.isExactSum
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
 import com.eignex.util.numbers.BigFraction
@@ -711,35 +710,6 @@ private fun isEmptyRowInfeasible(row: SpatialLinearRow): Boolean {
     return loConflict || hiConflict
 }
 
-private fun exactAddOrNull(a: Double, b: Double): Double? {
-    val s = a + b
-    if (!s.isFinite()) return null
-    val v = s - a
-    val err = (a - (s - v)) + (b - v)
-    return if (err == 0.0) s else null
-}
+private fun exactAddOrNull(a: Double, b: Double): Double? = (a + b).takeIf { isExactSum(a, b, it) }
 
-private fun exactMulOrNull(a: Double, b: Double): Double? {
-    if (a == 0.0 || b == 0.0) return 0.0
-    if (a == 1.0) return b
-    if (a == -1.0) return -b
-    if (b == 1.0) return a
-    if (b == -1.0) return -a
-    val p = a * b
-    if (!p.isFinite()) return null
-    val aa = abs(a)
-    val ab = abs(b)
-    if (aa < DEKKER_MIN_NORMAL || ab < DEKKER_MIN_NORMAL || abs(p) < DEKKER_MIN_NORMAL ||
-        aa > DEKKER_MAX_NORMAL || ab > DEKKER_MAX_NORMAL
-    ) {
-        return null
-    }
-    val ca = VELTKAMP_SPLIT * a
-    val ah = ca - (ca - a)
-    val al = a - ah
-    val cb = VELTKAMP_SPLIT * b
-    val bh = cb - (cb - b)
-    val bl = b - bh
-    val err = ((ah * bh - p) + ah * bl + al * bh) + al * bl
-    return if (err == 0.0) p else null
-}
+private fun exactMulOrNull(a: Double, b: Double): Double? = (a * b).takeIf { isExactProduct(a, b, it) }

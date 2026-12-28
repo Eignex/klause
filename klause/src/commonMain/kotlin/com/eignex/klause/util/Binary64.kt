@@ -18,11 +18,9 @@ internal const val INTEGRAL_DOUBLE_LIMIT: Double = 4_503_599_627_370_496.0
 // `2²⁷ + 1`: the Veltkamp split factor of Dekker's error-free product.
 internal const val VELTKAMP_SPLIT: Double = 134_217_729.0
 
-// `2⁻⁴⁵⁰` and `2⁴⁵⁰`: normal-range bounds for Dekker's 27-bit exact-product verification so low-half
-// products stay well above `sqrt(MIN_NORMAL)` (no subnormal underflow) and `VELTKAMP_SPLIT * x` stays
-// well below `MAX_VALUE` (no overflow).
-internal const val DEKKER_MIN_NORMAL: Double = 3.4375748966041736e-136
-internal const val DEKKER_MAX_NORMAL: Double = 2.9090275120554368e+135
+// `2⁻⁹⁶⁸`: at this magnitude and above, every partial product of Dekker's error-free product is a multiple of the
+// smallest subnormal, so none of them rounds.
+internal const val MIN_ERROR_FREE_PRODUCT: Double = 4.0083367200179456e-292
 
 // `2⁶³`: smallest positive double that overflows signed 64-bit `Long`; every double with `|x| < TWO_POW_63`
 // converts to `Long` without saturation or hitting `Long.MIN_VALUE`.
@@ -36,3 +34,16 @@ internal val EXACT_DECIMAL_POWERS_OF_TEN: DoubleArray = doubleArrayOf(
     1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11,
     1e12, 1e13, 1e14, 1e15, 1e16, 1e17, 1e18, 1e19, 1e20, 1e21, 1e22,
 )
+
+// The stored fraction bits, and the offset of the exponent field above them.
+internal const val SIGNIFICAND_BITS: Int = 52
+internal const val EXPONENT_BIAS: Int = 1023
+internal const val SIGNIFICAND_MASK: Long = 0x000F_FFFF_FFFF_FFFFL
+
+// `2^exponent` for an exponent of a normal value.
+internal fun powerOfTwo(exponent: Int): Double =
+    Double.fromBits((exponent + EXPONENT_BIAS).toLong() shl SIGNIFICAND_BITS)
+
+// Whether the magnitude is a normal power of two, so that multiplying by it only moves the exponent.
+internal fun Double.isPowerOfTwo(): Boolean =
+    isFinite() && this != 0.0 && (toRawBits() and SIGNIFICAND_MASK) == 0L

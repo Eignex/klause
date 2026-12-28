@@ -11,8 +11,8 @@ import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
-import com.eignex.klause.presolve.isExactDoubleSum
 import com.eignex.klause.presolve.linear.AffineSingletons.AffineCandidate
+import com.eignex.klause.util.isExactSum
 import com.eignex.klause.util.linearRowActivity
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
@@ -63,7 +63,7 @@ private fun aliasMatrixRowOverflows(row: MatrixRow, x: Int, replacement: Int): B
         is MatrixRow.DoubleRow -> {
             val a = row.coeffs[ix]
             val b = row.coeffs[iy]
-            !isExactDoubleSum(a, b, a + b)
+            !isExactSum(a, b, a + b)
         }
     }
 }

@@ -8,11 +8,10 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
-import com.eignex.klause.util.finiteFloatInterval
 import com.eignex.klause.util.outwardInterval
 import com.eignex.klause.util.outwardProduct
-import com.eignex.klause.util.outwardSum
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.klause.util.tightSum
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.ln
@@ -149,15 +148,15 @@ internal class NumericalLogisticRecession private constructor(
         val decay = numericalExponential(-near) { stop.charge(1L) }.upper.coerceAtMost(0.5)
         if (stop()) return false
         // Displacement from the asymptote keeps a small residual visible even when the image rounds to one.
-        val offset = result.add(FloatInterval(-limit, -limit)) ?: return false
+        val offset = result.tightSum(FloatInterval(-limit, -limit)) ?: return false
         val delta = if (positive) FloatInterval(0.0, decay) else FloatInterval(-decay, 0.0)
-        val residual = offset.add(delta) ?: return false
+        val residual = offset.tightSum(delta) ?: return false
         val distance = maxOf(abs(residual.lo), abs(residual.hi))
         if (distance <= absolute.lo) return true
         val resultMagnitude = if (0.0 in result) 0.0 else minOf(abs(result.lo), abs(result.hi))
         val expectedMagnitude = if (positive) (1.0 - decay).nextDown() else 0.0
         val scale = FloatInterval(resultMagnitude, resultMagnitude)
-            .add(FloatInterval(expectedMagnitude, expectedMagnitude)) ?: return false
+            .tightSum(FloatInterval(expectedMagnitude, expectedMagnitude)) ?: return false
         return relative.outwardProduct(scale)?.let { distance <= it.lo } == true
     }
 
@@ -192,20 +191,9 @@ private fun slope(terms: List<LinearSourceTerm>, direction: DoubleArray, stop: E
             step == -1.0 -> FloatInterval(-coefficient.hi, -coefficient.lo)
             else -> coefficient.outwardProduct(FloatInterval(step, step)) ?: return null
         }
-        sum = sum.add(rate) ?: return null
+        sum = sum.tightSum(rate) ?: return null
     }
     return sum
-}
-
-// A representable singleton sum keeps its zero when opposite affine terms cancel.
-private fun FloatInterval.add(other: FloatInterval): FloatInterval? {
-    if (!isSingleton || !other.isSingleton) return outwardSum(other)
-    val sum = lo + other.lo
-    if (!sum.isFinite()) return null
-    val part = sum - lo
-    val error = (lo - (sum - part)) + (other.lo - part)
-    if (!error.isFinite()) return outwardSum(other)
-    return finiteFloatInterval(if (error < 0.0) sum.nextDown() else sum, if (error > 0.0) sum.nextUp() else sum)
 }
 
 private fun SemanticRational.interval(): FloatInterval? = BigFraction.of(numerator, denominator).outwardInterval()

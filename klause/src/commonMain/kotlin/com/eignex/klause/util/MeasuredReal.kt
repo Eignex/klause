@@ -8,10 +8,8 @@ import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
 // A real measured in binary64: the unevaluated pair `hi + lo` lies within `error` of the value it stands for. The pair
-// carries about 106 bits through Knuth's TwoSum (The Art of Computer Programming, Vol. 2, §4.2.2) and Dekker's
-// TwoProduct (T. J. Dekker, A floating-point technique for extending the available precision, Numer. Math. 18, 1971,
-// https://doi.org/10.1007/BF01397083), and `error` stays zero while every operation is exact. A value outside the
-// binary64 range has a NaN error, which decides no comparison.
+// carries about 106 bits through the error-free sum and product, and `error` stays zero while every operation is exact.
+// A value outside the binary64 range has a NaN error, which decides no comparison.
 internal class MeasuredReal private constructor(val hi: Double, val lo: Double, val error: Double) :
     Comparable<MeasuredReal> {
     val isDecided: Boolean get() = !error.isNaN()
@@ -129,7 +127,7 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
     fun logarithm(): MeasuredReal {
         if (isOne()) return ZERO
         if (sign() != 1) return UNDECIDED
-        val exponent = ((hi.toRawBits() ushr FRACTION_BITS).toInt() and EXPONENT_MASK) - EXPONENT_BIAS
+        val exponent = ((hi.toRawBits() ushr SIGNIFICAND_BITS).toInt() and EXPONENT_MASK) - EXPONENT_BIAS
         if (abs(exponent) > MAX_DIRECT_LOGARITHM) {
             return scaled(-exponent).logarithm() + LN2 * exact(exponent.toDouble())
         }
@@ -264,28 +262,8 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
             return Sum().add(MeasuredReal(leading, 0.0, 0.0)).add(MeasuredReal(correction, 0.0, error)).total()
         }
 
-        private fun sumTail(a: Double, b: Double, sum: Double): Double {
-            val virtual = sum - a
-            return (a - (sum - virtual)) + (b - virtual)
-        }
-
-        // The exact rounding error of `product = a * b`, or NaN where the split overflows or the error underflows.
-        private fun productTail(a: Double, b: Double, product: Double): Double {
-            if (abs(product) < TINY_PRODUCT) return Double.NaN
-            val aScaled = VELTKAMP_SPLIT * a
-            val bScaled = VELTKAMP_SPLIT * b
-            val aHigh = aScaled - (aScaled - a)
-            val bHigh = bScaled - (bScaled - b)
-            val aLow = a - aHigh
-            val bLow = b - bHigh
-            return ((aHigh * bHigh - product) + aHigh * bLow + aLow * bHigh) + aLow * bLow
-        }
-
         // Covers the few roundings made while adding the nonnegative parts of an error.
         private fun widened(error: Double): Double = error * (1.0 + ERROR_ROUNDING)
-
-        private fun powerOfTwo(exponent: Int): Double =
-            Double.fromBits((exponent + EXPONENT_BIAS).toLong() shl FRACTION_BITS)
 
         private const val EXPONENT_TERMS = 10
         private const val EXPONENT_SQUARINGS = 8
@@ -303,12 +281,9 @@ internal class MeasuredReal private constructor(val hi: Double, val lo: Double, 
 
         private const val ERROR_ROUNDING = 1.7763568394002505E-15 // 2^-49
         private const val CORRECTION_ROUNDING = 8.0 * UNIT_ROUNDOFF
-        private const val TINY_PRODUCT = 1e-250
         private const val PAIR_RESOLUTION = 8.271806125530277E-25 // 2^-80
         private const val MAX_RESIDUE = 1e-20
-        private const val EXPONENT_BIAS = 1023
         private const val EXPONENT_MASK = 0x7ff
-        private const val FRACTION_BITS = 52
         private const val SCALE_STEP = 1000
     }
 }

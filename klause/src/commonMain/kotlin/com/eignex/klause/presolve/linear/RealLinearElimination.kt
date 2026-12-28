@@ -10,8 +10,6 @@ import com.eignex.klause.presolve.MatrixPassResult
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
-import com.eignex.klause.presolve.REAL_ELIM_DEKKER_MAX
-import com.eignex.klause.presolve.REAL_ELIM_DEKKER_MIN
 import com.eignex.klause.presolve.REAL_ELIM_DOUBLETON_MAX_RATIO
 import com.eignex.klause.presolve.REAL_ELIM_MAX_MULTIPLIER
 import com.eignex.klause.presolve.REAL_ELIM_MIN_PIVOT_ABS
@@ -26,7 +24,8 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.NO_SCALING_MIN_MAGNITUDE
-import com.eignex.klause.util.VELTKAMP_SPLIT
+import com.eignex.klause.util.isExactProduct
+import com.eignex.klause.util.isExactSum
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -564,7 +563,7 @@ internal object RealLinearElimination {
                 val p = a * hiR
                 if (!p.isFinite()) return null
                 newLo = MatrixColumns.normalizeZero(rhs - p)
-                if (!isExactProduct(a, hiR, p) || !isExactDiff(rhs, p, newLo)) exact = false
+                if (!isExactProduct(a, hiR, p) || !isExactSum(rhs, -p, newLo)) exact = false
                 maxProdMag = maxOf(maxProdMag, abs(p))
             } else {
                 newLo = Double.NEGATIVE_INFINITY
@@ -573,7 +572,7 @@ internal object RealLinearElimination {
                 val p = a * loR
                 if (!p.isFinite()) return null
                 newHi = MatrixColumns.normalizeZero(rhs - p)
-                if (!isExactProduct(a, loR, p) || !isExactDiff(rhs, p, newHi)) exact = false
+                if (!isExactProduct(a, loR, p) || !isExactSum(rhs, -p, newHi)) exact = false
                 maxProdMag = maxOf(maxProdMag, abs(p))
             } else {
                 newHi = Double.POSITIVE_INFINITY
@@ -583,7 +582,7 @@ internal object RealLinearElimination {
                 val p = a * loR
                 if (!p.isFinite()) return null
                 newLo = MatrixColumns.normalizeZero(rhs - p)
-                if (!isExactProduct(a, loR, p) || !isExactDiff(rhs, p, newLo)) exact = false
+                if (!isExactProduct(a, loR, p) || !isExactSum(rhs, -p, newLo)) exact = false
                 maxProdMag = maxOf(maxProdMag, abs(p))
             } else {
                 newLo = Double.NEGATIVE_INFINITY
@@ -592,7 +591,7 @@ internal object RealLinearElimination {
                 val p = a * hiR
                 if (!p.isFinite()) return null
                 newHi = MatrixColumns.normalizeZero(rhs - p)
-                if (!isExactProduct(a, hiR, p) || !isExactDiff(rhs, p, newHi)) exact = false
+                if (!isExactProduct(a, hiR, p) || !isExactSum(rhs, -p, newHi)) exact = false
                 maxProdMag = maxOf(maxProdMag, abs(p))
             } else {
                 newHi = Double.POSITIVE_INFINITY
@@ -973,7 +972,7 @@ internal object RealLinearElimination {
                         val mag = maxOf(abs(oldC), abs(subC))
                         val termExact = multExact &&
                             isExactProduct(mult, defCoeffs[ip], subC) &&
-                            isExactDiff(oldC, subC, v)
+                            isExactSum(oldC, -subC, v)
                         if (!termExact) {
                             val vBound = maxAbsColumnBound(qRefs[iq], columns)
                             val roundErr = 4.0 * HIGHAM_U * mag + RELAXED_ROUNDING_ERROR_FLOOR
@@ -1136,45 +1135,6 @@ internal object RealLinearElimination {
         return if (isLower) raw.nextDown() else raw.nextUp()
     }
 
-    // Exact binary64 product check via Dekker splitting: true iff a * b == prod with zero rounding error.
-    private fun isExactProduct(a: Double, b: Double, prod: Double): Boolean {
-        if (a == 0.0 || b == 0.0) return prod == 0.0
-        if (!prod.isFinite()) return false
-        val aa = abs(a)
-        val ab = abs(b)
-        if (aa !in REAL_ELIM_DEKKER_MIN..REAL_ELIM_DEKKER_MAX ||
-            ab !in REAL_ELIM_DEKKER_MIN..REAL_ELIM_DEKKER_MAX
-        ) {
-            return false
-        }
-        val ca = VELTKAMP_SPLIT * a
-        val ah = ca - (ca - a)
-        val al = a - ah
-        val cb = VELTKAMP_SPLIT * b
-        val bh = cb - (cb - b)
-        val bl = b - bh
-        val err = ((ah * bh - prod) + ah * bl + al * bh) + al * bl
-        return err == 0.0
-    }
-
-    // Exact binary64 addition check (Knuth TwoSum): true iff a + b == sum with zero rounding error.
-    private fun isExactSum(a: Double, b: Double, sum: Double): Boolean {
-        if (!sum.isFinite()) return false
-        val bEff = sum - a
-        val aEff = sum - bEff
-        val err = (a - aEff) + (b - bEff)
-        return err == 0.0
-    }
-
-    // Exact binary64 subtraction check (Knuth TwoSum): true iff a - b == diff with zero rounding error.
-    private fun isExactDiff(a: Double, b: Double, diff: Double): Boolean {
-        if (!diff.isFinite()) return false
-        val bEff = a - diff
-        val aEff = diff + bEff
-        val err = (a - aEff) + (bEff - b)
-        return err == 0.0
-    }
-
     private fun computeObjectiveUpdate(
         r: Int,
         pivotIdx: Int,
@@ -1228,7 +1188,7 @@ internal object RealLinearElimination {
                     if (!next.isFinite()) return null
                     val termExact = ratioExact &&
                         isExactProduct(ratio, coeffs[k], prod) &&
-                        isExactDiff(oldC, prod, next)
+                        isExactSum(oldC, -prod, next)
                     if (!termExact) {
                         val vBound = maxAbsColumnBound(ref, columns)
                         if (!vBound.isFinite()) return null

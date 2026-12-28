@@ -1,12 +1,12 @@
 package com.eignex.klause.arithmetic.quadratic
 
-import com.eignex.klause.util.DEKKER_MAX_NORMAL
-import com.eignex.klause.util.DEKKER_MIN_NORMAL
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.UNIT_ROUNDOFF
-import com.eignex.klause.util.VELTKAMP_SPLIT
+import com.eignex.klause.util.isExactProduct
+import com.eignex.klause.util.isExactSum
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.klause.util.sumTail
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntDoubleMap
@@ -186,9 +186,7 @@ internal class SparseSymmetricMatrix(
                 if (map.containsKey(b)) {
                     val prev = map.getOrDefault(b, 0.0)
                     val next = prev + v
-                    // Knuth TwoSum error: exact rounding loss of `prev + v` in binary64.
-                    val dv = next - prev
-                    val err = abs((prev - (next - dv)) + (v - dv))
+                    val err = abs(sumTail(prev, v, next))
                     if (err != 0.0 || !next.isFinite()) {
                         val errs = rowErrs ?: DoubleArray(dimension).also { rowErrs = it }
                         val bound = if (err.isFinite()) err.nextUp() else Double.POSITIVE_INFINITY
@@ -511,7 +509,7 @@ private fun isExactBinary64Sum(
     i: Int,
     j: Int,
 ): Boolean {
-    // TwoSum / exact-product check: every term d_p * l_p[i] * l_p[j] and running sum must have zero rounding error.
+    // Every term d_p * l_p[i] * l_p[j] and running sum must have zero rounding error.
     var sum = 0.0
     for (p in pivots.indices) {
         val d = pivots[p]
@@ -519,41 +517,14 @@ private fun isExactBinary64Sum(
         val lj = factors[p][j]
         if (li == 0.0 || lj == 0.0) continue
         val prod1 = d * li
-        if (!exactProductCheck(d, li, prod1)) return false
+        if (!isExactProduct(d, li, prod1)) return false
         val term = prod1 * lj
-        if (!exactProductCheck(prod1, lj, term)) return false
+        if (!isExactProduct(prod1, lj, term)) return false
         val next = sum + term
-        // Knuth TwoSum error term: zero iff sum + term is exact in binary64.
-        val v = next - sum
-        val err = (sum - (next - v)) + (term - v)
-        if (err != 0.0) return false
+        if (!isExactSum(sum, term, next)) return false
         sum = next
     }
     return sum == target
-}
-
-internal fun exactProductCheck(a: Double, b: Double, p: Double): Boolean {
-    if (!p.isFinite()) return false
-    if (a == 0.0 || b == 0.0) return p == 0.0
-    val aa = abs(a)
-    val ab = abs(b)
-    val ap = abs(p)
-    if (aa < DEKKER_MIN_NORMAL || aa > DEKKER_MAX_NORMAL ||
-        ab < DEKKER_MIN_NORMAL || ab > DEKKER_MAX_NORMAL ||
-        ap < DEKKER_MIN_NORMAL || ap > DEKKER_MAX_NORMAL
-    ) {
-        return false
-    }
-    // Dekker split (27-bit halves) to verify a * b == p with zero rounding error in binary64.
-    val ca = VELTKAMP_SPLIT * a
-    val ah = ca - (ca - a)
-    val al = a - ah
-    val cb = VELTKAMP_SPLIT * b
-    val bh = cb - (cb - b)
-    val bl = b - bh
-    if (!ca.isFinite() || !cb.isFinite()) return false
-    val err = ((ah * bh - p) + ah * bl + al * bh) + al * bl
-    return err == 0.0
 }
 
 internal class SymmetricEigenResult(

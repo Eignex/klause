@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.DEFAULT_EQUILIBRATION_PASSES
 import com.eignex.klause.util.equilibrateByPowersOfTwo
+import com.eignex.klause.util.powerOfTwo
 import kotlin.math.abs
 import kotlin.math.pow
 
@@ -634,7 +635,7 @@ private fun scalePowerOfTwo(value: Double, exponent: Int): Double {
     var remaining = exponent
     while (remaining != 0 && scaled.isFinite() && scaled != 0.0) {
         val step = remaining.coerceIn(-EXPONENT_STEP, EXPONENT_STEP)
-        scaled *= Double.fromBits((step + DOUBLE_EXPONENT_BIAS).toLong() shl DOUBLE_SIGNIFICAND_BITS)
+        scaled *= powerOfTwo(step)
         remaining -= step
     }
     return scaled
@@ -658,5 +659,3 @@ private fun scaleVersion(
 internal class LpScalingArithmeticException : ArithmeticException("unsafe scaled numerical mapping")
 
 private const val EXPONENT_STEP = 512
-private const val DOUBLE_EXPONENT_BIAS = 1023
-private const val DOUBLE_SIGNIFICAND_BITS = 52

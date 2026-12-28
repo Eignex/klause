@@ -115,10 +115,6 @@ internal const val CLEANUP_PRICING_TOLERANCE: Double = 1e-12
 // reads against the largest instead (binary64 / 64-bit scale floor).
 internal const val EXACT_DUAL_TERMS_FLOOR: Double = 5.421010862427522e-20
 
-// Error-free transformations: binary64 underflow floor (`1e-250`, well above `MIN_NORMAL ≈ 2.2e-308`) below
-// which Dekker two-product error terms may underflow, so the product counts as rounded.
-internal const val ERROR_FREE_PRODUCT_FLOOR: Double = 1e-250
-
 // Minimum tableau-cut violation score (fixed-node MIP A/B over 1e-5..1e-3, 3 seeds, tied verdicts and
 // objectives); effective floor also respects 10x simplex feasibility tolerance.
 internal const val DEFAULT_TABLEAU_MIN_VIOLATION: Double = 1e-4
