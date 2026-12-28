@@ -20,10 +20,11 @@ import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.LinearSourceWitness
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.ceilingDouble
+import com.eignex.klause.util.floorDouble
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.nextDown
-import kotlin.math.nextUp
 
 /**
  * Capture MPS numbers and effective declarations before constructing an engine view.
@@ -100,7 +101,7 @@ private class MpsReading(
 ) {
     val coefficients = MpsCoefficientFilter(magnitudes)
     private val infinite = magnitudes.infiniteBound.fraction()
-    private val largestFinite = maxDoubleStrictlyBelow(infinite)
+    private val largestFinite = infinite.ceilingDouble().nextDown()
     private val numbers = model.sourceNumbers()
     private val origins = model.sourceBinaryRanges()
     private val semiColumns = model.extensions?.semiColumns.orEmpty()
@@ -180,8 +181,8 @@ internal class MpsCoefficientFilter(magnitudes: SourceMagnitudes) : MipCoefficie
     private val smallBelowOne = small < BigFraction.ONE
     private val negativeSmall = small.negated()
     private val negativeLarge = large?.negated()
-    private val largeMaxKeptDouble = large?.let(::maxDoubleStrictlyBelow) ?: Double.POSITIVE_INFINITY
-    private val smallMaxDroppedDouble = if (dropsSmall) maxDoubleAtMost(small) else -1.0
+    private val largeMaxKeptDouble = large?.ceilingDouble()?.nextDown() ?: Double.POSITIVE_INFINITY
+    private val smallMaxDroppedDouble = if (dropsSmall) small.floorDouble() else -1.0
 
     // Finite doubles are totally ordered and discrete, so `largeMaxKeptDouble` and `smallMaxDroppedDouble` partition
     // them as the exact thresholds do.
@@ -208,41 +209,4 @@ internal class MpsCoefficientFilter(magnitudes: SourceMagnitudes) : MipCoefficie
         "coefficient of '$column' in row '$row' reaches the large coefficient threshold $large; raise or lift it " +
             "with `largeCoefficient` (--source-large-coefficient <N>|none)",
     )
-}
-
-private fun maxDoubleStrictlyBelow(limit: BigFraction): Double {
-    if (limit.signum() <= 0) return -1.0
-    var candidate = limit.toDouble()
-    if (candidate.isInfinite()) return Double.POSITIVE_INFINITY
-    while (candidate >= 0.0) {
-        val exact = BigFraction.ofDouble(candidate) ?: break
-        if (exact < limit) break
-        if (candidate == 0.0) return -1.0
-        candidate = candidate.nextDown()
-    }
-    while (candidate < Double.MAX_VALUE) {
-        val up = candidate.nextUp()
-        val exact = BigFraction.ofDouble(up) ?: break
-        if (exact >= limit) break
-        candidate = up
-    }
-    return candidate
-}
-
-private fun maxDoubleAtMost(limit: BigFraction): Double {
-    if (limit.signum() < 0) return -1.0
-    var candidate = limit.toDouble()
-    if (candidate.isInfinite()) return Double.POSITIVE_INFINITY
-    while (candidate > 0.0) {
-        val exact = BigFraction.ofDouble(candidate) ?: break
-        if (exact <= limit) break
-        candidate = candidate.nextDown()
-    }
-    while (candidate < Double.MAX_VALUE) {
-        val up = candidate.nextUp()
-        val exact = BigFraction.ofDouble(up) ?: break
-        if (exact > limit) break
-        candidate = up
-    }
-    return candidate
 }

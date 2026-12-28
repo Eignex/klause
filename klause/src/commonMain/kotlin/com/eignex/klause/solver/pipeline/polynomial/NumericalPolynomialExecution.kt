@@ -112,7 +112,6 @@ import kotlin.math.abs
 import kotlin.math.exp
 import kotlin.math.ln
 import kotlin.math.ln1p
-import kotlin.math.nextUp
 
 internal fun executeNumericalPolynomial(
     invocation: PreparedSourceInvocation,
@@ -1037,9 +1036,7 @@ private class NumericalPolynomialExecution(
             (interval?.lower ?: rational).negated()
         } else interval?.upper ?: rational
         val actual = sourceValue * source.view.objectiveScale
-        val rounded = actual.toDouble()
-        val dyadic = BigFraction.ofDouble(rounded) ?: return ConsiderResult(ConsiderOutcome.REJECTED, false)
-        val upper = if (dyadic < actual) rounded.nextUp() else rounded
+        val upper = actual.toOutwardUpperDouble()
         if (!upper.isFinite()) return ConsiderResult(ConsiderOutcome.REJECTED, false)
         val originalSample = source.originalNumericalSample(sample)
         return incumbentLock.withLock {
