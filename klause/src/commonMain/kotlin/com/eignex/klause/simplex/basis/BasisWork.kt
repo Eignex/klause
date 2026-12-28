@@ -84,21 +84,11 @@ internal class BasisOperationMeter {
     private val phases = Array(BasisOperationKind.entries.size) { MutableBasisPhase() }
     private var complete = true
 
-    fun attempt(kind: BasisOperationKind) {
-        phases[kind.ordinal].attempts = saturatedAdd(phases[kind.ordinal].attempts, 1)
-    }
+    fun attempt(kind: BasisOperationKind) = phases[kind.ordinal].attempt()
 
-    fun success(kind: BasisOperationKind, units: Long) {
-        val phase = phases[kind.ordinal]
-        phase.successes = saturatedAdd(phase.successes, 1)
-        phase.units = saturatedAdd(phase.units, units)
-    }
+    fun success(kind: BasisOperationKind, units: Long) = phases[kind.ordinal].success(units)
 
-    fun decline(kind: BasisOperationKind, units: Long) {
-        val phase = phases[kind.ordinal]
-        phase.declines = saturatedAdd(phase.declines, 1)
-        phase.units = saturatedAdd(phase.units, units)
-    }
+    fun decline(kind: BasisOperationKind, units: Long) = phases[kind.ordinal].decline(units)
 
     fun declineUnknown(kind: BasisOperationKind, units: Long) {
         decline(kind, units)
@@ -114,9 +104,7 @@ internal class BasisOperationMeter {
         complete,
     )
 
-    private fun phase(kind: BasisOperationKind): BasisPhaseWork = phases[kind.ordinal].let {
-        BasisPhaseWork(it.attempts, it.successes, it.units, it.declines)
-    }
+    private fun phase(kind: BasisOperationKind): BasisPhaseWork = phases[kind.ordinal].snapshot()
 }
 
 internal enum class BasisOperationKind {
@@ -127,92 +115,64 @@ internal enum class BasisOperationKind {
     UPDATE,
 }
 
-private class MutableBasisPhase(
-    var attempts: Long = 0,
-    var successes: Long = 0,
-    var declines: Long = 0,
-    var units: Long = 0,
-)
+private class MutableBasisPhase {
+    private var attempts = 0L
+    private var successes = 0L
+    private var declines = 0L
+    private var units = 0L
+
+    fun attempt() {
+        attempts = saturatedAdd(attempts, 1)
+    }
+
+    fun success(units: Long) {
+        successes = saturatedAdd(successes, 1)
+        this.units = saturatedAdd(this.units, units)
+    }
+
+    fun decline(units: Long) {
+        declines = saturatedAdd(declines, 1)
+        this.units = saturatedAdd(this.units, units)
+    }
+
+    fun reset() {
+        attempts = 0
+        successes = 0
+        declines = 0
+        units = 0
+    }
+
+    fun snapshot() = BasisPhaseWork(attempts, successes, units, declines)
+}
 
 internal class BasisWorkMeter {
     private var build: BasisBuildWork? = null
-    private var ftranAttempts = 0L
-    private var ftranSuccesses = 0L
-    private var ftranDeclines = 0L
-    private var ftranUnits = 0L
-    private var btranAttempts = 0L
-    private var btranSuccesses = 0L
-    private var btranDeclines = 0L
-    private var btranUnits = 0L
-    private var updateAttempts = 0L
-    private var updateSuccesses = 0L
-    private var updateDeclines = 0L
-    private var updateUnits = 0L
+    private val ftran = MutableBasisPhase()
+    private val btran = MutableBasisPhase()
+    private val update = MutableBasisPhase()
 
     fun reset(build: BasisBuildWork?) {
         this.build = build
-        ftranAttempts = 0
-        ftranSuccesses = 0
-        ftranDeclines = 0
-        ftranUnits = 0
-        btranAttempts = 0
-        btranSuccesses = 0
-        btranDeclines = 0
-        btranUnits = 0
-        updateAttempts = 0
-        updateSuccesses = 0
-        updateDeclines = 0
-        updateUnits = 0
+        ftran.reset()
+        btran.reset()
+        update.reset()
     }
 
-    fun solveAttempt(transpose: Boolean) {
-        if (transpose) {
-            btranAttempts = saturatedAdd(btranAttempts, 1)
-        } else {
-            ftranAttempts = saturatedAdd(ftranAttempts, 1)
-        }
-    }
+    private fun solve(transpose: Boolean): MutableBasisPhase = if (transpose) btran else ftran
 
-    fun solveSuccess(transpose: Boolean, units: Long) {
-        if (transpose) {
-            btranSuccesses = saturatedAdd(btranSuccesses, 1)
-            btranUnits = saturatedAdd(btranUnits, units)
-        } else {
-            ftranSuccesses = saturatedAdd(ftranSuccesses, 1)
-            ftranUnits = saturatedAdd(ftranUnits, units)
-        }
-    }
+    fun solveAttempt(transpose: Boolean) = solve(transpose).attempt()
 
-    fun solveDecline(transpose: Boolean, units: Long = 0) {
-        if (transpose) {
-            btranDeclines = saturatedAdd(btranDeclines, 1)
-            btranUnits = saturatedAdd(btranUnits, units)
-        } else {
-            ftranDeclines = saturatedAdd(ftranDeclines, 1)
-            ftranUnits = saturatedAdd(ftranUnits, units)
-        }
-    }
+    fun solveSuccess(transpose: Boolean, units: Long) = solve(transpose).success(units)
 
-    fun updateAttempt() {
-        updateAttempts = saturatedAdd(updateAttempts, 1)
-    }
+    fun solveDecline(transpose: Boolean, units: Long) = solve(transpose).decline(units)
 
-    fun updateSuccess(units: Long) {
-        updateSuccesses = saturatedAdd(updateSuccesses, 1)
-        updateUnits = saturatedAdd(updateUnits, units)
-    }
+    fun updateAttempt() = update.attempt()
 
-    fun updateDecline(units: Long) {
-        updateDeclines = saturatedAdd(updateDeclines, 1)
-        updateUnits = saturatedAdd(updateUnits, units)
-    }
+    fun updateSuccess(units: Long) = update.success(units)
 
-    fun snapshot(): BasisWork = BasisWork(
-        build,
-        BasisPhaseWork(ftranAttempts, ftranSuccesses, ftranUnits, ftranDeclines),
-        BasisPhaseWork(btranAttempts, btranSuccesses, btranUnits, btranDeclines),
-        BasisPhaseWork(updateAttempts, updateSuccesses, updateUnits, updateDeclines),
-    )
+    fun updateDecline(units: Long) = update.decline(units)
+
+    fun snapshot(): BasisWork = BasisWork(build, ftran.snapshot(), btran.snapshot(), update.snapshot())
 }
 
 internal class BasisBuildAccumulator(private val kind: BasisBuildKind) {
