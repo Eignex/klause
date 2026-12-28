@@ -12,6 +12,8 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
+import com.eignex.klause.solver.resources.instructionsFor
+import com.eignex.klause.solver.resources.pricedInstructions
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
@@ -70,18 +72,13 @@ internal class NumericalLsBudgetGate(
     private var movesSpent: Long = 0L
     private var auxWorkSpent: Long = 0L
 
-    private fun pricedMoves(m: Long): Long = (m / 4L) * 5L + (m % 4L) * 5L / 4L
-
     private fun workLeftUnlocked(): Long {
-        val poolLeft = (cap - (auxWorkSpent + pricedMoves(movesSpent))).coerceAtLeast(0L)
+        val poolLeft = (cap - (auxWorkSpent + pricedInstructions(movesSpent))).coerceAtLeast(0L)
         return minOf(poolLeft, parent.decisionsLeft())
     }
 
-    private fun movesLeftUnlocked(): Long {
-        val w = workLeftUnlocked()
-        val poolMoves = w / 5L * 4L + (w % 5L * 4L + 3L) / 5L
-        return minOf(poolMoves, parent.allowance.movesLeft())
-    }
+    private fun movesLeftUnlocked(): Long =
+        minOf(instructionsFor(workLeftUnlocked()), parent.allowance.movesLeft())
 
     fun exhausted(): Boolean = lock.withLock { workLeftUnlocked() <= 0L }
 

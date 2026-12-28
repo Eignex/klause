@@ -54,10 +54,10 @@ internal class NodeAllowance private constructor(
     }
 }
 
-private fun pricedInstructions(instructions: Long): Long =
+internal fun pricedInstructions(instructions: Long): Long =
     saturatedAdd(saturatedMul(instructions / 4L, 5L), instructions % 4L * 5L / 4L)
 
-private fun instructionsFor(work: Long): Long = work / 5L * 4L + (work % 5L * 4L + 3L) / 5L
+internal fun instructionsFor(work: Long): Long = work / 5L * 4L + (work % 5L * 4L + 3L) / 5L
 
 // Base exchange rate between local-search moves and backtrack search nodes (4 moves per 5 nodes, i.e. 1.25 nodes per
 // move). Per-move inspection and repair visits are billed separately through spendWork as auxiliary work.
