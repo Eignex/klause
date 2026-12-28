@@ -16,12 +16,11 @@ import com.eignex.klause.factor.objective.objectiveSumIsWide
 import com.eignex.klause.factor.scheduling.*
 import com.eignex.klause.factor.table.*
 import com.eignex.klause.factor.table.internals.TableGroupCache
+import com.eignex.klause.factor.toIntIntMap
 import com.eignex.klause.factor.tree.RootedTree
 import com.eignex.klause.factor.tree.RootedTreeInvariant
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntDomain
-import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.IntIntMap
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
 
@@ -190,13 +189,7 @@ internal fun Table.tableInvariantProjection(cache: TableGroupCache = TableGroupC
 private fun AllDifferent.allDifferentInvariantProjection(): Invariant {
     val counts = MutableIntIntMap()
     for (v in vars) counts.addTo(v, 1)
-    val keys = IntArrayList(counts.size)
-    val values = IntArrayList(counts.size)
-    counts.forEach { v, count ->
-        keys.add(v)
-        values.add(count)
-    }
-    val occurrences = IntIntMap.build(keys.toIntArray(), values.toIntArray(), absent = 0)
+    val occurrences = counts.toIntIntMap(absent = 0)
     val except = if (exceptSet.isEmpty()) AllDifferentInvariant.NO_EXCEPT else {
         LongHashSet(exceptSet.size).also { set -> for (value in exceptSet) set.add(value) }
     }
