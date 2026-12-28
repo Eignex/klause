@@ -7,6 +7,7 @@ import com.eignex.klause.model.PbOp
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.ExactIntSum
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
@@ -44,16 +45,26 @@ internal class ExactBooleanSum(constants: IntegralConstants, literals: IntArray)
 
     fun sumInto(target: ExactIntSum, valueOf: (Int) -> Boolean) {
         target.clear()
-        val lc = longCoeffs
-        if (lc != null) {
-            for (k in vars.indices) if (valueOf(vars[k])) target.add(lc[k])
-        } else {
-            for (k in vars.indices) if (valueOf(vars[k])) target.add(coeffs[k])
-        }
+        for (k in vars.indices) if (valueOf(vars[k])) addTerm(target, k)
     }
 
+    fun addTerm(target: ExactIntSum, k: Int) {
+        val lc = longCoeffs
+        if (lc != null) target.add(lc[k]) else target.add(coeffs[k])
+    }
+
+    fun subtractTerm(target: ExactIntSum, k: Int) {
+        val lc = longCoeffs
+        if (lc != null) target.subtract(lc[k]) else target.subtract(coeffs[k])
+    }
+
+    fun isNegative(k: Int): Boolean = if (longCoeffs != null) longCoeffs[k] < 0L else coeffs[k] < BIG_ZERO
+
+    fun compareToBound(value: ExactIntSum): Int =
+        if (longCoeffs != null) value.compareTo(longBound) else value.compareTo(bound)
+
     fun holds(value: ExactIntSum, op: PbOp): Boolean {
-        val sign = if (longCoeffs != null) value.compareTo(longBound) else value.compareTo(bound)
+        val sign = compareToBound(value)
         return when (op) {
             PbOp.LE -> sign <= 0
             PbOp.GE -> sign >= 0
