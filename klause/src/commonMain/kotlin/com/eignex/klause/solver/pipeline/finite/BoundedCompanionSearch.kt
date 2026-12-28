@@ -3,6 +3,8 @@ package com.eignex.klause.solver.pipeline.finite
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.ResumableSearch
+import com.eignex.klause.engine.SliceAllowance
+import com.eignex.klause.engine.runUnits
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.neighborhood.COMPANION_SLICE_WORK
@@ -44,15 +46,15 @@ internal class BoundedCompanionSearch(
 
     override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
         onIncumbent: (MinimizeResult.WithSample) -> Unit): MinimizeResult? =
-        advance(sliceMillis, sliceNodes) { millis, work -> search.runSlice(global, millis, work, onIncumbent) }
+        runSlice(SliceAllowance(global, sliceMillis, sliceNodes), onIncumbent)
 
-    override fun runInstructionSlice(global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit): MinimizeResult? =
-        advance(sliceMillis, sliceInstructions) { millis, work ->
-            val instructions = search as? InstructionSlicedSearch
-            if (instructions == null) search.runSlice(global, millis, work, onIncumbent)
-            else instructions.runInstructionSlice(global, millis, work, onIncumbent)
+    override fun runSlice(allowance: SliceAllowance,
+        onIncumbent: (MinimizeResult.WithSample) -> Unit): MinimizeResult? {
+        val counted = allowance.instructions != null
+        return advance(allowance.millis, allowance.instructions ?: allowance.nodes) { millis, units ->
+            search.runUnits(allowance.global, millis, units, counted, onIncumbent)
         }
+    }
 
     private fun advance(sliceMillis: Long, sliceWork: Long, run: (Long, Long) -> MinimizeResult?): MinimizeResult? {
         terminal?.let { return it }

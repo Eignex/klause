@@ -4,6 +4,7 @@ import com.eignex.klause.util.WorkCounter
 import com.eignex.kumulant.core.Concurrency
 import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
+import kotlin.math.ceil
 
 internal class NodeAllowance private constructor(
     val limit: Long,
@@ -62,3 +63,6 @@ internal fun instructionsFor(work: Long): Long = work / 5L * 4L + (work % 5L * 4
 // Base exchange rate between local-search moves and backtrack search nodes (4 moves per 5 nodes, i.e. 1.25 nodes per
 // move). Per-move inspection and repair visits are billed separately through spendWork as auxiliary work.
 internal const val LS_INSTRUCTIONS_PER_WORK: Double = 0.8
+
+internal fun instructionAllowance(nodes: Long): Long =
+    if (nodes < 0L) Long.MAX_VALUE else ceil(nodes * LS_INSTRUCTIONS_PER_WORK).toLong()

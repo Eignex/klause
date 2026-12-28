@@ -1,5 +1,6 @@
 package com.eignex.klause.localsearch
 
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.result.SolveResult
@@ -16,7 +17,7 @@ class LocalSearchRunTest {
     @Test
     fun `scheduled slices should retain the configured native instruction price`() {
         val control = LocalSearchRunControl(ExecutionControl.Never)
-        control.offer(ExecutionControl.Never, Long.MAX_VALUE, 10L, Long.MAX_VALUE, 7L, 1.5)
+        control.offer(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 7L, 10L, 1.5), Long.MAX_VALUE)
 
         assertFalse(control.shouldPause(9L))
         assertTrue(control.shouldPause(10L))
@@ -26,15 +27,15 @@ class LocalSearchRunTest {
     @Test
     fun `inspection overspend should be repaid before later node slices search`() {
         val control = LocalSearchRunControl(ExecutionControl.Never)
-        control.offer(ExecutionControl.Never, Long.MAX_VALUE, 1L, Long.MAX_VALUE, 1L)
+        control.offer(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 1L, 1L), Long.MAX_VALUE)
         control.charge(12_000L)
         assertTrue(control.shouldPause(0L))
 
-        control.offer(ExecutionControl.Never, Long.MAX_VALUE, 1L, Long.MAX_VALUE, 1L)
+        control.offer(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 1L, 1L), Long.MAX_VALUE)
         assertFalse(control.hasSliceAllowance)
-        control.offer(ExecutionControl.Never, Long.MAX_VALUE, 1L, Long.MAX_VALUE, 1L)
+        control.offer(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 1L, 1L), Long.MAX_VALUE)
         assertFalse(control.hasSliceAllowance)
-        control.offer(ExecutionControl.Never, Long.MAX_VALUE, 1L, Long.MAX_VALUE, 1L)
+        control.offer(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 1L, 1L), Long.MAX_VALUE)
 
         assertTrue(control.hasSliceAllowance)
         assertFalse(control.shouldPause(0L))
@@ -44,7 +45,7 @@ class LocalSearchRunTest {
     fun `native instruction slices should retain their grant despite inspection work`() {
         for (repair in listOf(false, true)) {
             val control = LocalSearchRunControl(ExecutionControl.Never)
-            control.offer(ExecutionControl.Never, Long.MAX_VALUE, 2L, Long.MAX_VALUE)
+            control.offer(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, -1L, 2L), Long.MAX_VALUE)
 
             if (repair) control.repairWork.charge(256_000L) else control.charge(20_000L)
 
@@ -77,7 +78,7 @@ class LocalSearchRunTest {
     @Test
     fun `work scheduled slices should cancel scoring when inspection budget is exhausted`() {
         val control = LocalSearchRunControl(ExecutionControl.Never)
-        control.offer(ExecutionControl.workScheduled(), Long.MAX_VALUE, 100L, 100L, 1L)
+        control.offer(SliceAllowance(ExecutionControl.workScheduled(), Long.MAX_VALUE, 1L, 100L), 100L)
 
         assertFalse(control.cancellation())
         control.charge(4_000L)

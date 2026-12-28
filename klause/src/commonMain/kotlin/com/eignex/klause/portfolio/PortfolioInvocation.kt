@@ -3,6 +3,7 @@ package com.eignex.klause.portfolio
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.PortfolioEvent
 import com.eignex.klause.engine.ResumableHandle
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
@@ -12,7 +13,6 @@ import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.stats.SolveStats
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.includingStop
 import com.eignex.klause.util.runAll
@@ -239,14 +239,10 @@ internal class PortfolioInvocation(
             override val isDone: Boolean get() = inner.isDone
             override val stats: SolveStats get() = withPreparationStats(inner.stats)
             override val work: Long get() = inner.work
-            override fun runSliceWithPause(
-                global: ExecutionControl,
-                sliceMillis: Long,
-                sliceNodes: Long,
-                pause: Cancellation,
+            override fun runSlice(
+                allowance: SliceAllowance,
                 onIncumbent: (MinimizeResult.WithSample) -> Unit,
-            ): MinimizeResult? = inner.runSliceWithPause(global, sliceMillis, sliceNodes, pause, onIncumbent)
-                ?.let(::withPreparationStats)
+            ): MinimizeResult? = inner.runSlice(allowance, onIncumbent)?.let(::withPreparationStats)
             override fun finish(): MinimizeResult = withPreparationStats(inner.finish())
             override fun close() = inner.close()
         }

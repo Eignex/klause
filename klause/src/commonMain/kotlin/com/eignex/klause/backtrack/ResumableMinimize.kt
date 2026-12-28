@@ -15,6 +15,7 @@ import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.engine.terminationReason
@@ -654,20 +655,19 @@ internal class ResumableMinimize(
         }
     }
 
-    override fun runSliceWithPause(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
+    override fun runSlice(
+        allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
         repaidWork = 0L
         done?.let { return it }
         check(!closed) { "search is closed" }
+        val pause = allowance.pause
         if (pause.isCancelled()) return null
-        globalToken = (baseCancellation.lifetimeCancellation() or global).bindStopControl()
+        globalToken = (baseCancellation.lifetimeCancellation() or allowance.global).bindStopControl()
         if (!rootIsExhausted) {
-            val admitted = slice.begin(sliceMillis, sliceNodes)
+            val sliceNodes = allowance.nodes
+            val admitted = slice.begin(allowance.millis, sliceNodes)
             repaidWork = slice.repaidWork
             if (!admitted) return null
             if (scopedSearch && sliceNodes >= 0L) {

@@ -5,6 +5,7 @@ import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.Optimizer
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Cardinality
 import com.eignex.klause.factor.scheduling.Diffn
@@ -110,8 +111,8 @@ class AlnsTest {
         val published = mutableListOf<Long>()
 
         handle.use { search ->
-            search.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 4L) {}
-            search.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 32_000L) {
+            search.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 4L)) {}
+            search.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 32_000L)) {
                 published.add(it.sample.intValue(1))
             }
         }
@@ -142,8 +143,10 @@ class AlnsTest {
         var incumbent = seed
 
         handle.use { search ->
-            search.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 4L) {}
-            search.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 32_000L) { incumbent = it.sample }
+            search.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 4L)) {}
+            search.runSlice(
+                SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 32_000L),
+            ) { incumbent = it.sample }
         }
 
         assertEquals(2L, incumbent.intValue(1))
@@ -266,7 +269,7 @@ class AlnsTest {
 
             val result = handle.use {
                 assertNotNull(
-                    it.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 8) { found ->
+                    it.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 8)) { found ->
                         incumbents += objective.evaluate(found.sample)
                     },
                 )
@@ -309,14 +312,16 @@ class AlnsTest {
         )
         val handle = assertIs<InstructionSlicedSearch>(alns.resumable(selectObjective,
             LocalSearchParams(randomSeed = 0L)))
-        assertNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
+        assertNull(handle.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 50)) {})
         exchange.offer(Sample(BooleanArray(0), LongArray(0)), 1000.0)
-        assertNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
+        assertNull(handle.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 50)) {})
         val seed = selectOptimum()
         exchange.offer(seed, selectObjective.evaluate(seed))
-        assertNull(handle.runInstructionSlice(ExecutionControl { true }, Long.MAX_VALUE, 50) {})
+        assertNull(handle.runSlice(SliceAllowance(ExecutionControl { true }, Long.MAX_VALUE, instructions = 50)) {})
         assertEquals(0, cp.closes)
-        val result = assertNotNull(handle.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 50) {})
+        val result = assertNotNull(handle.runSlice(
+            SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 50),
+        ) {})
         handle.close()
         handle.close()
 

@@ -1,13 +1,12 @@
 package com.eignex.klause.localsearch
 
 import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.result.withSourceSemantics
-import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
 import com.eignex.klause.stats.SolveStatsSink
-import com.eignex.klause.util.ExecutionControl
 
 internal class LocalSearchOptimizeRun(
     private val params: LocalSearchParams,
@@ -19,46 +18,20 @@ internal class LocalSearchOptimizeRun(
 ) : LocalSearchRun<MinimizeResult>(sink, control, release), InstructionSlicedSearch {
     private var started = false
 
-    override fun runScheduledSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceWork: Long,
-        instructionsPerWork: Double,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = closingOnFailure {
-        advance(global, sliceMillis, sliceInstructions, sliceWork, onIncumbent, instructionsPerWork)
-    }
-
     override fun runSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
+        allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = closingOnFailure {
-        advance(global, sliceMillis, LocalSearchRunControl.instructionAllowance(sliceNodes), sliceNodes, onIncumbent)
-    }
-
-    override fun runInstructionSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = closingOnFailure { advance(global, sliceMillis, sliceInstructions, -1L, onIncumbent) }
+    ): MinimizeResult? = closingOnFailure { advance(allowance, onIncumbent) }
 
     private fun advance(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceNodes: Long,
+        allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        instructionsPerWork: Double = LS_INSTRUCTIONS_PER_WORK,
     ): MinimizeResult? {
         verdict?.let { return it }
         checkOpen()
         val available = params.nodeBudget?.allowance?.movesLeft() ?: Long.MAX_VALUE
-        control.offer(global, sliceMillis, sliceInstructions, available, sliceNodes, instructionsPerWork)
-        if (control.token() || sliceInstructions == 0L) return null
+        val instructions = control.offer(allowance, available)
+        if (control.token() || instructions == 0L) return null
         if (available == 0L) {
             if (!started) {
                 sink.timedOut = true

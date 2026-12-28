@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
@@ -511,7 +512,7 @@ class LocalSearchEngineTest {
 
         search.resumable(LinearObjective(intCoefficients = longArrayOf(1)), params).use { handle ->
             val counted = assertIs<InstructionSlicedSearch>(handle)
-            assertNull(counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) {})
+            assertNull(counted.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 1L)) {})
             cancelled = true
 
             assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})
