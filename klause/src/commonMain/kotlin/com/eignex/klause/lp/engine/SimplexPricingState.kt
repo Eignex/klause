@@ -22,28 +22,26 @@ internal class SimplexPricingState(
         private set
     private var denseWeightSolves = 0
 
+    private fun restart(steepestEdge: Boolean, valid: Boolean = true, pendingPrefix: Int = -1) {
+        this.steepestEdge = steepestEdge
+        weightsValid = valid
+        pendingWeightPrefix = pendingPrefix
+        denseWeightSolves = 0
+    }
+
     fun initSteepestEdge() {
         gamma.fill(1.0)
-        steepestEdge = true
-        weightsValid = true
-        pendingWeightPrefix = -1
-        denseWeightSolves = 0
+        restart(steepestEdge = true)
     }
 
     fun installSteepestEdge(weights: DoubleArray) {
         weights.copyInto(gamma)
-        steepestEdge = true
-        weightsValid = true
-        pendingWeightPrefix = -1
-        denseWeightSolves = 0
+        restart(steepestEdge = true)
     }
 
     fun installPartialSteepestEdge(prefixWeights: DoubleArray) {
         prefixWeights.copyInto(gamma)
-        steepestEdge = false
-        weightsValid = false
-        pendingWeightPrefix = prefixWeights.size
-        denseWeightSolves = 0
+        restart(steepestEdge = false, valid = false, pendingPrefix = prefixWeights.size)
     }
 
     fun setPendingWeight(row: Int, trueWeight: Double) {
@@ -51,18 +49,12 @@ internal class SimplexPricingState(
     }
 
     fun finishSteepestEdge() {
-        steepestEdge = true
-        weightsValid = true
-        pendingWeightPrefix = -1
-        denseWeightSolves = 0
+        restart(steepestEdge = true)
     }
 
     fun initDevex() {
         gamma.fill(1.0)
-        steepestEdge = false
-        weightsValid = true
-        pendingWeightPrefix = -1
-        denseWeightSolves = 0
+        restart(steepestEdge = false)
     }
 
     // Retains existing valid DSE weights >= 1.0 when switching to Devex so the switch does not trigger a
@@ -72,10 +64,7 @@ internal class SimplexPricingState(
             val weight = gamma[i]
             if (!weight.isFinite() || weight < 1.0) gamma[i] = 1.0
         }
-        steepestEdge = false
-        weightsValid = true
-        pendingWeightPrefix = -1
-        denseWeightSolves = 0
+        restart(steepestEdge = false)
     }
 
     fun resetDevexReference() {
@@ -83,10 +72,7 @@ internal class SimplexPricingState(
     }
 
     fun invalidateWeights() {
-        weightsValid = false
-        steepestEdge = false
-        pendingWeightPrefix = -1
-        denseWeightSolves = 0
+        restart(steepestEdge = false, valid = false)
     }
 
     fun exportWeights(): DoubleArray? = if (steepestEdge && weightsValid) gamma.copyOf() else null

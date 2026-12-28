@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
+import com.eignex.klause.ir.intDigitCodes
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigInt
@@ -58,10 +59,8 @@ internal class WideAffineInt(coefficients: Map<Int, BigInt>, val constant: BigIn
         )
     }
 
-    private val constantDigits = constant.toString().map { it.code }.toIntArray()
-    private val coefficientDigits = this.coefficients.values.map { value ->
-        value.toString().map { it.code }.toIntArray()
-    }
+    private val constantDigits = intDigitCodes(constant)
+    private val coefficientDigits = this.coefficients.values.map(::intDigitCodes)
     val keyWeight: Int = constantDigits.size + coefficientDigits.sumOf { it.size + 1 }
 
     fun buildKey(sink: KeySink) {

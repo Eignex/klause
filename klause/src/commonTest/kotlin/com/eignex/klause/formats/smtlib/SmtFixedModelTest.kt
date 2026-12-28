@@ -9,6 +9,7 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.parseBigInt
+import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.shl
 import kotlin.coroutines.cancellation.CancellationException
 import kotlin.test.Test
@@ -359,5 +360,33 @@ class SmtFixedModelTest {
         assertTrue(rendered.contains("(^ "))
         assertTrue(rendered.length < 1_000)
         assertEquals("true", model.evaluate(equality))
+    }
+
+    @Test
+    fun `qualified identifier evaluates local let binding over global symbols`() {
+        val cases = listOf(
+            "(declare-const c Int) (assert (= c 7))" to longArrayOf(7L),
+            "(define-fun c () Int 7)" to longArrayOf(),
+        )
+
+        for ((source, ints) in cases) {
+            val model = admitSmt(source).reconstructSessionModel(Sample(booleanArrayOf(), ints))
+
+            assertEquals("5", model.evaluate(SExprReader("(let ((c 5)) (as c Int))").readAll().single()))
+        }
+    }
+
+    @Test
+    fun `wide indexed bitvector numerals evaluate with exact MSB bit order`() {
+        val width = 257
+        val value = (BIG_ONE shl 256) + (BIG_ONE shl 128) + (BIG_ONE shl 63) + BIG_ONE
+        val term = SExprReader("(_ bv$value $width)").readAll().single()
+        val model = SmtFixedModel(emptyList(), SmtSourceModel(emptyList()), unreadValues, ExecutionControl.Never)
+
+        val expected = "#b" + CharArray(width) { idx ->
+            val bit = width - 1 - idx
+            if (bit == 0 || bit == 63 || bit == 128 || bit == 256) '1' else '0'
+        }.concatToString()
+        assertEquals(expected, model.evaluate(term))
     }
 }

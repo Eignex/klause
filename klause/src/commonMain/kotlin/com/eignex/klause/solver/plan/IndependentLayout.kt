@@ -262,6 +262,35 @@ internal fun IndependentSourceProjection.objective(source: LinearObjective): Lin
     realCoefficients = DoubleArray(reals.size) { source.realCoefficientValues.getOrElse(reals[it]) { 0.0 } },
 )
 
+internal fun LinearObjective.weighs(bools: IntArray, ints: IntArray, reals: IntArray): Boolean =
+    bools.any { boolWeightValues.getOrElse(it) { 0L } != 0L } ||
+        ints.any { intCoefficientValues.getOrElse(it) { 0L } != 0L } ||
+        reals.any { realCoefficientValues.getOrElse(it) { 0.0 } != 0.0 }
+
+// Merges the groups without an objective into one, then the tiny ones once more than [minGroups] remain, so
+// that hundreds of trivial blocks do not each pay preparation and startup. A null [hasObjective] states that
+// no group has one and keeps the feasibility groups apart.
+internal inline fun <G> compactGroups(
+    groups: List<G>,
+    minGroups: Int,
+    noinline hasObjective: ((G) -> Boolean)?,
+    isTiny: (G) -> Boolean,
+    merge: (List<G>) -> G,
+): ArrayList<G> {
+    val compacted = ArrayList<G>()
+    var remaining = groups
+    if (hasObjective != null) {
+        val (weighted, unweighted) = groups.partition(hasObjective)
+        if (unweighted.size > 1) compacted.add(merge(unweighted)) else compacted.addAll(unweighted)
+        remaining = weighted
+    }
+    if (remaining.size <= minGroups) return compacted.apply { addAll(remaining) }
+    val (tiny, large) = remaining.partition(isTiny)
+    compacted.addAll(large)
+    if (tiny.size > 1) compacted.add(merge(tiny)) else compacted.addAll(tiny)
+    return compacted
+}
+
 // Visits every variable the factors or their encoders read; false once the scan is stopped.
 private inline fun PreparedFactorProjections.readCoordinates(
     indices: IntArray,

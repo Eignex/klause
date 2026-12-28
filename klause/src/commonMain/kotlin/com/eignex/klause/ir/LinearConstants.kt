@@ -53,9 +53,14 @@ class WideConstants(
     }
 }
 
-private fun digitCodes(value: BigInt): LongArray {
+internal fun digitCodes(value: BigInt): LongArray {
     val digits = value.toString()
     return LongArray(digits.length) { digits[it].code.toLong() }
+}
+
+internal fun intDigitCodes(value: BigInt): IntArray {
+    val digits = value.toString()
+    return IntArray(digits.length) { digits[it].code }
 }
 
 /** Finite double constants, interpreted as their exact rational values. */

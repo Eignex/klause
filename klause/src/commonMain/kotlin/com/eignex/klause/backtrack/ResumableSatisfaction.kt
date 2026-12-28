@@ -13,6 +13,7 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.cancelledWhen
+import com.eignex.klause.util.earlierDeadline
 import com.eignex.klause.util.followStopControl
 import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.suppressing
@@ -51,12 +52,12 @@ internal class ResumableSatisfaction(
     private val params = params0.copy(
         cancellation = object : ExecutionControl() {
             override fun isCancelled(): Boolean = globalToken() || slice.expired()
-            override fun deadline() = listOfNotNull(globalToken.deadline(), slice.deadline).minOrNull()
+            override fun deadline() = earlierDeadline(globalToken.deadline(), slice.deadline)
             override val workScheduled get() = globalToken.workScheduled()
             override val stopPolling get() = globalToken.stopPolling
         }.let { control ->
             if (containingSlice === ExecutionControl.Never) control else cancelledWhen(
-                { listOfNotNull(control.deadline(), containingSlice.deadline()).minOrNull() },
+                { earlierDeadline(control.deadline(), containingSlice.deadline()) },
                 { control.workScheduled() || containingSlice.workScheduled() },
                 { control.stopPolling ?: containingSlice.stopPolling },
             ) { control() || containingSlice() }
@@ -122,6 +123,38 @@ internal class ResumableSatisfaction(
         return true
     }
 
+    internal val canAddIncrementalClauses: Boolean get() = traversal.canAddIncrementalClauses
+
+    internal fun withholdClauseExports() {
+        check(rebindable && !closed)
+        traversal.withholdClauseExports()
+    }
+
+    internal fun prepareIncrementalExtension(newNumBoolVars: Int, cancellation: ExecutionControl): Boolean {
+        check(canAddIncrementalClauses)
+        return try {
+            globalToken = (lifetimeToken or cancellation).bindStopControl()
+            slice.begin(Long.MAX_VALUE, -1L)
+            done = null
+            traversal.prepareIncrementalExtension(newNumBoolVars)
+        } catch (failure: Throwable) {
+            closeAfter(failure)
+            throw failure
+        }
+    }
+
+    internal fun addIncrementalClause(literals: IntArray, cancellation: ExecutionControl): Boolean {
+        check(canAddIncrementalClauses)
+        return try {
+            globalToken = (lifetimeToken or cancellation).bindStopControl()
+            slice.begin(Long.MAX_VALUE, -1L)
+            traversal.addIncrementalClause(literals)
+        } catch (failure: Throwable) {
+            closeAfter(failure)
+            throw failure
+        }
+    }
+
     internal fun rebind(assumptions: Assumptions, cancellation: ExecutionControl) {
         check(rebindable && !closed)
         try {
@@ -130,6 +163,24 @@ internal class ResumableSatisfaction(
             traversal.rebind(assumptions)
             this.assumptions = assumptions
             done = null
+        } catch (failure: Throwable) {
+            closeAfter(failure)
+            throw failure
+        }
+    }
+
+    // Zero-decision root propagation probe for core refinement without triggering clause-exchange traffic.
+    internal fun probeAssumptions(assumptions: Assumptions, cancellation: ExecutionControl): SolveResult.Unsat? {
+        check(rebindable && !closed)
+        try {
+            globalToken = (lifetimeToken or cancellation).bindStopControl()
+            slice.begin(Long.MAX_VALUE, -1L)
+            traversal.rebind(assumptions, runClauseExchange = false)
+            this.assumptions = assumptions
+            done = null
+            if (!traversal.hasRootOutcome) return null
+            val outcome = traversal.next() ?: return null
+            return solver.verdictOf(outcome, assumptions, sink, finish = false).also { done = it } as? SolveResult.Unsat
         } catch (failure: Throwable) {
             closeAfter(failure)
             throw failure

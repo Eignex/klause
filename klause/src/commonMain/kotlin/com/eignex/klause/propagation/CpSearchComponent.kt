@@ -120,10 +120,12 @@ class CpSearchComponent(
             val state = session.explanationState
             val trail = state.integerLearningTrailAtLevel?.invoke(nativeTarget) ?: return IntegerRowUnusable.TargetTrail
             if (!learned.row.assertsAt(state, trail)) return IntegerRowUnusable.MappedAssertion
-            if (learned.row.guard != Lit.NONE) {
-                val guard = learned.row.guard
+            if (!context.hasPeerPublications(this)) {
+                return if (context.cancelled()) IntegerRowUnusable.Cancelled else null
+            }
+            for (guard in learned.row.guards) {
                 val variable = Lit.variable(guard)
-                val premise = if (variable < session.problem.numBoolVars) {
+                val premise = if (variable < session.numBoolVars) {
                     SearchAtomPremise.Asserted(SearchDecision.Bool(guard))
                 } else {
                     val atom = state.atomIdOf(variable)
@@ -176,7 +178,7 @@ class CpSearchComponent(
     }
 
     private fun SearchSession.canAnalyze(variable: Int): Boolean = boolValue(variable) == null ||
-        supportsNativeBooleanAnalysis(variable, this@CpSearchComponent, session.problem.numBoolVars)
+        supportsNativeBooleanAnalysis(variable, this@CpSearchComponent, session.numBoolVars)
 
     private fun boundPremiseUnusable(visit: AtomPremiseVisit): IntegerRowUnusable? = when (visit) {
         AtomPremiseVisit.Complete -> null
@@ -244,37 +246,50 @@ class CpSearchComponent(
         session.withCancellation(context.executionControls.cancellation) {
             session.explanationState.finiteWork.begin()
             try {
-                initializeFacts(context)
+                publishInitialFacts(context, { _, _ -> checkPublication() }, ::checkCompleteFixpoint)
             } catch (_: FinitePropagationInterrupted) {
                 session.explanationState.runCancelled = true
                 ComponentResult.Indeterminate
             }
         }
 
-    private fun initializeFacts(context: com.eignex.klause.solver.search.SearchContext): ComponentResult {
+    internal fun prepareInitialization(
+        context: com.eignex.klause.solver.search.SearchContext,
+    ): Iterator<ComponentResult?> = sequence<ComponentResult?> {
+        yield(publishInitialFacts(context, visit = { variable, upper ->
+            if (!upper && (variable + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
+        }, beforePublish = {}))
+    }.iterator()
+
+    // Visits every Boolean once and every integer once per bound.
+    private inline fun publishInitialFacts(
+        context: com.eignex.klause.solver.search.SearchContext,
+        visit: (variable: Int, upper: Boolean) -> Unit,
+        beforePublish: () -> Unit,
+    ): ComponentResult {
         sharedContext = context
         if (session.fixpointCancelled) return ComponentResult.Indeterminate
         if (session.isUnsatAtRoot) return ComponentResult.Conflict()
-        for (variable in 0 until session.problem.numBoolVars) {
-            checkPublication()
+        for (variable in 0 until session.numBoolVars) {
+            visit(variable, false)
             val value = session.boolValue(variable) ?: continue
             val publication = context.publish(Lit.make(variable, value))
             if (publication !is ComponentResult.Consistent) return publication
         }
         val premises = CpPublicationPremises(this, context, sharedRootLevel)
         for (variable in 0 until session.problem.numIntVars) {
-            checkPublication()
+            visit(variable, false)
             val domain = session.intDomain(variable)
             val lowerPremise = premises.bound(variable, upper = false)
-            checkCompleteFixpoint()
+            beforePublish()
             val lower = context.publish(
                 SearchDecision.IntAtLeast(sourceIntId(variable), domain.min),
                 lowerPremise,
             )
             if (lower !is ComponentResult.Consistent) return lower
-            checkPublication()
+            visit(variable, true)
             val upperPremise = premises.bound(variable, upper = true)
-            checkCompleteFixpoint()
+            beforePublish()
             val upper = context.publish(
                 SearchDecision.IntAtMost(sourceIntId(variable), domain.max),
                 upperPremise,
@@ -283,51 +298,6 @@ class CpSearchComponent(
         }
         return if (session.fixpointCancelled) ComponentResult.Indeterminate else ComponentResult.Consistent
     }
-
-    internal fun prepareInitialization(
-        context: com.eignex.klause.solver.search.SearchContext,
-    ): Iterator<ComponentResult?> = sequence {
-        sharedContext = context
-        if (session.fixpointCancelled) {
-            yield(ComponentResult.Indeterminate)
-            return@sequence
-        }
-        if (session.isUnsatAtRoot) {
-            yield(ComponentResult.Conflict())
-            return@sequence
-        }
-        for (variable in 0 until session.problem.numBoolVars) {
-            if ((variable + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            val value = session.boolValue(variable) ?: continue
-            val publication = context.publish(Lit.make(variable, value))
-            if (publication !is ComponentResult.Consistent) {
-                yield(publication)
-                return@sequence
-            }
-        }
-        val premises = CpPublicationPremises(this@CpSearchComponent, context, sharedRootLevel)
-        for (variable in 0 until session.problem.numIntVars) {
-            if ((variable + 1) % PROPAGATION_PREPARATION_BATCH_SIZE == 0) yield(null)
-            val domain = session.intDomain(variable)
-            val lower = context.publish(
-                SearchDecision.IntAtLeast(sourceIntId(variable), domain.min),
-                premises.bound(variable, upper = false),
-            )
-            if (lower !is ComponentResult.Consistent) {
-                yield(lower)
-                return@sequence
-            }
-            val upper = context.publish(
-                SearchDecision.IntAtMost(sourceIntId(variable), domain.max),
-                premises.bound(variable, upper = true),
-            )
-            if (upper !is ComponentResult.Consistent) {
-                yield(upper)
-                return@sequence
-            }
-        }
-        yield(if (session.fixpointCancelled) ComponentResult.Indeterminate else ComponentResult.Consistent)
-    }.iterator()
 
     override fun assert(
         decision: SearchDecision,
@@ -344,7 +314,7 @@ class CpSearchComponent(
         lastResult = null
         analysisSharedLevel = context.decisionLevel
         if (session.fixpointCancelled) return ComponentResult.Indeterminate
-        if (decision is SearchDecision.Bool && Lit.variable(decision.literal) >= session.problem.numBoolVars) {
+        if (decision is SearchDecision.Bool && Lit.variable(decision.literal) >= session.numBoolVars) {
             return if (context.atomLiteral(decision) != null) {
                 ComponentResult.Consistent
             } else {
@@ -448,7 +418,7 @@ class CpSearchComponent(
 
     private fun conflict(result: PropagationResult.Unsat): ComponentResult.Conflict = ComponentResult.Conflict(
         result.booleanConflictClause()
-            ?.takeIf { literals -> literals.all { Lit.variable(it) < session.problem.numBoolVars } }
+            ?.takeIf { literals -> literals.all { Lit.variable(it) < session.numBoolVars } }
             ?.let(::SearchExplanation),
     )
 
@@ -724,7 +694,7 @@ class CpSearchComponent(
         model.contribute(
             assignmentKey,
             Sample(
-                BooleanArray(session.problem.numBoolVars) { variable -> session.boolValue(variable) ?: false },
+                BooleanArray(session.numBoolVars) { variable -> session.boolValue(variable) ?: false },
                 LongArray(session.problem.numIntVars) { variable -> session.intDomain(variable).min },
             ),
         )

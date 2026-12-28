@@ -69,6 +69,10 @@ internal fun VariableSelector.primitiveUnassignOrNull(): PrimitiveUnassignSelect
         override fun onUnassignBool(varId: Int) = this@primitiveUnassignOrNull.onUnassignBool(varId)
         override fun onUnassignInt(varId: Int) = this@primitiveUnassignOrNull.onUnassignInt(varId)
     }
+    is TieredVariableSelector -> object : PrimitiveUnassignSelector {
+        override fun onUnassignBool(varId: Int) = this@primitiveUnassignOrNull.onUnassignBool(varId)
+        override fun onUnassignInt(varId: Int) = this@primitiveUnassignOrNull.onUnassignInt(varId)
+    }
     else -> null
 }
 

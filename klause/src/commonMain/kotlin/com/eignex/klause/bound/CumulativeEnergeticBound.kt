@@ -7,7 +7,6 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
-import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
@@ -30,36 +29,8 @@ internal class CumulativeEnergeticBound(
         session: PropagationSession,
         cancellation: ExecutionControl,
         workBudget: Long,
-    ): SchedulingCheckResult {
-        val meter = BoundWorkMeter(cancellation, workBudget)
-        var completed = true
-        for (c in factors) {
-            val window = overloadedWindow(c, session, meter)
-            if (window != null) {
-                return SchedulingCheckResult(
-                    infeasible = true,
-                    completed = true,
-                    workSpent = meter.spent,
-                    explanation = { windowClause(c, session, window) },
-                )
-            }
-            if (meter.stopped) {
-                completed = false
-                break
-            }
-        }
-        return SchedulingCheckResult(infeasible = false, completed = completed, workSpent = meter.spent)
-    }
-
-    // An overflow must not wrap into a spurious "infeasible", so it reports "cannot prove infeasible".
-    private fun overloadedWindow(
-        c: Cumulative,
-        session: PropagationSession,
-        meter: BoundWorkMeter,
-    ): OverloadedWindow? = try {
-        findOverloadedWindow(c, session, meter)
-    } catch (_: CheckedLongOverflowException) {
-        null
+    ): SchedulingCheckResult = refuteAny(factors, cancellation, workBudget) { c, meter ->
+        findOverloadedWindow(c, session, meter)?.let { window -> { windowClause(c, session, window) } }
     }
 
     @Suppress("CyclomaticComplexMethod", "NestedBlockDepth", "LongMethod", "ReturnCount")

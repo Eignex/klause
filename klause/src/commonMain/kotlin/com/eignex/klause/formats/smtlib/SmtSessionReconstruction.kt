@@ -46,7 +46,7 @@ private fun captureSmtSessionModel(
     val authorities = HashMap<SmtValue.Real, ExactRealValue>()
     val freeSorts = problem.originalSource?.typed?.commands.orEmpty().mapNotNull {
         val command = it as? SExpr.SList ?: return@mapNotNull null
-        if ((command.items.firstOrNull() as? SExpr.Atom)?.text == "declare-sort") {
+        if (command.headText == "declare-sort") {
             smtSessionSymbol((command.items[1] as SExpr.Atom).text) to (command.items[2] as SExpr.Atom).text.toInt()
         } else null
     }.toMap()

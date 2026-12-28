@@ -29,11 +29,7 @@ class LastConflict(private val base: VariableSelector) : VariableSelector {
     override fun pick(session: PropagationSession, rng: Random): VarRef? {
         val candidate = pending
         if (candidate != null) {
-            val stillFree = when (candidate) {
-                is VarRef.Bool -> session.needsBoolDecision(candidate.varId)
-                is VarRef.IntVar -> session.needsIntDecision(candidate.varId)
-            }
-            if (stillFree) return candidate
+            if (session.isOpen(candidate)) return candidate
             pending = null
         }
         return base.pick(session, rng)

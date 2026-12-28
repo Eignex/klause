@@ -70,15 +70,25 @@ class SmtAnnotationsTest {
     }
 
     @Test
-    fun `qualified names and sort syntax cannot capture term binders`() {
+    fun `qualified sort syntax cannot capture term binders`() {
         val commands = SExprReader("""
-            (declare-const x Int)
-            (assert (let ((Int 9) (|as| 8) (x 7)) (= (! (as x Int) :named label) x)))
+            (declare-const y Int)
+            (assert (let ((Int 9) (|as| 8) (x 7)) (= (! (as y Int) :named label) x)))
         """.trimIndent()).readAll()
 
         val result = captureSmtSource(commands, ExecutionControl.Never)
 
-        assertEquals("(define-fun label () Int (as x Int))", result.commands[1].smtText())
+        assertEquals("(define-fun label () Int (as y Int))", result.commands[1].smtText())
+    }
+
+    @Test
+    fun `qualified identifier in named term cannot capture a let binding`() {
+        val commands = SExprReader("""
+            (declare-const x Int)
+            (assert (let ((x 7)) (= (! (as x Int) :named label) x)))
+        """.trimIndent()).readAll()
+
+        assertFailsWith<UnsupportedSmtException> { captureSmtSource(commands, ExecutionControl.Never) }
     }
 
     @Test

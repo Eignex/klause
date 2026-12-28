@@ -1,20 +1,10 @@
 package com.eignex.klause.bench.source
 
 import java.io.File
-import java.nio.file.Files
-import java.security.MessageDigest
-import java.util.Locale
 
 internal object MpsFeasibility {
-    fun resolve(source: File): File {
-        val transformed = transform(CorpusFiles.readText(source))
-        val hash = MessageDigest.getInstance("SHA-256").digest(transformed.toByteArray())
-            .joinToString("") { "%02x".format(Locale.ROOT, it) }
-        val directory = File(CorpusFetcher.cacheRoot, ".mps-feasibility")
-        return File(directory, "$hash.mps").also { file ->
-            if (!file.isFile) CorpusFiles.replace(file, "mps-") { Files.writeString(it, transformed) }
-        }
-    }
+    fun resolve(source: File): File =
+        transformedMps(source, File(CorpusFetcher.cacheRoot, ".mps-feasibility"), ::transform)
 
     @Suppress("CyclomaticComplexMethod")
     fun transform(text: String): String {
@@ -24,7 +14,7 @@ internal object MpsFeasibility {
         var zeroRow: String? = null
         for (line in lines) {
             if (line.isBlank() || line.startsWith('*')) continue
-            val fields = fields(line)
+            val fields = mpsFields(line)
             if (!line.first().isWhitespace()) {
                 section = fields.first()
             } else if (section == "ROWS") {
@@ -33,7 +23,7 @@ internal object MpsFeasibility {
         }
         // An objective-only column must retain its bounds and integrality after its coefficients are removed.
         val anchor = zeroRow ?: generateSequence("KLAUSE_ZERO") { "${it}_" }
-            .first { name -> lines.none { fields(it).contains(name) } }
+            .first { name -> lines.none { mpsFields(it).contains(name) } }
         val output = ArrayList<String>()
         val selectedSets = HashMap<String, String>()
         section = ""
@@ -42,7 +32,7 @@ internal object MpsFeasibility {
                 output.add(line)
                 continue
             }
-            val fields = fields(line)
+            val fields = mpsFields(line)
             if (!line.first().isWhitespace()) {
                 section = fields.first()
                 if (section == "OBJSENSE" || section == "OBJNAME") continue
@@ -77,9 +67,4 @@ internal object MpsFeasibility {
         }
         return output.joinToString("\n", postfix = "\n")
     }
-
-    private fun fields(line: String): List<String> = line.trim().split(WHITESPACE)
-        .takeWhile { !it.startsWith('$') }
-
-    private val WHITESPACE = Regex("\\s+")
 }

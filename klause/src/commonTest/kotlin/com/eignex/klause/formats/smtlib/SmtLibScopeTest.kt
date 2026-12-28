@@ -204,4 +204,69 @@ class SmtLibScopeTest {
             admitSmt("(set-logic QF_UF) (declare-const and Bool) (assert and)")
         }
     }
+
+    @Test
+    fun `qualified identifier inside let shadows declared constant during direct solving`() {
+        for ((rhs, expectSat) in listOf(5 to true, 7 to false)) {
+            val script = """
+                (set-logic QF_LIA)
+                (declare-const c Int)
+                (assert (let ((c 5)) (= (as c Int) $rhs)))
+                (assert (= c 7))
+                (check-sat)
+            """.trimIndent()
+
+            val problem = admitSmt(script)
+            val result = problem.solveSource()
+
+            if (expectSat) {
+                val sat = assertIs<OpenTheoryResult.Sat>(result)
+                assertEquals("7", sat.assignment.intValue(problem.intVarNames.getValue("c")))
+            } else {
+                assertIs<OpenTheoryResult.Unsat>(result)
+            }
+        }
+    }
+
+    @Test
+    fun `qualified identifier inside let shadows declared constant during incremental sessions`() {
+        for ((rhs, expected) in listOf(5 to "sat", 7 to "unsat")) {
+            val script = """
+                (set-logic QF_LIA)
+                (declare-const c Int)
+                (assert (let ((c 5)) (= (as c Int) $rhs)))
+                (assert (= c 7))
+                (check-sat)
+            """.trimIndent()
+            val replies = ArrayList<String>()
+
+            SmtLibSession.forIncremental(
+                fallbackSolve = { error("unexpected fallback") },
+                respond = replies::add,
+            ).use { it.execute(SExprReader(script)) }
+
+            assertEquals(listOf(expected), replies)
+        }
+    }
+
+    @Test
+    fun `qualified identifier resolves let binding without a global declaration`() {
+        val localOnly = admitSmt("(set-logic QF_LIA) (assert (let ((c 5)) (= (as c Int) 5)))")
+
+        assertIs<OpenTheoryResult.Sat>(localOnly.solveSource())
+    }
+
+    @Test
+    fun `qualified identifier rejects mismatched local let sort`() {
+        assertFailsWith<UnsupportedSmtException> {
+            admitSmt("(set-logic QF_LIA) (declare-const c Int) (assert (let ((c true)) (= (as c Int) 5)))")
+        }
+    }
+
+    @Test
+    fun `qualified identifier rejects unquoted numeral even when quoted symbol is let bound`() {
+        assertFailsWith<UnsupportedSmtException> {
+            admitSmt("(set-logic QF_LIA) (assert (let ((|1| 5)) (= (as 1 Int) 5)))")
+        }
+    }
 }

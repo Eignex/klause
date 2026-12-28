@@ -10,6 +10,7 @@ import com.eignex.klause.lp.engine.CutProofFact
 import com.eignex.klause.lp.engine.CutProvenance
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
+import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
 import com.eignex.klause.lp.rootDomainOf
@@ -18,6 +19,7 @@ import com.eignex.klause.lp.statesLowerBound
 import com.eignex.klause.lp.statesUpperBound
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.numbers.BigFraction
 
 internal class CutContext(
@@ -86,4 +88,32 @@ internal fun liveDomainsAreDeclared(ctx: CutContext, vars: IntArray): Boolean {
         if (ctx.session.intDomain(v).valueCount != ctx.rootDomain(v).valueCount) return false
     }
     return true
+}
+
+// Null when a variable has no column.
+internal fun CutContext.intColumns(vars: IntArray): IntArray? {
+    val columns = IntArray(vars.size) { relaxation.intColOf[vars[it]] }
+    return if (columns.any { it < 0 }) null else columns
+}
+
+// Adds each side of `low <= Σ x_c <= high` over `columns` that the LP point violates, resting on the live intervals of
+// `premises` unless `global`.
+@Suppress("LongParameterList")
+internal fun CutContext.addViolatedSums(
+    columns: IntArray,
+    low: Long,
+    high: Long,
+    global: Boolean,
+    premises: IntArray,
+    cuts: MutableList<Cut>,
+) {
+    var lpSum = 0.0
+    for (c in columns) lpSum += primalOf(c)
+    val violationTolerance = cutViolationTolerance(feasibilityTolerance)
+    val violatedLow = lpSum < low - violationTolerance
+    val violatedHigh = lpSum > high + violationTolerance
+    if (!violatedLow && !violatedHigh) return
+    val terms = SparseLongRow.take(columns, LongArray(columns.size) { 1L })
+    if (violatedLow) cuts.add(withIntervalPremises(Cut(terms, Relation.GE, low, global), premises))
+    if (violatedHigh) cuts.add(withIntervalPremises(Cut(terms, Relation.LE, high, global), premises))
 }

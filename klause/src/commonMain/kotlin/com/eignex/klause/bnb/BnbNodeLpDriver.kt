@@ -13,6 +13,7 @@ import com.eignex.klause.lp.engine.LpFloatTermination
 import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
+import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.adaptedTo
 import com.eignex.klause.lp.engine.probeColumn
 import com.eignex.klause.lp.primal.LpDiveStep
@@ -190,9 +191,7 @@ internal class BnbNodeLpDriver(
             // Monolithic LpScopedSolver.append extends and factorizes the live retained basis once via
             // prepareBasis; keep live-reuse tracking so the subsequent solve avoids a redundant refactor.
             if (!liveBasisReusable || !solver.hasRetainedFactors || solver.componentOwnerIdentity != null) {
-                lastSolvedNode = null
-                liveBasisReusable = false
-                shallowBacktrackReusable = false
+                forgetLiveBasis()
             }
             val depth = solver.state.depth
             for (i in localRows.indices) {
@@ -215,18 +214,7 @@ internal class BnbNodeLpDriver(
         return localRows.mapIndexed { index, local ->
             val row = local.row
             val id = firstId + index
-            if (row.id == id) {
-                row
-            } else {
-                LpScopedRow(
-                    id = id,
-                    terms = row.terms,
-                    rhs = row.rhs,
-                    logical = row.logical,
-                    metadata = row.metadata,
-                    cost = row.cost,
-                )
-            }
+            if (row.id == id) row else row.withId(id)
         }
     }
 
@@ -351,22 +339,13 @@ internal class BnbNodeLpDriver(
                 workAllowance = { workLimit },
                 refutes = refutes,
                 restartLimit = restartLimit,
-                onSolved = { metrics ->
-                    probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
-                    val term = solver.lastFloatTermination
-                    liveFactors = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
-                        term == LpFloatTermination.INFEASIBLE_CANDIDATE ||
-                        ((term == LpFloatTermination.PIVOTS || term == LpFloatTermination.WORK) &&
-                            solver.hasRetainedFactors)
-                },
+                onSolved = { metrics -> liveFactors = settleBoundedStep(metrics) },
             )
         } finally {
             // Retain `lastSolvedNode` when live dual-feasible LU factors survived probing so the next
             // candidate or child plunge avoids a redundant refactorization.
             if (!liveFactors) {
-                lastSolvedNode = null
-                liveBasisReusable = false
-                shallowBacktrackReusable = false
+                forgetLiveBasis()
             }
         }
     }
@@ -434,14 +413,8 @@ internal class BnbNodeLpDriver(
                 val warm = if (liveFactors) null else parentBasis?.adaptedTo(solver.state.model)
                 liveFactors = false
                 val attempt = solver.solveRefinementFloat(warm, stepStop, LpFloatAllowance(workLimit, iterationLimit))
-                val metrics = solver.lastMetrics
-                probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
-                val term = solver.lastFloatTermination
-                liveFactors = term == LpFloatTermination.OPTIMAL_CANDIDATE ||
-                    term == LpFloatTermination.INFEASIBLE_CANDIDATE ||
-                    ((term == LpFloatTermination.PIVOTS || term == LpFloatTermination.WORK) &&
-                        solver.hasRetainedFactors)
-                return when (term) {
+                liveFactors = settleBoundedStep(solver.lastMetrics)
+                return when (solver.lastFloatTermination) {
                     LpFloatTermination.OPTIMAL_CANDIDATE -> attempt?.second?.let(LpDiveStep::Optimal)
                         ?: LpDiveStep.Stopped
                     LpFloatTermination.INFEASIBLE_CANDIDATE -> LpDiveStep.Infeasible
@@ -476,9 +449,7 @@ internal class BnbNodeLpDriver(
                 liveFactors = false
             }
             if (!liveFactors) {
-                lastSolvedNode = null
-                liveBasisReusable = false
-                shallowBacktrackReusable = false
+                forgetLiveBasis()
             }
         }
     }
@@ -507,9 +478,7 @@ internal class BnbNodeLpDriver(
         if (solver.floatPaused || stop()) return false
         val appended = solver.append(emptyList(), rows, scoped = false, token = stop)
         if (appended) {
-            lastSolvedNode = null
-            liveBasisReusable = false
-            shallowBacktrackReusable = false
+            forgetLiveBasis()
         }
         return appended
     }
@@ -520,9 +489,7 @@ internal class BnbNodeLpDriver(
             return NodeLpSolveOutcome(null, null, 0)
         }
         pendingFloatNode = null
-        lastSolvedNode = null
-        liveBasisReusable = false
-        shallowBacktrackReusable = false
+        forgetLiveBasis()
         stats.observeSolve()
         val attempt = solver.solveFloat(warm = null, token = stop)
         val metrics = solver.lastMetrics
@@ -542,27 +509,37 @@ internal class BnbNodeLpDriver(
             popOriginsAbove(0)
         }
         active.retainRoot()
+        forgetLiveBasis()
+        pendingFloatNode = null
+        return true
+    }
+
+    private fun forgetLiveBasis() {
         lastSolvedNode = null
         liveBasisReusable = false
         shallowBacktrackReusable = false
-        pendingFloatNode = null
-        return true
+    }
+
+    // Charges one bounded step to `probeLpWork` and answers whether it left factors the next step can start from.
+    private fun settleBoundedStep(metrics: LpSolveMetrics): Boolean {
+        probeLpWork = saturatedAdd(probeLpWork, saturatedAdd(metrics.workOps, metrics.preparationOps))
+        return when (solver.lastFloatTermination) {
+            LpFloatTermination.OPTIMAL_CANDIDATE, LpFloatTermination.INFEASIBLE_CANDIDATE -> true
+            LpFloatTermination.PIVOTS, LpFloatTermination.WORK -> solver.hasRetainedFactors
+            else -> false
+        }
     }
 
     // Reset tracked synced path after root cuts or model compaction change the base LP layout.
     fun resetSyncTracking() {
         active.clear()
-        lastSolvedNode = null
-        liveBasisReusable = false
-        shallowBacktrackReusable = false
+        forgetLiveBasis()
         pendingFloatNode = null
     }
 
     // Invalidate live-plunge basis reuse without clearing the held path (e.g., after probing another objective).
     fun clearLastSolved() {
-        lastSolvedNode = null
-        liveBasisReusable = false
-        shallowBacktrackReusable = false
+        forgetLiveBasis()
         pendingFloatNode = null
     }
 

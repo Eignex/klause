@@ -3,13 +3,10 @@ package com.eignex.klause.theory.smt
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.NonAssertingBrancher
 import com.eignex.klause.solver.search.SearchBranchKind
-import com.eignex.klause.solver.search.SearchBranchProposal
-import com.eignex.klause.solver.search.SearchBrancher
-import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
-import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundTerm
@@ -19,10 +16,6 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.magnitudeBitLength
-import com.eignex.util.numbers.minus
-import com.eignex.util.numbers.plus
-import com.eignex.util.numbers.times
-import com.eignex.util.numbers.unaryMinus
 
 /**
  * Incremental linearization component for exact binary products `p = x * y` over integer and real
@@ -38,9 +31,7 @@ import com.eignex.util.numbers.unaryMinus
 internal class IncrementalNonlinearComponent(
     private val lira: IncrementalLiraComponent,
     private val onBoolAllocated: (Int) -> Unit,
-) : SearchComponent,
-    SearchBrancher,
-    SearchBranchProposal {
+) : NonAssertingBrancher() {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Arithmetic
 
     private val products = ArrayList<ProductEntry>()
@@ -48,7 +39,7 @@ internal class IncrementalNonlinearComponent(
     private val boundLits = HashMap<BoundLitKey, Int>()
     private val planeLits = HashMap<PlaneLitKey, Int>()
     private val relationLits = HashMap<RelationLitKey, Int>()
-    private val pendingClauses = ArrayDeque<IntArray>()
+    private val pendingClauses = PendingLemmaQueue()
     private var pendingSplit: List<SearchDecision.Bool>? = null
     private var context: SearchContext? = null
     private var queryRefinements = 0
@@ -80,22 +71,13 @@ internal class IncrementalNonlinearComponent(
         if (a == b) {
             lira.addRow(listOf(termOf(resultVar, isReal, BigFraction.ONE)), LinearOp.GE, BigFraction.ZERO)
             if (!isReal) {
-                lira.addRow(
-                    listOf(
-                        termOf(resultVar, false, BigFraction.ONE),
-                        termOf(a, false, BigFraction.MINUS_ONE),
-                    ),
-                    LinearOp.GE,
-                    BigFraction.ZERO,
-                )
-                lira.addRow(
-                    listOf(
-                        termOf(resultVar, false, BigFraction.ONE),
-                        termOf(a, false, BigFraction.ONE),
-                    ),
-                    LinearOp.GE,
-                    BigFraction.ZERO,
-                )
+                for (coefficient in listOf(BigFraction.MINUS_ONE, BigFraction.ONE)) {
+                    lira.addRow(
+                        listOf(termOf(resultVar, false, BigFraction.ONE), termOf(a, false, coefficient)),
+                        LinearOp.GE,
+                        BigFraction.ZERO,
+                    )
+                }
             }
         }
         val entry = ProductEntry(
@@ -111,20 +93,7 @@ internal class IncrementalNonlinearComponent(
         return resultVar
     }
 
-    fun flushPendingClauses(ctx: SearchContext): ComponentResult {
-        while (pendingClauses.isNotEmpty()) {
-            val clause = pendingClauses.first()
-            when (val res = ctx.addLemma(SearchExplanation(clause))) {
-                ComponentResult.Consistent -> pendingClauses.removeFirst()
-                is ComponentResult.Conflict -> {
-                    pendingClauses.removeFirst()
-                    return res
-                }
-                ComponentResult.Indeterminate -> return ComponentResult.Indeterminate
-            }
-        }
-        return ComponentResult.Consistent
-    }
+    fun flushPendingClauses(ctx: SearchContext): ComponentResult = pendingClauses.flush(ctx)
 
     override fun initialize(context: SearchContext): ComponentResult {
         this.context = context
@@ -160,11 +129,8 @@ internal class IncrementalNonlinearComponent(
         this.context = context
         if (products.isEmpty() && pendingClauses.isEmpty()) return ComponentCheck.Feasible
         if (context.cancelled()) return ComponentCheck.Indeterminate
-        when (val flushed = flushPendingClauses(context)) {
-            ComponentResult.Consistent -> Unit
-            is ComponentResult.Conflict -> return ComponentCheck.Infeasible(flushed.explanation)
-            ComponentResult.Indeterminate -> return ComponentCheck.Indeterminate
-        }
+        val flushed = flushPendingClauses(context)
+        if (flushed !is ComponentResult.Consistent) return flushed.toCheck()
         if (products.isEmpty()) return ComponentCheck.Feasible
 
         val active = ArrayList<EvaluatedProduct>(products.size)
@@ -227,16 +193,11 @@ internal class IncrementalNonlinearComponent(
                 refined = true
                 continue
             }
-            when (emitZeroAndSignLemmas(context, item)) {
-                EmitStatus.EMITTED -> refined = true
-                EmitStatus.NONE -> Unit
-                EmitStatus.STOPPED -> return ComponentCheck.Indeterminate
-            }
-            when (emitUnitAndMagnitudeLemmas(context, item)) {
-                EmitStatus.EMITTED -> refined = true
-                EmitStatus.NONE -> Unit
-                EmitStatus.STOPPED -> return ComponentCheck.Indeterminate
-            }
+            val zeroOrSign = emitZeroAndSignLemmas(context, item)
+            if (zeroOrSign == EmitStatus.STOPPED) return ComponentCheck.Indeterminate
+            val unitOrMagnitude = emitUnitAndMagnitudeLemmas(context, item)
+            if (unitOrMagnitude == EmitStatus.STOPPED) return ComponentCheck.Indeterminate
+            if (zeroOrSign == EmitStatus.EMITTED || unitOrMagnitude == EmitStatus.EMITTED) refined = true
         }
         if (!refined && active.size >= 2) {
             when (emitCongruenceLemmas(context, active)) {
@@ -277,191 +238,118 @@ internal class IncrementalNonlinearComponent(
     }
 
     private fun emitZeroLemmas(context: SearchContext, item: EvaluatedProduct): EmitStatus {
+        val fixed = emitFixedFactorLemmas(context, item, unit = false)
+        if (fixed != EmitStatus.NONE) return fixed
         val entry = item.entry
         val zero = BigFraction.ZERO
-        var emitted = false
-        if (item.vx == zero && item.vp != zero && !entry.zeroLemmaAEmitted) {
-            val xEq0 = varEqConstLit(context, entry.varA, entry.isReal, zero) ?: return EmitStatus.STOPPED
-            val pEq0 = varEqConstLit(context, entry.resultVar, entry.isReal, zero) ?: return EmitStatus.STOPPED
-            enqueueClause(intArrayOf(xEq0 xor 1, pEq0))
-            entry.zeroLemmaAEmitted = true
-            emitted = true
-        }
-        if (!entry.isSquare && item.vy == zero && item.vp != zero && !entry.zeroLemmaBEmitted) {
+        if (item.vp != zero || entry.zeroProductLemmaEmitted) return EmitStatus.NONE
+        val pEq0 = varEqConstLit(context, entry.resultVar, entry.isReal, zero) ?: return EmitStatus.STOPPED
+        val xEq0 = varEqConstLit(context, entry.varA, entry.isReal, zero) ?: return EmitStatus.STOPPED
+        if (entry.isSquare) {
+            enqueueClause(intArrayOf(pEq0 xor 1, xEq0))
+        } else {
             val yEq0 = varEqConstLit(context, entry.varB, entry.isReal, zero) ?: return EmitStatus.STOPPED
-            val pEq0 = varEqConstLit(context, entry.resultVar, entry.isReal, zero) ?: return EmitStatus.STOPPED
-            enqueueClause(intArrayOf(yEq0 xor 1, pEq0))
-            entry.zeroLemmaBEmitted = true
-            emitted = true
+            enqueueClause(intArrayOf(pEq0 xor 1, xEq0, yEq0))
         }
-        if (item.vp == zero && item.vx != zero && item.vy != zero && !entry.zeroProductLemmaEmitted) {
-            val pEq0 = varEqConstLit(context, entry.resultVar, entry.isReal, zero) ?: return EmitStatus.STOPPED
-            val xEq0 = varEqConstLit(context, entry.varA, entry.isReal, zero) ?: return EmitStatus.STOPPED
-            if (entry.isSquare) {
-                enqueueClause(intArrayOf(pEq0 xor 1, xEq0))
-            } else {
-                val yEq0 = varEqConstLit(context, entry.varB, entry.isReal, zero) ?: return EmitStatus.STOPPED
-                enqueueClause(intArrayOf(pEq0 xor 1, xEq0, yEq0))
-            }
-            entry.zeroProductLemmaEmitted = true
-            emitted = true
+        entry.zeroProductLemmaEmitted = true
+        return EmitStatus.EMITTED
+    }
+
+    // One lemma for each factor that is zero, or one or minus one when `unit`.
+    private fun emitFixedFactorLemmas(context: SearchContext, item: EvaluatedProduct, unit: Boolean): EmitStatus {
+        val entry = item.entry
+        var status = EmitStatus.NONE
+        for (factor in 0 until if (entry.isSquare) 1 else 2) {
+            val value = if (factor == 0) item.vx else item.vy
+            val known = FIXED_FACTORS.indexOf(value)
+            if (known < 0 || (known > 0) != unit || entry.fixedFactorEmitted[2 * known + factor]) continue
+            enqueueFixedFactor(context, entry, factor, value) ?: return EmitStatus.STOPPED
+            entry.fixedFactorEmitted[2 * known + factor] = true
+            status = EmitStatus.EMITTED
         }
-        return if (emitted) EmitStatus.EMITTED else EmitStatus.NONE
+        return status
+    }
+
+    // `factor = value` makes the product `value` times the other factor. Answers the literal of the product.
+    private fun enqueueFixedFactor(context: SearchContext, entry: ProductEntry, factor: Int, value: BigFraction): Int? {
+        val fixed = if (factor == 0) entry.varA else entry.varB
+        val other = if (factor == 0) entry.varB else entry.varA
+        val fixedEq = varEqConstLit(context, fixed, entry.isReal, value) ?: return null
+        val productEq = varEqScaledVarLit(context, entry.resultVar, other, entry.isReal, value) ?: return null
+        enqueueClause(intArrayOf(fixedEq xor 1, productEq))
+        return productEq
     }
 
     private fun emitSignLemmas(context: SearchContext, item: EvaluatedProduct): EmitStatus {
         val entry = item.entry
         val zero = BigFraction.ZERO
-        if (item.vx > zero && item.vy > zero && item.vp <= zero && !entry.signPP) {
-            val xLe0 = leLit(context, entry.varA, entry.isReal, zero) ?: return EmitStatus.STOPPED
-            val pGt0 = gtLit(context, entry.resultVar, entry.isReal, zero) ?: return EmitStatus.STOPPED
+        if (item.vx == zero || item.vy == zero) return EmitStatus.NONE
+        val quadrant = item.quadrant
+        val positive = quadrant.positive
+        val holds = if (positive) item.vp > zero else item.vp < zero
+        if (holds || entry.signEmitted[quadrant.ordinal]) return EmitStatus.NONE
+        val x = outsideLit(context, entry.varA, entry.isReal, quadrant.xPositive) ?: return EmitStatus.STOPPED
+        if (positive) {
+            val product = gtLit(context, entry.resultVar, entry.isReal, zero) ?: return EmitStatus.STOPPED
             if (entry.isSquare) {
-                enqueueClause(intArrayOf(xLe0, pGt0))
+                enqueueClause(intArrayOf(x, product))
             } else {
-                val yLe0 = leLit(context, entry.varB, entry.isReal, zero) ?: return EmitStatus.STOPPED
-                enqueueClause(intArrayOf(xLe0, yLe0, pGt0))
+                val y = outsideLit(context, entry.varB, entry.isReal, quadrant.yPositive) ?: return EmitStatus.STOPPED
+                enqueueClause(intArrayOf(x, y, product))
             }
-            entry.signPP = true
-            return EmitStatus.EMITTED
+        } else {
+            val y = outsideLit(context, entry.varB, entry.isReal, quadrant.yPositive) ?: return EmitStatus.STOPPED
+            val product = ltLit(context, entry.resultVar, entry.isReal, zero) ?: return EmitStatus.STOPPED
+            enqueueClause(intArrayOf(x, y, product))
         }
-        if (item.vx < zero && item.vy < zero && item.vp <= zero && !entry.signNN) {
-            val xGe0 = geLit(context, entry.varA, entry.isReal, zero) ?: return EmitStatus.STOPPED
-            val pGt0 = gtLit(context, entry.resultVar, entry.isReal, zero) ?: return EmitStatus.STOPPED
-            if (entry.isSquare) {
-                enqueueClause(intArrayOf(xGe0, pGt0))
-            } else {
-                val yGe0 = geLit(context, entry.varB, entry.isReal, zero) ?: return EmitStatus.STOPPED
-                enqueueClause(intArrayOf(xGe0, yGe0, pGt0))
-            }
-            entry.signNN = true
-            return EmitStatus.EMITTED
-        }
-        if (!entry.isSquare && item.vx > zero && item.vy < zero && item.vp >= zero && !entry.signPN) {
-            val xLe0 = leLit(context, entry.varA, entry.isReal, zero) ?: return EmitStatus.STOPPED
-            val yGe0 = geLit(context, entry.varB, entry.isReal, zero) ?: return EmitStatus.STOPPED
-            val pLt0 = ltLit(context, entry.resultVar, entry.isReal, zero) ?: return EmitStatus.STOPPED
-            enqueueClause(intArrayOf(xLe0, yGe0, pLt0))
-            entry.signPN = true
-            return EmitStatus.EMITTED
-        }
-        if (!entry.isSquare && item.vx < zero && item.vy > zero && item.vp >= zero && !entry.signNP) {
-            val xGe0 = geLit(context, entry.varA, entry.isReal, zero) ?: return EmitStatus.STOPPED
-            val yLe0 = leLit(context, entry.varB, entry.isReal, zero) ?: return EmitStatus.STOPPED
-            val pLt0 = ltLit(context, entry.resultVar, entry.isReal, zero) ?: return EmitStatus.STOPPED
-            enqueueClause(intArrayOf(xGe0, yLe0, pLt0))
-            entry.signNP = true
-            return EmitStatus.EMITTED
-        }
-        return EmitStatus.NONE
+        entry.signEmitted[quadrant.ordinal] = true
+        return EmitStatus.EMITTED
     }
 
+    // Literal for a factor that does not have the sign.
+    private fun outsideLit(context: SearchContext, varId: Int, isReal: Boolean, positive: Boolean): Int? =
+        if (positive) {
+            leLit(context, varId, isReal, BigFraction.ZERO)
+        } else {
+            geLit(context, varId, isReal, BigFraction.ZERO)
+        }
+
     private fun emitUnitAndMagnitudeLemmas(context: SearchContext, item: EvaluatedProduct): EmitStatus {
-        val unitStatus = emitUnitLemmas(context, item)
+        val unitStatus = emitFixedFactorLemmas(context, item, unit = true)
         if (unitStatus != EmitStatus.NONE) return unitStatus
         return emitIntMagnitudeLemmas(context, item)
     }
 
-    private fun emitUnitLemmas(context: SearchContext, item: EvaluatedProduct): EmitStatus {
-        val entry = item.entry
-        val one = BigFraction.ONE
-        val minusOne = BigFraction.MINUS_ONE
-        var emitted = false
-        if (item.vx == one && item.vp != item.vy && !entry.unitPosA) {
-            val xEq1 = varEqConstLit(context, entry.varA, entry.isReal, one) ?: return EmitStatus.STOPPED
-            val pEqY = varEqScaledVarLit(context, entry.resultVar, entry.varB, entry.isReal, one)
-                ?: return EmitStatus.STOPPED
-            enqueueClause(intArrayOf(xEq1 xor 1, pEqY))
-            entry.unitPosA = true
-            emitted = true
-        }
-        if (item.vx == minusOne && item.vp != item.vy.negated() && !entry.unitNegA) {
-            val xEqM1 = varEqConstLit(context, entry.varA, entry.isReal, minusOne) ?: return EmitStatus.STOPPED
-            val pEqNegY = varEqScaledVarLit(context, entry.resultVar, entry.varB, entry.isReal, minusOne)
-                ?: return EmitStatus.STOPPED
-            enqueueClause(intArrayOf(xEqM1 xor 1, pEqNegY))
-            entry.unitNegA = true
-            emitted = true
-        }
-        if (!entry.isSquare && item.vy == one && item.vp != item.vx && !entry.unitPosB) {
-            val yEq1 = varEqConstLit(context, entry.varB, entry.isReal, one) ?: return EmitStatus.STOPPED
-            val pEqX = varEqScaledVarLit(context, entry.resultVar, entry.varA, entry.isReal, one)
-                ?: return EmitStatus.STOPPED
-            enqueueClause(intArrayOf(yEq1 xor 1, pEqX))
-            entry.unitPosB = true
-            emitted = true
-        }
-        if (!entry.isSquare && item.vy == minusOne && item.vp != item.vx.negated() && !entry.unitNegB) {
-            val yEqM1 = varEqConstLit(context, entry.varB, entry.isReal, minusOne) ?: return EmitStatus.STOPPED
-            val pEqNegX = varEqScaledVarLit(context, entry.resultVar, entry.varA, entry.isReal, minusOne)
-                ?: return EmitStatus.STOPPED
-            enqueueClause(intArrayOf(yEqM1 xor 1, pEqNegX))
-            entry.unitNegB = true
-            emitted = true
-        }
-        return if (emitted) EmitStatus.EMITTED else EmitStatus.NONE
-    }
-
+    // A product of nonzero integers is at least as large in magnitude as each factor.
     private fun emitIntMagnitudeLemmas(context: SearchContext, item: EvaluatedProduct): EmitStatus {
         val entry = item.entry
-        if (entry.isReal || entry.isSquare) return EmitStatus.NONE
         val zero = BigFraction.ZERO
-        val one = BigFraction.ONE
-        val minusOne = BigFraction.MINUS_ONE
-        if (item.vx >= one && item.vy >= one && (item.vp < item.vx || item.vp < item.vy) && !entry.intMagPP) {
-            val xLe0 = leLit(context, entry.varA, false, zero) ?: return EmitStatus.STOPPED
-            val yLe0 = leLit(context, entry.varB, false, zero) ?: return EmitStatus.STOPPED
-            val pGeX = varRelLit(context, entry.resultVar, entry.varA, minusOne, false, upper = false)
-                ?: return EmitStatus.STOPPED
-            val pGeY = varRelLit(context, entry.resultVar, entry.varB, minusOne, false, upper = false)
-                ?: return EmitStatus.STOPPED
-            enqueueClause(intArrayOf(xLe0, yLe0, pGeX))
-            enqueueClause(intArrayOf(xLe0, yLe0, pGeY))
-            entry.intMagPP = true
-            return EmitStatus.EMITTED
-        }
-        if (item.vx >= one && item.vy <= minusOne && (item.vp > item.vy || item.vp > item.vx.negated()) &&
-            !entry.intMagPN
-        ) {
-            val xLe0 = leLit(context, entry.varA, false, zero) ?: return EmitStatus.STOPPED
-            val yGe0 = geLit(context, entry.varB, false, zero) ?: return EmitStatus.STOPPED
-            val pLeY = varRelLit(context, entry.resultVar, entry.varB, minusOne, false, upper = true)
-                ?: return EmitStatus.STOPPED
-            val pLeNegX = varRelLit(context, entry.resultVar, entry.varA, one, false, upper = true)
-                ?: return EmitStatus.STOPPED
-            enqueueClause(intArrayOf(xLe0, yGe0, pLeY))
-            enqueueClause(intArrayOf(xLe0, yGe0, pLeNegX))
-            entry.intMagPN = true
-            return EmitStatus.EMITTED
-        }
-        if (item.vx <= minusOne && item.vy >= one && (item.vp > item.vy.negated() || item.vp > item.vx) &&
-            !entry.intMagNP
-        ) {
-            val xGe0 = geLit(context, entry.varA, false, zero) ?: return EmitStatus.STOPPED
-            val yLe0 = leLit(context, entry.varB, false, zero) ?: return EmitStatus.STOPPED
-            val pLeNegY = varRelLit(context, entry.resultVar, entry.varB, one, false, upper = true)
-                ?: return EmitStatus.STOPPED
-            val pLeX = varRelLit(context, entry.resultVar, entry.varA, minusOne, false, upper = true)
-                ?: return EmitStatus.STOPPED
-            enqueueClause(intArrayOf(xGe0, yLe0, pLeNegY))
-            enqueueClause(intArrayOf(xGe0, yLe0, pLeX))
-            entry.intMagNP = true
-            return EmitStatus.EMITTED
-        }
-        if (item.vx <= minusOne && item.vy <= minusOne &&
-            (item.vp < item.vx.negated() || item.vp < item.vy.negated()) && !entry.intMagNN
-        ) {
-            val xGe0 = geLit(context, entry.varA, false, zero) ?: return EmitStatus.STOPPED
-            val yGe0 = geLit(context, entry.varB, false, zero) ?: return EmitStatus.STOPPED
-            val pGeNegX = varRelLit(context, entry.resultVar, entry.varA, one, false, upper = false)
-                ?: return EmitStatus.STOPPED
-            val pGeNegY = varRelLit(context, entry.resultVar, entry.varB, one, false, upper = false)
-                ?: return EmitStatus.STOPPED
-            enqueueClause(intArrayOf(xGe0, yGe0, pGeNegX))
-            enqueueClause(intArrayOf(xGe0, yGe0, pGeNegY))
-            entry.intMagNN = true
-            return EmitStatus.EMITTED
-        }
-        return EmitStatus.NONE
+        if (entry.isReal || entry.isSquare || item.vx == zero || item.vy == zero) return EmitStatus.NONE
+        val quadrant = item.quadrant
+        val positive = quadrant.positive
+        val x = if (quadrant.xPositive) item.vx else item.vx.negated()
+        val y = if (quadrant.yPositive) item.vy else item.vy.negated()
+        val product = if (positive) item.vp else item.vp.negated()
+        if ((product >= x && product >= y) || entry.magnitudeEmitted[quadrant.ordinal]) return EmitStatus.NONE
+
+        fun atLeast(factor: Int, factorPositive: Boolean): Int? = varRelLit(
+            context,
+            entry.resultVar,
+            factor,
+            if (factorPositive == positive) BigFraction.MINUS_ONE else BigFraction.ONE,
+            false,
+            upper = !positive,
+        )
+        val xOutside = outsideLit(context, entry.varA, false, quadrant.xPositive) ?: return EmitStatus.STOPPED
+        val yOutside = outsideLit(context, entry.varB, false, quadrant.yPositive) ?: return EmitStatus.STOPPED
+        val overX = { atLeast(entry.varA, quadrant.xPositive) }
+        val overY = { atLeast(entry.varB, quadrant.yPositive) }
+        val first = (if (positive) overX() else overY()) ?: return EmitStatus.STOPPED
+        val second = (if (positive) overY() else overX()) ?: return EmitStatus.STOPPED
+        enqueueClause(intArrayOf(xOutside, yOutside, first))
+        enqueueClause(intArrayOf(xOutside, yOutside, second))
+        entry.magnitudeEmitted[quadrant.ordinal] = true
+        return EmitStatus.EMITTED
     }
 
     private fun emitCongruenceLemmas(context: SearchContext, active: List<EvaluatedProduct>): EmitStatus {
@@ -538,25 +426,12 @@ internal class IncrementalNonlinearComponent(
         if (entry.isSquare) {
             return emitSquareUpperSecant(context, item)
         }
-        if (entry.lastViolationX == item.vx) {
-            val xEq = varEqConstLit(context, entry.varA, entry.isReal, item.vx) ?: return ComponentCheck.Indeterminate
-            val pEq = varEqScaledVarLit(context, entry.resultVar, entry.varB, entry.isReal, item.vx)
+        val repeatedX = entry.lastViolationX == item.vx
+        if (repeatedX || entry.lastViolationY == item.vy) {
+            val factor = if (repeatedX) 0 else 1
+            val product = enqueueFixedFactor(context, entry, factor, if (repeatedX) item.vx else item.vy)
                 ?: return ComponentCheck.Indeterminate
-            enqueueClause(intArrayOf(xEq xor 1, pEq))
-            proposeSplitIfUnassigned(context, pEq)
-            entry.lastViolationX = item.vx
-            entry.lastViolationY = item.vy
-            return finishRefinement(context)
-        }
-        if (entry.lastViolationY == item.vy) {
-            val yEq = varEqConstLit(context, entry.varB, entry.isReal, item.vy) ?: return ComponentCheck.Indeterminate
-            val pEq = varEqScaledVarLit(context, entry.resultVar, entry.varA, entry.isReal, item.vy)
-                ?: return ComponentCheck.Indeterminate
-            enqueueClause(intArrayOf(yEq xor 1, pEq))
-            proposeSplitIfUnassigned(context, pEq)
-            entry.lastViolationX = item.vx
-            entry.lastViolationY = item.vy
-            return finishRefinement(context)
+            return finishRefinement(context, item, product)
         }
 
         val upper = item.vp > item.expected
@@ -582,53 +457,43 @@ internal class IncrementalNonlinearComponent(
             enqueueClause(intArrayOf(xLt, yLt, planeLit))
             enqueueClause(intArrayOf(xGt, yGt, planeLit))
         }
-        proposeSplitIfUnassigned(context, planeLit)
-        entry.lastViolationX = item.vx
-        entry.lastViolationY = item.vy
-        return finishRefinement(context)
+        return finishRefinement(context, item, planeLit)
     }
 
     private fun emitSquareUpperSecant(context: SearchContext, item: EvaluatedProduct): ComponentCheck {
         val entry = item.entry
-        if (!entry.isReal) {
-            val k = item.vx.num
-            val kPlus1 = k + BIG_ONE
-            val kMinus1 = k - BIG_ONE
-            val slopeHi = BigFraction.of(k + kPlus1, BIG_ONE)
-            val rhsHi = BigFraction.of(-(k * kPlus1), BIG_ONE)
-            val secantHi = planeLit(context, entry, slopeHi, BigFraction.ZERO, rhsHi, upper = true)
-                ?: return ComponentCheck.Indeterminate
-            val xLtK = ltLit(context, entry.varA, false, BigFraction.of(k, BIG_ONE))
-                ?: return ComponentCheck.Indeterminate
-            val xGtK1 = gtLit(context, entry.varA, false, BigFraction.of(kPlus1, BIG_ONE))
-                ?: return ComponentCheck.Indeterminate
-            enqueueClause(intArrayOf(xLtK, xGtK1, secantHi))
-
-            val slopeLo = BigFraction.of(kMinus1 + k, BIG_ONE)
-            val rhsLo = BigFraction.of(-(kMinus1 * k), BIG_ONE)
-            val secantLo = planeLit(context, entry, slopeLo, BigFraction.ZERO, rhsLo, upper = true)
-                ?: return ComponentCheck.Indeterminate
-            val xLtKm1 = ltLit(context, entry.varA, false, BigFraction.of(kMinus1, BIG_ONE))
-                ?: return ComponentCheck.Indeterminate
-            val xGtK = gtLit(context, entry.varA, false, BigFraction.of(k, BIG_ONE))
-                ?: return ComponentCheck.Indeterminate
-            enqueueClause(intArrayOf(xLtKm1, xGtK, secantLo))
-
-            proposeSplitIfUnassigned(context, secantHi)
+        val vx = item.vx
+        val secant = if (!entry.isReal) {
+            val above = enqueueSecant(context, entry, vx, vx + BigFraction.ONE) ?: return ComponentCheck.Indeterminate
+            enqueueSecant(context, entry, vx - BigFraction.ONE, vx) ?: return ComponentCheck.Indeterminate
+            above
         } else {
-            val vx = item.vx
             val gap = item.vp - item.expected
             val delta = if (gap > BigFraction.ONE) BigFraction.ONE else gap * HALF
-            val rhs = (delta * delta) - item.expected
-            val secant = planeLit(context, entry, vx + vx, BigFraction.ZERO, rhs, upper = true)
-                ?: return ComponentCheck.Indeterminate
-            val xLtLo = ltLit(context, entry.varA, true, vx - delta) ?: return ComponentCheck.Indeterminate
-            val xGtHi = gtLit(context, entry.varA, true, vx + delta) ?: return ComponentCheck.Indeterminate
-            enqueueClause(intArrayOf(xLtLo, xGtHi, secant))
-            proposeSplitIfUnassigned(context, secant)
+            enqueueSecant(context, entry, vx - delta, vx + delta) ?: return ComponentCheck.Indeterminate
         }
-        entry.lastViolationX = item.vx
-        entry.lastViolationY = item.vy
+        return finishRefinement(context, item, secant)
+    }
+
+    // Between `lower` and `upper` a square lies under the chord through both. Answers the literal of the chord.
+    private fun enqueueSecant(
+        context: SearchContext,
+        entry: ProductEntry,
+        lower: BigFraction,
+        upper: BigFraction,
+    ): Int? {
+        val secant = planeLit(context, entry, lower + upper, BigFraction.ZERO, (lower * upper).negated(), upper = true)
+            ?: return null
+        val below = ltLit(context, entry.varA, entry.isReal, lower) ?: return null
+        val above = gtLit(context, entry.varA, entry.isReal, upper) ?: return null
+        enqueueClause(intArrayOf(below, above, secant))
+        return secant
+    }
+
+    private fun finishRefinement(context: SearchContext, item: EvaluatedProduct, preferredLit: Int): ComponentCheck {
+        proposeSplitIfUnassigned(context, preferredLit)
+        item.entry.lastViolationX = item.vx
+        item.entry.lastViolationY = item.vy
         return finishRefinement(context)
     }
 
@@ -646,7 +511,7 @@ internal class IncrementalNonlinearComponent(
     }
 
     private fun enqueueClause(clause: IntArray) {
-        pendingClauses.addLast(clause)
+        pendingClauses.add(clause)
     }
 
     private fun leLit(context: SearchContext, varId: Int, isReal: Boolean, threshold: BigFraction): Int? =
@@ -675,23 +540,24 @@ internal class IncrementalNonlinearComponent(
         isReal: Boolean,
         threshold: BigFraction,
         strict: Boolean,
+    ): Int? = boundLits.literalOf(BoundLitKey(varId, isReal, threshold, strict)) {
+        reifiedLit(context, listOf(termOf(varId, isReal, BigFraction.ONE)), LinearOp.LE, threshold, strict)
+    }
+
+    private inline fun <K> MutableMap<K, Int>.literalOf(key: K, create: () -> Int?): Int? =
+        this[key] ?: create()?.also { this[key] = it }
+
+    private fun reifiedLit(
+        context: SearchContext,
+        terms: List<SourceBoundTerm>,
+        op: LinearOp,
+        rhs: BigFraction,
+        strict: Boolean = false,
     ): Int? {
-        val key = BoundLitKey(varId, isReal, threshold, strict)
-        boundLits[key]?.let { return it }
         val variable = context.allocateBoolean() ?: return null
         val literal = variable shl 1
         onBoolAllocated(literal)
-        val ok = lira.addGuardedRow(
-            literal = literal,
-            terms = listOf(termOf(varId, isReal, BigFraction.ONE)),
-            op = LinearOp.LE,
-            rhs = threshold,
-            strict = strict,
-            reified = true,
-        )
-        if (!ok) return null
-        boundLits[key] = literal
-        return literal
+        return literal.takeIf { lira.addGuardedRow(it, terms, op, rhs, strict = strict, reified = true) }
     }
 
     private fun varEqConstLit(context: SearchContext, varId: Int, isReal: Boolean, value: BigFraction): Int? {
@@ -732,27 +598,9 @@ internal class IncrementalNonlinearComponent(
         rhsCoeff: BigFraction,
         isReal: Boolean,
         upper: Boolean,
-    ): Int? {
-        val key = RelationLitKey(lhsVar, rhsVar, rhsCoeff, isReal, upper)
-        relationLits[key]?.let { return it }
-        val variable = context.allocateBoolean() ?: return null
-        val literal = variable shl 1
-        onBoolAllocated(literal)
-        val terms = listOf(
-            termOf(lhsVar, isReal, BigFraction.ONE),
-            termOf(rhsVar, isReal, rhsCoeff),
-        )
-        val ok = lira.addGuardedRow(
-            literal = literal,
-            terms = terms,
-            op = if (upper) LinearOp.LE else LinearOp.GE,
-            rhs = BigFraction.ZERO,
-            strict = false,
-            reified = true,
-        )
-        if (!ok) return null
-        relationLits[key] = literal
-        return literal
+    ): Int? = relationLits.literalOf(RelationLitKey(lhsVar, rhsVar, rhsCoeff, isReal, upper)) {
+        val terms = listOf(termOf(lhsVar, isReal, BigFraction.ONE), termOf(rhsVar, isReal, rhsCoeff))
+        reifiedLit(context, terms, if (upper) LinearOp.LE else LinearOp.GE, BigFraction.ZERO)
     }
 
     // Literal for `p - coeffX * x - coeffY * y <= rhs` (upper = true) or `>= rhs` (upper = false).
@@ -763,38 +611,19 @@ internal class IncrementalNonlinearComponent(
         coeffY: BigFraction,
         rhs: BigFraction,
         upper: Boolean,
-    ): Int? {
-        val key = PlaneLitKey(entry.index, coeffX, coeffY, rhs, upper)
-        planeLits[key]?.let { return it }
-        val variable = context.allocateBoolean() ?: return null
-        val literal = variable shl 1
-        onBoolAllocated(literal)
+    ): Int? = planeLits.literalOf(PlaneLitKey(entry.index, coeffX, coeffY, rhs, upper)) {
         val terms = ArrayList<SourceBoundTerm>(3)
         terms.add(termOf(entry.resultVar, entry.isReal, BigFraction.ONE))
-        if (entry.isSquare) {
-            val combined = (coeffX + coeffY).negated()
-            if (combined != BigFraction.ZERO) {
-                terms.add(termOf(entry.varA, entry.isReal, combined))
-            }
-        } else {
-            if (coeffX != BigFraction.ZERO) {
-                terms.add(termOf(entry.varA, entry.isReal, coeffX.negated()))
-            }
-            if (coeffY != BigFraction.ZERO) {
-                terms.add(termOf(entry.varB, entry.isReal, coeffY.negated()))
-            }
+        fun subtract(factor: Int, coefficient: BigFraction) {
+            if (!coefficient.isZero) terms.add(termOf(factor, entry.isReal, coefficient.negated()))
         }
-        val ok = lira.addGuardedRow(
-            literal = literal,
-            terms = terms,
-            op = if (upper) LinearOp.LE else LinearOp.GE,
-            rhs = rhs,
-            strict = false,
-            reified = true,
-        )
-        if (!ok) return null
-        planeLits[key] = literal
-        return literal
+        if (entry.isSquare) {
+            subtract(entry.varA, coeffX + coeffY)
+        } else {
+            subtract(entry.varA, coeffX)
+            subtract(entry.varB, coeffY)
+        }
+        reifiedLit(context, terms, if (upper) LinearOp.LE else LinearOp.GE, rhs)
     }
 
     private fun termOf(varId: Int, isReal: Boolean, coeff: BigFraction): SourceBoundTerm =
@@ -830,21 +659,24 @@ internal class IncrementalNonlinearComponent(
         val isSquare: Boolean get() = varA == varB
         var lastViolationX: BigFraction? = null
         var lastViolationY: BigFraction? = null
-        var zeroLemmaAEmitted: Boolean = false
-        var zeroLemmaBEmitted: Boolean = false
         var zeroProductLemmaEmitted: Boolean = false
-        var signPP: Boolean = false
-        var signNN: Boolean = false
-        var signPN: Boolean = false
-        var signNP: Boolean = false
-        var unitPosA: Boolean = false
-        var unitNegA: Boolean = false
-        var unitPosB: Boolean = false
-        var unitNegB: Boolean = false
-        var intMagPP: Boolean = false
-        var intMagPN: Boolean = false
-        var intMagNP: Boolean = false
-        var intMagNN: Boolean = false
+
+        // By twice the index in FIXED_FACTORS plus the factor.
+        val fixedFactorEmitted = BooleanArray(2 * FIXED_FACTORS.size)
+
+        // By quadrant.
+        val signEmitted = BooleanArray(Quadrant.entries.size)
+        val magnitudeEmitted = BooleanArray(Quadrant.entries.size)
+    }
+
+    private enum class Quadrant(val xPositive: Boolean, val yPositive: Boolean) {
+        POSITIVE_POSITIVE(true, true),
+        NEGATIVE_NEGATIVE(false, false),
+        POSITIVE_NEGATIVE(true, false),
+        NEGATIVE_POSITIVE(false, true),
+        ;
+
+        val positive: Boolean get() = xPositive == yPositive
     }
 
     private class EvaluatedProduct(
@@ -853,9 +685,16 @@ internal class IncrementalNonlinearComponent(
         val vy: BigFraction,
         val vp: BigFraction,
         val expected: BigFraction,
-    )
+    ) {
+        // Where both factors are nonzero.
+        val quadrant: Quadrant
+            get() = Quadrant.entries.first {
+                it.xPositive == vx > BigFraction.ZERO && it.yPositive == vy > BigFraction.ZERO
+            }
+    }
 
     private companion object {
+        val FIXED_FACTORS = listOf(BigFraction.ZERO, BigFraction.ONE, BigFraction.MINUS_ONE)
         val HALF: BigFraction = BigFraction.of(BIG_ONE, bigIntOf(2L))
     }
 }

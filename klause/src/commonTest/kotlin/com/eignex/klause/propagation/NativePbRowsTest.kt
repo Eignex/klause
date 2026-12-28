@@ -15,6 +15,7 @@ import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.times
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
@@ -353,5 +354,115 @@ class NativePbRowsTest {
         assertNull(session.boolValue(3))
         assertIs<PropagationResult.Implied>(session.pinBool(4, false))
         assertEquals(true, session.boolValue(3))
+    }
+
+    @Test
+    fun `native PB batch import over pending pins should propagate guard soundly`() {
+        val n = 2000
+        val guard1 = n + 1
+        val guard2 = n + 2
+        val trigger = n + 3
+        val session = nativeSession(n + 4)
+        // Pin x0 at root and drain BCP so boolPinOrder mixes processed (< bcpHead) and pending (>= bcpHead) pins.
+        session.admit(longArrayOf(1L), intArrayOf(Lit.make(0, true)), degree = 1L, lbd = 1)
+        assertEquals(true, session.boolValue(0))
+
+        // Row 1 requires x1..xn all true, pinning them while bcpHead stays at 1.
+        val row1Lits = IntArray(n) { Lit.make(it + 1, true) }
+        val row1Weights = LongArray(n) { 1L }
+        assertTrue(session.tryImportClause(SharedClause.compactPb(row1Lits, row1Weights, n.toLong(), lbd = 2)))
+
+        // Row 2 mixes the processed pin (~x0) with all n pending pins (~x1..~xn) and a fresh guard under a linear cap.
+        val row2Lits = IntArray(n + 2) { if (it <= n) Lit.make(it, false) else Lit.make(guard1, true) }
+        val row2Weights = LongArray(n + 2) { 1L }
+        session.explanationState.workLimit = session.work + 20L * n
+        assertTrue(session.tryImportClause(SharedClause.compactPb(row2Lits, row2Weights, 1L, lbd = 2)))
+
+        // Row 3 reuses the indexed pending pins in the same import batch before BCP drains.
+        val row3Lits = IntArray(n + 1) { if (it < n) Lit.make(it + 1, false) else Lit.make(guard2, true) }
+        val row3Weights = LongArray(n + 1) { 1L }
+        session.explanationState.workLimit = session.work + 20L * n
+        assertTrue(session.tryImportClause(SharedClause.compactPb(row3Lits, row3Weights, 1L, lbd = 2)))
+
+        // Draining BCP must account for both the processed pin and every pending pin exactly once, forcing both guards.
+        session.explanationState.workLimit = Long.MAX_VALUE
+        assertIs<PropagationResult.Implied>(session.pinBool(trigger, true))
+        assertEquals(true, session.boolValue(guard1))
+        assertEquals(true, session.boolValue(guard2))
+    }
+
+    @Test
+    fun `native PB batch import over pending pins should poll cancellation while indexing pending pins`() {
+        val n = 1024
+        val guard = n
+        var cancelEnabled = false
+        var polls = 0
+        val session = PropagationSession(
+            Problem(n + 1, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false))))),
+            cancellation = ExecutionControl {
+                if (!cancelEnabled) return@ExecutionControl false
+                polls++
+                polls >= 2
+            },
+            nativeSat = true,
+            pbLearning = true,
+        )
+        val row1Lits = IntArray(n) { Lit.make(it, true) }
+        val row1Weights = LongArray(n) { 1L }
+        assertTrue(session.tryImportClause(SharedClause.compactPb(row1Lits, row1Weights, n.toLong(), lbd = 2)))
+
+        // A 2-literal row only crosses the polling cadence inside pending-pin indexing.
+        cancelEnabled = true
+        val row2 = SharedClause.compactPb(
+            intArrayOf(Lit.make(0, false), Lit.make(guard, true)),
+            longArrayOf(1L, 1L),
+            degree = 1L,
+            lbd = 2,
+        )
+        assertFalse(session.tryImportClause(row2))
+        assertTrue(session.fixpointCancelled)
+        assertTrue(polls >= 2)
+    }
+
+    @Test
+    fun `PB batch import over pending pins should respect work limit and recover cleanly on retry`() {
+        for (native in listOf(true, false)) {
+            val n = 512
+            val guard = n
+            val trigger = n + 1
+            val session = PropagationSession(
+                Problem(n + 2, 0, emptyArray(), listOf(Clause(intArrayOf(Lit.make(0, true), Lit.make(0, false))))),
+                nativeSat = native,
+                pbLearning = true,
+            )
+            if (native) {
+                val row1Lits = IntArray(n) { Lit.make(it, true) }
+                val row1Weights = LongArray(n) { 1L }
+                assertTrue(session.tryImportClause(SharedClause.compactPb(row1Lits, row1Weights, n.toLong(), lbd = 2)))
+            } else {
+                // Establish a general PB store and queue pending pins above its bcpHead.
+                session.admit(longArrayOf(1L, 1L), positive(trigger, guard), degree = 1L, lbd = 2)
+                for (i in 0 until n) assertTrue(session.explanationState.pinBool(i, true, null))
+            }
+
+            // A 2-literal row only exceeds a 256-unit work allowance while indexing the 512 pending pins.
+            val row2 = SharedClause.compactPb(
+                intArrayOf(Lit.make(0, false), Lit.make(guard, true)),
+                longArrayOf(1L, 1L),
+                degree = 1L,
+                lbd = 2,
+            )
+
+            session.explanationState.workLimit = session.work + n / 2
+            assertFalse(session.tryImportClause(row2))
+            assertTrue(session.fixpointCancelled)
+
+            // Raising the work limit lets a retry finish indexing, admit row 2, and propagate the guard soundly.
+            session.explanationState.runCancelled = false
+            session.explanationState.workLimit = Long.MAX_VALUE
+            assertTrue(session.tryImportClause(row2))
+            assertIs<PropagationResult.Implied>(session.pinBool(trigger, true))
+            assertEquals(true, session.boolValue(guard))
+        }
     }
 }

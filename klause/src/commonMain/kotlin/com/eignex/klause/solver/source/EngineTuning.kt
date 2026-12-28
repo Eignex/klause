@@ -1,12 +1,16 @@
 package com.eignex.klause.solver.source
 
+import com.eignex.klause.backtrack.BacktrackParamOverrides
 import com.eignex.klause.backtrack.BacktrackTuning
 import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.config.pipelineConfigError
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.lp.LpTuning
+import com.eignex.klause.lp.bounding.LpBoundingTuning
+import com.eignex.klause.lp.cut.CutTuning
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.lp.engine.MAX_DUAL_SCALE_BITS
+import com.eignex.klause.lp.relaxation.LpRelaxationTuning
 import com.eignex.klause.portfolio.PortfolioTuning
 import com.eignex.klause.presolve.PresolveTuning
 
@@ -21,7 +25,6 @@ internal class TuningField<T>(
 
 internal class TuningSchema<T>(
     val engine: String,
-    val default: T,
     fields: List<TuningField<T>>,
 ) {
     private val byKey: Map<String, TuningField<T>> = LinkedHashMap<String, TuningField<T>>(fields.size * 2).apply {
@@ -40,27 +43,32 @@ internal class TuningSchema<T>(
     }
 }
 
+// The fields of a tuning struct that `T` holds, as fields of `T`.
+private fun <T, P> List<TuningField<P>>.within(read: (T) -> P, write: (T, P) -> T): List<TuningField<T>> =
+    map { field -> TuningField<T>(field.key) { t, engine, raw -> write(t, field.apply(read(t), engine, raw)) } }
+
 internal fun <T> intTuningField(
     key: String,
     min: Int = Int.MIN_VALUE,
     max: Int = Int.MAX_VALUE,
     update: (T, Int) -> T,
-): TuningField<T> = TuningField(key) { current, engine, raw ->
-    val parsed = raw.toIntOrNull()
-        ?: pipelineConfigError("tuning `$engine.$key` expects an integer, got `$raw`")
-    if (parsed < min || parsed > max) {
-        pipelineConfigError("tuning `$engine.$key` expects an integer in [$min, $max], got `$parsed`")
-    }
-    update(current, parsed)
-}
+): TuningField<T> = integerTuningField(key, min, max, { it.toIntOrNull() }, update)
 
 internal fun <T> longTuningField(
     key: String,
     min: Long = Long.MIN_VALUE,
     max: Long = Long.MAX_VALUE,
     update: (T, Long) -> T,
+): TuningField<T> = integerTuningField(key, min, max, { it.toLongOrNull() }, update)
+
+private fun <T, N : Comparable<N>> integerTuningField(
+    key: String,
+    min: N,
+    max: N,
+    parse: (String) -> N?,
+    update: (T, N) -> T,
 ): TuningField<T> = TuningField(key) { current, engine, raw ->
-    val parsed = raw.toLongOrNull()
+    val parsed = parse(raw)
         ?: pipelineConfigError("tuning `$engine.$key` expects an integer, got `$raw`")
     if (parsed < min || parsed > max) {
         pipelineConfigError("tuning `$engine.$key` expects an integer in [$min, $max], got `$parsed`")
@@ -103,7 +111,6 @@ internal fun <T> booleanTuningField(
 
 internal val BNB_TUNING_SCHEMA: TuningSchema<BnbTuning> = TuningSchema(
     engine = "bnb",
-    default = BnbTuning.DEFAULT,
     fields = listOf(
         intTuningField("aggressive-root-cut-rounds", min = 0) { t, v -> t.copy(aggressiveRootCutRounds = v) },
         doubleTuningField("root-cut-slice-fraction", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
@@ -152,7 +159,6 @@ internal val BNB_TUNING_SCHEMA: TuningSchema<BnbTuning> = TuningSchema(
 
 internal val PRESOLVE_TUNING_SCHEMA: TuningSchema<PresolveTuning> = TuningSchema(
     engine = "presolve",
-    default = PresolveTuning.DEFAULT,
     fields = listOf(
         intTuningField("max-presolve-rounds", min = 0) { t, v -> t.copy(maxPresolveRounds = v) },
         doubleTuningField("abort-fraction", min = 0.0, max = 1.0) { t, v -> t.copy(abortFraction = v) },
@@ -186,7 +192,6 @@ internal val PRESOLVE_TUNING_SCHEMA: TuningSchema<PresolveTuning> = TuningSchema
 
 internal val LOCALSEARCH_TUNING_SCHEMA: TuningSchema<LocalSearchTuning> = TuningSchema(
     engine = "localsearch",
-    default = LocalSearchTuning.DEFAULT,
     fields = listOf(
         doubleTuningField("implied-factor-initial-weight", min = 0.0, minInclusive = false) { t, v ->
             t.copy(impliedFactorInitialWeight = v)
@@ -225,10 +230,37 @@ internal val LOCALSEARCH_TUNING_SCHEMA: TuningSchema<LocalSearchTuning> = Tuning
     ),
 )
 
+private val BACKTRACK_PARAM_FIELDS = listOf<TuningField<BacktrackParamOverrides>>(
+    longTuningField("learned-memory-work", min = 0L) { t, v -> t.copy(learnedMemoryWork = v) },
+    longTuningField("learned-memory-scratch-bytes", min = 0L) { t, v -> t.copy(learnedMemoryScratchBytes = v) },
+    intTuningField("vivify-batch", min = 1) { t, v -> t.copy(vivifyBatch = v) },
+    intTuningField("subsume-batch", min = 1) { t, v -> t.copy(subsumeBatch = v) },
+    intTuningField("inprocessing-cadence", min = 1) { t, v -> t.copy(inprocessingCadence = v) },
+    intTuningField("root-simplify-batch", min = 1) { t, v -> t.copy(rootSimplifyBatch = v) },
+    intTuningField("root-probe-batch", min = 0) { t, v -> t.copy(rootProbeBatch = v) },
+    booleanTuningField("root-probe-implications") { t, v -> t.copy(rootProbeImplications = v) },
+    booleanTuningField("root-probe-binary-gate") { t, v -> t.copy(rootProbeBinaryGate = v) },
+    booleanTuningField("root-probe-general-gate") { t, v -> t.copy(rootProbeGeneralGate = v) },
+    longTuningField("root-probe-work", min = 1L) { t, v -> t.copy(rootProbeWork = v) },
+    longTuningField("inprocessing-work", min = 0L) { t, v -> t.copy(inprocessingWork = v) },
+    longTuningField("inprocessing-root-work", min = 0L) { t, v -> t.copy(inprocessingRootWork = v) },
+    longTuningField("inprocessing-probe-work", min = 0L) { t, v -> t.copy(inprocessingProbeWork = v) },
+    longTuningField("inprocessing-probe-interval", min = 0L) { t, v -> t.copy(inprocessingProbeInterval = v) },
+    longTuningField("inprocessing-subsume-work", min = 0L) { t, v -> t.copy(inprocessingSubsumeWork = v) },
+    longTuningField("inprocessing-vivify-work", min = 0L) { t, v -> t.copy(inprocessingVivifyWork = v) },
+    longTuningField("inprocessing-interval", min = 0L) { t, v -> t.copy(inprocessingInterval = v) },
+    intTuningField("inprocessing-growth", min = 0) { t, v -> t.copy(inprocessingGrowth = v) },
+    longTuningField("inprocessing-cooldown", min = 0L) { t, v -> t.copy(inprocessingCooldown = v) },
+    longTuningField("inprocessing-warmup-work", min = 0L) { t, v -> t.copy(inprocessingWarmupWork = v) },
+    longTuningField("arithmetic-learning-work", min = 0L) { t, v -> t.copy(arithmeticLearningWork = v) },
+    longTuningField("arithmetic-learning-allocation-bytes", min = 0L) { t, v ->
+        t.copy(arithmeticLearningAllocationBytes = v)
+    },
+)
+
 internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSchema(
     engine = "backtrack",
-    default = BacktrackTuning.DEFAULT,
-    fields = listOf(
+    fields = listOf<TuningField<BacktrackTuning>>(
         intTuningField("learned-cap-admission-divisor", min = 1) { t, v -> t.copy(learnedCapAdmissionDivisor = v) },
         longTuningField("learned-reduction-interval", min = 1L) { t, v -> t.copy(learnedReductionInterval = v) },
         intTuningField("learned-idle-retired-per-mille", min = 0, max = 1000) { t, v ->
@@ -265,81 +297,11 @@ internal val BACKTRACK_TUNING_SCHEMA: TuningSchema<BacktrackTuning> = TuningSche
         doubleTuningField("regression-activity-decay", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
             t.copy(regressionActivityDecay = v)
         },
-        longTuningField("learned-memory-work", min = 0L) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(learnedMemoryWork = v))
-        },
-        longTuningField("learned-memory-scratch-bytes", min = 0L) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(learnedMemoryScratchBytes = v))
-        },
-        intTuningField("vivify-batch", min = 1) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(vivifyBatch = v))
-        },
-        intTuningField("subsume-batch", min = 1) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(subsumeBatch = v))
-        },
-        intTuningField("inprocessing-cadence", min = 1) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingCadence = v))
-        },
-        intTuningField("root-simplify-batch", min = 1) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(rootSimplifyBatch = v))
-        },
-        intTuningField("root-probe-batch", min = 0) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(rootProbeBatch = v))
-        },
-        booleanTuningField("root-probe-implications") { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(rootProbeImplications = v))
-        },
-        booleanTuningField("root-probe-binary-gate") { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(rootProbeBinaryGate = v))
-        },
-        booleanTuningField("root-probe-general-gate") { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(rootProbeGeneralGate = v))
-        },
-        longTuningField("root-probe-work", min = 1L) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(rootProbeWork = v))
-        },
-        longTuningField("inprocessing-work", min = 0L) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingWork = v))
-        },
-        longTuningField("inprocessing-root-work", min = 0L) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingRootWork = v))
-        },
-        longTuningField("inprocessing-probe-work", min = 0L) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingProbeWork = v))
-        },
-        longTuningField("inprocessing-probe-interval", min = 0L) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingProbeInterval = v))
-        },
-        longTuningField("inprocessing-subsume-work", min = 0L) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingSubsumeWork = v))
-        },
-        longTuningField("inprocessing-vivify-work", min = 0L) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingVivifyWork = v))
-        },
-        longTuningField("inprocessing-interval", min = 0L) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingInterval = v))
-        },
-        intTuningField("inprocessing-growth", min = 0) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingGrowth = v))
-        },
-        longTuningField("inprocessing-cooldown", min = 0L) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingCooldown = v))
-        },
-        longTuningField("inprocessing-warmup-work", min = 0L) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(inprocessingWarmupWork = v))
-        },
-        longTuningField("arithmetic-learning-work", min = 0L) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(arithmeticLearningWork = v))
-        },
-        longTuningField("arithmetic-learning-allocation-bytes", min = 0L) { t, v ->
-            t.copy(paramOverrides = t.paramOverrides.copy(arithmeticLearningAllocationBytes = v))
-        },
-    ),
+    ) + BACKTRACK_PARAM_FIELDS.within(BacktrackTuning::paramOverrides) { t, v -> t.copy(paramOverrides = v) },
 )
 
 internal val PORTFOLIO_TUNING_SCHEMA: TuningSchema<PortfolioTuning> = TuningSchema(
     engine = "portfolio",
-    default = PortfolioTuning.DEFAULT,
     fields = listOf(
         longTuningField("slice-work", min = 1L) { t, v -> t.copy(sliceWork = v) },
         longTuningField("slice-max-work", min = 1L) { t, v -> t.copy(maxSliceWork = v) },
@@ -350,129 +312,179 @@ internal val PORTFOLIO_TUNING_SCHEMA: TuningSchema<PortfolioTuning> = TuningSche
     ),
 )
 
+private val LP_ENGINE_FIELDS = listOf<TuningField<LpEngineTuning>>(
+    intTuningField("default-refactor-update-limit", min = 1) { t, v -> t.copy(defaultRefactorUpdateLimit = v) },
+    doubleTuningField("refactor-relative-residual-tolerance", min = 0.0, minInclusive = false) { t, v ->
+        t.copy(refactorRelativeResidualTolerance = v)
+    },
+    intTuningField("bland-stall-base", min = 0) { t, v -> t.copy(blandStallBase = v) },
+    intTuningField("primal-refresh-interval", min = 1) { t, v -> t.copy(primalRefreshInterval = v) },
+    intTuningField("dual-stall-threshold", min = 1) { t, v -> t.copy(dualStallThreshold = v) },
+    intTuningField("dual-stall-relief", min = 0) { t, v -> t.copy(dualStallRelief = v) },
+    intTuningField("theory-sample-limit", min = 1) { t, v -> t.copy(theorySampleLimit = v) },
+    doubleTuningField("devex-weight-threshold", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
+        t.copy(devexWeightThreshold = v)
+    },
+    doubleTuningField("dse-min-weight", min = 0.0, minInclusive = false) { t, v -> t.copy(dseMinWeight = v) },
+    intTuningField("dse-min-adaptive-rows", min = 1) { t, v -> t.copy(dseMinAdaptiveRows = v) },
+    doubleTuningField("dse-max-density", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
+        t.copy(dseMaxDensity = v)
+    },
+    intTuningField("dse-dense-switch-count", min = 1) { t, v -> t.copy(dseDenseSwitchCount = v) },
+    intTuningField("min-indexed-leaving-rows", min = 1) { t, v -> t.copy(minIndexedLeavingRows = v) },
+    doubleTuningField("dual-pivot-row-dense-ratio", min = 0.0, minInclusive = false) { t, v ->
+        t.copy(dualPivotRowDenseRatio = v)
+    },
+    doubleTuningField("min-crash-pivot-ratio", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
+        t.copy(minCrashPivotRatio = v)
+    },
+    doubleTuningField("artificial-bound-factor", min = 1.0, minInclusive = false) { t, v ->
+        t.copy(artificialBoundFactor = v)
+    },
+    doubleTuningField("artificial-bound-floor", min = 0.0, minInclusive = false) { t, v ->
+        t.copy(artificialBoundFloor = v)
+    },
+    doubleTuningField("artificial-bound-ceiling", min = 0.0, minInclusive = false) { t, v ->
+        t.copy(artificialBoundCeiling = v)
+    },
+    intTuningField("perturbation-max-rounds", min = 0) { t, v -> t.copy(perturbationMaxRounds = v) },
+    doubleTuningField("perturbation-base-scale", min = 0.0, minInclusive = false) { t, v ->
+        t.copy(perturbationBaseScale = v)
+    },
+    doubleTuningField("perturbation-max-heal-ratio", min = 0.0, minInclusive = false) { t, v ->
+        t.copy(perturbationMaxHealRatio = v)
+    },
+    doubleTuningField("exact-dual-budget-fraction", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
+        t.copy(exactDualBudgetFraction = v)
+    },
+    intTuningField("cleanup-pivots", min = 0) { t, v -> t.copy(cleanupPivots = v) },
+    intTuningField("exact-dual-first-attempt-bits", min = 1) { t, v -> t.copy(exactDualFirstAttemptBits = v) },
+    intTuningField("exact-dual-precision-margin", min = 0) { t, v -> t.copy(exactDualPrecisionMargin = v) },
+    intTuningField("exact-dual-min-gain-bits", min = 1) { t, v -> t.copy(exactDualMinGainBits = v) },
+    intTuningField("exact-dual-stall-steps", min = 1) { t, v -> t.copy(exactDualStallSteps = v) },
+    longTuningField("reconstruction-max-denominator", min = 1L) { t, v -> t.copy(reconstructionMaxDenominator = v) },
+    intTuningField("reconstruction-floor-bits", min = 1, max = 60) { t, v -> t.copy(reconstructionFloorBits = v) },
+    intTuningField("open-pivot-max-cells", min = 0) { t, v -> t.copy(openPivotMaxCells = v) },
+    intTuningField("max-point-repairs", min = 0) { t, v -> t.copy(maxPointRepairs = v) },
+    intTuningField("max-point-repair-candidates", min = 0) { t, v -> t.copy(maxPointRepairCandidates = v) },
+    intTuningField("sparse-point-recovery-min-rows", min = 0) { t, v -> t.copy(sparsePointRecoveryMinRows = v) },
+    intTuningField("default-dual-scale-bits", min = 0, max = MAX_DUAL_SCALE_BITS) { t, v ->
+        t.copy(defaultDualScaleBits = v)
+    },
+    intTuningField("max-exact-farkas-folds", min = 0) { t, v -> t.copy(maxExactFarkasFolds = v) },
+    doubleTuningField("tableau-min-violation", min = 0.0, minInclusive = false) { t, v ->
+        t.copy(tableauMinViolation = v)
+    },
+    intTuningField("max-tableau-cut-divisors", min = 0) { t, v -> t.copy(maxTableauCutDivisors = v) },
+    longTuningField("max-component-deduction-cache-bytes", min = 0L) { t, v ->
+        t.copy(maxComponentDeductionCacheBytes = v)
+    },
+    intTuningField("max-unadmitted-component-owners", min = 1) { t, v -> t.copy(maxUnadmittedComponentOwners = v) },
+)
+
+private val LP_BOUNDING_FIELDS = listOf<TuningField<LpBoundingTuning>>(
+    intTuningField("ladder-warmup", min = 1) { t, v -> t.copy(ladderWarmup = v) },
+    intTuningField("ladder-window", min = 1) { t, v -> t.copy(ladderWindow = v) },
+    intTuningField("ladder-reprobe-base", min = 1) { t, v -> t.copy(ladderReprobeBase = v) },
+    intTuningField("ladder-reprobe-max", min = 1) { t, v -> t.copy(ladderReprobeMax = v) },
+    intTuningField("ladder-cut-cost-weight", min = 1) { t, v -> t.copy(ladderCutCostWeight = v) },
+    longTuningField("min-node-work-ops", min = 1L) { t, v -> t.copy(minNodeWorkOps = v) },
+    longTuningField("max-node-work-ops", min = 1L) { t, v -> t.copy(maxNodeWorkOps = v) },
+    longTuningField("initial-node-work-ops", min = 1L) { t, v -> t.copy(initialNodeWorkOps = v) },
+    longTuningField("size-budget-extent-factor", min = 1L) { t, v -> t.copy(sizeBudgetExtentFactor = v) },
+    doubleTuningField("work-budget-degenerate-share", min = 0.0, max = 1.0) { t, v ->
+        t.copy(workBudgetDegenerateShare = v)
+    },
+    intTuningField("work-budget-shrink-scale", min = 1) { t, v -> t.copy(workBudgetShrinkScale = v) },
+    intTuningField("gated-update-limit", min = 1) { t, v -> t.copy(gatedUpdateLimit = v) },
+    longTuningField("sparse-lp-max-work", min = 0L) { t, v -> t.copy(sparseLpMaxWork = v) },
+    longTuningField("sparse-lp-max-factor-entries", min = 0L) { t, v -> t.copy(sparseLpMaxFactorEntries = v) },
+    longTuningField("sparse-lp-max-factor-work", min = 0L) { t, v -> t.copy(sparseLpMaxFactorWork = v) },
+    longTuningField("sparse-lp-max-preparation-work", min = 0L) { t, v -> t.copy(sparseLpMaxPreparationWork = v) },
+    longTuningField("root-primal-guidance-bytes", min = 0L) { t, v -> t.copy(rootPrimalGuidanceBytes = v) },
+    longTuningField("root-progress-check-work", min = 0L) { t, v -> t.copy(rootProgressCheckWork = v) },
+    intTuningField("gomory-cuts-per-round", min = 0) { t, v -> t.copy(gomoryCutsPerRound = v) },
+    intTuningField("search-cut-rounds", min = 0) { t, v -> t.copy(searchCutRounds = v) },
+    intTuningField("min-row-generation-batch", min = 1) { t, v -> t.copy(minRowGenerationBatch = v) },
+    longTuningField("max-proof-row-bytes", min = 0L) { t, v -> t.copy(maxProofRowBytes = v) },
+    intTuningField("lp-nogood-pool-default-cap", min = 0) { t, v -> t.copy(lpNogoodPoolDefaultCap = v) },
+    intTuningField("shave-max-iters", min = 0) { t, v -> t.copy(shaveMaxIters = v) },
+    intTuningField("obbt-max-vars", min = 0) { t, v -> t.copy(obbtMaxVars = v) },
+    longTuningField("lp-harvest-max-relaxation-cost", min = 0L) { t, v -> t.copy(lpHarvestMaxRelaxationCost = v) },
+    longTuningField("min-component-cells", min = 0L) { t, v -> t.copy(minComponentCells = v) },
+    longTuningField("max-component-bytes", min = 0L) { t, v -> t.copy(maxComponentBytes = v) },
+    intTuningField("max-reuse-components", min = 0) { t, v -> t.copy(maxReuseComponents = v) },
+    longTuningField("max-component-preparation-work", min = 0L) { t, v -> t.copy(maxComponentPreparationWork = v) },
+    intTuningField("component-ladder-window", min = 1) { t, v -> t.copy(componentLadderWindow = v) },
+    intTuningField("component-checks-per-offer", min = 1) { t, v -> t.copy(componentChecksPerOffer = v) },
+    longTuningField("component-restoration-work-per-check", min = 0L) { t, v ->
+        t.copy(componentRestorationWorkPerCheck = v)
+    },
+    longTuningField("component-refutation-margin", min = 0L) { t, v -> t.copy(componentRefutationMargin = v) },
+    intTuningField("max-proof-components", min = 0) { t, v -> t.copy(maxProofComponents = v) },
+    intTuningField("max-proof-dimension", min = 0) { t, v -> t.copy(maxProofDimension = v) },
+)
+
+private val LP_CUT_FIELDS = listOf<TuningField<CutTuning>>(
+    intTuningField("cut-pool-max-cuts", min = 0) { t, v -> t.copy(cutPoolMaxCuts = v) },
+    longTuningField("cut-pool-max-preparation-units", min = 0L) { t, v -> t.copy(cutPoolMaxPreparationUnits = v) },
+    doubleTuningField("cut-pool-min-orthogonality", min = 0.0, max = 1.0) { t, v ->
+        t.copy(cutPoolMinOrthogonality = v)
+    },
+    doubleTuningField("cut-activity-decay", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
+        t.copy(cutActivityDecay = v)
+    },
+    intTuningField("cut-pool-max-consecutive-inactive", min = 1) { t, v -> t.copy(cutPoolMaxConsecutiveInactive = v) },
+    intTuningField("max-aggregation-rows", min = 0) { t, v -> t.copy(maxAggregationRows = v) },
+    intTuningField("max-aggregation-cuts", min = 0) { t, v -> t.copy(maxAggregationCuts = v) },
+    intTuningField("max-assignment-values", min = 0) { t, v -> t.copy(maxAssignmentValues = v) },
+    intTuningField("max-circuit-cuts", min = 0) { t, v -> t.copy(maxCircuitCuts = v) },
+    intTuningField("max-gcc-vars", min = 0) { t, v -> t.copy(maxGccVars = v) },
+    intTuningField("max-gcc-values", min = 0) { t, v -> t.copy(maxGccValues = v) },
+    intTuningField("max-implied-bound-candidates", min = 0) { t, v -> t.copy(maxImpliedBoundCandidates = v) },
+    longTuningField("max-cover-lift-capacity", min = 0L) { t, v -> t.copy(maxCoverLiftCapacity = v) },
+    intTuningField("model-cut-max-mir-rows", min = 0) { t, v -> t.copy(modelCutMaxMirRows = v) },
+    intTuningField("model-cut-max-row-width", min = 0) { t, v -> t.copy(modelCutMaxRowWidth = v) },
+    intTuningField("model-cut-max-pair-rows", min = 0) { t, v -> t.copy(modelCutMaxPairRows = v) },
+    intTuningField("model-cut-max-divisors-per-row", min = 0) { t, v -> t.copy(modelCutMaxDivisorsPerRow = v) },
+    intTuningField("model-cut-max-candidates", min = 0) { t, v -> t.copy(modelCutMaxCandidates = v) },
+    intTuningField("model-cut-max-cuts", min = 0) { t, v -> t.copy(modelCutMaxCuts = v) },
+    longTuningField("model-cut-max-int-coeff", min = 1L) { t, v -> t.copy(modelCutMaxIntCoeff = v) },
+    longTuningField("model-cut-max-int-rhs", min = 1L) { t, v -> t.copy(modelCutMaxIntRhs = v) },
+    intTuningField("model-cut-max-exact-bits", min = 1) { t, v -> t.copy(modelCutMaxExactBits = v) },
+    intTuningField("default-root-cut-rounds", min = 0) { t, v -> t.copy(defaultRootCutRounds = v) },
+    intTuningField("max-root-cuts-per-round", min = 0) { t, v -> t.copy(maxRootCutsPerRound = v) },
+    intTuningField("max-root-cuts", min = 0) { t, v -> t.copy(maxRootCuts = v) },
+    longTuningField("root-cut-work-limit", min = 0L) { t, v -> t.copy(rootCutWorkLimit = v) },
+    doubleTuningField("min-cut-efficacy", min = 0.0) { t, v -> t.copy(minCutEfficacy = v) },
+    doubleTuningField("cut-tailing-off-relative", min = 0.0) { t, v -> t.copy(cutTailingOffRelative = v) },
+    doubleTuningField(
+        "model-cut-min-fractional-part",
+        min = 0.0,
+        max = 0.5,
+        minInclusive = false,
+        maxInclusive = false,
+    ) { t, v ->
+        t.copy(modelCutMinFractionalPart = v)
+    },
+    doubleTuningField("scheduling-completion-min-gap", min = 0.0) { t, v -> t.copy(schedulingCompletionMinGap = v) },
+)
+
+private val LP_RELAXATION_FIELDS = listOf<TuningField<LpRelaxationTuning>>(
+    intTuningField("hull-compact-max-columns", min = 0) { t, v -> t.copy(hullCompactMaxColumns = v) },
+    intTuningField("hull-expanded-max-columns", min = 0) { t, v -> t.copy(hullExpandedMaxColumns = v) },
+    intTuningField("max-rlt-row", min = 0) { t, v -> t.copy(maxRltRow = v) },
+    intTuningField("max-rlt-columns", min = 0) { t, v -> t.copy(maxRltColumns = v) },
+    intTuningField("max-ti-horizon", min = 0) { t, v -> t.copy(maxTiHorizon = v) },
+    intTuningField("max-cumulative-row-tasks", min = 0) { t, v -> t.copy(maxCumulativeRowTasks = v) },
+    intTuningField("min-makespan-cover", min = 1) { t, v -> t.copy(minMakespanCover = v) },
+    intTuningField("max-makespan-vars", min = 0) { t, v -> t.copy(maxMakespanVars = v) },
+    longTuningField("makespan-link-rounds", min = 0L) { t, v -> t.copy(makespanLinkRounds = v) },
+)
+
 internal val LP_TUNING_SCHEMA: TuningSchema<LpTuning> = TuningSchema(
     engine = "lp",
-    default = LpTuning.DEFAULT,
-    fields = listOf(
-        // lp.engine (38 keys)
-        intTuningField("default-refactor-update-limit", min = 1) { t, v ->
-            t.copy(engine = t.engine.copy(defaultRefactorUpdateLimit = v))
-        },
-        doubleTuningField("refactor-relative-residual-tolerance", min = 0.0, minInclusive = false) { t, v ->
-            t.copy(engine = t.engine.copy(refactorRelativeResidualTolerance = v))
-        },
-        intTuningField("bland-stall-base", min = 0) { t, v ->
-            t.copy(engine = t.engine.copy(blandStallBase = v))
-        },
-        intTuningField("primal-refresh-interval", min = 1) { t, v ->
-            t.copy(engine = t.engine.copy(primalRefreshInterval = v))
-        },
-        intTuningField("dual-stall-threshold", min = 1) { t, v ->
-            t.copy(engine = t.engine.copy(dualStallThreshold = v))
-        },
-        intTuningField("dual-stall-relief", min = 0) { t, v ->
-            t.copy(engine = t.engine.copy(dualStallRelief = v))
-        },
-        intTuningField("theory-sample-limit", min = 1) { t, v ->
-            t.copy(engine = t.engine.copy(theorySampleLimit = v))
-        },
-        doubleTuningField("devex-weight-threshold", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-            t.copy(engine = t.engine.copy(devexWeightThreshold = v))
-        },
-        doubleTuningField("dse-min-weight", min = 0.0, minInclusive = false) { t, v ->
-            t.copy(engine = t.engine.copy(dseMinWeight = v))
-        },
-        intTuningField("dse-min-adaptive-rows", min = 1) { t, v ->
-            t.copy(engine = t.engine.copy(dseMinAdaptiveRows = v))
-        },
-        doubleTuningField("dse-max-density", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-            t.copy(engine = t.engine.copy(dseMaxDensity = v))
-        },
-        intTuningField("dse-dense-switch-count", min = 1) { t, v ->
-            t.copy(engine = t.engine.copy(dseDenseSwitchCount = v))
-        },
-        intTuningField("min-indexed-leaving-rows", min = 1) { t, v ->
-            t.copy(engine = t.engine.copy(minIndexedLeavingRows = v))
-        },
-        doubleTuningField("dual-pivot-row-dense-ratio", min = 0.0, minInclusive = false) { t, v ->
-            t.copy(engine = t.engine.copy(dualPivotRowDenseRatio = v))
-        },
-        doubleTuningField("min-crash-pivot-ratio", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-            t.copy(engine = t.engine.copy(minCrashPivotRatio = v))
-        },
-        doubleTuningField("artificial-bound-factor", min = 1.0, minInclusive = false) { t, v ->
-            t.copy(engine = t.engine.copy(artificialBoundFactor = v))
-        },
-        doubleTuningField("artificial-bound-floor", min = 0.0, minInclusive = false) { t, v ->
-            t.copy(engine = t.engine.copy(artificialBoundFloor = v))
-        },
-        doubleTuningField("artificial-bound-ceiling", min = 0.0, minInclusive = false) { t, v ->
-            t.copy(engine = t.engine.copy(artificialBoundCeiling = v))
-        },
-        intTuningField("perturbation-max-rounds", min = 0) { t, v ->
-            t.copy(engine = t.engine.copy(perturbationMaxRounds = v))
-        },
-        doubleTuningField("perturbation-base-scale", min = 0.0, minInclusive = false) { t, v ->
-            t.copy(engine = t.engine.copy(perturbationBaseScale = v))
-        },
-        doubleTuningField("perturbation-max-heal-ratio", min = 0.0, minInclusive = false) { t, v ->
-            t.copy(engine = t.engine.copy(perturbationMaxHealRatio = v))
-        },
-        doubleTuningField("exact-dual-budget-fraction", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-            t.copy(engine = t.engine.copy(exactDualBudgetFraction = v))
-        },
-        intTuningField("cleanup-pivots", min = 0) { t, v ->
-            t.copy(engine = t.engine.copy(cleanupPivots = v))
-        },
-        intTuningField("exact-dual-first-attempt-bits", min = 1) { t, v ->
-            t.copy(engine = t.engine.copy(exactDualFirstAttemptBits = v))
-        },
-        intTuningField("exact-dual-precision-margin", min = 0) { t, v ->
-            t.copy(engine = t.engine.copy(exactDualPrecisionMargin = v))
-        },
-        intTuningField("exact-dual-min-gain-bits", min = 1) { t, v ->
-            t.copy(engine = t.engine.copy(exactDualMinGainBits = v))
-        },
-        intTuningField("exact-dual-stall-steps", min = 1) { t, v ->
-            t.copy(engine = t.engine.copy(exactDualStallSteps = v))
-        },
-        longTuningField("reconstruction-max-denominator", min = 1L) { t, v ->
-            t.copy(engine = t.engine.copy(reconstructionMaxDenominator = v))
-        },
-        intTuningField("reconstruction-floor-bits", min = 1, max = 60) { t, v ->
-            t.copy(engine = t.engine.copy(reconstructionFloorBits = v))
-        },
-        intTuningField("open-pivot-max-cells", min = 0) { t, v ->
-            t.copy(engine = t.engine.copy(openPivotMaxCells = v))
-        },
-        intTuningField("max-point-repairs", min = 0) { t, v ->
-            t.copy(engine = t.engine.copy(maxPointRepairs = v))
-        },
-        intTuningField("max-point-repair-candidates", min = 0) { t, v ->
-            t.copy(engine = t.engine.copy(maxPointRepairCandidates = v))
-        },
-        intTuningField("sparse-point-recovery-min-rows", min = 0) { t, v ->
-            t.copy(engine = t.engine.copy(sparsePointRecoveryMinRows = v))
-        },
-        intTuningField("default-dual-scale-bits", min = 0, max = MAX_DUAL_SCALE_BITS) { t, v ->
-            t.copy(engine = t.engine.copy(defaultDualScaleBits = v))
-        },
-        intTuningField("max-exact-farkas-folds", min = 0) { t, v ->
-            t.copy(engine = t.engine.copy(maxExactFarkasFolds = v))
-        },
-        doubleTuningField("tableau-min-violation", min = 0.0, minInclusive = false) { t, v ->
-            t.copy(engine = t.engine.copy(tableauMinViolation = v))
-        },
-        intTuningField("max-tableau-cut-divisors", min = 0) { t, v ->
-            t.copy(engine = t.engine.copy(maxTableauCutDivisors = v))
-        },
-        longTuningField("max-component-deduction-cache-bytes", min = 0L) { t, v ->
-            t.copy(engine = t.engine.copy(maxComponentDeductionCacheBytes = v))
-        },
-        intTuningField("max-unadmitted-component-owners", min = 1) { t, v ->
-            t.copy(engine = t.engine.copy(maxUnadmittedComponentOwners = v))
-        },
-        // lp (8 keys)
+    fields = listOf<TuningField<LpTuning>>(
         intTuningField("obbt-max-lp-rows", min = 0) { t, v -> t.copy(obbtMaxLpRows = v) },
         intTuningField("obbt-neighborhood-rows", min = 1) { t, v -> t.copy(obbtNeighborhoodRows = v) },
         intTuningField("fbbt-max-passes", min = 0) { t, v -> t.copy(fbbtMaxPasses = v) },
@@ -481,241 +493,10 @@ internal val LP_TUNING_SCHEMA: TuningSchema<LpTuning> = TuningSchema(
         intTuningField("max-refutation-row-terms", min = 1) { t, v -> t.copy(maxRefutationRowTerms = v) },
         longTuningField("source-lp-work-quantum", min = 1L) { t, v -> t.copy(sourceLpWorkQuantum = v) },
         intTuningField("source-lp-operations", min = 0) { t, v -> t.copy(sourceLpMaxOperations = v) },
-        // lp.bounding (37 keys)
-        intTuningField("ladder-warmup", min = 1) { t, v ->
-            t.copy(bounding = t.bounding.copy(ladderWarmup = v))
-        },
-        intTuningField("ladder-window", min = 1) { t, v ->
-            t.copy(bounding = t.bounding.copy(ladderWindow = v))
-        },
-        intTuningField("ladder-reprobe-base", min = 1) { t, v ->
-            t.copy(bounding = t.bounding.copy(ladderReprobeBase = v))
-        },
-        intTuningField("ladder-reprobe-max", min = 1) { t, v ->
-            t.copy(bounding = t.bounding.copy(ladderReprobeMax = v))
-        },
-        intTuningField("ladder-cut-cost-weight", min = 1) { t, v ->
-            t.copy(bounding = t.bounding.copy(ladderCutCostWeight = v))
-        },
-        longTuningField("min-node-work-ops", min = 1L) { t, v ->
-            t.copy(bounding = t.bounding.copy(minNodeWorkOps = v))
-        },
-        longTuningField("max-node-work-ops", min = 1L) { t, v ->
-            t.copy(bounding = t.bounding.copy(maxNodeWorkOps = v))
-        },
-        longTuningField("initial-node-work-ops", min = 1L) { t, v ->
-            t.copy(bounding = t.bounding.copy(initialNodeWorkOps = v))
-        },
-        longTuningField("size-budget-extent-factor", min = 1L) { t, v ->
-            t.copy(bounding = t.bounding.copy(sizeBudgetExtentFactor = v))
-        },
-        doubleTuningField("work-budget-degenerate-share", min = 0.0, max = 1.0) { t, v ->
-            t.copy(bounding = t.bounding.copy(workBudgetDegenerateShare = v))
-        },
-        intTuningField("work-budget-shrink-scale", min = 1) { t, v ->
-            t.copy(bounding = t.bounding.copy(workBudgetShrinkScale = v))
-        },
-        intTuningField("gated-update-limit", min = 1) { t, v ->
-            t.copy(bounding = t.bounding.copy(gatedUpdateLimit = v))
-        },
-        longTuningField("sparse-lp-max-work", min = 0L) { t, v ->
-            t.copy(bounding = t.bounding.copy(sparseLpMaxWork = v))
-        },
-        longTuningField("sparse-lp-max-factor-entries", min = 0L) { t, v ->
-            t.copy(bounding = t.bounding.copy(sparseLpMaxFactorEntries = v))
-        },
-        longTuningField("sparse-lp-max-factor-work", min = 0L) { t, v ->
-            t.copy(bounding = t.bounding.copy(sparseLpMaxFactorWork = v))
-        },
-        longTuningField("sparse-lp-max-preparation-work", min = 0L) { t, v ->
-            t.copy(bounding = t.bounding.copy(sparseLpMaxPreparationWork = v))
-        },
-        longTuningField("root-primal-guidance-bytes", min = 0L) { t, v ->
-            t.copy(bounding = t.bounding.copy(rootPrimalGuidanceBytes = v))
-        },
-        longTuningField("root-progress-check-work", min = 0L) { t, v ->
-            t.copy(bounding = t.bounding.copy(rootProgressCheckWork = v))
-        },
-        intTuningField("gomory-cuts-per-round", min = 0) { t, v ->
-            t.copy(bounding = t.bounding.copy(gomoryCutsPerRound = v))
-        },
-        intTuningField("search-cut-rounds", min = 0) { t, v ->
-            t.copy(bounding = t.bounding.copy(searchCutRounds = v))
-        },
-        intTuningField("min-row-generation-batch", min = 1) { t, v ->
-            t.copy(bounding = t.bounding.copy(minRowGenerationBatch = v))
-        },
-        longTuningField("max-proof-row-bytes", min = 0L) { t, v ->
-            t.copy(bounding = t.bounding.copy(maxProofRowBytes = v))
-        },
-        intTuningField("lp-nogood-pool-default-cap", min = 0) { t, v ->
-            t.copy(bounding = t.bounding.copy(lpNogoodPoolDefaultCap = v))
-        },
-        intTuningField("shave-max-iters", min = 0) { t, v ->
-            t.copy(bounding = t.bounding.copy(shaveMaxIters = v))
-        },
-        intTuningField("obbt-max-vars", min = 0) { t, v ->
-            t.copy(bounding = t.bounding.copy(obbtMaxVars = v))
-        },
-        longTuningField("lp-harvest-max-relaxation-cost", min = 0L) { t, v ->
-            t.copy(bounding = t.bounding.copy(lpHarvestMaxRelaxationCost = v))
-        },
-        longTuningField("min-component-cells", min = 0L) { t, v ->
-            t.copy(bounding = t.bounding.copy(minComponentCells = v))
-        },
-        longTuningField("max-component-bytes", min = 0L) { t, v ->
-            t.copy(bounding = t.bounding.copy(maxComponentBytes = v))
-        },
-        intTuningField("max-reuse-components", min = 0) { t, v ->
-            t.copy(bounding = t.bounding.copy(maxReuseComponents = v))
-        },
-        longTuningField("max-component-preparation-work", min = 0L) { t, v ->
-            t.copy(bounding = t.bounding.copy(maxComponentPreparationWork = v))
-        },
-        intTuningField("component-ladder-window", min = 1) { t, v ->
-            t.copy(bounding = t.bounding.copy(componentLadderWindow = v))
-        },
-        intTuningField("component-checks-per-offer", min = 1) { t, v ->
-            t.copy(bounding = t.bounding.copy(componentChecksPerOffer = v))
-        },
-        longTuningField("component-restoration-work-per-check", min = 0L) { t, v ->
-            t.copy(bounding = t.bounding.copy(componentRestorationWorkPerCheck = v))
-        },
-        longTuningField("component-refutation-margin", min = 0L) { t, v ->
-            t.copy(bounding = t.bounding.copy(componentRefutationMargin = v))
-        },
-        intTuningField("max-proof-components", min = 0) { t, v ->
-            t.copy(bounding = t.bounding.copy(maxProofComponents = v))
-        },
-        intTuningField("max-proof-dimension", min = 0) { t, v ->
-            t.copy(bounding = t.bounding.copy(maxProofDimension = v))
-        },
-        // lp.cut (33 keys)
-        intTuningField("cut-pool-max-cuts", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(cutPoolMaxCuts = v))
-        },
-        longTuningField("cut-pool-max-preparation-units", min = 0L) { t, v ->
-            t.copy(cut = t.cut.copy(cutPoolMaxPreparationUnits = v))
-        },
-        doubleTuningField("cut-pool-min-orthogonality", min = 0.0, max = 1.0) { t, v ->
-            t.copy(cut = t.cut.copy(cutPoolMinOrthogonality = v))
-        },
-        doubleTuningField("cut-activity-decay", min = 0.0, max = 1.0, minInclusive = false) { t, v ->
-            t.copy(cut = t.cut.copy(cutActivityDecay = v))
-        },
-        intTuningField("cut-pool-max-consecutive-inactive", min = 1) { t, v ->
-            t.copy(cut = t.cut.copy(cutPoolMaxConsecutiveInactive = v))
-        },
-        intTuningField("max-aggregation-rows", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(maxAggregationRows = v))
-        },
-        intTuningField("max-aggregation-cuts", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(maxAggregationCuts = v))
-        },
-        intTuningField("max-assignment-values", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(maxAssignmentValues = v))
-        },
-        intTuningField("max-circuit-cuts", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(maxCircuitCuts = v))
-        },
-        intTuningField("max-gcc-vars", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(maxGccVars = v))
-        },
-        intTuningField("max-gcc-values", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(maxGccValues = v))
-        },
-        intTuningField("max-implied-bound-candidates", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(maxImpliedBoundCandidates = v))
-        },
-        longTuningField("max-cover-lift-capacity", min = 0L) { t, v ->
-            t.copy(cut = t.cut.copy(maxCoverLiftCapacity = v))
-        },
-        intTuningField("model-cut-max-mir-rows", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(modelCutMaxMirRows = v))
-        },
-        intTuningField("model-cut-max-row-width", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(modelCutMaxRowWidth = v))
-        },
-        intTuningField("model-cut-max-pair-rows", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(modelCutMaxPairRows = v))
-        },
-        intTuningField("model-cut-max-divisors-per-row", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(modelCutMaxDivisorsPerRow = v))
-        },
-        intTuningField("model-cut-max-candidates", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(modelCutMaxCandidates = v))
-        },
-        intTuningField("model-cut-max-cuts", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(modelCutMaxCuts = v))
-        },
-        longTuningField("model-cut-max-int-coeff", min = 1L) { t, v ->
-            t.copy(cut = t.cut.copy(modelCutMaxIntCoeff = v))
-        },
-        longTuningField("model-cut-max-int-rhs", min = 1L) { t, v ->
-            t.copy(cut = t.cut.copy(modelCutMaxIntRhs = v))
-        },
-        intTuningField("model-cut-max-exact-bits", min = 1) { t, v ->
-            t.copy(cut = t.cut.copy(modelCutMaxExactBits = v))
-        },
-        intTuningField("default-root-cut-rounds", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(defaultRootCutRounds = v))
-        },
-        intTuningField("max-root-cuts-per-round", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(maxRootCutsPerRound = v))
-        },
-        intTuningField("max-root-cuts", min = 0) { t, v ->
-            t.copy(cut = t.cut.copy(maxRootCuts = v))
-        },
-        longTuningField("root-cut-work-limit", min = 0L) { t, v ->
-            t.copy(cut = t.cut.copy(rootCutWorkLimit = v))
-        },
-        doubleTuningField("min-cut-efficacy", min = 0.0) { t, v ->
-            t.copy(cut = t.cut.copy(minCutEfficacy = v))
-        },
-        doubleTuningField("cut-tailing-off-relative", min = 0.0) { t, v ->
-            t.copy(cut = t.cut.copy(cutTailingOffRelative = v))
-        },
-        doubleTuningField(
-            "model-cut-min-fractional-part",
-            min = 0.0,
-            max = 0.5,
-            minInclusive = false,
-            maxInclusive = false,
-        ) { t, v ->
-            t.copy(cut = t.cut.copy(modelCutMinFractionalPart = v))
-        },
-        doubleTuningField("scheduling-completion-min-gap", min = 0.0) { t, v ->
-            t.copy(cut = t.cut.copy(schedulingCompletionMinGap = v))
-        },
-        // lp.relaxation (9 keys)
-        intTuningField("hull-compact-max-columns", min = 0) { t, v ->
-            t.copy(relaxation = t.relaxation.copy(hullCompactMaxColumns = v))
-        },
-        intTuningField("hull-expanded-max-columns", min = 0) { t, v ->
-            t.copy(relaxation = t.relaxation.copy(hullExpandedMaxColumns = v))
-        },
-        intTuningField("max-rlt-row", min = 0) { t, v ->
-            t.copy(relaxation = t.relaxation.copy(maxRltRow = v))
-        },
-        intTuningField("max-rlt-columns", min = 0) { t, v ->
-            t.copy(relaxation = t.relaxation.copy(maxRltColumns = v))
-        },
-        intTuningField("max-ti-horizon", min = 0) { t, v ->
-            t.copy(relaxation = t.relaxation.copy(maxTiHorizon = v))
-        },
-        intTuningField("max-cumulative-row-tasks", min = 0) { t, v ->
-            t.copy(relaxation = t.relaxation.copy(maxCumulativeRowTasks = v))
-        },
-        intTuningField("min-makespan-cover", min = 1) { t, v ->
-            t.copy(relaxation = t.relaxation.copy(minMakespanCover = v))
-        },
-        intTuningField("max-makespan-vars", min = 0) { t, v ->
-            t.copy(relaxation = t.relaxation.copy(maxMakespanVars = v))
-        },
-        longTuningField("makespan-link-rounds", min = 0L) { t, v ->
-            t.copy(relaxation = t.relaxation.copy(makespanLinkRounds = v))
-        },
-    ),
+    ) + LP_ENGINE_FIELDS.within(LpTuning::engine) { t, v -> t.copy(engine = v) } +
+        LP_BOUNDING_FIELDS.within(LpTuning::bounding) { t, v -> t.copy(bounding = v) } +
+        LP_CUT_FIELDS.within(LpTuning::cut) { t, v -> t.copy(cut = v) } +
+        LP_RELAXATION_FIELDS.within(LpTuning::relaxation) { t, v -> t.copy(relaxation = v) },
 )
 
 // Immutable bundle of per-engine tuning structs parsed once from internal `--tune` overrides.
@@ -734,24 +515,27 @@ internal data class EngineTuning(
     companion object {
         val DEFAULT: EngineTuning = EngineTuning()
 
-        internal val engines: Set<String> = setOf(
-            BNB_TUNING_SCHEMA.engine,
-            PRESOLVE_TUNING_SCHEMA.engine,
-            LOCALSEARCH_TUNING_SCHEMA.engine,
-            BACKTRACK_TUNING_SCHEMA.engine,
-            LP_TUNING_SCHEMA.engine,
-            PORTFOLIO_TUNING_SCHEMA.engine,
+        // Applies one `key=value` override of an engine to its struct in the bundle.
+        private val sections: Map<String, (EngineTuning, String, String) -> EngineTuning> = mapOf(
+            section(BNB_TUNING_SCHEMA, EngineTuning::bnb) { t, v -> t.copy(bnb = v) },
+            section(PRESOLVE_TUNING_SCHEMA, EngineTuning::presolve) { t, v -> t.copy(presolve = v) },
+            section(LOCALSEARCH_TUNING_SCHEMA, EngineTuning::localSearch) { t, v -> t.copy(localSearch = v) },
+            section(BACKTRACK_TUNING_SCHEMA, EngineTuning::backtrack) { t, v -> t.copy(backtrack = v) },
+            section(LP_TUNING_SCHEMA, EngineTuning::lp) { t, v -> t.copy(lp = v) },
+            section(PORTFOLIO_TUNING_SCHEMA, EngineTuning::portfolio) { t, v -> t.copy(portfolio = v) },
         )
+
+        private fun <T> section(
+            schema: TuningSchema<T>,
+            read: (EngineTuning) -> T,
+            write: (EngineTuning, T) -> EngineTuning,
+        ): Pair<String, (EngineTuning, String, String) -> EngineTuning> =
+            schema.engine to { tuning, key, raw -> write(tuning, schema.apply(read(tuning), key, raw)) }
 
         fun parse(overrides: List<String>): EngineTuning {
             if (overrides.isEmpty()) return DEFAULT
             val seen = HashSet<String>(overrides.size * 2)
-            var bnb = BnbTuning.DEFAULT
-            var presolve = PresolveTuning.DEFAULT
-            var localSearch = LocalSearchTuning.DEFAULT
-            var backtrack = BacktrackTuning.DEFAULT
-            var lp = LpTuning.DEFAULT
-            var portfolio = PortfolioTuning.DEFAULT
+            var tuning = DEFAULT
             for (raw in overrides) {
                 val eq = raw.indexOf('=')
                 if (eq <= 0 || eq == raw.lastIndex) {
@@ -771,31 +555,14 @@ internal data class EngineTuning(
                 if (!seen.add(lhs)) {
                     pipelineConfigError("duplicate tuning override `$lhs`")
                 }
-                when (engine) {
-                    BNB_TUNING_SCHEMA.engine -> bnb = BNB_TUNING_SCHEMA.apply(bnb, key, value)
-                    PRESOLVE_TUNING_SCHEMA.engine -> presolve = PRESOLVE_TUNING_SCHEMA.apply(presolve, key, value)
-                    LOCALSEARCH_TUNING_SCHEMA.engine ->
-                        localSearch = LOCALSEARCH_TUNING_SCHEMA.apply(localSearch, key, value)
-                    BACKTRACK_TUNING_SCHEMA.engine ->
-                        backtrack = BACKTRACK_TUNING_SCHEMA.apply(backtrack, key, value)
-                    LP_TUNING_SCHEMA.engine -> lp = LP_TUNING_SCHEMA.apply(lp, key, value)
-                    PORTFOLIO_TUNING_SCHEMA.engine ->
-                        portfolio = PORTFOLIO_TUNING_SCHEMA.apply(portfolio, key, value)
-                    else -> pipelineConfigError(
-                        "unknown tuning engine `$engine`; valid engines: ${engines.sorted().joinToString()}",
-                    )
-                }
+                val update = sections[engine] ?: pipelineConfigError(
+                    "unknown tuning engine `$engine`; valid engines: ${sections.keys.sorted().joinToString()}",
+                )
+                tuning = update(tuning, key, value)
             }
-            validateLp(lp)
-            validatePortfolio(portfolio)
-            return EngineTuning(
-                bnb = bnb,
-                presolve = presolve,
-                localSearch = localSearch,
-                backtrack = backtrack,
-                lp = lp,
-                portfolio = portfolio,
-            )
+            validateLp(tuning.lp)
+            validatePortfolio(tuning.portfolio)
+            return tuning
         }
 
         private fun validatePortfolio(portfolio: PortfolioTuning) {

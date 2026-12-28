@@ -32,23 +32,14 @@ internal class PowerPropagator(private val base: Int, private val exponent: Int,
             powerPreimage(lo, hi, exponent, output.min, output.max) { state.work++ }
         }
         if (supported.isEmpty()) return false
-        val baseMin = supported.minOf { it.first }
-        val baseMax = supported.maxOf { it.second }
-        if (baseMin > input.min || baseMax < input.max) {
-            val p = premises()
-            if (baseMin > input.min && !state.tightenIntMin(base, baseMin, p)) return false
-            if (baseMax < state.intDomains[base].max && !state.tightenIntMax(base, baseMax, p)) return false
+        if (!tightenRange(state, base, supported.minOf { it.first }, supported.maxOf { it.second }) { premises() }) {
+            return false
         }
         val narrowed = state.intDomains[base]
         val first = saturatedIntegerPower(narrowed.min, exponent)
         val last = saturatedIntegerPower(narrowed.max, exponent)
         val lower = if (exponent and 1 == 0 && narrowed.min <= 0 && narrowed.max >= 0) 0L else minOf(first, last)
-        val upper = maxOf(first, last)
-        if (lower > output.min || upper < output.max) {
-            val p = premises()
-            if (lower > output.min && !state.tightenIntMin(result, lower, p)) return false
-            if (upper < state.intDomains[result].max && !state.tightenIntMax(result, upper, p)) return false
-        }
+        if (!tightenRange(state, result, lower, maxOf(first, last)) { premises() }) return false
         val span = state.intDomains[base].spanOrNull(POWER_FILTER_LIMIT)
         val values = span?.let { LongArray(it.size) { i -> it.valueAt(i) } }
         if (values != null) for (i in 0 until values.size) {

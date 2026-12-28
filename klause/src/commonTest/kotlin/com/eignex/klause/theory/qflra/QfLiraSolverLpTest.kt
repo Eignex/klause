@@ -3,6 +3,8 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntBounds
+import com.eignex.klause.ir.IntegerConstants
+import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
@@ -10,6 +12,7 @@ import com.eignex.klause.ir.RealConstants
 import com.eignex.klause.ir.RealConsts
 import com.eignex.klause.ir.TaggedLinearRow
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.constsOf
 import com.eignex.klause.lp.engine.ExactBasisLimits
 import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpCertificationPolicy
@@ -41,6 +44,7 @@ import com.eignex.klause.solver.plan.componentPlan
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
 import com.eignex.klause.solver.search.RegisteredTheoryDecision
+import com.eignex.klause.solver.search.SearchAtomPremise
 import com.eignex.klause.solver.search.SearchAtomRegistry
 import com.eignex.klause.solver.search.SearchConflictResolution
 import com.eignex.klause.solver.search.SearchDecision
@@ -794,6 +798,90 @@ class QfLiraSolverLpTest {
         IntBounds.fromModelBounds(longArrayOf(0), longArrayOf(1), null, null),
         Linear(intArrayOf(2), intArrayOf(0), LinearOp.LE, 1),
     )
+
+    @Test
+    fun `published integer bounds survive deferred assertion and retraction across siblings`() {
+        val source = intProblem(
+            openBounds(2),
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 8),
+            Linear.reified(Lit.make(1, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 2),
+            Linear.reified(Lit.make(2, true), intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
+            numBoolVars = 3,
+        )
+        ExactLiraSearchComponent(source).use { component ->
+            component.useIncrementalSourceRows()
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(3))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+
+            // Level 1 publishes x0 >= 3 while no arithmetic row is active, deferring LP assertion.
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.IntAtLeast(0, 3L)))
+            // Level 2 tightens x0 >= 7 and activates x0 <= 8, asserting x0 >= 7 at LP depth 2.
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.IntAtLeast(0, 7L)))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+
+            // Retracting to level 1 drops x0 >= 7 from LP and restores x0 >= 3 on the search trail.
+            session.popTo(1)
+            val conflict = assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertNotNull(conflict.explanation)
+
+            // Retracting to level 0 drops x0 >= 3, making x0 <= 2 feasible with x0 == x1 <= 2.
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            val solved = assertIs<SearchResult.Satisfied>(session.solve(3))
+            val values = assertNotNull(solved.model.valueOf(component.assignmentKey)).ints
+            assertTrue(values[0] <= bigIntOf(2L))
+            assertEquals(values[0], values[1])
+        }
+    }
+
+    @Test
+    fun `self published index guard bounds tighten LP and remain consistent across push pop`() {
+        val guard = Linear(intArrayOf(1), intArrayOf(0), LinearOp.GE, 0).withLinearForm(
+            LinearForm.Disjunction(
+                listOf(
+                    TaggedLinearRow(
+                        intArrayOf(Term.ofIntVar(0)),
+                        IntegerConstants(constsOf(longArrayOf(1L)), 0L),
+                        LinearOp.NE,
+                    ),
+                    TaggedLinearRow(
+                        intArrayOf(Term.ofIntVar(1)),
+                        IntegerConstants(constsOf(longArrayOf(1L)), 10L),
+                        LinearOp.GE,
+                    ),
+                ),
+            ),
+        )
+        val source = intProblem(
+            IntBounds.fromModelBounds(longArrayOf(0L, 0L), longArrayOf(1L, 5L), null, null),
+            guard,
+            Linear.reified(Lit.make(0, true), intArrayOf(1), intArrayOf(0), LinearOp.LE, 0),
+            numBoolVars = 1,
+        )
+        ExactLiraSearchComponent(source).use { component ->
+            component.useIncrementalSourceRows()
+            val session = SearchSession(listOf(component), atoms = SearchAtomRegistry(1))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertIs<ComponentResult.Consistent>(
+                session.publish(SearchDecision.IntAtLeast(0, 0L), SearchAtomPremise.All(emptyList())),
+            )
+            assertIs<ComponentResult.Consistent>(
+                session.publish(SearchDecision.IntAtMost(0, 1L), SearchAtomPremise.All(emptyList())),
+            )
+
+            // Partial linear propagation sees x1 <= 5 < 10 and publishes x0 >= 1 itself.
+            assertIs<ComponentResult.Consistent>(session.propagate())
+            assertEquals(1L, session.intLowerBound(0))
+            assertIs<ComponentResult.Conflict>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            session.popTo(0)
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, false))))
+            val solved = assertIs<SearchResult.Satisfied>(session.solve(1))
+            val values = assertNotNull(solved.model.valueOf(component.assignmentKey)).ints
+            assertEquals(BIG_ONE, values[0])
+        }
+    }
 }
 
 internal class TrackingLpFactory(

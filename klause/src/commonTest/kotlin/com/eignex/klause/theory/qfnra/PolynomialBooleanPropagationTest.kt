@@ -3,6 +3,7 @@ package com.eignex.klause.theory.qfnra
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.FALSE
 import com.eignex.klause.theory.qfnra.PolynomialFormula.Companion.TRUE
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
@@ -136,5 +137,51 @@ class PolynomialBooleanPropagationTest {
         assertTrue(sat.solveBoolean())
         assertEquals(TRUE, sat.value(3))
         assertFalse(unsat.solveBoolean())
+    }
+
+    @Test
+    fun `standalone Boolean CDCL deduplicates large repeated junction children within bounded work`() {
+        val count = 10
+        val repeats = 200
+        val nodes = ArrayList<FormulaNode>(count + 1)
+        for (i in 0 until count) nodes.add(FormulaNode.BooleanVariable(i))
+        val children = IntArray(count * repeats) { it % count }
+        nodes.add(FormulaNode.Junction(children = children, conjunction = true))
+        var spent = 0L
+        val control = ExecutionControl({ spent >= 6_000L }, WorkMeter { spent += it })
+        val propagation = PolynomialBooleanPropagation(nodes, root = count, arithmetic = PolynomialArithmetic(control))
+
+        assertTrue(propagation.solveBoolean())
+        for (i in 0 until count) assertEquals(TRUE, propagation.value(i))
+    }
+
+    @Test
+    fun `cooperative cancellation interrupts clause construction on repeated junction children`() {
+        val count = 10
+        val repeats = 500
+        val nodes = ArrayList<FormulaNode>(count + 1)
+        for (i in 0 until count) nodes.add(FormulaNode.BooleanVariable(i))
+        val children = IntArray(count * repeats) { it % count }
+        nodes.add(FormulaNode.Junction(children = children, conjunction = true))
+        var spent = 0L
+        val control = ExecutionControl({ spent >= 500L }, WorkMeter { spent += it })
+        val propagation = PolynomialBooleanPropagation(nodes, root = count, arithmetic = PolynomialArithmetic(control))
+
+        assertFailsWith<PolynomialInterrupted> {
+            propagation.solveBoolean()
+        }
+    }
+
+    @Test
+    fun `tautological opposite polarity literals in base clauses are ignored`() {
+        val nodes = listOf(
+            FormulaNode.BooleanVariable(0),
+            FormulaNode.Junction(children = intArrayOf(0, 1), conjunction = false),
+        )
+        val propagation = PolynomialBooleanPropagation(nodes, root = 1, arithmetic = PolynomialArithmetic())
+
+        assertTrue(propagation.solveBoolean())
+        assertEquals(TRUE, propagation.value(1))
+        assertEquals(FALSE, propagation.value(0))
     }
 }

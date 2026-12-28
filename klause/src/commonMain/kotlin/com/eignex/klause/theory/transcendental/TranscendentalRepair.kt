@@ -11,6 +11,7 @@ import com.eignex.klause.ir.TranscendentalFunction
 import com.eignex.klause.util.ExactRealExpression
 import com.eignex.klause.util.ExactRealFunction
 import com.eignex.klause.util.ExactRealValue
+import com.eignex.klause.util.IdentityKey
 import com.eignex.util.numbers.BigFraction
 
 internal fun repairTranscendentalCandidate(
@@ -116,12 +117,12 @@ internal fun TranscendentalFormula.requiredAtoms(
 
 private fun references(expression: TranscendentalExpression, id: Int, arithmetic: ExactRealArithmetic): Boolean {
     val pending = ArrayDeque<Any>()
-    val visited = HashSet<TranscendentalNodeIdentity>()
+    val visited = HashSet<IdentityKey>()
     pending.addLast(expression)
     while (pending.isNotEmpty()) {
         arithmetic.transcendental.step()
         val node = pending.removeLast()
-        if (!visited.add(TranscendentalNodeIdentity(node))) continue
+        if (!visited.add(IdentityKey(node))) continue
         when (node) {
             is TranscendentalExpression.Variable -> if (node.id.index == id) return true
             is TranscendentalExpression.Function -> pending.addLast(node.argument)

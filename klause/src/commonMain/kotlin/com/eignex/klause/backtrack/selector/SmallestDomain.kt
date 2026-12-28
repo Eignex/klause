@@ -12,5 +12,5 @@ object SmallestDomain : VariableSelector {
     override fun fresh() = this
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? =
-        pickByDomainMetric(session, maximize = false, boolScore = 2L) { it.valueCount }
+        session.highestOpenVariable(boolScore = { 2L.inv() }) { session.intDomain(it).valueCount.inv() }
 }

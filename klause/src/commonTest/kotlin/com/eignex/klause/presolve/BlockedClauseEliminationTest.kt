@@ -91,7 +91,7 @@ class BlockedClauseEliminationTest {
         val problem = Problem(42, 0, emptyArray(), clauses)
         val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
         val cursor = matrix.newCursor()
-        val resume = BceResumeState()
+        val resume = SweepResume()
 
         val firstBudget = PresolveBudget(200L)
         val first = BlockedClauseElimination.eliminateOnMatrix(
@@ -127,7 +127,7 @@ class BlockedClauseEliminationTest {
         for (step in 1..20) {
             val matrix = assertNotNull(PresolveMatrixCodec.load(problem, foldSingleVar = false))
             val cursor = matrix.newCursor()
-            val resume = BceResumeState()
+            val resume = SweepResume()
             val budget = PresolveBudget(full.spent() * step / 21)
             val first = BlockedClauseElimination.eliminateOnMatrix(
                 matrix, cursor, control = budget.orSpent(ExecutionControl.Never), resume = resume,

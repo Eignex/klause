@@ -11,6 +11,7 @@ import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarRemap
 import com.eignex.klause.ir.WideConstants
 import com.eignex.klause.ir.WideConsts
+import com.eignex.klause.ir.intDigitCodes
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -36,21 +37,14 @@ internal class ExactSearchRow private constructor(
     )
 
     override fun remap(mapping: VarRemap): Factor = ExactSearchRow(
-        IntArray(size) { k ->
-            val ref = refs[k]
-            when {
-                Term.isInt(ref) -> Term.ofIntVar(mapping.int(Term.intVar(ref)))
-                Term.isReal(ref) -> Term.ofRealVar(mapping.real(Term.realVar(ref)))
-                else -> Term.ofLit(mapping.lit(Term.lit(ref)))
-            }
-        }, coefficients, rhs, relation, strict,
+        IntArray(size) { Term.remap(refs[it], mapping) }, coefficients, rhs, relation, strict,
     )
 
     override fun structuralKey(): StructuralKey = StructuralKey.of(FactorKind.EXACT_SEARCH_ROW) {
         ints(refs)
         enum(relation)
         bool(strict)
-        for (value in coefficients + rhs) ints(value.toString().map { it.code }.toIntArray())
+        for (value in coefficients + rhs) ints(intDigitCodes(value))
     }
 
     companion object {

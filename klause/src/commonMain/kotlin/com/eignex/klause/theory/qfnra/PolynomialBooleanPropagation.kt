@@ -70,6 +70,7 @@ internal class PolynomialBooleanPropagation(
     private var atomScanCursor = 0
     private var conflicts = 0L
 
+    // Positive stamps mark even literals (and polarity-agnostic visits); negative stamps mark odd literals.
     private val dedupSeen = IntArray(nodes.size)
     private var dedupStamp = 0
     private val dedupScratch = IntArrayList()
@@ -158,7 +159,7 @@ internal class PolynomialBooleanPropagation(
 
     fun witnessed(index: Int): Boolean = checkNotNull(witnesses).witnessed(index)
 
-    fun initialize(): Boolean {
+    fun initialize(): Boolean = arithmetic.execution.operation {
         if (trackWitnesses) buildWitnessTracker()
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()
@@ -171,9 +172,9 @@ internal class PolynomialBooleanPropagation(
         }
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()
-            if (!encodeNode(index, node)) return false
+            if (!encodeNode(index, node)) return@operation false
         }
-        return assign(root, TRUE)
+        assign(root, TRUE)
     }
 
     // Constant predicates have the same truth at every point.
@@ -481,7 +482,6 @@ internal class PolynomialBooleanPropagation(
 
     private fun enterLevel(decision: SearchDecision) {
         trail.enter(decision)
-        learning.onEnterLevel()
     }
 
     private fun assignInternal(node: Int, value: Int, kind: Byte, clauseId: Int) {
@@ -554,13 +554,21 @@ internal class PolynomialBooleanPropagation(
         val identity = TRUE - decisive
         val children = node.children
         if (children.isEmpty()) return assign(index, identity)
-        val longClause = IntArray(children.size + 1)
-        longClause[0] = lit(index, identity)
+        val stamp = nextDedupStamp()
+        val buffer = IntArray(children.size + 1)
+        buffer[0] = lit(index, identity)
+        var uniqueCount = 0
         for (i in children.indices) {
             arithmetic.step()
             val child = children[i]
+            if (dedupSeen[child] == stamp) continue
+            dedupSeen[child] = stamp
+            buffer[++uniqueCount] = lit(child, decisive)
+        }
+        val longClause = if (uniqueCount == children.size) buffer else buffer.copyOf(uniqueCount + 1)
+        for (i in 1..uniqueCount) {
+            val child = longClause[i] ushr 1
             if (!addBaseClause(intArrayOf(lit(index, decisive), lit(child, identity)))) return false
-            longClause[i + 1] = lit(child, decisive)
         }
         return addBaseClause(longClause)
     }
@@ -572,16 +580,11 @@ internal class PolynomialBooleanPropagation(
             arithmetic.step()
             val l = raw[i]
             val v = l ushr 1
-            if (dedupSeen[v] == stamp) {
-                for (j in 0 until dedupScratch.size) {
-                    if ((dedupScratch[j] ushr 1) == v) {
-                        if (dedupScratch[j] != l) return true
-                        break
-                    }
-                }
-                continue
-            }
-            dedupSeen[v] = stamp
+            val signedStamp = if ((l and 1) == 0) stamp else -stamp
+            val seen = dedupSeen[v]
+            if (seen == signedStamp) continue
+            if (seen == -signedStamp) return true
+            dedupSeen[v] = signedStamp
             dedupScratch.add(l)
         }
         return when (dedupScratch.size) {

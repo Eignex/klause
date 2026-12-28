@@ -70,7 +70,7 @@ internal fun analyzeSmtBindingUsage(
                     active[name]?.lastOrNull()?.let { it.uses++ }
                 }
                 is SExpr.SList -> {
-                    val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+                    val head = node.headText
                     when {
                         head == "let" && node.items.size == 3 && node.items[1] is SExpr.SList -> {
                             val pairs = (node.items[1] as SExpr.SList).items
@@ -136,7 +136,7 @@ internal fun analyzeSmtBindingUsage(
 internal fun isTrivialSmtValue(expression: SExpr): Boolean = when (expression) {
     is SExpr.Atom -> true
     is SExpr.SList -> {
-        val head = (expression.items.firstOrNull() as? SExpr.Atom)?.text
+        val head = expression.headText
         when {
             head == "_" && expression.items.size == 3 -> {
                 val numeral = (expression.items[1] as? SExpr.Atom)?.text?.let(::polynomialSymbol)
@@ -164,7 +164,7 @@ internal fun smtLiteralKey(expression: SExpr): String? = when (expression) {
         }
     }
     is SExpr.SList -> {
-        val head = (expression.items.firstOrNull() as? SExpr.Atom)?.text
+        val head = expression.headText
         when {
             head == "_" && expression.items.size == 3 -> {
                 val numeral = (expression.items[1] as? SExpr.Atom)?.text?.let(::polynomialSymbol)
@@ -196,37 +196,21 @@ private fun parseUnsignedBase(digits: String, radix: Int): BigInt {
     return acc
 }
 
-internal fun smtSortContainsArray(root: SmtSort, step: () -> Unit): Boolean {
-    val pending = ArrayDeque<SmtSort>()
-    pending.addLast(root)
-    while (pending.isNotEmpty()) {
-        step()
-        when (val sort = pending.removeLast()) {
-            is SmtSort.Array -> return true
-            is SmtSort.Uninterpreted -> for (arg in sort.arguments) pending.addLast(arg)
-            else -> Unit
-        }
-    }
-    return false
-}
+internal fun smtSortContainsArray(root: SmtSort, step: () -> Unit): Boolean = root.anyPart(step) { it is SmtSort.Array }
 
-internal fun smtSortContainsAnyNamed(root: SmtSort, names: Set<String>, step: () -> Unit): Boolean {
-    if (names.isEmpty()) return false
+internal fun smtSortContainsAnyNamed(root: SmtSort, names: Set<String>, step: () -> Unit): Boolean =
+    names.isNotEmpty() && root.anyPart(step) {
+        it is SmtSort.Uninterpreted && polynomialSymbol(it.name) in names
+    }
+
+private inline fun SmtSort.anyPart(step: () -> Unit, holds: (SmtSort) -> Boolean): Boolean {
     val pending = ArrayDeque<SmtSort>()
-    pending.addLast(root)
+    pending.addLast(this)
     while (pending.isNotEmpty()) {
         step()
-        when (val sort = pending.removeLast()) {
-            is SmtSort.Array -> {
-                pending.addLast(sort.index)
-                pending.addLast(sort.element)
-            }
-            is SmtSort.Uninterpreted -> {
-                if (polynomialSymbol(sort.name) in names) return true
-                for (arg in sort.arguments) pending.addLast(arg)
-            }
-            else -> Unit
-        }
+        val sort = pending.removeLast()
+        if (holds(sort)) return true
+        pending.addAll(sort.children())
     }
     return false
 }

@@ -42,6 +42,9 @@ import com.eignex.klause.util.ScanMeter
 // What setup selected for a source. The route executors dispatch on it; callers outside the module read only the
 // reporting properties of `PreparedSourceInvocation`.
 internal sealed interface SourceProblemRoute {
+    // Absent when preparation declined or refuted the source.
+    val preparedPlan: PreparedSourcePlan? get() = null
+
     // Polynomial completion of real constraints beside any finite factors of the source. `objective` is the original
     // affine source objective, or null for satisfaction or a quadratic objective.
     data class Polynomial(
@@ -50,17 +53,17 @@ internal sealed interface SourceProblemRoute {
         val objective: LinearObjective? = null,
         val maximize: Boolean = false,
     ) : SourceProblemRoute {
-        val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
+        override val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
     }
 
     // Integer polynomial search over the original, possibly open, integer declarations.
     class IntegerPolynomial(val request: NonlinearIntegerTheoryRequest) : SourceProblemRoute {
-        val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
+        override val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
     }
 
     // Exact real functions over their original domains and declarations.
     class Functions(val request: TranscendentalTheoryRequest) : SourceProblemRoute {
-        val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
+        override val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
     }
 
     // A source whose preparation was interrupted or that no route accepts, with the reason it stays undecided.
@@ -74,12 +77,12 @@ internal sealed interface SourceProblemRoute {
     data class Finite(
         val problem: Problem,
         val componentPlan: ComponentPlan,
-        val preparedPlan: PreparedSourcePlan = problem.prepareExecutionPlan(preferFinite = true),
+        override val preparedPlan: PreparedSourcePlan = problem.prepareExecutionPlan(preferFinite = true),
     ) : SourceProblemRoute
 
     // A supported open source model with its selected theory request.
     data class OpenTheory(val request: OpenTheoryRequest) : SourceProblemRoute {
-        val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
+        override val preparedPlan: PreparedSourcePlan get() = request.preparedPlan
     }
 
     // An open source model for which no complete route exists. `unplaceable` names the column and factor that prevented
@@ -87,7 +90,7 @@ internal sealed interface SourceProblemRoute {
     data class UnsupportedOpen(
         val unplaceable: UnplaceableColumn?,
         val problem: Problem,
-        val preparedPlan: PreparedSourcePlan = problem.prepareExecutionPlan(),
+        override val preparedPlan: PreparedSourcePlan = problem.prepareExecutionPlan(),
     ) : SourceProblemRoute
 
     // Bounding the model's open sides refuted it over its genuinely open ranges, so the unbounded model is `unsat` and

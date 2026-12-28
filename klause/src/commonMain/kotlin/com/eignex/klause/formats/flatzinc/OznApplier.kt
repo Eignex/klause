@@ -60,13 +60,8 @@ class OznApplier(oznSource: String) {
         value.toLongOrNull() ?: throw OznParseException("integer binding outside signed 64-bit range: $value"),
     )
 
-    private fun setBindingFrom(layout: SetVarLayout, sample: FlatZincValues): OznValue.SetV {
-        val present = ArrayList<Long>()
-        for (i in layout.elements.indices) {
-            if (sample.boolValue(layout.indicatorBoolIds[i])) present.add(layout.elements[i].toLong())
-        }
-        return OznValue.SetV(present.toLongArray())
-    }
+    private fun setBindingFrom(layout: SetVarLayout, sample: FlatZincValues): OznValue.SetV =
+        OznValue.SetV(sample.members(layout).map { it.toLong() }.toLongArray())
 
     private fun setParamValue(name: String, set: FlatZincIntSet): OznValue =
         if (set.intervalCount == 1 && set.starts[0] < set.ends[0]) {

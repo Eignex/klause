@@ -1,7 +1,6 @@
 package com.eignex.klause.util
 
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.runtime.identityHash
 
 /** Real analytic functions with exact real arguments; log requires a positive argument. */
 enum class ExactRealFunction {
@@ -117,17 +116,11 @@ class ExactRealValue internal constructor(
     val rational: BigFraction? get() = algebraic?.rational
 }
 
-// Identity key avoids recursive data-class hashing on deeply nested exact-real expressions.
-internal class ExactRealNodeIdentity(private val node: ExactRealExpression) {
-    override fun hashCode(): Int = identityHash(node)
-    override fun equals(other: Any?): Boolean = other is ExactRealNodeIdentity && node === other.node
-}
-
 // Bottom-up evaluation that computes each expression object once; `combine` receives the operand values in order.
 internal inline fun <V> ExactRealExpression.evaluate(
     step: () -> Unit,
     combine: (ExactRealExpression, List<V>) -> V,
-): V = HashMap<ExactRealNodeIdentity, V>().postOrder(this, ::ExactRealNodeIdentity, step, { it.children() }, combine)
+): V = HashMap<IdentityKey, V>().postOrder(this, ::IdentityKey, step, { it.children() }, combine)
 
 internal fun ExactRealExpression.children(): List<ExactRealExpression> = when (this) {
     is ExactRealExpression.Function -> listOf(argument)

@@ -7,6 +7,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Term
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.minus
@@ -46,16 +47,21 @@ internal fun LinearRow.numericalRow(): NumericalLinearRow? {
             c
         }
     }
-    var scale = adjustedBound.abs()
-    for (c in coeffs) {
+    return normalizedRow(coeffs, adjustedBound)
+}
+
+// Scales an integral row to unit magnitude, or null when a value has no finite nonzero double.
+internal fun normalizedRow(coefficients: Array<BigInt>, bound: BigInt): NumericalLinearRow? {
+    var scale = bound.abs()
+    for (c in coefficients) {
         val magnitude = c.abs()
         if (magnitude > scale) scale = magnitude
     }
     if (scale < BIG_ONE) scale = BIG_ONE
-    val coefficients = List(size) { BigFraction.of(coeffs[it], scale) }
-    val rhs = BigFraction.of(adjustedBound, scale)
-    if (!rhs.projectsToDouble() || coefficients.any { !it.projectsToDouble() }) return null
-    return NumericalLinearRow(coefficients, rhs)
+    val scaled = coefficients.map { BigFraction.of(it, scale) }
+    val rhs = BigFraction.of(bound, scale)
+    if (!rhs.projectsToDouble() || scaled.any { !it.projectsToDouble() }) return null
+    return NumericalLinearRow(scaled, rhs)
 }
 
 internal fun BigFraction.projectsToDouble(): Boolean {

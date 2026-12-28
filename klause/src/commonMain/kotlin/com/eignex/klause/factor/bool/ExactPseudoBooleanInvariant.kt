@@ -54,12 +54,7 @@ internal class ExactPseudoBooleanInvariant(
     private fun applyFlipTo(target: ExactIntSum, boolVar: Int, before: Boolean) {
         val k = index[boolVar]
         if (k < 0) return
-        val lc = body.longCoeffs
-        if (lc != null) {
-            if (before) target.subtract(lc[k]) else target.add(lc[k])
-        } else {
-            if (before) target.subtract(body.coeffs[k]) else target.add(body.coeffs[k])
-        }
+        if (before) body.subtractTerm(target, k) else body.addTerm(target, k)
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {

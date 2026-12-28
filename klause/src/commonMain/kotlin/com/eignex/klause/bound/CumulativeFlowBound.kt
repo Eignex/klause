@@ -9,7 +9,6 @@ import com.eignex.util.arrays.binarySearchLong
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
-import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.saturatedAdd
@@ -33,29 +32,8 @@ internal class CumulativeFlowBound(
         session: PropagationSession,
         cancellation: ExecutionControl,
         workBudget: Long,
-    ): SchedulingCheckResult {
-        val meter = BoundWorkMeter(cancellation, workBudget)
-        var completed = true
-        for (view in views) {
-            val infeasible = try {
-                deficit(view, session, meter) > 0L
-            } catch (_: CheckedLongOverflowException) {
-                false
-            }
-            if (meter.stopped) {
-                completed = false
-                break
-            }
-            if (infeasible) {
-                return SchedulingCheckResult(
-                    infeasible = true,
-                    completed = true,
-                    workSpent = meter.spent,
-                    explanation = { windowClause(view, session) },
-                )
-            }
-        }
-        return SchedulingCheckResult(infeasible = false, completed = completed, workSpent = meter.spent)
+    ): SchedulingCheckResult = refuteAny(views, cancellation, workBudget) { view, meter ->
+        if (deficit(view, session, meter) > 0L) ({ windowClause(view, session) }) else null
     }
 
     // `Σ Eᵢ − maxflow`: positive means infeasible; 0 whenever stopped early so an incomplete flow never prunes.

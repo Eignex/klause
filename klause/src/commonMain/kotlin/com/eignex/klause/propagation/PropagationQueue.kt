@@ -170,15 +170,7 @@ internal fun IntArrayDeque.remapFactors(remap: IntArray, refBase: Int) {
     val drained = IntArrayList(size)
     while (isNotEmpty()) drained.add(removeFirst())
     for (i in 0 until drained.size) {
-        val fid = drained[i]
-        if (fid < refBase) {
-            addLast(fid)
-        } else {
-            val idx = fid - refBase
-            if (idx < remap.size) {
-                val newLearnedIdx = remap[idx]
-                if (newLearnedIdx >= 0) addLast(refBase + newLearnedIdx)
-            }
-        }
+        val fid = remappedFactor(drained[i], remap, refBase)
+        if (fid >= 0) addLast(fid)
     }
 }

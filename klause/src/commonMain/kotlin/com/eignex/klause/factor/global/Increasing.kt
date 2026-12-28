@@ -4,15 +4,13 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.IntVars
 import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.LinearRow
-import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.hashRemappedKey
 import com.eignex.klause.ir.linearRows
-import com.eignex.klause.ir.materializeKey
 
 /**
  * `increasing(xs)` — the integer chain `xs(0) ⟨≤|<⟩ xs(1) ⟨≤|<⟩ … ⟨≤|<⟩ xs(n−1)`. [strict] selects
@@ -25,7 +23,7 @@ import com.eignex.klause.ir.materializeKey
  * The chain is Berge-acyclic, so a pairwise bounds sweep is already bounds-consistent. One factor
  * keeps the whole chain available to local search; [linearRows] still exposes the pairwise rows.
  */
-class Increasing(val xs: IntArray, val strict: Boolean) : Factor {
+class Increasing(val xs: IntArray, val strict: Boolean) : KeyedFactor(FactorKind.INCREASING) {
 
     init {
         require(xs.size >= 2) { "increasing needs at least two variables" }
@@ -38,12 +36,7 @@ class Increasing(val xs: IntArray, val strict: Boolean) : Factor {
 
     override fun remap(mapping: VarRemap): Factor = Increasing(mapping.ints(xs), strict)
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.INCREASING, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int =
-        hashRemappedKey(FactorKind.INCREASING, mapping, ::buildKey)
-
-    private fun buildKey(sink: KeySink) {
+    internal override fun buildKey(sink: KeySink) {
         sink.bool(strict)
         sink.intVars(xs)
     }

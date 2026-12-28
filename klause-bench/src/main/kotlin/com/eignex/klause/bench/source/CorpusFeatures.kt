@@ -3,6 +3,7 @@ package com.eignex.klause.bench.source
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
+import com.eignex.klause.bench.catalog.untransformed
 import com.eignex.klause.bench.metric.InstanceClassifier
 import com.eignex.lab.bench.BenchInput
 import com.eignex.lab.bench.BenchInputRoot
@@ -10,10 +11,6 @@ import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.jsonObject
 import kotlinx.serialization.json.jsonPrimitive
 import java.io.File
-import java.nio.file.Files
-import java.util.concurrent.ConcurrentHashMap
-import java.util.zip.GZIPInputStream
-import java.util.zip.GZIPOutputStream
 
 internal data class CorpusFeatureEntry(
     val path: String,
@@ -48,9 +45,7 @@ internal object CommittedCorpusFeatures {
     const val DIRECTORY = "klause-bench/corpus-features"
     private const val HEADER = "path\tstructure\tlogic\tthemes"
 
-    private data class CacheKey(val path: String, val modified: Long, val bytes: Long)
-
-    private val cache = ConcurrentHashMap<CacheKey, CorpusFeatureTable>()
+    private val tables = CommittedTables<CorpusFeatureTable>(DIRECTORY)
 
     private val FORMAT_BY_EXTENSION = mapOf(
         "mzn" to Format.MINIZINC,
@@ -70,39 +65,24 @@ internal object CommittedCorpusFeatures {
 
     fun includeDirPaths(id: String): List<String> = COLLECTION_INCLUDE_DIRS[id].orEmpty()
 
-    fun file(workspace: File, id: String): File = File(workspace, "$DIRECTORY/$id.tsv.gz")
-
     fun load(
         id: String,
         workspace: File? = runCatching { CorpusFetcher.workspaceRoot() }.getOrNull(),
-    ): CorpusFeatureTable? {
-        val target = workspace?.let { file(it, id) }?.takeIf { it.isFile } ?: return null
-        val key =
-            CacheKey(target.toPath().toAbsolutePath().normalize().toString(), target.lastModified(), target.length())
-        return cache.computeIfAbsent(key) {
-            val lines = GZIPInputStream(target.inputStream()).bufferedReader().use { reader -> reader.readLines() }
-            require(lines.firstOrNull() == HEADER) { "committed corpus features '$id' has no header" }
-            val entries = lines.drop(1).filter { line -> line.isNotEmpty() }.map { line ->
-                val fields = line.split('\t')
-                require(fields.size == 4) { "committed corpus features '$id' has a malformed line" }
-                val themes = fields[3].split(',').map(String::trim).filter(String::isNotEmpty).toSet()
-                CorpusFeatureEntry(fields[0], fields[1], fields[2], themes)
-            }
-            CorpusFeatureTable(id, entries)
+    ): CorpusFeatureTable? = tables.load(id, workspace) { header, rows ->
+        require(header == HEADER) { "committed corpus features '$id' has no header" }
+        val entries = rows.map { fields ->
+            require(fields.size == 4) { "committed corpus features '$id' has a malformed line" }
+            val themes = fields[3].split(',').map(String::trim).filter(String::isNotEmpty).toSet()
+            CorpusFeatureEntry(fields[0], fields[1], fields[2], themes)
         }
+        CorpusFeatureTable(id, entries)
     }
 
     fun write(table: CorpusFeatureTable, workspace: File) {
-        CorpusFiles.replace(file(workspace, table.collection), ".${table.collection}.") { pending ->
-            GZIPOutputStream(Files.newOutputStream(pending)).bufferedWriter().use { out ->
-                out.write(HEADER)
-                out.write("\n")
-                for (entry in table.entries.sortedBy { it.path }) {
-                    val themes = entry.themes.sorted().joinToString(",")
-                    out.write("${entry.path}\t${entry.structure}\t${entry.logic}\t$themes\n")
-                }
-            }
+        val rows = table.entries.sortedBy { it.path }.map { entry ->
+            "${entry.path}\t${entry.structure}\t${entry.logic}\t${entry.themes.sorted().joinToString(",")}"
         }
+        tables.write(table.collection, workspace, HEADER, rows)
     }
 
     fun lookup(
@@ -111,12 +91,11 @@ internal object CommittedCorpusFeatures {
         inputs: List<BenchInput>,
         workspace: File? = runCatching { CorpusFetcher.workspaceRoot() }.getOrNull(),
     ): CorpusFeatureEntry? {
+        val unwrapped = ref.source.untransformed()
         if (ref.source is ProblemSource.MpsRelaxation) {
-            val unwrapped = unwrapSource(ref.source)
             val relPath = (unwrapped as? ProblemSource.External)?.relPath?.let(CorpusFiles::plainPath).orEmpty()
             return CorpusFeatureEntry(relPath, "arithmetic", "LP", setOf("mp-lp"))
         }
-        val unwrapped = unwrapSource(ref.source)
         val (collectionId, relPath) = when (unwrapped) {
             is ProblemSource.External -> unwrapped.collection.id to CorpusFiles.plainPath(unwrapped.relPath)
             else -> {
@@ -132,18 +111,13 @@ internal object CommittedCorpusFeatures {
 
     fun fromCollection(id: String, collection: File): CorpusFeatureTable {
         val includeDirs = COLLECTION_INCLUDE_DIRS[id].orEmpty().map { File(collection, it) }.filter { it.isDirectory }
-        val entries = collection.walkTopDown()
-            .onEnter { it.name != ".plain" && it.name != ".git" }
-            .filter { it.isFile }
-            .sortedWith(compareBy(CorpusFiles.storedFirst) { it.relativeTo(collection).invariantSeparatorsPath })
-            .distinctBy { CorpusFiles.plainPath(it.relativeTo(collection).invariantSeparatorsPath) }
-            .mapNotNull { file ->
+        val entries = plainSources(collection, skipped = setOf(".plain", ".git"))
+            .mapNotNull { (plainPath, file) ->
                 val ext = CorpusFiles.formatExtension(file).lowercase()
                 val format = FORMAT_BY_EXTENSION[ext] ?: return@mapNotNull null
                 if (format == Format.SMTLIB && InstanceClassifier.classifyDeclared(Format.SMTLIB, id) != null) {
                     return@mapNotNull null
                 }
-                val plainPath = CorpusFiles.plainPath(file.relativeTo(collection).invariantSeparatorsPath)
                 val features = InstanceClassifier.classifyFile(format, file, includeDirs)
                 CorpusFeatureEntry(plainPath, features.structure, features.logic, features.themes)
             }
@@ -151,22 +125,12 @@ internal object CommittedCorpusFeatures {
         return CorpusFeatureTable(id, entries)
     }
 
-    private fun unwrapSource(source: ProblemSource): ProblemSource = when (source) {
-        is ProblemSource.MpsFeasibility -> unwrapSource(source.source)
-        is ProblemSource.MpsRelaxation -> unwrapSource(source.source)
-        else -> source
-    }
-
     private fun capture(cache: File, workspace: File, selection: File) {
         val rows = selection.readLines().filter { it.startsWith("{") }.map { Json.parseToJsonElement(it).jsonObject }
         require(rows.isNotEmpty()) { "source selection is empty" }
         val collections = rows.map { it.getValue("collection").jsonPrimitive.content }.distinct().sorted()
         for (id in collections) {
-            val tree = File(cache, id)
-            require(tree.isDirectory && !File(tree, CorpusStore.SELECTIVE).exists()) {
-                "corpus collection '$id' is not complete"
-            }
-            classify(id, tree, workspace)
+            classify(id, completeTree(cache, id), workspace)
         }
     }
 

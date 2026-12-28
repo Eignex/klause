@@ -2,21 +2,17 @@ package com.eignex.klause.theory.smt
 
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.NonAssertingBrancher
 import com.eignex.klause.solver.search.SearchBranchKind
-import com.eignex.klause.solver.search.SearchBranchProposal
-import com.eignex.klause.solver.search.SearchBrancher
-import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.toCheck
-import com.eignex.klause.theory.LateEntry
+import com.eignex.klause.theory.euf.ClassTerms
 import com.eignex.klause.theory.euf.CongruenceClosure
 import com.eignex.klause.theory.euf.CongruenceClosureComponent
 import com.eignex.klause.theory.euf.implyProven
-import com.eignex.klause.theory.retractLate
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
 
@@ -24,20 +20,15 @@ import com.eignex.util.collections.MutableLongIntMap
 internal class BitVectorDomainComponent(
     private val cc: CongruenceClosureComponent,
     private val onBoolAllocated: (Int) -> Unit,
-) : SearchComponent,
-    SearchBrancher,
-    SearchBranchProposal {
+) : NonAssertingBrancher() {
     override val branchKind: SearchBranchKind get() = SearchBranchKind.Finite
 
     private var trueLit = -1
     private val entries = ArrayList<BvEntry>()
     private val nodeToEntry = MutableIntObjectMap<BvEntry>()
-    private val repBvNode = MutableIntIntMap()
-    private val repUndoStack = ArrayList<RepUndo>()
-    private val lateNodes = ArrayList<LateBvNode>()
+    private val classNodes = ClassTerms(cc, kinds = 1)
     private val sharedEqLiterals = MutableLongIntMap()
-    private val pendingClauses = ArrayDeque<IntArray>()
-    private val pendingMerges = ArrayList<PendingBvMerge>()
+    private val pendingClauses = PendingLemmaQueue()
     private val checkByRep = MutableIntObjectMap<Pair<BvEntry, BvKey>>()
     private val checkByValue = HashMap<BvKey, BvEntry>()
     private var pendingSplit: List<SearchDecision.Bool>? = null
@@ -49,11 +40,11 @@ internal class BitVectorDomainComponent(
         if (ccListenersAttached) return
         ccListenersAttached = true
         cc.addMergeListener { absorbedRep, survivingRep ->
-            if (repBvNode.size == 0) return@addMergeListener
-            onClassMerge(absorbedRep, survivingRep, context?.decisionLevel ?: 0)
+            classNodes.merge(absorbedRep, survivingRep, context?.decisionLevel ?: 0)
         }
         cc.addRetractListener { decisionLevel ->
-            onCcRetract(decisionLevel)
+            pendingSplit = null
+            classNodes.retract(decisionLevel)
         }
     }
 
@@ -67,9 +58,7 @@ internal class BitVectorDomainComponent(
         val entry = BvEntry(ccNode, sortId, bits)
         entries.add(entry)
         nodeToEntry.put(ccNode, entry)
-        val level = context?.decisionLevel ?: 0
-        registerNodeInClass(ccNode, level)
-        if (level > 0) lateNodes.add(LateBvNode(ccNode, minSeenLevel = level))
+        classNodes.register(ccNode, kind = 0, level = context?.decisionLevel ?: 0)
         context?.requestPropagation()
     }
 
@@ -77,20 +66,9 @@ internal class BitVectorDomainComponent(
 
     fun hasPendingClauses(): Boolean = pendingClauses.isNotEmpty()
 
-    fun flushPendingClauses(ctx: SearchContext): ComponentResult {
-        while (pendingClauses.isNotEmpty()) {
-            val clause = pendingClauses.first()
-            when (val res = ctx.addLemma(SearchExplanation(clause))) {
-                ComponentResult.Consistent -> pendingClauses.removeFirst()
-                is ComponentResult.Conflict -> {
-                    pendingClauses.removeFirst()
-                    return res
-                }
-                ComponentResult.Indeterminate -> return ComponentResult.Indeterminate
-            }
-        }
-        return ComponentResult.Consistent
-    }
+    private val nothingPending: Boolean get() = pendingClauses.isEmpty() && classNodes.pendingLinks.isEmpty()
+
+    fun flushPendingClauses(ctx: SearchContext): ComponentResult = pendingClauses.flush(ctx)
 
     fun equalityLiteral(ctx: SearchContext, termA: Int, termB: Int): Int? {
         if (termA == termB) return trueLit
@@ -149,22 +127,22 @@ internal class BitVectorDomainComponent(
         newClauses: List<IntArray>,
     ) {
         if (alwaysFalse) {
-            pendingClauses.addLast(intArrayOf(eqLit xor 1))
+            pendingClauses.add(intArrayOf(eqLit xor 1))
             return
         }
         if (diffLits.size == 0) {
-            pendingClauses.addLast(intArrayOf(eqLit))
+            pendingClauses.add(intArrayOf(eqLit))
             return
         }
-        for (clause in newClauses) pendingClauses.addLast(clause)
+        for (clause in newClauses) pendingClauses.add(clause)
         val conj = IntArray(diffLits.size + 1)
         for (i in 0 until diffLits.size) {
             val d = diffLits[i]
-            pendingClauses.addLast(intArrayOf(eqLit xor 1, d))
+            pendingClauses.add(intArrayOf(eqLit xor 1, d))
             conj[i] = d xor 1
         }
         conj[diffLits.size] = eqLit
-        pendingClauses.addLast(conj)
+        pendingClauses.add(conj)
     }
 
     override fun initialize(context: SearchContext): ComponentResult {
@@ -173,22 +151,22 @@ internal class BitVectorDomainComponent(
     }
 
     override fun retract(decisionLevel: Int) {
-        pendingMerges.clear()
+        classNodes.pendingLinks.clear()
         pendingSplit = null
     }
 
     override fun onRestart(context: SearchContext) {
-        pendingMerges.clear()
+        classNodes.pendingLinks.clear()
         pendingSplit = null
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
         this.context = context
-        if (pendingClauses.isEmpty() && pendingMerges.isEmpty()) return ComponentResult.Consistent
+        if (nothingPending) return ComponentResult.Consistent
         if (context.cancelled()) return ComponentResult.Indeterminate
         val flushed = flushPendingClauses(context)
         if (flushed !is ComponentResult.Consistent) return flushed
-        val merged = drainPendingMerges(context)
+        val merged = assertClassEqualities(context)
         if (merged !is ComponentResult.Consistent) return merged
         return flushPendingClauses(context)
     }
@@ -201,25 +179,16 @@ internal class BitVectorDomainComponent(
 
     override fun check(context: SearchContext): ComponentCheck {
         this.context = context
-        if (entries.isEmpty() && pendingClauses.isEmpty() && pendingMerges.isEmpty()) return ComponentCheck.Feasible
+        if (entries.isEmpty() && nothingPending) return ComponentCheck.Feasible
         if (context.cancelled()) return ComponentCheck.Indeterminate
-        when (val flushed = flushPendingClauses(context)) {
-            ComponentResult.Consistent -> Unit
-            is ComponentResult.Conflict -> return ComponentCheck.Infeasible(flushed.explanation)
-            ComponentResult.Indeterminate -> return ComponentCheck.Indeterminate
-        }
+        val flushed = flushPendingClauses(context)
+        if (flushed !is ComponentResult.Consistent) return flushed.toCheck()
         val ccCheck = cc.check(context)
         if (ccCheck !is ComponentCheck.Feasible) return ccCheck
-        when (val merged = drainPendingMerges(context)) {
-            ComponentResult.Consistent -> Unit
-            is ComponentResult.Conflict -> return ComponentCheck.Infeasible(merged.explanation)
-            ComponentResult.Indeterminate -> return ComponentCheck.Indeterminate
-        }
-        when (val flushed = flushPendingClauses(context)) {
-            ComponentResult.Consistent -> Unit
-            is ComponentResult.Conflict -> return ComponentCheck.Infeasible(flushed.explanation)
-            ComponentResult.Indeterminate -> return ComponentCheck.Indeterminate
-        }
+        val merged = assertClassEqualities(context)
+        if (merged !is ComponentResult.Consistent) return merged.toCheck()
+        val linked = flushPendingClauses(context)
+        if (linked !is ComponentResult.Consistent) return linked.toCheck()
         if (entries.isEmpty()) return ComponentCheck.Feasible
         if (findUnassignedBit(context)) return ComponentCheck.Feasible
         if (entries.size < 2) return ComponentCheck.Feasible
@@ -322,81 +291,13 @@ internal class BitVectorDomainComponent(
         return ComponentCheck.Feasible
     }
 
-    private fun drainPendingMerges(ctx: SearchContext): ComponentResult {
-        var idx = 0
-        while (idx < pendingMerges.size) {
-            if (ctx.cancelled()) {
-                pendingMerges.clear()
-                return ComponentResult.Indeterminate
-            }
-            val merge = pendingMerges[idx++]
-            if (!cc.areEqual(merge.nodeA, merge.nodeB)) continue
-            val eqLit = equalityLiteral(ctx, merge.nodeA, merge.nodeB) ?: run {
-                pendingMerges.clear()
-                return ComponentResult.Indeterminate
-            }
+    private fun assertClassEqualities(ctx: SearchContext): ComponentResult {
+        return classNodes.assertLinks(ctx) { link ->
+            val eqLit = equalityLiteral(ctx, link.termA, link.termB) ?: return ComponentResult.Indeterminate
             val flushed = flushPendingClauses(ctx)
-            if (flushed !is ComponentResult.Consistent) {
-                pendingMerges.clear()
-                return flushed
-            }
-            val assigned = ctx.boolValue(eqLit ushr 1)
-            val positive = (eqLit and 1) == 0
-            if (assigned == positive) continue
-            val proof = cc.explainEquality(merge.nodeA, merge.nodeB) ?: continue
-            val res = ctx.implyProven(eqLit, proof, falsified = assigned != null)
-            if (res !is ComponentResult.Consistent) {
-                pendingMerges.clear()
-                return res
-            }
+            if (flushed !is ComponentResult.Consistent) return flushed
+            eqLit
         }
-        pendingMerges.clear()
-        return ComponentResult.Consistent
-    }
-
-    private fun registerNodeInClass(node: Int, level: Int) {
-        val rep = cc.representative(node)
-        val existing = repBvNode.getOrDefault(rep, -1)
-        if (existing < 0) {
-            repBvNode.put(rep, node)
-            if (level > 0) repUndoStack.add(RepUndo.Index(level, rep))
-        } else if (existing != node) {
-            pendingMerges.add(PendingBvMerge(existing, node))
-        }
-    }
-
-    private fun onClassMerge(absorbedRep: Int, survivingRep: Int, level: Int) {
-        val nodeA = repBvNode.getOrDefault(absorbedRep, -1)
-        if (nodeA < 0) return
-        val nodeB = repBvNode.getOrDefault(survivingRep, -1)
-        if (nodeB >= 0) {
-            if (nodeA != nodeB) pendingMerges.add(PendingBvMerge(nodeA, nodeB))
-            repBvNode.remove(absorbedRep)
-            repUndoStack.add(RepUndo.Merge(level, absorbedRep, survivingRep, nodeA, nodeB))
-        } else {
-            repBvNode.remove(absorbedRep)
-            repBvNode.put(survivingRep, nodeA)
-            repUndoStack.add(RepUndo.Merge(level, absorbedRep, survivingRep, nodeA, -1))
-        }
-    }
-
-    private fun onCcRetract(decisionLevel: Int) {
-        pendingMerges.clear()
-        pendingSplit = null
-        while (repUndoStack.isNotEmpty() && repUndoStack.last().level > decisionLevel) {
-            when (val undo = repUndoStack.removeAt(repUndoStack.lastIndex)) {
-                is RepUndo.Index -> repBvNode.remove(undo.rep)
-                is RepUndo.Merge -> {
-                    if (undo.previousB < 0) {
-                        repBvNode.remove(undo.repB)
-                    } else {
-                        repBvNode.put(undo.repB, undo.previousB)
-                    }
-                    repBvNode.put(undo.repA, undo.movedNode)
-                }
-            }
-        }
-        lateNodes.retractLate(decisionLevel) { registerNodeInClass(it.node, decisionLevel) }
     }
 
     private fun evalBvKey(ctx: SearchContext, entry: BvEntry): BvKey {
@@ -427,19 +328,6 @@ internal class BitVectorDomainComponent(
     }
 
     private class BvEntry(val ccNode: Int, val sortId: Int, val bits: IntArray)
-    private data class PendingBvMerge(val nodeA: Int, val nodeB: Int)
-    private class LateBvNode(val node: Int, override var minSeenLevel: Int) : LateEntry
-    private sealed interface RepUndo {
-        val level: Int
-        class Index(override val level: Int, val rep: Int) : RepUndo
-        class Merge(
-            override val level: Int,
-            val repA: Int,
-            val repB: Int,
-            val movedNode: Int,
-            val previousB: Int,
-        ) : RepUndo
-    }
 
     private sealed interface BvKey
     private data class SmallBvKey(val sortId: Int, val word: Long) : BvKey

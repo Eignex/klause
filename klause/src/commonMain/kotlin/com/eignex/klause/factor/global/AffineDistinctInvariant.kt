@@ -1,15 +1,15 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.ir.randomValue
-import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.ValueSample
+import com.eignex.klause.localsearch.forEachCandidate
 import com.eignex.klause.localsearch.movesource.PairSwap
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BigInt
@@ -19,6 +19,7 @@ import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.plus
 import com.eignex.util.numbers.toLongExact
+import kotlin.random.Random
 
 internal class AffineDistinctInvariant(private val vars: IntArray, private val offsets: List<BigInt>) : Invariant {
     private val positions = MutableIntObjectMap<IntArrayList>()
@@ -42,6 +43,7 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
     // can still produce the same key as a word-sized offset.
     private inner class Counts {
         private val words = MutableLongIntMap()
+        private val duplicateWords = LongArrayList()
         private val exact = HashMap<BigInt, Int>()
         var excess = 0
 
@@ -50,11 +52,24 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
             return words.containsKey(key)
         }
 
-        fun duplicates(): List<BigInt> {
+        fun chooseDuplicate(rng: Random): BigInt {
+            if (exact.isEmpty()) {
+                duplicateWords.clear()
+                words.forEach { key, count -> if (count > 1) duplicateWords.add(key) }
+                duplicateWords.sort()
+                return bigIntOf(duplicateWords[sampleIndex(duplicateWords.size, rng)])
+            }
             val keys = exact.filterValues { it > 1 }.keys.toMutableList()
             words.forEach { key, count -> if (count > 1) keys.add(bigIntOf(key)) }
             keys.sortWith { a, b -> a.compareTo(b) }
-            return keys
+            return keys[sampleIndex(keys.size, rng)]
+        }
+
+        private fun sampleIndex(size: Int, rng: Random): Int {
+            // Preserve the reservoir draws so the rest of a seeded repair follows the same path.
+            var selected = 0
+            for (i in 0 until size) if (rng.nextInt(i + 1) == 0) selected = i
+            return selected
         }
 
         fun change(position: Int, source: Long, delta: Int): Int {
@@ -117,9 +132,7 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
         val counts = state.refPayload[factorId] as Counts
         if (counts.excess == 0) return
-        val duplicates = counts.duplicates()
-        var selected = duplicates.first()
-        for (i in duplicates.indices) if (state.rng.nextInt(i + 1) == 0) selected = duplicates[i]
+        val selected = counts.chooseDuplicate(state.rng)
         val selectedWord = if (wordOffsets != null && selected.fitsLong()) selected.toLongExact() else null
         var occupant = -1
         var seen = 0
@@ -140,26 +153,11 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         }
         proposeSourceSwaps(state, variable, sink)
         val domain = state.rootDomains[variable]
-        val targets = LongArray(ALL_DIFFERENT_REPAIR_TARGETS)
-        var filled = 0
-        var candidates = 0
-        fun consider(source: Long) {
-            if (counts.contains(occupant, source)) return
-            candidates++
-            if (filled < targets.size) targets[filled++] = source else {
-                val slot = state.rng.nextInt(candidates)
-                if (slot < targets.size) targets[slot] = source
-            }
+        val targets = ValueSample(ALL_DIFFERENT_REPAIR_TARGETS, state.rng)
+        domain.forEachCandidate(state) { source ->
+            if (!counts.contains(occupant, source)) targets.offer(source)
         }
-        if (domain.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null) {
-            domain.values.forEach(::consider)
-        } else {
-            consider(domain.min)
-            consider(domain.max)
-            repeat(state.tuning.wideDomainDraws) { consider(domain.randomValue(state.rng)) }
-        }
-        for (i in 0 until filled) sink.addChannelingIntSet(state, variable, targets[i])
-        if (filled > 0) return
+        if (targets.propose(state, variable, sink)) return
         val current = state.assignment.intValue(variable)
         if (current < domain.max) sink.addChannelingIntSet(state, variable, domain.higher(current))
         if (current > domain.min) sink.addChannelingIntSet(state, variable, domain.lower(current))

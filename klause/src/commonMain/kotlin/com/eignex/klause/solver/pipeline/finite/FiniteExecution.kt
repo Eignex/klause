@@ -3,6 +3,7 @@ package com.eignex.klause.solver.pipeline.finite
 import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lp.bounding.LpRootPointObservation
 import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -191,16 +192,32 @@ internal fun FinitePipeline.solve(
         // exact LP context keeps deciding its leaves exactly.
         val accepted = invocation?.source?.problem
             ?: request.shape.problem.takeIf { lpSolveContext.numericalDeductions }
-        (request.toleranceCheck ?: accepted?.let { capturedRealAcceptance(it, stop) })?.let { check ->
-            FiniteSourceAcceptance(check, permitsToleranceOptimum && check.permitsToleranceOptimum(),
-                (check as? FiniteSourceAcceptance)?.objective)
+        val check = request.toleranceCheck ?: accepted?.let { capturedRealAcceptance(it, stop) }
+        check?.let {
+            val acceptance = it as? FiniteSourceAcceptance
+            FiniteSourceAcceptance(
+                it,
+                permitsToleranceOptimum && it.permitsToleranceOptimum(),
+                acceptance?.objective,
+                unscaledAccept = acceptance?.unscaledAccept,
+            )
         }
     } else {
+        val linearPermits = permitsToleranceOptimum &&
+            (request.toleranceCheck == null || request.toleranceCheck.permitsToleranceOptimum())
+        val unscaledLinear = if (linearPermits && linearSource.view.source.semantics.relaxesFeasibility &&
+            !linearSource.acceptedModelExact &&
+            linearSource.view.source.semantics.effective.feasibilityTolerance?.relative == SemanticRational.ZERO
+        ) {
+            { sample: Sample ->
+                val checked = linearSource.check(sample, stop) as? LinearSourceCheck.Accepted
+                checked != null && checked.witness.scaledRowExponents.isEmpty() &&
+                    request.toleranceCheck?.invoke(sample) != false
+            }
+        } else null
         FiniteSourceAcceptance(
             { sample -> requireNotNull(checkLinearSource)(sample, stop) },
-            permitsToleranceOptimum =
-            permitsToleranceOptimum &&
-                (request.toleranceCheck == null || request.toleranceCheck.permitsToleranceOptimum()),
+            permitsToleranceOptimum = linearPermits,
             objective = if (linearSource.view.source.objective == null) null else { sample ->
                 val checked = linearSource.check(sample, stop) as? LinearSourceCheck.Accepted
                 checked?.witness?.objective?.let { value ->
@@ -209,6 +226,7 @@ internal fun FinitePipeline.solve(
                         scaled.negated() else scaled
                 }
             },
+            unscaledAccept = unscaledLinear,
         )
     }
     val scorer = request.shape.callerObjective?.let { score ->
@@ -250,14 +268,21 @@ internal fun FinitePipeline.solve(
             onPortfolioRootPoint = onPortfolioRootPoint,
             toleranceCheck = sourceCheck?.let { check ->
                 val numerical = lpSolveContext.numericalDeductions && check.permitsToleranceOptimum()
-                FiniteSourceAcceptance({ check(preparation.reconstruct(it)) }, check.permitsToleranceOptimum(),
-                    (check as? FiniteSourceAcceptance)?.objective?.let { score ->
-                        { sample -> score(preparation.reconstruct(sample)) }
-                    }, leafToleranceModel = if (numerical) {
+                val acceptance = check as? FiniteSourceAcceptance
+                FiniteSourceAcceptance(
+                    { check(preparation.reconstruct(it)) },
+                    check.permitsToleranceOptimum(),
+                    acceptance?.objective?.let { score -> { sample -> score(preparation.reconstruct(sample)) } },
+                    leafToleranceModel = if (numerical) {
                         linearSource?.leafToleranceModel(preparation, request.shape.optimize)
-                    } else null, leafInteriorModel = if (numerical && !request.shape.optimize) {
+                    } else null,
+                    leafInteriorModel = if (numerical && !request.shape.optimize) {
                         linearSource?.leafInteriorModel(preparation)
-                    } else null)
+                    } else null,
+                    unscaledAccept = acceptance?.unscaledAccept?.let { strict ->
+                        { sample -> strict(preparation.reconstruct(sample)) }
+                    },
+                )
             },
             sourceInvocation = request.shape.sourceInvocation,
             sourceMapping = preparation.sourceMapping,

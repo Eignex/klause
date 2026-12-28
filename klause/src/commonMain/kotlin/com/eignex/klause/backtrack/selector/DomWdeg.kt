@@ -26,6 +26,7 @@ internal class DomWdeg :
     // Keyed on `wdeg(v)`; the dom(v) divider applies at pick time.
     private var tier: DecisionHeap? = null
     private var problemRef: Problem? = null
+    private var numBoolCached: Int = 0
     private val pickSkipBuffer = IntArrayList(16)
 
     // Conflict bumps that arrive before the first pick has captured the problem.
@@ -35,16 +36,27 @@ internal class DomWdeg :
 
     private fun tierFor(session: PropagationSession): DecisionHeap {
         val problem = session.problem
-        tier?.let { if (problemRef === problem) return it }
-        val numBool = problem.numBoolVars
+        val numBool = session.numBoolVars
         val numInt = problem.numIntVars
+        val existing = tier
+        if (existing != null && problemRef === problem) {
+            if (numBool == numBoolCached) return existing
+            if (numInt == 0 && numBool > numBoolCached) {
+                numBoolCached = numBool
+                return existing.grownTo(numBool).also { tier = it }
+            }
+        }
         val h = IndexedMaxHeap(numBool + numInt)
         val projection = session.projection
-        for (v in 0 until numBool) h.insert(v, projection.boolOccurrenceCount(v).toDouble())
+        for (v in 0 until minOf(numBool, problem.numBoolVars)) {
+            h.insert(v, projection.boolOccurrenceCount(v).toDouble())
+        }
+        for (v in problem.numBoolVars until numBool) h.insert(v, 0.0)
         for (v in 0 until numInt) h.insert(numBool + v, projection.intOccurrences[v].size.toDouble())
         val built = DecisionHeap(h, 0, numBool, numInt, session.branchingState)
         tier = built
         problemRef = problem
+        numBoolCached = numBool
         if (pendingBumps.size > 0) {
             val numFactors = problem.numFactors
             for (i in 0 until pendingBumps.size) {

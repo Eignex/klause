@@ -16,12 +16,8 @@ import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.IntegerConstants
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.PolynomialRealFormula
-import com.eignex.klause.ir.SourceBoolId
-import com.eignex.klause.ir.SourceIntId
-import com.eignex.klause.ir.SourceRealId
-import com.eignex.klause.lowering.polynomialRow
+import com.eignex.klause.lowering.literalFormula
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
 import com.eignex.klause.theory.qflra.exactTheoryOwnable
 
@@ -35,19 +31,14 @@ object BuiltInEncoderProvider : EncoderProvider {
         view as Clause
         val literals = view.literals.map { literal ->
             encoding.cancellation.polynomialSourceCheckpoint(1)
-            val variable = PolynomialRealFormula.BooleanVariable(SourceBoolId(Lit.variable(literal)))
-            if (Lit.isPositive(literal)) variable else PolynomialRealFormula.Not(variable)
+            literalFormula(literal)
         }
         encoding.polynomial(PolynomialRealFormula.Or(literals))
         null
     }
     private val polynomialRows = Encoder(EncoderSupport.EQUIVALENT) { view, encoding ->
         val form = checkNotNull(view.linearForm)
-        val rows = form.rows.map {
-            polynomialRow(it,
-                { id -> encoding.integer(SourceIntId(id)) },
-                { id -> encoding.real(SourceRealId(id)) }, encoding::conditional)
-        }
+        val rows = form.rows.map(encoding::polynomialRow)
         encoding.polynomial(if (form is LinearForm.Disjunction) PolynomialRealFormula.Or(rows)
         else PolynomialRealFormula.And(rows))
         null

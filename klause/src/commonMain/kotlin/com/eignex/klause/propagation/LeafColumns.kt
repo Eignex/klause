@@ -9,7 +9,7 @@ import com.eignex.util.collections.Bits
 // this. Fixing it in the model instead would be wrong: an assumption, a neighborhood pin or an enumeration may
 // still need its other value, and only the search knows which it serves.
 internal class LeafColumns(private val bools: Bits, private val ints: Bits) {
-    fun bool(v: Int): Boolean = bools.get(v)
+    fun bool(v: Int): Boolean = v < bools.size && bools.get(v)
 
     fun int(v: Int): Boolean = ints.get(v)
 

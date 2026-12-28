@@ -138,4 +138,5 @@ private fun parseScalarValue(raw: String): WitnessValue = when {
     else -> WitnessValue.Text(raw)
 }
 
-private val NUMERIC_LITERAL = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")
+// Also the numbers JSON admits.
+internal val NUMERIC_LITERAL = Regex("-?(0|[1-9][0-9]*)(\\.[0-9]+)?([eE][+-]?[0-9]+)?")

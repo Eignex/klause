@@ -6,7 +6,8 @@ import com.eignex.klause.ir.Factor
 internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     constructor(factors: Array<out Factor>, literalCount: Int) : this(NativeWatchSeed(factors, literalCount))
 
-    val literalCount: Int get() = seed.literalCount
+    var literalCount: Int = seed.literalCount
+        private set
     private val baseCount: Int get() = seed.baseCount
     private val sizes = PagedPropagationInts(literalCount)
     private val replacementPageCount = ((seed.postingCount + REPLACEMENT_MASK) ushr REPLACEMENT_SHIFT).toInt()
@@ -20,7 +21,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         var active = 0
     }
 
-    private val holderCount = ((literalCount.toLong() + TAIL_MASK) ushr TAIL_SHIFT).toInt()
+    private var holderCount = ((literalCount.toLong() + TAIL_MASK) ushr TAIL_SHIFT).toInt()
     private var contiguous: Array<ContiguousPage?>? = null
     private var contiguousPageCount = 0
     private var contiguousBytes = 0L
@@ -33,6 +34,81 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         private set
     var trimmedLists = 0L
         private set
+
+    fun growLiterals(newLiteralCount: Int) {
+        if (newLiteralCount <= literalCount) return
+        sizes.grow(newLiteralCount)
+        val oldLiteralCount = literalCount
+        val newHolderCount = ((newLiteralCount.toLong() + TAIL_MASK) ushr TAIL_SHIFT).toInt()
+        growTails(oldLiteralCount, newLiteralCount, newHolderCount)
+        growContiguous(oldLiteralCount, newLiteralCount, newHolderCount)
+        holderCount = newHolderCount
+        literalCount = newLiteralCount
+    }
+
+    private fun growTails(oldLiteralCount: Int, newLiteralCount: Int, newHolderCount: Int) {
+        val small = smallTails
+        if (small != null) {
+            if (newLiteralCount <= TAIL_SIZE) {
+                smallTails = small.copyOf(newLiteralCount)
+            } else {
+                promoteSmallTails(small, newHolderCount)
+            }
+            return
+        }
+        if (oldLiteralCount > 0) expandTailLastPage(oldLiteralCount, newLiteralCount)
+        if (newHolderCount > tailPages.size) {
+            tailPages = tailPages.copyOf(maxOf(newHolderCount, tailPages.size * 2))
+        }
+    }
+
+    private fun promoteSmallTails(small: Array<NativeWatchEntries?>, newHolderCount: Int) {
+        val pages = arrayOfNulls<TailPage>(maxOf(newHolderCount, 4))
+        val first = TailPage(TAIL_SIZE)
+        for (i in small.indices) {
+            val entry = small[i] ?: continue
+            first.entries[i] = entry
+            first.used++
+        }
+        if (first.used > 0) pages[0] = first
+        tailPages = pages
+        smallTails = null
+    }
+
+    private fun expandTailLastPage(oldLiteralCount: Int, newLiteralCount: Int) {
+        val oldLastPage = (oldLiteralCount - 1) ushr TAIL_SHIFT
+        val lastPage = tailPages[oldLastPage] ?: return
+        val targetLen = minOf(TAIL_SIZE, newLiteralCount - (oldLastPage shl TAIL_SHIFT))
+        if (targetLen <= lastPage.entries.size) return
+        val grown = TailPage(targetLen)
+        lastPage.entries.copyInto(grown.entries)
+        grown.used = lastPage.used
+        tailPages[oldLastPage] = grown
+    }
+
+    private fun growContiguous(oldLiteralCount: Int, newLiteralCount: Int, newHolderCount: Int) {
+        val directory = contiguous ?: return
+        if (oldLiteralCount > 0) {
+            val oldLastPage = (oldLiteralCount - 1) ushr TAIL_SHIFT
+            val lastPage = directory[oldLastPage]
+            if (lastPage != null) {
+                val targetLen = minOf(TAIL_SIZE, newLiteralCount - (oldLastPage shl TAIL_SHIFT))
+                if (targetLen > lastPage.entries.size) {
+                    val grown = ContiguousPage(targetLen)
+                    lastPage.entries.copyInto(grown.entries)
+                    lastPage.states.copyInto(grown.states)
+                    grown.active = lastPage.active
+                    directory[oldLastPage] = grown
+                    contiguousBytes += contiguousPageBytes(targetLen) - contiguousPageBytes(lastPage.entries.size)
+                }
+            }
+        }
+        if (newHolderCount > directory.size) {
+            val nextSize = maxOf(newHolderCount, directory.size * 2)
+            contiguous = directory.copyOf(nextSize)
+            contiguousBytes += (nextSize - directory.size).toLong() * Long.SIZE_BYTES
+        }
+    }
 
     fun borrowContiguous(lit: Int): LongArray? =
         contiguous?.get(lit ushr TAIL_SHIFT)?.entries?.get(lit and TAIL_MASK)
@@ -50,14 +126,20 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         var used = 0
     }
 
-    private val smallTails = if (literalCount <= TAIL_SIZE) arrayOfNulls<NativeWatchEntries>(literalCount) else null
-    private val tailPages: Array<TailPage?> = if (smallTails != null) emptyArray() else arrayOfNulls<TailPage>(
+    private var smallTails = if (literalCount <= TAIL_SIZE) arrayOfNulls<NativeWatchEntries>(literalCount) else null
+    private var tailPages: Array<TailPage?> = if (smallTails != null) emptyArray() else arrayOfNulls<TailPage>(
         holderCount,
     )
 
     private fun initialAt(lit: Int, offset: Int): Long {
-        val replacement = replacements[offset ushr REPLACEMENT_SHIFT]?.get(offset and REPLACEMENT_MASK) ?: 0L
-        return if (replacement == 0L) seed.posting(lit, offset) else replacement and Long.MAX_VALUE
+        val page = replacements[offset ushr REPLACEMENT_SHIFT] ?: return seed.posting(lit, offset)
+        val slot = offset and REPLACEMENT_MASK
+        val entry = page[slot]
+        if (entry != 0L) return entry and Long.MAX_VALUE
+        // A private page can retain the decoded blocker without allocating storage on a read.
+        val original = seed.posting(lit, offset)
+        page[slot] = original or Long.MIN_VALUE
+        return original
     }
 
     private fun setInitial(lit: Int, offset: Int, entry: Long) {
@@ -70,11 +152,11 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         page[offset and REPLACEMENT_MASK] = entry or Long.MIN_VALUE
     }
 
-    private fun capacity(lit: Int): Int = seed.capacity(lit)
+    private fun capacity(lit: Int): Int = if (lit < seed.literalCount) seed.capacity(lit) else 0
 
-    fun sourceStart(lit: Int): Int = seed.start(lit)
+    fun sourceStart(lit: Int): Int = if (lit < seed.literalCount) seed.start(lit) else 0
 
-    fun sourceCapacity(lit: Int, start: Int): Int = seed.start(lit + 1) - start
+    fun sourceCapacity(lit: Int, start: Int): Int = if (lit < seed.literalCount) seed.start(lit + 1) - start else 0
 
     private fun sizeAndFlags(lit: Int, capacity: Int): Int = sizes[lit] xor capacity
 
@@ -84,9 +166,11 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun size(lit: Int): Int = sizeAndFlags(lit, capacity(lit)) and Int.MAX_VALUE
 
-    fun size(lit: Int, capacity: Int): Int = sizeAndFlags(lit, capacity) and Int.MAX_VALUE
-
-    fun holdsRetired(lit: Int): Boolean = sizeAndFlags(lit, capacity(lit)) < 0 || holdsLearnedRetired(lit)
+    // A negative size requires compaction before the scan can borrow the list.
+    fun sizeForScan(lit: Int, capacity: Int = capacity(lit)): Int {
+        val size = sizeAndFlags(lit, capacity)
+        return if (size < 0 || holdsLearnedRetired(lit)) -1 else size
+    }
 
     fun markRootSourceRetired(lit: Int) {
         if (size(lit) != 0) setSizeAndFlags(lit, sizeAndFlags(lit, capacity(lit)) or Int.MIN_VALUE)
@@ -118,13 +202,16 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         sizes[lit] = (size or flags) xor capacity
     }
 
-    private fun tail(lit: Int): NativeWatchEntries? =
-        if (smallTails != null) smallTails[lit]
+    private fun tail(lit: Int): NativeWatchEntries? {
+        val small = smallTails
+        return if (small != null) small[lit]
         else tailPages[lit ushr TAIL_SHIFT]?.entries?.get(lit and TAIL_MASK)
+    }
 
     private fun installTail(lit: Int, tail: NativeWatchEntries): Long {
-        if (smallTails != null) {
-            smallTails[lit] = tail
+        val small = smallTails
+        if (small != null) {
+            small[lit] = tail
             return 1L
         }
         val index = lit ushr TAIL_SHIFT
@@ -138,8 +225,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     private fun clearTail(lit: Int) {
-        if (smallTails != null) {
-            smallTails[lit] = null
+        val small = smallTails
+        if (small != null) {
+            small[lit] = null
             return
         }
         val index = lit ushr TAIL_SHIFT
@@ -175,8 +263,9 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     operator fun set(lit: Int, index: Int, entry: Long) {
-        val offset = seed.start(lit) + index
-        if (index < capacity(lit)) {
+        val cap = capacity(lit)
+        if (index < cap) {
+            val offset = seed.start(lit) + index
             val tail = tail(lit)
             if (tail != null) {
                 if (isLearned(borrowContiguous(lit)?.get(index) ?: initialAt(lit, offset))) tail.learnedPrefixSize--
@@ -381,9 +470,11 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
         page: ContiguousPage,
         slot: Int,
     ): Long {
-        val start = seed.start(lit)
         val prefix = minOf(size, capacity)
-        for (index in 0 until prefix) setInitial(lit, start + index, flat[index])
+        if (prefix > 0) {
+            val start = seed.start(lit)
+            for (index in 0 until prefix) setInitial(lit, start + index, flat[index])
+        }
         val overflow = tail(lit)
         val credit = credit(flat.size, overflow?.postingPayloadBytes ?: 0L)
         val geometryBytes = overflow?.allocatedGeometryBytes ?: 0L
@@ -480,6 +571,7 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
     }
 
     private fun releasePrefix(lit: Int, tail: NativeWatchEntries, start: Int, end: Int) {
+        if (start >= end) return
         val base = seed.start(lit)
         val flat = borrowContiguous(lit)
         for (index in start until end) {

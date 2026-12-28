@@ -6,6 +6,7 @@ import com.eignex.klause.solution.Move
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.StopPolling
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.pollStop
@@ -45,8 +46,19 @@ internal class LocalSearchProbe(
 
     // Definition outputs are saved even when the inverse definition cannot write a value.
     private val slots = IntArrayList()
-    private val slotSet = IntHashSet()
+    internal var slotMarks: GenerationMarks? = null
+        private set
     private var savedValues: LongArray = emptyLongArray()
+
+    private fun resetSlotMarks(): GenerationMarks {
+        val marks = slotMarks
+        if (marks != null) {
+            marks.clear()
+            return marks
+        }
+        val totalSlots = problem.numBoolVars + problem.numIntVars + problem.numRealVars
+        return GenerationMarks(totalSlots).also { slotMarks = it }
+    }
 
     private val cumulativeFactors: IntArray by lazy(LazyThreadSafetyMode.NONE) {
         problem.factors.indices.filter { problem.factors[it] is Cumulative }.toIntArray()
@@ -151,66 +163,37 @@ internal class LocalSearchProbe(
         return committedObjective
     }
 
-    fun linearObjectiveDeltaBool(varId: Int, obj: LinearObjective): Double {
-        if (varId >= obj.boolWeightValues.size) return 0.0
-        objectiveDeltaSum.clear()
-        val before = if (assignment.boolValue(varId)) 1L else 0L
-        objectiveDeltaSum.addDelta(obj.boolWeightValues[varId], before, 1L - before)
-        return objectiveDeltaSum.toDouble()
-    }
-
-    fun linearObjectiveDeltaInt(varId: Int, newValue: Long, obj: LinearObjective): Double {
-        if (varId >= obj.intCoefficientValues.size) return 0.0
-        objectiveDeltaSum.clear()
-        objectiveDeltaSum.addDelta(obj.intCoefficientValues[varId], assignment.intValue(varId), newValue)
-        return objectiveDeltaSum.toDouble()
-    }
-
-    fun linearObjectiveDeltaReal(varId: Int, newValue: Double, obj: LinearObjective): Double {
-        if (varId >= obj.realCoefficientValues.size) return 0.0
-        return obj.realCoefficientValues[varId] * (newValue - assignment.realValue(varId))
-    }
-
-    fun linearObjectiveDelta(move: Move, obj: LinearObjective): Double {
+    fun linearObjectiveDelta(key: Long, operand: Long, move: Move?, obj: LinearObjective): Double {
         objectiveDeltaSum.clear()
         var realDelta = 0.0
         if (move !is Move.Compound) {
-            realDelta = addLinearObjectivePart(move, obj)
+            realDelta = addLinearObjectivePart(key, operand, obj)
             return objectiveDeltaSum.toDouble() + realDelta
         }
-        slotSet.clear()
+        val marks = resetSlotMarks()
         for (part in move.parts) {
-            if (!slotSet.add(state.slotOf(part))) return evaluate(move, obj).objectiveDelta
-            realDelta += addLinearObjectivePart(part, obj)
+            if (!marks.add(state.slotOf(part))) return evaluate(move, obj).objectiveDelta
+            realDelta += addLinearObjectivePart(MoveSink.keyOf(part), MoveSink.operandOf(part), obj)
         }
         return objectiveDeltaSum.toDouble() + realDelta
     }
 
-    private fun addLinearObjectivePart(part: Move, obj: LinearObjective): Double {
-        when (part) {
-            is Move.BoolFlip -> {
-                val v = part.varId
-                if (v < obj.boolWeightValues.size) {
-                    val before = if (assignment.boolValue(v)) 1L else 0L
-                    objectiveDeltaSum.addDelta(obj.boolWeightValues[v], before, 1L - before)
-                }
+    // Adds a discrete part to objectiveDeltaSum and returns the change of a real one.
+    private fun addLinearObjectivePart(key: Long, operand: Long, obj: LinearObjective): Double {
+        val v = MoveSink.varOf(key)
+        when {
+            MoveSink.isIntSet(key) -> if (v < obj.intCoefficientValues.size) {
+                objectiveDeltaSum.addDelta(obj.intCoefficientValues[v], assignment.intValue(v), operand)
             }
 
-            is Move.IntSet -> {
-                val v = part.varId
-                if (v < obj.intCoefficientValues.size) {
-                    objectiveDeltaSum.addDelta(obj.intCoefficientValues[v], assignment.intValue(v), part.newValue)
-                }
+            MoveSink.isRealSet(key) -> if (v < obj.realCoefficientValues.size) {
+                return obj.realCoefficientValues[v] * (Double.fromBits(operand) - assignment.realValue(v))
             }
 
-            is Move.RealSet -> {
-                val v = part.varId
-                if (v < obj.realCoefficientValues.size) {
-                    return obj.realCoefficientValues[v] * (part.newValue - assignment.realValue(v))
-                }
+            else -> if (v < obj.boolWeightValues.size) {
+                val before = if (assignment.boolValue(v)) 1L else 0L
+                objectiveDeltaSum.addDelta(obj.boolWeightValues[v], before, 1L - before)
             }
-
-            is Move.Compound -> error("nested compound move")
         }
         return 0.0
     }
@@ -219,9 +202,9 @@ internal class LocalSearchProbe(
 
     private fun saveProbeCoordinates(move: Move): IntArrayList? {
         slots.clear()
-        slotSet.clear()
+        val marks = resetSlotMarks()
         fun saveSlot(slot: Int) {
-            if (slotSet.add(slot)) slots.add(slot)
+            if (marks.add(slot)) slots.add(slot)
         }
         if (move is Move.Compound) {
             for (part in move.parts) saveSlot(state.slotOf(part))
@@ -454,7 +437,7 @@ internal class LocalSearchProbe(
         targets[cell] = value
         if (assignment.intValue(cell) == value) return true
         if (value !in state.rootDomains[cell] || !eligibility.allowsInt(cell) ||
-            problem.numBoolVars + cell in slotSet
+            problem.numBoolVars + cell in checkNotNull(slotMarks)
         ) return false
         return true
     }

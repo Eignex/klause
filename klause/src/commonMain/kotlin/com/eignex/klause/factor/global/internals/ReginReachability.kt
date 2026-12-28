@@ -1,6 +1,8 @@
 package com.eignex.klause.factor.global.internals
 
+import com.eignex.klause.propagation.PropagationState
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.MutableIntObjectMap
 
 // Reverse reachability marks exactly the nodes that can reach a free value. A forward
 // walk from any other node stays outside that set, so its marks can share the bitmap.
@@ -47,5 +49,31 @@ internal class ReginReachability(private val n: Int, total: Int) {
             }
         }
         return tail
+    }
+}
+
+// A null (root-level) Hall reason in a map that holds none.
+private val ROOT_HALL_REASON = IntArray(0)
+
+// Prunes the edges one pass finds unsupported. Every value of a strong component reaches the same variables, so a
+// component has one Hall set and one reason.
+internal class ReginHallCuts(
+    private val state: PropagationState,
+    private val vars: IntArray,
+    private val reach: ReginReachability,
+    private val adj: Array<IntArrayList>,
+    private val premises: IntArray,
+    private val mirror: ReginDeletionMirror?,
+) {
+    private val halls = MutableIntObjectMap<IntArray>()
+    private val reasons = MutableIntObjectMap<IntArray>()
+
+    // Removes `value`, node `node` of `component`, from variable `i`: null, or the variables in conflict.
+    fun exclude(i: Int, value: Long, node: Int, component: Int): IntArray? {
+        val hall = halls.getOrPut(component) { reach.hall(node, adj, vars) }
+        val cached = reasons.getOrPut(component) { hallReason(state, hall, premises) ?: ROOT_HALL_REASON }
+        val reason = if (cached === ROOT_HALL_REASON) null else cached
+        val held = state.excludeIntValue(vars[i], value, reason) && mirror?.remove(i, value, reason) != false
+        return if (held) null else hall + vars[i]
     }
 }

@@ -4,7 +4,7 @@ import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.VariableJumpInvariant
-import com.eignex.klause.localsearch.weightedNetDeltaAt
+import com.eignex.klause.localsearch.weightedNetDelta
 import com.eignex.util.collections.IntHashSet
 
 /**
@@ -150,13 +150,10 @@ class ArgminJump(
         var bestIdx = -1
         var bestDelta = 0.0
         var ties = 0
-        val primCount = candidates.primitiveCount
         for (i in 0 until total) {
-            val delta = if (i < primCount) {
-                state.weightedNetDeltaAt(candidates, i)
-            } else {
-                state.weightedNetDelta(candidates.compoundAt(i))
-            }
+            val delta = state.weightedNetDelta(
+                candidates.keyAt(i), candidates.operandAt(i), candidates.compoundOrNullAt(i),
+            )
             if (delta < bestDelta) {
                 bestDelta = delta
                 bestIdx = i
@@ -167,18 +164,11 @@ class ArgminJump(
             }
         }
         if (bestIdx < 0) return
-        if (bestIdx < primCount) {
-            when {
-                candidates.isIntSetAt(bestIdx) -> sink.addIntSet(
-                    candidates.varIdAt(bestIdx), candidates.intValueAt(bestIdx),
-                )
-                candidates.isRealSetAt(bestIdx) -> sink.addRealSet(
-                    candidates.varIdAt(bestIdx), candidates.realValueAt(bestIdx),
-                )
-                else -> sink.addBoolFlip(candidates.varIdAt(bestIdx))
-            }
+        val compound = candidates.compoundOrNullAt(bestIdx)
+        if (compound != null) {
+            sink.addCompound(compound.parts)
         } else {
-            sink.addCompound(candidates.compoundAt(bestIdx).parts)
+            sink.addPrimitive(candidates.keyAt(bestIdx), candidates.operandAt(bestIdx))
         }
     }
 

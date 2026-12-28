@@ -128,7 +128,7 @@ private class AccountingExecutionControl(val stop: ExecutionControl, owner: Exec
 private class OrExecutionControl(owner: ExecutionControl, private val other: ExecutionControl) :
     ExecutionControl(owner) {
     val predicates: Array<ExecutionControl> = combineStops(owner, other)
-    private val end = earlier(owner.deadline(), other.deadline())
+    private val end = earlierDeadline(owner.deadline(), other.deadline())
     override val admission: ArithmeticWorkSource? get() {
         val selected = super.admission ?: return null
         val identity = selected.quotaOwner ?: return selected
@@ -164,12 +164,10 @@ private class OrExecutionControl(owner: ExecutionControl, private val other: Exe
     }
 }
 
-private fun earlier(first: ComparableTimeMark?, second: ComparableTimeMark?): ComparableTimeMark? = if (first == null) {
-    second
-} else if (second == null || first <= second) {
-    first
-} else {
-    second
+internal fun earlierDeadline(first: ComparableTimeMark?, second: ComparableTimeMark?): ComparableTimeMark? = when {
+    first == null -> second
+    second == null || first <= second -> first
+    else -> second
 }
 
 private fun stopRoot(control: ExecutionControl): ExecutionControl {

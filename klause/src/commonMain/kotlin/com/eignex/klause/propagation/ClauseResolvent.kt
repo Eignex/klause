@@ -80,37 +80,32 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     }
 
     override fun addAsserting(pivot: Int) {
-        val lit = uipLit(pivot)
-        if (state.problem.numIntVars == 0) {
-            learned.add(lit)
-        } else {
-            addLearned(lit)
-        }
+        addLearned(falsifiedLit(pivot))
     }
 
-    // Every literal reaches the clause through here on mixed models, keeping `litsInLearned` exact.
+    // Every literal of a mixed model reaches the clause through here, keeping `litsInLearned` exact.
     private fun addLearned(lit: Int) {
         learned.add(lit)
-        litsInLearned.add(lit)
+        if (state.problem.numIntVars > 0) litsInLearned.add(lit)
     }
 
-    private fun uipLit(pivot: Int): Int {
-        val numBoolVars = state.problem.numBoolVars
-        return if (pivot < numBoolVars) {
-            val dense = state.assignments.denseTruth
-            val pinned = if (dense != null) {
-                val code = dense[pivot].toInt()
-                if (code == 0) error("UIP bool var $pivot unpinned")
-                code == 2
-            } else {
-                state.boolValues[pivot] ?: error("UIP bool var $pivot unpinned")
-            }
-            Lit.make(pivot, !pinned)
-        } else {
-            val atomId = pivot - numBoolVars
-            val holds = state.atomCurrentTruth(atomId) ?: error("UIP atom $atomId undetermined")
-            Lit.make(pivot, !holds)
+    // The literal of [v] the current path falsifies, or [Lit.NONE] while [v] is undetermined.
+    private fun falsifiedLitOrNone(v: Int): Int {
+        val numBoolVars = state.numBoolVars
+        val truth = state.assignments.denseTruth
+        val holds = when {
+            v >= numBoolVars -> state.atomCurrentTruth(v - numBoolVars)
+            truth == null -> state.boolValues[v]
+            truth[v] == 0.toByte() -> null
+            else -> truth[v] == 2.toByte()
         }
+        return if (holds == null) Lit.NONE else Lit.make(v, !holds)
+    }
+
+    private fun falsifiedLit(v: Int): Int {
+        val lit = falsifiedLitOrNone(v)
+        check(lit != Lit.NONE) { "conflict variable $v undetermined" }
+        return lit
     }
 
     // Current-level literals join the frontier; lower-level ones go straight to the clause.
@@ -164,7 +159,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
             resolvePureBoolSlice(data, start, end, currentLevel)
             return
         }
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         val bindingTop = state.bindingTop
         val states = varState
         for (i in start until end) pending.add(data[i])
@@ -199,15 +194,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
                 currentLevelCount++
             } else {
                 states[v] = STATE_CLOSED
-                if (v < numBoolVars) {
-                    val pinned = state.boolValues[v] ?: error("seen var $v not pinned")
-                    addLearned(Lit.make(v, !pinned))
-                } else {
-                    val atomId = v - numBoolVars
-                    val holds = state.atomCurrentTruth(atomId)
-                        ?: error("ingest atom $atomId at lower level undetermined")
-                    addLearned(Lit.make(v, !holds))
-                }
+                addLearned(falsifiedLit(v))
             }
         }
     }
@@ -217,7 +204,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     // resolved and cost the clause its literals. Resolving it where it is cited puts its premises below the
     // citing literal. A decision move gives no reason, and literals below the conflict level stay leaves.
     private fun substituteOffTrail(v: Int, currentLevel: Int): Boolean {
-        val atomId = v - state.problem.numBoolVars
+        val atomId = v - state.numBoolVars
         if (atomId >= state.atoms.intVar.size || state.atoms.lvl[atomId] >= 0) return false
         if (substituted.contains(v)) return true
         if (graph.levelOf(v) != currentLevel) return false
@@ -229,24 +216,11 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     }
 
     override fun drainFrontier() {
-        val numBoolVars = state.problem.numBoolVars
         val states = varState
-        val pureBool = state.problem.numIntVars == 0
         for (v in 0 until universe) {
             if (states[v] != STATE_FRONTIER) continue
-            val lit: Int = if (v < numBoolVars) {
-                val pinned = state.boolValues[v] ?: continue
-                Lit.make(v, !pinned)
-            } else {
-                val atomId = v - numBoolVars
-                val holds = state.atomCurrentTruth(atomId) ?: continue
-                Lit.make(v, !holds)
-            }
-            if (pureBool) {
-                learned.add(lit)
-            } else if (!litsInLearned.contains(lit)) {
-                addLearned(lit)
-            }
+            val lit = falsifiedLitOrNone(v)
+            if (lit != Lit.NONE && !litsInLearned.contains(lit)) addLearned(lit)
         }
     }
 

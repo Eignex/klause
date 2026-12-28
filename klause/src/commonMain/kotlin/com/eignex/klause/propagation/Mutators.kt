@@ -262,11 +262,7 @@ internal fun PropagationState.excludeIntValueImpl(v: Int, value: Long, anteceden
     val d = intDomains[v]
     if (value !in d) return true
     if (d.min == d.max && d.min == value) {
-        recordConflictLevels(intLevel[v], currentLevel)
-        seedConflictFactor(intMinReason[v])
-        seedConflictFactor(intMaxReason[v])
-        seedConflictFactor(currentFactor)
-        return false
+        return emptiedDomain(v)
     }
     // An unexplained edge exclusion is the bound move past the value, so the moved bound stays the unexplained
     // premise, as for an unexplained tightening. Citing the prior bound alone would claim the move follows from that
@@ -302,27 +298,10 @@ internal fun PropagationState.excludeIntValueImpl(v: Int, value: Long, anteceden
         newDomain.max != d.max -> antecedentsAcrossHoles(v, (newDomain.max + 1) until value, antNear)
         else -> antecedents
     }
-    intDomains[v] = newDomain
-    noteLearnedUse(currentFactor)
-    intLevel[v] = maxOf(intLevel[v], currentLevel)
+    val moved = commitDomain(v, newDomain, antMin = ant, antMax = ant)
     // Only an interior carve needs the hole record; a bound move stamps each crossed literal's trail slot.
-    if (newDomain.min == d.min && newDomain.max == d.max) pushHoleHist(v, value, currentLevel, antecedents)
-    if (newDomain.min != d.min) {
-        intMinLevel[v] = currentLevel
-        intMinReason[v] = currentFactor
-        intMinAntecedents[v] = ant
-    }
-    if (newDomain.max != d.max) {
-        intMaxLevel[v] = currentLevel
-        intMaxReason[v] = currentFactor
-        intMaxAntecedents[v] = ant
-    }
-    val kindBit = when {
-        newDomain.min != d.min -> IntEvent.LB_RAISED_BIT
-        newDomain.max != d.max -> IntEvent.UB_LOWERED_BIT
-        else -> IntEvent.VALUE_REMOVED_BIT
-    }
-    markIntDirty(v, kindBit)
+    if (moved == 0) pushHoleHist(v, value, currentLevel, antecedents)
+    markIntDirty(v, if (moved == 0) IntEvent.VALUE_REMOVED_BIT else moved)
     when {
         newDomain.min != d.min ->
             propagateAtomsForVar(
@@ -387,11 +366,7 @@ internal fun PropagationState.excludeIntValues(v: Int, values: LongArray, antece
     val d = intDomains[v]
     val newDomain = d.excludeValues(values)
     if (newDomain == null) { // exclusions emptied the domain
-        recordConflictLevels(intLevel[v], currentLevel)
-        seedConflictFactor(intMinReason[v])
-        seedConflictFactor(intMaxReason[v])
-        seedConflictFactor(currentFactor)
-        return false
+        return emptiedDomain(v)
     }
     if (newDomain === d) return true // nothing present was excluded
     val newMin = newDomain.min
@@ -437,24 +412,9 @@ internal fun PropagationState.excludeIntValues(v: Int, values: LongArray, antece
 
     if (undoLogging) logIntChange(v) // one record restores the full prior domain + bound atoms
 
-    intDomains[v] = newDomain
-    noteLearnedUse(currentFactor)
-    intLevel[v] = maxOf(intLevel[v], currentLevel)
-    if (newMin != d.min) {
-        intMinLevel[v] = currentLevel
-        intMinReason[v] = currentFactor
-        intMinAntecedents[v] = antMin
-    }
-    if (newMax != d.max) {
-        intMaxLevel[v] = currentLevel
-        intMaxReason[v] = currentFactor
-        intMaxAntecedents[v] = antMax
-    }
+    val moved = commitDomain(v, newDomain, antMin, antMax)
     // Raise every kind that occurred: a missing bit drops a typed-event advisor's wake.
-    var kindMask = 0
-    if (newMin != d.min) kindMask = kindMask or IntEvent.LB_RAISED_BIT
-    if (newMax != d.max) kindMask = kindMask or IntEvent.UB_LOWERED_BIT
-    if (interior != null) kindMask = kindMask or IntEvent.VALUE_REMOVED_BIT
+    val kindMask = if (interior != null) moved or IntEvent.VALUE_REMOVED_BIT else moved
     val history = boundHistory
     completeDomainMutation(interior?.size ?: 0, { i ->
         history.recordHole(v, requireNotNull(interior)[i], currentLevel, antecedents, undo.size, undoLogging)
@@ -486,9 +446,7 @@ internal fun PropagationState.excludeInteriorIntValues(
         reasons.add(antecedents(value))
     }
     if (undoLogging) logIntChange(v)
-    intDomains[v] = newDomain
-    noteLearnedUse(currentFactor)
-    intLevel[v] = maxOf(intLevel[v], currentLevel)
+    commitDomain(v, newDomain, antMin = null, antMax = null)
     if (currentFactor >= 0) propagations += interior.size
     val history = boundHistory
     completeDomainMutation(interior.size, { i ->
@@ -499,6 +457,41 @@ internal fun PropagationState.excludeInteriorIntValues(
         propagateAtomsForExclusionBatch(v, d.min, d.max, null, null, interior, null)
     }
     return true
+}
+
+// Installs `domain` with the current factor as the author of each moved endpoint, and returns the endpoint event bits.
+private fun PropagationState.commitDomain(
+    v: Int,
+    domain: IntDomain,
+    antMin: IntArray?,
+    antMax: IntArray?,
+): Int {
+    val before = intDomains[v]
+    intDomains[v] = domain
+    noteLearnedUse(currentFactor)
+    intLevel[v] = maxOf(intLevel[v], currentLevel)
+    var moved = 0
+    if (domain.min != before.min) {
+        intMinLevel[v] = currentLevel
+        intMinReason[v] = currentFactor
+        intMinAntecedents[v] = antMin
+        moved = moved or IntEvent.LB_RAISED_BIT
+    }
+    if (domain.max != before.max) {
+        intMaxLevel[v] = currentLevel
+        intMaxReason[v] = currentFactor
+        intMaxAntecedents[v] = antMax
+        moved = moved or IntEvent.UB_LOWERED_BIT
+    }
+    return moved
+}
+
+private fun PropagationState.emptiedDomain(v: Int): Boolean {
+    recordConflictLevels(intLevel[v], currentLevel)
+    seedConflictFactor(intMinReason[v])
+    seedConflictFactor(intMaxReason[v])
+    seedConflictFactor(currentFactor)
+    return false
 }
 
 internal fun PropagationState.seedConflictFactor(fid: Int) {
@@ -528,11 +521,7 @@ internal fun PropagationState.restrictIntToSurvivors(
         kept++
     }
     if (kept == 0) { // the restriction empties the domain
-        recordConflictLevels(intLevel[v], currentLevel)
-        seedConflictFactor(intMinReason[v])
-        seedConflictFactor(intMaxReason[v])
-        seedConflictFactor(currentFactor)
-        return false
+        return emptiedDomain(v)
     }
     // A domain with more values than the survivor list can hold is never fully covered by it.
     if (kept == d.spanOrNull()?.size) return true // survivors already cover every live value
@@ -559,23 +548,7 @@ internal fun PropagationState.restrictIntToSurvivors(
     }
     if (undoLogging) logIntChange(v) // one record restores the full prior domain + bound atoms
     boundHistory.recordSurvivorRestriction(this, v, d, newDomain, survivors, antecedents)
-    intDomains[v] = newDomain
-    noteLearnedUse(currentFactor)
-    intLevel[v] = maxOf(intLevel[v], currentLevel)
-    var kindMask = IntEvent.VALUE_REMOVED_BIT
-    if (newDomain.min != oldMin) {
-        intMinLevel[v] = currentLevel
-        intMinReason[v] = currentFactor
-        intMinAntecedents[v] = antMin
-        kindMask = kindMask or IntEvent.LB_RAISED_BIT
-    }
-    if (newDomain.max != oldMax) {
-        intMaxLevel[v] = currentLevel
-        intMaxReason[v] = currentFactor
-        intMaxAntecedents[v] = antMax
-        kindMask = kindMask or IntEvent.UB_LOWERED_BIT
-    }
-    markIntDirty(v, kindMask)
+    markIntDirty(v, commitDomain(v, newDomain, antMin, antMax) or IntEvent.VALUE_REMOVED_BIT)
     propagateAtomsForSetRestriction(v, d, antMin, antMax, antecedents)
     return true
 }

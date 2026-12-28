@@ -8,7 +8,6 @@ import com.eignex.klause.lp.bounding.LpNodeOverhead
 import com.eignex.klause.lp.bounding.LpRootPointDisposition
 import com.eignex.klause.lp.bounding.LpRootPointStage
 import com.eignex.klause.lp.bounding.LpRounding
-import com.eignex.klause.lp.bounding.MutableExecutionControl
 import com.eignex.klause.lp.bounding.PendingRootSolve
 import com.eignex.klause.lp.bounding.RootComponentRounding
 import com.eignex.klause.lp.bounding.RootRoundingStage
@@ -40,6 +39,7 @@ import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.CheckedLongOverflowException
 import kotlin.time.TimeMark

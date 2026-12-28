@@ -31,6 +31,7 @@ internal class CongruenceClosure {
     private val proofEdgeQ = IntArrayList()
 
     private val lcaMarks = GenerationMarks(16)
+    private var lcaInUse = false
 
     private val pendingA = IntArrayList()
     private val pendingB = IntArrayList()
@@ -39,14 +40,12 @@ internal class CongruenceClosure {
     private val pendingQ = IntArrayList()
     private var pendingHead = 0
 
-    private val undoKind = IntArrayList()
     private val undoLevel = IntArrayList()
     private val undoRepA = IntArrayList()
     private val undoRepB = IntArrayList()
-    private val undoOldClassSizeB = IntArrayList()
-    private val undoOldUseSizeB = IntArrayList()
     private val undoInsertedStart = IntArrayList()
     private val undoProofStart = IntArrayList()
+    private val undoColumns = arrayOf(undoLevel, undoRepA, undoRepB, undoInsertedStart, undoProofStart)
     private val trailInsertedSigKeys = LongArrayList()
     private val trailProofNodes = IntArrayList()
     private val lateApps = ArrayList<LateApp>()
@@ -120,6 +119,11 @@ internal class CongruenceClosure {
         currentLevel = level
     }
 
+    // Keep representative ids unboxed on the per-merge callback.
+    fun interface MergeHandler {
+        operator fun invoke(absorbedRep: Int, survivingRep: Int): Boolean
+    }
+
     /**
      * Process all pending direct and congruence merges, invoking [onMerge] for each class merge
      * `(absorbedRep, survivingRep)` and stopping early if [onMerge] returns `false` or [cancelled] fires.
@@ -127,7 +131,7 @@ internal class CongruenceClosure {
     fun propagate(
         charge: (Long) -> Unit,
         cancelled: () -> Boolean,
-        onMerge: (absorbedRep: Int, survivingRep: Int) -> Boolean,
+        onMerge: MergeHandler,
     ): Boolean {
         var steps = 0
         var pendingCharge = 0L
@@ -168,14 +172,12 @@ internal class CongruenceClosure {
                 val proofStart = trailProofNodes.size
                 addProofEdge(u, v, lit, p, q)
                 val membersB = classMembers[repB]
-                val oldClassSizeB = membersB.size
                 for (i in 0 until membersA.size) {
                     val member = membersA[i]
                     rep[member] = repB
                     membersB.add(member)
                 }
                 val usesB = useList[repB]
-                val oldUseSizeB = usesB.size
                 // Every old signature here contains repA. Only current representatives can be
                 // queried, so those entries stay dormant until undo restores repA and its uses.
                 val insertedStart = trailInsertedSigKeys.size
@@ -193,12 +195,9 @@ internal class CongruenceClosure {
                         usesB.add(app)
                     }
                 }
-                undoKind.add(UNDO_MERGE)
                 undoLevel.add(currentLevel)
                 undoRepA.add(repA)
                 undoRepB.add(repB)
-                undoOldClassSizeB.add(oldClassSizeB)
-                undoOldUseSizeB.add(oldUseSizeB)
                 undoInsertedStart.add(insertedStart)
                 undoProofStart.add(proofStart)
                 if (!onMerge(repA, repB)) {
@@ -217,25 +216,18 @@ internal class CongruenceClosure {
         require(targetLevel in 0..currentLevel) { "invalid retract level $targetLevel (current $currentLevel)" }
         clearPending()
         if (targetLevel == currentLevel) return
-        var top = undoKind.size - 1
+        var top = undoLevel.size - 1
         while (top >= 0 && undoLevel[top] > targetLevel) {
-            if (undoKind[top] == UNDO_MERGE) {
-                undoMerge(top)
-            } else {
+            if (undoProofStart[top] == NO_PROOF_EDGE) {
                 undoAppIndex(top)
+            } else {
+                undoMerge(top)
             }
             top--
         }
         val newSize = top + 1
-        if (newSize < undoKind.size) {
-            undoKind.truncateTo(newSize)
-            undoLevel.truncateTo(newSize)
-            undoRepA.truncateTo(newSize)
-            undoRepB.truncateTo(newSize)
-            undoOldClassSizeB.truncateTo(newSize)
-            undoOldUseSizeB.truncateTo(newSize)
-            undoInsertedStart.truncateTo(newSize)
-            undoProofStart.truncateTo(newSize)
+        if (newSize < undoLevel.size) {
+            for (column in undoColumns) column.truncateTo(newSize)
         }
         currentLevel = targetLevel
         lateApps.retractLate(targetLevel) { indexAppAtLevel(it.node, targetLevel) }
@@ -287,14 +279,11 @@ internal class CongruenceClosure {
             if (level > 0) trailInsertedSigKeys.add(sig)
         }
         if (level > 0) {
-            undoKind.add(UNDO_APP_INDEX)
             undoLevel.add(level)
             undoRepA.add(rl)
             undoRepB.add(if (rr != rl) rr else -1)
-            undoOldClassSizeB.add(0)
-            undoOldUseSizeB.add(0)
             undoInsertedStart.add(insertedStart)
-            undoProofStart.add(trailProofNodes.size)
+            undoProofStart.add(NO_PROOF_EDGE)
         }
     }
 
@@ -315,15 +304,20 @@ internal class CongruenceClosure {
 
     private fun undoMerge(index: Int) {
         val insertedStart = undoInsertedStart[index]
+        // Later app indexes and merges have already unwound. Each inserted signature appended one
+        // use, and the absorbed class still holds exactly the members appended to the survivor.
+        val inserted = trailInsertedSigKeys.size - insertedStart
         for (i in trailInsertedSigKeys.size - 1 downTo insertedStart) {
             signatureTable.remove(trailInsertedSigKeys[i])
         }
         trailInsertedSigKeys.truncateTo(insertedStart)
         val repA = undoRepA[index]
         val repB = undoRepB[index]
-        useList[repB].truncateTo(undoOldUseSizeB[index])
-        classMembers[repB].truncateTo(undoOldClassSizeB[index])
+        val usesB = useList[repB]
+        usesB.truncateTo(usesB.size - inserted)
+        val membersB = classMembers[repB]
         val membersA = classMembers[repA]
+        membersB.truncateTo(membersB.size - membersA.size)
         for (i in 0 until membersA.size) {
             rep[membersA[i]] = repA
         }
@@ -340,53 +334,63 @@ internal class CongruenceClosure {
         for (i in trailProofNodes.size - 1 downTo start + 1) {
             val child = trailProofNodes[i]
             val prev = trailProofNodes[i - 1]
-            proofParent[child] = prev
-            proofEdgeLiteral[child] = proofEdgeLiteral[prev]
-            proofEdgeP[child] = proofEdgeP[prev]
-            proofEdgeQ[child] = proofEdgeQ[prev]
+            setProofEdge(child, prev, proofEdgeLiteral[prev], proofEdgeP[prev], proofEdgeQ[prev])
         }
-        proofParent[u] = v
-        proofEdgeLiteral[u] = literal
-        proofEdgeP[u] = p
-        proofEdgeQ[u] = q
+        setProofEdge(u, v, literal, p, q)
+    }
+
+    private fun setProofEdge(node: Int, parent: Int, literal: Int, p: Int, q: Int) {
+        proofParent[node] = parent
+        proofEdgeLiteral[node] = literal
+        proofEdgeP[node] = p
+        proofEdgeQ[node] = q
     }
 
     private fun undoProofEdge(start: Int) {
         val end = trailProofNodes.size
-        val u = trailProofNodes[start]
-        proofParent[u] = -1
-        proofEdgeLiteral[u] = -1
-        proofEdgeP[u] = -1
-        proofEdgeQ[u] = -1
         for (i in start until end - 1) {
             val prev = trailProofNodes[i]
             val child = trailProofNodes[i + 1]
-            proofParent[prev] = child
-            proofEdgeLiteral[prev] = proofEdgeLiteral[child]
-            proofEdgeP[prev] = proofEdgeP[child]
-            proofEdgeQ[prev] = proofEdgeQ[child]
+            setProofEdge(prev, child, proofEdgeLiteral[child], proofEdgeP[child], proofEdgeQ[child])
         }
         val oldRoot = trailProofNodes[end - 1]
-        proofParent[oldRoot] = -1
-        proofEdgeLiteral[oldRoot] = -1
-        proofEdgeP[oldRoot] = -1
-        proofEdgeQ[oldRoot] = -1
+        setProofEdge(oldRoot, -1, -1, -1, -1)
         trailProofNodes.truncateTo(start)
     }
 
     private fun lowestCommonAncestor(x: Int, y: Int, charge: (Long) -> Unit): Int {
-        lcaMarks.ensureCapacity(nodeCount)
-        lcaMarks.clear()
+        // A work meter callback can re-enter explainEquality during the walk; keep the shared marks exclusive.
+        if (lcaInUse) {
+            val marks = IntHashSet()
+            return findLowestCommonAncestor(x, y, charge, { marks.add(it) }, { it in marks })
+        }
+        lcaInUse = true
+        try {
+            lcaMarks.ensureCapacity(nodeCount)
+            lcaMarks.clear()
+            return findLowestCommonAncestor(x, y, charge, { lcaMarks.add(it) }, { it in lcaMarks })
+        } finally {
+            lcaInUse = false
+        }
+    }
+
+    private inline fun findLowestCommonAncestor(
+        x: Int,
+        y: Int,
+        charge: (Long) -> Unit,
+        mark: (Int) -> Unit,
+        isMarked: (Int) -> Boolean,
+    ): Int {
         var cursor = x
         while (cursor >= 0) {
             charge(1L)
-            lcaMarks.add(cursor)
+            mark(cursor)
             cursor = proofParent[cursor]
         }
         cursor = y
         while (cursor >= 0) {
             charge(1L)
-            if (cursor in lcaMarks) return cursor
+            if (isMarked(cursor)) return cursor
             cursor = proofParent[cursor]
         }
         error("nodes $x and $y are in the same equivalence class without a common proof-forest root")
@@ -432,8 +436,7 @@ internal class CongruenceClosure {
     companion object {
         const val ROOT_REASON = -1
         private const val CONGRUENCE_REASON = -2
-        private const val UNDO_MERGE = 0
-        private const val UNDO_APP_INDEX = 1
+        private const val NO_PROOF_EDGE = -1
 
         fun packPair(a: Int, b: Int): Long = (a.toLong() shl 32) or (b.toLong() and 0xFFFFFFFFL)
 

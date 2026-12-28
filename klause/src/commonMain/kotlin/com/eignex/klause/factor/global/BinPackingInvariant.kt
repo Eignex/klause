@@ -1,14 +1,12 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.ir.IntDomain
-import com.eignex.klause.ir.forEachValue
-import com.eignex.klause.ir.randomValue
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.forEachCandidate
+import com.eignex.klause.localsearch.randomCandidate
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableLongIntMap
@@ -241,34 +239,16 @@ internal class BinPackingInvariant(
             state.checkScoringWork()
             val cur = state.assignment.intValue(v)
             if (bp == null || tracker == null) {
-                proposeRandomOtherBin(state, v, cur, sink)
+                state.rootDomains[v]
+                    .randomCandidate(state) { it != cur }
+                    ?.let { sink.addChannelingIntSet(state, v, it) }
             } else if (bp.loadOf(cur) > capacity) {
                 tracker.reset(varSizes.getOrDefault(v, 0L))
-                state.rootDomains[v].forEachRepairBin(state) { candidate ->
+                state.rootDomains[v].forEachCandidate(state) { candidate ->
                     if (candidate != cur) tracker.observe(candidate, bp.loadOf(candidate), state.rng)
                 }
                 tracker.emit(state, v, sink)
             }
-        }
-    }
-
-    private fun proposeRandomOtherBin(state: LocalSearchState, variable: Int, cur: Long, sink: MoveSink) {
-        var pick = 0L
-        var seen = 0
-        state.rootDomains[variable].forEachRepairBin(state) { candidate ->
-            if (candidate != cur && state.rng.nextInt(++seen) == 0) pick = candidate
-        }
-        if (seen > 0) sink.addChannelingIntSet(state, variable, pick)
-    }
-
-    private inline fun IntDomain.forEachRepairBin(state: LocalSearchState, action: (Long) -> Unit) {
-        val span = spanOrNull(DEFAULT_DOMAIN_WALK_CAP)
-        if (span != null) {
-            span.forEachValue(action)
-        } else {
-            action(min)
-            action(max)
-            repeat(state.tuning.wideDomainDraws) { action(randomValue(state.rng)) }
         }
     }
 

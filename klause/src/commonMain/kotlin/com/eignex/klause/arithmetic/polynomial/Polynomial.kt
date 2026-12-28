@@ -309,6 +309,26 @@ internal class Polynomial private constructor(
             wideUnivariateVariable: Int?,
         ): Polynomial = if (coefficients.isEmpty()) ZERO else Polynomial(coefficients, wideUnivariateVariable)
 
+        // Adds a nonzero `delta` and returns whether the term it leaves is a wide univariate one.
+        internal fun mergeCoefficient(
+            merged: MutableMap<Monomial, BigFraction>,
+            monomial: Monomial,
+            delta: BigFraction,
+        ): Boolean {
+            val previous = merged[monomial]
+            if (previous == null) {
+                merged[monomial] = delta
+                return monomial.univariateDegree >= DENSE_COEFFICIENT_SLOTS
+            }
+            val total = previous + delta
+            if (total.isZero) {
+                merged.remove(monomial)
+                return false
+            }
+            merged[monomial] = total
+            return monomial.univariateDegree >= DENSE_COEFFICIENT_SLOTS
+        }
+
         fun of(terms: List<PolynomialTerm>): Polynomial {
             if (terms.isEmpty()) return ZERO
             if (terms.size == 1) {
@@ -321,19 +341,7 @@ internal class Polynomial private constructor(
             var sawWideTerm = false
             for ((monomial, coefficient) in terms) {
                 if (coefficient.isZero) continue
-                val previous = merged[monomial]
-                if (previous == null) {
-                    merged[monomial] = coefficient
-                    sawWideTerm = sawWideTerm || monomial.univariateDegree >= DENSE_COEFFICIENT_SLOTS
-                } else {
-                    val total = previous + coefficient
-                    if (total.isZero) {
-                        merged.remove(monomial)
-                    } else {
-                        merged[monomial] = total
-                        sawWideTerm = sawWideTerm || monomial.univariateDegree >= DENSE_COEFFICIENT_SLOTS
-                    }
-                }
+                if (mergeCoefficient(merged, monomial, coefficient)) sawWideTerm = true
             }
             return fromNonZero(merged, sawWideTerm)
         }

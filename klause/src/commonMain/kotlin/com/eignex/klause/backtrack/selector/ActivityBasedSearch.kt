@@ -39,7 +39,7 @@ internal class ActivityBasedSearch(
     override val tracksUnassign: Boolean get() = true
 
     private fun tierFor(session: PropagationSession): DecisionHeap {
-        val numBool = session.problem.numBoolVars
+        val numBool = session.numBoolVars
         val numInt = session.problem.numIntVars
         tier?.let { if (numBoolCached == numBool && numIntCached == numInt) return it }
         numBoolCached = numBool

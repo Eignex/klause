@@ -1,7 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
 import com.eignex.klause.factor.table.Element
-import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.LinComb
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
@@ -180,12 +179,9 @@ private fun Compiler.Builder.collapseToElement(chain: IteChain): Boolean {
 private fun Compiler.Builder.entryVar(value: Long): Int = iteChains.fixedVar(value) { newInt(it, it) }
 
 private fun Compiler.Builder.armVar(arm: LinComb): Int {
-    arm.asSimpleVar()?.let { return it }
     if (arm.coeffs.isEmpty()) return entryVar(arm.constant)
     val (lo, hi) = linCombRange(arm)
-    val v = newInt(lo, hi)
-    postLinearRel(LinComb(mapOf(v to 1), 0), arm, LinearOp.EQ)
-    return v
+    return integerColumn(arm, lo, hi)
 }
 
 private fun Compiler.Builder.widenToInclude(variable: Int, term: LinComb) {

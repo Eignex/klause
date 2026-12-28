@@ -838,6 +838,15 @@ class Xcsp3CompilerTest {
     }
 
     @Test
+    fun `a wildcard over an empty array at the smallest startIndex should cover no cell`() {
+        val empty = Xcsp3.parse(
+            """<instance type="CSP"><variables><array id="x" size="[0]" startIndex="-2147483648">
+                <domain for="x[]">0..1</domain></array><var id="y">1</var></variables></instance>""",
+        )
+        assertEquals(setOf("y"), empty.intVarNames.keys)
+    }
+
+    @Test
     fun `arrays should reject invalid startIndex and out of range slices`() {
         val invalid = listOf(
             """<instance><variables><array id="x" size="[2]" startIndex="bad">0..1</array></variables></instance>""",

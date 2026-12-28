@@ -6,6 +6,7 @@ import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.theory.qfnra.PolynomialCondition
+import com.eignex.klause.theory.qfnra.tighten
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.minus
@@ -18,11 +19,8 @@ internal fun NonlinearIntegerProblem.integerBounds(
     val integers = integerCoordinates.toSet()
     val lower = condition.lower.toMutableMap()
     val upper = condition.upper.toMutableMap()
-    fun bound(id: Int, value: BigFraction, minimum: Boolean) {
-        val bounds = if (minimum) lower else upper
-        val old = bounds[id]
-        if (old == null || if (minimum) value > old else value < old) bounds[id] = value
-    }
+    fun bound(id: Int, value: BigFraction, minimum: Boolean) =
+        (if (minimum) lower else upper).tighten(id, value, upper = !minimum)
     fun atom(variable: PolynomialExpression, relation: PolynomialRelation, constant: PolynomialExpression) {
         if (variable !is PolynomialExpression.Variable || variable.id.index !in integers ||
             constant !is PolynomialExpression.Constant

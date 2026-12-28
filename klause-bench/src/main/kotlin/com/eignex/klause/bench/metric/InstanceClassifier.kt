@@ -5,6 +5,8 @@ import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.lab.LabInputs
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
+import com.eignex.klause.bench.source.mpsFields
+import com.eignex.klause.bench.source.mpsIntegerMarker
 import java.io.File
 import java.nio.file.Path
 
@@ -91,6 +93,13 @@ internal object InstanceClassifier {
     private val SMT_LINEAR_REAL_SUFFIXES = setOf("LRA", "RDL", "LIRA")
     private val SMT_NONLINEAR_INT_SUFFIXES = setOf("NIA", "NIRA", "EIA")
     private val SMT_NONLINEAR_REAL_SUFFIXES = setOf("NRA", "NIRA")
+    private val SMT_ARRAY_MARKS = setOf("AX", "A")
+
+    // The first mark that a logic name continues with wins; arrays are named before every other theory.
+    private val SMT_THEORIES = listOf(
+        "AX" to "smt-euf", "A" to "smt-euf", "UF" to "smt-euf", "BV" to "smt-bitvectors",
+        "FP" to "smt-floating-point", "DT" to "smt-euf", "S" to "smt-strings",
+    )
     private val SMT_LOGIC_REGEX = Regex("""\(set-logic\s+([A-Za-z0-9_]+)\)""")
     private val SMT_ASSERT_REGEX = Regex("""\(assert\b""")
     private val SMT_REAL_SORT_REGEX = Regex("""\bReal\b""")
@@ -222,37 +231,11 @@ internal object InstanceClassifier {
         if (arith in SMT_NONLINEAR_REAL_SUFFIXES) add("smt-nonlinear-real")
         var pos = 0
         while (pos < rest.length) {
-            when {
-                pos == 0 && rest.startsWith("AX", pos) -> {
-                    add("smt-euf")
-                    pos += 2
-                }
-                pos == 0 && rest[pos] == 'A' -> {
-                    add("smt-euf")
-                    pos += 1
-                }
-                rest.startsWith("UF", pos) -> {
-                    add("smt-euf")
-                    pos += 2
-                }
-                rest.startsWith("BV", pos) -> {
-                    add("smt-bitvectors")
-                    pos += 2
-                }
-                rest.startsWith("FP", pos) -> {
-                    add("smt-floating-point")
-                    pos += 2
-                }
-                rest.startsWith("DT", pos) -> {
-                    add("smt-euf")
-                    pos += 2
-                }
-                rest[pos] == 'S' -> {
-                    add("smt-strings")
-                    pos += 1
-                }
-                else -> return emptySet()
-            }
+            val (mark, theme) = SMT_THEORIES.firstOrNull { (prefix, _) ->
+                rest.startsWith(prefix, pos) && (pos == 0 || prefix !in SMT_ARRAY_MARKS)
+            } ?: return emptySet()
+            add(theme)
+            pos += mark.length
         }
         if (quantified && isNotEmpty()) add("smt-quantifiers")
     }
@@ -352,7 +335,11 @@ internal object InstanceClassifier {
                 continue
             }
             when (section) {
-                "COLUMNS" -> if (mpsIntegerMarker(line) == true) hasInteger = true
+                "COLUMNS" -> if (line.contains("MARKER", ignoreCase = true) &&
+                    mpsIntegerMarker(mpsFields(line)) == true
+                ) {
+                    hasInteger = true
+                }
                 "BOUNDS" -> if (firstToken(line).uppercase() in MPS_INTEGER_BOUNDS) hasInteger = true
                 else -> if (section in MPS_QUADRATIC_SECTIONS &&
                     firstToken(line).let { it.isNotEmpty() && !it.startsWith('$') }
@@ -390,17 +377,6 @@ internal object InstanceClassifier {
             logic = logic,
             themes = setOf(theme),
         )
-    }
-
-    private fun mpsIntegerMarker(line: String): Boolean? {
-        if (!line.contains("MARKER", ignoreCase = true)) return null
-        val fields = line.trim().split(WHITESPACE_REGEX).takeWhile { !it.startsWith('$') }
-        if (fields.size !in 2..3 || !fields[fields.size - 2].removeSurrounding("'").equals("MARKER", true)) return null
-        return when (fields.last().removeSurrounding("'").uppercase()) {
-            "INTORG" -> true
-            "INTEND" -> false
-            else -> null
-        }
     }
 
     private fun firstToken(line: String): String {
@@ -487,13 +463,18 @@ internal object InstanceClassifier {
         return InstanceFeatures(fmt, "arithmetic", 0, asserts, boolHeavy = false, logic = logic)
     }
 
+    private enum class LpSection { EXPRESSION, GENERAL_CONSTRAINTS, OTHER }
+
     // Streams LP line by line so large quadratic QPLIB files stay flat in memory.
     private fun lpLines(lines: Sequence<String>): InstanceFeatures {
         var hasIntegerSection = false
         var hasQuadratic = false
         var hasNonlinear = false
-        var inGenCon = false
-        var inExpression = false
+        var section = LpSection.OTHER
+        fun expression(line: String) {
+            if (LP_NON_QUADRATIC_POWER_REGEX.containsMatchIn(line)) hasNonlinear = true
+            else if (LP_QUADRATIC_TERM_REGEX.containsMatchIn(line)) hasQuadratic = true
+        }
         for (raw in lines) {
             val line = raw.substringBefore('\\').trim()
             if (line.isEmpty()) continue
@@ -503,46 +484,26 @@ internal object InstanceClassifier {
             val third = tokens.getOrNull(2)
             val isConstraintLine = tokens.any { it.endsWith(":") || it in LP_CONSTRAINT_OPERATORS }
             when {
-                first == "general" && (second == "constraints" || second == "constraint") -> {
-                    inGenCon = true
-                    inExpression = false
-                }
-                first == "gencons" || first == "g.c." -> {
-                    inGenCon = true
-                    inExpression = false
-                }
+                (first == "general" && (second == "constraints" || second == "constraint")) ||
+                    first == "gencons" || first == "g.c." -> section = LpSection.GENERAL_CONSTRAINTS
                 first == "nonlinear" && (second == "objective" || second == "constraints") -> {
                     hasNonlinear = true
-                    inGenCon = false
-                    inExpression = false
+                    section = LpSection.OTHER
                 }
-                first == "subject" && second == "to" -> {
-                    inGenCon = false
-                    inExpression = true
-                }
-                first == "semi" && second == "-" && third == "continuous" -> {
+                first == "subject" && second == "to" -> section = LpSection.EXPRESSION
+                (first == "semi" && second == "-" && third == "continuous") ||
+                    (!isConstraintLine && first in LP_INTEGER_HEADERS) -> {
                     hasIntegerSection = true
-                    inGenCon = false
-                    inExpression = false
-                }
-                !isConstraintLine && first in LP_INTEGER_HEADERS -> {
-                    hasIntegerSection = true
-                    inGenCon = false
-                    inExpression = false
+                    section = LpSection.OTHER
                 }
                 first in LP_EXPRESSION_SECTIONS -> {
-                    inGenCon = false
-                    inExpression = true
-                    if (LP_NON_QUADRATIC_POWER_REGEX.containsMatchIn(line)) hasNonlinear = true
-                    else if (LP_QUADRATIC_TERM_REGEX.containsMatchIn(line)) hasQuadratic = true
+                    section = LpSection.EXPRESSION
+                    expression(line)
                 }
-                !isConstraintLine && first in LP_SECTION_BREAKERS -> {
-                    inGenCon = false
-                    inExpression = false
-                }
-                inGenCon && LP_NONLINEAR_OP_REGEX.containsMatchIn(line) -> hasNonlinear = true
-                inExpression && LP_NON_QUADRATIC_POWER_REGEX.containsMatchIn(line) -> hasNonlinear = true
-                inExpression && LP_QUADRATIC_TERM_REGEX.containsMatchIn(line) -> hasQuadratic = true
+                !isConstraintLine && first in LP_SECTION_BREAKERS -> section = LpSection.OTHER
+                section == LpSection.GENERAL_CONSTRAINTS ->
+                    if (LP_NONLINEAR_OP_REGEX.containsMatchIn(line)) hasNonlinear = true
+                section == LpSection.EXPRESSION -> expression(line)
             }
         }
         return mathProgramFeatures(

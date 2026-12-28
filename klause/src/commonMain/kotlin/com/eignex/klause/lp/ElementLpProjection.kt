@@ -112,11 +112,10 @@ private fun Element.emitSelectorsAndIndexChannel(
     selCols: IntArrayList,
     positions: IntArrayList,
 ) {
-    val off = indexOffset
     val live = builder.liveDomain(idx)
     val shared = builder as? SharedIndexChoices
     for (idxVal in choices) {
-        val p = (idxVal - off.toLong()).toInt()
+        val p = (idxVal - indexOffset.toLong()).toInt()
         selCols.add(
             shared?.indexChoiceColumn(idx, idxVal) ?: builder.auxColumn(
                 0L,
@@ -131,29 +130,12 @@ private fun Element.emitSelectorsAndIndexChannel(
     if (k == 0) return
     if (shared != null && !shared.indexChoiceBlock(idx, choices)) return
     builder.row(selCols.toIntArray(), LongArray(k) { 1L }, LinearOp.EQ, 1L, Contribution.HULL)
-    val idxCols = IntArray(k + 1)
-    val idxVals = LongArray(k + 1)
-    for (t in 0 until k) {
-        idxCols[t] = selCols[t]
-        idxVals[t] = (positions[t].toLong() + off.toLong())
-    }
-    idxCols[k] = builder.intColumn(idx)
-    idxVals[k] = -1L
-    builder.row(idxCols, idxVals, LinearOp.EQ, 0L, Contribution.HULL)
+    val off = indexOffset.toLong()
+    builder.hullSumRow(k, idx, -1L, LinearOp.EQ, { selCols[it] }, { positions[it] + off })
 }
 
-private fun Element.emitResultChannel(builder: RelaxationBuilder, selCols: IntArrayList, positions: IntArrayList) {
-    val k = selCols.size
-    val resCols = IntArray(k + 1)
-    val resVals = LongArray(k + 1)
-    for (t in 0 until k) {
-        resCols[t] = selCols[t]
-        resVals[t] = arr[positions[t]]
-    }
-    resCols[k] = builder.intColumn(result)
-    resVals[k] = -1L
-    builder.row(resCols, resVals, LinearOp.EQ, 0L, Contribution.HULL)
-}
+private fun Element.emitResultChannel(builder: RelaxationBuilder, selCols: IntArrayList, positions: IntArrayList) =
+    builder.hullSumRow(selCols.size, result, -1L, LinearOp.EQ, { selCols[it] }, { arr[positions[it]] })
 
 private fun Element.emitResultBigM(builder: RelaxationBuilder, selCols: IntArrayList, positions: IntArrayList) {
     // `M` bounds the gap only while both boxes are the model's own; a position over an invented

@@ -131,13 +131,15 @@ internal class LeafRealCompletion(
     ): Completion {
         val encoded = encoding.modelFor(candidate, cancellation) ?: return Completion.Undecided(movesFor(0.0))
         val sink = LpStatsSink(LpRoute.STANDALONE)
+        val acceptance = toleranceCheck as? FiniteSourceAcceptance
         val check = if (observeFloat == null) toleranceCheck else FiniteSourceAcceptance(
             { sample ->
                 observeFloat?.invoke(sample)
                 toleranceCheck?.invoke(sample) == true
             },
             toleranceCheck.permitsToleranceOptimum(),
-            leafToleranceModel = (toleranceCheck as? FiniteSourceAcceptance)?.leafToleranceModel,
+            leafToleranceModel = acceptance?.leafToleranceModel,
+            unscaledAccept = acceptance?.unscaledAccept,
         )
         val real = leafRealFeasibility(
             problem,

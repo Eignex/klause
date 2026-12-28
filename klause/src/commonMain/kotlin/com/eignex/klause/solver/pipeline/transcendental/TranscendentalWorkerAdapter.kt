@@ -20,6 +20,7 @@ import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
+import com.eignex.klause.solution.finiteIntegers
 import com.eignex.klause.solver.execution.TheoryTraversal
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
@@ -62,8 +63,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.kumulant.stat.summary.SumResult
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.fitsLong
-import com.eignex.util.numbers.toLongExact
 import kotlin.time.Duration.Companion.milliseconds
 import kotlin.time.TimeSource
 
@@ -381,10 +380,7 @@ internal class TranscendentalWorkerAdapter(
         val approximate = DoubleArray(reals.size) { id ->
             service.approximate(reals[id])
         }
-        val finite = if (integers.all { it.fitsLong() }) {
-            LongArray(integers.size) { integers[it].toLongExact() }
-        } else longArrayOf()
-        return Sample(witness.bools, finite,
+        return Sample(witness.bools, finiteIntegers(integers),
             approximate, exactInts = integers, symbolicReals = reals,
             exactReals = reals.mapNotNull { it.rational }.takeIf { it.size == reals.size },
             algebraicReals = reals.mapNotNull { it.algebraic }.takeIf { it.size == reals.size }).also { sample ->

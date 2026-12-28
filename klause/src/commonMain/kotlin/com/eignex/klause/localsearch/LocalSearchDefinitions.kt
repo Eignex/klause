@@ -28,10 +28,7 @@ private fun LocalSearchState.propagateRealDefinitions(
 }
 
 internal fun LocalSearchState.applyStepsImpl(move: Move): Sequence<Unit> = sequence {
-    check(!probe.active && !moveActive) { "local-search moves cannot be nested" }
-    moveActive = true
-    trackedMoveStarted = false
-    try {
+    commitMove {
         applyCoreSteps(this@applyStepsImpl, move)
         val net = invariants
         var nodes: IntArrayList? = null
@@ -39,34 +36,21 @@ internal fun LocalSearchState.applyStepsImpl(move: Move): Sequence<Unit> = seque
             collectMoveSeeds(move)
             val affected = affectedDefinitions(net)
             nodes = affected
-            val values = definitionValues ?: DefinitionValues(net).also { definitionValues = it }
-            val traversal = checkNotNull(definitionTraversal)
-            if (traversal.prefersNodeScan()) {
-                for (position in 0 until affected.size) {
-                    val idx = affected[position]
-                    if (values.pending.get(idx)) propagateDefinitionSteps(this@applyStepsImpl, net, values, idx)
-                    if (position % LOCAL_SEARCH_OPERATION_BATCH == 0) yield(Unit)
-                }
-            } else {
-                var next = traversal.nextPending(values.pending, 0)
-                while (next >= 0) {
-                    val idx = next
-                    propagateDefinitionSteps(this@applyStepsImpl, net, values, idx)
-                    next = traversal.nextPending(values.pending, idx + 1)
-                    yield(Unit)
-                }
-            }
+            forEachPendingDefinition(
+                net,
+                affected,
+                propagate = { values, idx -> propagateDefinitionSteps(this@applyStepsImpl, net, values, idx) },
+                pause = { yield(Unit) },
+            )
         }
         val realDefs = realDefinitions
         if (realDefs != null) propagateRealDefinitions(realDefs, move, net, nodes)
-    } finally {
-        moveActive = false
     }
 }
 
 private suspend fun SequenceScope<Unit>.applyCoreSteps(state: LocalSearchState, move: Move) {
     when (move) {
-        is Move.IntSet -> yieldAll(state.applyIntSetSteps(move.varId, move.newValue))
+        is Move.IntSet -> applyIntSetSteps(state, move.varId, move.newValue)
         is Move.Compound -> for (part in move.parts) applyCoreSteps(state, part)
         else -> state.applyCore(move)
     }
@@ -77,46 +61,24 @@ private suspend fun SequenceScope<Unit>.propagateDefinitionSteps(
     net: InvariantNetwork,
     values: DefinitionValues,
     idx: Int,
-) {
-    val node = net.node(idx)
-    val frozen = if (node.outIsBool) {
-        state.assumptions.isFrozenBool(node.out)
-    } else {
-        !state.moveSink.allowsDefinedInt(node.out)
-    }
-    if (frozen) return
-    val value = values.eval(idx, state.assignment, state.rootDomains)
-    if (value != DefinitionalSweep.SweepNode.NO_WRITE) {
-        if (node.outIsBool) {
-            if (state.assignment.boolValue(node.out) != (value != 0L)) state.applyBoolFlip(node.out)
-        } else if (state.assignment.intValue(node.out) != value) {
-            yieldAll(state.applyIntSetSteps(node.out, value))
-        }
-    }
-    values.pending.clear(idx)
-}
+): Unit = state.propagateDefinition(net, values, idx) { intVar, value -> applyIntSetSteps(state, intVar, value) }
 
-private fun LocalSearchState.applyIntSetSteps(intVar: Int, newValue: Long): Sequence<Unit> = sequence {
-    val old = assignment.intValue(intVar)
-    if (old == newValue) return@sequence
-    definitionValues?.intChanged(intVar)
-    val touched = projection.intOccurrences[intVar]
-    retractForIntSet(touched)
-    assignmentRevision++
-    assignment.setInt(intVar, newValue)
+private suspend fun SequenceScope<Unit>.applyIntSetSteps(
+    state: LocalSearchState,
+    intVar: Int,
+    newValue: Long,
+): Unit = state.applyIntSet(intVar, newValue) { touched, old ->
     for (factorId in touched) {
-        if (chargeFactorRefreshes) inspectionWork?.charge(1L)
-        val factor = factors[factorId]
+        if (state.chargeFactorRefreshes) state.inspectionWork?.charge(1L)
+        val factor = state.factors[factorId]
         if (factor is SteppedIntInvariant) {
-            yieldAll(factor.applyIntSetSteps(this@applyIntSetSteps, factorId, intVar, old))
-            updateViolation(factorId, factor.violationDegree(this@applyIntSetSteps, factorId))
+            yieldAll(factor.applyIntSetSteps(state, factorId, intVar, old))
+            state.updateViolation(factorId, factor.violationDegree(state, factorId))
         } else {
-            updateViolation(factorId, refreshIntFactor(factorId, intVar, old))
+            state.updateViolation(factorId, state.refreshIntFactor(factorId, intVar, old))
         }
         yield(Unit)
     }
-    settleForIntSet(touched, intVar, old)
-    trackMove(touched, problem.numBoolVars + intVar) { intConfChange[intVar] = false }
 }
 
 private fun LocalSearchState.affectedDefinitions(net: InvariantNetwork): IntArrayList {
@@ -143,25 +105,50 @@ private fun LocalSearchState.propagateInvariants(net: InvariantNetwork, move: Mo
         collectMoveSeeds(move)
         affectedDefinitions(net)
     }
+    forEachPendingDefinition(
+        net,
+        nodes,
+        propagate = { values, idx -> propagateDefinition(net, values, idx) },
+        pause = {},
+    )
+}
+
+// Visits the cone's pending definitions in topological order; `pause` marks where a stepped commit may stop.
+private inline fun LocalSearchState.forEachPendingDefinition(
+    net: InvariantNetwork,
+    nodes: IntArrayList,
+    propagate: (values: DefinitionValues, idx: Int) -> Unit,
+    pause: () -> Unit,
+) {
     if (nodes.size == 0) return
     val values = definitionValues ?: DefinitionValues(net).also { definitionValues = it }
     val traversal = checkNotNull(definitionTraversal)
     if (traversal.prefersNodeScan()) {
         for (position in 0 until nodes.size) {
             val idx = nodes[position]
-            if (values.pending.get(idx)) propagateDefinition(net, values, idx)
+            if (values.pending.get(idx)) propagate(values, idx)
+            if (position % LOCAL_SEARCH_OPERATION_BATCH == 0) pause()
         }
         return
     }
     var next = traversal.nextPending(values.pending, 0)
     while (next >= 0) {
         val idx = next
-        propagateDefinition(net, values, idx)
+        propagate(values, idx)
         next = traversal.nextPending(values.pending, idx + 1)
+        pause()
     }
 }
 
-private fun LocalSearchState.propagateDefinition(net: InvariantNetwork, values: DefinitionValues, idx: Int) {
+private fun LocalSearchState.propagateDefinition(net: InvariantNetwork, values: DefinitionValues, idx: Int): Unit =
+    propagateDefinition(net, values, idx) { intVar, value -> applyIntSet(intVar, value) }
+
+private inline fun LocalSearchState.propagateDefinition(
+    net: InvariantNetwork,
+    values: DefinitionValues,
+    idx: Int,
+    setInt: (intVar: Int, value: Long) -> Unit,
+) {
     val n = net.node(idx)
     if (if (n.outIsBool) assumptions.isFrozenBool(n.out) else !moveSink.allowsDefinedInt(n.out)) return
     val v = values.eval(idx, assignment, rootDomains)
@@ -169,39 +156,23 @@ private fun LocalSearchState.propagateDefinition(net: InvariantNetwork, values: 
         if (n.outIsBool) {
             if (assignment.boolValue(n.out) != (v != 0L)) applyBoolFlip(n.out)
         } else {
-            if (assignment.intValue(n.out) != v) applyIntSet(n.out, v)
+            if (assignment.intValue(n.out) != v) setInt(n.out, v)
         }
     }
     values.pending.clear(idx)
     probe.checkWork()
 }
 
-internal fun LocalSearchState.feedsDefinitions(move: Move): Boolean {
+internal fun LocalSearchState.feedsDefinitions(key: Long, move: Move?): Boolean {
     val net = invariants
     val realDefs = realDefinitions
     if (net == null && realDefs == null) return false
-    return when (move) {
-        is Move.BoolFlip -> net?.readsBool(move.varId) == true || realDefs?.readsBool(move.varId) == true
-        is Move.IntSet -> net?.readsInt(move.varId) == true || realDefs?.readsInt(move.varId) == true
-        is Move.RealSet -> realDefs?.readsReal(move.varId) == true
-        is Move.Compound -> move.parts.any { feedsDefinitions(it) }
-    }
-}
-
-internal fun LocalSearchState.feedsDefinitionsAt(sink: MoveSink, index: Int): Boolean {
-    val net = invariants
-    val realDefs = realDefinitions
-    if (net == null && realDefs == null) return false
+    if (move is Move.Compound) return move.parts.any { feedsDefinitions(MoveSink.keyOf(it), it) }
+    val v = MoveSink.varOf(key)
     return when {
-        sink.isIntSetAt(index) -> {
-            val v = sink.varIdAt(index)
-            net?.readsInt(v) == true || realDefs?.readsInt(v) == true
-        }
-        sink.isRealSetAt(index) -> realDefs?.readsReal(sink.varIdAt(index)) == true
-        else -> {
-            val v = sink.varIdAt(index)
-            net?.readsBool(v) == true || realDefs?.readsBool(v) == true
-        }
+        MoveSink.isIntSet(key) -> net?.readsInt(v) == true || realDefs?.readsInt(v) == true
+        MoveSink.isRealSet(key) -> realDefs?.readsReal(v) == true
+        else -> net?.readsBool(v) == true || realDefs?.readsBool(v) == true
     }
 }
 

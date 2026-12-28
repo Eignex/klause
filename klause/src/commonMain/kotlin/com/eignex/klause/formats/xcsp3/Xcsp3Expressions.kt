@@ -5,7 +5,6 @@ import com.eignex.klause.factor.arithmetic.ComparisonClause
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.factor.bool.Clause
-import com.eignex.klause.formats.splitWhitespace
 import com.eignex.klause.formats.xcsp3.Compiler.Builder.Companion.BOOL_FNS
 import com.eignex.klause.formats.xcsp3.Compiler.Builder.Companion.REL
 import com.eignex.klause.formats.xcsp3.Compiler.Builder.RelParts
@@ -40,7 +39,7 @@ import com.eignex.util.numbers.unaryMinus
 internal fun Compiler.Builder.sum(e: XmlElement) {
     // Terms may be plain variables or expressions (e.g. `ne(x,0)` counting occurrences);
     // each expression is reified/linearized into an int var carrying its value.
-    val termTokens = requireNotNull(e.child("list")).textContent.splitWhitespace().flatMap { expandNames(it) }
+    val termTokens = listNames(requireNotNull(e.child("list")).textContent)
     val termVars = IntArray(termTokens.size) { termVar(termTokens[it], shareIndicators = true) }
     if (termVars.isEmpty()) throw UnsupportedXcsp3Exception("sum: empty <list>")
     val condText = requireNotNull(e.child("condition")).textContent.trim()
@@ -54,7 +53,7 @@ internal fun Compiler.Builder.sum(e: XmlElement) {
         return
     }
     // A variable coefficient is multiplied by its matching term before the condition reads the sum.
-    val coeffTokens = requireNotNull(coeffsText).splitWhitespace().flatMap { expandNames(it) }
+    val coeffTokens = listNames(requireNotNull(coeffsText))
     val coeffVars = IntArray(coeffTokens.size) { termVar(coeffTokens[it]) }
     require(coeffVars.size == termVars.size) { "sum: <coeffs> length != term count" }
     val cyclic = targetName != null &&
@@ -71,7 +70,7 @@ internal fun Compiler.Builder.sum(e: XmlElement) {
     }
 }
 
-private fun equalityTargetName(condText: String): String? {
+internal fun equalityTargetName(condText: String): String? {
     val (opTok, rhs) = splitCondition(condText)
     return if (opTok == "eq" && rhs.toLongOrNull() == null) rhs else null
 }
@@ -186,7 +185,7 @@ private fun Compiler.Builder.postSetCondition(term: IntComb, operand: String, ne
         else -> throw UnsupportedXcsp3Exception("invalid set condition operand '$operand'")
     }
     if (intervals.isEmpty()) {
-        if (!negated) factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        if (!negated) postFalse()
         return
     }
     if (!negated && intervals.size == 1) {
@@ -325,7 +324,7 @@ private fun Compiler.Builder.postComparisonClause(node: FExpr): Boolean {
         vars.size >= 2 -> factors.add(ComparisonClause(vars.toIntArray(), ops.toTypedArray(), bounds.toLongArray()))
         !comparisons.hasConstant -> return false
         vars.size == 1 -> factors.add(Linear(longArrayOf(1L), vars.toIntArray(), ops.single(), bounds.single()))
-        else -> factors.add(Clause(intArrayOf(Lit.negate(trueLit()))))
+        else -> postFalse()
     }
     return true
 }
@@ -375,18 +374,20 @@ private fun Compiler.Builder.tryPureLinear(e: FExpr): IntComb? = when (e) {
 
         "neg" -> if (e.args.size == 1) tryPureLinear(e.args[0])?.let { scaleIntComb(it, -1L) } else null
 
-        "mul" -> tryPureOperands(e.args)?.let { parts ->
-            val nonConst = parts.filter { !it.isConstant() }
-            val k = constProduct(parts.filter { it.isConstant() })
-            when {
-                k is IntComb.Narrow && k.lin.constant == 0L -> IntComb.Narrow(LinComb(emptyMap(), 0L))
-                nonConst.isEmpty() -> k
-                nonConst.size == 1 -> scaleByConst(nonConst[0], k)
-                else -> null
-            }
-        }
+        "mul" -> tryPureOperands(e.args)?.let { parts -> foldProduct(parts) { it.singleOrNull() } }
 
         else -> null
+    }
+}
+
+// Constant factors scale the product of the varying ones, which [multiply] forms or declines.
+internal inline fun foldProduct(parts: List<IntComb>, multiply: (List<IntComb>) -> IntComb?): IntComb? {
+    val varying = parts.filter { !it.isConstant() }
+    val scale = constProduct(parts.filter { it.isConstant() })
+    return when {
+        scale is IntComb.Narrow && scale.lin.constant == 0L -> IntComb.Narrow(LinComb(emptyMap(), 0L))
+        varying.isEmpty() -> scale
+        else -> multiply(varying)?.let { scaleByConst(it, scale) }
     }
 }
 

@@ -572,6 +572,36 @@ class DualSimplexPhaseTest {
         }
     }
 
+    @Test
+    fun `optimal solve with primal residual drift on updated basis should refactor and recover`() {
+        val model = coupledRowsModel()
+        RevisedSimplex(
+            model,
+            basisSolverFactory = { matrix ->
+                val delegate = KotlinBasisSolver(matrix)
+                object : BasisSolver by delegate {
+                    override fun ftran(rhs: IndexedVector, density: Double) {
+                        delegate.ftran(rhs, density)
+                        if (delegate.updateCount > 0 && !rhs.retainForUpdate && rhs.count > 0) {
+                            val drifted = rhs.toDoubleArray()
+                            drifted[0] += 1e-5
+                            rhs.scatter(drifted)
+                        }
+                    }
+                }
+            },
+            scalingOptions = LpScalingOptions(enabled = false),
+        ).use { solver ->
+            val result = assertNotNull(solver.solve())
+
+            assertTrue(result.optimal)
+            assertTrue(solver.scalingMetrics.sourcePrimalResidual <= SIMPLEX_FEASIBILITY_TOLERANCE)
+            assertEquals(1.0, result.primal[0], 1e-9)
+            assertEquals(1.0, result.primal[1], 1e-9)
+            assertEquals(3.0, result.objective, 1e-9)
+        }
+    }
+
     private fun exactInverseRowWeights(matrix: SparseMatrix, basicVars: IntArray): DoubleArray {
         val m = basicVars.size
         val probe = IndexedVector(m)

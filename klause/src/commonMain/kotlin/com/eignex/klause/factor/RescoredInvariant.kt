@@ -2,6 +2,7 @@ package com.eignex.klause.factor
 
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
+import com.eignex.klause.localsearch.MoveSink
 
 // Recomputes its whole degree from the assignment for every query and keeps no payload.
 internal abstract class RescoredInvariant : Invariant {
@@ -14,4 +15,11 @@ internal abstract class RescoredInvariant : Invariant {
 
     final override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int =
         score(state, intVar, newValue) - score(state)
+
+    // Proposes setting [variable] to a new value of its domain that scores no worse than [maximumScore].
+    protected fun MoveSink.propose(state: LocalSearchState, variable: Int, value: Long, maximumScore: Int) {
+        if (value in state.rootDomains[variable] && value != state.assignment.intValue(variable) &&
+            score(state, variable, value) <= maximumScore
+        ) addChannelingIntSet(state, variable, value)
+    }
 }

@@ -13,8 +13,10 @@ import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.cli.output.Verdict
 import com.eignex.klause.cli.output.VerdictContext
 import com.eignex.klause.cli.output.arithmeticObjectiveText
+import com.eignex.klause.cli.output.objectiveBoundFields
 import com.eignex.klause.cli.output.parseFlatZincWitness
 import com.eignex.klause.cli.output.softVerdictCause
+import com.eignex.klause.cli.output.unattainedStatus
 import com.eignex.klause.cli.readInputText
 import com.eignex.klause.cli.stats.RunTimes
 import com.eignex.klause.cli.stats.caStatPairs
@@ -206,13 +208,8 @@ internal class MiniZincOutput(
 
     private fun unattainedLimit(value: SourceValue, sense: ObjectiveSense, strict: Boolean) {
         if (declarationScopeChanged) return
-        val minimize = sense == ObjectiveSense.MINIMIZE
-        val status = if (minimize) "unattained-infimum" else "unattained-supremum"
-        val direction = if (minimize) "lower" else "upper"
-        println("% optimizationStatus=$status")
-        println("% objectiveBoundDirection=$direction")
-        println("% objectiveBound=${arithmeticObjectiveText(value)}")
-        println("% objectiveBoundStrict=$strict")
+        println("% optimizationStatus=${sense.unattainedStatus}")
+        objectiveBoundFields(sense, arithmeticObjectiveText(value), strict).forEach { println("% $it") }
     }
 
     override fun onComplete(verdict: Verdict) {

@@ -192,16 +192,9 @@ internal class WeightedClauseScoring(
     }
 
     fun delta(assignment: Assignment, move: Move, poll: () -> Unit): Double {
+        if (move is Move.BoolFlip) return deltaBoolFlip(assignment, move.varId, poll)
         delta.clear()
-        when (move) {
-            is Move.BoolFlip -> if (currentCostValid && assignment === current) {
-                flipDeltaIncremental(delta, move.varId, poll)
-            } else {
-                flipDeltaScan(delta, assignment, move.varId, poll)
-            }
-            is Move.Compound -> compoundDelta(assignment, move, poll)
-            else -> Unit
-        }
+        if (move is Move.Compound) compoundDelta(assignment, move, poll)
         return delta.toDouble()
     }
 

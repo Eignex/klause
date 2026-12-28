@@ -11,7 +11,9 @@ internal fun reduceSmtPolymorphism(input: SmtReduction, cancellation: ExecutionC
 
 private class SmtPolymorphicReduction(private val input: SmtReduction, private val source: SmtTypedSource,
     private val cancellation: ExecutionControl) {
-    private data class Instance(val symbol: Int, val parameters: List<SmtSort>, val result: SmtSort)
+    private data class Instance(val symbol: Int, val parameters: List<SmtSort>, val result: SmtSort) {
+        val isBoolean: Boolean get() = result == SmtSort.Bool && parameters.all { it == SmtSort.Bool }
+    }
     private data class Value(val expression: SExpr, val sort: SmtSort)
     private sealed interface Frame {
         data class Evaluate(val node: Int, val substitution: Map<String, SmtSort>,
@@ -54,16 +56,12 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
             for (substitution in substitutions(basis, parameters)) {
                 step()
                 val value = expand(root, substitution)
-                if (used.add(value.expression)) obligations += command(head, value.expression)
+                if (used.add(value.expression)) obligations += smtForm(head, value.expression)
             }
         }
         for (symbol in source.symbols.filter { it.definition == null }) {
-            if (symbol.declaration.parameters.any {
-                    smtSortParameters(it, source.sortParameters, cancellation)
-                        .isNotEmpty()
-                } || smtSortParameters(symbol.declaration.result, source.sortParameters,
-                    cancellation).isNotEmpty()) continue
-            instance(symbol, symbol.declaration.parameters, symbol.declaration.result)
+            if (polymorphic(symbol)) continue
+            instance(Instance(symbol.identity, symbol.declaration.parameters, symbol.declaration.result))
         }
         val definitionSchemas = definitionObligations(basis, obligations)
         val constructive = (schemas.isNotEmpty() || definitionSchemas || source.obligations.isEmpty()) &&
@@ -74,7 +72,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
         for (raw in source.commands) {
             val list = raw as SExpr.SList
             when (list.polynomialHead()) {
-                "check-sat", "check-sat-assuming" -> output += command("check-sat")
+                "check-sat", "check-sat-assuming" -> output += smtForm("check-sat")
                 "get-model", "get-objectives", "exit" -> output += raw
             }
         }
@@ -92,11 +90,33 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
 
     private fun definitionParameters(symbol: SmtTypedSymbol): Set<String> {
         val definition = symbol.definition ?: return emptySet()
-        val rankParameters = (symbol.declaration.parameters + symbol.declaration.result).flatMapTo(HashSet()) {
+        return termParameters(definition.body) - rankParameters(symbol)
+    }
+
+    private fun rankParameters(symbol: SmtTypedSymbol): Set<String> =
+        (symbol.declaration.parameters + symbol.declaration.result).flatMapTo(LinkedHashSet()) {
             smtSortParameters(it, source.sortParameters, cancellation)
         }
-        return termParameters(definition.body) - rankParameters
+
+    private fun polymorphic(symbol: SmtTypedSymbol): Boolean =
+        (symbol.declaration.parameters + symbol.declaration.result).any {
+            smtSortParameters(it, source.sortParameters, cancellation).isNotEmpty()
+        }
+
+    private fun instantiate(symbol: SmtTypedSymbol, substitution: Map<String, SmtSort>): Instance =
+        Instance(symbol.identity,
+            symbol.declaration.parameters.map { substituteSmtSort(it, substitution, cancellation) },
+            substituteSmtSort(symbol.declaration.result, substitution, cancellation))
+
+    private fun instantiate(symbol: SmtTypedSymbol, arguments: List<SmtSort>, result: SmtSort): Instance {
+        val (parameters, instantiated) = instantiateSmtRank(symbol.declaration.parameters, symbol.declaration.result,
+            source.sortParameters, arguments, result, cancellation)
+            ?: smtUnsupported("polymorphic rank cannot be instantiated")
+        return Instance(symbol.identity, parameters, instantiated)
     }
+
+    private fun sortArguments(symbol: SmtTypedSymbol, rank: Instance): Map<String, SmtSort> =
+        smtRankSubstitution(symbol.declaration, rank.parameters, rank.result, source.sortParameters, cancellation)
 
     private fun definitionObligations(basis: List<SmtSort>,
         obligations: MutableList<SExpr>): Boolean {
@@ -110,25 +130,18 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
             universal = true
             val witnesses = HashMap<Instance, List<List<Value>>>()
             val bodies = HashMap<Pair<Instance, Int>, SExpr>()
-            val typeParameters = termParameters(definition.body) +
-                (symbol.declaration.parameters + symbol.declaration.result).flatMap {
-                    smtSortParameters(it, source.sortParameters, cancellation)
-                }
+            val typeParameters = termParameters(definition.body) + rankParameters(symbol)
             for (substitution in substitutions(basis, typeParameters)) {
                 step()
-                val parameters = symbol.declaration.parameters.map {
-                    substituteSmtSort(it, substitution, cancellation)
-                }
-                val result = substituteSmtSort(symbol.declaration.result, substitution, cancellation)
-                val rank = Instance(symbol.identity, parameters, result)
+                val rank = instantiate(symbol, substitution)
                 val tuples = witnesses.getOrPut(rank) {
                     var tuples = listOf(emptyList<Value>())
-                    for (sort in parameters) {
+                    for (sort in rank.parameters) {
                         val values = if (sort == SmtSort.Bool) listOf(
                             Value(SExpr.Atom("false"), sort), Value(SExpr.Atom("true"), sort))
                         else {
                             val name = freshName()
-                            declarations += command("declare-const", SExpr.Atom(name), sortExpression(sort))
+                            declarations += smtForm("declare-const", SExpr.Atom(name), smtSortSyntax(sort))
                             listOf(Value(SExpr.Atom(name), sort))
                         }
                         val next = ArrayList<List<Value>>()
@@ -150,7 +163,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                     val previous = bodies[key]
                     if (previous == null) bodies[key] = body
                     if (previous != null && previous != body) {
-                        obligations += command("assert", command("=", previous, body))
+                        obligations += smtForm("assert", smtForm("=", previous, body))
                     }
                 }
             }
@@ -202,20 +215,15 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
         val transports = HashMap<String, String>()
         val substitution = source.sortParameters.associateWith { SmtSort.Bool }
         if (constructive) for (symbol in source.symbols.filter { it.definition == null }) {
-            val parameters = symbol.declaration.parameters.map { substituteSmtSort(it, substitution, cancellation) }
-            val result = substituteSmtSort(symbol.declaration.result, substitution, cancellation)
-            if (parameters.all { it == SmtSort.Bool } && result == SmtSort.Bool) {
-                instance(symbol, parameters, result)
-            }
+            val rank = instantiate(symbol, substitution)
+            if (rank.isBoolean) instance(rank)
         }
         for ((key, name) in instances.toMap()) {
             step()
             val symbol = symbols.getValue(key.symbol)
-            val parameters = symbol.declaration.parameters.map { substituteSmtSort(it, substitution, cancellation) }
-            val result = substituteSmtSort(symbol.declaration.result, substitution, cancellation)
-            if (parameters.any { it != SmtSort.Bool } || result != SmtSort.Bool) continue
-            if (!constructive) continue
-            val archetype = instance(symbol, parameters, result)
+            val rank = instantiate(symbol, substitution)
+            if (!rank.isBoolean || !constructive) continue
+            val archetype = instance(rank)
             archetypes[symbol.identity] = archetype
             transports[polynomialSymbol(name)] = archetype
         }
@@ -254,39 +262,31 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                         val expression = if (node.datatype != null) {
                             val datatype = node.datatype
                             val identifier = if (datatype.kind == SmtTypedDatatypeKind.TESTER)
-                                command("_", SExpr.Atom("is"), SExpr.Atom(datatype.name))
+                                smtForm("_", SExpr.Atom("is"), SExpr.Atom(datatype.name))
                             else SExpr.Atom(datatype.name)
-                            val qualified = command("as", identifier, sortExpression(result))
-                            if (arguments.isEmpty()) qualified
-                            else SExpr.SList(listOf(qualified) + arguments.map { it.expression })
+                            val qualified = smtForm("as", identifier, smtSortSyntax(result))
+                            smtApplication(qualified, arguments.map { it.expression })
                         } else if (node.operator.startsWith("literal:")) SExpr.Atom(head)
-                        else if (head.startsWith('(')) {
-                            val identifier = SExprReader(head).readAll().single()
-                            if (arguments.isEmpty()) identifier else SExpr.SList(listOf(identifier) +
-                                arguments.map { it.expression })
-                        } else if (arguments.isEmpty()) SExpr.Atom(head)
+                        else if (head.startsWith('('))
+                            smtApplication(SExprReader(head).readAll().single(), arguments.map { it.expression })
+                        else if (arguments.isEmpty()) SExpr.Atom(head)
                         else SExpr.SList(listOf(smtBuiltinIdentifierAtRank(SExpr.Atom(head),
                             arguments.map { it.sort }, result)) + arguments.map { it.expression })
                         values.addLast(Value(expression, result))
-                    } else if (symbol.definition != null) {
-                        val rank = instantiateSmtRank(symbol.declaration.parameters, symbol.declaration.result,
-                            source.sortParameters, arguments.map { it.sort }, result, cancellation)
-                            ?: smtUnsupported("polymorphic helper rank cannot be instantiated")
-                        val types = smtRankSubstitution(symbol.declaration, rank.first, rank.second,
-                            source.sortParameters, cancellation)
-                        val definition = symbol.definition
-                        val locals = definition.parameters.indices.associate { index ->
-                            definition.parameters[index] to coerce(arguments[index], rank.first[index])
-                        }
-                        work.addLast(Frame.Coerce(rank.second))
-                        work.addLast(Frame.Evaluate(definition.body, frame.substitution + types, locals))
                     } else {
-                        val rank = instantiateSmtRank(symbol.declaration.parameters, symbol.declaration.result,
-                            source.sortParameters, arguments.map { it.sort }, result, cancellation)
-                            ?: smtUnsupported("polymorphic function rank cannot be instantiated")
-                        val name = instance(symbol, rank.first, rank.second)
-                        values.addLast(Value(if (arguments.isEmpty()) SExpr.Atom(name)
-                        else command(name, *arguments.map { it.expression }.toTypedArray()), rank.second))
+                        val rank = instantiate(symbol, arguments.map { it.sort }, result)
+                        val definition = symbol.definition
+                        if (definition != null) {
+                            val types = sortArguments(symbol, rank)
+                            val locals = definition.parameters.indices.associate { index ->
+                                definition.parameters[index] to coerce(arguments[index], rank.parameters[index])
+                            }
+                            work.addLast(Frame.Coerce(rank.result))
+                            work.addLast(Frame.Evaluate(definition.body, frame.substitution + types, locals))
+                        } else {
+                            val name = SExpr.Atom(instance(rank))
+                            values.addLast(Value(smtApplication(name, arguments.map { it.expression }), rank.result))
+                        }
                     }
                 }
                 is Frame.Coerce -> values.addLast(coerce(values.removeLast(), frame.sort))
@@ -297,22 +297,17 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
 
     private fun coerce(value: Value, sort: SmtSort): Value =
         if (value.sort == SmtSort.Int && sort == SmtSort.Real)
-            Value(command("to_real", value.expression), sort) else value.copy(sort = sort)
+            Value(smtForm("to_real", value.expression), sort) else value.copy(sort = sort)
 
-    private fun instance(symbol: SmtTypedSymbol, parameters: List<SmtSort>, result: SmtSort): String {
-        val key = Instance(symbol.identity, parameters, result)
-        return instances.getOrPut(key) {
-            step()
-            val declaration = symbol.declaration.copy(parameters = parameters, result = result)
-            val polymorphic = (symbol.declaration.parameters + symbol.declaration.result).any {
-                smtSortParameters(it, source.sortParameters, cancellation).isNotEmpty()
-            }
-            val name = if (polymorphic) freshName() else declaration.name
-            declarations += command("declare-fun", SExpr.Atom(name),
-                SExpr.SList(parameters.map { sortExpression(it) }), sortExpression(result))
-            bindings += SmtSourceBinding(declaration, SmtReconstruction.Scalar(name, result), key = name)
-            name
-        }
+    private fun instance(rank: Instance): String = instances.getOrPut(rank) {
+        step()
+        val symbol = symbols.getValue(rank.symbol)
+        val declaration = symbol.declaration.copy(parameters = rank.parameters, result = rank.result)
+        val name = if (polymorphic(symbol)) freshName() else declaration.name
+        declarations += smtForm("declare-fun", SExpr.Atom(name),
+            SExpr.SList(rank.parameters.map(::smtSortSyntax)), smtSortSyntax(rank.result))
+        bindings += SmtSourceBinding(declaration, SmtReconstruction.Scalar(name, rank.result), key = name)
+        name
     }
 
     private fun groundSorts(): List<SmtSort> {
@@ -327,7 +322,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                 }
                 "declare-datatype" -> {
                     val body = command.items[2] as SExpr.SList
-                    if ((body.items.firstOrNull() as? SExpr.Atom)?.text != "par") {
+                    if (body.headText != "par") {
                         work.addLast(SmtSort.Uninterpreted((command.items[1] as SExpr.Atom).text))
                     }
                 }
@@ -388,11 +383,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                 val arguments = node.arguments.map {
                     substituteSmtSort(source.terms[it].sort, substitution, cancellation)
                 }
-                val rank = instantiateSmtRank(symbol.declaration.parameters, symbol.declaration.result,
-                    source.sortParameters, arguments, result, cancellation)
-                    ?: smtUnsupported("polymorphic helper rank cannot be instantiated")
-                val types = smtRankSubstitution(symbol.declaration, rank.first, rank.second,
-                    source.sortParameters, cancellation)
+                val types = sortArguments(symbol, instantiate(symbol, arguments, result))
                 work.addLast(definition.body to (substitution + types))
             }
         }
@@ -409,8 +400,5 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
         "@klause.poly.${nextName++}"
     }.first(names::add)
 
-    private fun sortExpression(sort: SmtSort): SExpr = SExprReader(sort.toSmtLib()).readAll().single()
-    private fun command(head: String, vararg arguments: SExpr): SExpr =
-        SExpr.SList(listOf(SExpr.Atom(head)) + arguments)
     private fun step() = cancellation.polynomialSourceCheckpoint(1)
 }

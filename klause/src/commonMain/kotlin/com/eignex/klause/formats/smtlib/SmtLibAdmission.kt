@@ -23,7 +23,7 @@ internal fun readSmtCommands(source: CharSource): List<SExpr> = try {
 internal fun embeddedSmtObjectiveSense(commands: List<SExpr>): ObjectiveSense? {
     for (expression in commands) {
         val list = expression as? SExpr.SList ?: continue
-        val head = (list.items.firstOrNull() as? SExpr.Atom)?.text ?: continue
+        val head = list.headText ?: continue
         when (head) {
             "exit" -> return null
             "minimize" -> return ObjectiveSense.MINIMIZE

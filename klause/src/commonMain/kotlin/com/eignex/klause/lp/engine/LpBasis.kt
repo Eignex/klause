@@ -29,6 +29,23 @@ internal fun VarStatus.allowsReducedCost(value: Double, tolerance: Double): Bool
     VarStatus.BASIC, VarStatus.FIXED -> true
 }
 
+// Whether a column with these sides can rest at this status. `fixed` is read only for a fixed seat.
+internal inline fun VarStatus.fits(lower: Boolean, upper: Boolean, fixed: () -> Boolean): Boolean = when (this) {
+    VarStatus.BASIC -> true
+    VarStatus.AT_LOWER -> lower
+    VarStatus.AT_UPPER -> upper
+    VarStatus.FIXED -> fixed()
+    VarStatus.FREE -> !lower && !upper
+}
+
+internal fun VarStatus.fits(bounds: ExactLpBounds): Boolean =
+    fits(bounds.lower != null, bounds.upper != null) { bounds.fixed }
+
+// Whether the headings are distinct and name every basic column.
+internal fun headingsMatchStatuses(headings: IntArray, statuses: Array<VarStatus>): Boolean =
+    headings.distinct().size == headings.size && statuses.count { it == VarStatus.BASIC } == headings.size &&
+        headings.all { it in statuses.indices && statuses[it] == VarStatus.BASIC }
+
 // Branch-and-bound only tightens bounds, so a parent basis stays dual-feasible and a child re-optimizes with a few
 // pivots instead of a cold solve.
 @Suppress("LongParameterList")
@@ -46,24 +63,9 @@ internal class Basis(
     val residualBackoff: ResidualBackoffState? = null,
 )
 
-internal fun Basis.validFor(model: ExactLpModel): Boolean {
-    if (basicVars.size != model.m || status.size != model.numVars || basicVars.distinct().size != model.m ||
-        status.count { it == VarStatus.BASIC } != model.m ||
-        basicVars.any { it !in status.indices || status[it] != VarStatus.BASIC }
-    ) {
-        return false
-    }
-    return status.indices.all { column ->
-        val bounds = model.column(column).bounds
-        when (status[column]) {
-            VarStatus.BASIC -> true
-            VarStatus.AT_LOWER -> bounds.lower != null
-            VarStatus.AT_UPPER -> bounds.upper != null
-            VarStatus.FIXED -> bounds.fixed
-            VarStatus.FREE -> bounds.lower == null && bounds.upper == null
-        }
-    }
-}
+internal fun Basis.validFor(model: ExactLpModel): Boolean =
+    basicVars.size == model.m && status.size == model.numVars && headingsMatchStatuses(basicVars, status) &&
+        status.indices.all { status[it].fits(model.column(it).bounds) }
 
 // The basis itself when it fits `model`. If global cuts were appended after it was captured, it is extended with
 // their slack columns. Null when neither gives a valid basis.
@@ -89,9 +91,7 @@ internal fun Basis.adaptedTo(model: ExactLpModel): Basis? {
 // triangular basis.
 internal fun Basis.extended(previous: ExactLpModel, next: ExactLpModel): Basis? {
     if (basicVars.size != previous.m || status.size != previous.numVars || next.n < previous.n ||
-        next.m < previous.m || basicVars.distinct().size != previous.m ||
-        status.count { it == VarStatus.BASIC } != previous.m ||
-        basicVars.any { it !in status.indices || status[it] != VarStatus.BASIC }
+        next.m < previous.m || !headingsMatchStatuses(basicVars, status)
     ) {
         return null
     }
@@ -135,35 +135,27 @@ internal fun Basis.extended(previous: ExactLpModel, next: ExactLpModel): Basis? 
     ).takeIf { it.validFor(next) }
 }
 
-internal enum class ExactLpStatus { BASIC, AT_LOWER, AT_UPPER, FIXED, FREE }
-
 // The heading order is part of the factor contract; this declaration does not establish nonsingularity.
-internal class ExactLpBasis(headings: List<Int>, statuses: List<ExactLpStatus>) {
+internal class ExactLpBasis(headings: List<Int>, statuses: List<VarStatus>) {
     private val headings = headings.toList()
     private val statuses = statuses.toList()
 
     init {
         require(this.headings.distinct().size == this.headings.size) { "basis headings must be unique" }
         require(this.headings.all { it in this.statuses.indices }) { "basis heading outside columns" }
-        require(this.statuses.indices.all { (it in this.headings) == (this.statuses[it] == ExactLpStatus.BASIC) }) {
+        require(this.statuses.indices.all { (it in this.headings) == (this.statuses[it] == VarStatus.BASIC) }) {
             "basis headings and basic statuses disagree"
         }
     }
 
     fun heading(position: Int): Int = headings[position]
-    fun status(column: Int): ExactLpStatus = statuses[column]
+    fun status(column: Int): VarStatus = statuses[column]
 
     fun validFor(model: ExactLpModel): Boolean {
         if (headings.size != model.m || statuses.size != model.numVars) return false
         return statuses.indices.all { j ->
             val bounds = model.column(j).bounds
-            bounds.consistent && when (statuses[j]) {
-                ExactLpStatus.BASIC -> true
-                ExactLpStatus.AT_LOWER -> bounds.lower != null
-                ExactLpStatus.AT_UPPER -> bounds.upper != null
-                ExactLpStatus.FIXED -> bounds.fixed
-                ExactLpStatus.FREE -> bounds.lower == null && bounds.upper == null
-            }
+            bounds.consistent && statuses[j].fits(bounds)
         }
     }
 }

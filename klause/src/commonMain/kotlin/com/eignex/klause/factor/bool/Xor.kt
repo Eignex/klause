@@ -5,11 +5,9 @@ import com.eignex.klause.ir.BoolVars
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
-import com.eignex.klause.ir.StructuralKey
+import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.hashRemappedKey
-import com.eignex.klause.ir.materializeKey
 
 /**
  * `XOR(lit_1, ..., lit_n) == targetParity`. `targetParity = 1` means an odd number of literals
@@ -21,17 +19,13 @@ class Xor(
     val literals: IntArray,
     /** Required parity (0 = even number of true literals, 1 = odd). */
     val targetParity: Int,
-) : Factor {
+) : KeyedFactor(FactorKind.XOR) {
 
     init {
         require(targetParity == 0 || targetParity == 1) { "targetParity must be 0 or 1" }
     }
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.XOR, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.XOR, mapping, ::buildKey)
-
-    private fun buildKey(sink: KeySink) {
+    internal override fun buildKey(sink: KeySink) {
         sink.int(targetParity)
         sink.sortedBoolLits(literals)
     }

@@ -610,7 +610,7 @@ internal sealed class MatrixRow(
         }
 
         // Canonical binary64 row when every polarity shift and coalescing sum is exact; null if any rounded.
-        @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
+        @Suppress("LongParameterList")
         fun ofDoubleIfExact(
             refs: IntArray,
             coeffs: DoubleArray,
@@ -620,6 +620,22 @@ internal sealed class MatrixRow(
             upperStrict: Boolean = false,
             excluded: Boolean = false,
             activator: Int = LinearRow.ALWAYS,
+        ): DoubleRow? = canonicalDouble(
+            refs, coeffs, lower, upper, lowerStrict, upperStrict, excluded, activator, exactOnly = true,
+        )
+
+        // Null only under `exactOnly`, when a sum rounded.
+        @Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "ReturnCount")
+        private fun canonicalDouble(
+            refs: IntArray,
+            coeffs: DoubleArray,
+            lower: Double,
+            upper: Double,
+            lowerStrict: Boolean,
+            upperStrict: Boolean,
+            excluded: Boolean,
+            activator: Int,
+            exactOnly: Boolean,
         ): DoubleRow? {
             require(refs.size == coeffs.size) { "row refs and coeffs size mismatch" }
             val n = refs.size
@@ -633,7 +649,7 @@ internal sealed class MatrixRow(
                     rawCanonical[k] = Term.ofLit(Lit.make(Lit.variable(Term.lit(r)), true))
                     rawCoeffs[k] = MatrixColumns.normalizeZero(-c)
                     val nextShift = shift + c
-                    if (!isExactSum(shift, c, nextShift)) return null
+                    if (exactOnly && !isExactSum(shift, c, nextShift)) return null
                     shift = nextShift
                 } else {
                     rawCanonical[k] = r
@@ -651,7 +667,7 @@ internal sealed class MatrixRow(
                 {
                     val add = rawCoeffs[it]
                     val next = sum + add
-                    if (!isExactSum(sum, add, next)) rounded = true
+                    if (exactOnly && !isExactSum(sum, add, next)) rounded = true
                     sum = next
                 },
             ) { ref ->
@@ -664,14 +680,14 @@ internal sealed class MatrixRow(
             if (rounded) return null
             val finalLower = if (excluded || lower.isFinite()) {
                 val shifted = lower - shift
-                if (shift != 0.0 && !isExactSum(lower, -shift, shifted)) return null
+                if (exactOnly && shift != 0.0 && !isExactSum(lower, -shift, shifted)) return null
                 MatrixColumns.normalizeZero(shifted)
             } else {
                 Double.NEGATIVE_INFINITY
             }
             val finalUpper = if (!excluded && upper.isFinite()) {
                 val shifted = upper - shift
-                if (shift != 0.0 && !isExactSum(upper, -shift, shifted)) return null
+                if (exactOnly && shift != 0.0 && !isExactSum(upper, -shift, shifted)) return null
                 MatrixColumns.normalizeZero(shifted)
             } else {
                 Double.POSITIVE_INFINITY
@@ -770,56 +786,11 @@ internal sealed class MatrixRow(
             upperStrict: Boolean = false,
             excluded: Boolean = false,
             activator: Int = LinearRow.ALWAYS,
-        ): DoubleRow {
-            require(refs.size == coeffs.size) { "row refs and coeffs size mismatch" }
-            val n = refs.size
-            var shift = 0.0
-            val rawCanonical = IntArray(n)
-            val rawCoeffs = DoubleArray(n)
-            for (k in 0 until n) {
-                val r = refs[k]
-                val c = coeffs[k]
-                if (Term.isBool(r) && !Lit.isPositive(Term.lit(r))) {
-                    rawCanonical[k] = Term.ofLit(Lit.make(Lit.variable(Term.lit(r)), true))
-                    rawCoeffs[k] = MatrixColumns.normalizeZero(-c)
-                    shift += c
-                } else {
-                    rawCanonical[k] = r
-                    rawCoeffs[k] = MatrixColumns.normalizeZero(c)
-                }
-            }
-            val outRefs = IntArray(n)
-            val outCoeffs = DoubleArray(n)
-            var outSize = 0
-            var sum = 0.0
-            forEachEqualTermGroup(rawCanonical, { sum = rawCoeffs[it] }, { sum += rawCoeffs[it] }) { ref ->
-                if (sum != 0.0) {
-                    outRefs[outSize] = ref
-                    outCoeffs[outSize] = MatrixColumns.normalizeZero(sum)
-                    outSize++
-                }
-            }
-            val finalLower = if (excluded || lower.isFinite()) {
-                MatrixColumns.normalizeZero(lower - shift)
-            } else {
-                Double.NEGATIVE_INFINITY
-            }
-            val finalUpper = if (!excluded && upper.isFinite()) {
-                MatrixColumns.normalizeZero(upper - shift)
-            } else {
-                Double.POSITIVE_INFINITY
-            }
-            return DoubleRow(
-                refs = if (outSize == n) outRefs else outRefs.copyOf(outSize),
-                coeffs = if (outSize == n) outCoeffs else outCoeffs.copyOf(outSize),
-                lower = finalLower,
-                upper = finalUpper,
-                lowerStrict = if (excluded) false else lowerStrict,
-                upperStrict = if (excluded) false else upperStrict,
-                excluded = excluded,
-                activator = activator,
-            )
-        }
+        ): DoubleRow = checkNotNull(
+            canonicalDouble(
+                refs, coeffs, lower, upper, lowerStrict, upperStrict, excluded, activator, exactOnly = false,
+            ),
+        )
 
         // A row `terms relation bound`. An equality or an exclusion has no strict form, so it ignores [strict].
         fun ofRelation(

@@ -25,6 +25,7 @@ import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.stats.SourceLpWorkStats
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.runAll
 import com.eignex.klause.util.suppressing
@@ -103,29 +104,26 @@ internal class SourceLpBudget(
         return metered(cancellation) { prepaid += minOf(it, Long.MAX_VALUE - prepaid) }
     }
 
-    var operations: Int = 0
-        private set
+    private var total = SourceLpWorkStats()
+    private var unreported = SourceLpWorkStats()
+
+    val operations: Int get() = total.operations.toInt()
     var operationDenied = false
         private set
-    var reservedWork: Long = 0L
-        private set
-    var reservedAllocation: Long = 0L
-        private set
-    var activeNanos: Long = 0L
-        private set
+    val reservedWork: Long get() = total.modeledWork
+    val reservedAllocation: Long get() = total.modeledAllocation
+    val activeNanos: Long get() = total.activeNs
+    val measuredPreparationWork: Long get() = total.preparationWork
+    val measuredFloatWork: Long get() = total.floatWork
+    val measuredContinuationWork: Long get() = total.continuationWork
+    val measuredRefinementWork: Long get() = total.refinementWork
+    val measuredBoundCertificationWork: Long get() = total.boundCertificationWork
+    val measuredConflictCertificationWork: Long get() = total.conflictCertificationWork
 
-    var measuredPreparationWork: Long = 0L
-        private set
-    var measuredFloatWork: Long = 0L
-        private set
-    var measuredContinuationWork: Long = 0L
-        private set
-    var measuredRefinementWork: Long = 0L
-        private set
-    var measuredBoundCertificationWork: Long = 0L
-        private set
-    var measuredConflictCertificationWork: Long = 0L
-        private set
+    private fun record(work: SourceLpWorkStats) {
+        total = total.mergedWith(work)
+        unreported = unreported.mergedWith(work)
+    }
 
     // Work of the current solve that its token has already funded; the reports that follow include it.
     private var prepaid = 0L
@@ -135,8 +133,6 @@ internal class SourceLpBudget(
         prepaid -= covered
         funding?.charge(work - covered)
     }
-
-    private var reported = SourceLpWorkStats()
 
     fun observe(
         preparation: Long = 0L,
@@ -152,43 +148,22 @@ internal class SourceLpBudget(
         fund(refinement)
         fund(boundCertification)
         fund(conflictCertification)
-        measuredPreparationWork += minOf(preparation, Long.MAX_VALUE - measuredPreparationWork)
-        measuredFloatWork += minOf(floatWork, Long.MAX_VALUE - measuredFloatWork)
-        measuredContinuationWork += minOf(continuation, Long.MAX_VALUE - measuredContinuationWork)
-        measuredRefinementWork += minOf(refinement, Long.MAX_VALUE - measuredRefinementWork)
-        measuredBoundCertificationWork += minOf(boundCertification, Long.MAX_VALUE - measuredBoundCertificationWork)
-        measuredConflictCertificationWork += minOf(conflictCertification,
-            Long.MAX_VALUE - measuredConflictCertificationWork)
+        record(
+            SourceLpWorkStats(
+                preparationWork = preparation,
+                floatWork = floatWork,
+                continuationWork = continuation,
+                refinementWork = refinement,
+                boundCertificationWork = boundCertification,
+                conflictCertificationWork = conflictCertification,
+            ),
+        )
         if (activeStart == null) publish()
     }
 
     private fun publish() {
-        val current = SourceLpWorkStats(
-            operations.toLong(),
-            reservedWork,
-            reservedAllocation,
-            activeNanos,
-            measuredPreparationWork,
-            measuredFloatWork,
-            measuredContinuationWork,
-            measuredRefinementWork,
-            measuredBoundCertificationWork,
-            measuredConflictCertificationWork,
-        )
-        val previous = reported
-        reported = current
-        val delta = SourceLpWorkStats(
-            current.operations - previous.operations,
-            current.modeledWork - previous.modeledWork,
-            current.modeledAllocation - previous.modeledAllocation,
-            current.activeNs - previous.activeNs,
-            current.preparationWork - previous.preparationWork,
-            current.floatWork - previous.floatWork,
-            current.continuationWork - previous.continuationWork,
-            current.refinementWork - previous.refinementWork,
-            current.boundCertificationWork - previous.boundCertificationWork,
-            current.conflictCertificationWork - previous.conflictCertificationWork,
-        )
+        val delta = unreported
+        unreported = SourceLpWorkStats()
         onWork(delta)
     }
 
@@ -198,10 +173,7 @@ internal class SourceLpBudget(
             owner?.close()
         } finally {
             if (activeStart == null) {
-                activeNanos += minOf(
-                    start.elapsedNow().inWholeNanoseconds,
-                    Long.MAX_VALUE - activeNanos,
-                )
+                record(SourceLpWorkStats(activeNs = start.elapsedNow().inWholeNanoseconds))
                 publish()
             }
         }
@@ -216,13 +188,6 @@ internal class SourceLpBudget(
         additional: List<List<ExactRationalInequality>> = emptyList(),
         block: (ExecutionControl) -> T?,
     ): T? = runAdmitted(rows, variables, cancellation, additional, block)
-
-    fun <T> runPairing(
-        rows: List<ExactRationalInequality>,
-        variables: Int,
-        cancellation: ExecutionControl,
-        block: (ExecutionControl) -> T?,
-    ): T? = runAdmitted(rows, variables, cancellation, emptyList(), block)
 
     fun <T> runPrepared(
         cancellation: ExecutionControl,
@@ -284,8 +249,7 @@ internal class SourceLpBudget(
         }
         if (activeCap != null && activeNanos >= activeCap) return null
         if (resumed == null) {
-            operations++
-            reservedWork += minOf(SOURCE_LP_ADMISSION_WORK, Long.MAX_VALUE - reservedWork)
+            record(SourceLpWorkStats(operations = 1L, modeledWork = SOURCE_LP_ADMISSION_WORK))
         }
         funding?.charge(SOURCE_LP_ADMISSION_WORK)
         val outermost = activeStart == null
@@ -302,8 +266,12 @@ internal class SourceLpBudget(
             if (resumed != null) return block(token).takeUnless { token() || resumed.closed }
             if (sparse != null) {
                 val preparation = sparse(token)
-                reservedWork += minOf(preparation.metrics.work, Long.MAX_VALUE - reservedWork)
-                reservedAllocation += minOf(preparation.metrics.allocation, Long.MAX_VALUE - reservedAllocation)
+                record(
+                    SourceLpWorkStats(
+                        modeledWork = preparation.metrics.work,
+                        modeledAllocation = preparation.metrics.allocation,
+                    ),
+                )
                 funding?.charge(0, preparation.metrics.allocation)
                 observe(preparation = preparation.metrics.work)
                 if (preparation.prepared == null || token() || funding?.exhausted == true) return null
@@ -325,7 +293,7 @@ internal class SourceLpBudget(
             return block(token).takeUnless { token() }
         } finally {
             if (outermost) {
-                activeNanos += minOf(start.elapsedNow().inWholeNanoseconds, Long.MAX_VALUE - activeNanos)
+                record(SourceLpWorkStats(activeNs = start.elapsedNow().inWholeNanoseconds))
                 activeStart = null
                 publish()
             }
@@ -342,15 +310,7 @@ internal class SourceLp(
     private var frozenRows: List<ExactRationalInequality>? = null
     private val rows: List<ExactRationalInequality> get() = checkNotNull(frozenRows)
     private var owner: LpScopedSolver? = null
-    private var currentToken = ExecutionControl.Never
-    private val ownerToken = object : ExecutionControl() {
-        override fun isCancelled(): Boolean = currentToken()
-        override fun deadline() = currentToken.deadline()
-        override val accounting get() = currentToken.accounting
-        override val admission get() = admissionFrom(currentToken)
-        override val workScheduled get() = currentToken.workScheduled
-        override val stopPolling get() = currentToken.stopPolling
-    }
+    private val ownerToken = MutableExecutionControl()
     private val definitions = LinkedHashMap<List<Pair<Int, BigFraction>>, Int>()
     private val definitionRows = ArrayList<ExactRationalInequality>()
     private var installedRhs: List<BigFraction>? = null
@@ -387,7 +347,7 @@ internal class SourceLp(
                 listOf(definitionRows, branches),
             ) { admitted ->
                 val token = budget.solveToken(admitted)
-                currentToken = token
+                ownerToken.delegate = token
                 if (token()) return@run null
                 if (frozenRows == null) {
                     frozenRows = admittedRows.map {
@@ -524,25 +484,12 @@ internal class SourceLp(
         recordedPreparation = preparation
     }
 
-    private fun model(token: ExecutionControl): ExactLpModel? {
-        val zero = ExactLpNumber.of(0L)
-        val columns = List(variables) { ArrayList<ExactLpEntry>() }
-        for ((index, row) in rows.withIndex()) {
-            if (token()) return null
-            token.charge(row.columns.size.toLong() + 1L)
-            for (entry in row.columns.indices) {
-                columns[row.columns[entry]] += ExactLpEntry(index, ExactLpNumber.of(row.coefficients[entry]))
-            }
-        }
-        return ExactLpModel(
-            columns,
-            rows.map { ExactLpNumber.of(it.rhs) },
-            List(variables) { ExactLpColumn(columnBounds(it), integral = false) } +
-                rows.map { ExactLpColumn(ExactLpBounds(ExactLpSide(zero, it.strict)), integral = false) },
-            rows.map { ExactLpRow(strict = it.strict) },
-            ExactLpObjective(List(variables + rows.size) { zero }),
-        )
-    }
+    private fun model(token: ExecutionControl): ExactLpModel? = inequalityLpModel(
+        rows,
+        List(variables) { ExactLpColumn(columnBounds(it), integral = false) },
+        ExactLpObjective(List(variables + rows.size) { ExactLpNumber.of(0L) }),
+        token,
+    )
 
     override fun close() {
         if (closed) return
@@ -552,6 +499,33 @@ internal class SourceLp(
         owner = null
         budget.closeOwner(current)
     }
+}
+
+// One row per inequality, with a nonnegative slack that is positive when the inequality is strict.
+internal fun inequalityLpModel(
+    rows: List<ExactRationalInequality>,
+    columns: List<ExactLpColumn>,
+    objective: ExactLpObjective,
+    token: ExecutionControl,
+): ExactLpModel? {
+    val matrix = List(columns.size) { ArrayList<ExactLpEntry>() }
+    for ((index, row) in rows.withIndex()) {
+        if (token()) return null
+        token.charge(row.columns.size.toLong() + 1L)
+        for (entry in row.columns.indices) {
+            val column = row.columns[entry]
+            if (column !in matrix.indices) return null
+            matrix[column] += ExactLpEntry(index, ExactLpNumber.of(row.coefficients[entry]))
+        }
+    }
+    val zero = ExactLpNumber.of(0L)
+    return ExactLpModel(
+        matrix,
+        rows.map { ExactLpNumber.of(it.rhs) },
+        columns + rows.map { ExactLpColumn(ExactLpBounds(ExactLpSide(zero, it.strict)), integral = false) },
+        rows.map { ExactLpRow(strict = it.strict) },
+        objective,
+    )
 }
 
 internal fun List<BigFraction>.satisfiesSourceRows(
@@ -574,11 +548,11 @@ internal fun sourceEqualityRows(
     variables: Int,
     budget: SourceLpBudget,
     cancellation: ExecutionControl,
-): List<ExactRationalInequality>? = budget.runPairing(rows, variables, cancellation) { token ->
-    val paired = pairedSourceLowerBounds(rows, token) ?: return@runPairing null
+): List<ExactRationalInequality>? = budget.run(rows, variables, cancellation) { token ->
+    val paired = pairedSourceLowerBounds(rows, token) ?: return@run null
     val selected = BooleanArray(rows.size)
     for (index in rows.indices) {
-        if (token()) return@runPairing null
+        if (token()) return@run null
         if (paired.lower[index] != rows[index].rhs) continue
         selected[index] = true
         paired.opposite[index].takeIf { it >= 0 }?.let { selected[it] = true }

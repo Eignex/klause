@@ -85,7 +85,9 @@ import com.eignex.klause.lp.relaxation.gatedEnforcement
 import com.eignex.klause.lp.relaxation.observeConsumption
 import com.eignex.klause.lp.relaxation.openLeafInteriorPoint
 import com.eignex.klause.lp.relaxation.openLeafToleranceSolve
+import com.eignex.klause.lp.relaxation.openRetryRefusedFloatLeaf
 import com.eignex.klause.lp.relaxation.prepareSchedulingViews
+import com.eignex.klause.lp.relaxation.retryTargetForFloatLeaf
 import com.eignex.klause.lp.relaxation.toleranceUnboundedLeaf
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.projection.PreparedFactorProjections
@@ -98,11 +100,13 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.solver.validation.floatingOptimumAcceptance
 import com.eignex.klause.solver.validation.permitsToleranceOptimum
+import com.eignex.klause.solver.validation.unscaledOptimumAcceptance
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.CONSTRUCTION_BATCH_SIZE
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
+import com.eignex.klause.util.MutableExecutionControl
 import com.eignex.klause.util.ceilDivLong
 import com.eignex.klause.util.constructionLongArray
 import com.eignex.klause.util.linearRowActivity
@@ -158,17 +162,6 @@ internal class RootRoundingWarmStart(
     var seedSample: Sample? = null
     var roundingComplete: Boolean = false
     var componentRounding: RootComponentRounding? = null
-}
-
-internal class MutableExecutionControl(
-    var delegate: ExecutionControl = ExecutionControl.Never,
-) : ExecutionControl() {
-    override fun isCancelled(): Boolean = delegate()
-    override fun deadline() = delegate.deadline()
-    override val accounting get() = delegate.accounting
-    override val admission get() = admissionFrom(delegate)
-    override val workScheduled: Boolean get() = delegate.workScheduled
-    override val stopPolling get() = delegate.stopPolling
 }
 
 internal class PendingRootSolve(
@@ -251,7 +244,7 @@ internal class LpEngine(
         private set(value) {
             val previous = field
             field = value
-            if (rootPointObservationEnabled && previous !== value) {
+            if (previous !== value) {
                 observeRootPoint(LpRootPointStage.TARGETS,
                     if (value == null) LpRootPointDisposition.CLEARED else LpRootPointDisposition.RETAINED,
                     point = value?.coordinates, previousPoint = previous?.coordinates,
@@ -275,7 +268,7 @@ internal class LpEngine(
                 }
             }
             field = value
-            if (rootPointObservationEnabled && previous !== value) {
+            if (previous !== value) {
                 observeRootPoint(LpRootPointStage.GUIDANCE,
                     if (value == null) LpRootPointDisposition.CLEARED else LpRootPointDisposition.REPLACED,
                     model = value?.relaxation?.model, point = value?.primal, previousPoint = previous?.primal,
@@ -433,10 +426,8 @@ internal class LpEngine(
         if (closed) return
         closed = true
         try {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.CLOSE_BEGIN, LpRootPointDisposition.BEGIN,
-                    point = rootRoundingWarmStart?.primal, previousPoint = rootPrimalTargets?.coordinates)
-            }
+            observeRootPoint(LpRootPointStage.CLOSE_BEGIN, LpRootPointDisposition.BEGIN,
+                point = rootRoundingWarmStart?.primal, previousPoint = rootPrimalTargets?.coordinates)
         } finally {
             rootPointRetiring = true
             try {
@@ -445,9 +436,7 @@ internal class LpEngine(
                 rootPointRetiring = false
             }
         }
-        if (rootPointObservationEnabled) {
-            observeRootPoint(LpRootPointStage.CLOSE_END, LpRootPointDisposition.END)
-        }
+        observeRootPoint(LpRootPointStage.CLOSE_END, LpRootPointDisposition.END)
     }
 
     private fun releaseOnClose() {
@@ -528,13 +517,10 @@ internal class LpEngine(
             return
         }
         rootPointQuery++
-        if (rootPointObservationEnabled) {
-            observeRootPoint(LpRootPointStage.QUERY_CALL, LpRootPointDisposition.ENTERED, model)
-        }
+        observeRootPoint(LpRootPointStage.QUERY_CALL, LpRootPointDisposition.ENTERED, model)
     }
 
     internal fun endRootPointQuery(model: LpModel, result: FloatLpResult?, termination: LpFloatTermination? = null) {
-        if (!rootPointObservationEnabled) return
         observeRootPoint(LpRootPointStage.QUERY_CALL, when {
             result?.optimal == true -> LpRootPointDisposition.OPTIMAL
             result != null -> LpRootPointDisposition.NON_OPTIMAL
@@ -612,9 +598,7 @@ internal class LpEngine(
             else -> null
         }
         if (declined != null) {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.COPY, declined, relaxation.model, result?.primal)
-            }
+            observeRootPoint(LpRootPointStage.COPY, declined, relaxation.model, result?.primal)
             return
         }
         val completed = checkNotNull(result)
@@ -625,36 +609,28 @@ internal class LpEngine(
             else -> null
         }
         if (allowance != null) {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.COPY, allowance, relaxation.model, completed.primal)
-            }
+            observeRootPoint(LpRootPointStage.COPY, allowance, relaxation.model, completed.primal)
             return
         }
         val remaining = if (retainedRootEnabled) retainedRootRemainingWork() else rootPrimalWorkBudget()
         if ((retainedRootEnabled || remaining > 0L) && remaining <= work) {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.ROOT_WORK,
-                    relaxation.model, completed.primal)
-            }
+            observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.ROOT_WORK,
+                relaxation.model, completed.primal)
             return
         }
         val started = TimeSource.Monotonic.markNow()
         noteNodeOverhead(work)
         val primal = completed.primal.copyOf()
         if (cancellation()) {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.CANCELLED,
-                    relaxation.model, primal, completed.primal)
-            }
+            observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.CANCELLED,
+                relaxation.model, primal, completed.primal)
             return
         }
         rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, completed.basis, primal,
             sourceProblem = problem)
         publishSharedRootLpPoint(relaxation, primal)
-        if (rootPointObservationEnabled) {
-            observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.RETAINED,
-                relaxation.model, primal, completed.primal)
-        }
+        observeRootPoint(LpRootPointStage.COPY, LpRootPointDisposition.RETAINED,
+            relaxation.model, primal, completed.primal)
         sink.lp.observePrimalPhase("PRIMAL_LP_GUIDANCE", "RETAINED", started.elapsedNow().inWholeNanoseconds)
     }
 
@@ -789,15 +765,11 @@ internal class LpEngine(
 
     internal fun retainRootPrimalTargets(cancellation: ExecutionControl): Boolean {
         val guide = rootRoundingWarmStart ?: run {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.TARGETS, LpRootPointDisposition.NO_GUIDANCE)
-            }
+            observeRootPoint(LpRootPointStage.TARGETS, LpRootPointDisposition.NO_GUIDANCE)
             return false
         }
         val coordinates = guide.primal ?: run {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.TARGETS, LpRootPointDisposition.NO_POINT, guide.relaxation.model)
-            }
+            observeRootPoint(LpRootPointStage.TARGETS, LpRootPointDisposition.NO_POINT, guide.relaxation.model)
             return false
         }
         val mapBytes = (guide.relaxation.intColOf.size.toLong() + guide.relaxation.boolColOf.size) * Int.SIZE_BYTES
@@ -815,10 +787,8 @@ internal class LpEngine(
             else -> null
         }
         if (declined != null) {
-            if (rootPointObservationEnabled) {
-                observeRootPoint(LpRootPointStage.TARGETS, declined, guide.relaxation.model, coordinates,
-                    auxiliary = guide.auxiliaryPoint, partial = guide.knownColumns != null)
-            }
+            observeRootPoint(LpRootPointStage.TARGETS, declined, guide.relaxation.model, coordinates,
+                auxiliary = guide.auxiliaryPoint, partial = guide.knownColumns != null)
             return false
         }
         noteNodeOverhead(1L)
@@ -929,9 +899,7 @@ internal class LpEngine(
         noteNodeOverhead(1L)
         rootRoundingWarmStart = RootRoundingWarmStart(objective, relaxation, sourceProblem = problem)
         sink.lp.observePrimalPhase("PRIMAL_LP_GUIDANCE", "OWNER_RETAINED", 0L)
-        if (rootPointObservationEnabled) {
-            observeRootPoint(LpRootPointStage.OWNER, LpRootPointDisposition.RETAINED, relaxation.model)
-        }
+        observeRootPoint(LpRootPointStage.OWNER, LpRootPointDisposition.RETAINED, relaxation.model)
     }
 
     internal fun retainRootPartialPrimalGuidance(
@@ -1816,14 +1784,11 @@ internal class LpEngine(
         queryWorkAllowance = {
             nodeQueryWorkBudget() ?: nodeWorkBudget().takeIf { separateNodePreparation }
         },
-        onPreparation = if (separateNodePreparation) ::observeNodePreparation else null,
+        onPreparation = if (separateNodePreparation) {
+            { metrics -> observeNodeCost(sink, metrics) }
+        } else null,
         structuralPreparationAllowance = if (scopedSearch) ::scopedNodeAllowance else null,
     )
-
-    private fun observeNodePreparation(metrics: LpSolveMetrics) {
-        sink.lp.observeEngineCost(LpRoute.NODE, metrics)
-        noteSolveOps(metrics.workOps)
-    }
 
     internal fun nodeRelaxation(
         relaxer: CpToLpRelaxation,
@@ -2063,13 +2028,15 @@ internal class LpEngine(
         val model = relaxation.model
         val solver = leafSolver ?: LpSolveSession(solveContext, pricingOptions).also { leafSolver = it }
         val interior = (toleranceCheck as? FiniteSourceAcceptance)?.leafInteriorModel
+        val accept = toleranceCheck.floatingOptimumAcceptance()
+        val unscaled = toleranceCheck.unscaledOptimumAcceptance()
         var refused = false
         val certified = await(solver.openSolve(
             model,
             cancellation = params.cancellation,
             observer = sink.lp.certificationObserver(LpRoute.STANDALONE),
             counterResults = lpCounterResults,
-            floatAccept = toleranceCheck.floatingOptimumAcceptance()?.let { check ->
+            floatAccept = accept?.let { check ->
                 { result ->
                     check(leafSample(session, relaxation.floatReals(result.primal, problem))).also { refused = !it }
                 }
@@ -2079,6 +2046,16 @@ internal class LpEngine(
             acceptFloatInfeasibility = toleranceCheck.permitsToleranceOptimum(),
         ))
         certified.float?.let { sink.lp.observeComponentSplit(it.blocks) }
+        val baseSample = leafSample(session, DoubleArray(problem.numRealVars))
+        val polishTarget = retryTargetForFloatLeaf(
+            certified, relaxation, problem, baseSample, accept, unscaled, refused, solveContext.numericalDeductions,
+        )
+        if (polishTarget != null && !params.cancellation()) {
+            await(openRetryRefusedFloatLeaf(
+                relaxation, problem, baseSample, polishTarget,
+                params.cancellation, solveContext, pricingOptions, sink.lp,
+            ))?.let { return@LpSolveCursor it.also { res -> res.observeConsumption(sink.lp) } }
+        }
         when (certified.verdict) {
             LpVerdict.TOLERANCE_OPTIMUM -> LeafRealResult(
                 LpVerdict.TOLERANCE_OPTIMUM,
@@ -2117,7 +2094,7 @@ internal class LpEngine(
                     !params.cancellation()
                 ) {
                     await(openLeafInteriorPoint(
-                        interior, leafSample(session, DoubleArray(problem.numRealVars)), toleranceCheck,
+                        interior, baseSample, toleranceCheck,
                         params.cancellation, solveContext, pricingOptions, sink.lp,
                         onSetupWork = ::noteNodeOverhead,
                     ))
@@ -2449,7 +2426,6 @@ internal class LpEngine(
     }
 
     private fun observeRootAdmission(admission: LpRootAdmissionObservation) {
-        if (!rootPointObservationEnabled) return
         val disposition = when (admission.disposition) {
             LpRootAdmissionDisposition.NOT_CONFIGURED -> LpRootPointDisposition.NOT_CONFIGURED
             LpRootAdmissionDisposition.NOT_CONSIDERED -> LpRootPointDisposition.NOT_CONSIDERED
@@ -2471,9 +2447,7 @@ internal class LpEngine(
             }
             params = params.copy(lpPlan = plan)
         } ?: run {
-            if (rootPointObservationEnabled) {
-                observeRootAdmission(LpRootAdmissionObservation(LpRootAdmissionDisposition.NOT_CONFIGURED))
-            }
+            observeRootAdmission(LpRootAdmissionObservation(LpRootAdmissionDisposition.NOT_CONFIGURED))
         }
         if (params.lpPlan.bounding && !componentReuseFunded &&
             !params.lpPlan.componentOwnership && !componentFundingDeclineObserved

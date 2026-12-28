@@ -8,6 +8,7 @@ import com.eignex.klause.stats.SolveStats
 // Empty when no LP-family technique ran.
 internal fun lpStatPairs(stats: SolveStats): List<Pair<String, String>> {
     val solves = stats.lp.solves.sum
+    val node = stats.lp.nodeRoute
     val lagrangian = stats.scheduling.lagrangianPruned.sum
     val energetic = stats.scheduling.energeticPruned.sum
     val splits = stats.lp.componentSplits.sum
@@ -28,29 +29,27 @@ internal fun lpStatPairs(stats: SolveStats): List<Pair<String, String>> {
     out += "lpBoundPruned" to "${(pruned - infeasible).toLong()}"
     if (solves > 0.0) {
         out += "lpPruneRate" to round4(pruned / solves)
-        out += "lpPivotsPerSolve" to round4(stats.lp.pivots.sum / solves)
-        out += "lpWorkPerSolve" to "${(stats.lp.workOps.sum / solves).toLong()}"
-        out += "lpSeededRate" to round4(stats.lp.seeded.sum / solves)
-        out += "lpRefactorizationsPerSolve" to round4(stats.lp.refactorizations.sum / solves)
+        out += "lpPivotsPerSolve" to round4(node.pivots.sum / solves)
+        out += "lpWorkPerSolve" to "${(node.workOps.sum / solves).toLong()}"
+        out += "lpSeededRate" to round4(node.warmStartHits.sum / solves)
+        out += "lpRefactorizationsPerSolve" to round4(node.refactorizations.sum / solves)
     }
     out += "lpFixed" to "${stats.lp.fixed.sum.toLong()}"
     out += "lpCuts" to "${stats.lp.cuts.sum.toLong()}"
-    out += "lpPivots" to "${stats.lp.pivots.sum.toLong()}"
-    out += "lpWorkOps" to "${stats.lp.workOps.sum.toLong()}"
+    out += "lpPivots" to "${node.pivots.sum.toLong()}"
+    out += "lpWorkOps" to "${node.workOps.sum.toLong()}"
     out += "lpOverheadOps" to "${stats.lp.overheadOps.sum.toLong()}"
     out += "lpNodePasses" to "${stats.lp.nodePasses.sum.toLong()}"
     if (stats.lp.nodePasses.sum > 0.0) {
-        out += "lpWorkOpsPerNode" to "${(stats.lp.workOps.sum / stats.lp.nodePasses.sum).toLong()}"
+        out += "lpWorkOpsPerNode" to "${(node.workOps.sum / stats.lp.nodePasses.sum).toLong()}"
     }
-    appendRouteCostTotals(out, "Standalone", stats.lp.standalonePasses.sum,
-        stats.lp.standalonePivots.sum, stats.lp.standaloneWorkOps.sum)
-    appendRouteCostTotals(out, "Component", stats.lp.componentPasses.sum,
-        stats.lp.componentPivots.sum, stats.lp.componentWorkOps.sum)
-    appendRouteCostTotals(out, "Root", stats.lp.rootPasses.sum,
-        stats.lp.rootPivots.sum, stats.lp.rootWorkOps.sum)
-    appendRouteSolveStats(out, "Standalone", stats.lp.standaloneRoute)
-    appendRouteSolveStats(out, "Component", stats.lp.componentRoute)
-    appendRouteSolveStats(out, "Root", stats.lp.rootRoute)
+    val routes = listOf(
+        "Standalone" to stats.lp.standaloneRoute,
+        "Component" to stats.lp.componentRoute,
+        "Root" to stats.lp.rootRoute,
+    )
+    for ((name, route) in routes) appendRouteCostTotals(out, name, route)
+    for ((name, route) in routes) appendRouteSolveStats(out, name, route)
     if (stats.lp.workAllowanceSpent) out += "lpWorkAllowanceSpent" to "1"
     if (stats.lp.demoted) out += "lpDemoted" to "1"
     if (stats.lp.luMaxFill.max.isFinite()) out += "lpLuMaxFill" to round4(stats.lp.luMaxFill.max)
@@ -59,23 +58,14 @@ internal fun lpStatPairs(stats: SolveStats): List<Pair<String, String>> {
         out += "lpLuMaxDim" to "${stats.lp.luMaxDim.max.toLong()}"
     }
     // Printed only when nonzero: a line appearing at all is the whole signal.
-    if (stats.lp.singularRefactorizations.sum > 0.0) {
-        out += "lpSingularRefactorizations" to "${stats.lp.singularRefactorizations.sum.toLong()}"
+    if (node.singularRefactorizations.sum > 0.0) {
+        out += "lpSingularRefactorizations" to "${node.singularRefactorizations.sum.toLong()}"
     }
-    if (stats.lp.smallPivotBails.sum > 0.0) {
-        out += "lpSmallPivotBails" to "${stats.lp.smallPivotBails.sum.toLong()}"
+    if (node.smallPivotBails.sum > 0.0) {
+        out += "lpSmallPivotBails" to "${node.smallPivotBails.sum.toLong()}"
     }
-    if (stats.lp.refactorizations.sum > 0.0) {
-        appendRefactorizationReasons(out, "", LpRouteSolveStats(
-            initialRefactorizations = stats.lp.initialRefactorizations,
-            warmStartRefactorizations = stats.lp.warmStartRefactorizations,
-            singularRecoveryRefactorizations = stats.lp.singularRecoveryRefactorizations,
-            updateLimitRefactorizations = stats.lp.updateLimitRefactorizations,
-            backendRequestedRefactorizations = stats.lp.backendRequestedRefactorizations,
-            reconcileRecoveryRefactorizations = stats.lp.reconcileRecoveryRefactorizations,
-            numericalRecoveryRefactorizations = stats.lp.numericalRecoveryRefactorizations,
-            primalRefactorizations = stats.lp.primalRefactorizations,
-        ))
+    if (node.refactorizations.sum > 0.0) {
+        appendRefactorizationReasons(out, "", node)
     }
     // Printed whenever any certification happened: a zero decline count is as informative as a nonzero one.
     val certifyAttempts = stats.lp.certified.sum + stats.lp.certifyDeclinedContinuous.sum +
@@ -134,8 +124,8 @@ internal fun lpStatPairs(stats: SolveStats): List<Pair<String, String>> {
         for ((terminal, count) in basis.terminalDeclines) out += "lpRationalBasisTerminal_$terminal" to "$count"
         for ((route, count) in basis.routes) out += "lpRationalBasisRoute_$route" to "$count"
     }
-    if (stats.lp.warmStartAttempts.sum > 0.0) {
-        appendWarmStartStats(out, "", stats.lp.warmStartAttempts.sum, stats.lp.warmStartHits.sum)
+    if (node.warmStartAttempts.sum > 0.0) {
+        appendWarmStartStats(out, "", node)
     }
     if (stats.lp.exactInputAttempts.sum > 0.0) {
         out += "lpExactInputAttempts" to "${stats.lp.exactInputAttempts.sum.toLong()}"
@@ -172,22 +162,21 @@ internal fun lpStatPairs(stats: SolveStats): List<Pair<String, String>> {
 private fun appendRouteCostTotals(
     out: MutableList<Pair<String, String>>,
     name: String,
-    passes: Double,
-    pivots: Double,
-    work: Double,
+    stats: LpRouteSolveStats,
 ) {
-    if (!(passes > 0.0)) return
-    out += "lp${name}Passes" to "${passes.toLong()}"
-    out += "lp${name}Pivots" to "${pivots.toLong()}"
-    out += "lp${name}WorkOps" to "${work.toLong()}"
+    if (!(stats.passes.sum > 0.0)) return
+    out += "lp${name}Passes" to "${stats.passes.sum.toLong()}"
+    out += "lp${name}Pivots" to "${stats.pivots.sum.toLong()}"
+    out += "lp${name}WorkOps" to "${stats.workOps.sum.toLong()}"
 }
 
 private fun appendWarmStartStats(
     out: MutableList<Pair<String, String>>,
     name: String,
-    attempts: Double,
-    hits: Double,
+    stats: LpRouteSolveStats,
 ) {
+    val attempts = stats.warmStartAttempts.sum
+    val hits = stats.warmStartHits.sum
     out += "lp${name}WarmStartAttempts" to "${attempts.toLong()}"
     out += "lp${name}WarmStartHits" to "${hits.toLong()}"
     if (attempts > 0.0) out += "lp${name}WarmStartHitRate" to round4(hits / attempts)
@@ -210,12 +199,8 @@ private fun appendRefactorizationReasons(
 
 private fun appendRouteSolveStats(out: MutableList<Pair<String, String>>, name: String, stats: LpRouteSolveStats) {
     if (stats.passes.sum == 0.0) return
-    appendWarmStartStats(out, name, stats.warmStartAttempts.sum, stats.warmStartHits.sum)
-    val refactorizations = stats.initialRefactorizations.sum + stats.warmStartRefactorizations.sum +
-        stats.singularRecoveryRefactorizations.sum + stats.updateLimitRefactorizations.sum +
-        stats.backendRequestedRefactorizations.sum + stats.reconcileRecoveryRefactorizations.sum +
-        stats.numericalRecoveryRefactorizations.sum + stats.primalRefactorizations.sum
-    out += "lp${name}Refactorizations" to "${refactorizations.toLong()}"
+    appendWarmStartStats(out, name, stats)
+    out += "lp${name}Refactorizations" to "${stats.refactorizations.sum.toLong()}"
     appendRefactorizationReasons(out, name, stats)
     out += "lp${name}SingularRefactorizations" to "${stats.singularRefactorizations.sum.toLong()}"
     out += "lp${name}SmallPivotBails" to "${stats.smallPivotBails.sum.toLong()}"

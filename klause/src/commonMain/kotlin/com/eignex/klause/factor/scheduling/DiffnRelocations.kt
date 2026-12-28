@@ -131,8 +131,8 @@ internal class DiffnRelocations(
                 if (nonStrict && (wi == 0L || hi == 0L || wj == 0L || hj == 0L)) continue
                 val xj = value(xs[j], parts)
                 val yj = value(ys[j], parts)
-                if (endBeforeOrAt(xi, wi, xj) || endBeforeOrAt(xj, wj, xi)) continue
-                if (endBeforeOrAt(yi, hi, yj) || endBeforeOrAt(yj, hj, yi)) continue
+                if (!beforeDiffnEnd(xj, xi, wi) || !beforeDiffnEnd(xi, xj, wj)) continue
+                if (!beforeDiffnEnd(yj, yi, hi) || !beforeDiffnEnd(yi, yj, hj)) continue
                 return false
             }
         }
@@ -142,11 +142,6 @@ internal class DiffnRelocations(
     private fun endpoint(origin: Long, size: Long): Long? {
         val target = origin + size
         return if ((origin xor target) and (size xor target) < 0L) null else target
-    }
-
-    private fun endBeforeOrAt(origin: Long, size: Long, position: Long): Boolean {
-        val end = origin + size
-        return if ((origin xor end) and (size xor end) < 0L) size < 0L else end <= position
     }
 
     private fun before(origin: Long, size: Long): Long? {

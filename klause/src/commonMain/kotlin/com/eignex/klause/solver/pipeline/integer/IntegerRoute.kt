@@ -64,8 +64,7 @@ internal object IntegerRoute : SourceRouteExecutor<SourceProblemRoute.IntegerPol
         val objective = invocation.sourceQuadraticObjective ?: affine?.toQuadraticObjectiveSpec()
         return if (objective == null) {
             val result = executeNonlinearIntegerWithBlocks(
-                route.request, params, engine, request.cores, invocation.arithmetic, bnbTuning,
-                request.tuning.localSearch, request.tuning.backtrack, lpTuning,
+                route.request, params, engine, request.cores, invocation.arithmetic, request.tuning,
             )
             SourceExecutionResult(
                 invocation, result.result.sourceAnswer(),

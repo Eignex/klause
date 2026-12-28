@@ -95,7 +95,7 @@ internal class SmtGroundFunctionDomains(commands: List<SExpr>, identities: Map<S
             step()
             val conjunct = pending.removeLast() as? SExpr.SList ?: continue
             if (!visited.add(SmtExpressionIdentity(conjunct))) continue
-            val head = (conjunct.items.firstOrNull() as? SExpr.Atom)?.text ?: continue
+            val head = conjunct.headText ?: continue
             if (head == "and") {
                 for (index in conjunct.items.lastIndex downTo 1) {
                     poll()
@@ -143,11 +143,11 @@ internal class SmtGroundFunctionTable private constructor(private val parameters
             var value: SExpr = branch(representatives.last())
             for (representative in representatives.dropLast(1).asReversed()) {
                 poll()
-                val guard = form("=", SExpr.Atom(arguments[index]), SExpr.Atom(representative))
-                value = form("ite", guard, branch(representative), value)
+                val guard = smtForm("=", SExpr.Atom(arguments[index]), SExpr.Atom(representative))
+                value = smtForm("ite", guard, branch(representative), value)
             }
             val result = entries[arguments]?.let { SExpr.Atom(it) } ?: fresh()
-            output += form("assert", form("=", result, value))
+            output += smtForm("assert", smtForm("=", result, value))
             selected[arguments] = result
             return result
         }
@@ -189,5 +189,3 @@ private fun SExpr.binaryEquality(): Pair<String, String>? {
     val right = (items[2] as? SExpr.Atom)?.text ?: return null
     return left to right
 }
-
-private fun form(head: String, vararg args: SExpr): SExpr.SList = SExpr.SList(listOf(SExpr.Atom(head)) + args)

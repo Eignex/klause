@@ -143,12 +143,7 @@ open class VariableSchema : Schema<SchemaEntry>() {
         }
     }
 
-    protected fun constraint(build: () -> BoolExpr) =
-        PropertyDelegateProvider<VariableSchema, ReadOnlyProperty<VariableSchema, NamedConstraint>> { thisRef, prop ->
-            val nc = NamedConstraint(build())
-            thisRef.add(prop.name, nc)
-            ReadOnlyProperty { _, _ -> nc }
-        }
+    protected fun constraint(build: () -> BoolExpr) = roleConstraint(ConstraintRole.REQUIRED, build)
 
     /**
      * A constraint the other constraints already imply, such as a redundant global. It is posted like any

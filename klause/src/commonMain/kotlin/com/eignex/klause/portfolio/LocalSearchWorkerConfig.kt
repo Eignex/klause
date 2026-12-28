@@ -4,7 +4,9 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.factor.objective.objectiveBoundOverlay
 import com.eignex.klause.ir.SourceFormat
 import com.eignex.klause.localsearch.CostShaping
+import com.eignex.klause.localsearch.DefinitionalSweep
 import com.eignex.klause.localsearch.FunctionalObjective
+import com.eignex.klause.localsearch.InvariantNetworkPreparation
 import com.eignex.klause.localsearch.LeafRealCompletion
 import com.eignex.klause.localsearch.LocalSearchParams
 import com.eignex.klause.localsearch.LocalSearchPreparation
@@ -16,6 +18,7 @@ import com.eignex.klause.localsearch.strategy.FeasibleDescent
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.objective.IncrementalObjective
@@ -62,13 +65,7 @@ internal data class LocalSearchWorkerConfig(
         relaxation: WeightedClauseRelaxation?,
         identity: ModelIdentity,
     ): PortfolioWorker {
-        val solver = LocalSearchSolver(
-            site.problem, strategy = recipe.strategy, optimizeStrategy = recipe.optimizeStrategy,
-            seedImplicitOnRestart = recipe.seedImplicitOnRestart,
-        ).withTuning(localSearchTuning)
-        if (projection != null && projection.matchesDomains(solver.engine.model.domains)) {
-            solver.engine.projection = projection
-        }
+        val solver = recipeSolver(site.problem).apply { reuse(projection) }
         val params = searchParams(site, site.pools)
         val preparedObjective = PreparedWeightedClauseObjective(
             objective,
@@ -132,24 +129,17 @@ internal data class LocalSearchWorkerConfig(
                 problem, objective, toleranceCheck, numericalLp = numericalLp, lpEngineTuning = lpEngineTuning,
             )
         } else null
-        val session = LocalSearchSolver(
+        val session = recipeSolver(
             effectiveProblem,
-            strategy = recipe.strategy,
-            optimizeStrategy = recipe.optimizeStrategy,
-            definitionalSweep = sweep,
-            perMoveInvariants = sweep != null && recipe.perMoveInvariants,
-            seedImplicitOnRestart = recipe.seedImplicitOnRestart,
+            sweep,
             // Floating scores guide candidates; the residual LP retains the configured source guarantee.
-            completion = completion,
-        ).withTuning(localSearchTuning).apply {
+            completion,
+        ).apply {
             objectiveBound = boundHandle
             engine.sharedRootLpPoint = matchedPools?.rootLpPoint
             val sharedProjection = matchedPools?.localSearchProjection
             if (effectiveProblem === problem) {
-                sharedProjection?.takeIf { it.matchesDomains(engine.model.domains) }?.let { engine.projection = it }
-                if (sweep === definitionalSweep) {
-                    matchedPools?.localSearchInvariants?.let { engine.invariantNetwork = it }
-                }
+                reuse(sharedProjection, if (sweep === definitionalSweep) matchedPools?.localSearchInvariants else null)
             } else {
                 sharedProjection?.withObjectiveBound(problem, engine.model)?.let { engine.projection = it }
             }
@@ -166,23 +156,26 @@ internal data class LocalSearchWorkerConfig(
     override fun materializeScored(site: WorkerSite, scorer: ObjectiveScorer): PortfolioWorker {
         val problem = site.problem
         val pools = site.pools
-        val definitionalSweep = site.definitionalSweep
         if (recipe.feasibleDescent == FeasibleDescent.RatchetAsConstraint) rejectScore()
-        val solver = LocalSearchSolver(
-            problem,
-            strategy = recipe.strategy,
-            optimizeStrategy = recipe.optimizeStrategy,
-            definitionalSweep = definitionalSweep,
-            perMoveInvariants = definitionalSweep != null && recipe.perMoveInvariants,
-            seedImplicitOnRestart = recipe.seedImplicitOnRestart,
-        ).withTuning(localSearchTuning)
-        pools?.localSearchProjection?.takeIf { it.matchesDomains(solver.engine.model.domains) }?.let {
-            solver.engine.projection = it
-        }
-        pools?.localSearchInvariants?.let { solver.engine.invariantNetwork = it }
+        val solver = recipeSolver(problem, site.definitionalSweep)
+            .apply { reuse(pools?.localSearchProjection, pools?.localSearchInvariants) }
         return localSearchWorker(workerLabel, site.armId, solver.session(), searchParams(site, pools), scorer)
             .bindEvidence(ModelIdentity.of(problem, scorer.objective))
     }
+
+    private fun recipeSolver(
+        problem: BakedProblem,
+        sweep: DefinitionalSweep? = null,
+        completion: LeafRealCompletion? = null,
+    ): LocalSearchSolver = LocalSearchSolver(
+        problem,
+        strategy = recipe.strategy,
+        optimizeStrategy = recipe.optimizeStrategy,
+        definitionalSweep = sweep,
+        perMoveInvariants = sweep != null && recipe.perMoveInvariants,
+        seedImplicitOnRestart = recipe.seedImplicitOnRestart,
+        completion = completion,
+    ).withTuning(localSearchTuning)
 
     // Local search neither learns nor consumes clauses or cuts, so the solutions are all it reads from the pools.
     private fun searchParams(site: WorkerSite, pools: SharedPools?) = LocalSearchParams(
@@ -208,4 +201,13 @@ internal data class LocalSearchWorkerConfig(
         ): List<LocalSearchWorkerConfig> =
             LocalSearchCatalog.diverse(kind, count, problemClass).map { LocalSearchWorkerConfig(it, nodeBudget) }
     }
+}
+
+// A pooled projection fits only an engine over the same domains.
+internal fun LocalSearchSolver.reuse(
+    projection: LocalSearchPreparation?,
+    invariants: InvariantNetworkPreparation? = null,
+) {
+    if (projection != null && projection.matchesDomains(engine.model.domains)) engine.projection = projection
+    if (invariants != null) engine.invariantNetwork = invariants
 }

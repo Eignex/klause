@@ -9,7 +9,6 @@ import com.eignex.klause.model.IntExpr
 import com.eignex.klause.model.IntIfThenElse
 import com.eignex.klause.model.IntLit
 import com.eignex.klause.model.IntTerm
-import com.eignex.klause.model.NominalEq
 import com.eignex.klause.model.Not
 import com.eignex.klause.model.Or
 
@@ -46,9 +45,6 @@ class OptIntHandle(
     private fun cmpRhsInt(rhs: IntTerm, op: IntCmpOp): BoolExpr =
         And(listOf(present.toExpr(), IntCompare(value.toIntExpr(), op, rhs.toIntExpr())))
 
-    private fun cmpRhsConst(c: Int, op: IntCmpOp): BoolExpr =
-        And(listOf(present.toExpr(), IntCompare(value.toIntExpr(), op, IntLit(c))))
-
     private fun cmpRhsOpt(other: OptIntHandle, op: IntCmpOp): BoolExpr = And(
         listOf(
             present.toExpr(),
@@ -76,22 +72,22 @@ class OptIntHandle(
     infix fun ne(other: IntTerm): BoolExpr = cmpRhsInt(other, IntCmpOp.NE)
 
     /** `this ≤ c`, and present (false if absent). */
-    infix fun le(c: Int): BoolExpr = cmpRhsConst(c, IntCmpOp.LE)
+    infix fun le(c: Int): BoolExpr = cmpRhsInt(IntLit(c), IntCmpOp.LE)
 
     /** `this < c`, and present (false if absent). */
-    infix fun lt(c: Int): BoolExpr = cmpRhsConst(c, IntCmpOp.LT)
+    infix fun lt(c: Int): BoolExpr = cmpRhsInt(IntLit(c), IntCmpOp.LT)
 
     /** `this ≥ c`, and present (false if absent). */
-    infix fun ge(c: Int): BoolExpr = cmpRhsConst(c, IntCmpOp.GE)
+    infix fun ge(c: Int): BoolExpr = cmpRhsInt(IntLit(c), IntCmpOp.GE)
 
     /** `this > c`, and present (false if absent). */
-    infix fun gt(c: Int): BoolExpr = cmpRhsConst(c, IntCmpOp.GT)
+    infix fun gt(c: Int): BoolExpr = cmpRhsInt(IntLit(c), IntCmpOp.GT)
 
     /** `this = c`, and present (false if absent). */
-    infix fun eq(c: Int): BoolExpr = cmpRhsConst(c, IntCmpOp.EQ)
+    infix fun eq(c: Int): BoolExpr = cmpRhsInt(IntLit(c), IntCmpOp.EQ)
 
     /** `this ≠ c`, and present (false if absent). */
-    infix fun ne(c: Int): BoolExpr = cmpRhsConst(c, IntCmpOp.NE)
+    infix fun ne(c: Int): BoolExpr = cmpRhsInt(IntLit(c), IntCmpOp.NE)
 
     /** `this ≤ other`, and both present (false if either absent). */
     infix fun le(other: OptIntHandle): BoolExpr = cmpRhsOpt(other, IntCmpOp.LE)
@@ -228,14 +224,8 @@ class OptNominalHandle(
     val labels: List<String> get() = value.labels
 
     /** `this == label` and present (false if absent); [label] must be one of [labels]. */
-    infix fun eq(label: String): BoolExpr {
-        require(label in labels) { "Label '$label' not in nominal '$name' (have $labels)" }
-        return And(listOf(present.toExpr(), NominalEq(value.name, label)))
-    }
+    infix fun eq(label: String): BoolExpr = And(listOf(present.toExpr(), value eq label))
 
     /** `this != label` and present (false if absent); [label] must be one of [labels]. */
-    infix fun ne(label: String): BoolExpr {
-        require(label in labels) { "Label '$label' not in nominal '$name' (have $labels)" }
-        return And(listOf(present.toExpr(), Not(NominalEq(value.name, label))))
-    }
+    infix fun ne(label: String): BoolExpr = And(listOf(present.toExpr(), value ne label))
 }

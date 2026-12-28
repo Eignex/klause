@@ -425,10 +425,8 @@ data class CumulativeExpr(
             "CumulativeExpr: starts/durations/resources must have the same length"
         }
         require(capacity >= 0) { "CumulativeExpr capacity must be ≥ 0, got $capacity" }
-        for (i in durations.indices) {
-            require(durations[i] >= 0) { "CumulativeExpr durations[$i] must be ≥ 0" }
-            require(resources[i] >= 0) { "CumulativeExpr resources[$i] must be ≥ 0" }
-        }
+        requireNonnegative("CumulativeExpr", "durations", durations)
+        requireNonnegative("CumulativeExpr", "resources", resources)
     }
 }
 
@@ -445,9 +443,7 @@ data class DisjunctiveExpr(
         require(starts.size == durations.size) {
             "DisjunctiveExpr: starts and durations must have the same length"
         }
-        for (i in durations.indices) {
-            require(durations[i] >= 0) { "DisjunctiveExpr durations[$i] must be ≥ 0" }
-        }
+        requireNonnegative("DisjunctiveExpr", "durations", durations)
     }
 }
 
@@ -692,10 +688,8 @@ data class CumulativeExprOpt(
             "CumulativeExprOpt: starts/durations/resources/presents must have the same length"
         }
         require(capacity >= 0) { "CumulativeExprOpt capacity must be ≥ 0, got $capacity" }
-        for (i in durations.indices) {
-            require(durations[i] >= 0) { "CumulativeExprOpt durations[$i] must be ≥ 0" }
-            require(resources[i] >= 0) { "CumulativeExprOpt resources[$i] must be ≥ 0" }
-        }
+        requireNonnegative("CumulativeExprOpt", "durations", durations)
+        requireNonnegative("CumulativeExprOpt", "resources", resources)
     }
 }
 
@@ -714,9 +708,7 @@ data class DisjunctiveExprOpt(
         require(starts.size == durations.size && starts.size == presents.size) {
             "DisjunctiveExprOpt: starts/durations/presents must have the same length"
         }
-        for (i in durations.indices) {
-            require(durations[i] >= 0) { "DisjunctiveExprOpt durations[$i] must be ≥ 0" }
-        }
+        requireNonnegative("DisjunctiveExprOpt", "durations", durations)
     }
 }
 
@@ -859,3 +851,7 @@ data class FactorConstraint(
     /** Float variables by local real id. */
     val reals: List<String> = emptyList(),
 ) : BoolExpr
+
+private fun requireNonnegative(expression: String, field: String, values: List<Int>) {
+    for (i in values.indices) require(values[i] >= 0) { "$expression $field[$i] must be ≥ 0" }
+}

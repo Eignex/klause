@@ -11,7 +11,6 @@ import com.eignex.klause.result.withStats
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
-import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.PolynomialOptimizationExecution
 import com.eignex.klause.solver.open.PolynomialTheoryExecution
@@ -26,8 +25,6 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.admission
 import com.eignex.klause.solver.plan.sourceSemantics
 import com.eignex.klause.stats.SolveStats
-import com.eignex.klause.theory.qfnra.ExactNraAssignment
-import com.eignex.util.numbers.bigIntOf
 
 // Optimize a finite objective while completing continuous coordinates exactly.
 // Continuous objective coefficients are unsupported; heuristic strategies publish incumbents only.
@@ -155,7 +152,6 @@ internal fun executePolynomial(
         ),
         stats,
     )
-    val source = request.problem
     if (!request.preparedPlan.capabilities.admission(engine).runnable) {
         return incomplete(TerminationReason.Unsupported, PolynomialTheoryStats(), SolveStats.EMPTY)
     }
@@ -186,16 +182,7 @@ internal fun executePolynomial(
             if (sample == null) return incomplete(
                 params.sourceVerificationReason(scope.cancellation), stats, result.stats,
             )
-            val assignment = ExactNraAssignment(
-                BooleanArray(source.sourceBoolCount) { sample.boolValue(it) },
-                List(source.sourceRealCount) { requireNotNull(sample.algebraicReals)[it] },
-            )
-            val exact = OpenTheoryAssignment.ExactNra(assignment)
-            val published = if (shared.source.numIntVars == 0) exact else OpenTheoryAssignment.Rebuilt(
-                exact,
-                assignment.bools,
-                Array(shared.source.numIntVars) { bigIntOf(sample.intValue(it)) },
-            )
+            val published = request.publishedAssignment(sample)
             if (stop()) {
                 incomplete(
                     params.sourceVerificationReason(scope.cancellation),

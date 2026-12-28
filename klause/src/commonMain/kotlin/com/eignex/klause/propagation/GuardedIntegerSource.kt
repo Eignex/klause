@@ -24,6 +24,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.complemented
 import com.eignex.klause.model.PbOp
+import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -66,12 +67,16 @@ internal class IntegerSourceRow private constructor(
     private val retained: IntegerConflictRow?,
     private val interval: LinearIntervalPropagator?,
     private val bounds: IntegerBoundsRow?,
-    val guard: Int,
+    val guards: IntArray,
 ) {
-    constructor(linear: LinearPropagator, guard: Int = Lit.NONE) : this(linear, null, null, null, guard)
-    constructor(row: IntegerConflictRow) : this(null, row, null, null, row.guard)
-    constructor(interval: LinearIntervalPropagator) : this(null, null, interval, null, Lit.NONE)
-    constructor(bounds: IntegerBoundsRow, guard: Int = Lit.NONE) : this(null, null, null, bounds, guard)
+    constructor(linear: LinearPropagator, guard: Int = Lit.NONE) :
+        this(linear, null, null, null, singleGuardArray(guard))
+    constructor(row: IntegerConflictRow) : this(null, row, null, null, row.guards)
+    constructor(interval: LinearIntervalPropagator) : this(null, null, interval, null, emptyIntArray())
+    constructor(bounds: IntegerBoundsRow, guard: Int = Lit.NONE) :
+        this(null, null, null, bounds, singleGuardArray(guard))
+
+    val guard: Int get() = if (guards.size == 1) guards[0] else Lit.NONE
 
     val identity: Any get() = linear ?: interval ?: bounds?.identity ?: checkNotNull(retained)
     private val op: LinearOp get() = linear?.op ?: LinearOp.LE
@@ -118,7 +123,7 @@ internal class IntegerSourceRow private constructor(
     fun row(useLo: Boolean, budget: ArithmeticLearningBudget? = null): IntegerConflictRow? = when {
         retained != null -> retained.takeIf { useLo }
         bounds != null -> (if (useLo) bounds.upper else bounds.lower)?.let {
-            IntegerConflictRow.source(bounds.variables, bounds.coefficients, it, useLo, guard, budget)
+            IntegerConflictRow.source(bounds.variables, bounds.coefficients, it, useLo, guards, budget)
         }
         interval != null -> {
             val bound = if (useLo) interval.interval.upper else interval.interval.lower
@@ -129,10 +134,10 @@ internal class IntegerSourceRow private constructor(
                     budget?.spend()
                     interval.exactCoefficient(it)
                 }
-                IntegerConflictRow.source(interval.vars, coefficients, bound, useLo, guard, budget)
+                IntegerConflictRow.source(interval.vars, coefficients, bound, useLo, guards, budget)
             }
         }
-        else -> IntegerConflictRow.source(checkNotNull(linear), useLo, guard, budget)
+        else -> IntegerConflictRow.source(checkNotNull(linear), useLo, guards, budget)
     }
 }
 
@@ -149,13 +154,8 @@ internal class GuardedIntegerSource(
 
     fun source(factorId: Int, trail: Int = state.undo.size, forBoundReason: Boolean = false): IntegerSourceRow? {
         budget.spend()
-        if (forBoundReason && factorId in 0 until state.baseFactorCount &&
-            (state.problem.factors[factorId] as? Element)?.isReal == false
-        ) {
-            return decline("element-support-reason", factorId)
-        }
         validated?.get(factorId)?.let {
-            return if (state.integerGuardTrueAt(it.guard, trail)) it else decline("guard-history", factorId)
+            return if (state.integerGuardsTrueAt(it.guards, trail)) it else decline("guard-history", factorId)
         }
         val source = discover(factorId, trail, forBoundReason) ?: return null
         budget.spend(bytes = 80)
@@ -184,7 +184,7 @@ internal class GuardedIntegerSource(
             }
             val retained = state.factorAt(factorId) as? LearnedIntegerPropagator
                 ?: return decline("not-arithmetic", factorId)
-            if (!state.integerGuardTrueAt(retained.row.guard, trail)) return decline("guard-history", factorId)
+            if (!state.integerGuardsTrueAt(retained.row.guards, trail)) return decline("guard-history", factorId)
             return IntegerSourceRow(retained.row)
         }
         if (factorId !in 0 until state.baseFactorCount) return decline("not-original", factorId)
@@ -249,29 +249,42 @@ internal class GuardedIntegerSource(
             }
             is Element -> {
                 if (original.isReal) return null
-                if (forBoundReason) return decline("element-support-reason", factorId)
-                if (!original.arrIsVars) return decline("element-constant-array", factorId)
                 val source = state.factorAt(factorId) as? ElementPropagator
                     ?: return decline("projection-kind", factorId)
                 if (source.idx != original.idx || source.result != original.result ||
                     source.arrIsVars != original.arrIsVars || source.indexOffset != original.indexOffset ||
                     source.arr !== original.arr) return decline("projection-identity", factorId)
                 val selected = state.domainAt(original.idx, trail)
-                if (selected.min != selected.max) return decline("element-unfixed-selection", factorId)
+                if (selected.min != selected.max) {
+                    val cause = if (forBoundReason) "element-support-reason" else "element-unfixed-selection"
+                    return decline(cause, factorId)
+                }
                 val first = original.indexOffset.toLong()
                 if (selected.min < first || selected.min >= first + original.arr.size) {
                     return decline("element-selection-range", factorId)
                 }
-                val cell = original.arr[(selected.min - first).toInt()]
-                if (cell !in 0 until state.problem.numIntVars.toLong()) {
-                    return decline("element-cell-coordinate", factorId)
+                val value = original.arr[(selected.min - first).toInt()]
+                val rootIdx = state.rootDomains[original.idx]
+                val guard = if (rootIdx.min == selected.min && rootIdx.max == selected.min) {
+                    Lit.NONE
+                } else {
+                    Lit.make(state.atomVarEq(original.idx, selected.min), true)
                 }
-                budget.spend(work = 4, bytes = 192)
-                val variables = intArrayOf(original.result, cell.toInt())
-                val guard = Lit.make(state.atomVarEq(original.idx, selected.min), true)
                 if (!state.integerGuardTrueAt(guard, trail)) return decline("guard-history", factorId)
-                IntegerSourceRow(LinearPropagator(intArrayOf(), variables, longArrayOf(1, -1), variables,
-                    LinearOp.EQ, 0), guard)
+                if (original.arrIsVars) {
+                    if (value !in 0 until state.problem.numIntVars.toLong()) {
+                        return decline("element-cell-coordinate", factorId)
+                    }
+                    budget.spend(work = 4, bytes = 192)
+                    val variables = intArrayOf(original.result, value.toInt())
+                    IntegerSourceRow(LinearPropagator(intArrayOf(), variables, longArrayOf(1, -1), variables,
+                        LinearOp.EQ, 0), guard)
+                } else {
+                    budget.spend(work = 4, bytes = 192)
+                    val variables = intArrayOf(original.result)
+                    IntegerSourceRow(LinearPropagator(intArrayOf(), variables, longArrayOf(1), variables,
+                        LinearOp.EQ, value), guard)
+                }
             }
             is PseudoBoolean -> discoverPseudoBoolean(original, original.literals, original.constants, original.op,
                 guard = Lit.NONE, factorId = factorId)
@@ -428,10 +441,13 @@ internal class GuardedIntegerSource(
     }
 }
 
-internal fun PropagationState.integerGuardTrueAt(guard: Int, trail: Int = undo.size): Boolean {
+internal fun singleGuardArray(guard: Int): IntArray =
+    if (guard == Lit.NONE) emptyIntArray() else intArrayOf(guard)
+
+internal fun PropagationState.integerGuardTruthAt(guard: Int, trail: Int = undo.size): Boolean? {
     if (guard == Lit.NONE) return true
     val variable = Lit.variable(guard)
-    if (variable < problem.numBoolVars) return boolPinnedAt(variable, trail) && litTruth(guard) == true
+    if (variable < problem.numBoolVars) return if (boolPinnedAt(variable, trail)) litTruth(guard) else null
     val atom = atomIdOf(variable)
     val domain = domainAt(atoms.intVar[atom], trail)
     val threshold = atoms.threshold[atom]
@@ -441,5 +457,27 @@ internal fun PropagationState.integerGuardTrueAt(guard: Int, trail: Int = undo.s
         AtomKind.EQ -> if (domain.min == threshold && domain.max == threshold) true
         else if (!inDomainAt(atoms.intVar[atom], threshold, trail, domain)) false else null
     }
-    return truth != null && Lit.evaluate(guard, truth)
+    return truth?.let { Lit.evaluate(guard, it) }
+}
+
+internal fun PropagationState.integerGuardTrueAt(guard: Int, trail: Int = undo.size): Boolean =
+    integerGuardTruthAt(guard, trail) == true
+
+internal fun PropagationState.integerGuardsTrueAt(guards: IntArray, trail: Int = undo.size): Boolean {
+    for (guard in guards) {
+        if (integerGuardTruthAt(guard, trail) != true) return false
+    }
+    return true
+}
+
+internal fun PropagationState.canPropagateGuardRefutation(guard: Int): Boolean {
+    if (guard == Lit.NONE) return false
+    val variable = Lit.variable(guard)
+    if (variable < problem.numBoolVars) return true
+    val atom = atomIdOf(variable)
+    return when (atoms.kind[atom]) {
+        AtomKind.EQ -> Lit.isPositive(guard)
+        AtomKind.GE -> !Lit.isPositive(guard) || atoms.threshold[atom] > Long.MIN_VALUE
+        AtomKind.LE -> !Lit.isPositive(guard) || atoms.threshold[atom] < Long.MAX_VALUE
+    }
 }

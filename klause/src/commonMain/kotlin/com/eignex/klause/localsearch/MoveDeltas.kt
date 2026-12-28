@@ -5,8 +5,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.MutableLongIntMap
 
-// Marks a compound in the packed lane; a packed primitive move sets at most one of these bits.
-private const val COMPOUND_BITS: Long = 3L shl 62
 private const val HASH_MULTIPLIER: Long = -0x61c8864680b583ebL
 
 // Score change of each candidate graded for one assignment, in grading order. Primitive moves are held in the
@@ -31,11 +29,10 @@ internal class MoveDeltas {
     }
 
     // The entry of move, added ungraded when absent.
-    fun entryOf(move: Move): Int = when (move) {
-        is Move.BoolFlip -> entryOf(MoveSink.encodeBoolFlip(move.varId), 0L, null)
-        is Move.IntSet -> entryOf(MoveSink.encodeIntSet(move.varId), move.newValue, null)
-        is Move.RealSet -> entryOf(MoveSink.encodeRealSet(move.varId), move.newValue.toRawBits(), null)
-        is Move.Compound -> entryOf(COMPOUND_BITS, move.hashCode().toLong(), move)
+    fun entryOf(move: Move): Int = if (move is Move.Compound) {
+        entryOf(MoveSink.COMPOUND_KEY, move.hashCode().toLong(), move)
+    } else {
+        entryOf(MoveSink.keyOf(move), MoveSink.operandOf(move), null)
     }
 
     private fun entryOf(key: Long, operand: Long, compound: Move.Compound?): Int {
@@ -64,7 +61,7 @@ internal class MoveDeltas {
 
     private fun compoundAt(entry: Int): Move.Compound? {
         val key = packed[entry]
-        return if (key and COMPOUND_BITS == COMPOUND_BITS) compounds[(key xor COMPOUND_BITS).toInt()] else null
+        return if (MoveSink.isCompound(key)) compounds[MoveSink.varOf(key)] else null
     }
 
     fun clear() {

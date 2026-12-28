@@ -199,18 +199,7 @@ internal class ExactPseudoBooleanPropagator(
         // Available weight across the entire half-space is now in `sum`, strictly below `watchTarget`.
         // Keep the existing watches so the watched-weight invariant holds across backtracks, and also subscribe
         // to every surviving outside candidate so a later falsification of any of them still wakes this row.
-        if (candidates.size > 0) {
-            var wc = watchCount
-            for (r in 0 until candidates.size) {
-                val candPos = candidates[r]
-                val newTerm = perm[candPos]
-                state.installLitWatch(lits[newTerm], factorId, NO_BLOCKER)
-                perm[candPos] = perm[wc]
-                perm[wc] = newTerm
-                wc++
-            }
-            watchState.watchCount = wc
-        }
+        appendWatches(state, factorId, lits, watchState, candidates, from = 0)
         if (sum.compareTo(half.degree) < 0) return false
         sum.subtract(half.degree)
         for (k in 0 until m) {
@@ -249,19 +238,30 @@ internal class ExactPseudoBooleanPropagator(
             perm[candPos] = oldTerm
         }
         if (numCand > numFalse) {
-            var wc = oldWatchCount
-            for (r in numFalse until numCand) {
-                val candPos = candidates[r]
-                val newTerm = perm[candPos]
-                state.installLitWatch(lits[newTerm], factorId, NO_BLOCKER)
-                perm[candPos] = perm[wc]
-                perm[wc] = newTerm
-                wc++
-            }
-            ws.watchCount = wc
+            appendWatches(state, factorId, lits, ws, candidates, from = numFalse)
         } else if (numFalse > numCand) {
             removeTailWatches(state, factorId, lits, perm, liveCount + numCand, oldWatchCount)
             ws.watchCount = liveCount + numCand
+        }
+    }
+
+    // Watches the outside terms at positions `candidates[from..]`, moving each behind the current watches.
+    @Suppress("LongParameterList")
+    private fun appendWatches(
+        state: PropagationState,
+        factorId: Int,
+        lits: IntArray,
+        ws: HalfWatchState,
+        candidates: IntArrayList,
+        from: Int,
+    ) {
+        val perm = ws.perm
+        for (r in from until candidates.size) {
+            val candPos = candidates[r]
+            val newTerm = perm[candPos]
+            state.installLitWatch(lits[newTerm], factorId, NO_BLOCKER)
+            perm[candPos] = perm[ws.watchCount]
+            perm[ws.watchCount++] = newTerm
         }
     }
 
@@ -317,36 +317,13 @@ internal class ExactPseudoBooleanPropagator(
     private fun computeReifiedBounds(state: PropagationState, scratch: ReifiedScratch) {
         val lo = scratch.lo.also { it.clear() }
         val hi = scratch.hi.also { it.clear() }
-        val lc = body.longCoeffs
-        if (lc != null) {
-            for (k in body.vars.indices) {
-                val coefficient = lc[k]
-                val v = body.vars[k]
-                if (state.boolAssignedAt(v)) {
-                    if (state.boolValueAt(v)) {
-                        lo.add(coefficient)
-                        hi.add(coefficient)
-                    }
-                } else if (coefficient < 0L) {
-                    lo.add(coefficient)
-                } else {
-                    hi.add(coefficient)
-                }
-            }
-        } else {
-            for (k in body.vars.indices) {
-                val coefficient = body.coeffs[k]
-                val v = body.vars[k]
-                if (state.boolAssignedAt(v)) {
-                    if (state.boolValueAt(v)) {
-                        lo.add(coefficient)
-                        hi.add(coefficient)
-                    }
-                } else if (coefficient < BIG_ZERO) {
-                    lo.add(coefficient)
-                } else {
-                    hi.add(coefficient)
-                }
+        for (k in body.vars.indices) {
+            val v = body.vars[k]
+            if (!state.boolAssignedAt(v)) {
+                body.addTerm(if (body.isNegative(k)) lo else hi, k)
+            } else if (state.boolValueAt(v)) {
+                body.addTerm(lo, k)
+                body.addTerm(hi, k)
             }
         }
     }
@@ -358,7 +335,6 @@ internal class ExactPseudoBooleanPropagator(
         computeReifiedBounds(state, scratch)
         val lo = scratch.lo
         val hi = scratch.hi
-        val lc = body.longCoeffs
         if (!state.boolAssignedAt(auxBoolVar)) {
             val positive = possible(lo, hi, true)
             val negative = possible(lo, hi, false)
@@ -380,21 +356,11 @@ internal class ExactPseudoBooleanPropagator(
             if (state.boolAssignedAt(variable)) continue
             withoutLo.copyFrom(lo)
             withoutHi.copyFrom(hi)
-            if (lc != null) {
-                val coefficient = lc[k]
-                if (coefficient < 0L) withoutLo.subtract(coefficient) else withoutHi.subtract(coefficient)
-                trueLo.copyFrom(withoutLo)
-                trueHi.copyFrom(withoutHi)
-                trueLo.add(coefficient)
-                trueHi.add(coefficient)
-            } else {
-                val coefficient = body.coeffs[k]
-                if (coefficient < BIG_ZERO) withoutLo.subtract(coefficient) else withoutHi.subtract(coefficient)
-                trueLo.copyFrom(withoutLo)
-                trueHi.copyFrom(withoutHi)
-                trueLo.add(coefficient)
-                trueHi.add(coefficient)
-            }
+            body.subtractTerm(if (body.isNegative(k)) withoutLo else withoutHi, k)
+            trueLo.copyFrom(withoutLo)
+            trueHi.copyFrom(withoutHi)
+            body.addTerm(trueLo, k)
+            body.addTerm(trueHi, k)
             val falseOk = possible(withoutLo, withoutHi, wanted)
             val trueOk = possible(trueLo, trueHi, wanted)
             if (!falseOk && !trueOk) return false
@@ -406,8 +372,8 @@ internal class ExactPseudoBooleanPropagator(
     }
 
     private fun possible(lo: ExactIntSum, hi: ExactIntSum, truth: Boolean): Boolean {
-        val loCmp = if (body.longCoeffs != null) lo.compareTo(body.longBound) else lo.compareTo(body.bound)
-        val hiCmp = if (body.longCoeffs != null) hi.compareTo(body.longBound) else hi.compareTo(body.bound)
+        val loCmp = body.compareToBound(lo)
+        val hiCmp = body.compareToBound(hi)
         return if (truth) {
             when (op) {
                 PbOp.LE -> loCmp <= 0

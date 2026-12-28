@@ -10,6 +10,7 @@ import com.eignex.klause.factor.table.Table
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.channelBoolTo01
+import com.eignex.klause.lowering.postEquivalence
 import com.eignex.klause.lowering.tseitinAnd
 import com.eignex.klause.lowering.tseitinOr
 
@@ -33,9 +34,8 @@ internal fun FlatZincCompiler.evalBoolVarArrayNegated(e: FznExpr): IntArray {
 internal fun FlatZincCompiler.emitBoolEq(c: FznConstraint, negate: Boolean) {
     expectArity(c, 2)
     val a = resolveBoolLit(c.args[0])
-    val b = if (negate) Lit.negate(resolveBoolLit(c.args[1])) else resolveBoolLit(c.args[1])
-    factors.add(Clause(intArrayOf(Lit.negate(a), b)))
-    factors.add(Clause(intArrayOf(a, Lit.negate(b))))
+    val b = resolveBoolLit(c.args[1])
+    postEquivalence(a, if (negate) Lit.negate(b) else b)
 }
 
 internal fun FlatZincCompiler.emitBoolXor(c: FznConstraint) {
@@ -172,17 +172,7 @@ internal fun FlatZincCompiler.emitTableBool(c: FznConstraint) {
     expectArity(c, 2)
     val xLits = evalBoolVarArray(c.args[0])
     val tuplesBool = evalBoolConstArray(c.args[1])
-    if (xLits.isEmpty()) {
-        if (tuplesBool.isNotEmpty()) failHere("table_bool: tuple table must be empty when variable array is empty")
-        unsupportedHere("table_bool: empty variable array cannot distinguish empty from nonempty row sets")
-    }
-    if (tuplesBool.isEmpty()) {
-        postFalseFactor()
-        return
-    }
-    if (tuplesBool.size % xLits.size != 0) {
-        failHere("table_bool: tuples length ${tuplesBool.size} is not a multiple of arity ${xLits.size}")
-    }
+    if (!hasTableRows("table_bool", xLits.size, tuplesBool.size)) return
     val xs = channelBoolsToInts(xLits)
     val tuples = LongArray(tuplesBool.size) { if (tuplesBool[it]) 1L else 0L }
     factors.add(Table(xs, tuples))

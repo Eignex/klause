@@ -1,8 +1,5 @@
 package com.eignex.klause.util
 
-import com.eignex.util.arrays.argsortByIntKey
-import com.eignex.util.arrays.emptyIntArray
-import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.numbers.addExact
 
@@ -85,59 +82,23 @@ internal class SparseLongRow private constructor(
             takeInput: Boolean,
         ): SparseLongRow {
             require(columns.size == coefficients.size)
-            if (columns.isEmpty()) return SparseLongRow(emptyIntArray(), emptyLongArray(), lower, upper)
-
-            var ordered = true
-            var nonzeroCount = 0
-            for (index in columns.indices) {
-                if (coefficients[index] != 0L) nonzeroCount++
-                if (index > 0 && columns[index - 1] >= columns[index]) ordered = false
+            val order = columnOrder(columns)
+            if (takeInput && order == null && coefficients.none { it == 0L }) {
+                return SparseLongRow(columns, coefficients, lower, upper)
             }
-            if (ordered) {
-                if (nonzeroCount == columns.size) {
-                    val outCols = if (takeInput) columns else columns.copyOf()
-                    val outVals = if (takeInput) coefficients else coefficients.copyOf()
-                    return SparseLongRow(outCols, outVals, lower, upper)
-                }
-                if (nonzeroCount == 0) return SparseLongRow(emptyIntArray(), emptyLongArray(), lower, upper)
-                val outCols = IntArray(nonzeroCount)
-                val outVals = LongArray(nonzeroCount)
-                var write = 0
-                for (index in columns.indices) {
-                    val coefficient = coefficients[index]
-                    if (coefficient != 0L) {
-                        outCols[write] = columns[index]
-                        outVals[write] = coefficient
-                        write++
-                    }
-                }
-                return SparseLongRow(outCols, outVals, lower, upper)
-            }
-
-            val order = argsortByIntKey(columns.size) { columns[it] }
             val outCols = IntArray(columns.size)
             val outVals = LongArray(columns.size)
-            var outSize = 0
-            var start = 0
-            while (start < order.size) {
-                val column = columns[order[start]]
-                var sum = coefficients[order[start]]
-                var end = start + 1
-                while (end < order.size && columns[order[end]] == column) {
-                    sum = addExact(sum, coefficients[order[end]])
-                    end++
-                }
-                if (sum != 0L) {
-                    outCols[outSize] = column
-                    outVals[outSize] = sum
-                    outSize++
-                }
-                start = end
-            }
-            if (outSize == 0) return SparseLongRow(emptyIntArray(), emptyLongArray(), lower, upper)
+            val size = mergeColumns(
+                columns,
+                order,
+                outCols,
+                place = { to, from -> outVals[to] = coefficients[from] },
+                add = { to, from -> outVals[to] = addExact(outVals[to], coefficients[from]) },
+                isZero = { outVals[it] == 0L },
+            )
             return SparseLongRow(
-                if (outSize == outCols.size) outCols else outCols.copyOf(outSize),
-                if (outSize == outVals.size) outVals else outVals.copyOf(outSize),
+                if (size == outCols.size) outCols else outCols.copyOf(size),
+                if (size == outVals.size) outVals else outVals.copyOf(size),
                 lower,
                 upper,
             )

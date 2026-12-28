@@ -3,12 +3,43 @@ package com.eignex.klause.propagation
 import com.eignex.klause.util.ContiguousColumnPromotion
 
 // Native pins keep antecedent slots on demand until bounded promotion.
-internal class NativeBoolAntecedents(private val size: Int, promotion: ContiguousColumnPromotion? = null) {
+internal class NativeBoolAntecedents(private var size: Int, promotion: ContiguousColumnPromotion? = null) {
     private val promotion = promotion?.takeIf { it.supports(size, Long.SIZE_BYTES) }
-    private var pages = arrayOfNulls<Array<IntArray?>>(((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt())
-    private var live = IntArray(pages.size)
+    private var pageCount = ((size.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt()
+    private var pages = arrayOfNulls<Array<IntArray?>>(pageCount)
+    private var live = IntArray(pageCount)
     private var dense: Array<IntArray?>? = null
     private var populatedPages = 0
+
+    fun grow(newSize: Int) {
+        if (newSize <= size) return
+        val array = dense
+        if (array != null) {
+            if (newSize > array.size) {
+                dense = array.copyOf(maxOf(newSize, array.size * 2))
+            }
+            size = newSize
+            return
+        }
+        if (size > 0) {
+            val oldLastPage = (size - 1) ushr PAGE_SHIFT
+            val oldPage = pages[oldLastPage]
+            if (oldPage != null) {
+                val targetLen = minOf(PAGE_SIZE, newSize - (oldLastPage shl PAGE_SHIFT))
+                if (targetLen > oldPage.size) {
+                    pages[oldLastPage] = oldPage.copyOf(targetLen)
+                }
+            }
+        }
+        val nextPageCount = ((newSize.toLong() + PAGE_MASK) ushr PAGE_SHIFT).toInt()
+        if (nextPageCount > pages.size) {
+            val nextCap = maxOf(nextPageCount, pages.size * 2)
+            pages = pages.copyOf(nextCap)
+            live = live.copyOf(nextCap)
+        }
+        pageCount = nextPageCount
+        size = newSize
+    }
 
     operator fun get(variable: Int): IntArray? {
         val array = dense
@@ -30,8 +61,8 @@ internal class NativeBoolAntecedents(private val size: Int, promotion: Contiguou
             installed[offset] = reason
             pages[index] = installed
             live[index] = 1
-            if (++populatedPages == pages.size && promotion?.admit(pages.size, size) == true) {
-                if (pages.size == 1) installDense(installed) else materialize()
+            if (++populatedPages == pageCount && promotion?.admit(pageCount, size) == true) {
+                if (pageCount == 1) installDense(installed) else materialize()
             }
             return
         }
@@ -46,7 +77,7 @@ internal class NativeBoolAntecedents(private val size: Int, promotion: Contiguou
 
     private fun materialize() {
         val array = arrayOfNulls<IntArray>(size)
-        for (index in pages.indices) pages[index]?.copyInto(array, index shl PAGE_SHIFT)
+        for (index in 0 until pageCount) pages[index]?.copyInto(array, index shl PAGE_SHIFT)
         installDense(array)
     }
 
@@ -54,6 +85,7 @@ internal class NativeBoolAntecedents(private val size: Int, promotion: Contiguou
         dense = array
         pages = emptyArray()
         live = IntArray(0)
+        pageCount = 0
         populatedPages = 0
     }
 

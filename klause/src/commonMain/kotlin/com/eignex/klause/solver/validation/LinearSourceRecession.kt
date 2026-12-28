@@ -1,7 +1,5 @@
 package com.eignex.klause.solver.validation
 
-import com.eignex.klause.ir.LinearSourceExtension
-import com.eignex.klause.ir.LinearSourcePredicate
 import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.ObjectiveSense
@@ -15,6 +13,9 @@ import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceRationalPower
+import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.allColumns
+import com.eignex.klause.ir.allOperands
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.FloatInterval
 import com.eignex.klause.util.INTEGRAL_DOUBLE_LIMIT
@@ -81,17 +82,7 @@ internal fun checkLinearSourceRecession(
     if (!source.extensionsPermitRecession(values, direction, stop)) return false
     val tolerance = source.semantics.effective.feasibilityTolerance
     for (function in quadratic?.functions.orEmpty()) {
-        val permits = when (function) {
-            is SourceEuclideanNorm -> function.permitsRecession(direction, tolerance, stop)
-            is SourcePolynomialFunction -> function.permitsRecession(values, direction, tolerance, stop)
-            is SourceRationalPower -> function.permitsRecession(values, direction, tolerance, stop)
-            is SourceExponentialFunction ->
-                direction[function.result].isZero &&
-                    (function.base == BigFraction.ONE || direction[function.input].isZero)
-            is SourceLogarithmFunction, is SourceLogisticFunction, is SourceCircularFunction ->
-                direction[function.input].isZero && direction[function.result].isZero
-        }
-        if (!permits) return false
+        if (!permitsRay(function, values, direction, tolerance, stop)) return false
     }
     val improvement = slope(objective.termValues, direction, poll)?.value?.signum() ?: return false
     val improves = if (objective.sense == ObjectiveSense.MAXIMIZE) improvement > 0 else improvement < 0
@@ -196,33 +187,7 @@ internal fun checkNumericalQuadraticSourceRecession(
                 if (!stationary(definition.argument)) return false
                 c0[r] = base.evaluatedCoordinate(r)?.outwardInterval()
             }
-            is QuadraticSourceDefinition.PrincipalRoot -> {
-                if (!stationary(definition.radicand)) return false
-            }
-            is QuadraticSourceDefinition.Exponential -> {
-                if (!stationary(definition.argument)) return false
-            }
-            is QuadraticSourceDefinition.Logarithm -> {
-                if (!stationary(definition.argument)) return false
-            }
-            is QuadraticSourceDefinition.Circular -> {
-                if (!stationary(definition.argument)) return false
-            }
-            is QuadraticSourceDefinition.Elementary -> {
-                if (!stationary(definition.argument)) return false
-            }
-            is QuadraticSourceDefinition.Atan2 -> {
-                if (!stationary(definition.ordinate) || !stationary(definition.abscissa)) return false
-                definition.negativeZeroOrdinate?.let { if (!stationary(it)) return false }
-                definition.negativeZeroAbscissa?.let { if (!stationary(it)) return false }
-            }
-            is QuadraticSourceDefinition.Selection -> {
-                if (!stationary(definition.whenTrue) || !stationary(definition.whenFalse)) return false
-                if (!logicalIsStationary(definition.condition, ::stationary)) return false
-            }
-            is QuadraticSourceDefinition.Extremum -> {
-                if (definition.operands.any { !stationary(it) }) return false
-            }
+            else -> if (!definition.allOperands(::stationary)) return false
         }
     }
 
@@ -260,10 +225,10 @@ internal fun checkNumericalQuadraticSourceRecession(
     }
 
     for (extension in source.extensions) {
-        if (poll() || !extensionIsStationary(extension, ::stationary)) return false
+        if (poll() || !extension.allColumns(::stationary)) return false
     }
     for (function in quadratic.functions) {
-        if (poll() || !functionIsStationary(function, ::stationary)) return false
+        if (poll() || !function.allColumns(::stationary)) return false
     }
     for (fr in quadratic.functionResults) {
         if (poll() || !stationary(fr.result) || !stationary(fr.expected)) return false
@@ -399,33 +364,7 @@ private fun checkQuadraticSourceRecession(
                     exactValue[r] = true
                 }
             }
-            is QuadraticSourceDefinition.PrincipalRoot -> {
-                if (!stationary(definition.radicand)) return false
-            }
-            is QuadraticSourceDefinition.Exponential -> {
-                if (!stationary(definition.argument)) return false
-            }
-            is QuadraticSourceDefinition.Logarithm -> {
-                if (!stationary(definition.argument)) return false
-            }
-            is QuadraticSourceDefinition.Circular -> {
-                if (!stationary(definition.argument)) return false
-            }
-            is QuadraticSourceDefinition.Elementary -> {
-                if (!stationary(definition.argument)) return false
-            }
-            is QuadraticSourceDefinition.Atan2 -> {
-                if (!stationary(definition.ordinate) || !stationary(definition.abscissa)) return false
-                definition.negativeZeroOrdinate?.let { if (!stationary(it)) return false }
-                definition.negativeZeroAbscissa?.let { if (!stationary(it)) return false }
-            }
-            is QuadraticSourceDefinition.Selection -> {
-                if (!stationary(definition.whenTrue) || !stationary(definition.whenFalse)) return false
-                if (!logicalIsStationary(definition.condition, ::stationary)) return false
-            }
-            is QuadraticSourceDefinition.Extremum -> {
-                if (definition.operands.any { !stationary(it) }) return false
-            }
+            else -> if (!definition.allOperands(::stationary)) return false
         }
     }
 
@@ -478,17 +417,7 @@ private fun checkQuadraticSourceRecession(
         }
         val tolerance = source.semantics.effective.feasibilityTolerance
         for (function in quadratic.functions) {
-            val permits = when (function) {
-                is SourceEuclideanNorm -> function.permitsRecession(linearDir, tolerance, stop)
-                is SourcePolynomialFunction -> function.permitsRecession(fullValues, linearDir, tolerance, stop)
-                is SourceRationalPower -> function.permitsRecession(fullValues, linearDir, tolerance, stop)
-                is SourceExponentialFunction ->
-                    linearDir[function.result].isZero &&
-                        (function.base == BigFraction.ONE || linearDir[function.input].isZero)
-                is SourceLogarithmFunction, is SourceLogisticFunction, is SourceCircularFunction ->
-                    linearDir[function.input].isZero && linearDir[function.result].isZero
-            }
-            if (!permits) return false
+            if (!permitsRay(function, fullValues, linearDir, tolerance, stop)) return false
         }
     }
     for (fr in quadratic.functionResults) {
@@ -507,54 +436,20 @@ private fun checkQuadraticSourceRecession(
     return improves && !stop()
 }
 
-private fun extensionIsStationary(extension: LinearSourceExtension, stationary: (Int) -> Boolean): Boolean =
-    when (extension) {
-        is LinearSourceExtension.OrderedSet -> extension.columns.all(stationary)
-        is LinearSourceExtension.SemiRange -> stationary(extension.column)
-        is LinearSourceExtension.Complementarity -> stationary(extension.column) && stationary(extension.body)
-        is LinearSourceExtension.Logical -> logicalIsStationary(extension, stationary)
-        is LinearSourceExtension.Extremum ->
-            stationary(extension.result) && extension.operands.all { stationary(it.column) }
-        is LinearSourceExtension.BooleanFold ->
-            stationary(extension.result) && extension.operands.all(stationary)
-        is LinearSourceExtension.AbsoluteSum ->
-            stationary(extension.result) && extension.operands.all(stationary)
-        is LinearSourceExtension.NonzeroCount ->
-            stationary(extension.result) && extension.operands.all(stationary)
-        is LinearSourceExtension.Piecewise ->
-            stationary(extension.input) && stationary(extension.result)
-    }
-
-private fun functionIsStationary(function: SourceNumericalFunction, stationary: (Int) -> Boolean): Boolean =
-    stationary(function.result) && stationary(function.expected) && when (function) {
-        is SourceEuclideanNorm -> function.inputs.all(stationary)
-        is SourcePolynomialFunction -> function.input?.let(stationary) != false
-        is SourceRationalPower -> stationary(function.input)
-        is SourceExponentialFunction -> stationary(function.input)
-        is SourceLogarithmFunction -> stationary(function.input)
-        is SourceLogisticFunction -> stationary(function.input)
-        is SourceCircularFunction -> stationary(function.input)
-    }
-
-private fun logicalIsStationary(
-    condition: LinearSourceExtension.Logical,
-    stationary: (Int) -> Boolean,
-): Boolean {
-    for (node in condition.nodes) {
-        when (node) {
-            is LinearSourcePredicate.Comparison -> {
-                if (node.difference.terms.any { !stationary(it.column) }) return false
-            }
-            is LinearSourcePredicate.Distinct -> {
-                if (node.operands.any { affine -> affine.terms.any { !stationary(it.column) } }) return false
-            }
-            is LinearSourcePredicate.Fixed,
-            is LinearSourcePredicate.Not,
-            is LinearSourcePredicate.Junction,
-            -> Unit
-        }
-    }
-    return true
+private fun permitsRay(
+    function: SourceNumericalFunction,
+    values: List<BigFraction>,
+    direction: List<BigFraction>,
+    tolerance: SourceTolerance?,
+    stop: ExecutionControl,
+): Boolean = when (function) {
+    is SourceEuclideanNorm -> function.permitsRecession(direction, tolerance, stop)
+    is SourcePolynomialFunction -> function.permitsRecession(values, direction, tolerance, stop)
+    is SourceRationalPower -> function.permitsRecession(values, direction, tolerance, stop)
+    is SourceExponentialFunction ->
+        direction[function.result].isZero && (function.base == BigFraction.ONE || direction[function.input].isZero)
+    is SourceLogarithmFunction, is SourceLogisticFunction, is SourceCircularFunction ->
+        direction[function.input].isZero && direction[function.result].isZero
 }
 
 private fun intervalSlope(

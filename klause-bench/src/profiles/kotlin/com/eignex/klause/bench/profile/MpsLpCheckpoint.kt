@@ -83,11 +83,11 @@ internal object MpsLpCheckpoint {
             it.toString() == "ATTAINED_OPTIMUM"
         }
         val continuationLimits = requireNotNull(call(context, "getContinuationLimits"))
-        val solveMethod = type.methods.single { it.name == "solve" && it.parameterCount == 11 }
+        val solveMethod = type.methods.single { it.name == "solve" && it.parameterCount == 12 }
         val cursor = if (mode == "checkpointed") {
             requireNotNull(call(
                 owner, "openSolve", model, stop, TOTAL_WORK, observer, null, 0.0, claim,
-                false, null, null, continuationLimits,
+                false, null, null, continuationLimits, true,
             ))
         } else null
         var floatingWork = 0L
@@ -111,6 +111,7 @@ internal object MpsLpCheckpoint {
                 val result = if (cursor == null) {
                     solveMethod.invoke(
                         owner, model, stop, quantum, observer, null, null, 0.0, null, claim, false, continuationLimits,
+                        true,
                     )
                 } else if (completed) call(requireNotNull(step), "getValue") else null
                 val elapsed = System.nanoTime() - started

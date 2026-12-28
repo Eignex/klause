@@ -8,7 +8,7 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
 
     fun parse(): FznModel {
         while (true) {
-            val kw = (peek() as? FznToken.Kw)?.keyword
+            val kw = peekKeyword()
             if (kw == "predicate" || kw == "annotation") skipUntilSemicolon() else break
         }
         val decls = ArrayList<FznVarDecl>()
@@ -16,54 +16,35 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
             decls.add(parseVarDecl())
         }
         val constraints = ArrayList<FznConstraint>()
-        while (peek() is FznToken.Kw && (peek() as FznToken.Kw).keyword == "constraint") {
-            constraints.add(parseConstraint())
-        }
+        while (peekKeyword() == "constraint") constraints.add(parseConstraint())
         val solve = parseSolve()
-        var output: List<FznExpr>? = null
-        if (peek() is FznToken.Kw && (peek() as FznToken.Kw).keyword == "output") {
-            output = parseOutput()
-        }
+        val output = if (peekKeyword() == "output") parseOutput() else null
         if (peek() !is FznToken.Eof) failHere("expected end of input after solve item")
         return FznModel(decls, constraints, solve, output)
     }
 
-    private fun isStartOfVarDecl(): Boolean {
-        val t = peek()
-        if (t !is FznToken.Kw) return false
-        return when (t.keyword) {
-            "var", "par", "array", "bool", "int", "float", "set" -> true
-            else -> false
-        }
+    private fun isStartOfVarDecl(): Boolean = when (peekKeyword()) {
+        "var", "par", "array", "bool", "int", "float", "set" -> true
+        else -> false
     }
 
     private fun parseVarDecl(): FznVarDecl {
         val startLine = peek().line
         val startCol = peek().col
-        var isVar = false
-        if (matchKw("var")) {
-            isVar = true
-        } else if (matchKw("par")) {
-            isVar = false
-        }
+        val isVar = matchKw("var")
+        if (!isVar) matchKw("par")
         val type: FznType = parseType()
         expect(":", "expected `:` in variable declaration")
         val name = expectIdent()
         val anns = parseAnnotations()
-        var value: FznExpr? = null
-        if (peek() is FznToken.Punct && (peek() as FznToken.Punct).symbol == "=") {
-            advance()
-            value = parseExpr()
-        }
+        val value = if (matchPunct("=")) parseExpr() else null
         expect(";", "expected `;` ending declaration")
         val isVarFinal = isVar || (type is FznType.Array && type.elementIsVar)
         return FznVarDecl(name, type, isVarFinal, anns, value, startLine, startCol)
     }
 
     private fun parseType(): FznType {
-        val tok = peek()
-        if (tok is FznToken.Kw && tok.keyword == "array") {
-            advance()
+        if (matchKw("array")) {
             expect("[", "expected `[` after `array`")
             val lo = expectIntLit()
             expect("..", "expected `..` in array index range")
@@ -134,11 +115,7 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
 
     private fun parseAnnotations(): List<FznAnnotation> {
         val out = ArrayList<FznAnnotation>()
-        while (peek() is FznToken.Punct && (peek() as FznToken.Punct).symbol == "::") {
-            advance()
-            val ann = parseAnnotation()
-            out.add(ann)
-        }
+        while (matchPunct("::")) out.add(parseAnnotation())
         return out
     }
 
@@ -216,13 +193,7 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
         is FznToken.IntLit -> {
             val lo = tok.value
             advance()
-            if (peek() is FznToken.Punct && (peek() as FznToken.Punct).symbol == "..") {
-                advance()
-                val hi = expectIntLit()
-                FznExpr.IntRangeLit(lo, hi)
-            } else {
-                FznExpr.IntLit(lo)
-            }
+            if (matchPunct("..")) FznExpr.IntRangeLit(lo, expectIntLit()) else FznExpr.IntLit(lo)
         }
 
         is FznToken.FloatLit -> {
@@ -238,16 +209,14 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
         is FznToken.Ident -> {
             val name = tok.name
             advance()
-            if (peek() is FznToken.Punct && (peek() as FznToken.Punct).symbol == "[") {
-                advance()
+            if (matchPunct("[")) {
                 val idx = expectIntLit()
                 expect("]", "expected `]` closing array access")
                 if (idx !in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) {
                     failHere("array index $idx is outside the supported integer range")
                 }
                 FznExpr.ArrayAccess(name, idx.toInt())
-            } else if (peek() is FznToken.Punct && (peek() as FznToken.Punct).symbol == "(") {
-                advance()
+            } else if (matchPunct("(")) {
                 FznExpr.AnnCall(name, parseExprsUntil(")", "expected `)` closing call"))
             } else {
                 FznExpr.Ident(name)
@@ -296,22 +265,11 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
     private fun peek(): FznToken = lookahead ?: lexer.next().also { lookahead = it }
     private fun advance(): FznToken = peek().also { lookahead = null }
 
-    private fun matchKw(kw: String): Boolean {
-        val t = peek()
-        if (t is FznToken.Kw && t.keyword == kw) {
-            advance()
-            return true
-        }
-        return false
-    }
-    private fun matchPunct(s: String): Boolean {
-        val t = peek()
-        if (t is FznToken.Punct && t.symbol == s) {
-            advance()
-            return true
-        }
-        return false
-    }
+    private fun peekKeyword(): String? = (peek() as? FznToken.Kw)?.keyword
+
+    private fun matchKw(kw: String): Boolean = (peekKeyword() == kw).also { if (it) advance() }
+    private fun matchPunct(s: String): Boolean =
+        ((peek() as? FznToken.Punct)?.symbol == s).also { if (it) advance() }
     private fun expectKw(kw: String) {
         if (!matchKw(kw)) failHere("expected keyword `$kw`")
     }

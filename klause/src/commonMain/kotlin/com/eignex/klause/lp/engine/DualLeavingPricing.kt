@@ -1,6 +1,8 @@
 package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.IndexedVector
+import com.eignex.klause.util.siftHeapDown
+import com.eignex.klause.util.siftHeapUp
 import kotlin.math.abs
 
 @Suppress("LongParameterList")
@@ -381,36 +383,16 @@ private class DualLeavingCandidates(capacity: Int) {
         scores[b] = score
     }
 
+    // Both sifts return the rows examined: the sifted row and the other side of every comparison.
     private fun siftDown(start: Int): Int {
-        var pos = start
         var inspected = 1
-        while (true) {
-            val left = (pos shl 1) + 1
-            if (left >= size) break
-            val right = left + 1
-            var best = left
-            inspected++
-            if (right < size) {
-                inspected++
-                if (better(right, left)) best = right
-            }
-            if (!better(best, pos)) break
-            swap(pos, best)
-            pos = best
-        }
+        siftHeapDown(start, size, { a, b -> better(a, b).also { inspected++ } }, { a, b -> swap(a, b) })
         return inspected
     }
 
     private fun siftUp(start: Int): Int {
-        var pos = start
         var inspected = 1
-        while (pos > 0) {
-            val parent = (pos - 1) ushr 1
-            inspected++
-            if (!better(pos, parent)) break
-            swap(pos, parent)
-            pos = parent
-        }
+        siftHeapUp(start, { a, b -> better(a, b).also { inspected++ } }, { a, b -> swap(a, b) })
         return inspected
     }
 }

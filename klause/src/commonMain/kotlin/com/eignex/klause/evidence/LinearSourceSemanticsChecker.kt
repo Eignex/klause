@@ -1,14 +1,10 @@
 package com.eignex.klause.evidence
 
 import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
-import com.eignex.klause.arithmetic.polynomial.PolynomialInterrupted
-import com.eignex.klause.arithmetic.polynomial.PolynomialResourceLimit
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 /** Complete exact checker for a source consisting solely of declared coordinates and affine premises. */
@@ -126,29 +122,13 @@ class LinearSourceSemanticsChecker(
         premise.guards.all { (id, value) -> sample.boolValue(id) == value } &&
             premise.integerPins.all { (id, value) -> sample.exactIntValue(id.id) == value.num }
 
-    private fun at(
-        sample: Sample, id: SourceCoordinate, algebraic: AlgebraicArithmetic,
-    ): AlgebraicReal = when (id.kind) {
-        SourceCoordinate.Kind.Boolean -> algebraic.rational(
-            if (sample.boolValue(id.id)) BigFraction.ONE else BigFraction.ZERO,
-        )
-        SourceCoordinate.Kind.Integer -> algebraic.rational(BigFraction.of(sample.exactIntValue(id.id), BIG_ONE))
-        SourceCoordinate.Kind.Real -> sample.algebraicReals?.get(id.id)
-            ?: algebraic.rational(checkNotNull(sample.exactReals)[id.id])
-    }
+    private fun at(sample: Sample, id: SourceCoordinate, algebraic: AlgebraicArithmetic): AlgebraicReal =
+        checkNotNull(sample.at(id, algebraic))
 
     private fun dot(left: Map<SourceCoordinate, BigFraction>, right: Map<SourceCoordinate, BigFraction>): BigFraction =
         left.entries.fold(BigFraction.ZERO) { sum, (id, value) -> sum + value * (right[id] ?: BigFraction.ZERO) }
 
     private inline fun checked(
         cancellation: ExecutionControl, action: (AlgebraicArithmetic) -> SourceEvidenceCheck,
-    ): SourceEvidenceCheck = try {
-        val algebraic = AlgebraicArithmetic(PolynomialArithmetic(cancellation))
-        algebraic.arithmetic.step()
-        action(algebraic).also { algebraic.arithmetic.step() }
-    } catch (_: PolynomialInterrupted) {
-        SourceEvidenceCheck.Unavailable("original-source check cancelled")
-    } catch (_: PolynomialResourceLimit) {
-        SourceEvidenceCheck.Unavailable("original-source arithmetic allowance exhausted")
-    }
+    ): SourceEvidenceCheck = algebraicCheck(cancellation, "original-source", action)
 }

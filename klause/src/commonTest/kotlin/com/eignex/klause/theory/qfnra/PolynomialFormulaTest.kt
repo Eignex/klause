@@ -5,10 +5,15 @@ import com.eignex.klause.arithmetic.polynomial.Polynomial
 import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
 import com.eignex.klause.formats.smtlib.SmtLibPolynomial
 import com.eignex.klause.formats.smtlib.polynomialSource
+import com.eignex.klause.ir.PolynomialExpression
+import com.eignex.klause.ir.PolynomialRealFormula
 import com.eignex.klause.ir.PolynomialRelation
+import com.eignex.klause.ir.SourceBoolId
+import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.numbers.BigFraction
+import com.eignex.util.numbers.bigIntOf
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -254,5 +259,32 @@ class PolynomialFormulaTest {
         assertFalse(assigned.boolValue(0))
         assertFalse(assigned.boolValue(1))
         assertNull(unsat)
+    }
+
+    @Test
+    fun `Boolean completion with repeated residual children stays within bounded work`() {
+        val count = 10
+        val repeats = 100
+        val x = PolynomialExpression.Variable(SourceRealId(0))
+        val conjuncts = ArrayList<PolynomialRealFormula>(count * repeats)
+        for (i in 0 until count) {
+            val boolVar = PolynomialRealFormula.BooleanVariable(SourceBoolId(i))
+            for (r in 0 until repeats) {
+                val threshold = i.toLong() * repeats + r + 1L
+                val predicate = PolynomialRealFormula.Atom(
+                    x, PolynomialRelation.GT, PolynomialExpression.Constant.of(bigIntOf(threshold)),
+                )
+                conjuncts.add(PolynomialRealFormula.Or(listOf(boolVar, predicate)))
+            }
+        }
+        val formula = PolynomialFormula.normalize(PolynomialRealFormula.And(conjuncts), PolynomialArithmetic())
+        val atomValues = IntArray(formula.atoms.size) { PolynomialFormula.FALSE }
+        var spent = 0L
+        val control = ExecutionControl({ spent >= 21_000L }, WorkMeter { spent += it })
+
+        val assigned = assertNotNull(formula.completeBooleans(count, atomValues, PolynomialArithmetic(control)))
+
+        assertEquals(count, assigned.size)
+        for (i in 0 until count) assertTrue(assigned[i])
     }
 }

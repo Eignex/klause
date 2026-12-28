@@ -1,18 +1,16 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
 import com.eignex.klause.factor.global.internals.proposeRandomSwaps
 import com.eignex.klause.factor.global.internals.reginTryAugment
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.randomValue
-import com.eignex.klause.ir.values
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
+import com.eignex.klause.localsearch.ValueSample
+import com.eignex.klause.localsearch.forEachCandidate
 import com.eignex.klause.solution.Move
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIntMap
@@ -27,6 +25,8 @@ internal class AllDifferentInvariant(
     private val occurrencesByVar: IntIntMap,
     private val presentInvFn: (LocalSearchState, Int) -> Boolean,
 ) : Invariant {
+    // The swap limit makes the first occurrence order significant.
+    private val swapHolders = if (occurrencesByVar.size == vars.size) vars else vars.distinct().toIntArray()
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val counts = MutableLongIntMap()
@@ -244,26 +244,13 @@ internal class AllDifferentInvariant(
         }
         if (occupant == -1) return
         val d = state.rootDomains[occupant]
-        val targets = LongArray(ALL_DIFFERENT_REPAIR_TARGETS) { Long.MIN_VALUE }
-        var filled = 0
-        var seenTargets = 0
-        d.forEachRepairValue(state) { target ->
-            if (target != value && s.counts.getOrDefault(target, 0) == 0) {
-                seenTargets++
-                if (filled < ALL_DIFFERENT_REPAIR_TARGETS) {
-                    targets[filled++] = target
-                } else {
-                    val r = state.rng.nextInt(seenTargets)
-                    if (r < ALL_DIFFERENT_REPAIR_TARGETS) targets[r] = target
-                }
-            }
+        val targets = ValueSample(ALL_DIFFERENT_REPAIR_TARGETS, state.rng)
+        d.forEachCandidate(state) { target ->
+            if (target != value && s.counts.getOrDefault(target, 0) == 0) targets.offer(target)
         }
-        if (filled > 0) {
-            for (i in 0 until filled) sink.addChannelingIntSet(state, occupant, targets[i])
-            return
-        }
+        if (targets.propose(state, occupant, sink)) return
         var swapsAdded = 0
-        for (holder in vars.distinct()) {
+        for (holder in swapHolders) {
             if (swapsAdded >= ALL_DIFFERENT_MAX_REPAIR_SWAPS) break
             val wLong = state.assignment.intValue(holder)
             if (wLong == value || wLong !in d || s.counts.getOrDefault(wLong, 0) != 1) continue
@@ -319,16 +306,6 @@ internal class AllDifferentInvariant(
         val vb = state.assignment.intValue(b)
         if (va == vb || vb !in state.rootDomains[a] || va !in state.rootDomains[b]) return
         sink.addCompound(listOf(Move.IntSet(a, vb), Move.IntSet(b, va)))
-    }
-
-    private fun IntDomain.forEachRepairValue(state: LocalSearchState, action: (Long) -> Unit) {
-        if (spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null) {
-            values.forEach(action)
-        } else {
-            action(min)
-            action(max)
-            repeat(state.tuning.wideDomainDraws) { action(randomValue(state.rng)) }
-        }
     }
 
     private fun excessOf(count: Int): Int = if (count > 1) count - 1 else 0

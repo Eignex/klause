@@ -12,9 +12,6 @@ import java.nio.file.StandardCopyOption.ATOMIC_MOVE
 import java.nio.file.StandardCopyOption.REPLACE_EXISTING
 import java.security.MessageDigest
 import java.util.HexFormat
-import java.util.concurrent.ConcurrentHashMap
-import java.util.zip.GZIPInputStream
-import java.util.zip.GZIPOutputStream
 
 // Paths are relative to the collection root. Mirror indexes describe stored bytes; committed input indexes may name
 // their materialized plain counterparts. A plan with declared inputs selects from the index alone; the lab fetches each
@@ -91,66 +88,44 @@ internal object CommittedCorpusIndexes {
     private const val HEADER = "path\tsha256\tbytes"
     private const val KIND_HEADER = "$HEADER\tkind"
 
-    private data class CacheKey(val path: String, val modified: Long, val bytes: Long)
-
-    private val cache = ConcurrentHashMap<CacheKey, CorpusIndex>()
-
-    fun file(workspace: File, id: String): File = File(workspace, "$DIRECTORY/$id.tsv.gz")
+    private val tables = CommittedTables<CorpusIndex>(DIRECTORY)
 
     fun fromSources(id: String, collection: File): CorpusIndex {
         val includeDirs = CommittedCorpusFeatures.includeDirPaths(id).map { File(collection, it) }
             .filter { it.isDirectory }
-        val files = collection.walkTopDown().onEnter { it.name != ".plain" }.filter { it.isFile }
-            .sortedWith(compareBy(CorpusFiles.storedFirst) { it.relativeTo(collection).invariantSeparatorsPath })
-            .distinctBy { CorpusFiles.plainPath(it.relativeTo(collection).invariantSeparatorsPath) }
-            .map { file ->
+        val files = plainSources(collection, skipped = setOf(".plain"))
+            .map { (plainPath, file) ->
                 require(!Files.isSymbolicLink(file.toPath())) { "corpus collection '$id' holds a link: $file" }
                 val digest = CorpusFiles.open(file).use { it.sha256Digest() }
-                CorpusIndex.Entry(
-                    CorpusFiles.plainPath(file.relativeTo(collection).invariantSeparatorsPath),
-                    digest.hex, digest.bytes, ProblemKind.ofFile(file, includeDirs),
-                )
+                CorpusIndex.Entry(plainPath, digest.hex, digest.bytes, ProblemKind.ofFile(file, includeDirs))
             }.toList()
         return CorpusIndex(id, files)
     }
 
-    fun load(id: String, workspace: File? = runCatching { CorpusFetcher.workspaceRoot() }.getOrNull()): CorpusIndex? {
-        val file = workspace?.let { file(it, id) }?.takeIf { it.isFile } ?: return null
-        val key = CacheKey(file.toPath().toAbsolutePath().normalize().toString(), file.lastModified(), file.length())
-        return cache.computeIfAbsent(key) {
-            val lines = GZIPInputStream(file.inputStream()).bufferedReader().use { reader -> reader.readLines() }
-            val columns = when (lines.firstOrNull()) {
+    fun load(id: String, workspace: File? = runCatching { CorpusFetcher.workspaceRoot() }.getOrNull()): CorpusIndex? =
+        tables.load(id, workspace) { header, rows ->
+            val columns = when (header) {
                 HEADER -> 3
                 KIND_HEADER -> 4
                 else -> error("committed corpus index '$id' has no header")
             }
             CorpusIndex(
                 id,
-                lines.drop(1).filter { line -> line.isNotEmpty() }.map { line ->
-                    val fields = line.split('\t')
+                rows.map { fields ->
                     require(fields.size == columns) { "committed corpus index '$id' has a malformed line" }
                     val kind = fields.getOrNull(3)?.takeIf { it.isNotEmpty() }?.let(ProblemKind::ofLabel)
                     CorpusIndex.Entry(fields[0], fields[1], fields[2].toLong(), kind)
                 },
             )
         }
-    }
 
     fun write(index: CorpusIndex, workspace: File) {
-        val target = file(workspace, index.collection)
         val kinds = index.files.any { it.kind != null }
-        CorpusFiles.replace(target, ".${index.collection}.") { pending ->
-            GZIPOutputStream(Files.newOutputStream(pending)).bufferedWriter().use { out ->
-                out.write(if (kinds) KIND_HEADER else HEADER)
-                out.write("\n")
-                for (entry in index.files.sortedBy { it.path }) {
-                    val kind = if (kinds) "\t${entry.kind?.label.orEmpty()}" else ""
-                    out.write("${entry.path}\t${entry.sha256}\t${entry.bytes}$kind\n")
-                }
-            }
+        val rows = index.files.sortedBy { it.path }.map { entry ->
+            val kind = if (kinds) "\t${entry.kind?.label.orEmpty()}" else ""
+            "${entry.path}\t${entry.sha256}\t${entry.bytes}$kind"
         }
-        val normalized = target.toPath().toAbsolutePath().normalize().toString()
-        cache.keys.removeIf { it.path == normalized }
+        tables.write(index.collection, workspace, if (kinds) KIND_HEADER else HEADER, rows)
     }
 
     fun capture(cache: File, workspace: File, selection: File) {
@@ -158,11 +133,7 @@ internal object CommittedCorpusIndexes {
         require(rows.isNotEmpty()) { "source selection is empty" }
         val indexes = rows.map { it.getValue("collection").jsonPrimitive.content }.distinct().associateWith { id ->
             require(id.matches(Regex("[A-Za-z0-9][A-Za-z0-9._-]*")))
-            val tree = File(cache, id)
-            require(tree.isDirectory && !File(tree, CorpusStore.SELECTIVE).exists()) {
-                "corpus collection '$id' is not complete"
-            }
-            fromSources(id, tree).also { write(it, workspace) }
+            fromSources(id, completeTree(cache, id)).also { write(it, workspace) }
         }
         File(workspace, "selected-source-hashes.tsv").bufferedWriter().use { manifest ->
             for (row in rows) {

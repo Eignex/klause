@@ -5,22 +5,14 @@ import com.eignex.klause.factor.table.Element
 import com.eignex.klause.ir.LinearForm
 import com.eignex.klause.ir.LinearRow
 import com.eignex.klause.ir.PolynomialRealFormula
-import com.eignex.klause.ir.SourceIntId
-import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.lowering.SelectionEncodingInterrupted
 import com.eignex.klause.lowering.elementEncoding
 import com.eignex.klause.lowering.minMaxEncoding
-import com.eignex.klause.lowering.polynomialRow
 
 internal val selectionEncoder = Encoder(EncoderSupport.EQUIVALENT) { factor, encoding ->
     try {
         if (encoding.target == EncodingTarget.POLYNOMIAL) {
-            val row = { row: LinearRow ->
-                polynomialRow(
-                    row,
-                    { encoding.integer(SourceIntId(it)) }, { encoding.real(SourceRealId(it)) }, encoding::conditional,
-                )
-            }
+            val row = encoding::polynomialRow
             val formula = when (factor) {
                 is ArrayMinMax -> minMaxEncoding(
                     factor, encoding.cancellation, row,

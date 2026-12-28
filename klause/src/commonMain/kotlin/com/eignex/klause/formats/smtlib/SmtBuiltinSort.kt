@@ -2,13 +2,13 @@ package com.eignex.klause.formats.smtlib
 
 internal fun smtBuiltinIdentifier(root: SExpr): SExpr {
     var identifier = root
-    while (identifier is SExpr.SList && (identifier.items.firstOrNull() as? SExpr.Atom)?.text == "as") {
+    while (identifier is SExpr.SList && identifier.headText == "as") {
         if (identifier.items.size != 3) return root
         identifier = identifier.items[1]
     }
     return when (identifier) {
         is SExpr.Atom -> SExpr.Atom(polynomialSymbol(identifier.text))
-        is SExpr.SList -> if ((identifier.items.firstOrNull() as? SExpr.Atom)?.text == "_") {
+        is SExpr.SList -> if (identifier.headText == "_") {
             SExpr.SList(identifier.items.mapIndexed { index, part ->
                 if (index == 1 && part is SExpr.Atom) SExpr.Atom(polynomialSymbol(part.text)) else part
             })
@@ -51,11 +51,13 @@ internal fun smtBuiltinResultSort(
 
 internal fun smtBuiltinIdentifierAtRank(identifier: SExpr, arguments: List<SmtSort>, result: SmtSort): SExpr =
     if (result == SmtSort.Real && smtBuiltinResultSort(identifier, arguments) == SmtSort.Int) {
-        SExpr.SList(listOf(SExpr.Atom("as"), identifier, SExpr.Atom("Real")))
+        smtForm("as", identifier, SExpr.Atom("Real"))
     } else identifier
 
-private fun numericSmtResult(arguments: List<SmtSort>): SmtSort? = when {
+internal fun numericSmtResult(arguments: List<SmtSort>): SmtSort? = when {
     arguments.any { it != SmtSort.Int && it != SmtSort.Real } -> null
     SmtSort.Real in arguments -> SmtSort.Real
     else -> SmtSort.Int
 }
+
+internal fun smtSortSyntax(sort: SmtSort): SExpr = SExprReader(sort.toSmtLib()).readAll().single()

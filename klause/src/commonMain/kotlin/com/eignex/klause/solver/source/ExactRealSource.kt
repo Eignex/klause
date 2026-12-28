@@ -28,7 +28,7 @@ internal fun certifyExactRealEqualities(
         }
     }
     if (!hasUncertified) return ExactRealCertificationOutcome.Certified(problem)
-    if (stop()) return ExactRealCertificationOutcome.Declined(exactRealStopReason(stop))
+    if (stop()) return ExactRealCertificationOutcome.Declined(stopReason(stop))
     val arithmetic = ExactRealArithmetic(
         TranscendentalArithmetic(stop),
         AlgebraicArithmetic(PolynomialArithmetic(stop)),
@@ -45,11 +45,11 @@ internal fun certifyExactRealEqualities(
         ExactRealCertificationOutcome.InvalidDomain
     } catch (_: RealCertificationUnavailable) {
         ExactRealCertificationOutcome.Declined(
-            if (stop()) exactRealStopReason(stop) else TerminationReason.Unsupported,
+            if (stop()) stopReason(stop) else TerminationReason.Unsupported,
             "exact real function domain could not be certified",
         )
     } catch (_: ArithmeticInterrupted) {
-        ExactRealCertificationOutcome.Declined(exactRealStopReason(stop))
+        ExactRealCertificationOutcome.Declined(stopReason(stop))
     } catch (_: PolynomialResourceLimit) {
         ExactRealCertificationOutcome.Declined(
             TerminationReason.RepresentationDeclined,
@@ -61,11 +61,6 @@ internal fun certifyExactRealEqualities(
             "exact real analytic representation limit exceeded",
         )
     }
-}
-
-private fun exactRealStopReason(stop: ExecutionControl): TerminationReason {
-    val deadline = stop.deadline()
-    return if (deadline != null && deadline.hasPassedNow()) TerminationReason.Timeout else TerminationReason.Cancelled
 }
 
 internal fun prepareExactRealSource(request: SourceSetupRequest,

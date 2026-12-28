@@ -277,7 +277,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             prepare()
             val controls = params.strategy.localSearch
             val stop = controls.cancellation.withAccounting(native.polynomial) or native.polynomial
-            val centers = completion.pointFixings(completion.algebraic.arithmetic::step)
+            val centers = completion.pointFixings.under(emptyMap(), completion.algebraic.arithmetic::step)
             val maximum = if (adaptive) params.strategy.alnsIterations.toLong() else Long.MAX_VALUE
             val allowance = QuadraticNeighborhoodAllowance(maximum,
                 minOf(controls.maxFlips, controls.maxInstructions ?: Long.MAX_VALUE), controls.nodeBudget?.allowance)
@@ -304,7 +304,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                         }
                     }
                     val realStart = sourceBoolCount + model.source.numIntVars
-                    val scopedCenters = completion.conditionedPointFixings(pins + assumptions.bools) {
+                    val scopedCenters = completion.pointFixings.under(pins + assumptions.bools) {
                         if (stop()) throw PolynomialInterrupted()
                         completion.algebraic.arithmetic.step()
                     }
@@ -465,6 +465,9 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             cancellation = params.localSearch.cancellation.withAccounting(cancellation) or cancellation,
         )
 
+        private fun localSlice(stop: ExecutionControl, instructions: Long?): LocalSearchParams =
+            localParams().let { it.copy(cancellation = it.cancellation or stop).withinInstructions(instructions) }
+
         private var refutedCondition: PolynomialCondition? = null
 
         private val candidateCompletion = CandidateCompletion { candidate, stop ->
@@ -522,13 +525,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
 
         private fun alns(stop: ExecutionControl, instructions: Long? = null): SolveResult {
             if (!hasDiscreteVars) {
-                val base = localParams()
-                val local = base.copy(
-                    cancellation = base.cancellation or stop,
-                    maxInstructions = instructions?.let { minOf(it, params.localSearch.maxInstructions ?: it) }
-                        ?: params.localSearch.maxInstructions,
-                )
-                return downgradeHeuristic(localSearch().solve(local))
+                return downgradeHeuristic(localSearch().solve(localSlice(stop, instructions)))
             }
             val objective = LinearObjective(intCoefficients = LongArray(finite.numIntVars) { 1L })
             val result = alnsMinimize(objective, stop, instructions, iterations = WITNESS_ITERATIONS)
@@ -550,12 +547,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
             iterations: Int = params.alnsIterations,
         ): MinimizeResult {
             val inner = localSearch()
-            val base = localParams()
-            val local = base.copy(
-                cancellation = base.cancellation or stop,
-                maxInstructions = instructions?.let { minOf(it, params.localSearch.maxInstructions ?: it) }
-                    ?: params.localSearch.maxInstructions,
-            )
+            val local = localSlice(stop, instructions)
             if (!hasDiscreteVars) {
                 return when (val found = downgradeHeuristic(inner.solve(local))) {
                     is SolveResult.Sat -> MinimizeResult.BestFound(
@@ -590,9 +582,7 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
                 .bindEvidence(ModelIdentity.of(model.source, objective))
             ExecutionStrategy.LOCAL_SEARCH -> PortfolioWorker.of(
                 "${strategy.labelPrefix}+exact-nra", strategy.arm, localSearch().session(), localParams(), objective,
-                withInstructionBudget = { p, units ->
-                    p.copy(maxInstructions = minOf(units, p.maxInstructions ?: units))
-                })
+                withInstructionBudget = { p, units -> p.withinInstructions(units) })
                 .bindEvidence(ModelIdentity.of(model.source, objective), provesResults = false)
             ExecutionStrategy.ALNS -> retainedAlns(objective, slot)
             ExecutionStrategy.MIXED -> error("admission supplies participating arms")
@@ -632,6 +622,9 @@ internal sealed class NonlinearRealWorkerAdapter : AutoCloseable {
         override fun close() = Unit
     }
 }
+
+internal fun LocalSearchParams.withinInstructions(instructions: Long?): LocalSearchParams =
+    if (instructions == null) this else copy(maxInstructions = minOf(instructions, maxInstructions ?: instructions))
 
 internal fun quadraticAssumptions(params: PolynomialTheoryParams, engine: FiniteEngine): Assumptions {
     val cp = params.strategy.backtrack.assumptions.mergedWith(params.strategy.assumptions)

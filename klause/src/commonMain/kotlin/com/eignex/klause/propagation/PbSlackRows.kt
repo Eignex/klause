@@ -14,11 +14,21 @@ internal abstract class PbSlackRow(var slack: Long, var prefix: Int, var baseTra
 
 // Learned pseudo-Boolean rows over static per-literal postings, with trailed slack and prefix per row. Retirement is
 // logical: a retired row's postings are dropped when their literal is next touched, and `compactRows` frees its slot.
-internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: PropagationState) : Trailed {
+internal abstract class PbSlackRows<R : PbSlackRow>(state: PropagationState) : TrailedSlackRows(state) {
     protected val rows = ArrayList<R>()
-    private val literalCount = state.problem.numBoolVars * 2
-    protected val watches: Array<LongArrayList?> = arrayOfNulls(literalCount)
-    protected val watchHasRetired = BooleanArray(literalCount)
+    private var literalCount = state.numBoolVars * 2
+    protected var watches: Array<LongArrayList?> = arrayOfNulls(literalCount)
+    protected var watchHasRetired = BooleanArray(literalCount)
+
+    fun growLiterals(newLiteralCount: Int) {
+        if (newLiteralCount <= literalCount) return
+        if (newLiteralCount > watches.size) {
+            val nextCap = maxOf(newLiteralCount, watches.size * 2)
+            watches = watches.copyOf(nextCap)
+            watchHasRetired = watchHasRetired.copyOf(nextCap)
+        }
+        literalCount = newLiteralCount
+    }
 
     // Rows admitted above level 0 whose `baseTrailPos` exceeds 0, kept sorted ascending by `baseTrailPos` so
     // non-root retractions inspect only the affected suffix instead of rescanning every learned row.
@@ -27,14 +37,13 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
     // Rows needing an immediate check on the next pass, such as after a retraction resync.
     protected val pendingChecks = IntArrayList()
 
-    // Reversible trail of `slack` (non-negative row id) and `prefix` (bitwise inverted row id) updates, batched per
-    // propagation step.
-    protected val undoRowId = IntArrayList()
-    private val undoOldValue = LongArrayList()
-    private val undoFrameStart = IntArrayList()
-
     // Every active row id, ascending, plus the ids retired since [activeRowIds] last dropped them.
     private val activeIds = IntArrayList()
+
+    // Membership of `state.boolPinOrder[pendingPinHead until pendingPinTail]`, kept across admissions in one batch.
+    private val pendingPins = IntHashSet()
+    private var pendingPinHead = -1
+    private var pendingPinTail = 0
 
     protected var retiredCount = 0
     protected var activePostings = 0L
@@ -64,13 +73,45 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
         }
     }
 
-    // When `head` is short of the trail's end, only the pins strictly below it have already fired.
-    protected fun pinIndexBefore(v: Int, head: Int): Boolean {
-        val trail = state.boolPinOrder
-        for (i in head until trail.size) {
-            if (trail[i] == v) return false
+    protected fun invalidatePendingPins() {
+        if (pendingPinHead >= 0) {
+            pendingPinHead = -1
+            pendingPinTail = 0
+            pendingPins.clearToInitialCapacity()
         }
-        return true
+    }
+
+    // Indexes `state.boolPinOrder[head until trail.size)` once per pending batch so admission checks are O(1).
+    protected fun syncPendingPins(head: Int, interruptible: Boolean): IntHashSet {
+        val trail = state.boolPinOrder
+        val tail = trail.size
+        if (pendingPinHead < 0 || head < pendingPinHead || pendingPinTail > tail || head >= pendingPinTail) {
+            pendingPins.clearToInitialCapacity()
+            pendingPinHead = head
+            pendingPinTail = head
+        } else if (head > pendingPinHead) {
+            var i = pendingPinHead
+            try {
+                while (i < head) {
+                    if (interruptible) state.checkFiniteWork() else state.work++
+                    pendingPins.remove(trail[i])
+                    i++
+                }
+            } finally {
+                pendingPinHead = i
+            }
+        }
+        var i = pendingPinTail
+        try {
+            while (i < tail) {
+                if (interruptible) state.checkFiniteWork() else state.work++
+                pendingPins.add(trail[i])
+                i++
+            }
+        } finally {
+            pendingPinTail = i
+        }
+        return pendingPins
     }
 
     protected fun enqueuePendingCheck(rowId: Int, row: R) {
@@ -170,51 +211,10 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
         ids.truncateTo(kept)
     }
 
-    protected fun logSlack(rowId: Int, oldSlack: Long) {
-        if (!state.undoLogging) return
-        undoRowId.add(rowId)
-        undoOldValue.add(oldSlack)
-    }
-
-    protected fun logPrefix(rowId: Int, oldPrefix: Int) {
-        if (!state.undoLogging) return
-        undoRowId.add(rowId.inv())
-        undoOldValue.add(oldPrefix.toLong())
-    }
-
-    protected fun commitUndoFrame(startUndo: Int) {
-        if (undoRowId.size > startUndo) {
-            undoFrameStart.add(startUndo)
-            state.logReversible(this)
-        }
-    }
-
-    final override fun restore() {
-        val frameIdx = undoFrameStart.size - 1
-        val target = undoFrameStart[frameIdx]
-        undoFrameStart.truncateTo(frameIdx)
-        var i = undoRowId.size - 1
-        while (i >= target) {
-            val encoded = undoRowId[i]
-            if (encoded != RETIRED_UNDO) {
-                val value = undoOldValue[i]
-                if (encoded >= 0) {
-                    rows[encoded].slack = value
-                } else {
-                    rows[encoded.inv()].prefix = value.toInt()
-                }
-            }
-            i--
-        }
-        undoRowId.truncateTo(target)
-        undoOldValue.truncateTo(target)
-    }
-
-    protected fun stopRequested(cancellation: ExecutionControl, count: Int, floor: Int): Boolean {
-        if (cancellation === ExecutionControl.Never || count < floor) return false
-        val due = cancellation.stopPolling?.due(1) ?: ((count and NATIVE_CANCEL_POLL_MASK) == 0)
-        return due && cancellation()
-    }
+    final override fun restore() = restoreFrame(
+        restoreSlack = { rowId, slack -> rows[rowId].slack = slack },
+        restorePrefix = { rowId, prefix -> if (rowId != RETIRED_UNDO.inv()) rows[rowId].prefix = prefix },
+    )
 
     // The slack left by the literals `isFalse` holds for, counting only the pins below `head`.
     protected inline fun slackBelow(
@@ -222,14 +222,22 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
         weights: LongArray,
         limit: Long,
         head: Int,
+        interruptible: Boolean,
         isFalse: (Int) -> Boolean,
     ): Long {
         val allProcessed = head >= state.boolPinOrder.size
+        if (allProcessed) invalidatePendingPins()
+        var pending: IntHashSet? = null
         var slack = limit
         for (k in literals.indices) {
-            state.work++
+            if (interruptible) state.checkFiniteWork() else state.work++
             val lit = literals[k]
-            if (isFalse(lit) && (allProcessed || pinIndexBefore(Lit.variable(lit), head))) slack -= weights[k]
+            if (!isFalse(lit)) continue
+            if (!allProcessed) {
+                val indexed = pending ?: syncPendingPins(head, interruptible).also { pending = it }
+                if (Lit.variable(lit) in indexed) continue
+            }
+            slack -= weights[k]
         }
         return slack
     }
@@ -362,6 +370,7 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
     // `resync` recomputes only the rows whose `baseTrailPos` exceeds the new trail end. Because
     // `unsyncedBaseRows` stays sorted ascending by `baseTrailPos`, non-root backtracks walk only the affected suffix.
     protected inline fun retractRows(newTrailSize: Int, newLevel: Int, resync: (Int, R) -> Unit) {
+        invalidatePendingPins()
         dropRetiredChecks()
         val count = unsyncedBaseRows.size
         if (count == 0) return
@@ -410,7 +419,7 @@ internal abstract class PbSlackRows<R : PbSlackRow>(protected val state: Propaga
     internal companion object {
         private const val RETIRED_UNDO = Int.MIN_VALUE
 
-        private fun packPosting(rowId: Int, termIndex: Int): Long =
+        fun packPosting(rowId: Int, termIndex: Int): Long =
             (termIndex.toLong() shl 32) or (rowId.toLong() and 0xFFFFFFFFL)
 
         // Heaviest term first. Terms heavier than the minimum weight are partitioned ahead of the tail, so a

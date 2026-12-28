@@ -78,7 +78,7 @@ internal class PolynomialArithmetic(
             }
             for ((monomial, coefficient) in operand.rawCoefficients) {
                 step()
-                if (mergeCoefficient(merged, monomial, coefficient)) sawWideTerm = true
+                if (Polynomial.mergeCoefficient(merged, monomial, coefficient)) sawWideTerm = true
             }
         }
         return@operation Polynomial.fromNonZero(merged, sawWideTerm)
@@ -88,20 +88,7 @@ internal class PolynomialArithmetic(
         step()
         if (left.isZero) return@operation right
         if (right.isZero) return@operation left
-        val leftMap = left.rawCoefficients
-        val rightMap = right.rawCoefficients
-        val merged = LinkedHashMap<Monomial, BigFraction>(maxOf(leftMap.size, rightMap.size))
-        var sawWideTerm = left.wideUnivariateVariable != null || right.wideUnivariateVariable != null
-        for ((monomial, coefficient) in leftMap) {
-            step()
-            merged[monomial] = coefficient
-            if (!sawWideTerm && monomial.univariateDegree >= DENSE_COEFFICIENT_SLOTS) sawWideTerm = true
-        }
-        for ((monomial, coefficient) in rightMap) {
-            step()
-            if (mergeCoefficient(merged, monomial, coefficient)) sawWideTerm = true
-        }
-        return@operation Polynomial.fromNonZero(merged, sawWideTerm)
+        return@operation combine(left, right, negateRight = false)
     }
 
     fun negate(value: Polynomial): Polynomial = scale(value, BigFraction.MINUS_ONE)
@@ -110,6 +97,10 @@ internal class PolynomialArithmetic(
         step()
         if (right.isZero) return@operation left
         if (left.isZero) return@operation negate(right)
+        return@operation combine(left, right, negateRight = true)
+    }
+
+    private fun combine(left: Polynomial, right: Polynomial, negateRight: Boolean): Polynomial {
         val leftMap = left.rawCoefficients
         val rightMap = right.rawCoefficients
         val merged = LinkedHashMap<Monomial, BigFraction>(maxOf(leftMap.size, rightMap.size))
@@ -121,9 +112,10 @@ internal class PolynomialArithmetic(
         }
         for ((monomial, coefficient) in rightMap) {
             step()
-            if (mergeCoefficient(merged, monomial, coefficient.negated())) sawWideTerm = true
+            val signed = if (negateRight) coefficient.negated() else coefficient
+            if (Polynomial.mergeCoefficient(merged, monomial, signed)) sawWideTerm = true
         }
-        return@operation Polynomial.fromNonZero(merged, sawWideTerm)
+        return Polynomial.fromNonZero(merged, sawWideTerm)
     }
 
     fun scale(value: Polynomial, coefficient: BigFraction): Polynomial = execution.operation {
@@ -140,26 +132,42 @@ internal class PolynomialArithmetic(
     }
 
     fun multiply(left: Polynomial, right: Polynomial): Polynomial = execution.operation {
+        return@operation product(left, right) {}
+    }
+
+    fun prepareMultiply(left: Polynomial, right: Polynomial): Iterator<Polynomial?> =
+        execution.iterator(sequence<Polynomial?> {
+            var batch = 0
+            val product = product(left, right) {
+                if (++batch == POLYNOMIAL_PREPARATION_BATCH) {
+                    batch = 0
+                    yield(null)
+                }
+            }
+            yield(product)
+        }.iterator())
+
+    private inline fun product(left: Polynomial, right: Polynomial, afterTerm: () -> Unit): Polynomial {
         step()
-        if (left.isZero || right.isZero) return@operation Polynomial.ZERO
+        if (left.isZero || right.isZero) return Polynomial.ZERO
         if (left.isOne) {
             repeat(right.termCount) { step() }
-            return@operation right
+            return right
         }
         if (right.isOne) {
             repeat(left.termCount) { step() }
-            return@operation left
+            return left
         }
-        val leftMap = left.rawCoefficients
         val rightMap = right.rawCoefficients
         val merged = LinkedHashMap<Monomial, BigFraction>()
         var sawWideTerm = false
-        for ((leftMonomial, leftCoeff) in leftMap) {
+        for ((leftMonomial, leftCoeff) in left.rawCoefficients) {
             for ((rightMonomial, rightCoeff) in rightMap) {
                 if (accumulateProduct(merged, leftMonomial, leftCoeff, rightMonomial, rightCoeff)) sawWideTerm = true
+                afterTerm()
             }
         }
-        return@operation Polynomial.fromNonZero(merged, sawWideTerm)
+        return Polynomial.fromNonZero(merged, sawWideTerm)
     }
 
     private fun accumulateProduct(
@@ -178,60 +186,8 @@ internal class PolynomialArithmetic(
         }
         val productMonomial = leftMonomial.times(rightMonomial)
         val productCoeff = leftCoeff * rightCoeff
-        return mergeCoefficient(merged, productMonomial, productCoeff)
+        return Polynomial.mergeCoefficient(merged, productMonomial, productCoeff)
     }
-
-    private fun mergeCoefficient(
-        merged: MutableMap<Monomial, BigFraction>,
-        monomial: Monomial,
-        delta: BigFraction,
-    ): Boolean {
-        val previous = merged[monomial]
-        if (previous == null) {
-            merged[monomial] = delta
-            return monomial.univariateDegree >= DENSE_COEFFICIENT_SLOTS
-        }
-        val total = previous + delta
-        if (total.isZero) {
-            merged.remove(monomial)
-            return false
-        }
-        merged[monomial] = total
-        return monomial.univariateDegree >= DENSE_COEFFICIENT_SLOTS
-    }
-
-    fun prepareMultiply(left: Polynomial, right: Polynomial): Iterator<Polynomial?> = execution.iterator(sequence {
-        step()
-        if (left.isZero || right.isZero) {
-            yield(Polynomial.ZERO)
-            return@sequence
-        }
-        if (left.isOne) {
-            repeat(right.termCount) { step() }
-            yield(right)
-            return@sequence
-        }
-        if (right.isOne) {
-            repeat(left.termCount) { step() }
-            yield(left)
-            return@sequence
-        }
-        val leftMap = left.rawCoefficients
-        val rightMap = right.rawCoefficients
-        val merged = LinkedHashMap<Monomial, BigFraction>()
-        var sawWideTerm = false
-        var batch = 0
-        for ((leftMonomial, leftCoeff) in leftMap) {
-            for ((rightMonomial, rightCoeff) in rightMap) {
-                if (accumulateProduct(merged, leftMonomial, leftCoeff, rightMonomial, rightCoeff)) sawWideTerm = true
-                if (++batch == POLYNOMIAL_PREPARATION_BATCH) {
-                    batch = 0
-                    yield(null)
-                }
-            }
-        }
-        yield(Polynomial.fromNonZero(merged, sawWideTerm))
-    }.iterator())
 
     private fun prepareDivision(dividend: Polynomial, divisor: Polynomial): Iterator<Polynomial?> =
         execution.iterator(sequence<Polynomial?> {
@@ -276,7 +232,7 @@ internal class PolynomialArithmetic(
             val degree = monomial.exponent(variable)
             if (degree == 0) continue
             val quotient = checkNotNull(monomial.quotient(unit))
-            if (mergeCoefficient(merged, quotient, coefficient * BigFraction.ofLong(degree.toLong()))) {
+            if (Polynomial.mergeCoefficient(merged, quotient, coefficient * BigFraction.ofLong(degree.toLong()))) {
                 sawWideTerm = true
             }
         }

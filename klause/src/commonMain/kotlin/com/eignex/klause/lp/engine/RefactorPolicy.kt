@@ -211,7 +211,7 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
     fun recordAcceptedUpdate(work: Long?) {
         acceptedUpdates = saturatedAdd(acceptedUpdates, 1L)
         if (updatesSinceFactorization < Int.MAX_VALUE) updatesSinceFactorization++
-        if (updatesSinceFactorization > config.minimumUpdatesForAdaptiveTrigger) {
+        if (updatesSinceFactorization > earlyResidualTriggerWindow()) {
             lastFactorizationFromResidual = false
         }
         accumulatedSolveWork = saturatedAdd(accumulatedSolveWork, recordWork(work))
@@ -310,9 +310,12 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
         }
     }
 
+    private fun earlyResidualTriggerWindow(): Int =
+        maxOf(config.minimumUpdatesForAdaptiveTrigger, effectiveResidualSampleInterval / 2)
+
     private fun maybeBackoffConsecutiveResidual(rel: Double, updateCount: Int) {
         val ceiling = residualToleranceCeiling()
-        if (lastFactorizationFromResidual && updateCount <= config.minimumUpdatesForAdaptiveTrigger &&
+        if (lastFactorizationFromResidual && updateCount <= earlyResidualTriggerWindow() &&
             rel.isFinite() && rel <= ceiling
         ) {
             advanceResidualBackoff(rel)

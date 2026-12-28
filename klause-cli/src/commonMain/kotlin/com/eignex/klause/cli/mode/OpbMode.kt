@@ -3,13 +3,11 @@ package com.eignex.klause.cli.mode
 import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.driver.Solvable
 import com.eignex.klause.cli.driver.booleanSourceSolvable
-import com.eignex.klause.cli.openInputText
 import com.eignex.klause.cli.output.OutputProtocol
 import com.eignex.klause.cli.output.ParsedWitness
 import com.eignex.klause.cli.output.parseOpbWitness
 import com.eignex.klause.formats.opb.Opb
 import com.eignex.klause.formats.opb.opbSemantics
-import com.eignex.util.io.useSource
 
 // The objective is always a minimization. Satisfaction emits its `v` line after the final status.
 internal object OpbMode : CliMode {
@@ -19,9 +17,7 @@ internal object OpbMode : CliMode {
 
     private class Session : ModeSession {
         override fun load(path: String, context: RunContext): Solvable {
-            val overrides = context.sourceOverrides(opbSemantics)
-            val document = openInputText(path).useSource { Opb.parse(it, overrides) }
-            context.clock.sourceRead()
+            val document = context.readSource(path, opbSemantics) { source, overrides -> Opb.parse(source, overrides) }
             val size = "bool=${document.numDeclaredVars} statements=${document.statements.size}"
             // Only the declared x1..xN belong in the `v` line, not the auxiliary indicators.
             return booleanSourceSolvable(path, document, size, context) { renderPbModel(document.numDeclaredVars, it) }

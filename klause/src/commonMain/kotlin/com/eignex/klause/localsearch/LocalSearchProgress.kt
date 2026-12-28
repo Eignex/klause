@@ -73,3 +73,34 @@ internal class LocalSearchProgress(
         )
     }
 }
+
+// Spaces a walk's cancellation polls over its moves.
+internal class CancellationWindow(private val sink: SolveStatsSink?) {
+    private var countdown = 0
+    private var openedMs = 0L
+
+    // Counts one step. The window is tuned on the previous window's cost, so steps that turn expensive would grind out
+    // a full window before the next poll; a clock glance every LS_CANCEL_CLOCK_STRIDE steps ends it at the next one.
+    fun isDue(): Boolean {
+        if (countdown-- <= 0) return true
+        if ((countdown and (LS_CANCEL_CLOCK_STRIDE - 1)) == 0 && sink != null &&
+            sink.elapsedMs() - openedMs >= LS_CANCEL_CHECK_TARGET_MS * LS_CANCEL_OVERRUN_FACTOR
+        ) {
+            countdown = 0
+        }
+        return false
+    }
+
+    // The window shrinks toward LS_CANCEL_CHECK_TARGET_MS, so expensive move sources cannot overrun the deadline by
+    // more than that.
+    fun open() {
+        val nowMs = sink?.elapsedMs() ?: 0L
+        countdown = (LS_CANCEL_CHECK_INTERVAL * LS_CANCEL_CHECK_TARGET_MS / maxOf(nowMs - openedMs, 1L))
+            .coerceIn(1L, LS_CANCEL_CHECK_INTERVAL.toLong()).toInt()
+        openedMs = nowMs
+    }
+
+    fun expire() {
+        countdown = 0
+    }
+}

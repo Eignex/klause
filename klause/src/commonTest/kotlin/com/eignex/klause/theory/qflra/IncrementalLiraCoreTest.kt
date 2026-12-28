@@ -1374,4 +1374,148 @@ class IncrementalLiraCoreTest {
             )
         }
     }
+
+    @Test
+    fun `acceptsPoint matches full verification across multi-step assertions retractions and row appends`() {
+        val lp = LpPropagator(object : LpSearchPolicy {
+            override val eagerAssertionScopes: Boolean get() = false
+        })
+        IncrementalLiraCore(lp = lp, marginPosition = MarginPosition.Leading).use { core ->
+            val x = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
+            val y = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
+            val z = core.addRealVariable(lower = BigFraction.ZERO, upper = BigFraction.ofLong(10))
+            val session = SearchSession(listOf(core.lp), atoms = SearchAtomRegistry(6))
+            assertIs<ComponentResult.Consistent>(session.initialize())
+            assertTrue(core.install())
+
+            // Leading margin = 1/2, x = 2, y = 3, z = 4.
+            val point = listOf(
+                BigFraction.of(1L, 2L),
+                BigFraction.ofLong(2),
+                BigFraction.ofLong(3),
+                BigFraction.ofLong(4),
+            )
+            val floatPoint = doubleArrayOf(0.5, 2.0, 3.0, 4.0)
+            assertTrue(core.acceptsPoint(point, ExecutionControl.Never, immutable = true))
+            assertTrue(core.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
+
+            // Push two levels and assert multiple bounds before rechecking.
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(0, true))))
+            assertTrue(core.atLevel(1))
+            core.enqueueAssertion(
+                assertNotNull(core.normalizeRelation(listOf(realTerm(x, 1)), LinearOp.GE, BigFraction.ONE, false)),
+                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(0, true))),
+                1,
+            )
+            assertIs<ComponentResult.Consistent>(core.flushPending(session))
+
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(1, true))))
+            assertTrue(core.atLevel(2))
+            core.enqueueAssertion(
+                assertNotNull(
+                    core.normalizeRelation(
+                        listOf(realTerm(x, 1), realTerm(y, 1)),
+                        LinearOp.LE,
+                        BigFraction.ofLong(6),
+                        false,
+                    ),
+                ),
+                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(1, true))),
+                2,
+            )
+            assertIs<ComponentResult.Consistent>(core.flushPending(session))
+
+            assertTrue(core.verifyPointAgainstAllActive(point))
+            assertTrue(core.acceptsPoint(point, ExecutionControl.Never, immutable = true))
+            assertTrue(core.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
+
+            // Violate the point at level 3 via a newly appended slack row (y + z <= 6, whereas 3 + 4 = 7).
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(2, true))))
+            assertTrue(core.atLevel(3))
+            core.enqueueAssertion(
+                assertNotNull(
+                    core.normalizeRelation(
+                        listOf(realTerm(y, 1), realTerm(z, 1)),
+                        LinearOp.LE,
+                        BigFraction.ofLong(6),
+                        false,
+                    ),
+                ),
+                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(2, true))),
+                3,
+            )
+            assertIs<ComponentResult.Consistent>(core.flushPending(session))
+
+            assertFalse(core.verifyPointAgainstAllActive(point))
+            assertFalse(core.acceptsPoint(point, ExecutionControl.Never, immutable = true))
+            assertFalse(core.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
+
+            // Backtrack to level 2 and assert a sibling bound that the point satisfies.
+            session.popTo(2)
+            assertTrue(core.retract(2))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(3, true))))
+            assertTrue(core.atLevel(3))
+            core.enqueueAssertion(
+                assertNotNull(
+                    core.normalizeRelation(
+                        listOf(realTerm(y, 1), realTerm(z, 1)),
+                        LinearOp.GE,
+                        BigFraction.ofLong(7),
+                        false,
+                    ),
+                ),
+                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(3, true))),
+                3,
+            )
+            assertIs<ComponentResult.Consistent>(core.flushPending(session))
+
+            assertTrue(core.verifyPointAgainstAllActive(point))
+            assertTrue(core.acceptsPoint(point, ExecutionControl.Never, immutable = true))
+            assertTrue(core.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
+
+            // Push level 4 and violate with a strict inequality on the same slack row (y + z > 7).
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(4, true))))
+            assertTrue(core.atLevel(4))
+            core.enqueueAssertion(
+                assertNotNull(
+                    core.normalizeRelation(
+                        listOf(realTerm(y, 1), realTerm(z, 1)),
+                        LinearOp.GE,
+                        BigFraction.ofLong(7),
+                        true,
+                    ),
+                ),
+                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(4, true))),
+                4,
+            )
+            assertIs<ComponentResult.Consistent>(core.flushPending(session))
+
+            assertFalse(core.verifyPointAgainstAllActive(point))
+            assertFalse(core.acceptsPoint(point, ExecutionControl.Never, immutable = true))
+            assertFalse(core.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
+
+            // Backtrack to level 1 and assert a different slack row; point must be accepted again.
+            session.popTo(1)
+            assertTrue(core.retract(1))
+            assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(Lit.make(5, true))))
+            assertTrue(core.atLevel(2))
+            core.enqueueAssertion(
+                assertNotNull(
+                    core.normalizeRelation(
+                        listOf(realTerm(x, 1), realTerm(z, 1)),
+                        LinearOp.LE,
+                        BigFraction.ofLong(6),
+                        false,
+                    ),
+                ),
+                SearchAtomPremise.Asserted(SearchDecision.Bool(Lit.make(5, true))),
+                2,
+            )
+            assertIs<ComponentResult.Consistent>(core.flushPending(session))
+
+            assertTrue(core.verifyPointAgainstAllActive(point))
+            assertTrue(core.acceptsPoint(point, ExecutionControl.Never, immutable = true))
+            assertTrue(core.acceptsFloatPoint(floatPoint, ExecutionControl.Never))
+        }
+    }
 }

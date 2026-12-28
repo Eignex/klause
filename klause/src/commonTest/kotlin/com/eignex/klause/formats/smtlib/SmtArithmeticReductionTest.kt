@@ -386,6 +386,16 @@ class SmtArithmeticReductionTest {
         )
     }
 
+    @Test
+    fun `arithmetic reduction resolves qualified identifier against let binding`() {
+        val commands = SExprReader(
+            "(declare-const c Int) (assert (let ((c 5)) (= (div (as c Int) 2) 2))) (assert (= c 9))",
+        ).readAll()
+        val reduced = reduceSmtArithmetic(captureSmtSource(commands, ExecutionControl.Never), ExecutionControl.Never)
+
+        assertEquals(FiniteSolveVerdict.SAT, solve(lowerReducedArithmetic(reduced)), diagnostic)
+    }
+
     private fun lowerReducedArithmetic(reduced: SmtReduction): SmtLibProblem = lowerSmtReduction(
         reduced,
         DEFAULT_UNBOUNDED_INT_LO,

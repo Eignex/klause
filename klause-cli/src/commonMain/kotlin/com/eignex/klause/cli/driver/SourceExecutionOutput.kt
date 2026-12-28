@@ -53,7 +53,7 @@ internal fun solveCapturedSource(
             }
         }, onQuadraticIncumbent = { accepted ->
             publication.publish(SourceValue.Algebraic(accepted.incumbent.value), accepted.version) {
-                rendering.render(polynomialAssignment(accepted.incumbent.sample))
+                rendering.render(OpenTheoryAssignment.Sampled(accepted.incumbent.sample))
             }
         }),
     )

@@ -2,6 +2,7 @@ package com.eignex.klause.bound
 
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.CheckedLongOverflowException
 
 internal class SchedulingCheckResult(
     val infeasible: Boolean,
@@ -17,4 +18,25 @@ internal interface SchedulingFeasibilityBound {
         cancellation: ExecutionControl = ExecutionControl.Never,
         workBudget: Long = Long.MAX_VALUE,
     ): SchedulingCheckResult
+}
+
+// Runs `refute` on each view until one yields an explanation of its infeasibility or the budget stops the check.
+// An overflow must not wrap into a spurious "infeasible", so it reports "cannot prove infeasible".
+internal inline fun <V> refuteAny(
+    views: List<V>,
+    cancellation: ExecutionControl,
+    workBudget: Long,
+    refute: (V, BoundWorkMeter) -> (() -> IntArray)?,
+): SchedulingCheckResult {
+    val meter = BoundWorkMeter(cancellation, workBudget)
+    for (view in views) {
+        val explanation = try {
+            refute(view, meter)
+        } catch (_: CheckedLongOverflowException) {
+            null
+        }
+        if (explanation != null) return SchedulingCheckResult(true, completed = true, meter.spent, explanation)
+        if (meter.stopped) return SchedulingCheckResult(infeasible = false, completed = false, meter.spent)
+    }
+    return SchedulingCheckResult(infeasible = false, completed = true, meter.spent)
 }

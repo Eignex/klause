@@ -112,8 +112,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
     // Completed points in a row that moved off the walk's point without beating the incumbent. The walk can pick the
     // same move again from each, so they spend the resample allowance too.
     var completionMisses = 0
-    var cancelCountdown = 0
-    var lastCheckMs = 0L
+    val window = CancellationWindow(sink)
     var nextMoveCompletion = 0L
     val unboundedEmpty = problem.numBoolVars == 0 && problem.numIntVars == 0 && problem.numRealVars == 0 &&
         maxFlips == Long.MAX_VALUE && checkpoint == null
@@ -137,6 +136,18 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             totalFlips, restartCount, stallCount, bestObj, bestSample != null,
             bestCostInfeasible, bestFoundAtMs, checkpoint,
         )
+    }
+
+    // A walk with a checkpoint waits a cancellation out; any other ends.
+    suspend fun SequenceScope<MinimizeResult?>.awaitResumption() {
+        do {
+            if (checkpoint == null) {
+                cancelled = true
+                return
+            }
+            reportProgress()
+            yield(null)
+        } while (params.cancellation())
     }
 
     suspend fun SequenceScope<MinimizeResult?>.prepareWeightedCost(): Boolean {
@@ -171,31 +182,13 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         while (checkpoint?.shouldPause(totalFlips) == true) {
             reportProgress()
             yield(null)
-            cancelCountdown = 0
+            window.expire()
         }
         if (params.nodeBudget?.allowance?.movesLeft() == 0L) break
-        if (cancelCountdown-- <= 0) {
-            while (params.cancellation()) {
-                if (checkpoint != null) {
-                    reportProgress()
-                    yield(null)
-                    continue
-                }
-                cancelled = true
-                break
-            }
+        if (window.isDue()) {
+            if (params.cancellation()) awaitResumption()
             if (cancelled) break
-            val nowMs = sink.elapsedMs()
-            cancelCountdown = cancelCheckWindow(nowMs - lastCheckMs)
-            lastCheckMs = nowMs
-        } else if ((cancelCountdown and (LS_CANCEL_CLOCK_STRIDE - 1)) == 0) {
-            // The window is tuned on the previous window's cost, so steps that turn expensive would grind out a
-            // full window before the next poll; a clock glance every LS_CANCEL_CLOCK_STRIDE steps forces it.
-            if (sink.elapsedMs() - lastCheckMs >=
-                LS_CANCEL_CHECK_TARGET_MS * LS_CANCEL_OVERRUN_FACTOR
-            ) {
-                cancelCountdown = 0
-            }
+            window.open()
         }
         if (checkInitialCompletion && totalFlips >= nextMoveCompletion) {
             checkInitialCompletion = false
@@ -209,7 +202,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 } == true
                 if (params.cancellation()) {
                     checkInitialCompletion = checkpoint != null
-                    cancelCountdown = 0
+                    window.expire()
                     continue
                 }
                 if (repeated) continue
@@ -225,7 +218,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                 }
                 if (params.cancellation()) {
                     checkInitialCompletion = checkpoint != null && liveCompletion == null
-                    cancelCountdown = 0
+                    window.expire()
                     continue
                 }
                 lastInitialCompletion = candidate.takeUnless { decided is Completion.Witness }
@@ -240,15 +233,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
             // Each descent step is O(numVars); the once-per-LS_CANCEL_CHECK_INTERVAL throttle above
             // is too coarse to keep the optimize phase deadline-responsive. One extra poll per
             // descent step is negligible against the step's own cost.
-            while (params.cancellation()) {
-                if (checkpoint != null) {
-                    reportProgress()
-                    yield(null)
-                    continue
-                }
-                cancelled = true
-                break
-            }
+            if (params.cancellation()) awaitResumption()
             if (cancelled) break
             // Score the live assignment without copying it; the snapshot is taken only on a strict
             // improvement, so the steady state allocates nothing per iteration.
@@ -299,7 +284,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     if (checkpoint != null && decided is Completion.Undecided && params.cancellation()) {
                         reportProgress()
                         yield(null)
-                        cancelCountdown = 0
+                        window.expire()
                         continue
                     }
                     if (unboundedEmpty) break
@@ -329,7 +314,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                     reportProgress()
                     yield(MinimizeResult.BestFound(solution, solved, TerminationReason.BudgetExhausted))
                     if (unboundedEmpty) break
-                    cancelCountdown = 0
+                    window.expire()
                     continue
                 }
                 if (scored != null) {
@@ -379,7 +364,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
                         params.nodeBudget?.allowance?.movesLeft() == 0L ||
                         checkpoint?.shouldPause(totalFlips) == true
                     ) {
-                        cancelCountdown = 0
+                        window.expire()
                         continue
                     }
                     if (!completionsSpent && feasibleMisses < feasibleResampleCap) {
@@ -408,7 +393,7 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         val move = timing.inPhase("selection") { activeStrategy.pickMove(state, params.cancellation) }
         if (move == null) {
             if (params.cancellation()) {
-                cancelCountdown = 0
+                window.expire()
                 continue
             }
             if (unboundedEmpty) break
@@ -461,12 +446,6 @@ internal suspend fun SequenceScope<MinimizeResult?>.runMinimizeStream(
         },
     )
 }
-
-// Moves until the next cancellation poll, given what the last window took. It shrinks toward LS_CANCEL_CHECK_TARGET_MS,
-// so expensive move sources cannot overrun the deadline by more than that.
-internal fun cancelCheckWindow(lastWindowMs: Long): Int =
-    (LS_CANCEL_CHECK_INTERVAL * LS_CANCEL_CHECK_TARGET_MS / maxOf(lastWindowMs, 1L))
-        .coerceIn(1L, LS_CANCEL_CHECK_INTERVAL.toLong()).toInt()
 
 // Applies a candidate move on a feasible state and reverts only its touched coordinates if feasibility breaks,
 // avoiding a full assignment snapshot on every move.

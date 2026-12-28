@@ -12,6 +12,7 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
     private val checked = LpCounterResults()
     private var anchor: LpScopedSolver? = null
 
+    @Suppress("LongParameterList")
     fun certify(
         model: LpModel,
         solver: LpSolver,
@@ -26,10 +27,12 @@ internal class LpCertificationSession(private val context: LpSolveContext, priva
         acceptFloatInfeasibility: Boolean = false,
         continuationLimits: ExactContinuationLimits = context.continuationLimits,
         workLimit: Long = 0L,
+        citeFloatInfeasibility: Boolean = true,
     ): CertifiedLpResult = observedClaim(claim, observer) { observation ->
         if (context.numericalDeductions && acceptFloatInfeasibility) {
             numericalLpRefutation(
                 model, solver, result, cancellation, observation, context.feasibilityTolerance, context.tuning,
+                citeRay = citeFloatInfeasibility,
             )?.let { return@observedClaim it }
         }
         // Tolerance semantics accept a float optimum before any exact work. Under numerical deductions one that is not
@@ -138,6 +141,7 @@ internal fun numericalRefutationRay(
     return if (cancellation()) null else cited ?: LongArray(0)
 }
 
+@Suppress("LongParameterList")
 internal fun numericalLpRefutation(
     model: LpModel,
     solver: LpSolver,
@@ -146,12 +150,17 @@ internal fun numericalLpRefutation(
     observer: LpCertificationObserver?,
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    citeRay: Boolean = true,
 ): CertifiedLpResult? {
     if (cancellation()) return CertifiedLpResult(null, null, null, null, null, false, { null })
     if (result != null || (model.exactState != null && solver.solvedExactState !== model.exactState)) return null
     val ray = solver.infeasibleRay ?: return null
     val timer = LpPhaseTimer(observer, LpSolvePhase.FLOAT_REFUTATION)
-    val refutation = numericalRefutationRay(model, ray, cancellation, feasibilityTolerance, tuning)
+    val refutation = if (citeRay) {
+        numericalRefutationRay(model, ray, cancellation, feasibilityTolerance, tuning)
+    } else {
+        LongArray(0)
+    }
     timer.finish(if (refutation == null) "CANCELLED" else "ACCEPTED")
     return CertifiedLpResult(null, null, null, null, null, false, { null }, floatInfeasibility = refutation)
 }

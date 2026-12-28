@@ -713,10 +713,8 @@ internal class GlobalCardinalityPropagator(
                 cutReason(state, effectiveXs, flow.residualReachable(node), xToOtherEdgeIdx, flow.frozen).build()
             }
         }
-        fun pruneChoice(i: Int, k: Int): Boolean {
-            val x = effectiveXs[i]
-            val ant = cutFrom(firstValue + k)
-            if (state.excludeIntValue(x, cover[k], ant)) return true
+        fun prune(x: Int, value: Long, ant: IntArray?): Boolean {
+            if (state.excludeIntValue(x, value, ant)) return true
             state.propagatorFailures[this] = Reason(state).apply {
                 ant?.forEach { add(it) }
                 lacksOthers(x)
@@ -727,7 +725,8 @@ internal class GlobalCardinalityPropagator(
             for (i in 0 until n) {
                 val unsupported = coverResidual.unsupportedChoices(i)
                 for (j in 0 until unsupported.size) {
-                    if (!pruneChoice(i, unsupported[j])) return false
+                    val k = unsupported[j]
+                    if (!prune(effectiveXs[i], cover[k], cutFrom(firstValue + k))) return false
                 }
             }
         } else {
@@ -737,7 +736,7 @@ internal class GlobalCardinalityPropagator(
                     val eIdx = xToCovEdgeIdx[i * m + k]
                     if (eIdx < 0 || !flow.hasResidual(eIdx)) continue
                     if (component[2 + i] == component[firstValue + k]) continue
-                    if (!pruneChoice(i, k)) return false
+                    if (!prune(effectiveXs[i], cover[k], cutFrom(firstValue + k))) return false
                 }
                 val oIdx = xToOtherEdgeIdx[i]
                 if (oIdx >= 0 && flow.flowOf(oIdx) == 0 && component[2 + i] != component[otherNode]) {
@@ -748,13 +747,7 @@ internal class GlobalCardinalityPropagator(
                         if (toRemove.size == 0) continue
                         val ant = cutFrom(otherNode)
                         for (k in 0 until toRemove.size) {
-                            if (!state.excludeIntValue(effectiveXs[i], toRemove[k], ant)) {
-                                state.propagatorFailures[this] = Reason(state).apply {
-                                    ant?.forEach { add(it) }
-                                    lacksOthers(effectiveXs[i])
-                                }.build()
-                                return false
-                            }
+                            if (!prune(effectiveXs[i], toRemove[k], ant)) return false
                         }
                     }
                     // A domain too large to walk is skipped; the removal runs once it narrows below the cap.

@@ -49,20 +49,7 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
                 slab = slab.copyOf(cap)
                 return work
             }
-            val cap = slabCapacityFor(0, liveLiterals + addedLiterals)
-            val nextSlab = IntArray(cap)
-            var dst = 0
-            for (slotIdx in lengths.indices) {
-                val len = lengths[slotIdx]
-                if (len == 0) continue
-                val src = offsets[slotIdx]
-                slab.copyInto(nextSlab, destinationOffset = dst, startIndex = src, endIndex = src + len)
-                offsets[slotIdx] = dst
-                dst += len
-            }
-            slab = nextSlab
-            slabUsed = dst
-            return cap * 2L + dst + lengths.size + 4L
+            return repack(slabCapacityFor(0, liveLiterals + addedLiterals)) + lengths.size
         }
 
         fun compactSlabIfSparse(): Long {
@@ -72,8 +59,12 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
             ) {
                 return 0L
             }
-            val tightCap = maxOf(liveLiterals, NATIVE_PAYLOAD_MIN_SLAB_CAPACITY)
-            val nextSlab = IntArray(tightCap)
+            return repack(maxOf(liveLiterals, NATIVE_PAYLOAD_MIN_SLAB_CAPACITY))
+        }
+
+        // Copies the live spans to the front of a new slab of [capacity].
+        private fun repack(capacity: Int): Long {
+            val nextSlab = IntArray(capacity)
             var dst = 0
             for (slotIdx in lengths.indices) {
                 val len = lengths[slotIdx]
@@ -85,7 +76,18 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
             }
             slab = nextSlab
             slabUsed = dst
-            return tightCap * 2L + dst + 4L
+            return capacity * 2L + dst + 4L
+        }
+
+        fun append(slot: Int, source: IntArray, from: Int, to: Int) {
+            growTo(slot + 1)
+            ensureSlab(to - from)
+            source.copyInto(slab, destinationOffset = slabUsed, startIndex = from, endIndex = to)
+            offsets[slot] = slabUsed
+            lengths[slot] = to - from
+            slabUsed += to - from
+            liveLiterals += to - from
+            live++
         }
     }
 
@@ -152,15 +154,7 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
         val page = pageAt(index) ?: Page(capacityFor(slot + 1), slabCapacityFor(0, literals.size)).also {
             install(index, it) {}
         }
-        page.growTo(slot + 1)
-        page.ensureSlab(literals.size)
-        val start = page.slabUsed
-        literals.copyInto(page.slab, destinationOffset = start)
-        page.offsets[slot] = start
-        page.lengths[slot] = literals.size
-        page.slabUsed = start + literals.size
-        page.liveLiterals += literals.size
-        page.live++
+        page.append(slot, literals, 0, literals.size)
         size++
     }
 
@@ -281,20 +275,8 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
             }
         work += targetPage.growthWork(targetSlot + 1, len)
         targetPage.growTo(targetSlot + 1)
-        targetPage.ensureSlab(len)
         check(targetPage.lengths[targetSlot] == 0)
-        val dstStart = targetPage.slabUsed
-        sourcePage.slab.copyInto(
-            targetPage.slab,
-            destinationOffset = dstStart,
-            startIndex = srcStart,
-            endIndex = srcStart + len,
-        )
-        targetPage.offsets[targetSlot] = dstStart
-        targetPage.lengths[targetSlot] = len
-        targetPage.slabUsed = dstStart + len
-        targetPage.liveLiterals += len
-        targetPage.live++
+        targetPage.append(targetSlot, sourcePage.slab, srcStart, srcStart + len)
         sourcePage.lengths[sourceSlot] = 0
         sourcePage.liveLiterals -= len
         sourcePage.live--

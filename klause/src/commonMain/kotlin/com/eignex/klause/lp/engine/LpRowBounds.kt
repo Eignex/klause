@@ -89,17 +89,7 @@ internal fun mixedRowBounds(
                 }
             }
             expandPairedRows(state, continuousCounts, mixed, meter)
-            for (column in 0 until model.n) {
-                meter.step()
-                for (entry in state.model.columnEntries(column)) {
-                    meter.step()
-                    if (entry.number.value.isZero || !mixed[entry.row]) continue
-                    meter.reserve(64L)
-                    val integer = entry.number.exactLong()
-                    val coefficient = if (integer == null) meter.read(entry.number.value) else entry.number.value
-                    rows[entry.row].add(LpRowBoundTerm(column, coefficient, integer))
-                }
-            }
+            loadRowTerms(state, rows, mixed, meter)
             for (row in rows.indices) {
                 meter.step()
                 if (!mixed[row] || !state.rows.row(row).active) continue
@@ -115,12 +105,7 @@ internal fun mixedRowBounds(
                 val maximum = rowEndpointSum(state, terms, false, meter)
                 meter.reserve(128L)
                 val projected = ArrayList<LpRowBound>()
-                for (term in terms) {
-                    meter.step()
-                    if (term.column >= model.n || !state.model.column(term.column).integral) continue
-                    projectRowBound(state, row, term, terms, minimum, true, meter)?.let(projected::add)
-                    projectRowBound(state, row, term, terms, maximum, false, meter)?.let(projected::add)
-                }
+                projectRowBounds(state, row, terms, minimum, maximum, meter, projected)
                 ordinary[row] = projected
                 completed.addAll(projected)
             }
@@ -157,6 +142,26 @@ private fun affectedRowMask(state: LpExactState, columns: IntArray, meter: Mixed
     return selected
 }
 
+// Adds the nonzero coefficients of every selected row to `rows` by ascending column.
+internal fun loadRowTerms(
+    state: LpExactState,
+    rows: Array<ArrayList<LpRowBoundTerm>>,
+    selected: BooleanArray,
+    meter: MixedCertificateMeter,
+) {
+    for (column in 0 until state.model.n) {
+        meter.step()
+        for (entry in state.model.columnEntries(column)) {
+            meter.step()
+            if (entry.number.value.isZero || !selected[entry.row]) continue
+            meter.reserve(64L)
+            val integer = entry.number.exactLong()
+            val coefficient = if (integer == null) meter.read(entry.number.value) else entry.number.value
+            rows[entry.row].add(LpRowBoundTerm(column, coefficient, integer))
+        }
+    }
+}
+
 internal data class RowEndpointSum(val value: BigFraction, val missing: Int, val strict: Int)
 
 internal fun rowEndpointSum(
@@ -188,8 +193,34 @@ private fun rowEndpoint(state: LpExactState, term: LpRowBoundTerm, minimum: Bool
     return if (minimum == (term.coefficient.signum() > 0)) bounds.lower else bounds.upper
 }
 
+// Projects the row onto each of its integral columns from both endpoint sums.
 @Suppress("LongParameterList")
-internal fun projectRowBound(
+internal fun projectRowBounds(
+    state: LpExactState,
+    row: Int,
+    terms: List<LpRowBoundTerm>,
+    minimum: RowEndpointSum,
+    maximum: RowEndpointSum,
+    meter: MixedCertificateMeter,
+    completed: MutableList<LpRowBound>,
+    rhs: BigFraction = state.model.rhs(row).value,
+    companionRow: Int = -1,
+    definingRows: IntArray? = null,
+) {
+    fun project(term: LpRowBoundTerm, sum: RowEndpointSum, minimizing: Boolean) {
+        projectRowBound(state, row, term, terms, sum, minimizing, meter, rhs, companionRow, definingRows)
+            ?.let(completed::add)
+    }
+    for (term in terms) {
+        meter.step()
+        if (term.column >= state.model.n || !state.model.column(term.column).integral) continue
+        project(term, minimum, true)
+        project(term, maximum, false)
+    }
+}
+
+@Suppress("LongParameterList")
+private fun projectRowBound(
     state: LpExactState,
     row: Int,
     term: LpRowBoundTerm,
@@ -197,9 +228,9 @@ internal fun projectRowBound(
     sum: RowEndpointSum,
     minimum: Boolean,
     meter: MixedCertificateMeter,
-    rhs: BigFraction = state.model.rhs(row).value,
-    companionRow: Int = -1,
-    definingRows: IntArray? = null,
+    rhs: BigFraction,
+    companionRow: Int,
+    definingRows: IntArray?,
 ): LpRowBound? {
     val ownSide = rowEndpoint(state, term, minimum)
     if (sum.missing > if (ownSide == null) 1 else 0) return null

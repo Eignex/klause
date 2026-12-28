@@ -19,6 +19,7 @@ import com.eignex.klause.lp.engine.LpComponentRefutation
 import com.eignex.klause.lp.engine.LpDeductionCertificate
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpPhaseMetrics
+import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolvePhase
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.MixedCertificateMeter
@@ -199,9 +200,9 @@ internal fun LpEngine.solveNode(
 
 // Reads the cost off the engine rather than the result: a dual-unbounded or non-convergent solve has
 // no result, and every `observeSolve` must pair with exactly one charge.
-internal fun LpEngine.observeSolveCost(sink: SolveStatsSink, solver: LpSolver) {
-    sink.lp.observeEngineCost(LpRoute.NODE, solver.lastMetrics)
-    noteSolveOps(solver.lastWorkOps)
+internal fun LpEngine.observeNodeCost(sink: SolveStatsSink, metrics: LpSolveMetrics) {
+    sink.lp.observeEngineCost(LpRoute.NODE, metrics)
+    noteSolveOps(metrics.workOps)
 }
 
 // The explanation is null when learning is off or the prune has no expressible reason. An explanation that rests on
@@ -319,8 +320,7 @@ private fun LpEngine.solveSelectedCuts(
         solveNode(tightened.model, null, cancellation)
     } finally {
         sink.lp.observeSolve()
-        sink.lp.observeEngineCost(LpRoute.NODE, propagator.lastMetrics)
-        noteSolveOps(propagator.lastMetrics.workOps)
+        observeNodeCost(sink, propagator.lastMetrics)
     }
     if (attempt == null || cancellation.pollStop()) return previous
     attempt.second?.let {
@@ -395,7 +395,7 @@ internal fun LpEngine.sparseSafePrune(
             val gatedResult = try {
                 filter.simplex.resolveGated(filter.enforced)
             } finally {
-                observeSolveCost(sink, filter.simplex)
+                observeNodeCost(sink, filter.simplex.lastMetrics)
             }
             if (gatedResult != null) {
                 filter.enforced.copyInto(filter.lastEnforced)
@@ -458,18 +458,12 @@ internal fun LpEngine.sparseSafePrune(
     if (nodeQueryDeferred) return LpNodeOutcome(false, null, queryDeferred = true)
     if (!strictSourceCheck) sink.lp.observeSolve()
     if (attempted == null) {
-        sink.lp.observeEngineCost(LpRoute.NODE, propagator.lastMetrics)
-        noteSolveOps(propagator.lastMetrics.workOps)
+        observeNodeCost(sink, propagator.lastMetrics)
         return LpNodeOutcome(false, null)
     }
     val (simplex, floatResult) = attempted
     // Read the cost off the solver: a dual-unbounded solve, the kind that prunes, returns no result.
-    if (nodeUsesTrail) {
-        sink.lp.observeEngineCost(LpRoute.NODE, propagator.lastMetrics)
-        noteSolveOps(propagator.lastMetrics.workOps)
-    } else {
-        observeSolveCost(sink, simplex)
-    }
+    observeNodeCost(sink, if (nodeUsesTrail) propagator.lastMetrics else simplex.lastMetrics)
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     // Candidate points supply degeneracy feedback; a missing point requires an explicit termination policy.
     floatResult?.let {
@@ -632,6 +626,7 @@ internal fun LpEngine.sparseSafePrune(
         FloatDeductionCertificate.of(
             boundRel.model, boundRes.duals, sink.lp.certificationObserver(LpRoute.NODE), it,
             feasibilityTolerance = solveContext.feasibilityTolerance,
+            onWork = { work -> noteNodeOverhead(work) },
         )
     }
     numerical?.let { hints?.recordNumericalObjectiveBound(boundRel, it.lowerBound) }
@@ -642,6 +637,7 @@ internal fun LpEngine.sparseSafePrune(
             val node = checkNotNull(nodeView)
             FloatDeductionCertificate.of(
                 boundRel.model, duals, node = node, feasibilityTolerance = solveContext.feasibilityTolerance,
+                onWork = { work -> noteNodeOverhead(work) },
             )
                 ?.let(additionalCertificates::add)
         }
@@ -691,8 +687,7 @@ internal fun LpEngine.sparseSafePrune(
             numericalPruneBound(numerical, boundRel.objectiveConstant, bound)?.let { pruneBound ->
                 recordPruneBound(pruneBound)
                 observeCutUse(boundRel, numerical, "BOUND_PRUNE")
-                sink.lp.observePrune()
-                LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+                sink.observeBoundPrune()
                 return boundPrune(boundRel, numerical, session, sink, learn)
             }
         }
@@ -721,9 +716,8 @@ internal fun LpEngine.sparseSafePrune(
                 certFull >= rationalCutoff
             ) {
                 recordPruneBound(certFull.floorDouble())
-                sink.lp.observePrune()
                 observeCutUse(boundRel, cert, "BOUND_PRUNE")
-                LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+                sink.observeBoundPrune()
                 return boundPrune(boundRel, cert, session, sink, learn)
             }
         }
@@ -749,8 +743,7 @@ internal fun LpEngine.sparseSafePrune(
         if (cutoff != null && full >= cutoff) {
             recordPruneBound(full.floorDouble())
             observeAcceptedCutBoundUse(boundRel, cert, boundRes.duals, cutoff, "BOUND_PRUNE")
-            sink.lp.observePrune()
-            LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+            sink.observeBoundPrune()
             return boundPrune(boundRel, cert, session, sink, learn)
         }
     }
@@ -791,8 +784,7 @@ internal fun LpEngine.sparseSafePrune(
             if (res is PropagationResult.Unsat) {
                 nodeLearned = res.learnedClause as? LearnedConstraint
                 recordPruneBound(Double.POSITIVE_INFINITY)
-                sink.lp.observePrune()
-                LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+                sink.observeBoundPrune()
                 return LpNodeOutcome(true, null, kind = LpPruneKind.PROPAGATION)
             }
         }
@@ -853,8 +845,7 @@ private fun LpEngine.pruneWithComponentBound(
     val threshold = sourceObjectiveCutoff(relaxation, cutoff, sourceObjectiveRange(relaxation)) ?: return false
     if (full < threshold) return false
     recordPruneBound(full.floorDouble())
-    sink.lp.observePrune()
-    LpClaim.BOUND.consumed(charged)
+    sink.observeBoundPrune(charged)
     return true
 }
 
@@ -880,7 +871,7 @@ internal fun LpEngine.sparseCertifiedPrune(
         recoverySimplex.solve()
     } finally {
         try {
-            observeSolveCost(sink, recoverySimplex)
+            observeNodeCost(sink, recoverySimplex.lastMetrics)
         } finally {
             recoverySimplex.close()
         }
@@ -891,12 +882,13 @@ internal fun LpEngine.sparseCertifiedPrune(
         val cert = FloatDeductionCertificate.of(
             relaxation.model, result.duals, sink.lp.certificationObserver(LpRoute.NODE),
             feasibilityTolerance = solveContext.feasibilityTolerance,
+            cancellation = cancellation,
+            onWork = { work -> noteNodeOverhead(work) },
         ) ?: return LpNodeOutcome(false, null)
         val pruneBound = numericalPruneBound(cert, relaxation.objectiveConstant, bound)
             ?: return LpNodeOutcome(false, null)
         recordPruneBound(pruneBound)
-        sink.lp.observePrune()
-        LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+        sink.observeBoundPrune()
         return LpNodeOutcome(true, null, kind = LpPruneKind.BOUND)
     }
     val lb = objectiveLowerBound(
@@ -907,8 +899,7 @@ internal fun LpEngine.sparseCertifiedPrune(
     val full = checkNotNull(BigFraction.ofDouble(lb)) + BigFraction.ofLong(relaxation.objectiveConstant)
     return if (full >= cutoff) {
         recordPruneBound(full.floorDouble())
-        sink.lp.observePrune()
-        LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+        sink.observeBoundPrune()
         LpNodeOutcome(true, null, kind = LpPruneKind.BOUND)
     } else {
         LpNodeOutcome(false, null)
@@ -936,8 +927,7 @@ private fun LpEngine.strictSourcePrune(
     val result = try {
         propagator.solve(cancellation, claim = LpClaim.BOUND)
     } finally {
-        sink.lp.observeEngineCost(LpRoute.NODE, propagator.lastMetrics)
-        noteSolveOps(propagator.lastMetrics.workOps)
+        observeNodeCost(sink, propagator.lastMetrics)
     } ?: return null
     if (cancellation.pollStop()) return LpNodeOutcome(false, null)
     result.witness?.let { witness ->
@@ -971,8 +961,7 @@ private fun LpEngine.strictSourcePrune(
     val cutoff = if (sourceObjectiveRange(relaxation) != null) enclosingCutoff(bound) else null
     if (lower != null && cutoff != null && lower + BigFraction.ofLong(relaxation.objectiveConstant) >= cutoff) {
         recordPruneBound((lower + BigFraction.ofLong(relaxation.objectiveConstant)).floorDouble())
-        sink.lp.observePrune()
-        LpClaim.BOUND.consumed(sink.lp.certificationObserver(LpRoute.NODE))
+        sink.observeBoundPrune()
         return LpNodeOutcome(true, null, kind = LpPruneKind.STRICT)
     }
     return null
@@ -992,6 +981,7 @@ internal fun LpEngine.objectiveLowerBound(
 ): Double? = if (numericalDeductions) {
     FloatDeductionCertificate.of(
         model, duals, observer, feasibilityTolerance = solveContext.feasibilityTolerance,
+        onWork = { work -> noteNodeOverhead(work) },
     )?.roundedLowerBound
 } else {
     certifiedTightObjectiveLowerBound(

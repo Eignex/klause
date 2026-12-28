@@ -7,27 +7,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.GenerationMarks
 import com.eignex.klause.util.ScanMeter
 
-internal class CoverDominanceResumeState {
-    var nextBoolVar: Int = 0
-    var slotLogAtStop: Int = -1
-    var boolLogAtStop: Int = -1
-
-    fun unchangedSinceStop(matrix: PresolveMatrix): Boolean =
-        slotLogAtStop == matrix.changeLog.slotLogSize && boolLogAtStop == matrix.changeLog.boolColLogSize
-
-    fun recordStop(matrix: PresolveMatrix, nextVar: Int) {
-        nextBoolVar = if (matrix.numBoolVars > 0) nextVar.coerceIn(0, matrix.numBoolVars) else 0
-        slotLogAtStop = matrix.changeLog.slotLogSize
-        boolLogAtStop = matrix.changeLog.boolColLogSize
-    }
-
-    fun clear() {
-        nextBoolVar = 0
-        slotLogAtStop = -1
-        boolLogAtStop = -1
-    }
-}
-
 internal object CoverColumnDominance {
     private class Work(private val cancellation: ExecutionControl) : AutoCloseable {
         private val scan = ScanMeter(cancellation)
@@ -70,7 +49,7 @@ internal object CoverColumnDominance {
         matrix: PresolveMatrix,
         costs: Map<Int, Long>,
         control: ExecutionControl = ExecutionControl.Never,
-        resume: CoverDominanceResumeState = CoverDominanceResumeState(),
+        resume: PassResume = PassResume(),
     ): MatrixPassResult {
         if (costs.isEmpty() || matrix.numBoolVars == 0) {
             resume.clear()
@@ -85,7 +64,7 @@ internal object CoverColumnDominance {
         costs: Map<Int, Long>,
         work: Work,
         control: ExecutionControl,
-        resume: CoverDominanceResumeState,
+        resume: PassResume,
     ): MatrixPassResult {
         if (!work.admitCosts(costs)) {
             if (!work.stopped) resume.clear()
@@ -148,8 +127,8 @@ internal object CoverColumnDominance {
         }
         if (!work.check()) return MatrixPassResult.INTERRUPTED
 
-        val startVar = resume.nextBoolVar.coerceIn(0, numBools)
-        val wrap = startVar > 0 && !resume.unchangedSinceStop(matrix)
+        val startVar = resume.nextIndex.coerceIn(0, numBools)
+        val wrap = startVar > 0 && !resume.unchangedSinceStop(matrix, bools = true)
         val slotMarks = GenerationMarks(matrix.slotCount)
         var changed = false
 
@@ -190,13 +169,13 @@ internal object CoverColumnDominance {
 
         val firstStop = scanRange(startVar, numBools)
         if (firstStop < numBools) {
-            resume.recordStop(matrix, firstStop)
+            resume.recordStop(matrix, firstStop, numBools)
             return MatrixPassResult(changed = changed, interrupted = true)
         }
         if (wrap) {
             val wrapStop = scanRange(0, startVar)
             if (wrapStop < startVar) {
-                resume.recordStop(matrix, wrapStop)
+                resume.recordStop(matrix, wrapStop, numBools)
                 return MatrixPassResult(changed = changed, interrupted = true)
             }
         }

@@ -2,7 +2,6 @@ package com.eignex.klause.factor.scheduling
 
 import com.eignex.klause.factor.compressViolation
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
@@ -381,7 +380,7 @@ internal class DiffnInvariant(
                 continue
             }
             if (!placeRectangleBlf(
-                    state, i, wi, hi, xFrozen, yFrozen,
+                    state, i, wi, hi,
                     placedX, placedY, placedW, placedH, placedCount,
                     outX, outY, yCands, xCands,
                 )
@@ -405,8 +404,6 @@ internal class DiffnInvariant(
         rect: Int,
         wi: Long,
         hi: Long,
-        xFrozen: Boolean,
-        yFrozen: Boolean,
         placedX: LongArray,
         placedY: LongArray,
         placedW: LongArray,
@@ -416,75 +413,48 @@ internal class DiffnInvariant(
         outY: LongArray,
         yCands: LongArrayList,
         xCands: LongArrayList,
-    ): Boolean {
-        val dx = state.rootDomains[xs[rect]]
-        val dy = state.rootDomains[ys[rect]]
-        yCands.clear()
-        if (yFrozen) {
-            yCands.add(state.assignment.intValue(ys[rect]))
-        } else {
-            yCands.add(dy.min)
-            for (p in 0 until placedCount) {
-                val top = saturatedAdd(placedY[p], placedH[p])
-                if (top > dy.min && top <= dy.max) yCands.add(top)
-            }
-        }
-        val yOrder = argsortBy(yCands.size) { a, b -> yCands[a].compareTo(yCands[b]) }
-        var lastY = Long.MIN_VALUE
-        var hasY = false
-        for (yi in yOrder.indices) {
-            val y = if (yFrozen) yCands[yOrder[yi]] else (dy.ceilingOrNull(yCands[yOrder[yi]]) ?: continue)
-            if (hasY && y == lastY) continue
-            hasY = true
-            lastY = y
-            val x = findFirstFitX(
-                state, rect, y, wi, hi, xFrozen, dx, placedX, placedY, placedW, placedH, placedCount, xCands,
-            )
+    ): Boolean =
+        firstEdge(state, ys[rect], yCands, placedCount, { saturatedAdd(placedY[it], placedH[it]) }) { y ->
+            val x = firstEdge(
+                state, xs[rect], xCands, placedCount,
+                farEdge = {
+                    if (beforeDiffnEnd(y, placedY[it], placedH[it]) && beforeDiffnEnd(placedY[it], y, hi)) {
+                        saturatedAdd(placedX[it], placedW[it])
+                    } else {
+                        Long.MIN_VALUE
+                    }
+                },
+            ) { x -> !overlapsAnyPlaced(x, y, wi, hi, placedX, placedY, placedW, placedH, placedCount) }
             if (x != null) {
                 outX[rect] = x
                 outY[rect] = y
-                return true
             }
-        }
-        return false
-    }
+            x != null
+        } != null
 
-    @Suppress("LongParameterList")
-    private fun findFirstFitX(
+    // The least accepted value of [variable] among its minimum and the far edges of the placed rectangles.
+    private inline fun firstEdge(
         state: LocalSearchState,
-        rect: Int,
-        y: Long,
-        wi: Long,
-        hi: Long,
-        xFrozen: Boolean,
-        dx: IntDomain,
-        placedX: LongArray,
-        placedY: LongArray,
-        placedW: LongArray,
-        placedH: LongArray,
+        variable: Int,
+        candidates: LongArrayList,
         placedCount: Int,
-        xCands: LongArrayList,
+        farEdge: (Int) -> Long,
+        accepts: (Long) -> Boolean,
     ): Long? {
-        xCands.clear()
-        if (xFrozen) {
-            xCands.add(state.assignment.intValue(xs[rect]))
-        } else {
-            xCands.add(dx.min)
-            for (p in 0 until placedCount) {
-                if (!beforeDiffnEnd(y, placedY[p], placedH[p]) || !beforeDiffnEnd(placedY[p], y, hi)) continue
-                val right = saturatedAdd(placedX[p], placedW[p])
-                if (right > dx.min && right <= dx.max) xCands.add(right)
-            }
+        if (state.assumptions.isFrozenInt(variable)) return state.assignment.intValue(variable).takeIf(accepts)
+        val domain = state.rootDomains[variable]
+        candidates.clear()
+        candidates.add(domain.min)
+        for (p in 0 until placedCount) {
+            val edge = farEdge(p)
+            if (edge > domain.min && edge <= domain.max) candidates.add(edge)
         }
-        val xOrder = argsortBy(xCands.size) { a, b -> xCands[a].compareTo(xCands[b]) }
-        var lastX = Long.MIN_VALUE
-        var hasX = false
-        for (xi in xOrder.indices) {
-            val x = if (xFrozen) xCands[xOrder[xi]] else (dx.ceilingOrNull(xCands[xOrder[xi]]) ?: continue)
-            if (hasX && x == lastX) continue
-            hasX = true
-            lastX = x
-            if (!overlapsAnyPlaced(x, y, wi, hi, placedX, placedY, placedW, placedH, placedCount)) return x
+        var last: Long? = null
+        for (position in argsortBy(candidates.size) { a, b -> candidates[a].compareTo(candidates[b]) }) {
+            val value = domain.ceilingOrNull(candidates[position]) ?: continue
+            if (value == last) continue
+            last = value
+            if (accepts(value)) return value
         }
         return null
     }

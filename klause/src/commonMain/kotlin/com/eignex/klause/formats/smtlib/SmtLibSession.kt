@@ -129,7 +129,7 @@ class SmtLibSession private constructor(
 
     /** Execute one command, returning whether the session remains open. */
     fun execute(expression: SExpr): Boolean {
-        val commandName = (((expression as? SExpr.SList)?.items?.firstOrNull()) as? SExpr.Atom)?.text
+        val commandName = expression.headText
         if (expired && commandName != "get-model") exited = true
         if (exited) return false
         if (!expired) checkpoint()
@@ -213,20 +213,13 @@ class SmtLibSession private constructor(
                         if (!isDefaultValidator()) validate(commands(remaining), cancellation)
                         val poppedFirst = scopes[remaining]
                         repeat(count) { scopes.removeAt(scopes.lastIndex) }
-                        if (!enabled(":global-declarations")) {
-                            sessionScope.rollback(requireNotNull(poppedFirst.scopeMark))
-                            if (objectiveScopeLevel >= scopes.size) {
-                                objectiveScopeLevel = -1
-                                objectiveSource = null
-                                objectiveTerm = null
-                            }
-                        } else if (objectiveScopeLevel >= scopes.size) {
-                            objectiveScopeLevel = -1
-                            objectiveSource = null
-                            objectiveTerm = null
-                            sessionScope.clearObjectiveSeen()
+                        val globalDeclarations = enabled(":global-declarations")
+                        if (!globalDeclarations) sessionScope.rollback(requireNotNull(poppedFirst.scopeMark))
+                        if (objectiveScopeLevel >= scopes.size) {
+                            clearObjective()
+                            if (globalDeclarations) sessionScope.clearObjectiveSeen()
                         }
-                        incremental?.onPop(count, enabled(":global-declarations"))
+                        incremental?.onPop(count, globalDeclarations)
                         invalidate()
                     }
                     success()
@@ -239,9 +232,7 @@ class SmtLibSession private constructor(
                     } else emptyList()
                     scopes.clear()
                     scopes += Scope(retained.toMutableList())
-                    objectiveScopeLevel = -1
-                    objectiveSource = null
-                    objectiveTerm = null
+                    clearObjective()
                     if (globalDeclarations) sessionScope.clearObjectiveSeen() else sessionScope = newSessionScope()
                     incremental?.onResetAssertions(globalDeclarations)
                     invalidate()
@@ -255,9 +246,7 @@ class SmtLibSession private constructor(
                     information.clear()
                     logic = null
                     started = false
-                    objectiveScopeLevel = -1
-                    objectiveSource = null
-                    objectiveTerm = null
+                    clearObjective()
                     sessionScope = newSessionScope()
                     incremental?.onReset()
                     invalidate()
@@ -335,7 +324,7 @@ class SmtLibSession private constructor(
         logic?.let(::add)
         for (scope in scopes) {
             for (entry in scope.entries) {
-                val head = (entry.command.items.firstOrNull() as? SExpr.Atom)?.text
+                val head = entry.command.headText
                 if (head != "assert" && head != "minimize" && head != "maximize") add(entry.command)
             }
         }
@@ -484,7 +473,7 @@ class SmtLibSession private constructor(
                     commands() + prepared.terms.map { assertion(it) }
                 }
                 if (!isDefaultValidator()) validate(source, cancellation)
-                val fallback = solve(source + SExpr.SList(listOf(SExpr.Atom("check-sat"))))
+                val fallback = solve(source + smtForm("check-sat"))
                     .also { committed = true }
                 if (prepared != null && prepared.definitions.isNotEmpty()) {
                     for (definition in prepared.definitions) {
@@ -532,7 +521,7 @@ class SmtLibSession private constructor(
             }
             val definitions = queryDefinitions + prepared.definitions
             pairs = prepared.terms.mapIndexed { index, term ->
-                "(${terms.items[index].smtText()} ${current.evaluate(withQueryDefinitions(term, definitions))})"
+                "(${terms.items[index].smtText()} ${current.evaluate(smtWithDefinitions(term, definitions))})"
             }
             committed = true
         } finally {
@@ -556,7 +545,7 @@ class SmtLibSession private constructor(
         val pairs = labels.mapNotNull { definition ->
             val name = definition.items[1]
             if (definition.items[3] == SExpr.Atom("Bool")) {
-                "(${name.smtText()} ${current.evaluate(withQueryDefinitions(name, queryDefinitions))})"
+                "(${name.smtText()} ${current.evaluate(smtWithDefinitions(name, queryDefinitions))})"
             } else null
         }
         channels.regular(pairs.joinToString(" ", "(", ")"))
@@ -573,7 +562,7 @@ class SmtLibSession private constructor(
         }
         val value = current.objectiveValue ?: current.model?.let { model ->
             val term = objectiveTerm ?: objective
-            model.evaluate(withQueryDefinitions(term, queryDefinitions))
+            model.evaluate(smtWithDefinitions(term, queryDefinitions))
         } ?: fail("the last result has no available objective value")
         channels.regular("(objectives (${objective.smtText()} $value))")
     }
@@ -605,12 +594,21 @@ class SmtLibSession private constructor(
         channels.regular(selected.joinToString(" ", "(", ")") { assumptions[it].first.smtText() })
     }
 
-    private fun assertion(term: SExpr) = SExpr.SList(listOf(SExpr.Atom("assert"), term))
+    private fun assertion(term: SExpr) = smtForm("assert", term)
 
     // An objective matters to satisfiability only through the domain of its partial functions.
     private fun constrains(entry: Entry): Boolean {
-        val head = (entry.command.items.firstOrNull() as? SExpr.Atom)?.text
+        val head = entry.command.headText
         return head !in setOf("minimize", "maximize") || containsPartialLog(entry.command.items[1])
+    }
+
+    // The logic and every constraining entry, leaving out named assertions outside [core].
+    private fun constraints(entries: List<Entry>, core: Set<Int>?): List<SExpr.SList> = buildList {
+        logic?.let(::add)
+        entries.forEachIndexed { index, entry ->
+            if (core != null && entry.assertionName != null && index !in core) return@forEachIndexed
+            if (constrains(entry)) add(entry.command)
+        }
     }
 
     private fun computeUnsatCoreIndices(entries: List<Entry>): List<Int> {
@@ -622,41 +620,20 @@ class SmtLibSession private constructor(
         return quickXplainUnsatCore(
             candidates = candidates,
             isUnsat = { subset ->
-                val active = subset.toHashSet()
-                val snapshot = buildList {
-                    logic?.let(::add)
-                    entries.forEachIndexed { index, entry ->
-                        if (entry.assertionName != null && index !in active) return@forEachIndexed
-                        if (constrains(entry)) add(entry.command)
-                    }
-                    addAll(activeAssumptions)
-                    add(SExpr.SList(listOf(SExpr.Atom("check-sat"))))
-                }
-                solve(snapshot).status == "unsat"
+                solve(constraints(entries, subset.toHashSet()) + activeAssumptions + smtForm("check-sat"))
+                    .status == "unsat"
             },
             checkpoint = ::checkpoint,
         )
     }
 
     private fun computeUnsatAssumptionIndices(assumptions: List<Pair<SExpr, SExpr>>): List<Int> {
-        val entries = scopes.flatMap { it.entries }
-        val activeCore = cachedUnsatCoreIndices?.toHashSet()
-        val base = buildList {
-            logic?.let(::add)
-            entries.forEachIndexed { index, entry ->
-                if (activeCore != null && entry.assertionName != null && index !in activeCore) return@forEachIndexed
-                if (constrains(entry)) add(entry.command)
-            }
-        }
+        val base = constraints(scopes.flatMap { it.entries }, cachedUnsatCoreIndices?.toHashSet())
         return quickXplainUnsatCore(
             candidates = assumptions.indices.toList(),
             isUnsat = { subset ->
-                val snapshot = buildList {
-                    addAll(base)
-                    for (index in subset) add(assertion(assumptions[index].second))
-                    add(SExpr.SList(listOf(SExpr.Atom("check-sat"))))
-                }
-                solve(snapshot).status == "unsat"
+                solve(base + subset.map { assertion(assumptions[it].second) } + smtForm("check-sat"))
+                    .status == "unsat"
             },
             checkpoint = ::checkpoint,
         )
@@ -687,13 +664,10 @@ class SmtLibSession private constructor(
         cachedUnsatAssumptionIndices = null
         queryDefinitions.clear()
     }
-    private fun withQueryDefinitions(term: SExpr, definitions: List<SExpr.SList>): SExpr {
-        var wrapped = term
-        for (definition in definitions.asReversed()) {
-            val binding = SExpr.SList(listOf(definition.items[1], definition.items[4]))
-            wrapped = SExpr.SList(listOf(SExpr.Atom("let"), SExpr.SList(listOf(binding)), wrapped))
-        }
-        return wrapped
+    private fun clearObjective() {
+        objectiveScopeLevel = -1
+        objectiveSource = null
+        objectiveTerm = null
     }
     private fun checkpoint() {
         cancellation.charge(1)
@@ -840,7 +814,7 @@ private val smtNonTermHeads = setOf(
 
 private fun shareDagIfNeeded(root: SExpr): SExpr {
     val list = root as? SExpr.SList ?: return root
-    val head = (list.items.firstOrNull() as? SExpr.Atom)?.text
+    val head = list.headText
     if (head != null && head in smtNonTermHeads) return root
     return when (head) {
         "assert", "minimize", "maximize" -> {
@@ -941,7 +915,7 @@ private fun shareTermDag(root: SExpr): SExpr {
                     if (isShareableTermList(node)) hasShared = true
                     continue
                 }
-                val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+                val head = node.headText
                 when {
                     head in setOf("let", "match", "forall", "exists", "_", "as") ||
                         (head == "!" && hasNamedAttribute(node)) -> {
@@ -998,7 +972,7 @@ private fun shareTermDag(root: SExpr): SExpr {
                 rewriteValues.addLast(it)
                 continue
             }
-            val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+            val head = node.headText
             if (head in setOf("let", "match", "forall", "exists", "_", "as")) {
                 rewriteValues.addLast(node)
                 continue
@@ -1023,7 +997,7 @@ private fun shareTermDag(root: SExpr): SExpr {
                 rewriteStack.addLast(node.items[index] to false)
             }
         } else {
-            val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+            val head = node.headText
             val rebuilt = if (head == "!" && node.items.size >= 2) {
                 val body = rewriteValues.removeLast()
                 if (body === node.items[1]) node else SExpr.SList(

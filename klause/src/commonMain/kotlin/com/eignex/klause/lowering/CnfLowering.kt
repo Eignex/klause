@@ -36,6 +36,8 @@ internal fun CnfLowering.trueLit(): Int {
     return trueLitCache
 }
 
+internal fun CnfLowering.constantLit(value: Boolean): Int = if (value) trueLit() else Lit.negate(trueLit())
+
 // G. S. Tseitin, "On the complexity of derivation in propositional calculus", 1968; reprinted in
 // Automation of Reasoning 2, Springer 1983. https://doi.org/10.1007/978-3-642-81955-1_28
 internal fun CnfLowering.tseitinAnd(lits: List<Int>): Int = tseitinAnd(lits, Lit.make(newBool(), true))
@@ -58,6 +60,11 @@ internal fun CnfLowering.tseitinOr(lits: List<Int>, target: Int): Int {
     return target
 }
 
+internal fun CnfLowering.postEquivalence(x: Int, y: Int) {
+    factors.add(Clause(intArrayOf(Lit.negate(x), y)))
+    factors.add(Clause(intArrayOf(x, Lit.negate(y))))
+}
+
 internal fun CnfLowering.tseitinIff(x: Int, y: Int): Int {
     val a = Lit.make(newBool(), true)
     factors.add(Clause(intArrayOf(Lit.negate(a), Lit.negate(x), y)))
@@ -78,7 +85,7 @@ internal fun CnfLowering.reifyLinear(coeffs: Array<BigInt>, vars: IntArray, op: 
     reifyLinear(vars, { constRelationHolds(op, bound) }) { Linear.reified(it, vars, coeffs, op, bound) }
 
 private inline fun CnfLowering.reifyLinear(vars: IntArray, constantHolds: () -> Boolean, row: (Int) -> Factor): Int {
-    if (vars.isEmpty()) return if (constantHolds()) trueLit() else Lit.negate(trueLit())
+    if (vars.isEmpty()) return constantLit(constantHolds())
     val lit = Lit.make(newBool(), true)
     factors.add(row(lit))
     return lit

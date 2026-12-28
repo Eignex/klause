@@ -8,6 +8,7 @@ import com.eignex.klause.backtrack.selector.RegressionVariableSelector
 import com.eignex.klause.backtrack.selector.SolutionGuided
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.boundsMidpoint
+import com.eignex.klause.backtrack.selector.isOpen
 import com.eignex.klause.backtrack.selector.needsConflictFactors
 import com.eignex.klause.backtrack.selector.needsPropagationImplied
 import com.eignex.klause.backtrack.selector.primitiveUnassignOrNull
@@ -70,7 +71,7 @@ internal class BacktrackBrancher(
     private val values = if (!preferCompactDiffnEnds && params.valueSelector === IndomainCompactDiffnEnds) {
         IndomainRandom
     } else params.valueSelector.fresh()
-    private val phase = PhaseSaving(session.problem.numBoolVars, session.problem.numIntVars, params)
+    private val phase = PhaseSaving(session.numBoolVars, session.problem.numIntVars, params)
     private val rng = Random(params.randomSeed ?: Random.Default.nextLong())
     private var onEvent = params.onEvent
     private var branchObserver = params.branchObserver
@@ -93,13 +94,13 @@ internal class BacktrackBrancher(
             }
         }
         if (variables.tracksUnassign) {
-            val numBool = session.problem.numBoolVars
             val primitive = variables.primitiveUnassignOrNull()
             session.primitiveUnassignListener = if (primitive != null) {
                 if (session.problem.numIntVars == 0) {
                     VariableUndoListener { primitive.onUnassignBool(it) }
                 } else {
                     VariableUndoListener { encoded ->
+                        val numBool = session.numBoolVars
                         if (encoded < numBool) {
                             primitive.onUnassignBool(encoded)
                         } else {
@@ -109,6 +110,7 @@ internal class BacktrackBrancher(
                 }
             } else {
                 VariableUndoListener { encoded ->
+                    val numBool = session.numBoolVars
                     variables.onUnassign(
                         if (encoded < numBool) VarRef.Bool(encoded) else VarRef.IntVar(encoded - numBool),
                     )
@@ -119,10 +121,10 @@ internal class BacktrackBrancher(
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
         val baseline = branching.pick(session)
-            ?.takeIf(::isOpen)
+            ?.takeIf(session::isOpen)
             ?: variables.pick(session, rng)
             ?: return null
-        val variable = if (hint == null) branching.refineVariable(session, baseline).takeIf(::isOpen) ?: baseline
+        val variable = if (hint == null) branching.refineVariable(session, baseline).takeIf(session::isOpen) ?: baseline
         else baseline
         branching.onBranch(variable)
         if (variable is VarRef.Bool && branching === BacktrackBranching.Selectors && hint == null) {
@@ -166,11 +168,6 @@ internal class BacktrackBrancher(
         )
     }
 
-    private fun isOpen(variable: VarRef): Boolean = when (variable) {
-        is VarRef.Bool -> session.needsBoolDecision(variable.varId)
-        is VarRef.IntVar -> session.needsIntDecision(variable.varId)
-    }
-
     private fun hintedValue(variable: VarRef, point: Sample): Long? = when (variable) {
         is VarRef.Bool -> if (point.boolValue(variable.varId)) 1L else 0L
         is VarRef.IntVar -> point.intValue(variable.varId).takeIf { it in session.intDomain(variable.varId) }
@@ -179,6 +176,12 @@ internal class BacktrackBrancher(
     private fun clearHint() {
         hint = null
         hinted.clear()
+    }
+
+    internal fun onBoolVarsGrown(newCount: Int) {
+        phase.growBoolVars(newCount)
+        if (session.flatBoolPhaseSink != null) session.flatBoolPhaseSink = phase.denseBoolPhase
+        if (variables is RegressionVariableSelector) variables.growBoolVars(newCount)
     }
 
     internal fun resetForQuery(
@@ -270,7 +273,7 @@ internal class BacktrackBrancher(
         sink?.search?.let { search ->
             if (search.nodeCount >= nextRootCount) {
                 search.observeRootFixed(session.fixedVariableCount())
-                nextRootCount = search.nodeCount + session.problem.numBoolVars + session.problem.numIntVars
+                nextRootCount = search.nodeCount + session.numBoolVars + session.problem.numIntVars
             }
         }
         onEvent?.invoke(SearchEvent.Restart(++restartCount, decisions))
@@ -288,7 +291,7 @@ internal class BacktrackBrancher(
 
     fun importPooledSolution(sample: Sample, guideValues: Boolean = false, replay: Boolean = false) {
         if (guideValues && values is SolutionGuided) values.onSolution(sample)
-        if (replay && sample.numBoolVars == session.problem.numBoolVars &&
+        if (replay && sample.numBoolVars == session.numBoolVars &&
             sample.numIntVars == session.problem.numIntVars
         ) {
             hint = sample

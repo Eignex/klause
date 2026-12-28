@@ -470,4 +470,205 @@ class LpBoundTrailTest {
         assertNull(trail.state.model.column(1049).bounds.lower)
         assertEquals(5L, tightened.activeSide(32, false)?.witness)
     }
+
+    @Test
+    fun `deeply nested scope pushes and backjumps should preserve exact marks and bounds`() {
+        val source = exactModel(List(4) { exactColumn(0L, 10_000L) })
+        val trail = LpBoundTrail(source)
+        val expectedMarks = IntArray(4096)
+        var witness = 0L
+
+        for (depth in 0 until 4096) {
+            expectedMarks[depth] = trail.state.assertions.size
+            assertTrue(trail.push())
+            if (depth == 0 || depth == 6 || depth == 14 || depth == 62 || depth == 254 || depth == 1022 ||
+                depth == 2047 || depth == 4095
+            ) {
+                val col = (witness % 4L).toInt()
+                val bound = ExactLpNumber.of(witness + 1L)
+                assertTrue(trail.assertBound(col, false, ExactLpSide(bound), witness))
+                witness++
+            }
+        }
+
+        val at4096 = trail.state
+        assertEquals(4096, at4096.depth)
+        assertEquals(expectedMarks.asList(), at4096.scopes)
+        for (index in listOf(0, 1, 2, 6, 7, 14, 15, 62, 63, 254, 255, 1022, 1023, 2047, 2048, 4095)) {
+            assertEquals(expectedMarks[index], at4096.scopeMark(index))
+        }
+
+        // pushToDepth from a deep stack appends only the new levels and stays atomic on cancellation.
+        var cancelledPushes = 0
+        assertFalse(
+            trail.pushToDepth(4300, ExecutionControl { cancelledPushes >= 5 }) {
+                cancelledPushes++
+            },
+        )
+        assertSame(at4096, trail.state)
+
+        var additionalPushes = 0
+        assertTrue(trail.pushToDepth(4300, ExecutionControl.Never) { additionalPushes++ })
+        assertEquals(203, additionalPushes)
+        assertEquals(4300, trail.state.depth)
+        assertEquals(at4096.assertions.size, trail.state.scopeMark(4096))
+        assertEquals(at4096.assertions.size, trail.state.scopeMark(4299))
+
+        for (target in listOf(4095, 2048, 1023, 255, 63, 15, 7, 3, 1, 0)) {
+            assertTrue(trail.pop(target))
+            val state = trail.state
+            assertEquals(target, state.depth)
+            assertEquals(expectedMarks[target], state.assertions.size)
+            assertEquals(expectedMarks.slice(0 until target), state.scopes)
+            val fresh = LpExactState(
+                state.baseModel,
+                state.assertions,
+                state.scopes,
+                matrixRevision = state.matrixRevision,
+                boundRevision = state.boundRevision,
+                objectiveRevision = state.objectiveRevision,
+                popRevision = state.popRevision,
+                changedColumns = state.changedColumns,
+                rows = state.rows,
+                rowRevision = state.rowRevision,
+            )
+            assertTrue(fresh.fullAuthorityEquals(state))
+        }
+
+        assertTrue(trail.resetRoot())
+        assertEquals(0, trail.state.depth)
+        assertTrue(trail.state.scopes.isEmpty())
+        assertTrue(trail.state.assertions.isEmpty())
+    }
+
+    @Test
+    fun `branching and repushing after pop should keep prior scope snapshots immutable`() {
+        val source = exactModel(List(3) { exactColumn(0L, 1000L) })
+        val trail = LpBoundTrail(source)
+        val root = trail.state
+        val branchA = LinkedHashMap<Int, Pair<LpExactState, List<Int>>>()
+        var witness = 1L
+
+        for (depth in 0 until 128) {
+            assertTrue(trail.push())
+            if (depth % 7 == 0) {
+                assertTrue(trail.assertBound(depth % 3, false, ExactLpSide(ExactLpNumber.of(witness)), witness))
+                witness++
+            }
+            val currentDepth = depth + 1
+            if (currentDepth in listOf(5, 31, 64, 128)) {
+                branchA[currentDepth] = trail.state to trail.state.scopes.toList()
+            }
+        }
+
+        assertTrue(trail.pop(31))
+        val forkAt31 = trail.state
+        assertTrue(trail.assertBound(0, true, ExactLpSide(ExactLpNumber.of(900L)), 500L))
+        assertTrue(trail.assertBound(1, true, ExactLpSide(ExactLpNumber.of(800L)), 501L))
+        for (step in 31 until 128) {
+            assertTrue(trail.push())
+            if (step % 11 == 0) {
+                assertTrue(trail.assertBound(2, true, ExactLpSide(ExactLpNumber.of(700L - step)), 600L + step))
+            }
+        }
+        val branchB128 = trail.state
+        val branchBScopes = branchB128.scopes.toList()
+
+        assertTrue(trail.pop(5))
+        assertTrue(trail.assertBound(2, false, ExactLpSide(ExactLpNumber.of(50L)), 900L))
+        for (step in 5 until 64) {
+            assertTrue(trail.push())
+        }
+        val branchC64 = trail.state
+
+        assertTrue(root.scopes.isEmpty())
+        assertEquals(31, forkAt31.depth)
+        assertEquals(branchA.getValue(31).second, forkAt31.scopes)
+        assertFalse(branchA.getValue(128).first.fullAuthorityEquals(branchB128))
+        assertFalse(branchA.getValue(64).first.fullAuthorityEquals(branchC64))
+        assertEquals(branchBScopes, branchB128.scopes)
+        assertEquals(ExactLpNumber.of(50L), branchC64.activeSide(2, false)?.side?.number)
+
+        for ((depth, entry) in branchA) {
+            val (snapshot, expectedScopes) = entry
+            assertEquals(depth, snapshot.depth)
+            assertEquals(expectedScopes, snapshot.scopes)
+            val fresh = LpExactState(
+                snapshot.baseModel,
+                snapshot.assertions,
+                snapshot.scopes,
+                matrixRevision = snapshot.matrixRevision,
+                boundRevision = snapshot.boundRevision,
+                objectiveRevision = snapshot.objectiveRevision,
+                popRevision = snapshot.popRevision,
+                changedColumns = snapshot.changedColumns,
+                rows = snapshot.rows,
+                rowRevision = snapshot.rowRevision,
+            )
+            assertTrue(fresh.fullAuthorityEquals(snapshot))
+        }
+    }
+
+    @Test
+    fun `empty nested scopes at scale should preserve marks across backjumps and repushes`() {
+        val source = exactModel(listOf(exactColumn(0L, 100_000L)))
+        val trail = LpBoundTrail(source)
+        val checkpoints = LinkedHashMap<Int, LpExactState>()
+        val targetCheckpoints = setOf(0, 1, 3, 7, 15, 63, 255, 1023, 4095, 8191, 8192)
+        checkpoints[0] = trail.state
+
+        for (depth in 1..8192) {
+            assertTrue(trail.push())
+            if (depth in targetCheckpoints) {
+                checkpoints[depth] = trail.state
+            }
+        }
+
+        val deepest = trail.state
+        assertEquals(8192, deepest.depth)
+        for ((depth, saved) in checkpoints) {
+            assertEquals(depth, saved.depth)
+            assertEquals(List(depth) { 0 }, saved.scopes)
+            if (depth < 8192) assertEquals(0, deepest.scopeMark(depth))
+        }
+
+        for (depth in listOf(4095, 1023, 63, 7)) {
+            assertTrue(trail.pop(depth))
+            assertEquals(depth, trail.state.depth)
+            assertEquals(checkpoints.getValue(depth).scopes, trail.state.scopes)
+        }
+        assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(42L)), 1L))
+        assertTrue(trail.push())
+        assertEquals(1, trail.state.scopeMark(7))
+        assertEquals(0, deepest.scopeMark(7))
+        assertTrue(deepest.assertions.isEmpty())
+        assertEquals(8192, deepest.depth)
+    }
+
+    @Test
+    fun `compacting deep scopes should remap dropped column marks`() {
+        val one = ExactLpNumber.of(1L)
+        val source = exactModel(listOf(exactColumn(0L, 100L), exactColumn(0L, 100L)))
+        val trail = LpBoundTrail(source)
+        assertTrue(trail.assertBound(1, false, ExactLpSide(one), 1L))
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, false, ExactLpSide(one), 2L))
+        assertTrue(trail.assertBound(1, true, ExactLpSide(ExactLpNumber.of(50L)), 3L))
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(1, false, ExactLpSide(ExactLpNumber.of(2L)), 4L))
+        assertTrue(trail.push())
+        assertTrue(trail.assertBound(0, true, ExactLpSide(ExactLpNumber.of(80L)), 5L))
+        val beforeCompact = trail.state
+        assertEquals(listOf(1, 3, 4), beforeCompact.scopes)
+
+        // Removing column 1 drops its assertions and shifts all subsequent scope marks.
+        assertTrue(trail.compact(LpLayoutRemap(2, trail.state.rows, retainedColumns = listOf(0))))
+        assertEquals(listOf(0, 1, 1), trail.state.scopes)
+        assertEquals(listOf(2L, 5L), trail.state.assertions.map { it.witness })
+        assertEquals(listOf(1, 3, 4), beforeCompact.scopes)
+        assertTrue(trail.pop(2))
+        assertEquals(listOf(2L), trail.state.assertions.map { it.witness })
+        assertTrue(trail.pop(0))
+        assertTrue(trail.state.assertions.isEmpty())
+    }
 }

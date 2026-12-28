@@ -16,7 +16,7 @@ internal fun normalizeSmtSourceCommands(
         normalized += command
     }
     for (command in commands) {
-        val commandHead = ((command as? SExpr.SList)?.items?.firstOrNull() as? SExpr.Atom)?.text
+        val commandHead = command.headText
         if (commandHead in setOf("set-info", "set-option")) {
             accept(command)
             continue
@@ -87,7 +87,7 @@ internal fun normalizeSmtSourceCommands(
                                     ?: smtUnsupported(":named requires a fresh symbol and a closed well-sorted term")
                                 normalized += SExpr.SList(listOf(SExpr.Atom("define-fun"), label,
                                     SExpr.SList(emptyList()),
-                                    SExprReader(sort.toSmtLib()).readAll().single(), body))
+                                    smtSortSyntax(sort), body))
                             }
                         }
                         values += body
@@ -95,7 +95,7 @@ internal fun normalizeSmtSourceCommands(
                 } else {
                     frame.combine = true
                     work += frame
-                    val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+                    val head = node.headText
                     val bindingExpression = when (head) {
                         "let" -> node.items.getOrNull(1)
                         "define-fun", "define-fun-rec" -> node.items.getOrNull(2)
@@ -116,9 +116,7 @@ internal fun normalizeSmtSourceCommands(
                             emptyMap<SmtExpressionIdentity, SmtSort>().also { commandExprSorts = it }
                         }
                         node.items.getOrNull(1)?.let { exprSorts[SmtExpressionIdentity(it)] }
-                            ?.let { scope.datatypes.instance(it) }
-                            ?.constructors?.map { smtSessionSymbol(it.name) }?.toSet()
-                            ?: scope.datatypes.operatorNames
+                            ?.let(scope.datatypes::constructorNames) ?: scope.datatypes.operatorNames
                     } else {
                         null
                     }
@@ -150,7 +148,7 @@ internal fun normalizeSmtSourceCommands(
         }
         val stripped = values.single()
         val list = stripped as? SExpr.SList
-        if ((list?.items?.firstOrNull() as? SExpr.Atom)?.text == "define-const") {
+        if (list?.headText == "define-const") {
             if (list.items.size != 4) smtUnsupported("define-const expects 3 arguments")
             accept(SExpr.SList(listOf(SExpr.Atom("define-fun"), list.items[1], SExpr.SList(emptyList()),
                 list.items[2], list.items[3])))
@@ -170,7 +168,7 @@ private fun annotationCommandExprSorts(
     command: SExpr.SList,
     scope: SmtLibScope,
 ): Map<SmtExpressionIdentity, SmtSort> {
-    val head = (command.items.firstOrNull() as? SExpr.Atom)?.text ?: return emptyMap()
+    val head = command.headText ?: return emptyMap()
     val exprSorts = HashMap<SmtExpressionIdentity, SmtSort>()
     when (head) {
         "assert", "minimize", "maximize" -> command.items.getOrNull(1)?.let {
@@ -249,7 +247,7 @@ private fun annotationSingleBindingName(expression: SExpr?): String? {
     val bindings = (expression as? SExpr.SList)?.items ?: return null
     if (bindings.size != 1) return null
     val binding = bindings[0] as? SExpr.SList ?: return null
-    val name = (binding.items.firstOrNull() as? SExpr.Atom)?.text ?: return null
+    val name = binding.headText ?: return null
     return smtSessionSymbol(name)
 }
 
@@ -257,11 +255,11 @@ private fun annotationBindingNames(expression: SExpr?): Set<String> {
     val bindings = (expression as? SExpr.SList)?.items.orEmpty()
     if (bindings.size == 1) {
         val binding = bindings[0] as? SExpr.SList ?: return emptySet()
-        val name = (binding.items.firstOrNull() as? SExpr.Atom)?.text ?: return emptySet()
+        val name = binding.headText ?: return emptySet()
         return setOf(smtSessionSymbol(name))
     }
     return bindings.mapNotNull {
-        val name = ((it as? SExpr.SList)?.items?.firstOrNull() as? SExpr.Atom)?.text
+        val name = it.headText
         name?.let(::smtSessionSymbol)
     }.toSet()
 }
@@ -297,12 +295,10 @@ private fun freeAnnotationSymbols(
                 smtSessionSymbol(node.text).takeUnless { it in bound }?.let(symbols::add)
             }
             is SExpr.SList -> {
-                val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+                val head = node.headText
                 if (head == "let" && node.items.size == 3) {
                     val bindings = (node.items[1] as? SExpr.SList)?.items.orEmpty().mapNotNull { it as? SExpr.SList }
-                    val names = bindings.mapNotNull {
-                        (it.items.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSessionSymbol)
-                    }.toSet()
+                    val names = bindings.mapNotNull { it.headText?.let(::smtSessionSymbol) }.toSet()
                     work += AnnotationFrame(node.items[2], false, names)
                     for (binding in bindings.asReversed()) {
                         binding.items.getOrNull(1)?.let { work += annotationVisit(it) }
@@ -313,9 +309,7 @@ private fun freeAnnotationSymbols(
                         exprSorts = map
                     }
                     val matchConstructors = resolvedSorts[SmtExpressionIdentity(node.items[1])]
-                        ?.let { scope.datatypes.instance(it) }
-                        ?.constructors?.map { smtSessionSymbol(it.name) }?.toSet()
-                        ?: constructors
+                        ?.let(scope.datatypes::constructorNames) ?: constructors
                     for (case in (node.items[2] as? SExpr.SList)?.items.orEmpty().asReversed()) {
                         val pair = case as? SExpr.SList ?: continue
                         if (pair.items.size == 2) {
@@ -326,7 +320,9 @@ private fun freeAnnotationSymbols(
                     work += annotationVisit(node.items[1])
                 } else if (head == "!") {
                     node.items.getOrNull(1)?.let { work += annotationVisit(it) }
-                } else if (head == "as" || head == "_") {
+                } else if (head == "as") {
+                    node.items.getOrNull(1)?.let { work += annotationVisit(it) }
+                } else if (head == "_") {
                     continue
                 } else node.items.asReversed().forEach { work += annotationVisit(it) }
             }

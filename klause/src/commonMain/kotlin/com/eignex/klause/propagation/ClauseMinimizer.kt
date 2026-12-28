@@ -124,7 +124,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
                 uipCount++
             }
         }
-        if (uipCount != 1 || Lit.variable(uip) >= state.problem.numBoolVars) return clause
+        if (uipCount != 1 || Lit.variable(uip) >= state.numBoolVars) return clause
 
         val universeSize = graph.universeSize()
         val m = ensureMarks(universeSize)
@@ -169,7 +169,7 @@ internal class ClauseMinimizer(private val state: PropagationState, private val 
     private fun isRedundant(root: Int, m: ByteArray, universeSize: Int, abstractLevels: Long): Boolean {
         val denseLevels = graph.denseLevels
         val binAnts = graph.denseBinaryAntecedents
-        val numBoolVars = state.problem.numBoolVars
+        val numBoolVars = state.numBoolVars
         val hasIntVars = state.problem.numIntVars > 0
         val bindingTop = state.bindingTop
         val rootMask = m[root].toInt()

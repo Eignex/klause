@@ -23,6 +23,17 @@ internal inline fun LocalSearchState.adjustBoolBreakMake(factorId: Int, sign: In
     }
 }
 
+internal inline fun LocalSearchState.commitMove(commit: () -> Unit) {
+    check(!probe.active && !moveActive) { "local-search moves cannot be nested" }
+    moveActive = true
+    trackedMoveStarted = false
+    try {
+        commit()
+    } finally {
+        moveActive = false
+    }
+}
+
 internal fun LocalSearchState.applyCore(move: Move): Unit = when (move) {
     is Move.BoolFlip -> applyBoolFlip(move.varId)
 
@@ -41,7 +52,7 @@ internal fun LocalSearchState.applyCore(move: Move): Unit = when (move) {
 // Each phase is a per-move-type method holding one loop, so C2 compiles them apart instead of recompiling the
 // whole move on-stack for each loop it enters.
 @Suppress("LongParameterList")
-private inline fun LocalSearchState.applyMove(
+internal inline fun LocalSearchState.applyMove(
     touchedFactors: IntArray,
     slot: Int,
     retract: () -> Unit,
@@ -73,29 +84,58 @@ internal inline fun LocalSearchState.trackMove(touchedFactors: IntArray, slot: I
     }
 }
 
-// Brute-force factors subtract their pre-move break/make contributions; incremental factors fold the whole
-// delta into their own update once the move is committed.
-private inline fun LocalSearchState.retractBruteForce(
+// Brute-force factors retract pre-move break/make contributions (-1) or restore them (+1) if refresh is interrupted;
+// incremental factors fold the whole delta into their own update once the move settles.
+private inline fun LocalSearchState.adjustBruteForceBreakMake(
     touchedFactors: IntArray,
+    sign: Int,
     maintainsIncrementally: (Invariant) -> Boolean,
 ) {
     if (!boolScoresInitialized) return
     for (factorId in touchedFactors) {
-        if (!maintainsIncrementally(factors[factorId])) adjustBoolBreakMake(factorId, -1)
+        if (!maintainsIncrementally(factors[factorId])) adjustBoolBreakMake(factorId, sign)
     }
 }
 
 // Each factor updates its own payload and supplies an exact degree; apply* status deltas are not cost inputs.
+// Stopping mid-refresh leaves the coordinate updated ahead of untouched factors, so interruption rolls back the
+// coordinate, the updated prefix, and any retracted brute-force break/make counts before probe restore runs.
 private inline fun LocalSearchState.refreshFactors(
     touchedFactors: IntArray,
     applyToFactor: (factorId: Int) -> Int,
+    rollback: (applied: Int) -> Unit,
 ) {
     val work = if (chargeFactorRefreshes) inspectionWork else null
-    for (factorId in touchedFactors) {
-        if (work != null) probe.checkWork()
+    if (work == null) {
+        for (factorId in touchedFactors) {
+            updateViolation(factorId, applyToFactor(factorId))
+        }
+        return
+    }
+    var applied = 0
+    try {
+        while (applied < touchedFactors.size) {
+            probe.checkWork()
+            val factorId = touchedFactors[applied]
+            updateViolation(factorId, applyToFactor(factorId))
+            applied++
+        }
+    } catch (interrupted: LocalSearchScoringInterrupted) {
+        rollback(applied)
+        throw interrupted
+    }
+    if (!probe.active && touchedFactors.isNotEmpty()) work.charge(touchedFactors.size.toLong())
+}
+
+private inline fun LocalSearchState.rollbackRefreshed(
+    touchedFactors: IntArray,
+    applied: Int,
+    applyToFactor: (factorId: Int) -> Int,
+) {
+    for (i in applied - 1 downTo 0) {
+        val factorId = touchedFactors[i]
         updateViolation(factorId, applyToFactor(factorId))
     }
-    if (work != null && !probe.active && touchedFactors.isNotEmpty()) work.charge(touchedFactors.size.toLong())
 }
 
 // Incremental factors apply their O(1) / O(arity) update; brute-force factors add post-move contributions.
@@ -132,16 +172,28 @@ internal fun LocalSearchState.applyBoolFlip(boolVar: Int) {
 }
 
 private fun LocalSearchState.retractForBoolFlip(touched: IntArray) =
-    retractBruteForce(touched) { it.maintainsBreakMakeIncrementally }
+    adjustBruteForceBreakMake(touched, -1) { it.maintainsBreakMakeIncrementally }
 
-private fun LocalSearchState.refreshForBoolFlip(touched: IntArray, boolVar: Int) = refreshFactors(touched) {
-    val factor = factors[it]
-    if (factor is DegreeUpdatingInvariant) {
-        factor.applyBoolFlipDegree(this, it, boolVar)
+private fun LocalSearchState.refreshForBoolFlip(touched: IntArray, boolVar: Int) = refreshFactors(
+    touched,
+    applyToFactor = { refreshBoolFactor(it, boolVar) },
+    rollback = { rollbackBoolFlip(touched, boolVar, it) },
+)
+
+private fun LocalSearchState.refreshBoolFactor(factorId: Int, boolVar: Int): Int {
+    val factor = factors[factorId]
+    return if (factor is DegreeUpdatingInvariant) {
+        factor.applyBoolFlipDegree(this, factorId, boolVar)
     } else {
-        factor.applyBoolFlip(this, it, boolVar)
-        factor.violationDegree(this, it)
+        factor.applyBoolFlip(this, factorId, boolVar)
+        factor.violationDegree(this, factorId)
     }
+}
+
+private fun LocalSearchState.rollbackBoolFlip(touched: IntArray, boolVar: Int, applied: Int) {
+    assignment.flipBool(boolVar)
+    rollbackRefreshed(touched, applied) { refreshBoolFactor(it, boolVar) }
+    adjustBruteForceBreakMake(touched, +1) { it.maintainsBreakMakeIncrementally }
 }
 
 private fun LocalSearchState.settleForBoolFlip(touched: IntArray, boolVar: Int) = settleBreakMake(
@@ -150,7 +202,14 @@ private fun LocalSearchState.settleForBoolFlip(touched: IntArray, boolVar: Int) 
     { factors[it].updateBoolBreakMakeForFlip(this, it, boolVar) },
 )
 
-internal fun LocalSearchState.applyIntSet(intVar: Int, newValue: Long) {
+internal fun LocalSearchState.applyIntSet(intVar: Int, newValue: Long): Unit =
+    applyIntSet(intVar, newValue) { touched, old -> refreshForIntSet(touched, intVar, old, newValue) }
+
+internal inline fun LocalSearchState.applyIntSet(
+    intVar: Int,
+    newValue: Long,
+    refresh: (touched: IntArray, old: Long) -> Unit,
+) {
     val old = assignment.intValue(intVar)
     if (old == newValue) return
     definitionValues?.intChanged(intVar)
@@ -160,18 +219,21 @@ internal fun LocalSearchState.applyIntSet(intVar: Int, newValue: Long) {
         slot = problem.numBoolVars + intVar,
         retract = { retractForIntSet(touched) },
         commit = { assignment.setInt(intVar, newValue) },
-        refresh = { refreshForIntSet(touched, intVar, old) },
+        refresh = { refresh(touched, old) },
         settle = { settleForIntSet(touched, intVar, old) },
         markMovedVar = { intConfChange[intVar] = false },
     )
 }
 
 internal fun LocalSearchState.retractForIntSet(touched: IntArray) =
-    retractBruteForce(touched) { it.maintainsIntBreakMakeIncrementallyForIntSet }
+    adjustBruteForceBreakMake(touched, -1) { it.maintainsIntBreakMakeIncrementallyForIntSet }
 
-private fun LocalSearchState.refreshForIntSet(touched: IntArray, intVar: Int, old: Long) = refreshFactors(touched) {
-    refreshIntFactor(it, intVar, old)
-}
+private fun LocalSearchState.refreshForIntSet(touched: IntArray, intVar: Int, old: Long, newValue: Long) =
+    refreshFactors(
+        touched,
+        applyToFactor = { refreshIntFactor(it, intVar, old) },
+        rollback = { rollbackIntSet(touched, intVar, old, newValue, it) },
+    )
 
 internal fun LocalSearchState.refreshIntFactor(factorId: Int, intVar: Int, old: Long): Int {
     val factor = factors[factorId]
@@ -181,6 +243,18 @@ internal fun LocalSearchState.refreshIntFactor(factorId: Int, intVar: Int, old: 
         factor.applyIntSet(this, factorId, intVar, old)
         factor.violationDegree(this, factorId)
     }
+}
+
+private fun LocalSearchState.rollbackIntSet(
+    touched: IntArray,
+    intVar: Int,
+    old: Long,
+    newValue: Long,
+    applied: Int,
+) {
+    assignment.setInt(intVar, old)
+    rollbackRefreshed(touched, applied) { refreshIntFactor(it, intVar, newValue) }
+    adjustBruteForceBreakMake(touched, +1) { it.maintainsIntBreakMakeIncrementallyForIntSet }
 }
 
 internal fun LocalSearchState.settleForIntSet(touched: IntArray, intVar: Int, old: Long) = settleBreakMake(
@@ -196,18 +270,38 @@ internal fun LocalSearchState.applyRealSet(realVar: Int, newValue: Double) {
     applyMove(
         touchedFactors = touched,
         slot = problem.numBoolVars + problem.numIntVars + realVar,
-        retract = { retractBruteForce(touched) { false } },
+        retract = { adjustBruteForceBreakMake(touched, -1) { false } },
         commit = { assignment.setReal(realVar, newValue) },
-        refresh = {
-            refreshFactors(touched) {
-                factors[it].applyRealSet(this, it, realVar, old)
-                factors[it].violationDegree(this, it)
-            }
-        },
+        refresh = { refreshForRealSet(touched, realVar, old, newValue) },
         settle = { settleBreakMake(touched, { false }, {}) },
         markMovedVar = {},
     )
     if (!probe.active && ++realMovesSinceRefresh >= tuning.realRefreshInterval) refreshRealRows()
+}
+
+private fun LocalSearchState.refreshForRealSet(touched: IntArray, realVar: Int, old: Double, newValue: Double) =
+    refreshFactors(
+        touched,
+        applyToFactor = { refreshRealFactor(it, realVar, old) },
+        rollback = { rollbackRealSet(touched, realVar, old, newValue, it) },
+    )
+
+private fun LocalSearchState.refreshRealFactor(factorId: Int, realVar: Int, old: Double): Int {
+    val factor = factors[factorId]
+    factor.applyRealSet(this, factorId, realVar, old)
+    return factor.violationDegree(this, factorId)
+}
+
+private fun LocalSearchState.rollbackRealSet(
+    touched: IntArray,
+    realVar: Int,
+    old: Double,
+    newValue: Double,
+    applied: Int,
+) {
+    assignment.setReal(realVar, old)
+    rollbackRefreshed(touched, applied) { refreshRealFactor(it, realVar, newValue) }
+    adjustBruteForceBreakMake(touched, +1) { false }
 }
 
 private fun LocalSearchState.markNeighborConfChange(factorIds: IntArray) {

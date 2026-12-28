@@ -200,6 +200,108 @@ internal class LpColumnArray<T> private constructor(
             return node
         }
 
+        fun forEachDiffPair(
+            firstA: LpColumnArray<*>,
+            firstB: LpColumnArray<*>,
+            secondA: LpColumnArray<*>,
+            secondB: LpColumnArray<*>,
+            action: (Int) -> Boolean,
+        ): Boolean {
+            val size = firstA.size
+            require(size == firstB.size && size == secondA.size && size == secondB.size)
+            if (size == 0 || (firstA.root === firstB.root && secondA.root === secondB.root)) return true
+            return diffPairNodes(
+                firstA.root,
+                firstB.root,
+                secondA.root,
+                secondB.root,
+                firstA.rootShift,
+                0,
+                size,
+                action,
+            )
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun diffSingleNodes(
+            a: Array<Any?>?,
+            b: Array<Any?>?,
+            shift: Int,
+            base: Int,
+            size: Int,
+            action: (Int) -> Boolean,
+        ): Boolean {
+            if (a === b) return true
+            val len = nodeLength(size, base, shift)
+            if (shift == 0) return diffSingleLeaf(a, b, base, len, action)
+            val childShift = shift - CHUNK_SHIFT
+            for (i in 0 until len) {
+                val childA = a?.get(i) as Array<Any?>?
+                val childB = b?.get(i) as Array<Any?>?
+                if (childA !== childB &&
+                    !diffSingleNodes(childA, childB, childShift, base + (i shl shift), size, action)
+                ) {
+                    return false
+                }
+            }
+            return true
+        }
+
+        private fun diffSingleLeaf(
+            a: Array<Any?>?,
+            b: Array<Any?>?,
+            base: Int,
+            len: Int,
+            action: (Int) -> Boolean,
+        ): Boolean {
+            if (a == null) {
+                val right = checkNotNull(b)
+                for (i in 0 until len) if (right[i] != null && !action(base + i)) return false
+            } else if (b == null) {
+                for (i in 0 until len) if (a[i] != null && !action(base + i)) return false
+            } else {
+                for (i in 0 until len) if (a[i] !== b[i] && !action(base + i)) return false
+            }
+            return true
+        }
+
+        @Suppress("UNCHECKED_CAST")
+        private fun diffPairNodes(
+            a1: Array<Any?>?,
+            b1: Array<Any?>?,
+            a2: Array<Any?>?,
+            b2: Array<Any?>?,
+            shift: Int,
+            base: Int,
+            size: Int,
+            action: (Int) -> Boolean,
+        ): Boolean {
+            if (a1 === b1) return diffSingleNodes(a2, b2, shift, base, size, action)
+            if (a2 === b2) return diffSingleNodes(a1, b1, shift, base, size, action)
+            val len = nodeLength(size, base, shift)
+            if (shift == 0) {
+                for (i in 0 until len) {
+                    if ((a1?.get(i) !== b1?.get(i) || a2?.get(i) !== b2?.get(i)) && !action(base + i)) {
+                        return false
+                    }
+                }
+                return true
+            }
+            val childShift = shift - CHUNK_SHIFT
+            for (i in 0 until len) {
+                val cA1 = a1?.get(i) as Array<Any?>?
+                val cB1 = b1?.get(i) as Array<Any?>?
+                val cA2 = a2?.get(i) as Array<Any?>?
+                val cB2 = b2?.get(i) as Array<Any?>?
+                if ((cA1 !== cB1 || cA2 !== cB2) &&
+                    !diffPairNodes(cA1, cB1, cA2, cB2, childShift, base + (i shl shift), size, action)
+                ) {
+                    return false
+                }
+            }
+            return true
+        }
+
         @Suppress("UNCHECKED_CAST")
         private fun nodesEqual(a: Array<Any?>?, b: Array<Any?>?, shift: Int, base: Int, size: Int): Boolean {
             if (a === b) return true
@@ -438,6 +540,113 @@ internal class LpAssertionTrail private constructor(
                 if (!trailNodesEqual(a[i] as Array<Any?>, b[i] as Array<Any?>, shift - CHUNK_SHIFT)) return false
             }
             return true
+        }
+    }
+}
+
+// Persistent skew-binary random-access stack of scope assertion marks.
+// Push is O(1) time and allocates one node while sharing the entire prefix;
+// random lookup and truncation to any depth take O(log depth) time without allocation.
+internal class LpScopeMarks private constructor(
+    val size: Int,
+    private val value: Int,
+    private val prev: LpScopeMarks?,
+    private val jump: LpScopeMarks?,
+) {
+    fun lastMark(): Int {
+        if (size == 0) throw NoSuchElementException("Empty scope marks")
+        return value
+    }
+
+    fun push(mark: Int): LpScopeMarks {
+        check(size < Int.MAX_VALUE)
+        val nextJump = if (jump != null && jump.jump != null && size - jump.size == jump.size - jump.jump.size) {
+            jump.jump
+        } else {
+            this
+        }
+        return LpScopeMarks(size + 1, mark, prev = this, jump = nextJump)
+    }
+
+    fun pop(): LpScopeMarks {
+        if (size == 0) throw NoSuchElementException("Empty scope marks")
+        return checkNotNull(prev)
+    }
+
+    operator fun get(index: Int): Int {
+        if (index !in 0 until size) throw IndexOutOfBoundsException("index=$index size=$size")
+        return truncate(index + 1).value
+    }
+
+    fun truncate(newSize: Int): LpScopeMarks {
+        require(newSize in 0..size)
+        if (newSize == 0) return EMPTY
+        var current = this
+        while (current.size > newSize) {
+            val target = current.jump
+            current = if (target != null && target.size >= newSize) target else checkNotNull(current.prev)
+        }
+        return current
+    }
+
+    fun isMonotoneWithin(limit: Int): Boolean {
+        var upper = limit
+        var current = this
+        while (current.size > 0) {
+            val mark = current.value
+            if (mark < 0 || mark > upper) return false
+            upper = mark
+            current = checkNotNull(current.prev)
+        }
+        return true
+    }
+
+    fun toIntArray(): IntArray {
+        if (size == 0) return EMPTY_SCOPE_MARKS
+        val out = IntArray(size)
+        var current = this
+        for (i in size - 1 downTo 0) {
+            out[i] = current.value
+            current = checkNotNull(current.prev)
+        }
+        return out
+    }
+
+    fun toList(): List<Int> = if (size == 0) emptyList() else toIntArray().asList()
+
+    override fun equals(other: Any?): Boolean {
+        if (this === other) return true
+        if (other !is LpScopeMarks || size != other.size) return false
+        var left = this
+        var right: LpScopeMarks = other
+        while (left !== right) {
+            if (left.value != right.value) return false
+            left = checkNotNull(left.prev)
+            right = checkNotNull(right.prev)
+        }
+        return true
+    }
+
+    override fun hashCode(): Int {
+        var result = size
+        var current = this
+        while (current.size > 0) {
+            result = 31 * result + current.value
+            current = checkNotNull(current.prev)
+        }
+        return result
+    }
+
+    companion object {
+        private val EMPTY_SCOPE_MARKS = intArrayOf()
+
+        val EMPTY = LpScopeMarks(size = 0, value = 0, prev = null, jump = null)
+
+        fun of(marks: List<Int>): LpScopeMarks {
+            if (marks.isEmpty()) return EMPTY
+            var result = EMPTY
+            for (mark in marks) result = result.push(mark)
+            return result
         }
     }
 }

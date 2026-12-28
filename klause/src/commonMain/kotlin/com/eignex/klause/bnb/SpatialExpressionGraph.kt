@@ -320,6 +320,28 @@ internal class SpatialExpressionGraph(
         return out
     }
 
+    /** The only column with a nonzero objective coefficient, or `-1`. */
+    fun singleObjectiveColumn(): Int {
+        val terms = objective ?: return -1
+        var single = -1
+        for (c in terms.coefficients.indices) {
+            if (terms.coefficients[c] == 0.0 && terms.exactCoefficients?.get(c)?.isZero != false) continue
+            if (single >= 0) return -1
+            single = c
+        }
+        return single
+    }
+
+    /** Largest magnitude a propagated bound may have to enter the node LP, scaled to the declared bounds. */
+    fun maxFbbtLpBound(): Double {
+        var largest = SPATIAL_FBBT_LP_BOUND_BASE
+        for (column in columns) {
+            if (column.lower.isFinite()) largest = maxOf(largest, abs(column.lower))
+            if (column.upper.isFinite()) largest = maxOf(largest, abs(column.upper))
+        }
+        return (largest * SPATIAL_FBBT_LP_BOUND_SCALE).coerceAtMost(SPATIAL_FBBT_LP_BOUND_CAP)
+    }
+
     /** The least value the objective can take over [boxes], rounded down; `-Infinity` without an objective. */
     fun objectiveLowerBound(boxes: Array<RealBox>): Double {
         val terms = objective ?: return Double.NEGATIVE_INFINITY

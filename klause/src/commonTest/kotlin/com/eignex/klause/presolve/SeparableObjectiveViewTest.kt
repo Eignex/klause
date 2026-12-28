@@ -20,7 +20,9 @@ import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -208,20 +210,153 @@ class SeparableObjectiveViewTest {
     }
 
     @Test
-    fun `depth and surviving term limits should decline complete expansion`() {
-        val chain = Problem(0, 18, Array(18) { IntDomain(0, 1) }, List(17) {
+    fun `deep chains and wide sums should expand without fixed depth or term caps`() {
+        val chain = Problem(0, 18, Array(18) { IntDomain(0, 1L shl it) }, List(17) {
             Linear(longArrayOf(1, -2), intArrayOf(it + 1, it), LinearOp.EQ, 0)
         }).bake()
-        val wide = Problem(0, 258, Array(258) { IntDomain(0, 514) }, listOf(
-            Linear(LongArray(258) { if (it == 257) -1 else 2 }, IntArray(258) { it }, LinearOp.EQ, 0),
-        )).bake()
-        for (problem in listOf(chain, wide)) {
-            val objective = LinearObjective(intCoefficients = LongArray(problem.numIntVars) {
-                if (it == problem.numIntVars - 1) 1 else 0
-            })
+        val chainObjective = LinearObjective(intCoefficients = LongArray(18) { if (it == 17) 1L else 0L })
+        val chainView = checkNotNull(SeparableObjectiveView.create(chain, chainObjective))
+        assertEquals(1L shl 17, chainView.objective.intCoefficients[0])
+        assertTrue((1 until 18).all { chainView.objective.intCoefficients[it] == 0L })
 
-            assertNull(SeparableObjectiveView.create(problem, objective))
+        val wide = Problem(0, 258, Array(258) { IntDomain(0, 514) }, listOf(
+            Linear(LongArray(258) { if (it == 257) -1L else 2L }, IntArray(258) { it }, LinearOp.EQ, 0),
+        )).bake()
+        val wideObjective = LinearObjective(intCoefficients = LongArray(258) { if (it == 257) 1L else 0L })
+        val wideView = checkNotNull(SeparableObjectiveView.create(wide, wideObjective))
+        assertTrue((0 until 257).all { wideView.objective.intCoefficients[it] == 2L })
+        assertEquals(0L, wideView.objective.intCoefficients[257])
+    }
+
+    @Test
+    fun `models past 4096 variables and weights should expand`() {
+        val numInts = 4200
+        val numBools = 4200
+        val large = Problem(
+            numBools,
+            numInts,
+            Array(numInts) { IntDomain(0, if (it == numInts - 1) 10L else 1L) },
+            listOf(
+                Linear(
+                    LongArray(11) { if (it == 10) -1L else 1L },
+                    IntArray(11) { if (it == 10) numInts - 1 else it },
+                    LinearOp.EQ,
+                    0,
+                ),
+            ),
+        ).bake()
+        val largeObjective = LinearObjective(
+            boolWeights = LongArray(numBools),
+            intCoefficients = LongArray(numInts) { if (it == numInts - 1) 1L else 0L },
+            realCoefficients = DoubleArray(4200),
+        )
+
+        val largeView = checkNotNull(SeparableObjectiveView.create(large, largeObjective))
+
+        assertTrue((0 until 10).all { largeView.objective.intCoefficients[it] == 1L })
+        assertEquals(0L, largeView.objective.intCoefficients[numInts - 1])
+    }
+
+    @Test
+    fun `shared diamond dags should expand without exponential blowup`() {
+        val depth = 40
+        val numDiamondVars = 3 * depth + 1
+        val diamondDomains = Array(numDiamondVars) { idx ->
+            val level = if (idx == 0) 0 else (idx - 1) / 3 + 1
+            IntDomain(0, 1L shl level)
         }
+        val diamondFactors = buildList {
+            for (k in 0 until depth) {
+                val xPrev = if (k == 0) 0 else 3 * k
+                val a = 3 * k + 1
+                val b = 3 * k + 2
+                val xNext = 3 * k + 3
+                add(Linear(longArrayOf(1, -1), intArrayOf(a, xPrev), LinearOp.EQ, 0))
+                add(Linear(longArrayOf(1, -1), intArrayOf(b, xPrev), LinearOp.EQ, 0))
+                add(Linear(longArrayOf(1, -1, -1), intArrayOf(xNext, a, b), LinearOp.EQ, 0))
+            }
+        }
+        val diamond = Problem(0, numDiamondVars, diamondDomains, diamondFactors).bake()
+        val diamondObjective = LinearObjective(
+            intCoefficients = LongArray(numDiamondVars) { if (it == numDiamondVars - 1) 1L else 0L },
+        )
+
+        val diamondView = checkNotNull(SeparableObjectiveView.create(diamond, diamondObjective))
+
+        assertEquals(1L shl depth, diamondView.objective.intCoefficients[0])
+        assertTrue((1 until numDiamondVars).all { diamondView.objective.intCoefficients[it] == 0L })
+    }
+
+    @Test
+    fun `work metered cancellation should stop cleanly and resumable preparation should finish across slices`() {
+        val wide = Problem(0, 258, Array(258) { IntDomain(0, 514) }, listOf(
+            Linear(LongArray(258) { if (it == 257) -1L else 2L }, IntArray(258) { it }, LinearOp.EQ, 0),
+        )).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(258) { if (it == 257) 1L else 0L })
+
+        var singleSpent = 0L
+        val tightStop = ExecutionControl(Cancellation { singleSpent >= 50L }, WorkMeter { singleSpent += it })
+        assertNull(SeparableObjectiveView.create(wide, objective, tightStop))
+
+        val preparer = SeparableObjectiveView.prepare(wide, objective)
+        var slices = 0
+        while (!preparer.isDone) {
+            var sliceSpent = 0L
+            val sliceControl = ExecutionControl(Cancellation { sliceSpent >= 50L }, WorkMeter { sliceSpent += it })
+            preparer.advance(sliceControl)
+            slices++
+            assertTrue(slices <= 100)
+        }
+        assertTrue(slices > 1)
+        val resumed = checkNotNull(preparer.result)
+        assertTrue((0 until 257).all { resumed.objective.intCoefficients[it] == 2L })
+        assertEquals(0L, resumed.objective.intCoefficients[257])
+    }
+
+    @Test
+    fun `core guided search should resume objective expansion across small work slices`() {
+        val numInts = 4200
+        val wideTerms = 260
+        val problem = Problem(
+            0,
+            numInts,
+            Array(numInts) {
+                when {
+                    it < wideTerms -> IntDomain(0, 1)
+                    it == wideTerms -> IntDomain(0, wideTerms.toLong())
+                    else -> IntDomain(0, 0)
+                }
+            },
+            listOf(
+                Linear(
+                    LongArray(wideTerms + 1) { if (it == wideTerms) -1L else 1L },
+                    IntArray(wideTerms + 1) { it },
+                    LinearOp.EQ,
+                    0,
+                ),
+                Linear(longArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 1),
+                Linear(longArrayOf(1, 1), intArrayOf(0, 2), LinearOp.GE, 1),
+                Linear(longArrayOf(1, 1), intArrayOf(1, 2), LinearOp.GE, 1),
+            ),
+        ).bake()
+        val objective = LinearObjective(intCoefficients = LongArray(numInts) { if (it == wideTerms) 1L else 0L })
+        val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
+
+        var slices = 0
+        var sliceNodes = 1L
+        val result = search.use {
+            var outcome: MinimizeResult? = null
+            while (outcome == null && slices < 30) {
+                outcome = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes) {}
+                slices++
+                sliceNodes = minOf(sliceNodes * 2L, 10_000L)
+            }
+            assertIs<MinimizeResult.Optimal>(outcome)
+        }
+
+        assertTrue(slices > 2)
+        assertEquals(2L, objective.evaluateLong(result.sample))
+        assertEquals(objective.evaluateExact(result.sample), search.lowerBound)
     }
 
     @Test

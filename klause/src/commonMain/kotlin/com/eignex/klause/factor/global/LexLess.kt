@@ -3,12 +3,10 @@ package com.eignex.klause.factor.global
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.FactorKind
 import com.eignex.klause.ir.KeySink
+import com.eignex.klause.ir.KeyedFactor
 import com.eignex.klause.ir.SpanIntVars
-import com.eignex.klause.ir.StructuralKey
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
-import com.eignex.klause.ir.hashRemappedKey
-import com.eignex.klause.ir.materializeKey
 
 /**
  * `lex_less(xs, ys)` / `lex_lesseq(xs, ys)` — lexicographic ordering on int vectors. [strict] =
@@ -28,15 +26,11 @@ class LexLess(
     val ys: IntArray,
     /** When true the relation is strict (`xs < ys`); otherwise `xs ≤ ys`. */
     val strict: Boolean,
-) : Factor {
+) : KeyedFactor(FactorKind.LEX_LESS) {
 
     override fun remap(mapping: VarRemap): Factor = LexLess(mapping.ints(xs), mapping.ints(ys), strict)
 
-    override fun structuralKey(): StructuralKey = materializeKey(FactorKind.LEX_LESS, ::buildKey)
-
-    override fun remapStructuralHash(mapping: VarRemap): Int = hashRemappedKey(FactorKind.LEX_LESS, mapping, ::buildKey)
-
-    private fun buildKey(sink: KeySink) {
+    internal override fun buildKey(sink: KeySink) {
         sink.bool(strict)
         sink.intVars(xs)
         sink.intVars(ys)

@@ -208,15 +208,4 @@ private class CompositeDeduction(
         if (index < 0) authority.model.objective.cost(col).value else child(index).exactReducedCost(locals[col])
     }
     override fun exactObjectiveBound(): BigFraction = bound
-    override fun dualNonzeroRow(row: Int): Boolean = !exactMultiplier(row).isZero
-    override fun reducedCostSign(col: Int): Int = exactReducedCost(col).signum()
-    override fun objectiveBoundCeil(extraConstant: Long): Long? =
-        (bound + BigFraction.ofLong(extraConstant)).ceilLongOrNull()
-    override fun improvingGapNonNegative(improvingMax: Long, sourceConstant: Long): Boolean =
-        gap(improvingMax, sourceConstant) >= BigFraction.ZERO
-    override fun fixSteps(col: Int, improvingMax: Long, sourceConstant: Long): Long? =
-        fixStepsForGap(col, gap(improvingMax, sourceConstant))
-
-    private fun gap(improvingMax: Long, sourceConstant: Long): BigFraction =
-        BigFraction.ofLong(improvingMax) - BigFraction.ofLong(sourceConstant) - bound
 }

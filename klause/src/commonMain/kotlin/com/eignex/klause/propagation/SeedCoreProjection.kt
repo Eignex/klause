@@ -53,7 +53,7 @@ private class AssumptionCoreProjection(
 ) {
     private val state = session.explanationState
     private val roots = (session.problem as? BakedProblem)?.rootDeductions as? PropagationResult.Implied
-    private val variables = session.problem.numBoolVars
+    private val variables = session.numBoolVars
     private var remaining = CORE_PROJECTION_WORK_LIMIT
 
     private fun spend(visits: Int): Boolean {
@@ -73,7 +73,7 @@ private class AssumptionCoreProjection(
                 if (nativeClause.size > CORE_PROJECTION_MAX_LITERALS || !spend(nativeClause.size)) return null
                 return nativeClause
             }
-            return if (roots?.boolValueOrNull(variable) == assigned) {
+            return if (state.booleanReasons.levelAt(variable) == 0 || roots?.boolValueOrNull(variable) == assigned) {
                 intArrayOf(Lit.make(variable, assigned))
             } else null
         }

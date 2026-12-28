@@ -14,5 +14,8 @@ object DomainMaxRegret : VariableSelector {
     override fun fresh() = this
 
     override fun pick(session: PropagationSession, rng: Random): VarRef? =
-        pickByDomainMetric(session, maximize = true, boolScore = 1L) { saturatedSub(it.higher(it.min), it.min) }
+        session.highestOpenVariable(boolScore = { 1L }) {
+            val d = session.intDomain(it)
+            saturatedSub(d.higher(d.min), d.min)
+        }
 }

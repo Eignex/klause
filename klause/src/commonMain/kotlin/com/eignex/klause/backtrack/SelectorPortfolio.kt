@@ -1,10 +1,12 @@
 package com.eignex.klause.backtrack
 
+import com.eignex.klause.backtrack.selector.PrimitiveUnassignSelector
 import com.eignex.klause.backtrack.selector.SelectorNeeds
 import com.eignex.klause.backtrack.selector.ValueSelector
 import com.eignex.klause.backtrack.selector.VariableSelector
 import com.eignex.klause.backtrack.selector.needsConflictFactors
 import com.eignex.klause.backtrack.selector.needsPropagationImplied
+import com.eignex.klause.backtrack.selector.primitiveUnassignOrNull
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solution.Sample
@@ -46,9 +48,15 @@ internal class SelectorPortfolio(
 
     val current: Arm get() = arms[currentArm]
 
-    val variableSelector: VariableSelector = object : VariableSelector, SelectorNeeds {
+    val variableSelector: VariableSelector = object : VariableSelector, SelectorNeeds, PrimitiveUnassignSelector {
+        private val trackingArms: Array<VariableSelector> =
+            arms.mapNotNull { it.variableSelector.takeIf(VariableSelector::tracksUnassign) }.toTypedArray()
+        private val trackingPrimitives: Array<PrimitiveUnassignSelector?> =
+            Array(trackingArms.size) { trackingArms[it].primitiveUnassignOrNull() }
+
         override val needsConflictFactors: Boolean = arms.any { it.variableSelector.needsConflictFactors() }
         override val needsPropagationImplied: Boolean = arms.any { it.variableSelector.needsPropagationImplied() }
+        override val tracksUnassign: Boolean = trackingArms.isNotEmpty()
 
         // The portfolio drives arm switching across a single search; not reused across solves.
         override fun fresh() = this
@@ -74,6 +82,29 @@ internal class SelectorPortfolio(
         override fun onRestart() {
             updateAndSwitch()
             current.variableSelector.onRestart()
+        }
+        override fun onUnassign(varRef: VarRef) {
+            for (selector in trackingArms) selector.onUnassign(varRef)
+        }
+        override fun onUnassignBool(varId: Int) {
+            for (i in trackingArms.indices) {
+                val primitive = trackingPrimitives[i]
+                if (primitive != null) {
+                    primitive.onUnassignBool(varId)
+                } else {
+                    trackingArms[i].onUnassign(VarRef.Bool(varId))
+                }
+            }
+        }
+        override fun onUnassignInt(varId: Int) {
+            for (i in trackingArms.indices) {
+                val primitive = trackingPrimitives[i]
+                if (primitive != null) {
+                    primitive.onUnassignInt(varId)
+                } else {
+                    trackingArms[i].onUnassign(VarRef.IntVar(varId))
+                }
+            }
         }
     }
 

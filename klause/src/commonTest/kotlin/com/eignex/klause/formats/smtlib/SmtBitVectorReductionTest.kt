@@ -4,6 +4,9 @@ import com.eignex.klause.solver.open.OpenTheoryAssignment
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
+import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
@@ -183,6 +186,26 @@ class SmtBitVectorReductionTest {
 
         assertTrue(work < 40_000L)
         assertTrue(reduced.checksHold(parsed, assignment))
+    }
+
+    @Test
+    fun `wide indexed bitvector numerals decode in LSB order during snapshot reduction`() {
+        val width = 257
+        val value = (BIG_ONE shl 256) + (BIG_ONE shl 64) + BIG_ONE
+        val expectedBits = CharArray(width) { idx ->
+            val bit = width - 1 - idx
+            if (bit == 0 || bit == 64 || bit == 256) '1' else '0'
+        }.concatToString()
+        val source = "(declare-const x (_ BitVec $width)) (assert (= x (_ bv$value $width)))"
+
+        val (reduced, parsed) = lower(source)
+        val assignment = parsed.satisfyingAssignment()
+
+        assertTrue(reduced.checksHold(parsed, assignment))
+        assertEquals(
+            SmtValue.BitVector(expectedBits),
+            parsed.reconstructModel(assignment).values.single().second,
+        )
     }
 
     private fun SmtBitVectorReduction.checksHold(parsed: SmtLibProblem, assignment: OpenTheoryAssignment): Boolean =

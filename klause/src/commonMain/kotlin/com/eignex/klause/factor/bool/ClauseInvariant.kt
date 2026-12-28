@@ -1,8 +1,6 @@
 package com.eignex.klause.factor.bool
 
-import com.eignex.klause.factor.bool.internals.anyOtherLitTrue
 import com.eignex.klause.factor.bool.internals.findTrueLitExcept
-import com.eignex.klause.factor.bool.internals.findTrueLitExceptIndex
 import com.eignex.klause.factor.bool.internals.litTrueInLsState
 import com.eignex.klause.factor.bool.internals.wasLitTrueInLsState
 import com.eignex.klause.ir.Lit
@@ -105,25 +103,17 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
+        val trueCount = state.intPayload[factorId]
+        if (trueCount > 1) return 0
         val clause = clause(state, factorId)
-        val literals = clause.literals
         if (clause.tautological) return 0
-        val li = litIndexForVar(literals, boolVar)
-        if (li < 0) return 0
-        val watches = state.longPayload[factorId]
-        val w1 = watches.toInt()
-        val w2 = (watches ushr 32).toInt()
-        val w1True = litTrueInLsState(state, literals, w1)
-        val w2True = w2 >= 0 && litTrueInLsState(state, literals, w2)
-        val wasViolated = !w1True && !w2True
-
-        val nowViolated = when {
-            w1True && w2True -> false
-            w1True -> if (li != w1) false else !anyOtherLitTrue(state, literals, li)
-            w2True -> if (li != w2) false else !anyOtherLitTrue(state, literals, li)
-            else -> false
+        val li = litIndexForVar(clause.literals, boolVar)
+        return when {
+            li < 0 -> 0
+            trueCount == 0 -> -1
+            litTrueInLsState(state, clause.literals, li) -> 1
+            else -> 0
         }
-        return (if (nowViolated) 1 else 0) - (if (wasViolated) 1 else 0)
     }
 
     override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -203,14 +193,14 @@ internal class ClauseInvariant private constructor(private val clause: Clause? =
             }
 
             oldCount == 1 && newCount == 2 -> {
-                val oldCriticalIdx = findTrueLitExceptIndex(state, literals, li)
+                val oldCriticalIdx = findTrueLitExcept(state, literals, li)
                 if (oldCriticalIdx >= 0) {
                     state.boolBreakCount[Lit.variable(literals[oldCriticalIdx])]--
                 }
             }
 
             oldCount == 2 && newCount == 1 -> {
-                val newCriticalIdx = findTrueLitExceptIndex(state, literals, li)
+                val newCriticalIdx = findTrueLitExcept(state, literals, li)
                 if (newCriticalIdx >= 0) {
                     state.boolBreakCount[Lit.variable(literals[newCriticalIdx])]++
                 }

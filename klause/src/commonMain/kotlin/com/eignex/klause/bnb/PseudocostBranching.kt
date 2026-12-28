@@ -20,19 +20,35 @@ import kotlin.math.min
 // across restarts, incumbents, and cut rounds. Every strong-branching probe counts as an observation.
 // Unseen columns fall back to the global average across all observed columns (never declaration order).
 internal class PseudocostStore(
-    val reliabilityThreshold: Int = 8,
+    val reliabilityThreshold: Int = 4,
     private val integralityTolerance: Double = lpIntegralityTolerance(),
     private val lock: Mutex = Mutex(false),
 ) {
-    private val downSum = MutableIntDoubleMap()
-    private val downCount = MutableIntIntMap()
-    private val upSum = MutableIntDoubleMap()
-    private val upCount = MutableIntIntMap()
+    // Observations of one branching direction.
+    private class Direction {
+        private val sums = MutableIntDoubleMap()
+        private val counts = MutableIntIntMap()
+        private var totalSum = 0.0
+        private var totalCount = 0L
 
-    private var globalDownSum = 0.0
-    private var globalDownCount = 0L
-    private var globalUpSum = 0.0
-    private var globalUpCount = 0L
+        fun add(column: Int, gain: Double) {
+            sums.put(column, sums.getOrDefault(column, 0.0) + gain)
+            counts.put(column, counts.getOrDefault(column, 0) + 1)
+            totalSum += gain
+            totalCount++
+        }
+
+        fun observations(column: Int): Int = counts.getOrDefault(column, 0)
+        fun average(): Double = if (totalCount > 0L) totalSum / totalCount else DEFAULT_PSEUDOCOST
+
+        fun pseudocost(column: Int): Double {
+            val count = observations(column)
+            return if (count > 0) sums.getOrDefault(column, 0.0) / count else average()
+        }
+    }
+
+    private val down = Direction()
+    private val up = Direction()
 
     fun observe(column: Int, upper: Boolean, deltaObjective: Double, fraction: Double) {
         if (column < 0 || !deltaObjective.isFinite() || !fraction.isFinite()) return
@@ -40,53 +56,23 @@ internal class PseudocostStore(
         if (dist <= integralityTolerance) return
         val gain = max(0.0, deltaObjective) / dist
         if (!gain.isFinite()) return
-        lock.guarded {
-            if (upper) {
-                downSum.put(column, downSum.getOrDefault(column, 0.0) + gain)
-                downCount.put(column, downCount.getOrDefault(column, 0) + 1)
-                globalDownSum += gain
-                globalDownCount++
-            } else {
-                upSum.put(column, upSum.getOrDefault(column, 0.0) + gain)
-                upCount.put(column, upCount.getOrDefault(column, 0) + 1)
-                globalUpSum += gain
-                globalUpCount++
-            }
-        }
+        lock.guarded { (if (upper) down else up).add(column, gain) }
     }
 
-    fun downObservations(column: Int): Int = lock.guarded { downCount.getOrDefault(column, 0) }
-    fun upObservations(column: Int): Int = lock.guarded { upCount.getOrDefault(column, 0) }
+    fun downObservations(column: Int): Int = lock.guarded { down.observations(column) }
+    fun upObservations(column: Int): Int = lock.guarded { up.observations(column) }
     fun hasHistory(column: Int): Boolean = lock.guarded {
-        downCount.getOrDefault(column, 0) > 0 || upCount.getOrDefault(column, 0) > 0
+        down.observations(column) > 0 || up.observations(column) > 0
     }
 
     fun isReliable(column: Int): Boolean = lock.guarded {
-        downCount.getOrDefault(column, 0) >= reliabilityThreshold &&
-            upCount.getOrDefault(column, 0) >= reliabilityThreshold
+        down.observations(column) >= reliabilityThreshold && up.observations(column) >= reliabilityThreshold
     }
 
-    fun globalAvgDown(): Double = lock.guarded {
-        if (globalDownCount > 0L) globalDownSum / globalDownCount else DEFAULT_PSEUDOCOST
-    }
-
-    fun globalAvgUp(): Double = lock.guarded {
-        if (globalUpCount > 0L) globalUpSum / globalUpCount else DEFAULT_PSEUDOCOST
-    }
-
-    fun pseudocostDown(column: Int): Double = lock.guarded {
-        val c = downCount.getOrDefault(column, 0)
-        if (c > 0) downSum.getOrDefault(column, 0.0) / c
-        else if (globalDownCount > 0L) globalDownSum / globalDownCount
-        else DEFAULT_PSEUDOCOST
-    }
-
-    fun pseudocostUp(column: Int): Double = lock.guarded {
-        val c = upCount.getOrDefault(column, 0)
-        if (c > 0) upSum.getOrDefault(column, 0.0) / c
-        else if (globalUpCount > 0L) globalUpSum / globalUpCount
-        else DEFAULT_PSEUDOCOST
-    }
+    fun globalAvgDown(): Double = lock.guarded { down.average() }
+    fun globalAvgUp(): Double = lock.guarded { up.average() }
+    fun pseudocostDown(column: Int): Double = lock.guarded { down.pseudocost(column) }
+    fun pseudocostUp(column: Int): Double = lock.guarded { up.pseudocost(column) }
 
     fun estimatedDownGain(column: Int, fraction: Double): Double = pseudocostDown(column) * fraction
     fun estimatedUpGain(column: Int, fraction: Double): Double = pseudocostUp(column) * (1.0 - fraction)
@@ -172,8 +158,10 @@ internal class ReliabilityBrancher(
         val hasHist = BooleanArray(count)
         val probed = BooleanArray(count)
 
+        // Scale dynamic probing against non-root node LP iterations so an expensive root LP + cut
+        // separation pass does not inflate early-tree strong-branching budgets.
         val allowedProbeIters = config.initialProbeIterations +
-            (config.probeIterationRatio * stats.totalLpIterations).toLong()
+            (config.probeIterationRatio * stats.nonRootLpIterations).toLong()
         val remainingBudget = (allowedProbeIters - stats.probeLpIterations).coerceAtLeast(0L)
         val effectiveReliability = effectiveReliabilityThreshold(allowedProbeIters, remainingBudget)
 
@@ -268,25 +256,11 @@ internal class ReliabilityBrancher(
                 estScores[idx] = Double.POSITIVE_INFINITY
                 break
             }
-            if (downInf && result.adapter.numericalMode) {
+            if ((downInf || upInf) && result.adapter.numericalMode) {
                 stats.probeInfeasibleFixings++
+                val bound = floorLongs[idx] + if (upInf) 0L else 1L
                 tightenings.add(
-                    BnbBoundChange(
-                        col,
-                        upper = false,
-                        com.eignex.klause.lp.engine.ExactLpNumber.of(floorLongs[idx] + 1L),
-                    ),
-                )
-                continue
-            }
-            if (upInf && result.adapter.numericalMode) {
-                stats.probeInfeasibleFixings++
-                tightenings.add(
-                    BnbBoundChange(
-                        col,
-                        upper = true,
-                        com.eignex.klause.lp.engine.ExactLpNumber.of(floorLongs[idx]),
-                    ),
+                    BnbBoundChange(col, upper = upInf, com.eignex.klause.lp.engine.ExactLpNumber.of(bound)),
                 )
                 continue
             }

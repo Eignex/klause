@@ -20,6 +20,7 @@ import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.QfNraAssignment
+import com.eignex.klause.theory.qfnra.tighten
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.RetainedArithmeticCursor
 import com.eignex.util.numbers.BIG_ONE
@@ -111,10 +112,8 @@ internal class QuadraticIntegerComponent(
             val upper = root.upper.toMutableMap()
             for ((_, bound) in assertions) {
                 step()
-                val value = BigFraction.of(bound.threshold, BIG_ONE)
                 val values = if (bound.upper) upper else lower
-                val old = values[bound.coordinate]
-                if (old == null || if (bound.upper) value < old else value > old) values[bound.coordinate] = value
+                values.tighten(bound.coordinate, BigFraction.of(bound.threshold, BIG_ONE), bound.upper)
             }
             val bools = root.bools.toMutableMap()
             var boolConflict = false

@@ -41,15 +41,7 @@ internal class SourceRouteSelection(
     val source: SourceAttachment get() = request.source
     val operation: ExecutionOperation get() = request.operation
 
-    val preparedPlan: PreparedSourcePlan? = when (route) {
-        is SourceProblemRoute.Finite -> route.preparedPlan
-        is SourceProblemRoute.OpenTheory -> route.preparedPlan
-        is SourceProblemRoute.Polynomial -> route.preparedPlan
-        is SourceProblemRoute.IntegerPolynomial -> route.preparedPlan
-        is SourceProblemRoute.Functions -> route.preparedPlan
-        is SourceProblemRoute.UnsupportedOpen -> route.preparedPlan
-        is SourceProblemRoute.Declined, SourceProblemRoute.Refuted -> null
-    }
+    val preparedPlan: PreparedSourcePlan? = route.preparedPlan
 
     val admission: StrategyAdmission? = preparedPlan?.capabilities?.admission(request.engine, operation)
 

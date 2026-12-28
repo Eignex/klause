@@ -55,6 +55,7 @@ class RegressionVariableSelector private constructor(
     private var activity: DoubleArray? = null
     private var lastConflict: LongArray? = null
     private var numBoolVars: Int = 0
+    private var numIntVars: Int = 0
     private var conflicts: Long = 0L
     private var bumpInc: Double = 1.0
     private var maxActivity: Double = 1.0
@@ -106,16 +107,14 @@ class RegressionVariableSelector private constructor(
     private class Candidate(val ref: VarRef, val domSize: Int)
 
     private fun collectCandidates(session: PropagationSession): List<Candidate> {
-        val problem = session.problem
         val all = ArrayList<Candidate>()
-        for (v in 0 until problem.numBoolVars) {
-            if (session.needsBoolDecision(v)) all.add(Candidate(VarRef.Bool(v), 2))
-        }
-        for (v in 0 until problem.numIntVars) {
-            val d = session.intDomain(v)
-            if (!session.needsIntDecision(v)) continue
-            all.add(Candidate(VarRef.IntVar(v), d.valueCount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()))
-        }
+        session.forEachOpenVariable(
+            onBool = { all.add(Candidate(VarRef.Bool(it), 2)) },
+            onInt = {
+                val size = session.intDomain(it).valueCount.coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+                all.add(Candidate(VarRef.IntVar(it), size))
+            },
+        )
         if (all.size <= scoreCap) return all
         return all.sortedBy { it.domSize }.subList(0, scoreCap)
     }
@@ -124,7 +123,7 @@ class RegressionVariableSelector private constructor(
         val problem = session.problem
         val isBool = c.ref is VarRef.Bool
         val degree = if (isBool) {
-            session.projection.boolOccurrenceCount(c.ref.varId)
+            if (c.ref.varId < problem.numBoolVars) session.projection.boolOccurrenceCount(c.ref.varId) else 0
         } else {
             session.projection.intOccurrences[c.ref.varId].size
         }
@@ -143,12 +142,33 @@ class RegressionVariableSelector private constructor(
         )
     }
 
+    internal fun growBoolVars(newBoolVars: Int) {
+        val act = activity ?: return
+        val lc = lastConflict ?: return
+        if (newBoolVars <= numBoolVars || numIntVars != 0) return
+        if (newBoolVars > act.size) {
+            val nextCap = maxOf(newBoolVars, act.size * 2)
+            activity = act.copyOf(nextCap)
+            val grownLc = LongArray(nextCap) { -1L }
+            lc.copyInto(grownLc, endIndex = numBoolVars)
+            lastConflict = grownLc
+        }
+        numBoolVars = newBoolVars
+        depthScale = maxOf(1, numBoolVars).toDouble()
+    }
+
     // Problem size is unknown at construction, so state is sized on the first pick.
     private fun ensureState(session: PropagationSession) {
-        if (activity != null) return
+        if (activity != null) {
+            if (session.problem.numIntVars == 0 && session.numBoolVars > numBoolVars) {
+                growBoolVars(session.numBoolVars)
+            }
+            return
+        }
         val problem = session.problem
-        numBoolVars = problem.numBoolVars
-        val n = numBoolVars + problem.numIntVars
+        numBoolVars = session.numBoolVars
+        numIntVars = problem.numIntVars
+        val n = numBoolVars + numIntVars
         activity = DoubleArray(n)
         lastConflict = LongArray(n) { -1L }
         var maxDegree = 1
@@ -180,6 +200,7 @@ class RegressionVariableSelector private constructor(
     }
 
     private fun bump(act: DoubleArray, lc: LongArray, slot: Int) {
+        if (slot !in 0 until (numBoolVars + numIntVars)) return
         act[slot] += bumpInc
         if (act[slot] > maxActivity) maxActivity = act[slot]
         lc[slot] = conflicts

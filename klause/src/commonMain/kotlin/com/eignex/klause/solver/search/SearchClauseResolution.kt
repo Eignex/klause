@@ -6,32 +6,23 @@ import com.eignex.util.collections.MutableIntIntMap
 
 internal fun resolveSearchClauses(left: IntArray, right: IntArray, pivot: Int): IntArray? {
     val complement = pivot xor 1
-    var leftHasPivot = false
-    for (literal in left) {
-        if (literal == pivot) leftHasPivot = true else if (literal == complement) return null
-    }
-    if (!leftHasPivot) return null
-    var rightHasComplement = false
-    for (literal in right) {
-        if (literal == complement) rightHasComplement = true else if (literal == pivot) return null
-    }
-    if (!rightHasComplement) return null
+    if (!holdsOneSide(left, pivot) || !holdsOneSide(right, complement)) return null
     val seen = IntHashSet(left.size + right.size)
     val resolved = IntArrayList(left.size + right.size)
-    for (literal in left) {
-        if (literal != pivot) {
-            if (seen.contains(literal xor 1)) return null
+    fun addAllBut(dropped: Int, literals: IntArray): Boolean {
+        for (literal in literals) {
+            if (literal == dropped) continue
+            if (seen.contains(literal xor 1)) return false
             if (seen.add(literal)) resolved.add(literal)
         }
+        return true
     }
-    for (literal in right) {
-        if (literal != complement) {
-            if (seen.contains(literal xor 1)) return null
-            if (seen.add(literal)) resolved.add(literal)
-        }
-    }
+    if (!addAllBut(pivot, left) || !addAllBut(complement, right)) return null
     return resolved.toIntArray()
 }
+
+private fun holdsOneSide(literals: IntArray, literal: Int): Boolean =
+    literals.contains(literal) && !literals.contains(literal xor 1)
 
 // Reusable primitive scratchpad for first-UIP conflict analysis (Zhang, Madigan, Moskewicz and Malik,
 // "Efficient Conflict Driven Learning in a Boolean Satisfiability Solver", ICCAD 2001,
@@ -80,10 +71,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
         minDenseState = EMPTY_BYTE_ARRAY
         minSparseState = null
         minTouched.clear()
-        minVarStack.clear()
-        minPosStack.clear()
-        minIdxStack.clear()
-        minReasonStack.clear()
+        clearMinStacks()
     }
 
     fun analyze(
@@ -270,10 +258,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
             setMinState(rootVar, MIN_POISON)
             return false
         }
-        minVarStack.clear()
-        minPosStack.clear()
-        minIdxStack.clear()
-        minReasonStack.clear()
+        clearMinStacks()
         minVarStack.add(rootVar)
         minPosStack.add(rootPos)
         minIdxStack.add(0)
@@ -327,10 +312,7 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
             if (pushed) continue
             if (failed) {
                 for (k in 0 until minVarStack.size) setMinState(minVarStack[k], MIN_POISON)
-                minVarStack.clear()
-                minPosStack.clear()
-                minIdxStack.clear()
-                minReasonStack.clear()
+                clearMinStacks()
                 return false
             }
             setMinState(v, MIN_REDUNDANT)
@@ -385,14 +367,18 @@ internal class SearchConflictAnalyzer(private val step: () -> Unit = NO_STEP) {
         sparse.put(variable, state)
     }
 
-    private fun clearMinState() {
-        for (i in 0 until minTouched.size) minDenseState[minTouched[i]] = 0
-        minTouched.clear()
-        minSparseState?.clear()
+    private fun clearMinStacks() {
         minVarStack.clear()
         minPosStack.clear()
         minIdxStack.clear()
         minReasonStack.clear()
+    }
+
+    private fun clearMinState() {
+        for (i in 0 until minTouched.size) minDenseState[minTouched[i]] = 0
+        minTouched.clear()
+        minSparseState?.clear()
+        clearMinStacks()
     }
 
     private fun nextSeenStamp(): Int {

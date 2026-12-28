@@ -6,9 +6,7 @@ import com.eignex.klause.factor.global.SymmetricAllDifferent
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.engine.Cut
 import com.eignex.klause.lp.engine.CutFamily
-import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.propagation.PropagationSession
-import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.numbers.addExact
 
 // Pairwise all-different variable groups: plain AllDifferent, SymmetricAllDifferent, and each side of Inverse,
@@ -46,18 +44,7 @@ internal class AllDifferentSeparator : CutSeparator {
         val cuts = ArrayList<Cut>()
         for (vars in allDifferentGroups(ctx.problem)) {
             if (vars.size < 2) continue
-            val cols = IntArray(vars.size)
-            var ok = true
-            for (k in vars.indices) {
-                val c = ctx.relaxation.intColOf[vars[k]]
-                if (c < 0) {
-                    ok = false
-                    break
-                }
-                cols[k] = c
-            }
-            if (!ok) continue
-
+            val cols = ctx.intColumns(vars) ?: continue
             val (minSum, maxSum) = try {
                 distinctSumBounds(vars, ctx.session)
             } catch (_: ArithmeticException) {
@@ -65,21 +52,7 @@ internal class AllDifferentSeparator : CutSeparator {
             }
             // The Hall bounds read only the live [min, max] intervals, so the cut is global exactly
             // when those are still the declared intervals (always at the root).
-            val global = liveIntervalsAreDeclared(ctx, vars)
-            var lpSum = 0.0
-            for (c in cols) lpSum += ctx.primalOf(c)
-            val violationTolerance = cutViolationTolerance(ctx.feasibilityTolerance)
-            val violatedMin = lpSum < minSum - violationTolerance
-            val violatedMax = lpSum > maxSum + violationTolerance
-            if (violatedMin || violatedMax) {
-                val terms = SparseLongRow.take(cols, LongArray(cols.size) { 1L })
-                if (violatedMin) {
-                    cuts.add(ctx.withIntervalPremises(Cut(terms, Relation.GE, minSum, global), vars))
-                }
-                if (violatedMax) {
-                    cuts.add(ctx.withIntervalPremises(Cut(terms, Relation.LE, maxSum, global), vars))
-                }
-            }
+            ctx.addViolatedSums(cols, minSum, maxSum, liveIntervalsAreDeclared(ctx, vars), vars, cuts)
         }
         return cuts
     }

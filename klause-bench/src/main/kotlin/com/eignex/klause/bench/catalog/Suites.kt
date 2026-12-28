@@ -217,42 +217,20 @@ internal object Suites {
                     )
                 }
             },
-            DynamicSuite(
+            pinnedSatSuite(
                 "satcomp-compact-v1",
                 "SAT Competition 2022-24 main-track CNF Kissat decides in 5-120 s: 40 pinned instances, " +
                     "one per family, 20 SAT / 20 UNSAT (fetched from GBD, ~13MB)",
-            ) { sel ->
-                val expected = SatCompCompact.instances.associate { it.relPath to it.expected }
-                CorpusSelection.select(
-                    ExternalCollections.satcompCompact,
-                    CorpusSelection.Layout.Flat("", "cnf"),
-                    sel,
-                    Category.SAT,
-                    format = Format.DIMACS,
-                ).map { ref ->
-                    val verdict = expected.getValue("${ref.name}.cnf")
-                    val category = if (verdict == Expected.Unsat) Category.UNSAT else Category.SAT
-                    ref.copy(expected = verdict, category = category)
-                }
-            },
-            DynamicSuite(
+                ExternalCollections.satcompCompact,
+                SatCompCompact.instances,
+            ),
+            pinnedSatSuite(
                 "satcomp-medium-v1",
                 "SAT Competition 2015-26 main-track medium CNFs (GBD baseline <=60 s or reference entry 0.05-10 s): " +
                     "100 pinned instances across 50 families, 50 SAT / 50 UNSAT (fetched from GBD, ~20MB)",
-            ) { sel ->
-                val expected = SatCompMedium.instances.associate { it.relPath to it.expected }
-                CorpusSelection.select(
-                    ExternalCollections.satcompMedium,
-                    CorpusSelection.Layout.Flat("", "cnf"),
-                    sel,
-                    Category.SAT,
-                    format = Format.DIMACS,
-                ).map { ref ->
-                    val verdict = expected.getValue("${ref.name}.cnf")
-                    val category = if (verdict == Expected.Unsat) Category.UNSAT else Category.SAT
-                    ref.copy(expected = verdict, category = category)
-                }
-            },
+                ExternalCollections.satcompMedium,
+                SatCompMedium.instances,
+            ),
             DynamicSuite(
                 "satcomp-xor-v1",
                 "SAT Competition graph XOR CNFs: 17 pinned satisfiable original and camouflaged encodings",
@@ -896,15 +874,32 @@ private fun archiveSuite(
     description: String,
     collection: ExternalCollection,
     subDir: String,
-): DynamicSuite {
-    val layout = CorpusSelection.Layout.Flat(subDir, "smt2")
-    return DynamicSuite(
-        id,
-        description,
-        defaultPerFamily = 1,
-        sourceLayout = ArchiveSourceLayout(collection, layout),
-        namedProvider = { names -> CorpusSelection.named(collection, layout, names, Category.CSP, Format.SMTLIB) },
-    ) {
-        CorpusSelection.select(collection, layout, it, Category.CSP, format = Format.SMTLIB)
+): DynamicSuite = flatSuite(
+    id,
+    description,
+    collection,
+    Format.SMTLIB,
+    CorpusSelection.Layout.Flat(subDir, "smt2"),
+    Category.CSP,
+    defaultPerFamily = 1,
+)
+
+private fun pinnedSatSuite(
+    id: String,
+    description: String,
+    collection: ExternalCollection,
+    instances: List<GbdInstance>,
+): DynamicSuite = DynamicSuite(id, description) { sel ->
+    val expected = instances.associate { it.relPath to it.expected }
+    CorpusSelection.select(
+        collection,
+        CorpusSelection.Layout.Flat("", "cnf"),
+        sel,
+        Category.SAT,
+        format = Format.DIMACS,
+    ).map { ref ->
+        val verdict = expected.getValue("${ref.name}.cnf")
+        val category = if (verdict == Expected.Unsat) Category.UNSAT else Category.SAT
+        ref.copy(expected = verdict, category = category)
     }
 }

@@ -8,9 +8,9 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.IdentityKey
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.runtime.identityHash
 
 /** An original-source inequality, optionally guarded by Boolean and exact integer source pins. */
 class SourcePremise(
@@ -733,11 +733,6 @@ internal fun ExecutionControl.latched(): ExecutionControl {
             return stopped
         }
     }
-}
-
-private class IdentityKey(val target: Any) {
-    override fun equals(other: Any?): Boolean = other is IdentityKey && target === other.target
-    override fun hashCode(): Int = identityHash(target)
 }
 
 private class ProofStop(val verdict: SourceEvidenceCheck) : RuntimeException()

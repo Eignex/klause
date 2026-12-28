@@ -3,7 +3,6 @@ package com.eignex.klause.solver.search
 import com.eignex.klause.util.WorkMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.collections.MutableIntObjectMap
 
 // Flat primitive-array learned-clause store with 2-watched literals, blocker literals, binary-clause fast paths,
 // O(1) LBD-tier reduction buckets, trail-synchronized permanent-clause tracking, and incremental 3-phase reclamation.
@@ -11,12 +10,11 @@ internal class FlatLearnedClauseStore(
     private val glueLbd: Int,
     private val charge: WorkMeter? = null,
     private val meterSource: (() -> WorkMeter?)? = null,
-) {
+) : WatchedLiteralPool(LEARNED_INITIAL_LITERAL_CAPACITY, MAX_DENSE_CLAUSE_LITERAL, initialDense = 0) {
     private val midLbd = maxOf(glueLbd, DEFAULT_MID_LBD)
 
     // Each clause entry in literalPool is stored as [length, clauseId, lit_0, ..., lit_{length-1}];
     // clauseStart[id] points to lit_0. The 2-int header allows resumable in-place left-to-right arena compaction.
-    private var literalPool = IntArray(LEARNED_INITIAL_LITERAL_CAPACITY)
     private var literalSize = 0
 
     private var clauseStart = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY)
@@ -42,18 +40,17 @@ internal class FlatLearnedClauseStore(
     private var bucketNext = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY) { -1 }
     private var bucketOfClause = IntArray(LEARNED_INITIAL_CLAUSE_CAPACITY) { -1 }
 
-    // Watched-literal postings storing packed (blocker: Int, binaryFlag + clauseId: Int) entries.
-    private var denseWatches: Array<LongArrayList?> = emptyArray()
-    private var sparseWatches: MutableIntObjectMap<LongArrayList>? = null
-
     private val unitClauses = IntArrayList()
     private val freeClauseIds = IntArrayList()
 
-    // Permanent non-unit clauses with a trail-synchronized cursor so unassignedPermanentLiteral is amortized O(1).
+    // Permanent non-unit clauses with a witness-level-tracked cursor so unassignedPermanentLiteral is amortized O(1).
+    // Root-satisfied clauses leave the active scan list; non-root witnesses push strict prefix maxima of their
+    // witness level onto the rewind stack so backtracking rewinds only to the first affected clause.
     private val permanentClauses = IntArrayList()
     private val permanentWitness = IntArrayList()
     private var permanentCursor = 0
-    private val permanentCursorAtLevel = IntArrayList().apply { add(0) }
+    private val permanentRewindLevel = IntArrayList()
+    private val permanentRewindCursor = IntArrayList()
 
     // Reusable scratch for O(k) LBD recomputation and clause equality checks.
     private var lbdStamps = IntArray(0)
@@ -153,9 +150,17 @@ internal class FlatLearnedClauseStore(
     }
 
     fun explanationOf(id: Int): SearchExplanation {
+        chargeExplanation(id)
+        return copyExplanation(id)
+    }
+
+    fun chargeExplanation(id: Int) {
+        activeMeter()?.charge(clauseLength[id].toLong() + 4L)
+    }
+
+    fun copyExplanation(id: Int): SearchExplanation {
         val start = clauseStart[id]
         val len = clauseLength[id]
-        activeMeter()?.charge(len.toLong() + 4L)
         return SearchExplanation(literalPool.copyOfRange(start, start + len))
     }
 
@@ -253,16 +258,14 @@ internal class FlatLearnedClauseStore(
 
     fun beginUseWindow(): Long = useEpoch++
 
-    fun onEnterLevel() {
-        permanentCursorAtLevel.add(permanentCursor)
-    }
-
     fun onRetraction(decisionLevel: Int) {
-        if (decisionLevel + 1 < permanentCursorAtLevel.size) {
-            val saved = permanentCursorAtLevel[decisionLevel + 1]
-            if (saved < permanentCursor) permanentCursor = saved
-            permanentCursorAtLevel.truncateTo(decisionLevel + 1)
+        var top = permanentRewindLevel.size - 1
+        while (top >= 0 && permanentRewindLevel[top] > decisionLevel) {
+            permanentCursor = permanentRewindCursor[top]
+            top--
         }
+        permanentRewindLevel.truncateTo(top + 1)
+        permanentRewindCursor.truncateTo(top + 1)
     }
 
     fun isProtected(id: Int): Boolean = isRetired(id) || isPermanent(id) || clauseLength[id] == 1 ||
@@ -316,7 +319,8 @@ internal class FlatLearnedClauseStore(
         permanentClauses.clear()
         permanentWitness.clear()
         permanentCursor = 0
-        for (i in 0 until permanentCursorAtLevel.size) permanentCursorAtLevel[i] = 0
+        permanentRewindLevel.clear()
+        permanentRewindCursor.clear()
         freeClauseIds.clear()
         for (i in denseWatches.indices) denseWatches[i]?.clear()
         sparseWatches?.clear()
@@ -402,7 +406,7 @@ internal class FlatLearnedClauseStore(
         val len = clauseLength[id]
         val end = start + len
         meter?.charge(4L)
-        orderWatches(start, end, host, meter)
+        orderWatches(start, end, host) { meter?.charge(it) }
         val l0 = literalPool[start]
         if (len == 1) {
             clauseFlags[id] = (clauseFlags[id].toInt() or FLAG_ATTACHED).toByte()
@@ -424,8 +428,8 @@ internal class FlatLearnedClauseStore(
         }
         val l1 = literalPool[start + 1]
         val binary = len == 2
-        addWatch(l0, blocker = l1, clauseId = id, binary = binary, meter = meter)
-        addWatch(l1, blocker = l0, clauseId = id, binary = binary, meter = meter)
+        postWatch(l0, blocker = l1, clauseId = id, binary = binary, meter = meter)
+        postWatch(l1, blocker = l0, clauseId = id, binary = binary, meter = meter)
         clauseFlags[id] = (clauseFlags[id].toInt() or FLAG_ATTACHED).toByte()
         val truth0 = host.truth(l0)
         if (truth0 == true) return ComponentResult.Consistent
@@ -434,7 +438,7 @@ internal class FlatLearnedClauseStore(
         return imply(id, l0, host)
     }
 
-    fun recheck(id: Int, host: ClauseWatchHost): ComponentResult {
+    fun recheck(id: Int, host: ClauseWatchHost, preserveReason: ((Int) -> Unit)? = null): ComponentResult {
         if (isRetired(id)) return ComponentResult.Consistent
         if (!isAttached(id)) return attach(id, host)
         val meter = activeMeter()
@@ -453,18 +457,24 @@ internal class FlatLearnedClauseStore(
         val old0 = literalPool[start]
         val old1 = literalPool[start + 1]
         if (host.truth(old0) != false && host.truth(old1) != false) {
+            meter?.charge(1L)
             watchVisits++
             return ComponentResult.Consistent
         }
+        // Re-learning can reorder the literals of a pinned reason before its first read.
+        if (clauseReasonCount[id] > 0 && preserveReason != null) {
+            val implied = if (host.truth(old0) == true) old0 else old1
+            preserveReason(implied ushr 1)
+        }
         // Restore the two-watched-literal invariant when backtracking or re-learning left a falsified watch.
-        orderWatches(start, start + len, host, meter)
+        orderWatches(start, start + len, host) { meter?.charge(it) }
         val new0 = literalPool[start]
         val new1 = literalPool[start + 1]
         if (len > 2 && !((new0 == old0 && new1 == old1) || (new0 == old1 && new1 == old0))) {
             removeWatch(old0, id)
             removeWatch(old1, id)
-            addWatch(new0, blocker = new1, clauseId = id, binary = false, meter = meter)
-            addWatch(new1, blocker = new0, clauseId = id, binary = false, meter = meter)
+            postWatch(new0, blocker = new1, clauseId = id, binary = false, meter = meter)
+            postWatch(new1, blocker = new0, clauseId = id, binary = false, meter = meter)
         }
         watchVisits++
         val truth0 = host.truth(new0)
@@ -505,61 +515,25 @@ internal class FlatLearnedClauseStore(
         val meter = activeMeter()
         meter?.charge(1L)
         val watching = watchesOf(falsified) ?: return ComponentResult.Consistent
-        var source = 0
-        var target = 0
-        var outcome: ComponentResult = ComponentResult.Consistent
-        while (source < watching.size) {
-            val entry = watching[source++]
-            val id = watchClauseId(entry)
-            if (isRetired(id)) continue
-            meter?.charge(1L)
-            watchVisits++
-            val blocker = watchBlocker(entry)
-            val blockerTruth = trail.literalTruth(blocker)
-            if (blockerTruth == 1) {
-                watching[target++] = entry
-                continue
-            }
-            if (watchIsBinary(entry)) {
-                watching[target++] = entry
-                outcome = if (blockerTruth == 0) conflict(id, host) else imply(id, blocker, host)
-                if (outcome !is ComponentResult.Consistent) break
-                continue
-            }
-            val start = clauseStart[id]
-            val end = start + clauseLength[id]
-            if (literalPool[start] == falsified) {
-                literalPool[start] = literalPool[start + 1]
-                literalPool[start + 1] = falsified
-            }
-            val other = literalPool[start]
-            val otherTruth = if (other == blocker) blockerTruth else trail.literalTruth(other)
-            if (otherTruth == 1) {
-                watching[target++] = packWatch(other, id, binary = false)
-                continue
-            }
-            var replacement = -1
-            for (pos in start + 2 until end) {
-                meter?.charge(1L)
-                if (!trail.isFalseLiteral(literalPool[pos])) {
-                    replacement = pos
-                    break
+        val outcome = propagateWatches(
+            falsified, watching,
+            admit = { entry ->
+                val live = !isRetired(watchClause(entry))
+                if (live) {
+                    meter?.charge(1L)
+                    watchVisits++
                 }
-            }
-            if (replacement >= 0) {
-                val moved = literalPool[replacement]
-                literalPool[start + 1] = moved
-                literalPool[replacement] = falsified
-                addWatch(moved, blocker = other, clauseId = id, binary = false, meter = meter)
-                continue
-            }
-            watching[target++] = packWatch(other, id, binary = false)
-            outcome = if (otherTruth == 0) conflict(id, host) else imply(id, other, host)
-            if (outcome !is ComponentResult.Consistent) break
-        }
-        while (source < watching.size) watching[target++] = watching[source++]
-        watching.truncateTo(target)
-        if (target == 0 && (falsified < 0 || falsified >= MAX_DENSE_CLAUSE_LITERAL)) {
+                live
+            },
+            truth = { trail.literalTruth(it) },
+            isFalse = { trail.isFalseLiteral(it) },
+            charge = { meter?.charge(it) },
+            startOf = { clauseStart[it] },
+            endOf = { id, start -> start + clauseLength[id] },
+            imply = { id, literal -> imply(id, literal, host) },
+            conflict = { id -> conflict(id, host) },
+        )
+        if (watching.size == 0 && (falsified < 0 || falsified >= MAX_DENSE_CLAUSE_LITERAL)) {
             sparseWatches?.remove(falsified)
         }
         return outcome
@@ -614,64 +588,103 @@ internal class FlatLearnedClauseStore(
         return if (level0 > level1) level0 else 0
     }
 
-    // Amortized O(1) scan of unsatisfied permanent lemmas using a trail-synchronized cursor and per-clause witness.
-    fun unassignedPermanentLiteral(host: ClauseWatchHost): Int {
+    // Amortized O(1) scan of unsatisfied permanent lemmas using a witness-level cursor and per-clause witness.
+    // Returns a literal >= 0, [PERMANENT_SCAN_NONE] when all are satisfied, or [PERMANENT_SCAN_CANCELLED] on stop.
+    fun unassignedPermanentLiteral(
+        host: ClauseWatchHost,
+        cancelled: () -> Boolean = { false },
+    ): Int {
         val meter = activeMeter()
         var scan = permanentCursor
-        val count = permanentClauses.size
+        var count = permanentClauses.size
+        var steps = 0
         while (scan < count) {
+            if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return PERMANENT_SCAN_CANCELLED
+            meter?.charge(1L)
             val id = permanentClauses[scan]
             if (isRetired(id) || clauseLength[id] < 2) {
-                if (scan == permanentCursor) permanentCursor++
-                scan++
+                count = dropPermanentAt(scan, count)
                 continue
             }
-            val witness = permanentWitness[scan]
-            if (witness >= 0 && host.truth(witness) == true) {
-                if (scan == permanentCursor) permanentCursor++
-                scan++
+            val fastWitness = fastPermanentWitness(scan, id, host)
+            if (fastWitness >= 0) {
+                val level = host.levelOf(fastWitness)
+                if (level == 0) {
+                    count = dropPermanentAt(scan, count)
+                } else {
+                    permanentWitness[scan] = fastWitness
+                    advancePermanentCursor(scan, level)
+                    scan++
+                }
                 continue
             }
             val start = clauseStart[id]
             val end = start + clauseLength[id]
-            val l0 = literalPool[start]
-            if (host.truth(l0) == true) {
-                permanentWitness[scan] = l0
-                if (scan == permanentCursor) permanentCursor++
-                scan++
-                continue
+            var witness = -1
+            var unassigned = when {
+                host.truth(literalPool[start]) == null -> literalPool[start]
+                host.truth(literalPool[start + 1]) == null -> literalPool[start + 1]
+                else -> -1
             }
-            val l1 = literalPool[start + 1]
-            if (host.truth(l1) == true) {
-                permanentWitness[scan] = l1
-                if (scan == permanentCursor) permanentCursor++
-                scan++
-                continue
-            }
-            var satisfied = false
-            var unassigned = -1
-            for (pos in start until end) {
+            for (pos in start + 2 until end) {
+                if ((steps++ and SEARCH_SCAN_POLL_MASK) == 0 && cancelled()) return PERMANENT_SCAN_CANCELLED
                 meter?.charge(1L)
                 val lit = literalPool[pos]
                 when (host.truth(lit)) {
                     true -> {
-                        permanentWitness[scan] = lit
-                        satisfied = true
+                        witness = lit
                         break
                     }
                     null -> if (unassigned < 0) unassigned = lit
                     false -> Unit
                 }
             }
-            if (satisfied) {
-                if (scan == permanentCursor) permanentCursor++
-                scan++
+            if (witness >= 0) {
+                val level = host.levelOf(witness)
+                if (level == 0) {
+                    count = dropPermanentAt(scan, count)
+                } else {
+                    permanentWitness[scan] = witness
+                    advancePermanentCursor(scan, level)
+                    scan++
+                }
                 continue
             }
             if (unassigned >= 0) return unassigned
             scan++
         }
-        return -1
+        return PERMANENT_SCAN_NONE
+    }
+
+    private fun fastPermanentWitness(scan: Int, id: Int, host: ClauseWatchHost): Int {
+        val cached = permanentWitness[scan]
+        if (cached >= 0 && host.truth(cached) == true) return cached
+        val start = clauseStart[id]
+        val l0 = literalPool[start]
+        if (host.truth(l0) == true) return l0
+        val l1 = literalPool[start + 1]
+        return if (host.truth(l1) == true) l1 else -1
+    }
+
+    private fun dropPermanentAt(scan: Int, count: Int): Int {
+        val last = count - 1
+        if (scan != last) {
+            permanentClauses[scan] = permanentClauses[last]
+            permanentWitness[scan] = permanentWitness[last]
+        }
+        permanentClauses.truncateTo(last)
+        permanentWitness.truncateTo(last)
+        return last
+    }
+
+    private fun advancePermanentCursor(scan: Int, witnessLevel: Int) {
+        if (scan != permanentCursor) return
+        val top = permanentRewindLevel.size - 1
+        if (top < 0 || witnessLevel > permanentRewindLevel[top]) {
+            permanentRewindLevel.add(witnessLevel)
+            permanentRewindCursor.add(permanentCursor)
+        }
+        permanentCursor++
     }
 
     fun shouldReclaim(): Boolean = reclaimActive ||
@@ -752,7 +765,7 @@ internal class FlatLearnedClauseStore(
         try {
             while (source < list.size) {
                 val entry = list[source++]
-                if (isRetired(watchClauseId(entry))) {
+                if (isRetired(watchClause(entry))) {
                     budget.pay(1L, scratchBytes)
                     continue
                 }
@@ -824,25 +837,9 @@ internal class FlatLearnedClauseStore(
         return distinct
     }
 
-    private fun watchesOf(literal: Int): LongArrayList? {
-        if (literal in denseWatches.indices) return denseWatches[literal]
-        return if (literal >= MAX_DENSE_CLAUSE_LITERAL || literal < 0) sparseWatches?.get(literal) else null
-    }
-
-    private fun addWatch(literal: Int, blocker: Int, clauseId: Int, binary: Boolean, meter: WorkMeter?) {
+    private fun postWatch(literal: Int, blocker: Int, clauseId: Int, binary: Boolean, meter: WorkMeter?) {
         meter?.charge(2L)
-        val list = if (literal in 0 until MAX_DENSE_CLAUSE_LITERAL) {
-            if (literal >= denseWatches.size) {
-                val nextSize = maxOf(literal + 1, denseWatches.size * 2, LEARNED_INITIAL_WATCH_TABLE_SIZE)
-                    .coerceAtMost(MAX_DENSE_CLAUSE_LITERAL)
-                denseWatches = denseWatches.copyOf(nextSize)
-            }
-            denseWatches[literal] ?: LongArrayList(INITIAL_WATCH_CAPACITY).also { denseWatches[literal] = it }
-        } else {
-            val sparse = sparseWatches ?: MutableIntObjectMap<LongArrayList>().also { sparseWatches = it }
-            sparse.getOrPut(literal) { LongArrayList(INITIAL_WATCH_CAPACITY) }
-        }
-        list.add(packWatch(blocker, clauseId, binary))
+        addWatch(literal, blocker, clauseId, binary)
     }
 
     private fun removeWatch(literal: Int, clauseId: Int) {
@@ -850,7 +847,7 @@ internal class FlatLearnedClauseStore(
         var write = 0
         for (i in 0 until list.size) {
             val entry = list[i]
-            if (watchClauseId(entry) != clauseId) list[write++] = entry
+            if (watchClause(entry) != clauseId) list[write++] = entry
         }
         list.truncateTo(write)
         if (write == 0 && (literal < 0 || literal >= MAX_DENSE_CLAUSE_LITERAL)) {
@@ -940,31 +937,6 @@ internal class FlatLearnedClauseStore(
         linkBucket(id, target)
     }
 
-    private fun orderWatches(start: Int, end: Int, host: ClauseWatchHost, meter: WorkMeter?) {
-        val slots = minOf(2, end - start)
-        for (slot in 0 until slots) {
-            var best = start + slot
-            var bestRank = watchRank(literalPool[best], host)
-            for (candidate in start + slot + 1 until end) {
-                meter?.charge(1L)
-                val rank = watchRank(literalPool[candidate], host)
-                if (rank > bestRank) {
-                    best = candidate
-                    bestRank = rank
-                }
-            }
-            val swapped = literalPool[start + slot]
-            literalPool[start + slot] = literalPool[best]
-            literalPool[best] = swapped
-        }
-    }
-
-    private fun watchRank(literal: Int, host: ClauseWatchHost): Int = when (host.truth(literal)) {
-        true -> Int.MAX_VALUE
-        null -> Int.MAX_VALUE - 1
-        false -> host.levelOf(literal)
-    }
-
     private fun sameLiterals(id: Int, right: IntArray, meter: WorkMeter?): Boolean {
         val start = clauseStart[id]
         val len = clauseLength[id]
@@ -1051,16 +1023,6 @@ internal class FlatLearnedClauseStore(
         bucketOfClause = bucketOfClause.copyOf(next).also { it.fill(-1, old, next) }
     }
 
-    private fun ensureLiteralCapacity(required: Int) {
-        if (required <= literalPool.size) return
-        var next = literalPool.size
-        while (next < required) {
-            val doubled = next * 2
-            next = if (doubled > next) doubled else required
-        }
-        literalPool = literalPool.copyOf(next)
-    }
-
     private fun mix(value: Int): Int {
         var mixed = value xor (value ushr 16)
         mixed *= -2048144789
@@ -1069,45 +1031,38 @@ internal class FlatLearnedClauseStore(
         return mixed xor (mixed ushr 16)
     }
 
-    private companion object {
-        const val LITERAL_HEADER_INTS = 2
+    internal companion object {
+        const val PERMANENT_SCAN_NONE = -1
+        const val PERMANENT_SCAN_CANCELLED = Int.MIN_VALUE
 
-        const val TIER_CORE: Byte = 0
-        const val TIER_MID_USED: Byte = 1
-        const val TIER_MID_IDLE: Byte = 2
-        const val TIER_LOCAL: Byte = 3
+        private const val LITERAL_HEADER_INTS = 2
 
-        const val BAND_MID_USED = 0
-        const val BAND_MID_IDLE = 1
-        const val BAND_LOCAL = 2
-        const val NUM_BUCKETS = 3 * MAX_TRACKED_LBD
+        private const val TIER_CORE: Byte = 0
+        private const val TIER_MID_USED: Byte = 1
+        private const val TIER_MID_IDLE: Byte = 2
+        private const val TIER_LOCAL: Byte = 3
 
-        const val FLAG_RETIRED = 1
-        const val FLAG_PERMANENT = 2
-        const val FLAG_ATTACHED = 4
-        const val FLAG_PENDING_ATTACH = 8
-        const val FLAG_PENDING_RECHECK = 16
-        const val FLAG_ASSERTED = 32
-        const val FLAG_CONSUMED = 64
-        const val FLAG_FREED = 128
+        private const val BAND_MID_USED = 0
+        private const val BAND_MID_IDLE = 1
+        private const val BAND_LOCAL = 2
+        private const val NUM_BUCKETS = 3 * MAX_TRACKED_LBD
 
-        const val RECLAIM_IDLE = 0
-        const val RECLAIM_SWEEP_WATCHES = 1
-        const val RECLAIM_COLLECT_IDS = 2
-        const val RECLAIM_SLIDE_LITERALS = 3
+        private const val FLAG_RETIRED = 1
+        private const val FLAG_PERMANENT = 2
+        private const val FLAG_ATTACHED = 4
+        private const val FLAG_PENDING_ATTACH = 8
+        private const val FLAG_PENDING_RECHECK = 16
+        private const val FLAG_ASSERTED = 32
+        private const val FLAG_CONSUMED = 64
+        private const val FLAG_FREED = 128
 
-        const val EXISTING_BIT = Int.MIN_VALUE
-        const val BINARY_WATCH_BIT = Int.MIN_VALUE
-        const val CLAUSE_ID_MASK = Int.MAX_VALUE
+        private const val RECLAIM_IDLE = 0
+        private const val RECLAIM_SWEEP_WATCHES = 1
+        private const val RECLAIM_COLLECT_IDS = 2
+        private const val RECLAIM_SLIDE_LITERALS = 3
 
-        fun packWatch(blocker: Int, clauseId: Int, binary: Boolean): Long {
-            val low = if (binary) clauseId or BINARY_WATCH_BIT else clauseId
-            return (blocker.toLong() shl 32) or (low.toLong() and 0xFFFF_FFFFL)
-        }
-
-        fun watchBlocker(entry: Long): Int = (entry ushr 32).toInt()
-        fun watchClauseId(entry: Long): Int = entry.toInt() and CLAUSE_ID_MASK
-        fun watchIsBinary(entry: Long): Boolean = entry.toInt() < 0
+        private const val EXISTING_BIT = Int.MIN_VALUE
+        private const val CLAUSE_ID_MASK = Int.MAX_VALUE
     }
 }
 

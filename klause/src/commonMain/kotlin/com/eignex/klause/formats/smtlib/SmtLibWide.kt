@@ -71,6 +71,3 @@ internal fun Compiler.Builder.wideAbsTerm(x: WideLinComb): IntComb {
         WideAffineInt(output.coeffs, output.constant)))
     return y
 }
-
-internal fun Compiler.Builder.wideDivModTerm(a: IntComb, b: IntComb, quotient: Boolean): IntComb =
-    retainedEuclideanDivMod(a, b, quotient)

@@ -25,7 +25,6 @@ import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
-import kotlin.math.sqrt
 
 // Affine representation of `x_a * x_b = sign * x[wCol] + ca * x_a + cb * x_b + c0` with `a <= b`.
 internal class RltProductRep(
@@ -298,113 +297,76 @@ internal class RltCutSeparator : CutSeparator {
 
         val rows = ArrayList<RltLinearRow>()
         val merged = MutableIntLongMap()
+        var bound = 0L
 
-        fun emitRow(rhs: Long, flip: Boolean) {
+        fun startRow(rhs: Long) {
+            merged.clear()
+            bound = rhs
+        }
+
+        fun addTerm(rawCol: Int, weight: Long): Boolean {
+            if (rawCol < 0) return false
+            val col = canonical[rawCol]
+            val next = addExact(merged.getOrDefault(col, 0L), weight)
+            if (next == 0L) merged.remove(col) else merged.put(col, next)
+            return true
+        }
+
+        fun addLiteral(lit: Int, weight: Long): Boolean {
+            val rawCol = relaxation.boolColOf.getOrElse(Lit.variable(lit)) { -1 }
+            if (Lit.isPositive(lit)) return addTerm(rawCol, weight)
+            bound = subExact(bound, weight)
+            return addTerm(rawCol, mulExact(-1L, weight))
+        }
+
+        fun emitRow(flip: Boolean) {
             if (merged.size < 2) return
             val cols = IntArray(merged.size)
             var out = 0
             merged.forEach { c, _ -> cols[out++] = c }
             cols.sort()
-            val longs = LongArray(cols.size)
-            val dbls = DoubleArray(cols.size)
-            val effectiveRhs = try {
-                if (flip) mulExact(-1L, rhs) else rhs
-            } catch (_: CheckedLongOverflowException) {
-                return
-            }
-            for (i in cols.indices) {
-                val raw = merged.getOrDefault(cols[i], 0L)
-                val v = try {
-                    if (flip) mulExact(-1L, raw) else raw
-                } catch (_: CheckedLongOverflowException) {
-                    return
-                }
-                longs[i] = v
-                dbls[i] = v.toDouble()
+            val rhs = if (flip) mulExact(-1L, bound) else bound
+            val coeffs = LongArray(cols.size) {
+                val raw = merged.getOrDefault(cols[it], 0L)
+                if (flip) mulExact(-1L, raw) else raw
             }
             rows.add(
                 RltLinearRow(
                     cols = cols,
-                    coeffs = dbls,
-                    rhs = effectiveRhs.toDouble(),
-                    intCoeffs = longs,
-                    intRhs = effectiveRhs,
+                    coeffs = DoubleArray(cols.size) { coeffs[it].toDouble() },
+                    rhs = rhs.toDouble(),
+                    intCoeffs = coeffs,
+                    intRhs = rhs,
                 ),
             )
         }
 
         for (factor in problem.factors) {
-            if (factor is Linear && factor.isUnconditional && factor.isSingleComparison &&
-                factor.realVars.isEmpty() && !factor.hasRealStorage && factor.size >= 2
-            ) {
-                val constants = factor.integerConstants ?: continue
-                merged.clear()
-                var rhs = constants.bound
-                var idx = 0
-                var ok = true
-                try {
-                    for (lit in factor.boolLits) {
-                        val rawCol = relaxation.boolColOf.getOrElse(Lit.variable(lit)) { -1 }
-                        if (rawCol < 0) {
-                            ok = false
-                            break
-                        }
-                        val col = canonical[rawCol]
-                        val w = constants.coeff(idx++)
-                        val signedW = if (Lit.isPositive(lit)) w else {
-                            rhs = subExact(rhs, w)
-                            mulExact(-1L, w)
-                        }
-                        val next = addExact(merged.getOrDefault(col, 0L), signedW)
-                        if (next == 0L) merged.remove(col) else merged.put(col, next)
+            try {
+                if (factor is Linear && factor.isUnconditional && factor.isSingleComparison &&
+                    factor.realVars.isEmpty() && !factor.hasRealStorage && factor.size >= 2
+                ) {
+                    val constants = factor.integerConstants ?: continue
+                    startRow(constants.bound)
+                    var k = 0
+                    if (!factor.boolLits.all { addLiteral(it, constants.coeff(k++)) }) continue
+                    val complete = factor.vars.all { v ->
+                        addTerm(relaxation.intColOf.getOrElse(v) { -1 }, constants.coeff(k++))
                     }
-                    if (!ok) continue
-                    for (v in factor.vars) {
-                        val rawCol = relaxation.intColOf.getOrElse(v) { -1 }
-                        if (rawCol < 0) {
-                            ok = false
-                            break
-                        }
-                        val col = canonical[rawCol]
-                        val w = constants.coeff(idx++)
-                        val next = addExact(merged.getOrDefault(col, 0L), w)
-                        if (next == 0L) merged.remove(col) else merged.put(col, next)
-                    }
-                } catch (_: CheckedLongOverflowException) {
-                    ok = false
+                    if (!complete) continue
+                    if (factor.op == LinearOp.LE || factor.op == LinearOp.EQ) emitRow(flip = false)
+                    if (factor.op == LinearOp.GE || factor.op == LinearOp.EQ) emitRow(flip = true)
+                } else if (factor is PseudoBoolean && permitsLongPseudoBoolean(factor.constants) &&
+                    factor.literals.size >= 2
+                ) {
+                    startRow(factor.bound)
+                    var k = 0
+                    if (!factor.literals.all { addLiteral(it, factor.weights[k++]) }) continue
+                    if (factor.op == PbOp.LE || factor.op == PbOp.EQ) emitRow(flip = false)
+                    if (factor.op == PbOp.GE || factor.op == PbOp.EQ) emitRow(flip = true)
                 }
-                if (!ok) continue
-                if (factor.op == LinearOp.LE || factor.op == LinearOp.EQ) emitRow(rhs, flip = false)
-                if (factor.op == LinearOp.GE || factor.op == LinearOp.EQ) emitRow(rhs, flip = true)
-            } else if (factor is PseudoBoolean && permitsLongPseudoBoolean(factor.constants) &&
-                factor.literals.size >= 2
-            ) {
-                merged.clear()
-                var rhs = factor.bound
-                var ok = true
-                try {
-                    for (i in factor.literals.indices) {
-                        val lit = factor.literals[i]
-                        val rawCol = relaxation.boolColOf.getOrElse(Lit.variable(lit)) { -1 }
-                        if (rawCol < 0) {
-                            ok = false
-                            break
-                        }
-                        val col = canonical[rawCol]
-                        val w = factor.weights[i]
-                        val signedW = if (Lit.isPositive(lit)) w else {
-                            rhs = subExact(rhs, w)
-                            mulExact(-1L, w)
-                        }
-                        val next = addExact(merged.getOrDefault(col, 0L), signedW)
-                        if (next == 0L) merged.remove(col) else merged.put(col, next)
-                    }
-                } catch (_: CheckedLongOverflowException) {
-                    ok = false
-                }
-                if (!ok) continue
-                if (factor.op == PbOp.LE || factor.op == PbOp.EQ) emitRow(rhs, flip = false)
-                if (factor.op == PbOp.GE || factor.op == PbOp.EQ) emitRow(rhs, flip = true)
+            } catch (_: CheckedLongOverflowException) {
+                // A direction whose integers overflow has no row.
             }
         }
         if (rows.isEmpty()) return null
@@ -424,30 +386,5 @@ internal class RltCutSeparator : CutSeparator {
 
 private fun rltPairKey(a: Int, b: Int): Long = (a.toLong() shl 32) or (b.toLong() and 0xFFFF_FFFFL)
 
-private fun rltCutCosine(a: RltCut, b: RltCut): Double {
-    var i = 0
-    var j = 0
-    var dot = 0.0
-    var normA = 0.0
-    var normB = 0.0
-    val ac = a.columns
-    val av = a.coefficients
-    val bc = b.columns
-    val bv = b.coefficients
-    for (k in av.indices) normA += av[k] * av[k]
-    for (k in bv.indices) normB += bv[k] * bv[k]
-    val denom = sqrt(normA * normB)
-    if (denom <= 0.0) return 0.0
-    while (i < ac.size && j < bc.size) {
-        when {
-            ac[i] < bc[j] -> i++
-            bc[j] < ac[i] -> j++
-            else -> {
-                dot += av[i] * bv[j]
-                i++
-                j++
-            }
-        }
-    }
-    return dot / denom
-}
+private fun rltCutCosine(a: RltCut, b: RltCut): Double =
+    sparseCosine(a.columns, b.columns, { a.coefficients[it] }, { b.coefficients[it] })

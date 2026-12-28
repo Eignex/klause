@@ -43,53 +43,35 @@ internal fun runCli(args: Array<String>): Int = try {
     run(args)
     EXIT_OK
 } catch (e: PrintHelpMessage) {
-    val text = e.context?.command?.getFormattedHelp(e).orEmpty()
-    if (e.statusCode == 0 && args.isNotEmpty()) {
-        println(text)
-        EXIT_OK
-    } else {
-        printErrorLine(text)
-        EXIT_ERROR
-    }
+    finish(e.context?.command?.getFormattedHelp(e).orEmpty(), succeeded = e.statusCode == 0 && args.isNotEmpty())
 } catch (e: PrintMessage) {
-    val text = e.message.orEmpty()
-    if (e.statusCode == 0) {
-        println(text)
-        EXIT_OK
-    } else {
-        printErrorLine(text)
-        EXIT_ERROR
-    }
+    finish(e.message.orEmpty(), succeeded = e.statusCode == 0)
 } catch (e: UsageError) {
-    val text = e.context?.command?.getFormattedHelp(e) ?: "$CLI_NAME: ${e.message.orEmpty()}"
-    printErrorLine(text)
-    EXIT_ERROR
+    finish(e.context?.command?.getFormattedHelp(e) ?: "$CLI_NAME: ${e.message.orEmpty()}")
 } catch (e: CliktError) {
-    printErrorLine("$CLI_NAME: ${e.message.orEmpty()}")
-    EXIT_ERROR
+    finish("$CLI_NAME: ${e.message.orEmpty()}")
 } catch (e: CliUsageException) {
-    printErrorLine("$CLI_NAME: ${e.message}")
-    EXIT_ERROR
+    finish("$CLI_NAME: ${e.message}")
 } catch (e: CliIoException) {
-    printErrorLine("$CLI_NAME: ${e.message}")
-    EXIT_ERROR
+    finish("$CLI_NAME: ${e.message}")
 } catch (e: PipelineConfigException) {
-    printErrorLine("$CLI_NAME: ${e.message}")
-    EXIT_ERROR
+    finish("$CLI_NAME: ${e.message}")
 } catch (e: FormatException) {
     // A user error, not a crash; the message already carries its `klause <format>:` prefix.
-    printErrorLine(e.message.orEmpty())
-    EXIT_ERROR
+    finish(e.message.orEmpty())
 } catch (e: MpsLoweringException) {
-    printErrorLine("klause ${e.message.orEmpty()}")
-    EXIT_ERROR
+    finish("klause ${e.message.orEmpty()}")
 } catch (e: UnsoundnessException) {
     printErrorLine("$CLI_NAME: UNSOUND: ${e.message}")
     printErrorLine(e.stackTraceToString())
     EXIT_UNSOUND
 } catch (e: IllegalArgumentException) {
-    printErrorLine("$CLI_NAME: ${e.message}")
-    EXIT_ERROR
+    finish("$CLI_NAME: ${e.message}")
+}
+
+private fun finish(text: String, succeeded: Boolean = false): Int {
+    if (succeeded) println(text) else printErrorLine(text)
+    return if (succeeded) EXIT_OK else EXIT_ERROR
 }
 
 private fun run(args: Array<String>) {

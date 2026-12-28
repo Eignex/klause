@@ -1793,4 +1793,47 @@ class BnbEngineTest {
             assertEquals(-7.0, requireNotNull(childOpt).objective, 1e-6)
         }
     }
+
+    @Test
+    fun `reliability brancher scales probe budget from non root iterations rather than root lp iterations`() {
+        val store = PseudocostStore(reliabilityThreshold = 4)
+        var probeCalls = 0
+        val adapter = object : IntegerNodeAdapter(numColumns = 2, upper = 1.0) {
+            override fun relaxation(node: BnbNode): BnbNodeLpResult = error("unused")
+            override fun check(node: BnbNode, result: BnbNodeLpResult.Optimal): BnbIncumbentCheck = error("unused")
+            override fun children(node: BnbNode): List<BnbBranchChild> = emptyList()
+            override fun probeColumn(
+                node: BnbNode,
+                result: BnbNodeLpResult.Optimal,
+                column: Int,
+                floorValue: Long,
+                iterationLimit: Int,
+                stop: ExecutionControl,
+            ): BnbProbeResult {
+                probeCalls++
+                return BnbProbeResult(
+                    down = BnbProbeSide(objective = result.objective + 1.0, infeasible = false, iterations = 10),
+                    up = BnbProbeSide(objective = result.objective + 1.0, infeasible = false, iterations = 10),
+                )
+            }
+        }
+        val config = BnbConfig(initialProbeIterations = 100L, probeIterationRatio = 0.5)
+        // Root LP alone had 10,000 iterations while non-root iterations are 0; initial budget (100) is spent.
+        val stats = BnbStats().apply {
+            totalLpIterations = 10_000L
+            nonRootLpIterations = 0L
+            probeLpIterations = 100L
+        }
+        val split = assertIs<BranchSelection.Split>(
+            ReliabilityBrancher(store, config).select(
+                rootNode(bound = 0.0),
+                BnbLpPoint(adapter, relaxationOptimum(0.0, doubleArrayOf(0.5, 0.5))),
+                adapter,
+                stats,
+                ExecutionControl.Never,
+            ),
+        )
+        assertEquals(0, probeCalls)
+        assertEquals(BnbBranchSource.FALLBACK, split.source)
+    }
 }

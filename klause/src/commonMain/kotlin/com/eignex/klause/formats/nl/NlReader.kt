@@ -694,7 +694,7 @@ internal class NlLowerer(
             val defined = common[term.column]
             val sign = if (defined == null) positiveZero else defined.negativeZero
             val operand = NlExpressionValue.Number(column, negativeZero = sign)
-            val fraction = BigFraction.of(term.coefficient.numerator, term.coefficient.denominator)
+            val fraction = term.coefficient.fraction()
             val coefficient = NlExpressionValue.Number(
                 constant(fraction),
                 negativeZero = PolynomialRealFormula.Constant(term.column in negativeCoefficients),
@@ -712,6 +712,6 @@ private fun NlComplementarity.validate(declaration: LinearSourceVariable) {
     }
 }
 
-private fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)
+internal fun BigFraction.semantic(): SemanticRational = SemanticRational.of(num, den)
 
 private fun nlFormatError(message: String): Nothing = throw AmplNlFormatException(message)

@@ -5,9 +5,10 @@ import com.eignex.klause.factor.global.internals.ReginGraphScratch
 import com.eignex.klause.factor.global.internals.ReginReachability
 import com.eignex.klause.factor.global.internals.computeBoundsAllDifferent
 import com.eignex.klause.factor.global.internals.fixedHallReason
+import com.eignex.klause.factor.global.internals.forEachMatchedArc
+import com.eignex.klause.factor.global.internals.reginHallViolator
 import com.eignex.klause.factor.global.internals.reginHopcroftKarp
 import com.eignex.klause.factor.global.internals.reginTarjanScc
-import com.eignex.klause.factor.global.internals.reginTryAugment
 import com.eignex.klause.factor.global.internals.retainMatchingRows
 import com.eignex.klause.factor.global.internals.withHallScratch
 import com.eignex.klause.ir.IntDomain
@@ -26,7 +27,6 @@ import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.lazyReasonSlots
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.arrays.emptyLongArray
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
@@ -342,15 +342,7 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
             }
         }
         if (!reginHopcroftKarp(n, values, matchVar, matchVal, scratch.distance, scratch.queue)) {
-            val first = matchVar.indexOf(-1)
-            val visited = BooleanArray(count)
-            reginTryAugment(first, values, matchVar, matchVal, visited)
-            val hall = IntArrayList()
-            hall.add(first)
-            for (id in visited.indices) {
-                if (visited[id] && matchVal[id] >= 0) hall.add(matchVal[id])
-            }
-            return fail(state, hall.toIntArray(), hall = true)
+            return fail(state, reginHallViolator(values, matchVar, matchVal), hall = true)
         }
         val total = n + count
         val graph = if (total <= RETAINED_AFFINE_GRAPH_NODES) {
@@ -359,13 +351,9 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
             ReginGraphScratch()
         }
         val (adj, reverse) = graph.buffers(total)
-        for (i in vars.indices) {
-            for (id in values[i]) {
-                val from = if (matchVar[i] == id) n + id else i
-                val to = if (matchVar[i] == id) i else n + id
-                adj[from].add(to)
-                reverse[to].add(from)
-            }
+        forEachMatchedArc(n, values, { matchVar[it] }) { from, to ->
+            adj[from].add(to)
+            reverse[to].add(from)
         }
         val reached = ReginReachability(n, total)
         reached.markFreePaths(reverse) { matchVal[it] < 0 }

@@ -101,7 +101,7 @@ internal abstract class BufferedBestOutput(
         // A comment line, so it leaves what either protocol promises untouched.
         verdictReason(verdict)?.let { println("$commentPrefix $it") }
         // A terminal status does not republish an incumbent already streamed with its objective.
-        if (verdict in FEASIBLE_VERDICTS) {
+        if (verdict.hasWitness) {
             best?.takeUnless { it == emittedWitness }?.let {
                 completionWitnessPreamble().forEach(::println)
                 println(it)
@@ -118,11 +118,6 @@ internal abstract class BufferedBestOutput(
             stats, times, solutions, keepStat = ::keepStat, lpStatistics = ::lpStatisticPairs,
         )
         printStatPairs(commentPrefix, pairs)
-    }
-
-    private companion object {
-        val FEASIBLE_VERDICTS =
-            setOf(Verdict.SATISFIABLE, Verdict.OPTIMAL, Verdict.BEST_FOUND, Verdict.UNBOUNDED)
     }
 }
 

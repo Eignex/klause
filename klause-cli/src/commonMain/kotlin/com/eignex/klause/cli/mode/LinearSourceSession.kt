@@ -15,7 +15,9 @@ import com.eignex.klause.cli.output.formatNumber
 import com.eignex.klause.cli.output.linearFeasibilityRowScale
 import com.eignex.klause.cli.output.linearNumericalSemantics
 import com.eignex.klause.cli.output.linearOptimalityTolerance
+import com.eignex.klause.cli.output.objectiveBoundFields
 import com.eignex.klause.cli.output.parseKeyValueWitness
+import com.eignex.klause.cli.output.unattainedStatus
 import com.eignex.klause.cli.output.wholeOrDecimal
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.formats.MipPreparedMetadata
@@ -46,10 +48,6 @@ import com.eignex.util.numbers.isZero
 
 internal abstract class LinearSourceSession(private val format: SourceFormat) : ModeSession {
     private var state = LinearSourceOutputState()
-
-    protected fun resetOutput() {
-        state = LinearSourceOutputState()
-    }
 
     protected fun describeObjective(sense: ObjectiveSense?, context: RunContext) {
         if (context.options.outputFormat == OutputFormat.AUTO) {
@@ -316,12 +314,9 @@ internal class LinearSourceOutput(
     override fun completionMetadata(verdict: Verdict): List<String> {
         val result = quadratic
         if (result is QuadraticOptimizationResult.UnattainedLimit) {
-            val minimize = result.sense == ObjectiveSense.MINIMIZE
-            val status = if (minimize) "unattained-infimum" else "unattained-supremum"
-            val direction = if (minimize) "lower" else "upper"
-            return listOf("optimizationStatus=$status", "objectiveBoundDirection=$direction",
-                "objectiveBound=${formatArithmeticObjective(SourceValue.Algebraic(result.bound.value))}",
-                "objectiveBoundStrict=${result.bound.strict}")
+            return listOf("optimizationStatus=${result.sense.unattainedStatus}") + objectiveBoundFields(
+                result.sense, formatArithmeticObjective(SourceValue.Algebraic(result.bound.value)), result.bound.strict,
+            )
         }
         if (result is QuadraticOptimizationResult.Optimal && !result.gapClosed && best != null) {
             return listOf("optimizationStatus=attained-optimum")
@@ -331,9 +326,9 @@ internal class LinearSourceOutput(
             if (verdict == Verdict.OPTIMAL && source.conclusion == LinearSourceConclusion.OPTIMAL) {
                 // The incumbent lies within the optimality gap of a proved bound that need not be attained.
                 source.gapBound?.let { bound ->
-                    val direction = if (source.source.objective?.sense == ObjectiveSense.MAXIMIZE) "upper" else "lower"
-                    return listOf("optimizationStatus=gap-optimum", "objectiveBoundDirection=$direction",
-                        "objectiveBound=${formatNumber(bound, numerical)}", "objectiveBoundStrict=false")
+                    val sense = source.source.objective?.sense ?: ObjectiveSense.MINIMIZE
+                    return listOf("optimizationStatus=gap-optimum") +
+                        objectiveBoundFields(sense, formatNumber(bound, numerical), strict = false)
                 }
                 return listOf("optimizationStatus=attained-optimum")
             }

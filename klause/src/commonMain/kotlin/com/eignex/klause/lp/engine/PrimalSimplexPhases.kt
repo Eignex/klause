@@ -47,10 +47,7 @@ internal class PrimalSimplexPhases(
         val m = model.m
         val numVars = model.numVars
         val beta = operations.basicValues(phaseOneBeta)
-        if (control.workExhausted()) {
-            observations.termination = LpFloatTermination.WORK
-            return PrimalPhaseResult.FAILED
-        }
+        if (control.workExhausted()) return stopped(LpFloatTermination.WORK)
         val gamma = phaseOneGradient
         val pi = phaseOneDuals
         val blandStall = (2L * (m + numVars) + tuning.blandStallBase).coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
@@ -60,13 +57,9 @@ internal class PrimalSimplexPhases(
             monitor.checkpoint(progress)
             val iteration = progress.primalIterations++
             if (iteration % SIMPLEX_CANCEL_POLL == 0 && control.cancellation()) {
-                observations.termination = LpFloatTermination.CANCELLED
-                return PrimalPhaseResult.FAILED
+                return stopped(LpFloatTermination.CANCELLED)
             }
-            if (control.workExhausted()) {
-                observations.termination = LpFloatTermination.WORK
-                return PrimalPhaseResult.FAILED
-            }
+            if (control.workExhausted()) return stopped(LpFloatTermination.WORK)
             val bland = phaseOneDegenerate >= blandStall
             if (canRetryUnscaled &&
                 phaseOneDegenerate.toLong() >= tuning.dualStallEpochFactor.toLong() * blandStall.toLong()
@@ -77,10 +70,7 @@ internal class PrimalSimplexPhases(
             if (w <= feasibilityTolerance && valueUpdates > 0) {
                 operations.basicValues(beta)
                 valueUpdates = 0
-                if (control.workExhausted()) {
-                    observations.termination = LpFloatTermination.WORK
-                    return PrimalPhaseResult.FAILED
-                }
+                if (control.workExhausted()) return stopped(LpFloatTermination.WORK)
                 w = phaseOneViolation(model, numerical, beta, gamma)
             }
             monitor.sample(SimplexPhase.PRIMAL_FEASIBILITY, beta)
@@ -144,13 +134,7 @@ internal class PrimalSimplexPhases(
             val dir = if (qAtLower) 1.0 else -1.0
             val canFlip = status[q] != VarStatus.FREE &&
                 if (qAtLower) model.hasFiniteUpper(q) else model.hasFiniteLower(q)
-            val range = if (!canFlip) {
-                Double.POSITIVE_INFINITY
-            } else if (!(numerical.upperD(q) - numerical.lowerD(q)).isFinite()) {
-                Double.POSITIVE_INFINITY
-            } else {
-                numerical.boundRangeD(q)
-            }
+            val range = if (canFlip) numerical.flipRange(q) else Double.POSITIVE_INFINITY
             var tMax = range
             var leaving = -1
             var leavingToUpper = false
@@ -169,8 +153,7 @@ internal class PrimalSimplexPhases(
                 }
                 val cancelled = control.cancellation()
                 if (cancelled || control.workExhausted()) {
-                    observations.termination = if (cancelled) LpFloatTermination.CANCELLED else LpFloatTermination.WORK
-                    return PrimalPhaseResult.FAILED
+                    return stopped(if (cancelled) LpFloatTermination.CANCELLED else LpFloatTermination.WORK)
                 }
             }
             if (!longStepChosen) {
@@ -251,9 +234,11 @@ internal class PrimalSimplexPhases(
                 PivotFold.FAILED -> return PrimalPhaseResult.FAILED
             }
         }
-        observations.termination = LpFloatTermination.PIVOTS
-        return PrimalPhaseResult.FAILED // budget exhausted
+        return stopped(LpFloatTermination.PIVOTS) // budget exhausted
     }
+
+    private fun LpScalingView.flipRange(column: Int): Double =
+        if ((upperD(column) - lowerD(column)).isFinite()) boundRangeD(column) else Double.POSITIVE_INFINITY
 
     private fun phaseOneViolation(
         model: LpModel,
@@ -452,13 +437,7 @@ internal class PrimalSimplexPhases(
             val dir = if (qAtLower) 1.0 else -1.0 // x_q moves by dir·t, t ≥ 0
             val canFlip = status[q] != VarStatus.FREE &&
                 if (qAtLower) model.hasFiniteUpper(q) else model.hasFiniteLower(q)
-            val boundRange = if (!canFlip) {
-                Double.POSITIVE_INFINITY
-            } else if (!(numerical.upperD(q) - numerical.lowerD(q)).isFinite()) {
-                Double.POSITIVE_INFINITY
-            } else {
-                numerical.boundRangeD(q)
-            }
+            val boundRange = if (canFlip) numerical.flipRange(q) else Double.POSITIVE_INFINITY
             var tMax = boundRange
             var leaving = -1
             var leavingToUpper = false
@@ -686,18 +665,7 @@ internal class PrimalSimplexPhases(
             progressTrace?.let { it.primalValueUpdates++ }
             return true
         }
-        val next = workspace.boundChange
-        work.add(2L * spike.count + 1L)
-        var finite = true
-        spike.forEachStored { row, value ->
-            val updated = beta[row] - value * delta
-            next[row] = updated
-            finite = finite && updated.isFinite()
-        }
-        if (!finite) return false
-        spike.forEachStored { row, _ -> beta[row] = next[row] }
-        progressTrace?.let { it.primalValueUpdates++ }
-        return true
+        return carryValues(spike, beta, delta)
     }
 
     private fun carryPhaseTwoPivotValues(
@@ -710,6 +678,13 @@ internal class PrimalSimplexPhases(
         val delta = (beta[leaving] - leavingSeat) / spike[leaving]
         val entered = enteringSeat + delta
         if (!entered.isFinite()) return false
+        if (!carryValues(spike, beta, delta, leaving)) return false
+        beta[leaving] = entered
+        return true
+    }
+
+    // Moves the basic values by the entering change, and leaves them untouched when one would overflow.
+    private fun carryValues(spike: IndexedVector, beta: DoubleArray, delta: Double, leaving: Int = -1): Boolean {
         val next = workspace.boundChange
         work.add(2L * spike.count + 1L)
         var finite = true
@@ -722,7 +697,6 @@ internal class PrimalSimplexPhases(
         }
         if (!finite) return false
         spike.forEachStored { row, _ -> if (row != leaving) beta[row] = next[row] }
-        beta[leaving] = entered
         progressTrace?.let { it.primalValueUpdates++ }
         return true
     }

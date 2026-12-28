@@ -49,3 +49,9 @@ internal fun OpenTheoryResult.withSourceSemantics(semantics: EffectiveSourceSema
         is OpenTheoryResult.Unknown -> copy(semantics = semantics)
     }
 }
+
+internal fun OpenTheoryResult.withStats(stats: SolveStats): OpenTheoryResult = when (this) {
+    is OpenTheoryResult.Sat -> copy(stats = stats)
+    is OpenTheoryResult.Unsat -> copy(stats = stats)
+    is OpenTheoryResult.Unknown -> copy(stats = stats)
+}

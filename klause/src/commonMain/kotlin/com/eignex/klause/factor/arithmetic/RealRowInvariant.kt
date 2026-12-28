@@ -351,13 +351,7 @@ internal class FloatLinearInvariant private constructor(
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
         val c = intCoeff(intVar)
         if (c == 0.0) return 0
-        val acc = sumOf(state, factorId)
-        val active = isActive(state)
-        val before = degree(acc.sum, active, state)
-        val oldTerm = c * oldValue.toDouble()
-        val newTerm = c * state.assignment.intValue(intVar).toDouble()
-        commitStep(state, factorId, acc, oldTerm, newTerm)
-        return degree(acc.sum, active, state) - before
+        return replaceTerm(state, factorId, c * oldValue.toDouble(), c * state.assignment.intValue(intVar).toDouble())
     }
 
     override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int {
@@ -375,11 +369,13 @@ internal class FloatLinearInvariant private constructor(
     override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double): Int {
         val c = realCoeff(realVar)
         if (c == 0.0) return 0
+        return replaceTerm(state, factorId, c * oldValue, c * state.assignment.realValue(realVar))
+    }
+
+    private fun replaceTerm(state: LocalSearchState, factorId: Int, oldTerm: Double, newTerm: Double): Int {
         val acc = sumOf(state, factorId)
         val active = isActive(state)
         val before = degree(acc.sum, active, state)
-        val oldTerm = c * oldValue
-        val newTerm = c * state.assignment.realValue(realVar)
         commitStep(state, factorId, acc, oldTerm, newTerm)
         return degree(acc.sum, active, state) - before
     }
@@ -611,16 +607,14 @@ internal class FloatLinearInvariant private constructor(
         fun ofFloatStorage(factor: Linear, storage: LinearStorage.Float64): FloatLinearInvariant {
             val boolCount = factor.boolLits.size
             val boolCoeffs = DoubleArray(boolCount) { storage.discreteCoefficients.at(it) }
-            val rawIntCoeffs = DoubleArray(factor.vars.size) { storage.discreteCoefficients.at(boolCount + it) }
-            val rawRealCoeffs = storage.realCoefficients.toDoubleArray()
-            val (ints, intCoeffs) = coalesce(factor.vars, rawIntCoeffs)
-            val (reals, realCoeffs) = coalesce(factor.realVars, rawRealCoeffs)
+            val intCoeffs = DoubleArray(factor.vars.size) { storage.discreteCoefficients.at(boolCount + it) }
+            val realCoeffs = storage.realCoefficients.toDoubleArray()
             return FloatLinearInvariant(
                 boolLits = factor.boolLits,
                 boolCoeffs = boolCoeffs,
-                intVars = ints,
+                intVars = factor.vars,
                 intCoeffs = intCoeffs,
-                realVars = reals,
+                realVars = factor.realVars,
                 realCoeffs = realCoeffs,
                 op = if (storage.isRange) LinearOp.EQ else factor.op,
                 bound = if (storage.isRange) 0.0 else storage.primaryConstants.bound,
@@ -628,7 +622,7 @@ internal class FloatLinearInvariant private constructor(
                 reification = factor.reification,
                 activatorLit = factor.activatorLit,
                 interval = if (storage.isRange) storage.intervalOrNull else null,
-                toleranceMode = if (reals.isEmpty()) ToleranceMode.STRICT_ZERO else ToleranceMode.NUMERICAL,
+                toleranceMode = if (factor.realVars.isEmpty()) ToleranceMode.STRICT_ZERO else ToleranceMode.NUMERICAL,
             )
         }
 
@@ -652,10 +646,8 @@ internal class FloatLinearInvariant private constructor(
             }
             fun scaled(v: BigInt): Double = BigFraction.of(v, maximum).toDouble()
             val boolCoeffs = DoubleArray(boolCount) { scaled(constants.exactCoeff(it)) }
-            val rawIntCoeffs = DoubleArray(intCount) { scaled(constants.exactCoeff(boolCount + it)) }
-            val rawRealCoeffs = DoubleArray(realCount) { scaled(constants.exactCoeff(boolCount + intCount + it)) }
-            val (ints, intCoeffs) = coalesce(factor.vars, rawIntCoeffs)
-            val (reals, realCoeffs) = coalesce(factor.realVars, rawRealCoeffs)
+            val intCoeffs = DoubleArray(intCount) { scaled(constants.exactCoeff(boolCount + it)) }
+            val realCoeffs = DoubleArray(realCount) { scaled(constants.exactCoeff(boolCount + intCount + it)) }
             val scaledInterval = interval?.let {
                 LinearRowSet.Interval(
                     lower = it.lower?.let(::scaled),
@@ -667,9 +659,9 @@ internal class FloatLinearInvariant private constructor(
             return FloatLinearInvariant(
                 boolLits = factor.boolLits,
                 boolCoeffs = boolCoeffs,
-                intVars = ints,
+                intVars = factor.vars,
                 intCoeffs = intCoeffs,
-                realVars = reals,
+                realVars = factor.realVars,
                 realCoeffs = realCoeffs,
                 op = if (scaledInterval != null) LinearOp.EQ else factor.op,
                 bound = if (scaledInterval != null) 0.0 else scaled(constants.exactBound),
@@ -679,25 +671,6 @@ internal class FloatLinearInvariant private constructor(
                 interval = scaledInterval,
                 toleranceMode = ToleranceMode.EXACT_ROUNDING,
             )
-        }
-
-        private fun coalesce(vars: IntArray, coeffs: DoubleArray): Pair<IntArray, DoubleArray> {
-            if (vars.size <= 1) return vars to coeffs
-            val map = LinkedHashMap<Int, Double>(vars.size)
-            for (i in vars.indices) {
-                val v = vars[i]
-                map[v] = (map[v] ?: 0.0) + coeffs[i]
-            }
-            if (map.size == vars.size) return vars to coeffs
-            val outVars = IntArray(map.size)
-            val outCoeffs = DoubleArray(map.size)
-            var idx = 0
-            for ((v, c) in map) {
-                outVars[idx] = v
-                outCoeffs[idx] = c
-                idx++
-            }
-            return outVars to outCoeffs
         }
 
         private fun twoSumIntoCandidate(acc: FloatSum, delta1: Double, delta2: Double): Boolean {

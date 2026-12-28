@@ -1,9 +1,9 @@
 package com.eignex.klause.factor.circuit.internals
 
-import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.absenceLiteral
+import com.eignex.klause.propagation.currentBoundLiteral
 
 // Clause-form literals over the successor variables, each false in the current state.
 internal class SuccessorReason(val state: PropagationState, private val succ: IntArray) {
@@ -13,15 +13,9 @@ internal class SuccessorReason(val state: PropagationState, private val succ: In
 
     fun addAll(antecedent: IntArray?): SuccessorReason = apply { cited.addAll(antecedent) }
 
-    fun lower(v: Int): SuccessorReason {
-        val d = state.intDomains[v]
-        return if (d.min > state.rootDomains[v].min) add(Lit.make(state.atomVarGe(v, d.min), false)) else this
-    }
+    fun lower(v: Int): SuccessorReason = add(state.currentBoundLiteral(v, upper = false))
 
-    fun upper(v: Int): SuccessorReason {
-        val d = state.intDomains[v]
-        return if (d.max < state.rootDomains[v].max) add(Lit.make(state.atomVarLe(v, d.max), false)) else this
-    }
+    fun upper(v: Int): SuccessorReason = add(state.currentBoundLiteral(v, upper = true))
 
     fun lacks(u: Int, target: Int): SuccessorReason = add(state.absenceLiteral(succ[u], target.toLong()))
 
