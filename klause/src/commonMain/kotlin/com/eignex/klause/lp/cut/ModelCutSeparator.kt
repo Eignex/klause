@@ -274,14 +274,9 @@ internal object ModelCutSeparator {
             if (rowInvalid[r]) continue
             val cols = rowCols[r]
             if (cols.size < 2 || cols.size > tuning.modelCutMaxRowWidth) continue
-            val rhsExact = model.rhs(r).value
-            val rhsVal = model.rhs(r).approximation
-            if (!rhsVal.isFinite()) continue
+            val rhs = model.rhs(r)
+            if (!rhs.approximation.isFinite()) continue
             val slack = model.column(n + r).bounds
-            val slackLoExact = slack.lower?.number?.value
-            val slackHiExact = slack.upper?.number?.value
-            val slackLo = slack.lower?.number?.approximation ?: Double.NEGATIVE_INFINITY
-            val slackHi = slack.upper?.number?.approximation ?: Double.POSITIVE_INFINITY
             if (slack.lower?.strict == true || slack.upper?.strict == true) continue
             val colArr = cols.toIntArray()
             val valArr = DoubleArray(colArr.size) { rowVals[r][it] }
@@ -304,54 +299,40 @@ internal object ModelCutSeparator {
             // and keep all wider rows that contain a fractional integer or continuous flow variable.
             if (!hasFracInt && colArr.size > 2 && pureInt) continue
             val rowGlobal = model.row(r).global
-            val intCoeffsPos = if (pureInt) {
-                extractExactIntCoeffs(valArr, exactArr, numericalMode, negate = false, tuning.modelCutMaxIntCoeff)
-            } else null
             // Row is A_r x + s_r = b_r, with slackLo <= s_r <= slackHi:
-            // s_r >= slackLo  =>  A_r x <= b_r - slackLo
-            if (slackLo.isFinite() && slackLoExact != null) {
-                val leRaw = rhsVal - slackLo
-                val leExactZeroOp = slackLo == 0.0 || rhsVal == 0.0
-                val leRhs = if (leExactZeroOp) leRaw else leRaw.nextUp()
-                val leRhsDown = if (leExactZeroOp) leRaw else leRaw.nextDown()
-                val leExact = if (!numericalMode) rhsExact - slackLoExact else null
-                val leIntRhs = if (intCoeffsPos != null) {
-                    exactIntDiff(rhsVal, slackLo, rhsExact, slackLoExact, numericalMode, tuning.modelCutMaxIntRhs)
+            // s_r >= slackLo  =>  A_r x <= b_r - slackLo, and s_r <= slackHi  =>  -A_r x <= slackHi - b_r
+            for (negate in listOf(false, true)) {
+                val side = (if (negate) slack.upper else slack.lower)?.number ?: continue
+                if (!side.approximation.isFinite()) continue
+                val minuend = if (negate) side else rhs
+                val subtrahend = if (negate) rhs else side
+                val raw = minuend.approximation - subtrahend.approximation
+                val exactDifference = minuend.approximation == 0.0 || subtrahend.approximation == 0.0
+                val rhsUp = if (exactDifference) raw else raw.nextUp()
+                val rhsDown = if (exactDifference) raw else raw.nextDown()
+                if (!rhsUp.isFinite() || !rhsDown.isFinite()) continue
+                val intCoeffs = if (pureInt) {
+                    extractExactIntCoeffs(valArr, exactArr, numericalMode, negate, tuning.modelCutMaxIntCoeff)
                 } else null
-                if (leRhs.isFinite() && leRhsDown.isFinite()) {
-                    all.add(
-                        RowData(
-                            r, colArr, valArr, leRhs, leRhsDown, (leRaw - activity).coerceAtLeast(0.0),
-                            exactArr, leExact, intCoeffsPos, leIntRhs,
-                            rowGlobal, pureInt, hasFracInt,
-                        ),
-                    )
-                }
-            }
-            // s_r <= slackHi  =>  -A_r x <= slackHi - b_r
-            if (slackHi.isFinite() && slackHiExact != null) {
-                val negVals = DoubleArray(valArr.size) { -valArr[it] }
-                val geRaw = slackHi - rhsVal
-                val geExactZeroOp = slackHi == 0.0 || rhsVal == 0.0
-                val geRhs = if (geExactZeroOp) geRaw else geRaw.nextUp()
-                val geRhsDown = if (geExactZeroOp) geRaw else geRaw.nextDown()
-                val geExactCoeffs = exactArr?.map { it.negated() }
-                val geExactRhs = if (!numericalMode) slackHiExact - rhsExact else null
-                val intCoeffsNeg = if (pureInt) {
-                    extractExactIntCoeffs(valArr, exactArr, numericalMode, negate = true, tuning.modelCutMaxIntCoeff)
-                } else null
-                val geIntRhs = if (intCoeffsNeg != null) {
-                    exactIntDiff(slackHi, rhsVal, slackHiExact, rhsExact, numericalMode, tuning.modelCutMaxIntRhs)
-                } else null
-                if (geRhs.isFinite() && geRhsDown.isFinite()) {
-                    all.add(
-                        RowData(
-                            r, colArr, negVals, geRhs, geRhsDown, (geRaw + activity).coerceAtLeast(0.0),
-                            geExactCoeffs, geExactRhs, intCoeffsNeg, geIntRhs,
-                            rowGlobal, pureInt, hasFracInt,
-                        ),
-                    )
-                }
+                all.add(
+                    RowData(
+                        rowIndex = r,
+                        cols = colArr,
+                        coeffs = if (negate) DoubleArray(valArr.size) { -valArr[it] } else valArr,
+                        rhs = rhsUp,
+                        rhsDown = rhsDown,
+                        slack = (if (negate) raw + activity else raw - activity).coerceAtLeast(0.0),
+                        exactCoeffs = if (negate) exactArr?.map { it.negated() } else exactArr,
+                        exactRhs = if (numericalMode) null else minuend.value - subtrahend.value,
+                        exactIntCoeffs = intCoeffs,
+                        exactIntRhs = intCoeffs?.let {
+                            exactIntDiff(minuend, subtrahend, numericalMode, tuning.modelCutMaxIntRhs)
+                        },
+                        global = rowGlobal,
+                        pureInteger = pureInt,
+                        hasFracInt = hasFracInt,
+                    ),
+                )
             }
         }
         // Prioritize tight/active rows first so bounded MIR/pair passes inspect binding rows rather than
@@ -379,18 +360,10 @@ internal object ModelCutSeparator {
         return out
     }
 
-    @Suppress("LongParameterList")
-    private fun exactIntDiff(
-        a: Double,
-        b: Double,
-        aExact: BigFraction,
-        bExact: BigFraction,
-        numericalMode: Boolean,
-        maxIntRhs: Long,
-    ): Long? {
-        if (!numericalMode) return exactIntLong(aExact - bExact, maxIntRhs)
-        val al = exactDoubleLong(a, maxIntRhs) ?: return null
-        val bl = exactDoubleLong(b, maxIntRhs) ?: return null
+    private fun exactIntDiff(a: ExactLpNumber, b: ExactLpNumber, numericalMode: Boolean, maxIntRhs: Long): Long? {
+        if (!numericalMode) return exactIntLong(a.value - b.value, maxIntRhs)
+        val al = exactDoubleLong(a.approximation, maxIntRhs) ?: return null
+        val bl = exactDoubleLong(b.approximation, maxIntRhs) ?: return null
         val diff = try {
             subExact(al, bl)
         } catch (_: CheckedLongOverflowException) {
