@@ -400,7 +400,13 @@ class DefinitionalSweep internal constructor(
             else -> (f as Linear).vars[if (index < outIdx) index else index + 1]
         }
 
-        private fun buildIntDef(v: Int, f: Factor, outIdx: Int, inverseRepair: Boolean): SweepNode.IntDef = when (f) {
+        // `outIdx` is the output's position in a linear row, the only definition that lists its output.
+        internal fun buildIntDef(
+            v: Int,
+            f: Factor,
+            outIdx: Int = -1,
+            inverseRepair: Boolean = false,
+        ): SweepNode.IntDef = when (f) {
             is Product -> SweepNode.IntDef(
                 FunctionalObjective.Times(v, FunctionalObjective.Operand.v(f.a), FunctionalObjective.Operand.v(f.b)),
                 intArrayOf(f.a, f.b),
