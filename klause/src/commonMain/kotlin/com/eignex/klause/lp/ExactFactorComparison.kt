@@ -247,7 +247,28 @@ internal class ExactRowForm(
         )
     }
 
-    fun floatHintTruth(point: DoubleArray, booleanValue: (Int) -> Boolean?): Boolean? {
+    fun floatHintTruth(point: DoubleArray, booleanValue: (Int) -> Boolean?): Boolean? =
+        floatTruth(relation, strict, point, booleanValue)
+
+    // A disequality holds only on the side that `direction` names.
+    fun floatAccepts(
+        truth: Boolean,
+        point: DoubleArray,
+        booleanValue: (Int) -> Boolean,
+        direction: LinearOp? = null,
+    ): Boolean {
+        val op = if (truth) relation else relation.complemented()
+        if (op != LinearOp.NE) return floatTruth(op, if (truth) strict else !strict, point, booleanValue) == true
+        val side = direction?.takeIf { it == LinearOp.LE || it == LinearOp.GE } ?: return false
+        return floatTruth(side, strict = true, point, booleanValue) == true
+    }
+
+    private fun floatTruth(
+        op: LinearOp,
+        strict: Boolean,
+        point: DoubleArray,
+        booleanValue: (Int) -> Boolean?,
+    ): Boolean? {
         var bound = rhs.toDouble()
         if (!bound.isFinite()) return null
         for (k in booleanLiterals.indices) {
@@ -271,7 +292,7 @@ internal class ExactRowForm(
         if (!activity.isFinite() || !absSum.isFinite()) return null
         val tight = EXACT_FACTOR_FLOAT_TIGHT_MARGIN * (1.0 + absSum)
         val margin = EXACT_FACTOR_FLOAT_SEPARATION_MARGIN * (1.0 + absSum)
-        return when (relation) {
+        return when (op) {
             LinearOp.LE -> if (strict) {
                 when {
                     activity < bound - margin -> true
@@ -310,48 +331,6 @@ internal class ExactRowForm(
                 abs(activity - bound) > margin -> true
                 abs(activity - bound) <= tight -> false
                 else -> null
-            }
-        }
-    }
-
-    fun floatAccepts(
-        truth: Boolean,
-        point: DoubleArray,
-        booleanValue: (Int) -> Boolean,
-        direction: LinearOp? = null,
-    ): Boolean {
-        var bound = rhs.toDouble()
-        if (!bound.isFinite()) return false
-        for (k in booleanLiterals.indices) {
-            val literal = booleanLiterals[k]
-            if (booleanValue(Lit.variable(literal)) == Lit.isPositive(literal)) {
-                bound -= booleanCoefficients[k].toDouble()
-                if (!bound.isFinite()) return false
-            }
-        }
-        var activity = 0.0
-        var absSum = abs(bound)
-        for (index in 0 until ordered.size) {
-            val column = ordered.columnAt(index)
-            if (column !in point.indices) return false
-            val product = ordered.coefficientAt(index).toDouble() * point[column]
-            if (!product.isFinite()) return false
-            activity += product
-            absSum += abs(product)
-        }
-        if (!activity.isFinite() || !absSum.isFinite()) return false
-        val tight = EXACT_FACTOR_FLOAT_TIGHT_MARGIN * (1.0 + absSum)
-        val margin = EXACT_FACTOR_FLOAT_SEPARATION_MARGIN * (1.0 + absSum)
-        val op = if (truth) relation else relation.complemented()
-        val isStrict = if (truth) strict else !strict
-        return when (op) {
-            LinearOp.LE -> if (isStrict) activity < bound - margin else activity <= bound + tight
-            LinearOp.GE -> if (isStrict) activity > bound + margin else activity >= bound - tight
-            LinearOp.EQ -> abs(activity - bound) <= tight
-            LinearOp.NE -> when (direction) {
-                LinearOp.LE -> activity < bound - margin
-                LinearOp.GE -> activity > bound + margin
-                else -> false
             }
         }
     }
