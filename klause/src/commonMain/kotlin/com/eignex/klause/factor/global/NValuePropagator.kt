@@ -90,22 +90,7 @@ internal class NValuePropagator(
         if (mode != NValue.Mode.AtMost) {
             // The matching enumerates domains; a domain too large to walk falls back to `n ≤ |xs|`.
             if (xs.all { state.intDomains[it].spanOrNull(DEFAULT_DOMAIN_WALK_CAP) != null }) {
-                val matching = buildMatching(state, gate)
-                // No matching is larger: the variables alternating paths reach from unmatched ones are
-                // confined to the values they reach (König's cover), a Hall set.
-                val cover = if (state.currentLevel == 0) {
-                    null
-                } else {
-                    hallReason(state, coverVars(matching), emptyIntArray())
-                }
-                if (matching.size < state.intDomains[n].max &&
-                    !state.tightenIntMax(n, matching.size.toLong(), cover)
-                ) {
-                    return failOn(state, cover, n)
-                }
-                if (state.intDomains[n].min == matching.size.toLong()) {
-                    if (!atLeastGacPrune(state, matching, cover)) return false
-                }
+                if (!propagateMatching(state, buildMatching(state, gate))) return false
             } else if (xs.size < state.intDomains[n].max && !state.tightenIntMax(n, xs.size.toLong(), IntArray(0))) {
                 return failOn(state, IntArray(0), n)
             }
@@ -115,6 +100,17 @@ internal class NValuePropagator(
             if (!kernelBoundConsistency(state)) return false
         }
         return true
+    }
+
+    private fun propagateMatching(state: PropagationState, matching: Matching): Boolean {
+        val count = state.intDomains[n]
+        val maximum = matching.size.toLong()
+        if (count.max <= maximum && count.min < maximum) return true
+
+        // Alternating paths from unmatched variables reach a Hall set that certifies the upper bound.
+        val cover = if (state.currentLevel == 0) null else hallReason(state, coverVars(matching), emptyIntArray())
+        if (count.max > maximum && !state.tightenIntMax(n, maximum, cover)) return failOn(state, cover, n)
+        return state.intDomains[n].min != maximum || atLeastGacPrune(state, matching, cover)
     }
 
     // The final BFS reaches the Hall set from all unmatched variables. Keep the original variable order.
