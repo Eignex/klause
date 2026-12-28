@@ -14,7 +14,9 @@ import kotlin.random.Random
 internal class ConflictOrdering(private val base: VariableSelector) :
     VariableSelector,
     SelectorConfigKeyed,
-    SelectorNeeds {
+    SelectorNeeds,
+    PrimitiveUnassignSelector {
+    private val primitiveUnassign = base.primitiveUnassignOrNull()
 
     override val needsConflictFactors: Boolean get() = base.needsConflictFactors()
     override val needsPropagationImplied: Boolean get() = base.needsPropagationImplied()
@@ -85,4 +87,12 @@ internal class ConflictOrdering(private val base: VariableSelector) :
     override fun onSolution(snapshot: Sample) = base.onSolution(snapshot)
     override val tracksUnassign: Boolean get() = base.tracksUnassign
     override fun onUnassign(varRef: VarRef) = base.onUnassign(varRef)
+    override fun onUnassignBool(varId: Int) {
+        val primitive = primitiveUnassign
+        if (primitive != null) primitive.onUnassignBool(varId) else base.onUnassign(VarRef.Bool(varId))
+    }
+    override fun onUnassignInt(varId: Int) {
+        val primitive = primitiveUnassign
+        if (primitive != null) primitive.onUnassignInt(varId) else base.onUnassign(VarRef.IntVar(varId))
+    }
 }
