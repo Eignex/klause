@@ -207,9 +207,21 @@ internal data class LpIntegerBoundTemplate(
         return column(openLower, openUpper, cancellation)
     }
 
+    fun isDeclaredBy(problem: Problem): Boolean {
+        val domain = problem.rootDomainOf(variable)
+        return lower == domain.min && upper == domain.max &&
+            statedLower == problem.statesLowerBound(variable) && statedUpper == problem.statesUpperBound(variable)
+    }
+
     companion object {
         const val STORAGE_UNITS = 24L
         const val COLUMN_WORK = 23L
+
+        fun of(problem: Problem, variable: Int): LpIntegerBoundTemplate {
+            val domain = problem.rootDomainOf(variable)
+            return LpIntegerBoundTemplate(variable, domain.min, domain.max,
+                problem.statesLowerBound(variable), problem.statesUpperBound(variable))
+        }
     }
 }
 
@@ -301,10 +313,11 @@ internal class LpPreparationTemplates private constructor(
             val problem = selection.problem
             // Continuous and custom projections keep their own authority and preparation path.
             if (problem.numRealVars != 0 || !selection.builtInRelaxation) return null
-            val old = previous?.takeIf {
-                it.namespace === namespace && it.semantics == problem.semantics &&
-                    it.finite == (problem is BakedProblem) && it.source.numBoolVars == problem.numBoolVars &&
-                    it.source.numIntVars == problem.numIntVars && it.source.numRealVars == problem.numRealVars
+            val old = previous?.takeIf { it.sharesScope(namespace, problem) }
+            fun cost(reference: Int): Long = if (Term.isInt(reference)) {
+                objective?.intCoefficientValues?.getOrElse(Term.intVar(reference)) { 0L } ?: 0L
+            } else {
+                objective?.boolWeightValues?.getOrElse(Term.lit(reference) shr 1) { 0L } ?: 0L
             }
             var units = 0L
             try {
@@ -322,24 +335,12 @@ internal class LpPreparationTemplates private constructor(
                     for (index in old.factors.indices) {
                         if (!visit() || old.factors[index].factor !== problem.factors[index]) return false
                     }
-                    for ((variable, bound) in old.bounds) {
-                        if (!visit()) return false
-                        val domain = problem.rootDomainOf(variable)
-                        if (bound.lower != domain.min || bound.upper != domain.max ||
-                            bound.statedLower != problem.statesLowerBound(variable) ||
-                            bound.statedUpper != problem.statesUpperBound(variable)
-                        ) return false
+                    for (bound in old.bounds.values) {
+                        if (!visit() || !bound.isDeclaredBy(problem)) return false
                     }
                     for (component in old.components) {
                         for (index in component.references.indices) {
-                            if (!visit()) return false
-                            val reference = component.references[index]
-                            val cost = if (Term.isInt(reference)) {
-                                objective?.intCoefficientValues?.getOrElse(Term.intVar(reference)) { 0L } ?: 0L
-                            } else {
-                                objective?.boolWeightValues?.getOrElse(Term.lit(reference) shr 1) { 0L } ?: 0L
-                            }
-                            if (cost != component.costs[index]) return false
+                            if (!visit() || cost(component.references[index]) != component.costs[index]) return false
                         }
                     }
                     return true
@@ -358,19 +359,13 @@ internal class LpPreparationTemplates private constructor(
                         old.source.declaredIntDomains === problem.declaredIntDomains
                     if (!stableBounds) for ((variable, bound) in old.bounds) {
                         if (!visit()) return null
-                        val domain = problem.rootDomainOf(variable)
-                        val lower = problem.statesLowerBound(variable)
-                        val upper = problem.statesUpperBound(variable)
-                        if (bound.lower == domain.min && bound.upper == domain.max &&
-                            bound.statedLower == lower && bound.statedUpper == upper
-                        ) continue
+                        if (bound.isDeclaredBy(problem)) continue
                         if (changedBounds == null) {
                             if (!visit(old.bounds.size.toLong())) return null
                             changedBounds = LinkedHashMap(old.bounds)
                         }
                         if (!visit()) return null
-                        val updated = LpIntegerBoundTemplate(variable, domain.min, domain.max, lower, upper)
-                        changedBounds[variable] = updated
+                        changedBounds[variable] = LpIntegerBoundTemplate.of(problem, variable)
                         reusedBounds--
                     }
                     if (!visit()) return null
@@ -442,17 +437,10 @@ internal class LpPreparationTemplates private constructor(
                         val variable = Term.intVar(reference)
                         if (variable in bounds) continue
                         storage = saturatedAdd(storage, LpIntegerBoundTemplate.STORAGE_UNITS)
-                        val domain = problem.rootDomainOf(variable)
-                        val statedLower = problem.statesLowerBound(variable)
-                        val statedUpper = problem.statesUpperBound(variable)
-                        val retainedBound = old?.bounds?.get(variable)?.takeIf {
-                            it.lower == domain.min && it.upper == domain.max &&
-                                it.statedLower == statedLower && it.statedUpper == statedUpper
-                        }
+                        val retainedBound = old?.bounds?.get(variable)?.takeIf { it.isDeclaredBy(problem) }
                         if (retainedBound != null) reusedBounds++
                         if (retainedBound == null && !visit()) return null
-                        bounds[variable] = retainedBound ?: LpIntegerBoundTemplate(variable, domain.min, domain.max,
-                            statedLower, statedUpper)
+                        bounds[variable] = retainedBound ?: LpIntegerBoundTemplate.of(problem, variable)
                     }
                 }
                 if (reuseMetadata) {
@@ -500,18 +488,13 @@ internal class LpPreparationTemplates private constructor(
                             if (Term.isInt(reference)) {
                                 val variable = Term.intVar(reference)
                                 componentBounds[variable] = bounds.getValue(variable)
-                                if (!reuseMetadata) {
-                                    costs.add(objective?.intCoefficientValues?.getOrElse(variable) { 0L } ?: 0L)
-                                }
-                            } else if (!reuseMetadata) {
-                                val variable = Term.lit(reference) shr 1
-                                costs.add(objective?.boolWeightValues?.getOrElse(variable) { 0L } ?: 0L)
                             }
+                            costs.add(cost(reference))
                         }
                     }
                     storage = saturatedAdd(storage, group.size * 3L + seen.size * 4L)
                     val retained = previousComponents[group.firstOrNull()]?.takeIf {
-                        (reuseMetadata || old?.objectiveConstant == (objective?.constant ?: 0L)) &&
+                        old?.objectiveConstant == (objective?.constant ?: 0L) &&
                             it.factors == group && it.bounds == componentBounds && it.costs == costs
                     }
                     if (retained != null) reusedComponents++
@@ -522,7 +505,7 @@ internal class LpPreparationTemplates private constructor(
                 }
                 if (!visit()) return null
                 return LpPreparationTemplates(problem, namespace, rowScope, problem.semantics, problem is BakedProblem,
-                    if (reuseMetadata) 0L else objective?.constant ?: 0L, reuseMetadata,
+                    objective?.constant ?: 0L, false,
                     factors, bounds, components, old != null && old.source !== problem,
                     reusedFactors, reusedBounds,
                     reusedComponents, storage, hasBoundConditions = hasBoundConditions,
