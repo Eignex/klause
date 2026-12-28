@@ -223,14 +223,28 @@ internal class ExactBasisAuthority(
             throw ExactBasisStop(ExactBasisDecline.CANDIDATE)
         }
         var entries = 0
-        matrix = List(model.numVars) { j ->
-            val column = ArrayList<Pair<Int, BigFraction>>()
-            model.forEachRationalColumn(j) { row, value ->
-                if (++entries > meter.limits.verification.maxEntries) throw ExactBasisStop(ExactBasisDecline.DIMENSION)
-                meter.charge(bytes = 32L)
-                column += row to meter.fraction(value)
+        fun admit(value: BigFraction) {
+            if (++entries > meter.limits.verification.maxEntries) throw ExactBasisStop(ExactBasisDecline.DIMENSION)
+            meter.charge(bytes = 32L)
+            meter.fraction(value)
+        }
+
+        // Reconstruction owns immutable rational columns. The basis check still pays its own admission costs.
+        val retained = model.exactState?.model?.reconstructionColumns()
+        matrix = if (retained != null) {
+            for (column in retained) {
+                for (k in column.indices) admit(column[k].second)
             }
-            column.toList()
+            retained
+        } else {
+            List(model.numVars) { j ->
+                val column = ArrayList<Pair<Int, BigFraction>>()
+                model.forEachRationalColumn(j) { row, value ->
+                    admit(value)
+                    column += row to value
+                }
+                column.toList()
+            }
         }
         rhs = List(model.m) { meter.fraction(model.exactRhs(it)) }
         costs = List(model.m) { meter.fraction(model.exactCost(headings[it])) }
