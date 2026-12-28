@@ -1,5 +1,7 @@
 package com.eignex.klause.simplex.basis
 
+import com.eignex.klause.util.heapInsert
+import com.eignex.klause.util.heapRemoveLeast
 import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
@@ -250,10 +252,10 @@ internal class ForrestTomlinFactors private constructor(
         heapSize = 0
         for (k in 0 until row.count) {
             val j = row.indices[k]
-            if (positionAt(j) > position) pushHeap(j)
+            if (positionAt(j) > position) heapInsert(heap, heapSize++, j, ::positionAt)
         }
         while (heapSize > 0) {
-            val j = popHeap()
+            val j = heapRemoveLeast(heap, heapSize--, ::positionAt)
             val value = row.values[j]
             if (value == 0.0) continue
             val multiplier = value / diagonal[j]
@@ -267,45 +269,9 @@ internal class ForrestTomlinFactors private constructor(
             row.set(j, 0.0)
             for (idx in beforeCount until row.count) {
                 val added = row.indices[idx]
-                if (positionAt(added) > position) pushHeap(added)
+                if (positionAt(added) > position) heapInsert(heap, heapSize++, added, ::positionAt)
             }
         }
-    }
-
-    private fun pushHeap(column: Int) {
-        var child = heapSize++
-        val key = positionAt(column)
-        while (child > 0) {
-            val parent = (child - 1) ushr 1
-            val parentCol = heap[parent]
-            if (positionAt(parentCol) <= key) break
-            heap[child] = parentCol
-            child = parent
-        }
-        heap[child] = column
-    }
-
-    private fun popHeap(): Int {
-        val top = heap[0]
-        val last = heap[--heapSize]
-        if (heapSize > 0) {
-            val key = positionAt(last)
-            var parent = 0
-            val half = heapSize ushr 1
-            while (parent < half) {
-                var child = (parent shl 1) + 1
-                val right = child + 1
-                if (right < heapSize && positionAt(heap[right]) < positionAt(heap[child])) {
-                    child = right
-                }
-                val childCol = heap[child]
-                if (key <= positionAt(childCol)) break
-                heap[parent] = childCol
-                parent = child
-            }
-            heap[parent] = last
-        }
-        return top
     }
 
     // The column view with `pivot`'s column replaced by the spike and its row cleared from reached columns.
