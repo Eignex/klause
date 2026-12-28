@@ -45,7 +45,6 @@ import com.eignex.klause.model.SetNominalLiteral
 import com.eignex.klause.model.SetRef
 import com.eignex.klause.model.SetSubsetOf
 import com.eignex.klause.model.SetUnion
-import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 
 private enum class SetSort {
@@ -205,30 +204,21 @@ internal fun Lowering.assertSetIn(expr: SetIn) {
         return
     }
     val x = materializeIntVar(lifted)
-    val dom = intDomains[x]
-    val liveValues = LongArrayList()
-    val liveBoolIds = IntArrayList()
-    for (i in layout.universe.indices) {
-        val v = layout.universe[i].toLong()
-        if (v in dom) {
-            liveValues.add(v)
-            liveBoolIds.add(layout.indicatorBoolIds[i])
-        }
-    }
-    val k = liveValues.size
+    val live = layout.within(intDomains[x])
+    val k = live.size
     if (k == 0) {
         factors.postContradiction(newBoolVar())
         return
     }
     if (k == 1) {
-        factors += Linear(longArrayOf(1L), intArrayOf(x), LinearOp.EQ, liveValues[0])
-        factors += Clause(intArrayOf(Lit.make(liveBoolIds[0], positive = true)))
+        factors += Linear(longArrayOf(1L), intArrayOf(x), LinearOp.EQ, live.universe[0].toLong())
+        factors += Clause(intArrayOf(Lit.make(live.indicatorBoolIds[0], positive = true)))
         return
     }
-    val arr = LongArray(k) { setIndicatorIntVar(liveBoolIds[it]).toLong() }
+    val arr = LongArray(k) { setIndicatorIntVar(live.indicatorBoolIds[it]).toLong() }
     val one = constIntVar(1L)
-    val first = liveValues[0]
-    val last = liveValues[k - 1]
+    val first = live.universe[0].toLong()
+    val last = live.universe[k - 1].toLong()
     if (last - first == (k - 1).toLong()) {
         factors += Element(idx = x, result = one, arr = arr, arrIsVars = true, indexOffset = first.toInt())
         return
@@ -236,7 +226,7 @@ internal fun Lowering.assertSetIn(expr: SetIn) {
     val pos = newIntVar(IntDomain(0L, (k - 1).toLong()))
     val tuples = LongArray(k * 2)
     for (i in 0 until k) {
-        tuples[i * 2] = liveValues[i]
+        tuples[i * 2] = live.universe[i].toLong()
         tuples[i * 2 + 1] = i.toLong()
     }
     factors += Table(intArrayOf(x, pos), tuples)
@@ -312,28 +302,20 @@ internal fun Lowering.reifySetIn(expr: SetIn): Int {
     if (!canMaterializeFiniteIntTerm(lifted)) return lowerToLit(membershipDisjunction(lifted, layout))
     val x = materializeIntVar(lifted)
     val dom = intDomains[x]
-    val liveValues = LongArrayList()
-    val liveBoolIds = IntArrayList()
-    for (i in layout.universe.indices) {
-        val v = layout.universe[i].toLong()
-        if (v in dom) {
-            liveValues.add(v)
-            liveBoolIds.add(layout.indicatorBoolIds[i])
-        }
-    }
-    val k = liveValues.size
+    val live = layout.within(dom)
+    val k = live.size
     if (k == 0) return falseLit()
     if (k == 1) {
-        val v = liveValues[0]
-        val indLit = Lit.make(liveBoolIds[0], positive = true)
+        val v = live.universe[0].toLong()
+        val indLit = Lit.make(live.indicatorBoolIds[0], positive = true)
         if (dom.min == v && dom.max == v) return indLit
         return tseitinAnd(listOf(reifySingleVar(x, 1, LinearOp.EQ, v), indLit))
     }
-    val first = liveValues[0]
-    val last = liveValues[k - 1]
+    val first = live.universe[0].toLong()
+    val last = live.universe[k - 1].toLong()
     // Element requires `idx` inside the array range, so use it only when `x`'s domain is already covered.
     if (last - first == (k - 1).toLong() && dom.min >= first && dom.max <= last) {
-        val arr = LongArray(k) { setIndicatorIntVar(liveBoolIds[it]).toLong() }
+        val arr = LongArray(k) { setIndicatorIntVar(live.indicatorBoolIds[it]).toLong() }
         val resultVar = newIntVar(IntDomain(0L, 1L))
         val resultBool = newBoolVar()
         channelBoolTo01(factors, resultBool, resultVar, whenTrue = true)
@@ -343,8 +325,8 @@ internal fun Lowering.reifySetIn(expr: SetIn): Int {
     val branchLits = List(k) { i ->
         tseitinAnd(
             listOf(
-                reifySingleVar(x, 1, LinearOp.EQ, liveValues[i]),
-                Lit.make(liveBoolIds[i], positive = true),
+                reifySingleVar(x, 1, LinearOp.EQ, live.universe[i].toLong()),
+                Lit.make(live.indicatorBoolIds[i], positive = true),
             ),
         )
     }
