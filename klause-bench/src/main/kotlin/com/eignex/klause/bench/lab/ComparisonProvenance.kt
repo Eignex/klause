@@ -30,7 +30,7 @@ internal object ComparisonProvenance {
     }
 
     fun runtimeFingerprint(build: BuildProvenance): String = build.copy(
-        distribution = build.distribution.filterKeys { !solverArtifact(it.substringAfterLast('/')) },
+        distribution = build.distribution.filterKeys { !solverArtifact(it) },
         harness = emptyMap(),
         runtimeOptions = (build.runtimeOptions - "KLAUSE_CLI_OPTS" - "KLAUSE_CLI_PREFLIGHT_OPTS")
             .mapValues { (key, value) ->
@@ -66,7 +66,9 @@ internal object ComparisonProvenance {
         }
     }
 
-    private fun solverArtifact(name: String): Boolean = solverLibrary(name) || name == "klause-cli.aot"
+    // The hashes of these files identify the revision rather than the runtime.
+    internal fun solverArtifact(path: String): Boolean =
+        path.substringAfterLast('/').let { solverLibrary(it) || it == "klause-cli.aot" }
 
     private fun solverLibrary(name: String): Boolean =
         (name.startsWith("klause-jvm-") || name.startsWith("klause-cli-jvm-")) && name.endsWith(".jar")
