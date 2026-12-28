@@ -45,7 +45,6 @@ sealed interface PolynomialExpression {
     /** An ordered sum; an empty sum denotes zero. */
     class Sum(operands: List<PolynomialExpression>) : PolynomialExpression {
         private val values = operands.toTypedArray()
-        internal val operandCount: Int get() = values.size
 
         /** Captured operands in syntax order. */
         val operands: List<PolynomialExpression> get() = values.toList()

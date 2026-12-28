@@ -6,6 +6,7 @@ import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.QuadraticOptimizationExecution
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
+import com.eignex.klause.solver.result.withIncumbent
 import com.eignex.klause.solver.source.PreparedSourceInvocation
 
 internal fun CompiledSourceBinding.bindResult(
@@ -29,13 +30,8 @@ internal fun CompiledSourceBinding.bindResult(
         return point.withCoordinateFrame(originalProblem)
     }
     fun incumbent(point: QuadraticIncumbent): QuadraticIncumbent = point.copy(sample = sample(point.sample))
-    val result = when (val original = native.result) {
-        is QuadraticOptimizationResult.Optimal -> original.copy(incumbent = incumbent(original.incumbent))
-        is QuadraticOptimizationResult.UnattainedLimit -> original.copy(incumbent = incumbent(original.incumbent))
-        is QuadraticOptimizationResult.Unbounded -> original.copy(incumbent = incumbent(original.incumbent))
-        is QuadraticOptimizationResult.BestFound -> original.copy(incumbent = incumbent(original.incumbent))
-        is QuadraticOptimizationResult.Infeasible, is QuadraticOptimizationResult.Unknown -> original
-    }
+    val result = (native.result as? QuadraticOptimizationResult.WithIncumbent)
+        ?.let { it.withIncumbent(incumbent(it.incumbent)) } ?: native.result
     val publication = native.acceptedIncumbent?.let { it.copy(incumbent = incumbent(it.incumbent)) }
     if (stop()) return interrupted()
     return native.copy(result = result).also { it.retainPublication(publication) }

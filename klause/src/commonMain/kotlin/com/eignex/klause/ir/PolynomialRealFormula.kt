@@ -74,7 +74,6 @@ sealed interface PolynomialRealFormula {
     /** Conjunction; an empty conjunction is true. */
     class And(operands: List<PolynomialRealFormula>) : PolynomialRealFormula {
         private val values = operands.toTypedArray()
-        internal val operandCount: Int get() = values.size
 
         /** Captured operands in syntax order. */
         val operands: List<PolynomialRealFormula> get() = values.toList()
@@ -86,7 +85,6 @@ sealed interface PolynomialRealFormula {
     /** Disjunction; an empty disjunction is false. */
     class Or(operands: List<PolynomialRealFormula>) : PolynomialRealFormula {
         private val values = operands.toTypedArray()
-        internal val operandCount: Int get() = values.size
 
         /** Captured operands in syntax order. */
         val operands: List<PolynomialRealFormula> get() = values.toList()

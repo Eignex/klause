@@ -60,7 +60,7 @@ internal class NlReader(
                     rowBounds = bounds(record, header.rows, variable = false)
                 }
 
-                'C' -> readBody(record)
+                'C' -> readRow(record, header.rows, bodyRecords, "constraint body")
                 'O' -> readObjective(record)
                 'J' -> readJacobian(record)
                 'G' -> readGradient(record)
@@ -72,7 +72,7 @@ internal class NlReader(
                     }
                     lines.skipSuffix(record, header, exact)
                 }
-                'L' -> readLogical(record)
+                'L' -> readRow(record, header.logicalRows, logicalRecords, "logical constraint")
                 'V' -> readCommon(record)
                 'F' -> record.error("unsupported NL '${record.tag}' record")
                 else -> record.error("unknown NL '${record.tag}' record")
@@ -177,11 +177,11 @@ internal class NlReader(
 
     private fun isDefined(coordinate: Int): Boolean = coordinate < header.variables || coordinate in definedCommons
 
-    private fun readLogical(record: NlLine) {
+    private fun readRow(record: NlLine, rows: Int, records: MutableMap<Int, NlSyntaxExpr>, role: String) {
         record.size(1)
-        val index = record.recordIndex(header.logicalRows)
-        if (index in logicalRecords) record.error("duplicate logical constraint")
-        logicalRecords[index] = readSyntaxExpr()
+        val index = record.recordIndex(rows)
+        if (index in records) record.error("duplicate $role")
+        records[index] = readSyntaxExpr()
     }
 
     private fun readCommon(record: NlLine) {
@@ -194,13 +194,6 @@ internal class NlReader(
         val body = readSyntaxExpr()
         definedCommons.add(index)
         commonRecords.add(NlCommonRecord(index, affine, negativeCoefficients, body))
-    }
-
-    private fun readBody(record: NlLine) {
-        record.size(1)
-        val index = record.recordIndex(header.rows)
-        if (index in bodyRecords) record.error("duplicate constraint body")
-        bodyRecords[index] = readSyntaxExpr()
     }
 
     private fun readObjective(record: NlLine) {

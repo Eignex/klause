@@ -131,6 +131,25 @@ private fun chainArrayOrNull(element: JsonElement, operator: String): JsonArray?
     return obj[operator] as? JsonArray
 }
 
+// Merges a chain of any operator in [merges] into one node; every other element goes to [decodeNode].
+private fun <T> KSerializer<T>.decodeChained(
+    source: Decoder,
+    vararg merges: Pair<String, (List<T>) -> T>,
+    decodeNode: (Decoder) -> T,
+): T {
+    if (source !is JsonDecoder) return decodeNode(source)
+    val element = source.decodeJsonElement()
+    for ((operator, merge) in merges) {
+        val items = peelLeftChain(element, operator) ?: continue
+        return merge(items.map { source.json.decodeFromJsonElement(this, it) })
+    }
+    val node = object : DeserializationStrategy<T> {
+        override val descriptor: SerialDescriptor get() = this@decodeChained.descriptor
+        override fun deserialize(decoder: Decoder): T = decodeNode(decoder)
+    }
+    return source.json.decodeFromJsonElement(node, element)
+}
+
 private fun varSpecNodes(): List<JsonNode> = listOf(
     jsonNode<BoolSpec>("bool"),
     jsonNode<PresenceSpec>("presence", Operand, "valueName"),
@@ -190,11 +209,6 @@ object IntExprSerializer : CompactSerializer<IntExpr>(
         )
     },
 ) {
-    private val rawDecoder = object : DeserializationStrategy<IntExpr> {
-        override val descriptor: SerialDescriptor get() = this@IntExprSerializer.descriptor
-        override fun deserialize(decoder: Decoder): IntExpr = super@IntExprSerializer.deserialize(decoder)
-    }
-
     override fun serialize(encoder: Encoder, value: IntExpr) {
         val chained = encoder is JsonEncoder && when (value) {
             is IntSum -> encoder.encodeLeftChain(addChainDescriptor, value.children, this)
@@ -205,14 +219,8 @@ object IntExprSerializer : CompactSerializer<IntExpr>(
         if (!chained) super.serialize(encoder, value)
     }
 
-    override fun deserialize(decoder: Decoder): IntExpr {
-        if (decoder !is JsonDecoder) return super.deserialize(decoder)
-        val element = decoder.decodeJsonElement()
-        peelLeftChain(element, "add")?.let { items ->
-            return IntSum(items.map { decoder.json.decodeFromJsonElement(this, it) })
-        }
-        return decoder.json.decodeFromJsonElement(rawDecoder, element)
-    }
+    override fun deserialize(decoder: Decoder): IntExpr =
+        decodeChained(decoder, "add" to ::IntSum) { super.deserialize(it) }
 }
 
 /** Compact JSON serializer of [BoolExpr]; [IntCompare] takes its operator's key, such as `{"ge": [l, r]}`. */
@@ -278,11 +286,6 @@ object BoolExprSerializer : CompactSerializer<BoolExpr>(
         )
     },
 ) {
-    private val rawDecoder = object : DeserializationStrategy<BoolExpr> {
-        override val descriptor: SerialDescriptor get() = this@BoolExprSerializer.descriptor
-        override fun deserialize(decoder: Decoder): BoolExpr = super@BoolExprSerializer.deserialize(decoder)
-    }
-
     override fun serialize(encoder: Encoder, value: BoolExpr) {
         val chained = encoder is JsonEncoder && when (value) {
             is And -> encoder.encodeLeftChain(andChainDescriptor, value.children, this)
@@ -292,17 +295,8 @@ object BoolExprSerializer : CompactSerializer<BoolExpr>(
         if (!chained) super.serialize(encoder, value)
     }
 
-    override fun deserialize(decoder: Decoder): BoolExpr {
-        if (decoder !is JsonDecoder) return super.deserialize(decoder)
-        val element = decoder.decodeJsonElement()
-        peelLeftChain(element, "and")?.let { items ->
-            return And(items.map { decoder.json.decodeFromJsonElement(this, it) })
-        }
-        peelLeftChain(element, "or")?.let { items ->
-            return Or(items.map { decoder.json.decodeFromJsonElement(this, it) })
-        }
-        return decoder.json.decodeFromJsonElement(rawDecoder, element)
-    }
+    override fun deserialize(decoder: Decoder): BoolExpr =
+        decodeChained(decoder, "and" to ::And, "or" to ::Or) { super.deserialize(it) }
 }
 
 /** Compact JSON serializer of [SetExpr]. */
