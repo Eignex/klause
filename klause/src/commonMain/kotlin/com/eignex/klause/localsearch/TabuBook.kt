@@ -45,23 +45,21 @@ class TabuBook private constructor(
     /** True iff [move]'s var moved within the last [tenure] accepted moves; a compound is tabu when any part is. */
     fun isTaboo(move: Move, tenure: Int): Boolean {
         if (tenure <= 0) return false
-        return when (move) {
-            is Move.BoolFlip -> isTabooSlot(move.varId, tenure)
-            is Move.IntSet -> isTabooSlot(numBoolVars + move.varId, tenure)
-            is Move.RealSet -> isTabooSlot(numDiscreteVars + move.varId, tenure)
-            is Move.Compound -> move.parts.any { isTaboo(it, tenure) }
-        }
+        if (move is Move.Compound) return move.parts.any { isTaboo(it, tenure) }
+        return isTabooSlot(slotOf(MoveSink.keyOf(move)), tenure)
     }
 
     internal fun isTabooAt(sink: MoveSink, index: Int, tenure: Int): Boolean {
         if (tenure <= 0) return false
-        if (index >= sink.primitiveCount) return isTaboo(sink.compoundAt(index), tenure)
-        val slot = when {
-            sink.isIntSetAt(index) -> numBoolVars + sink.varIdAt(index)
-            sink.isRealSetAt(index) -> numDiscreteVars + sink.varIdAt(index)
-            else -> sink.varIdAt(index)
-        }
-        return isTabooSlot(slot, tenure)
+        val compound = sink.compoundOrNullAt(index)
+        return if (compound != null) isTaboo(compound, tenure) else isTabooSlot(slotOf(sink.keyAt(index)), tenure)
+    }
+
+    // The lastTouched index of the variable a packed primitive move sets.
+    internal fun slotOf(key: Long): Int = MoveSink.varOf(key) + when {
+        MoveSink.isIntSet(key) -> numBoolVars
+        MoveSink.isRealSet(key) -> numDiscreteVars
+        else -> 0
     }
 
     private fun isTabooSlot(slot: Int, tenure: Int): Boolean {

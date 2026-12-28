@@ -176,32 +176,16 @@ private fun LocalSearchState.propagateDefinition(net: InvariantNetwork, values: 
     probe.checkWork()
 }
 
-internal fun LocalSearchState.feedsDefinitions(move: Move): Boolean {
+internal fun LocalSearchState.feedsDefinitions(key: Long, move: Move?): Boolean {
     val net = invariants
     val realDefs = realDefinitions
     if (net == null && realDefs == null) return false
-    return when (move) {
-        is Move.BoolFlip -> net?.readsBool(move.varId) == true || realDefs?.readsBool(move.varId) == true
-        is Move.IntSet -> net?.readsInt(move.varId) == true || realDefs?.readsInt(move.varId) == true
-        is Move.RealSet -> realDefs?.readsReal(move.varId) == true
-        is Move.Compound -> move.parts.any { feedsDefinitions(it) }
-    }
-}
-
-internal fun LocalSearchState.feedsDefinitionsAt(sink: MoveSink, index: Int): Boolean {
-    val net = invariants
-    val realDefs = realDefinitions
-    if (net == null && realDefs == null) return false
+    if (move is Move.Compound) return move.parts.any { feedsDefinitions(MoveSink.keyOf(it), it) }
+    val v = MoveSink.varOf(key)
     return when {
-        sink.isIntSetAt(index) -> {
-            val v = sink.varIdAt(index)
-            net?.readsInt(v) == true || realDefs?.readsInt(v) == true
-        }
-        sink.isRealSetAt(index) -> realDefs?.readsReal(sink.varIdAt(index)) == true
-        else -> {
-            val v = sink.varIdAt(index)
-            net?.readsBool(v) == true || realDefs?.readsBool(v) == true
-        }
+        MoveSink.isIntSet(key) -> net?.readsInt(v) == true || realDefs?.readsInt(v) == true
+        MoveSink.isRealSet(key) -> realDefs?.readsReal(v) == true
+        else -> net?.readsBool(v) == true || realDefs?.readsBool(v) == true
     }
 }
 
