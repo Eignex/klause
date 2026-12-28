@@ -51,7 +51,7 @@ internal class FunctionalObjective internal constructor(
 
     // A negative varId marks a literal constant.
     class Operand internal constructor(val varId: Int, val const: Long) {
-        fun value(valOf: (Int) -> Long): Long = if (varId >= 0) valOf(varId) else const
+        inline fun value(valOf: (Int) -> Long): Long = if (varId >= 0) valOf(varId) else const
         companion object {
             fun v(id: Int) = Operand(id, 0L)
             fun c(value: Long) = Operand(-1, value)
@@ -66,7 +66,9 @@ internal class FunctionalObjective internal constructor(
         override fun compute(valOf: (Int) -> Long): Long = abs(a.value(valOf))
     }
     class Extreme(override val out: Int, val ins: Array<Operand>, val max: Boolean) : Node {
-        override fun compute(valOf: (Int) -> Long): Long {
+        override fun compute(valOf: (Int) -> Long): Long = extremum(valOf)
+
+        inline fun extremum(valOf: (Int) -> Long): Long {
             var acc = ins[0].value(valOf)
             for (k in 1 until ins.size) {
                 val v = ins[k].value(valOf)
