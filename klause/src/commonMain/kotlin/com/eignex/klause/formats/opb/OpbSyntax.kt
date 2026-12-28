@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.opb
 
+import com.eignex.klause.formats.scanLong
 import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.model.PbOp
@@ -260,30 +261,12 @@ private class StatementTokens {
         return true
     }
 
-    fun longOrNull(from: Int, to: Int): Long? = parseLongOrNull(from, to) { chars[it] }
+    fun longOrNull(from: Int, to: Int): Long? = scanLong(
+        from, to, charAt = { chars[it] }, stoppedAt = { if (it != to) return null }, invalid = { return null },
+    )
 
     fun intOrNull(from: Int, to: Int): Int? {
         val v = longOrNull(from, to) ?: return null
         return if (v in Int.MIN_VALUE.toLong()..Int.MAX_VALUE.toLong()) v.toInt() else null
     }
-}
-
-private inline fun parseLongOrNull(from: Int, to: Int, charAt: (Int) -> Char): Long? {
-    var p = from
-    if (p >= to) return null
-    val negative = charAt(p) == '-'
-    if (negative || charAt(p) == '+') p++
-    if (p >= to) return null
-    var acc = 0L
-    while (p < to) {
-        val c = charAt(p++)
-        if (c !in '0'..'9') return null
-        val digit = c - '0'
-        if (acc < Long.MIN_VALUE / 10) return null
-        acc *= 10
-        if (acc < Long.MIN_VALUE + digit) return null
-        acc -= digit
-    }
-    if (negative) return acc
-    return if (acc == Long.MIN_VALUE) null else -acc
 }
