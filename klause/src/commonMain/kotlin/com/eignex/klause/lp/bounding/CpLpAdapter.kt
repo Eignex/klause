@@ -15,6 +15,7 @@ import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.LpRetainedCuts
 import com.eignex.klause.lp.relaxation.LpRetainedSources
 import com.eignex.klause.lp.relaxation.LpSourceEdit
+import com.eignex.klause.lp.relaxation.RelaxationDomains
 import com.eignex.klause.lp.relaxation.RootDomains
 import com.eignex.klause.lp.relaxation.SessionDomains
 import com.eignex.klause.lp.relaxation.authoritativeWithTemplates
@@ -125,15 +126,30 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
 
     fun reset() {
         native = null
-        persistentState = false
-        sourceRoot = false
-        usesFixedBase = false
-        sourceRelaxer = null
-        sources = null
-        fixedColumnBounds = null
-        cuts = newCuts()
-        currentModel = null
+        localModel()
         engine.propagator.reset()
+    }
+
+    private fun install(base: LpRelaxation, cancellation: ExecutionControl): Boolean {
+        val exact = base.authoritativeWithTemplates(cancellation, onWork = engine::noteNodeOverhead) {
+            engine.sink.lp.observeTemplateUse(exactBounds = it)
+        } ?: return false
+        return engine.propagator.install(base, exact, cancellation)
+    }
+
+    private fun LpRetainedSources.prepareCharged(
+        domains: RelaxationDomains,
+        cancellation: ExecutionControl,
+    ): LpSourceEdit? = prepare(requireNotNull(engine.propagator.state), domains, cancellation) {
+        val work = it * LpNodeOverhead.BUILD
+        cancellation.charge(work)
+        engine.noteNodeOverhead(work)
+    }
+
+    private fun publish(rebound: LpRelaxation): LpRelaxation {
+        currentModel = rebound.model
+        persistentState = true
+        return rebound
     }
 
     fun isSourceRoot(base: LpRelaxation): Boolean {
@@ -144,16 +160,10 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
 
     fun sourceRootRelaxation(base: LpRelaxation, cancellation: ExecutionControl): LpRelaxation? {
         reset()
-        val exact = base.authoritativeWithTemplates(cancellation, onWork = engine::noteNodeOverhead) {
-            engine.sink.lp.observeTemplateUse(exactBounds = it)
-        } ?: return null
-        if (!engine.propagator.install(base, exact, cancellation) || cancellation()) return null
+        if (!install(base, cancellation) || cancellation()) return null
         val model = requireNotNull(engine.propagator.state).ownerWorkingModel() ?: return null
-        val rebound = base.withModel(model, base.sourceMap?.withBounds(model, onWork = engine::noteSourceWork))
-        currentModel = model
-        persistentState = true
         sourceRoot = true
-        return rebound
+        return publish(base.withModel(model, base.sourceMap?.withBounds(model, onWork = engine::noteSourceWork)))
     }
 
     fun sourceRootRelaxation(relaxer: CpToLpRelaxation, cancellation: ExecutionControl): LpRelaxation? {
@@ -163,19 +173,12 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         val core = engine.propagator
         if (!core.install(retained, LpRetainedSources.emptyModel())) return null
         val domains = RootDomains(engine.problem)
-        val edit = retained.prepare(requireNotNull(core.state), domains, cancellation) {
-            val work = it * LpNodeOverhead.BUILD
-            cancellation.charge(work)
-            engine.noteNodeOverhead(work)
-        } ?: return null
+        val edit = retained.prepareCharged(domains, cancellation) ?: return null
         if (cancellation() || !core.editSources(edit) { _, _ -> SearchAtomPremise.Unavailable } || cancellation()) {
             return null
         }
-        val rebound = retained.relaxation(requireNotNull(core.state), domains, onWork = engine::noteSourceWork)
-        currentModel = rebound.model
-        persistentState = true
         sourceRoot = true
-        return rebound
+        return publish(retained.relaxation(requireNotNull(core.state), domains, onWork = engine::noteSourceWork))
     }
 
     fun sourceRootCuts(base: LpRelaxation, selected: List<Cut>, cancellation: ExecutionControl): LpRelaxation? {
@@ -198,11 +201,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         val depth = scopeDepth(session)
         if (!core.atLevel(depth)) return null
         if (retained.depth > depth) retained.retract(depth)
-        var edit = retained.prepare(requireNotNull(core.state), domains, engine.params.cancellation) {
-            val work = it * LpNodeOverhead.BUILD
-            engine.params.cancellation.charge(work)
-            engine.noteNodeOverhead(work)
-        } ?: return null
+        var edit = retained.prepareCharged(domains, engine.params.cancellation) ?: return null
         val bounds = edit.planBounds(engine.params.cancellation) ?: return null
         bounds.weakenedDepth?.let { assertionDepth ->
             if (assertionDepth < 0) return null
@@ -215,17 +214,10 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
             retained.retract(minOf(retained.depth, target))
             cuts.retract(minOf(cuts.depth, target))
             if (!core.atLevel(depth)) return null
-            edit = retained.prepare(requireNotNull(core.state), domains, engine.params.cancellation) {
-                val work = it * LpNodeOverhead.BUILD
-                engine.params.cancellation.charge(work)
-                engine.noteNodeOverhead(work)
-            } ?: return null
+            edit = retained.prepareCharged(domains, engine.params.cancellation) ?: return null
         }
         if (!core.editSources(edit) { column, upper -> boundPremise(edit, column, upper, session) }) return null
-        val rebound = retained.relaxation(requireNotNull(core.state), domains, onWork = engine::noteSourceWork)
-        currentModel = rebound.model
-        persistentState = true
-        return rebound
+        return publish(retained.relaxation(requireNotNull(core.state), domains, onWork = engine::noteSourceWork))
     }
 
     private fun boundPremise(
@@ -268,18 +260,8 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         }
         val core = engine.propagator
         if (!persistentState) core.reset()
-        if (core.state == null && !core.install(base, base.authoritativeWithTemplates(engine.params.cancellation,
-                onWork = engine::noteNodeOverhead) {
-                engine.sink.lp.observeTemplateUse(exactBounds = it)
-            } ?: return null)
-        ) return null
-        val depth = if (session ===
-            sharedNative
-        ) {
-            shared?.decisionLevel ?: session.decisionLevel
-        } else {
-            session.decisionLevel
-        }
+        if (core.state == null && !install(base, engine.params.cancellation)) return null
+        val depth = scopeDepth(session)
         if (!core.atLevel(depth)) return null
         val bounds = fixedColumnBounds?.takeIf { it.base === base } ?: FixedColumnBounds(base).also {
             fixedColumnBounds = it
@@ -290,11 +272,7 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         if (bounds.weakens(current)) {
             if (!core.resetRoot()) {
                 cuts = newCuts()
-                if (!core.install(base, base.authoritativeWithTemplates(engine.params.cancellation,
-                        onWork = engine::noteNodeOverhead) {
-                        engine.sink.lp.observeTemplateUse(exactBounds = it)
-                    } ?: return null)
-                ) return null
+                if (!install(base, engine.params.cancellation)) return null
             } else {
                 cuts.retract(0)
             }
@@ -306,11 +284,8 @@ internal class CpLpAdapter(private val engine: LpEngine) : LpSearchPolicy {
         val state = requireNotNull(core.state)
         val proof = state.ownerWorkingModel() ?: return null
         val sources = base.sourceMap?.withCpBounds(proof, session, engine::noteSourceWork)
-        val rebound = base.withModel(proof, sources)
-        currentModel = proof
-        persistentState = true
         usesFixedBase = true
-        return rebound
+        return publish(base.withModel(proof, sources))
     }
 
     private class FixedColumnBounds(val base: LpRelaxation) {
