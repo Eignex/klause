@@ -99,19 +99,19 @@ internal class LpModel(
         widest
     }
 
-    fun costD(j: Int): Double = doubleView?.cost?.get(j) ?: cost[j].toDouble()
+    fun costD(j: Int): Double = doubleView?.costD(j) ?: cost[j].toDouble()
 
     fun rhsD(i: Int): Double = doubleView?.rhs?.get(i) ?: rhs[i].toDouble()
 
     // Meaningful only where `hasFiniteUpper` is true.
-    fun upperD(j: Int): Double = doubleView?.upper?.get(j) ?: upper[j].toDouble()
+    fun upperD(j: Int): Double = doubleView?.upperD(j) ?: upper[j].toDouble()
 
-    fun hasFiniteUpper(j: Int): Boolean = doubleView?.hasUpper?.get(j) ?: hasUpper[j]
+    fun hasFiniteUpper(j: Int): Boolean = doubleView?.hasFiniteUpper(j) ?: hasUpper[j]
 
-    fun hasFiniteLower(j: Int): Boolean = doubleView?.hasLower?.get(j) ?: hasLower[j]
+    fun hasFiniteLower(j: Int): Boolean = doubleView?.hasFiniteLower(j) ?: hasLower[j]
 
     // Meaningful only where `hasFiniteLower` is true.
-    fun lowerD(j: Int): Double = doubleView?.lower?.get(j) ?: lower[j].toDouble()
+    fun lowerD(j: Int): Double = doubleView?.lowerD(j) ?: lower[j].toDouble()
 
     fun fixed(j: Int): Boolean = exactState?.model?.column(j)?.bounds?.fixed
         ?: (hasFiniteLower(j) && hasFiniteUpper(j) && (doubleView?.isFixed(j) ?: (lower[j] == upper[j])))
@@ -189,9 +189,9 @@ internal class LpDoubleView(
     val rowIdx: IntArray,
     val colVal: DoubleArray,
     val rhs: DoubleArray,
-    val cost: DoubleArray,
-    val upper: DoubleArray,
-    val hasUpper: BooleanArray,
+    cost: DoubleArray,
+    upper: DoubleArray,
+    hasUpper: BooleanArray,
     // Mutable because `LpModel.withRowObjective` replaces it along with a copied `cost`.
     var objConstant: Double,
     val loShift: DoubleArray,
@@ -202,23 +202,50 @@ internal class LpDoubleView(
     // `exactUpper`.
     val shifts: Lazy<LpExactShifts> = lazyOf(LpExactShifts.NONE),
     val rowMajor: LpDoubleRows? = null,
-    val lower: DoubleArray = DoubleArray(upper.size),
-    val hasLower: BooleanArray = BooleanArray(upper.size) { true },
+    lower: DoubleArray = DoubleArray(upper.size),
+    hasLower: BooleanArray = BooleanArray(upper.size) { true },
+    internal val sharedCost: LpDoubleVector? = null,
+    internal val sharedLower: LpDoubleVector? = null,
+    internal val sharedHasLower: LpBitVector? = null,
+    internal val sharedUpper: LpDoubleVector? = null,
+    internal val sharedHasUpper: LpBitVector? = null,
 ) {
+    private val rawCost: DoubleArray = cost
+    private val rawLower: DoubleArray = lower
+    private val rawHasLower: BooleanArray = hasLower
+    private val rawUpper: DoubleArray = upper
+    private val rawHasUpper: BooleanArray = hasUpper
+
+    val cost: DoubleArray get() = sharedCost?.toDoubleArray() ?: rawCost
+    val lower: DoubleArray get() = sharedLower?.toDoubleArray() ?: rawLower
+    val hasLower: BooleanArray get() = sharedHasLower?.toBooleanArray() ?: rawHasLower
+    val upper: DoubleArray get() = sharedUpper?.toDoubleArray() ?: rawUpper
+    val hasUpper: BooleanArray get() = sharedHasUpper?.toBooleanArray() ?: rawHasUpper
+
+    fun costD(j: Int): Double = sharedCost?.get(j) ?: rawCost[j]
+
+    fun lowerD(j: Int): Double = sharedLower?.get(j) ?: rawLower[j]
+
+    fun upperD(j: Int): Double = sharedUpper?.get(j) ?: rawUpper[j]
+
+    fun hasFiniteLower(j: Int): Boolean = sharedHasLower?.get(j) ?: rawHasLower[j]
+
+    fun hasFiniteUpper(j: Int): Boolean = sharedHasUpper?.get(j) ?: rawHasUpper[j]
+
     fun exactRhs(i: Int): BigFraction = shifts.value.rhs(i) ?: exactDouble(rhs[i])
 
-    fun exactLower(j: Int): BigFraction = shifts.value.lower(j) ?: exactDouble(lower[j])
+    fun exactLower(j: Int): BigFraction = shifts.value.lower(j) ?: exactDouble(lowerD(j))
 
-    fun exactUpper(j: Int): BigFraction = shifts.value.upper(j) ?: exactDouble(upper[j])
+    fun exactUpper(j: Int): BigFraction = shifts.value.upper(j) ?: exactDouble(upperD(j))
 
     // Builds no fraction when neither endpoint rounded.
     fun isFixed(j: Int): Boolean {
-        if (!hasLower[j] || !hasUpper[j] || lower[j] != upper[j]) return false
+        if (!hasFiniteLower(j) || !hasFiniteUpper(j) || lowerD(j) != upperD(j)) return false
         val s = shifts.value
         val exactLo = s.lower(j)
         val exactHi = s.upper(j)
         if (exactLo == null && exactHi == null) return true
-        return (exactLo ?: exactDouble(lower[j])) == (exactHi ?: exactDouble(upper[j]))
+        return (exactLo ?: exactDouble(lowerD(j))) == (exactHi ?: exactDouble(upperD(j)))
     }
 
     // Rounded down when `outward`, else up; null past Long.
@@ -226,7 +253,7 @@ internal class LpDoubleView(
         shifts.value.lower(j)?.let { exact ->
             return if (outward) exact.floorLongOrNull() else exact.ceilLongOrNull()
         }
-        val rounded = if (outward) floor(lower[j]) else ceil(lower[j])
+        val rounded = if (outward) floor(lowerD(j)) else ceil(lowerD(j))
         val inLong = rounded >= Long.MIN_VALUE.toDouble() && rounded < Long.MAX_VALUE.toDouble()
         return if (inLong) rounded.toLong() else null
     }
@@ -236,7 +263,7 @@ internal class LpDoubleView(
         shifts.value.upper(j)?.let { exact ->
             return if (outward) exact.ceilLongOrNull() else exact.floorLongOrNull()
         }
-        val rounded = if (outward) ceil(upper[j]) else floor(upper[j])
+        val rounded = if (outward) ceil(upperD(j)) else floor(upperD(j))
         val inLong = rounded >= Long.MIN_VALUE.toDouble() && rounded < Long.MAX_VALUE.toDouble()
         return if (inLong) rounded.toLong() else null
     }
@@ -245,13 +272,49 @@ internal class LpDoubleView(
     fun exactObjConstant(): BigFraction {
         val arithmetic = ExactDoubleArithmetic()
         var sum = 0.0
-        for (j in loShift.indices) sum = arithmetic.sum(sum, arithmetic.product(cost[j], loShift[j]))
+        for (j in loShift.indices) sum = arithmetic.sum(sum, arithmetic.product(costD(j), loShift[j]))
         if (!arithmetic.rounded) return exactDouble(sum)
         var exact = BigFraction.ZERO
         for (j in loShift.indices) {
-            if (cost[j] != 0.0 && loShift[j] != 0.0) exact += exactDouble(cost[j]) * exactDouble(loShift[j])
+            val c = costD(j)
+            if (c != 0.0 && loShift[j] != 0.0) exact += exactDouble(c) * exactDouble(loShift[j])
         }
         return exact
+    }
+
+    companion object {
+        private val EMPTY_BOOLEANS = BooleanArray(0)
+
+        fun shared(
+            colPtr: IntArray,
+            rowIdx: IntArray,
+            colVal: DoubleArray,
+            rhs: DoubleArray,
+            cost: LpDoubleVector,
+            lower: LpDoubleVector,
+            hasLower: LpBitVector,
+            upper: LpDoubleVector,
+            hasUpper: LpBitVector,
+            objConstant: Double,
+            loShift: DoubleArray,
+        ): LpDoubleView = LpDoubleView(
+            colPtr = colPtr,
+            rowIdx = rowIdx,
+            colVal = colVal,
+            rhs = rhs,
+            cost = emptyDoubleArray(),
+            upper = emptyDoubleArray(),
+            hasUpper = EMPTY_BOOLEANS,
+            objConstant = objConstant,
+            loShift = loShift,
+            lower = emptyDoubleArray(),
+            hasLower = EMPTY_BOOLEANS,
+            sharedCost = cost,
+            sharedLower = lower,
+            sharedHasLower = hasLower,
+            sharedUpper = upper,
+            sharedHasUpper = hasUpper,
+        )
     }
 }
 

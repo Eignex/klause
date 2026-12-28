@@ -290,6 +290,122 @@ class LpScalingTest {
         assertTrue(tinyView.applied)
     }
 
+    @Test
+    fun `tracked scaling refreshes preserve snapshots and match fresh scaling across single-column updates`() {
+        for (enabled in listOf(false, true)) {
+            val columnCount = 300
+            val builder = LpBuilder()
+            val columns = IntArray(columnCount) { index ->
+                if (index % 5 == 0) builder.addRealVar(null, null, cost = 1.0)
+                else builder.addRealVar(0.0, 64.0, cost = 2.0)
+            }
+            builder.addRealRow(
+                intArrayOf(columns.first(), columns.last()),
+                doubleArrayOf(1.0 / 1_048_576.0, 1_048_576.0),
+                Relation.GE,
+                1.0,
+            )
+            val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            val rootModel = assertNotNull(trail.state.ownerWorkingModel())
+            val rootView = LpScalingView.create(rootModel, LpScalingOptions(enabled = enabled))
+            assertEquals(enabled, rootView.applied)
+
+            assertTrue(trail.push())
+            assertTrue(trail.assertBound(0, false, ExactLpSide(ExactLpNumber.of(4L)), 1L))
+            val model1 = assertNotNull(trail.state.ownerWorkingModel())
+            val view1 = assertNotNull(rootView.refresh(model1))
+
+            assertTrue(trail.push())
+            assertTrue(trail.assertBound(0, true, ExactLpSide(ExactLpNumber.of(16L)), 2L))
+            assertTrue(trail.assertBound(270, false, ExactLpSide(ExactLpNumber.of(6L)), 3L))
+            assertTrue(trail.assertBound(270, true, ExactLpSide(ExactLpNumber.of(24L)), 4L))
+            val modelA = assertNotNull(trail.state.ownerWorkingModel())
+            val viewA = assertNotNull(view1.refresh(modelA))
+
+            assertTrue(trail.pop(1))
+            val resetModel = assertNotNull(trail.state.ownerWorkingModel())
+            val resetView = assertNotNull(viewA.refresh(resetModel))
+
+            assertTrue(trail.push())
+            assertTrue(trail.assertBound(299, true, ExactLpSide(ExactLpNumber.of(12L)), 5L))
+            val modelB = assertNotNull(trail.state.ownerWorkingModel())
+            val viewB = assertNotNull(resetView.refresh(modelB))
+
+            assertTrue(rootView.sharesCostsWith(view1))
+            assertTrue(rootView.sharesCostsWith(viewA))
+            assertTrue(rootView.sharesCostsWith(resetView))
+            assertTrue(rootView.sharesCostsWith(viewB))
+
+            for ((model, view) in listOf(
+                rootModel to rootView,
+                model1 to view1,
+                modelA to viewA,
+                resetModel to resetView,
+                modelB to viewB,
+            )) {
+                for (j in 0 until model.numVars) {
+                    val scale = 2.0.pow(-view.columnExponents[j])
+                    val expectedLower = if (model.hasFiniteLower(j)) model.lowerD(j) * scale else 0.0
+                    val expectedUpper = if (model.hasFiniteUpper(j)) model.upperD(j) * scale else 0.0
+                    assertEquals(expectedLower.toRawBits(), view.lowerD(j).toRawBits())
+                    assertEquals(expectedUpper.toRawBits(), view.upperD(j).toRawBits())
+                    assertEquals((model.costD(j) * 2.0.pow(view.columnExponents[j])).toRawBits(),
+                        view.costD(j).toRawBits())
+                }
+            }
+        }
+    }
+
+    @Test
+    fun `repeated single-column scaling refreshes stay within sublinear work bounds`() {
+        for (enabled in listOf(false, true)) {
+            val columnCount = 512
+            val builder = LpBuilder()
+            val columns = IntArray(columnCount) { builder.addRealVar(0.0, 1024.0, cost = 1.0) }
+            builder.addRealRow(
+                intArrayOf(columns.first(), columns.last()),
+                doubleArrayOf(1.0 / 1_048_576.0, 1_048_576.0),
+                Relation.GE,
+                1.0,
+            )
+            val trail = LpBoundTrail(assertNotNull(builder.build(Sense.MINIMIZE).authoritativeModel()))
+            val rootModel = assertNotNull(trail.state.ownerWorkingModel())
+            val rootView = LpScalingView.create(rootModel, LpScalingOptions(enabled = enabled))
+            var currentView = rootView
+            var totalWork = 0L
+
+            for (col in 0 until columnCount) {
+                val upper = (col and 1) == 1
+                val value = if (upper) 512L - (col % 64) else 2L + (col % 32)
+                assertTrue(trail.assertBound(col, upper, ExactLpSide(ExactLpNumber.of(value)), col.toLong() + 1L))
+                val nextModel = assertNotNull(trail.state.ownerWorkingModel())
+                val bound = currentView.refreshWorkBound(nextModel)
+                val nextView = assertNotNull(currentView.refresh(nextModel))
+                assertTrue(nextView.metrics.work <= bound)
+                assertTrue(rootView.sharesCostsWith(nextView))
+                totalWork += nextView.metrics.work
+                currentView = nextView
+            }
+
+            // Full-vector refresh across 512 single-column steps would exceed 512 * 513 (~262k) work.
+            assertTrue(totalWork < columnCount.toLong() * 64L)
+            for (col in 0 until columnCount) {
+                val scale = 2.0.pow(-rootView.columnExponents[col])
+                assertEquals(0.0, rootView.lowerD(col))
+                assertEquals(1024.0 * scale, rootView.upperD(col))
+                val upper = (col and 1) == 1
+                val value = (if (upper) 512L - (col % 64) else 2L + (col % 32)).toDouble()
+                if (upper) {
+                    assertEquals(0.0, currentView.lowerD(col))
+                    assertEquals(value * scale, currentView.upperD(col))
+                } else {
+                    assertEquals(value * scale, currentView.lowerD(col))
+                    assertEquals(1024.0 * scale, currentView.upperD(col))
+                }
+            }
+        }
+    }
+
     private fun mixedScaleModel(): LpModel =
         singleRealRowLp(doubleArrayOf(1.0 / 1_048_576.0, 1_048_576.0), Relation.GE, 2_097_157.0) {
             addRealVar(5.0, 15.0, cost = 3.0)
