@@ -308,6 +308,17 @@ open class Problem internal constructor(
     internal fun withFactors(newFactors: Array<Factor>, newImpliedFactorMask: BooleanArray? = null): Problem =
         copy(factors = newFactors, impliedFactorMask = newImpliedFactorMask)
 
+    // This model with `added` after its own factors, none of them implied. The declared marks are kept, so a
+    // projection of the model does not depend on whether a round appends rows.
+    internal fun withAppendedFactors(added: List<Factor>): Problem =
+        withFactors(factors + added, impliedFactorMask?.let { it + BooleanArray(added.size) })
+
+    internal fun factorsAt(indices: List<Int>): Array<Factor> = Array(indices.size) { factors[indices[it]] }
+
+    // The implied marks of the factors at `indices`, in that order.
+    internal fun impliedMaskAt(indices: List<Int>): BooleanArray? =
+        impliedFactorMask?.let { mask -> BooleanArray(indices.size) { mask[indices[it]] } }
+
     // Takes rebounded declarations rather than a range, so a range cannot quietly replace a declared value
     // set with its hull.
     internal fun withDeclaredIntDomains(newDomains: SourceIntDomains): Problem = copy(declaredIntDomains = newDomains)
