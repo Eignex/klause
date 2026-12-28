@@ -1295,10 +1295,10 @@ internal class MatrixParallelRows {
             for (j in entries.indices) {
                 if (i == j || dropFlags[j]) continue
                 val other = entries[j]
-                if (!lowerDominated && other.hasLower && dominatesLowerNumerical(other, cand, relTolZero)) {
+                if (!lowerDominated && other.hasLower && dominatesNumerical(other, cand, upper = false, relTolZero)) {
                     lowerDominated = true
                 }
-                if (!upperDominated && other.hasUpper && dominatesUpperNumerical(other, cand, relTolZero)) {
+                if (!upperDominated && other.hasUpper && dominatesNumerical(other, cand, upper = true, relTolZero)) {
                     upperDominated = true
                 }
                 if (lowerDominated && upperDominated) break
@@ -1465,74 +1465,47 @@ internal class MatrixParallelRows {
         else -> a.slot < b.slot
     }
 
-    // Returns true if entry `a`'s upper side is at least as tight as `b`'s upper side in both nominal and slack bands.
-    private fun dominatesUpperNumerical(a: DoubleEntry, b: DoubleEntry, relTolZero: Boolean): Boolean {
+    // Returns true if one side of entry `a` is at least as tight as the same side of `b` in both nominal and slack
+    // bands. A lower side is read as the upper side of the negated row, which mirrors every rounding exactly.
+    @Suppress("CyclomaticComplexMethod", "ReturnCount")
+    private fun dominatesNumerical(a: DoubleEntry, b: DoubleEntry, upper: Boolean, relTolZero: Boolean): Boolean {
+        val aBound = if (upper) a.upper else -a.lower
+        val bBound = if (upper) b.upper else -b.lower
+        val aSlack = if (upper) a.upperSlack else a.lowerSlack
+        val bSlack = if (upper) b.upperSlack else b.lowerSlack
+        val aStrict = if (upper) a.upperStrict else a.lowerStrict
+        val bStrict = if (upper) b.upperStrict else b.lowerStrict
         if (a.absScale == b.absScale) {
-            if (!relTolZero && !a.upperStrict && b.upperStrict) return false
-            val tighter = a.upper < b.upper || (a.upper == b.upper && (a.upperStrict || !b.upperStrict))
+            if (!relTolZero && !aStrict && bStrict) return false
+            val tighter = aBound < bBound || (aBound == bBound && (aStrict || !bStrict))
             if (!tighter) return false
-            val sameSlack = a.upperSlack == b.upperSlack
+            val sameSlack = aSlack == bSlack
             val slackOk = when {
-                a.upper == b.upper -> a.upperSlack < b.upperSlack || (sameSlack && (a.upperStrict || !b.upperStrict))
+                aBound == bBound -> aSlack < bSlack || (sameSlack && (aStrict || !bStrict))
                 sameSlack && relTolZero -> true
                 else -> {
-                    val aTolUp = addUp(a.upper, a.upperSlack)
-                    val bTolDown = addDown(b.upper, b.upperSlack)
-                    aTolUp < bTolDown || (aTolUp == bTolDown && (a.upperStrict || !b.upperStrict))
+                    val aTolUp = addUp(aBound, aSlack)
+                    val bTolDown = addDown(bBound, bSlack)
+                    aTolUp < bTolDown || (aTolUp == bTolDown && (aStrict || !bStrict))
                 }
             }
             if (!slackOk) return false
-            if (a.upper == b.upper && sameSlack && a.upperStrict == b.upperStrict) {
-                return winsTie(a, b, a.hasLower.compareTo(b.hasLower))
+            if (aBound == bBound && sameSlack && aStrict == bStrict) {
+                val rank = if (upper) a.hasLower.compareTo(b.hasLower) else a.hasUpper.compareTo(b.hasUpper)
+                return winsTie(a, b, rank)
             }
             return true
         }
         if (!relTolZero) return false
-        val aNomUp = divUp(a.upper, a.absScale)
-        val bNomDown = divDown(b.upper, b.absScale)
+        val aNomUp = divUp(aBound, a.absScale)
+        val bNomDown = divDown(bBound, b.absScale)
         if (aNomUp > bNomDown) return false
-        if (aNomUp == bNomDown && b.upperStrict && !a.upperStrict) return false
-        val aTolUp = divUp(addUp(a.upper, a.upperSlack), a.absScale)
-        val bTolDown = divDown(addDown(b.upper, b.upperSlack), b.absScale)
+        if (aNomUp == bNomDown && bStrict && !aStrict) return false
+        val aTolUp = divUp(addUp(aBound, aSlack), a.absScale)
+        val bTolDown = divDown(addDown(bBound, bSlack), b.absScale)
         if (aTolUp > bTolDown) return false
-        if (aTolUp == bTolDown && b.upperStrict && !a.upperStrict) return false
-        if (aNomUp == bNomDown && aTolUp == bTolDown && a.upperStrict == b.upperStrict) {
-            return winsTie(a, b, a.absScale.compareTo(b.absScale))
-        }
-        return true
-    }
-
-    private fun dominatesLowerNumerical(a: DoubleEntry, b: DoubleEntry, relTolZero: Boolean): Boolean {
-        if (a.absScale == b.absScale) {
-            if (!relTolZero && !a.lowerStrict && b.lowerStrict) return false
-            val tighter = a.lower > b.lower || (a.lower == b.lower && (a.lowerStrict || !b.lowerStrict))
-            if (!tighter) return false
-            val sameSlack = a.lowerSlack == b.lowerSlack
-            val slackOk = when {
-                a.lower == b.lower -> a.lowerSlack < b.lowerSlack || (sameSlack && (a.lowerStrict || !b.lowerStrict))
-                sameSlack && relTolZero -> true
-                else -> {
-                    val aTolDown = subDown(a.lower, a.lowerSlack)
-                    val bTolUp = subUp(b.lower, b.lowerSlack)
-                    aTolDown > bTolUp || (aTolDown == bTolUp && (a.lowerStrict || !b.lowerStrict))
-                }
-            }
-            if (!slackOk) return false
-            if (a.lower == b.lower && sameSlack && a.lowerStrict == b.lowerStrict) {
-                return winsTie(a, b, a.hasUpper.compareTo(b.hasUpper))
-            }
-            return true
-        }
-        if (!relTolZero) return false
-        val aNomDown = divDown(a.lower, a.absScale)
-        val bNomUp = divUp(b.lower, b.absScale)
-        if (aNomDown < bNomUp) return false
-        if (aNomDown == bNomUp && b.lowerStrict && !a.lowerStrict) return false
-        val aTolDown = divDown(subDown(a.lower, a.lowerSlack), a.absScale)
-        val bTolUp = divUp(subUp(b.lower, b.lowerSlack), b.absScale)
-        if (aTolDown < bTolUp) return false
-        if (aTolDown == bTolUp && b.lowerStrict && !a.lowerStrict) return false
-        if (aNomDown == bNomUp && aTolDown == bTolUp && a.lowerStrict == b.lowerStrict) {
+        if (aTolUp == bTolDown && bStrict && !aStrict) return false
+        if (aNomUp == bNomDown && aTolUp == bTolDown && aStrict == bStrict) {
             return winsTie(a, b, a.absScale.compareTo(b.absScale))
         }
         return true
@@ -1698,8 +1671,6 @@ internal class MatrixParallelRows {
                 else -> s
             }
         }
-
-        private fun subUp(a: Double, b: Double): Double = addUp(a, -b)
 
         private fun subDown(a: Double, b: Double): Double = addDown(a, -b)
 
