@@ -9,6 +9,7 @@ import com.eignex.klause.theory.qfnra.PolynomialCondition
 import com.eignex.klause.theory.qfnra.PolynomialFormula
 import com.eignex.klause.theory.qfnra.integerForm
 import com.eignex.klause.theory.qfnra.isPureInteger
+import com.eignex.klause.util.LocalCoordinates
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
