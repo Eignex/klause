@@ -1830,8 +1830,6 @@ internal class ResumableMinimize(
                     SearchRunDisposition.Indeterminate -> return SearchNodeDisposition.Indeterminate
                     SearchRunDisposition.Continue -> Unit
                 }
-            } else if (hasPendingSharedCutoff()) {
-                return SearchNodeDisposition.Restart
             }
             val externalBound = externalCutoff()
             val effectiveBound = if (externalBound < bestObj) externalBound else bestObj
@@ -2012,6 +2010,9 @@ internal class ResumableMinimize(
         override val pauseBeforeDecision: () -> Boolean = {
             slice.charge()
             pausable && (slice.workExpired() || slicePauseReached())
+        }
+        override val restartBeforeBranch: () -> Boolean = {
+            (!pausable || !slice.workExpired()) && hasPendingSharedCutoff()
         }
         override val nodePolicy: SearchNodePolicy = LpNodePolicy()
 

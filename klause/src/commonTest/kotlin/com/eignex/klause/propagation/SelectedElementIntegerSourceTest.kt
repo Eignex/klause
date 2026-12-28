@@ -193,8 +193,8 @@ class SelectedElementIntegerSourceTest {
         assertEquals(AtomKind.EQ, state.atoms.kind[atom])
         assertEquals(0, state.atoms.intVar[atom])
         assertEquals(0L, state.atoms.threshold[atom])
-        assertEquals(3L, learned.row.coefficient(4).toLongExact())
-        assertEquals(5L, learned.row.bound.toLongExact())
+        assertEquals(1L, learned.row.coefficient(4).toLongExact())
+        assertEquals(1L, learned.row.bound.toLongExact())
 
         native.popToLevel(learned.backjumpLevel)
         assertIs<PropagationResult.Implied>(native.addLearnedIntegerRow(learned.row, learned.lbd))

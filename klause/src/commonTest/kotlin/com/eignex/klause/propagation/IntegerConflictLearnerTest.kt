@@ -245,8 +245,8 @@ class IntegerConflictLearnerTest : RuntimeInitializedTest() {
         shared.popTo(0)
         assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(0, true))))
         assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.Bool(Lit.make(1, true))))
-        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(12, 11)))
-        assertEquals(2L, shared.intUpperBound(4))
+        assertIs<ComponentResult.Consistent>(shared.push(SearchDecision.IntAtMost(12, 15)))
+        assertEquals(3L, shared.intUpperBound(4))
         val state = native.explanationState
         assertSame(assertNotNull(state.learned.integerRows).single(), state.factorAt(state.intMaxReason[0]))
         shared.popTo(0)

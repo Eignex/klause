@@ -1193,7 +1193,10 @@ class SearchSession(
         candidateHints = policy.candidateHints,
         branchSelection = policy.branchSelection,
         minimumDecisionLevel = minimumDecisionLevel,
-    ).also { it.pauseBeforeDecision = policy.pauseBeforeDecision }
+    ).also {
+        it.pauseBeforeDecision = policy.pauseBeforeDecision
+        it.restartBeforeBranch = policy.restartBeforeBranch
+    }
 
     internal fun blockModelAtRoot(model: AssembledSearchModel): ComponentResult {
         popTo(0)
