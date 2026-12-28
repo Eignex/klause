@@ -343,16 +343,18 @@ class SeparableObjectiveViewTest {
         val search = CoreGuidedSearch(problem, objective, BacktrackParams(randomSeed = 0L), LpSolveContext.Production)
 
         var slices = 0
+        var sliceNodes = 1L
         val result = search.use {
             var outcome: MinimizeResult? = null
-            while (outcome == null && slices < 1_000) {
-                outcome = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 2L) {}
+            while (outcome == null && slices < 30) {
+                outcome = it.runSlice(ExecutionControl.Never, Long.MAX_VALUE, sliceNodes) {}
                 slices++
+                sliceNodes = minOf(sliceNodes * 2L, 10_000L)
             }
             assertIs<MinimizeResult.Optimal>(outcome)
         }
 
-        assertTrue(slices > 1)
+        assertTrue(slices > 2)
         assertEquals(2L, objective.evaluateLong(result.sample))
         assertEquals(objective.evaluateExact(result.sample), search.lowerBound)
     }
