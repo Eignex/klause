@@ -746,9 +746,18 @@ class LpExactStateTest {
         for (col in 0 until columnCount) {
             val upper = (col and 1) == 1
             val bound = if (upper) ExactLpNumber.of(500L - (col % 100)) else ExactLpNumber.of(1L + (col % 50))
-            assertTrue(trail.assertBound(col, upper, ExactLpSide(bound), witness++))
             if (col % 5 == 0) {
-                assertTrue(trail.assertBound(col, !upper, ExactLpSide(ExactLpNumber.of(250L)), witness++))
+                assertEquals(
+                    LpBoundBatchResult.Applied(2),
+                    trail.assertBounds(
+                        listOf(
+                            LpBoundAssertion(col, upper, ExactLpSide(bound), witness++, 0),
+                            LpBoundAssertion(col, !upper, ExactLpSide(ExactLpNumber.of(250L)), witness++, 0),
+                        ),
+                    ),
+                )
+            } else {
+                assertTrue(trail.assertBound(col, upper, ExactLpSide(bound), witness++))
             }
             val meter = LpProjectionMeter()
             val projected = assertNotNull(trail.state.ownerWorkingModel(meter))
