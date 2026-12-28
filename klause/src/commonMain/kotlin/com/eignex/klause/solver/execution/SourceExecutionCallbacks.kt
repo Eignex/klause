@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.execution
 
+import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.QuadraticIncumbentPublication
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 
@@ -28,3 +29,16 @@ class SourceExecutionCallbacks(
         sourceIncumbent = onLinearSourceIncumbent
     }
 }
+
+// The callbacks behind a check that every published point must pass.
+internal fun FiniteSolveCallbacks.passing(accept: (Sample) -> Boolean) = FiniteSolveCallbacks(
+    { sample -> if (accept(sample)) onSample(sample) },
+    { improvement -> if (accept(improvement.sample)) onImprovement(improvement) },
+)
+
+// A checked source point has its own callback, which a caller passes on where it still applies.
+internal fun SourceExecutionCallbacks.passing(accept: (Sample) -> Boolean) = SourceExecutionCallbacks(
+    finite.passing(accept),
+    onLinearIncumbent = { if (accept(it.sample)) onLinearIncumbent?.invoke(it) },
+    onQuadraticIncumbent = { if (accept(it.incumbent.sample)) onQuadraticIncumbent?.invoke(it) },
+)
