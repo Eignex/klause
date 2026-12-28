@@ -131,13 +131,7 @@ private fun mapTierVariableStrategy(name: String): VariableSelection? = when (na
 }
 
 private fun mapFallbackVariableStrategy(name: String): VariableSelection? = when (name) {
-    "input_order" -> VariableSelection.InputOrder
-    "first_fail", "most_constrained" -> VariableSelection.SmallestDomain
     "dom_w_deg" -> VariableSelection.DomWdeg
-    "anti_first_fail", "occurrence" -> VariableSelection.LargestDomain
-    "smallest" -> VariableSelection.SmallestLowerBound
-    "largest" -> VariableSelection.LargestUpperBound
-    "max_regret" -> VariableSelection.MaxRegret
-    "random_order" -> VariableSelection.RandomOrder
-    else -> null
+    "occurrence" -> VariableSelection.LargestDomain
+    else -> mapTierVariableStrategy(name)
 }
