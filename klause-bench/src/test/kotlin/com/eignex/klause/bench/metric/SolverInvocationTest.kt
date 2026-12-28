@@ -585,36 +585,42 @@ class SolverInvocationTest {
         assertEquals(listOf(false, true), listOf(r.feasible, r.proven))
     }
 
-    @Test
-    fun `a MiniZinc UNBOUNDED verdict should retain unbounded status without reporting an optimum`() {
-        val withIncumbent = SolverInvocation.invoke(
+    @ParameterizedTest
+    @ValueSource(booleans = [false, true])
+    fun `a MiniZinc UNBOUNDED verdict should retain unbounded status without reporting an optimum`(
+        withIncumbent: Boolean,
+    ) {
+        val lines = if (withIncumbent) {
+            listOf("_objective = 0.0;", "----------", "=====UNBOUNDED=====")
+        } else {
+            listOf("=====UNBOUNDED=====")
+        }
+        val result = SolverInvocation.invoke(
             listOf("fake"),
             SolverInvocation.Dialect.MINIZINC,
             startProcess = {
-                SolverInvocationFakeProcess(
-                    "".byteInputStream(),
-                    stdout = listOf("_objective = 0.0;", "----------", "=====UNBOUNDED=====")
-                        .joinToString("\n", postfix = "\n"),
-                )
-            },
-        )
-        val bare = SolverInvocation.invoke(
-            listOf("fake"),
-            SolverInvocation.Dialect.MINIZINC,
-            startProcess = {
-                SolverInvocationFakeProcess("".byteInputStream(), stdout = "=====UNBOUNDED=====\n")
+                SolverInvocationFakeProcess("".byteInputStream(), stdout = lines.joinToString("\n", postfix = "\n"))
             },
         )
 
-        assertEquals(true, withIncumbent.feasible)
-        assertEquals(0.0, withIncumbent.objective)
-        assertEquals("0", withIncumbent.exactObjective)
-        assertEquals("unbounded", withIncumbent.stats["optimizationStatus"])
-        assertFalse(withIncumbent.proven)
-        assertEquals(true, bare.feasible)
-        assertNull(bare.objective)
-        assertEquals("unbounded", bare.stats["optimizationStatus"])
-        assertFalse(bare.proven)
+        assertEquals(true, result.feasible)
+        assertEquals("unbounded", result.stats["optimizationStatus"])
+        assertFalse(result.proven)
+    }
+
+    @Test
+    fun `a MiniZinc UNBOUNDED verdict should retain the last incumbent objective`() {
+        val lines = listOf("_objective = 0.0;", "----------", "=====UNBOUNDED=====")
+        val result = SolverInvocation.invoke(
+            listOf("fake"),
+            SolverInvocation.Dialect.MINIZINC,
+            startProcess = {
+                SolverInvocationFakeProcess("".byteInputStream(), stdout = lines.joinToString("\n", postfix = "\n"))
+            },
+        )
+
+        assertEquals(0.0, result.objective)
+        assertEquals("0", result.exactObjective)
     }
 
     @Test

@@ -273,10 +273,41 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
             realLower = doubleArrayOf(Double.NEGATIVE_INFINITY),
             realUpper = doubleArrayOf(Double.POSITIVE_INFINITY),
         )
-        val (terminal, pending) = runNumericalBnb(problem, LinearObjective(realCoefficients = doubleArrayOf(-1.0)))
+        val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE).apply { grant(Long.MAX_VALUE) }
+        val model = assertNotNull(
+            NumericalLinearModel.capture(
+                problem = problem,
+                objective = LinearObjective(realCoefficients = doubleArrayOf(-1.0)),
+                funding = funding,
+                stop = ExecutionControl.Never,
+                rangedIndicators = true,
+            ),
+        )
+        val budget = SourceLpBudget(funding = funding, solveContext = { LpSolveContext.finite(numerical = true) })
+        var standing: Pair<Sample, BigFraction>? = null
+        val search = NumericalLinearSearch(
+            source = model,
+            budget = budget,
+            tolerance = null,
+            accept = { _, _ -> true },
+            checkRay = { _, _, _ -> true },
+            publish = { sample, value ->
+                if (standing == null || value < standing!!.second) standing = sample to value
+            },
+        )
+        LinearAuthorityTraversal(
+            source = model.context,
+            budget = budget,
+            cancellation = ExecutionControl.Never,
+            onIncumbent = {},
+            incumbent = { standing },
+            numerical = search,
+        ).use { adapter ->
+            val terminal = BnbEngine(adapter).run(ExecutionControl.Never)
 
-        assertIs<BnbTerminal.Unbounded>(terminal)
-        assertEquals(0L, pending)
+            assertIs<BnbTerminal.Unbounded>(terminal)
+            assertEquals(0L, adapter.pendingLeaves)
+        }
     }
 
     @Test
@@ -296,18 +327,11 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(10.0),
         )
-        val (terminal, pending) = runNumericalBnb(problem, objective = null)
-
-        assertIs<BnbTerminal.Optimal>(terminal)
-        assertEquals(0L, pending)
-    }
-
-    private fun runNumericalBnb(problem: Problem, objective: LinearObjective?): Pair<BnbTerminal, Long> {
         val funding = SourceLpFunding(Long.MAX_VALUE, Long.MAX_VALUE).apply { grant(Long.MAX_VALUE) }
         val model = assertNotNull(
             NumericalLinearModel.capture(
                 problem = problem,
-                objective = objective,
+                objective = null,
                 funding = funding,
                 stop = ExecutionControl.Never,
                 rangedIndicators = true,
@@ -320,12 +344,12 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
             budget = budget,
             tolerance = null,
             accept = { _, _ -> true },
-            checkRay = { _, _, _ -> objective != null },
+            checkRay = { _, _, _ -> false },
             publish = { sample, value ->
                 if (standing == null || value < standing!!.second) standing = sample to value
             },
         )
-        return LinearAuthorityTraversal(
+        LinearAuthorityTraversal(
             source = model.context,
             budget = budget,
             cancellation = ExecutionControl.Never,
@@ -333,7 +357,10 @@ class LinearAuthorityTraversalTest : RuntimeInitializedTest() {
             incumbent = { standing },
             numerical = search,
         ).use { adapter ->
-            BnbEngine(adapter).run(ExecutionControl.Never) to adapter.pendingLeaves
+            val terminal = BnbEngine(adapter).run(ExecutionControl.Never)
+
+            assertIs<BnbTerminal.Optimal>(terminal)
+            assertEquals(0L, adapter.pendingLeaves)
         }
     }
 
