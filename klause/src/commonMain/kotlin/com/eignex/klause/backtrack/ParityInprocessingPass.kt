@@ -771,7 +771,7 @@ internal class ParityInprocessingPass(
         val xorConstraints = buildGaussianXors(
             rows, rowIndices, purePlainComponent, seedVars, seedCoords, seedRhs, seedDeps, freePlainVars, budget,
         ) ?: return null
-        val seed = AffineXorSeed.compact(seedVars, seedCoords, seedRhs, seedDeps, plainFreeCount)
+        val seed = AffineXorSeed(seedVars, seedCoords, seedRhs, seedDeps, plainFreeCount)
         val gaussian = GaussianXor(xorConstraints, seed)
         return ComponentOutcome(
             unsat = false,

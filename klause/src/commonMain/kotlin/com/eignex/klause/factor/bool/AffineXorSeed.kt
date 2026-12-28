@@ -2,30 +2,37 @@ package com.eignex.klause.factor.bool
 
 import com.eignex.util.collections.MutableIntIntMap
 
-internal class AffineXorSeed private constructor(
+internal class AffineXorSeed(
     val variables: IntArray,
     val localCoordinates: IntArray,
     val rhs: IntArray,
     val dependencies: Array<LongArray>,
     val freeColumns: Int,
-    private val denseLocalIndex: IntArray?,
-    private val sparseLocalIndex: MutableIntIntMap?,
 ) {
     constructor(
         coordinates: IntArray,
         rhs: IntArray,
         dependencies: Array<LongArray>,
         freeColumns: Int,
-        variables: IntArray = IntArray(coordinates.size) { it },
-    ) : this(
-        variables = variables,
-        localCoordinates = IntArray(variables.size) { coordinates[variables[it]] },
-        rhs = rhs,
-        dependencies = dependencies,
-        freeColumns = freeColumns,
-        denseLocalIndex = buildDenseIndex(variables),
-        sparseLocalIndex = buildSparseIndex(variables),
-    )
+    ) : this(IntArray(coordinates.size) { it }, coordinates, rhs, dependencies, freeColumns)
+
+    private val denseLocalIndex: IntArray?
+    private val sparseLocalIndex: MutableIntIntMap?
+
+    init {
+        val maxVar = variables.maxOrNull() ?: -1
+        if (maxVar.toLong() > variables.size.toLong() * 4L + 64L) {
+            denseLocalIndex = null
+            sparseLocalIndex = MutableIntIntMap(variables.size * 2).also { map ->
+                for (i in variables.indices) map.put(variables[i], i)
+            }
+        } else {
+            denseLocalIndex = IntArray(maxVar + 1) { -1 }.also { map ->
+                for (i in variables.indices) map[variables[i]] = i
+            }
+            sparseLocalIndex = null
+        }
+    }
 
     val localCount: Int get() = variables.size
     val words: Int = ((freeColumns.toLong() + 63L) / 64L).toInt()
@@ -45,42 +52,6 @@ internal class AffineXorSeed private constructor(
     }
 
     companion object {
-        fun compact(
-            variables: IntArray,
-            localCoordinates: IntArray,
-            rhs: IntArray,
-            dependencies: Array<LongArray>,
-            freeColumns: Int,
-        ): AffineXorSeed = AffineXorSeed(
-            variables = variables,
-            localCoordinates = localCoordinates,
-            rhs = rhs,
-            dependencies = dependencies,
-            freeColumns = freeColumns,
-            denseLocalIndex = buildDenseIndex(variables),
-            sparseLocalIndex = buildSparseIndex(variables),
-        )
-
-        private fun buildDenseIndex(variables: IntArray): IntArray? {
-            if (variables.isEmpty()) return IntArray(0)
-            var maxVar = 0
-            for (v in variables) if (v > maxVar) maxVar = v
-            if (maxVar.toLong() > variables.size.toLong() * 4L + 64L) return null
-            return IntArray(maxVar + 1) { -1 }.also { map ->
-                for (i in variables.indices) map[variables[i]] = i
-            }
-        }
-
-        private fun buildSparseIndex(variables: IntArray): MutableIntIntMap? {
-            if (variables.isEmpty()) return null
-            var maxVar = 0
-            for (v in variables) if (v > maxVar) maxVar = v
-            if (maxVar.toLong() <= variables.size.toLong() * 4L + 64L) return null
-            return MutableIntIntMap(variables.size * 2).also { map ->
-                for (i in variables.indices) map.put(variables[i], i)
-            }
-        }
-
         fun initializationWork(columns: Int, free: Int): Long {
             val words = (free.toLong() + 63L) / 64L
             val reasons = (free.toLong() + 64L) / 64L
