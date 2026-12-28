@@ -39,23 +39,6 @@ internal class Subsumption(
     }
 }
 
-internal fun subsume(
-    session: PropagationSession,
-    params: BacktrackParams,
-    startCursor: Int,
-    stats: SearchStatsSink? = null,
-    tuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-): Int {
-    if (!session.canSimplifyRoot || session.learnedClauseCount < 2) return startCursor
-    var next = startCursor
-    InprocessingSpending(InprocessingKind.Subsumption, tuning).run(session, params, stats) {
-        val slice = SubsumptionSlice(session, startCursor, params.subsumeBatch, tuning)
-        slice.advance(session, it)
-        next = if (slice.revision == session.learnedClauseRevision) slice.nextCursor else 0
-    }
-    return next
-}
-
 private class SubsumptionSlice(
     session: PropagationSession,
     start: Int,
