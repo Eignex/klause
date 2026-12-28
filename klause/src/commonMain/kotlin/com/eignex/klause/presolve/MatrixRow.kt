@@ -1285,21 +1285,17 @@ private fun satisfies(row: MatrixRow, atOne: Boolean, columns: MatrixColumns): B
     val coeff = if (row.size == 1) abs(source.coeffs[0]) else 0.0
     val equilScale = if (row.size == 1 && coeff.isFinite()) maxOf(1.0, 2.0 * coeff) else 1.0
     val value = if (atOne) source.coeffs[0] else 0.0
-    if (row.hasLower) {
-        val side = source.lower / source.lowerDivisor
-        val scaled = value / source.lowerDivisor
-        val absSlack = columns.absTolerance * maxOf(1.0, equilScale / source.lowerDivisor)
-        val slack = if (row.lowerStrict) 0.0 else maxOf(absSlack, columns.rowSlack(side, abs(scaled)))
-        if (scaled < side - slack || (row.lowerStrict && scaled <= side)) return false
+
+    // The upper side is the lower side of the negated row.
+    fun sideHolds(end: Double, divisor: Double, strict: Boolean, sign: Double): Boolean {
+        val side = sign * (end / divisor)
+        val scaled = sign * (value / divisor)
+        val absSlack = columns.absTolerance * maxOf(1.0, equilScale / divisor)
+        val slack = if (strict) 0.0 else maxOf(absSlack, columns.rowSlack(side, abs(scaled)))
+        return !(scaled < side - slack || (strict && scaled <= side))
     }
-    if (row.hasUpper) {
-        val side = source.upper / source.upperDivisor
-        val scaled = value / source.upperDivisor
-        val absSlack = columns.absTolerance * maxOf(1.0, equilScale / source.upperDivisor)
-        val slack = if (row.upperStrict) 0.0 else maxOf(absSlack, columns.rowSlack(side, abs(scaled)))
-        if (scaled > side + slack || (row.upperStrict && scaled >= side)) return false
-    }
-    return true
+    return (!row.hasLower || sideHolds(source.lower, source.lowerDivisor, row.lowerStrict, sign = 1.0)) &&
+        (!row.hasUpper || sideHolds(source.upper, source.upperDivisor, row.upperStrict, sign = -1.0))
 }
 
 private fun foldSingleBool(
@@ -1352,34 +1348,15 @@ private fun foldSingleIntLong(
             (absA > NO_SCALING_MAX_MAGNITUDE && columns.absTolerance * (2.0 * absA) >= 0.5)
         )
     if (equilSlackAdmitsInt) return foldSingleIntNumerical(row, v, columns, journal)
-    var newLo: Long? = null
-    var newHi: Long? = null
-    if (row.hasLower) {
-        val rhs = if (row.lowerStrict) {
-            addExactOrNull(row.lower, 1L) ?: return foldSingleIntExact(row.toWide(), v, columns, journal)
-        } else {
-            row.lower
-        }
-        if (a > 0L) {
-            newLo = ceilDivOrNull(rhs, a) ?: return foldSingleIntExact(row.toWide(), v, columns, journal)
-        } else {
-            newHi = floorDivOrNull(rhs, a) ?: return foldSingleIntExact(row.toWide(), v, columns, journal)
-        }
-    }
-    if (row.hasUpper) {
-        val rhs = if (row.upperStrict) {
-            subExactOrNull(row.upper, 1L) ?: return foldSingleIntExact(row.toWide(), v, columns, journal)
-        } else {
-            row.upper
-        }
-        if (a > 0L) {
-            val cand = floorDivOrNull(rhs, a) ?: return foldSingleIntExact(row.toWide(), v, columns, journal)
-            newHi = if (newHi == null) cand else minOf(newHi, cand)
-        } else {
-            val cand = ceilDivOrNull(rhs, a) ?: return foldSingleIntExact(row.toWide(), v, columns, journal)
-            newLo = if (newLo == null) cand else maxOf(newLo, cand)
-        }
-    }
+    fun foldWide() = foldSingleIntExact(row.toWide(), v, columns, journal)
+    val lower = if (row.lowerStrict) addExactOrNull(row.lower, 1L) ?: return foldWide() else row.lower
+    val upper = if (row.upperStrict) subExactOrNull(row.upper, 1L) ?: return foldWide() else row.upper
+    // A negative coefficient turns the upper side of the row into the lower bound of `v`.
+    val positive = a > 0L
+    val bindsBelow = if (positive) row.hasLower else row.hasUpper
+    val bindsAbove = if (positive) row.hasUpper else row.hasLower
+    val newLo = if (bindsBelow) ceilDivOrNull(if (positive) lower else upper, a) ?: return foldWide() else null
+    val newHi = if (bindsAbove) floorDivOrNull(if (positive) upper else lower, a) ?: return foldWide() else null
     var changed = false
     if (newLo != null && columns.tightenIntLower(v, newLo, journal)) changed = true
     if (!columns.infeasible && newHi != null && columns.tightenIntUpper(v, newHi, journal)) changed = true
@@ -1400,25 +1377,12 @@ private fun foldSingleIntExact(
         if (!point.isInteger) return RowFoldResult.Tombstone()
         return foldExcludedInt(row, v, point.floorInteger(), columns, journal)
     }
-    var derivedLo: BigInt? = null
-    var derivedHi: BigInt? = null
-    if (lower != null) {
-        val ratio = lower * inverse
-        if (inverse.signum() > 0) {
-            derivedLo = exactIntLower(ratio, row.lowerStrict)
-        } else {
-            derivedHi = exactIntUpper(ratio, row.lowerStrict)
-        }
+    val positive = inverse.signum() > 0
+    val derivedLo = (if (positive) lower else upper)?.let {
+        exactIntLower(it * inverse, if (positive) row.lowerStrict else row.upperStrict)
     }
-    if (upper != null) {
-        val ratio = upper * inverse
-        if (inverse.signum() > 0) {
-            val cand = exactIntUpper(ratio, row.upperStrict)
-            derivedHi = if (derivedHi == null || cand < derivedHi) cand else derivedHi
-        } else {
-            val cand = exactIntLower(ratio, row.upperStrict)
-            derivedLo = if (derivedLo == null || cand > derivedLo) cand else derivedLo
-        }
+    val derivedHi = (if (positive) upper else lower)?.let {
+        exactIntUpper(it * inverse, if (positive) row.upperStrict else row.lowerStrict)
     }
     return foldDerivedInt(row, v, derivedLo, derivedHi, columns, journal)
 }
@@ -1523,49 +1487,33 @@ private fun foldSingleIntNumerical(
     // Tombstones only when every integer within the resulting column bound satisfies the original side.
     fun foldSide(origSide: Double, widened: Double, a: Double, below: Boolean) {
         val raw = widened / a
-        val exact = isExactQuotient(widened, a, raw)
-        val unwidened = origSide / a
-        if (below) {
-            val cand = if (exact) raw else raw.nextDown()
-            if (cand.isFinite() && abs(cand) <= SAFE_INT_DOUBLE_LIMIT) {
-                val bound = ceil(cand).toLong()
-                if (columns.tightenIntLower(v, bound, journal)) changed = true
-                if (!columns.infeasible &&
-                    !endpointSatisfiesRowSide(row, bound, origSide, a, below = true, columns)
-                ) {
-                    allFolded = false
-                }
-            } else {
-                val redundant = cand < -SAFE_INT_DOUBLE_LIMIT && columns.hasIntLower(v) && (
-                    unwidened == Double.NEGATIVE_INFINITY || (
-                        unwidened.isFinite() &&
-                            columns.intLower(v).toDouble().nextDown() >=
-                            unwidened + 4.0 * HIGHAM_U * abs(unwidened)
-                        )
-                    )
-                if (!redundant) allFolded = false
-            }
-        } else {
-            val cand = if (exact) raw else raw.nextUp()
-            if (cand.isFinite() && abs(cand) <= SAFE_INT_DOUBLE_LIMIT) {
-                val bound = floor(cand).toLong()
-                if (columns.tightenIntUpper(v, bound, journal)) changed = true
-                if (!columns.infeasible &&
-                    !endpointSatisfiesRowSide(row, bound, origSide, a, below = false, columns)
-                ) {
-                    allFolded = false
-                }
-            } else {
-                val redundant = cand > SAFE_INT_DOUBLE_LIMIT && columns.hasIntUpper(v) && (
-                    unwidened == Double.POSITIVE_INFINITY || (
-                        unwidened.isFinite() &&
-                            columns.intUpper(v).toDouble().nextUp() <=
-                            unwidened - 4.0 * HIGHAM_U * abs(unwidened)
-                        )
-                    )
-                if (!redundant) allFolded = false
-            }
+        val cand = when {
+            isExactQuotient(widened, a, raw) -> raw
+            below -> raw.nextDown()
+            else -> raw.nextUp()
         }
+        if (cand.isFinite() && abs(cand) <= SAFE_INT_DOUBLE_LIMIT) {
+            val bound = (if (below) ceil(cand) else floor(cand)).toLong()
+            val tightened =
+                if (below) columns.tightenIntLower(v, bound, journal) else columns.tightenIntUpper(v, bound, journal)
+            if (tightened) changed = true
+            if (!columns.infeasible && !endpointSatisfiesRowSide(row, bound, origSide, a, below, columns)) {
+                allFolded = false
+            }
+            return
+        }
+        // A bound from above is the bound from below of the negated variable.
+        val sign = if (below) 1.0 else -1.0
+        val unwidened = sign * (origSide / a)
+        val closed = if (below) columns.hasIntLower(v) else columns.hasIntUpper(v)
+        val redundant = sign * cand < -SAFE_INT_DOUBLE_LIMIT && closed && (
+            unwidened == Double.NEGATIVE_INFINITY || (
+                unwidened.isFinite() &&
+                    (sign * (if (below) columns.intLower(v) else columns.intUpper(v)).toDouble()).nextDown() >=
+                    unwidened + 4.0 * HIGHAM_U * abs(unwidened)
+                )
+            )
+        if (!redundant) allFolded = false
     }
     if (row.hasLower) {
         foldSide(lower, -widenUpperBoundFloat(-lower, aLower, columns), aLower, below = aLower > 0.0)
@@ -1651,22 +1599,16 @@ private fun foldSingleRealExact(
     val foldedLower = lower == null || lowerQuotient != null
     val foldedUpper = upper == null || upperQuotient != null
     var changed = false
-    if (lowerQuotient != null) {
-        val tightened = if (positiveCoeff) {
-            columns.tightenRealLower(r, lowerQuotient, journal)
+    fun tighten(quotient: Double, below: Boolean) {
+        val tightened = if (below) {
+            columns.tightenRealLower(r, quotient, journal)
         } else {
-            columns.tightenRealUpper(r, lowerQuotient, journal)
+            columns.tightenRealUpper(r, quotient, journal)
         }
         if (tightened) changed = true
     }
-    if (!columns.infeasible && upperQuotient != null) {
-        val tightened = if (positiveCoeff) {
-            columns.tightenRealUpper(r, upperQuotient, journal)
-        } else {
-            columns.tightenRealLower(r, upperQuotient, journal)
-        }
-        if (tightened) changed = true
-    }
+    if (lowerQuotient != null) tighten(lowerQuotient, below = positiveCoeff)
+    if (!columns.infeasible && upperQuotient != null) tighten(upperQuotient, below = !positiveCoeff)
     val ch = if (changed) r else -1
     if ((foldedLower && foldedUpper) || columns.infeasible) {
         return RowFoldResult.Tombstone(changedReal = ch)

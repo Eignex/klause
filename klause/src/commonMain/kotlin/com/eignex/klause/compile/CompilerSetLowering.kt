@@ -66,19 +66,9 @@ private fun Lowering.materializeSet(expr: SetExpr): MaterializedSet = when (expr
         MaterializedSet(layout, sort)
     }
 
-    is SetLiteral -> {
-        val sorted = expr.elements.distinct().sorted()
-        val ids = IntArray(sorted.size) { newBoolVar() }
-        for (id in ids) factors += Clause(intArrayOf(Lit.make(id, positive = true)))
-        MaterializedSet(SetLayout(sorted.toIntArray(), ids), SetSort.INT)
-    }
+    is SetLiteral -> MaterializedSet(pinnedSetLayout(expr.elements), SetSort.INT)
 
-    is SetNominalLiteral -> {
-        val sorted = expr.labels.distinct().map(::nominalLabelId).sorted()
-        val ids = IntArray(sorted.size) { newBoolVar() }
-        for (id in ids) factors += Clause(intArrayOf(Lit.make(id, positive = true)))
-        MaterializedSet(SetLayout(sorted.toIntArray(), ids), SetSort.NOMINAL)
-    }
+    is SetNominalLiteral -> MaterializedSet(pinnedSetLayout(expr.labels.map(::nominalLabelId)), SetSort.NOMINAL)
 
     is SetUnion -> combineSets(expr.left, expr.right) { l, r, universe ->
         newSetLayout(universe).also { assertUnion(l, r, it) }
@@ -93,8 +83,13 @@ private fun Lowering.materializeSet(expr: SetExpr): MaterializedSet = when (expr
     }
 }
 
-private fun Lowering.newSetLayout(universe: IntArray): SetLayout =
+internal fun Lowering.newSetLayout(universe: IntArray): SetLayout =
     SetLayout(universe, IntArray(universe.size) { newBoolVar() })
+
+private fun Lowering.pinnedSetLayout(members: List<Int>): SetLayout =
+    newSetLayout(members.distinct().sorted().toIntArray()).also { layout ->
+        for (id in layout.indicatorBoolIds) factors += Clause(intArrayOf(Lit.make(id, positive = true)))
+    }
 
 private inline fun Lowering.combineSets(
     left: SetExpr,
@@ -139,6 +134,12 @@ private fun Lowering.nominalMembership(expr: SetNominalIn): Int? {
     return null
 }
 
+private fun liveValues(members: List<Int>, domain: IntDomain): LongArrayList {
+    val live = LongArrayList()
+    for (member in members) if (member.toLong() in domain) live.add(member.toLong())
+    return live
+}
+
 @Suppress("ReturnCount")
 private fun Lowering.assertSetInLiteral(elem: IntExpr, set: SetLiteral) {
     val sorted = set.elements.distinct().sorted()
@@ -157,11 +158,7 @@ private fun Lowering.assertSetInLiteral(elem: IntExpr, set: SetLiteral) {
     }
     val x = materializeIntVar(lifted)
     val dom = intDomains[x]
-    val live = LongArrayList()
-    for (v in sorted) {
-        val lv = v.toLong()
-        if (lv in dom) live.add(lv)
-    }
+    val live = liveValues(sorted, dom)
     if (live.isEmpty()) {
         factors.postContradiction(newBoolVar())
         return
@@ -263,11 +260,7 @@ private fun Lowering.reifySetInLiteral(elem: IntExpr, set: SetLiteral): Int {
     }
     val x = materializeIntVar(lifted)
     val dom = intDomains[x]
-    val live = LongArrayList()
-    for (v in sorted) {
-        val lv = v.toLong()
-        if (lv in dom) live.add(lv)
-    }
+    val live = liveValues(sorted, dom)
     if (live.isEmpty()) return falseLit()
     val runLits = ArrayList<Int>()
     var i = 0
