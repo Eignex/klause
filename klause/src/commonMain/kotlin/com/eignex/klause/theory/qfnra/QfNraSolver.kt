@@ -21,6 +21,7 @@ import com.eignex.klause.util.awaitResult
 import com.eignex.klause.util.complete
 import com.eignex.klause.util.suppressing
 import com.eignex.util.collections.IntArrayList
+import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.saturatedAdd
 
@@ -844,35 +845,21 @@ internal class QfNraQuery(
     private fun splitRegionComponents(atoms: List<PolynomialAtom>): List<IntArray> {
         val m = atoms.size
         if (m <= 1 || realCount <= 1) return listOf(IntArray(m) { it })
-        val parent = IntArray(m) { it }
-        fun find(x: Int): Int {
-            var cur = x
-            while (parent[cur] != cur) {
-                parent[cur] = parent[parent[cur]]
-                cur = parent[cur]
-            }
-            return cur
-        }
-        fun union(a: Int, b: Int) {
-            val ra = find(a)
-            val rb = find(b)
-            if (ra != rb) parent[rb] = ra
-        }
+        val sets = IntDisjointSet(m)
         val varOwner = IntArray(realCount) { -1 }
         for (i in 0 until m) {
             arithmetic.step()
             for (v in atoms[i].polynomial.variables) {
                 arithmetic.step()
                 val owner = varOwner[v]
-                if (owner < 0) varOwner[v] = i else union(owner, i)
+                if (owner < 0) varOwner[v] = i else sets.union(owner, i)
             }
         }
         val groups = LinkedHashMap<Int, IntArrayList>()
         for (i in 0 until m) {
             arithmetic.step()
             if (atoms[i].polynomial.variables.isEmpty()) continue
-            val root = find(i)
-            groups.getOrPut(root) { IntArrayList() }.add(i)
+            groups.getOrPut(sets.find(i)) { IntArrayList() }.add(i)
         }
         if (groups.size <= 1) return listOf(IntArray(m) { it })
         val list = ArrayList<IntArray>(groups.size)
