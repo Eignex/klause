@@ -44,6 +44,11 @@ Git pack with its original commit identity. Builds and tools use the current rev
 Use `lab/bench-mps.json` for MPS-only selections; it uses the same adapter and runtime without staging
 the MiniZinc compiler. `lab/bench.json` includes that compiler for MiniZinc workloads.
 
+For `miplib2017-csp` and `miplib2017-lp`, the plan pins the original MPS by its decoded hash.
+The JVM worker verifies that file before removing the objective for feasibility or relaxing
+integrality for LP. The solve record hashes the model delivered to the CLI. Reference and
+Native LP plans accept only the original suite, `miplib2017`, for these models.
+
 These manifests build `:klause-bench:installCliHarness` and run `LabAdapterKt` from
 `klause-bench/build/install/klause-bench-cli/lib/*`. That distribution contains the
 CLI driver and its shared recording helpers, without standalone profiling programs.

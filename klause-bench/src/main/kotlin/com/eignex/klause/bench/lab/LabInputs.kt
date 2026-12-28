@@ -3,6 +3,7 @@ package com.eignex.klause.bench.lab
 import com.eignex.klause.bench.catalog.Format
 import com.eignex.klause.bench.catalog.ProblemRef
 import com.eignex.klause.bench.catalog.ProblemSource
+import com.eignex.klause.bench.catalog.untransformed
 import com.eignex.klause.bench.source.CorpusCache
 import com.eignex.klause.bench.source.CorpusFetcher
 import com.eignex.klause.bench.source.CorpusFiles
@@ -133,20 +134,13 @@ internal object LabInputs {
         return trees to includedFiles
     }
 
-    private fun isMaterialized(source: ProblemSource): Boolean = when (source) {
-        is ProblemSource.External -> CorpusFetcher.materialized(source.collection, source.relPath) != null
-        is ProblemSource.MpsRelaxation -> isMaterialized(source.source)
-        else -> true
-    }
-
-    private fun unwrapDeferredTransform(source: ProblemSource): ProblemSource = when (source) {
-        is ProblemSource.MpsRelaxation -> unwrapDeferredTransform(source.source)
-        else -> source
+    private fun isMaterialized(source: ProblemSource): Boolean {
+        val raw = source.untransformed() as? ProblemSource.External ?: return true
+        return CorpusFetcher.materialized(raw.collection, raw.relPath) != null
     }
 
     private fun declared(source: ProblemSource, role: String): BenchInput? {
-        val raw = unwrapDeferredTransform(source)
-        if (raw !is ProblemSource.External) return null
+        val raw = source.untransformed() as? ProblemSource.External ?: return null
         val collection = raw.collection
         val index = CorpusFetcher.knownIndex(collection)
         val entry = if (index != null) {
@@ -171,7 +165,7 @@ internal object LabInputs {
         accounting: CorpusCache.Batch?,
     ): List<BenchInput> = buildList {
         fun sourceInput(source: ProblemSource, role: String): Path {
-            val raw = unwrapDeferredTransform(source)
+            val raw = source.untransformed()
             var file = CorpusFetcher.resolve(raw)
             val expected = if (ref.format == Format.MINIZINC) null else indexedContent(raw, file)
             if (expected != null && CorpusFetcher.materializeInputs && raw is ProblemSource.External &&
