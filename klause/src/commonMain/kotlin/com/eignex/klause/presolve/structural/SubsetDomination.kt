@@ -27,7 +27,6 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntLongMap
 import com.eignex.util.collections.MutableIntObjectMap
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.mulExact
@@ -265,9 +264,7 @@ internal class SubsetDomination {
         if (mRow != null) {
             PresolveMatrix.recordRowVisit(cancellation, 1L)
             if (mRow !is MatrixRow.LongRow || !mRow.isUnconditional || !mRow.isIntOnly ||
-                mRow.excluded || mRow.lowerStrict || mRow.upperStrict ||
-                mRow.lowerDivisor != BIG_ONE || mRow.upperDivisor != BIG_ONE ||
-                mRow.size == 0
+                mRow.excluded || !mRow.hasPlainSides || mRow.size == 0
             ) {
                 return emptyList()
             }

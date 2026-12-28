@@ -231,7 +231,7 @@ internal class TranscendentalLpSearch(
         val atoms = polynomial.execution.operation {
             region.atoms.map { (id, truth) ->
                 polynomial.step()
-                formula.atoms[id].let { if (truth) it else it.complemented() }
+                formula.atoms[id].asserted(truth)
             }
         }
         return Region(atoms, bools)

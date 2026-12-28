@@ -4,6 +4,8 @@ import com.eignex.klause.factor.DEFAULT_VIOLATION_SOFT_CAP
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.realResidualSolveTolerance
 import com.eignex.klause.factor.bool.Clause
+import com.eignex.klause.factor.global.AffineDistinctInvariant
+import com.eignex.klause.factor.global.AllDifferentInvariant
 import com.eignex.klause.factor.table.SparseRegularInvariant
 import com.eignex.klause.ir.AssignmentCheckCapability
 import com.eignex.klause.ir.DomainStorageSettings
@@ -586,6 +588,12 @@ class LocalSearchState private constructor(
 
     internal fun channelingCompound(intVar: Int, newValue: Long): Move.Compound? {
         if (assignment.intValue(intVar) == newValue) return null
+        // Distinct constraints propose swaps but never add siblings to a single-coordinate move.
+        if (projection.intOccurrences[intVar].all { fid ->
+                val invariant = factors[fid]
+                invariant is AllDifferentInvariant || invariant is AffineDistinctInvariant
+            }
+        ) return null
         val sink = ChannelingSink(intVar, newValue)
         sink.contribute(this, intVar, newValue)
         sink.carryBinaryChannels(this, moveSink)

@@ -18,6 +18,8 @@ import com.eignex.klause.arithmetic.quadratic.SparseSymmetricMatrix
 import com.eignex.klause.arithmetic.quadratic.pivotedLdltPsd
 import com.eignex.klause.arithmetic.quadratic.symmetricEigen
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.toOutwardLowerDouble
+import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntDoubleMap

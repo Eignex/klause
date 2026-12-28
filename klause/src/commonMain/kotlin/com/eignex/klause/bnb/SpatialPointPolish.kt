@@ -3,6 +3,8 @@ package com.eignex.klause.bnb
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.RealBox
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.toInwardLowerDouble
+import com.eignex.klause.util.toInwardUpperDouble
 import com.eignex.util.collections.IntArrayList
 import kotlin.math.abs
 import kotlin.math.max

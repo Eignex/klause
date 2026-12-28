@@ -21,6 +21,8 @@ import com.eignex.klause.lp.engine.LpBuilder
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpLayoutRemap
 import com.eignex.klause.lp.engine.LpScopedSolver
+import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.RecordingLpEngineFactory
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.authoritativeModel
@@ -200,7 +202,9 @@ class LpRetainedCutsTest {
         val session = PropagationSession(problem)
         val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1))).build(session)
         val cuts = LpRetainedCuts()
-        LpScopedSolver(LpExactState(assertNotNull(base.model.authoritativeModel()))).use { owner ->
+        val factory = RecordingLpEngineFactory()
+        LpScopedSolver(LpExactState(assertNotNull(base.model.authoritativeModel())),
+            context = LpSolveContext(factory)).use { owner ->
             val root = assertNotNull(
                 cuts.prepare(
                     owner.state,
@@ -232,7 +236,7 @@ class LpRetainedCutsTest {
             val deeper = assertNotNull(cuts.prepare(owner.state, current, emptyList()))
             assertTrue(owner.replaceRows(deeper.retired, emptyList(), deeper.rows, true))
             deeper.commit()
-            val owners = owner.metrics.createdOwners
+            val owners = factory.calls.size
 
             assertTrue(owner.pop(1))
             cuts.retract(1)
@@ -244,8 +248,7 @@ class LpRetainedCutsTest {
 
             assertEquals(BigFraction.ofLong(3), assertNotNull(owner.solve()).lowerBound)
             assertSame(rootProof, cuts.parentRows(owner.state).values.single())
-            assertEquals(owners, owner.metrics.createdOwners)
-            assertEquals(0, owner.lastMetrics.initialRefactorizations)
+            assertEquals(owners, factory.calls.size)
         }
     }
 
@@ -257,7 +260,9 @@ class LpRetainedCutsTest {
         val base = CpToLpRelaxation(problem, LinearObjective(intCoefficients = longArrayOf(1)))
             .build(PropagationSession(problem))
         val cuts = LpRetainedCuts()
-        LpScopedSolver(LpExactState(assertNotNull(base.model.authoritativeModel()))).use { owner ->
+        val factory = RecordingLpEngineFactory()
+        LpScopedSolver(LpExactState(assertNotNull(base.model.authoritativeModel())),
+            context = LpSolveContext(factory)).use { owner ->
             val map = assertNotNull(base.sourceMap).withCpBounds(base.model, session)
             val premise = CutPremise.Bound(
                 CutExpression(mapOf(CutSource(CutSourceKind.INTEGER, 0) to BigFraction.ONE)),
@@ -275,7 +280,7 @@ class LpRetainedCutsTest {
             assertTrue(owner.replaceRows(first.retired, emptyList(), first.rows, false))
             first.commit()
             assertEquals(BigFraction.ofLong(4), assertNotNull(owner.solve()).lowerBound)
-            val before = owner.metrics.createdOwners
+            val before = factory.calls.size
             val model = assertNotNull(owner.state.ownerWorkingModel())
             val weakened = base.withModel(model, map.withCpBounds(model, PropagationSession(problem)))
             val edit = assertNotNull(cuts.prepare(owner.state, weakened))
@@ -286,7 +291,7 @@ class LpRetainedCutsTest {
             assertFalse(owner.state.rows.row(owner.state.rows.index(first.rows.single().id)).active)
             assertTrue(cuts.parentRows(owner.state).isEmpty())
             assertEquals(BigFraction.ofLong(2), assertNotNull(owner.solve()).lowerBound)
-            assertEquals(before, owner.metrics.createdOwners)
+            assertEquals(before, factory.calls.size)
         }
     }
 }

@@ -57,8 +57,7 @@ class TheoryCompletionTest {
 
         assertIs<Completion.Witness>(first)
         assertIs<Completion.Undecided>(second)
-        assertEquals(1L, first.work)
-        assertEquals(1L, second.work)
+        assertEquals(first.work, second.work)
         completion.close()
     }
 

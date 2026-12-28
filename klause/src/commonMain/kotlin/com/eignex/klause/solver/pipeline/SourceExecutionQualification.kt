@@ -1,6 +1,5 @@
 package com.eignex.klause.solver.pipeline
 
-import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.NativeEvidence
 import com.eignex.klause.solver.execution.SourceAnswer
@@ -9,28 +8,18 @@ import com.eignex.klause.solver.execution.SourceExecutionCallbacks
 import com.eignex.klause.solver.execution.SourceExecutionResult
 import com.eignex.klause.solver.execution.SourceWitnessPublication
 import com.eignex.klause.solver.execution.declined
+import com.eignex.klause.solver.execution.passing
 import com.eignex.klause.solver.execution.point
 import com.eignex.klause.solver.open.OpenTheoryExecution
 import com.eignex.klause.solver.open.OpenTheoryOptimum
 import com.eignex.klause.solver.open.OpenTheoryResult
-import com.eignex.klause.solver.open.QuadraticIncumbentPublication
-import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 
 internal fun SourceWitnessPublication.callbacks(original: SourceExecutionCallbacks): SourceExecutionCallbacks {
-    val finite = FiniteSolveCallbacks(
-        { sample -> if (accept(sample)) original.finite.onSample(sample) },
-        { improvement -> if (accept(improvement.sample)) original.finite.onImprovement(improvement) },
-    )
-    val linear: (SourceIncumbentPublication) -> Unit = { publication ->
-        if (accept(publication.sample)) original.onLinearIncumbent?.invoke(publication)
-    }
-    val quadratic: (QuadraticIncumbentPublication) -> Unit = { publication ->
-        if (accept(publication.incumbent.sample)) original.onQuadraticIncumbent?.invoke(publication)
-    }
+    val checked = original.passing(::accept)
     return original.onLinearSourceIncumbent?.let {
-        SourceExecutionCallbacks(it, finite, linear, quadratic)
-    } ?: SourceExecutionCallbacks(finite, linear, quadratic)
+        SourceExecutionCallbacks(it, checked.finite, checked.onLinearIncumbent, checked.onQuadraticIncumbent)
+    } ?: checked
 }
 
 internal fun SourceWitnessPublication.qualify(result: SourceExecutionResult): SourceExecutionResult {

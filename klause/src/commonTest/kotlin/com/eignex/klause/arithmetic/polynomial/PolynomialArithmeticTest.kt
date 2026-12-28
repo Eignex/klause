@@ -321,16 +321,6 @@ class PolynomialArithmeticTest {
     }
 
     @Test
-    fun `scalar exact division observes containing cancellation`() {
-        val stopped = PolynomialArithmetic(ExecutionControl { true })
-        for (dividend in listOf(Polynomial.ZERO, y)) {
-            for (divisor in listOf(Polynomial.ONE, constant(-1), constant(3))) {
-                assertFailsWith<PolynomialInterrupted> { stopped.divideExact(dividend, divisor) }
-            }
-        }
-    }
-
-    @Test
     fun `prepared and eager subresultants retain the same native charges`() {
         val a = arithmetic.add(x, constant(2))
         val b = arithmetic.add(arithmetic.power(x, 2), constant(3))

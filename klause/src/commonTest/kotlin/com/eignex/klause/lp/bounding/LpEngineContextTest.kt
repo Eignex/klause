@@ -30,6 +30,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertTrue
 import kotlin.time.Duration.Companion.hours
+import kotlin.time.TestTimeSource
 
 class LpEngineContextTest {
     private val decline = LpCertificationPolicy { _, _ -> false }
@@ -164,7 +165,7 @@ class LpEngineContextTest {
         val factory = RecordingLpEngineFactory()
         LpEngine(problem, LinearObjective(intCoefficients = longArrayOf(1L, 1L, 1L)),
             LpParams(lpPlan = LpPlan(bounding = true, probe = false, rootCutHarvest = false),
-                cancellation = ExecutionControl.after(1.hours)),
+                cancellation = ExecutionControl.until(TestTimeSource().markNow() + 1.hours)),
             SolveStatsSink("component-funding-decline"), LpSolveContext(factory, decline)).use { engine ->
             assertFalse(engine.pruneNode(PropagationSession(problem), 1.5, -1, true))
         }
@@ -243,7 +244,6 @@ class LpEngineContextTest {
 
         assertFalse(rejected)
         assertTrue(accepted)
-        assertEquals(1, rejectingFactory.calls.count { it.kind == EngineConstruction.PERSISTENT })
         val construction = rejectingFactory.calls.single { it.kind == EngineConstruction.PERSISTENT }
         assertEquals(31L, construction.tieSeed)
     }
@@ -267,7 +267,6 @@ class LpEngineContextTest {
 
         assertFalse(rejecting.rootLpInfeasibleNoBake(ExecutionControl.Never))
         assertTrue(production.rootLpInfeasibleNoBake(ExecutionControl.Never))
-        assertEquals(1, factory.calls.count { it.kind == EngineConstruction.TABLEAU })
         val construction = factory.calls.single { it.kind == EngineConstruction.TABLEAU }
         assertEquals(41L, construction.tieSeed)
     }
@@ -373,7 +372,8 @@ class LpEngineContextTest {
 
         assertEquals(null, rejected.bounds[0].hi)
         assertEquals(5L, accepted.bounds[0].hi)
-        assertEquals(1, factory.calls.count { it.kind == EngineConstruction.PERSISTENT })
+        val probedSides = 2 * bounds.size
+        assertTrue(factory.calls.count { it.kind == EngineConstruction.PERSISTENT } in 1 until probedSides)
         assertEquals(0, factory.calls.count { it.kind == EngineConstruction.GENERAL })
     }
 }

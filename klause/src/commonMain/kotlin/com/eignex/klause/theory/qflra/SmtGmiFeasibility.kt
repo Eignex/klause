@@ -3,7 +3,6 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.lp.bounding.LpPropagator
 import com.eignex.klause.lp.engine.Basis
 import com.eignex.klause.lp.engine.CertifiedLpResult
-import com.eignex.klause.lp.engine.ExactBasisMetrics
 import com.eignex.klause.lp.engine.ExactLpBounds
 import com.eignex.klause.lp.engine.ExactLpColumn
 import com.eignex.klause.lp.engine.ExactLpNumber
@@ -12,9 +11,6 @@ import com.eignex.klause.lp.engine.ExactLpRow
 import com.eignex.klause.lp.engine.ExactLpSide
 import com.eignex.klause.lp.engine.LpBoundTrail
 import com.eignex.klause.lp.engine.LpCertificationGrant
-import com.eignex.klause.lp.engine.LpCertificationObserver
-import com.eignex.klause.lp.engine.LpCertifier
-import com.eignex.klause.lp.engine.LpCertifierCost
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpExactSupport
@@ -24,11 +20,10 @@ import com.eignex.klause.lp.engine.LpRefinementRequest
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
-import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpVerdict
+import com.eignex.klause.lp.engine.MeteredCertificationObserver
 import com.eignex.klause.lp.engine.certifyLpResult
 import com.eignex.klause.lp.engine.extended
-import com.eignex.klause.simplex.exact.ExactContinuationMetrics
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.util.ArithmeticBudget
@@ -177,7 +172,10 @@ private fun solveCutTrial(
         certifyLpResult(
             model, attempt.first, attempt.second, cancellation = numericalStop,
             policy = solveContext.certificationPolicy,
-            observer = GmiTrialProofWork(budget, onStage),
+            observer = MeteredCertificationObserver { work, allocation ->
+                budget.record(work, allocation)
+                onStage("GMI_TRIAL_PROOF_WORK", work)
+            },
             continuationLimits = owner.continuationLimits,
             fullContinuation = false,
             refinement = LpRefinementRequest(
@@ -203,27 +201,5 @@ private class GmiWork(parent: ExecutionControl, private val limit: Long) : Arith
     fun record(work: Long, allocation: Long = 0L) {
         charge(work)
         allocated += minOf(allocation, GMI_ALLOCATION - allocated)
-    }
-}
-
-private class GmiTrialProofWork(
-    private val budget: GmiWork,
-    private val onStage: (String, Long) -> Unit,
-) : LpCertificationObserver {
-    override fun observe(certifier: LpCertifier, success: Boolean, cost: LpCertifierCost) {
-        if (cost is LpCertifierCost.Metered) record(cost.work, cost.allocation)
-    }
-
-    override fun observeExactInput(accepted: Boolean) = Unit
-
-    override fun observeSolve(metrics: LpSolveMetrics, component: Boolean) = Unit
-
-    override fun observeBasisVerification(metrics: ExactBasisMetrics) = record(metrics.work, metrics.allocation)
-
-    override fun observeContinuation(metrics: ExactContinuationMetrics) = record(metrics.work, metrics.allocation)
-
-    private fun record(work: Long, allocation: Long) {
-        budget.record(work, allocation)
-        onStage("GMI_TRIAL_PROOF_WORK", work)
     }
 }

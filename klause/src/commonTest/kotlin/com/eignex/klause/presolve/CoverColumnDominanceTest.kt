@@ -290,7 +290,7 @@ class CoverColumnDominanceTest {
         ).finiteShape()
         val objective = assertNotNull(shape.linearObjective)
 
-        val prepared = PresolvePipeline.run(shape.problem, objective, PresolveConfig.DEFAULT, false)
+        val prepared = PresolvePipeline.run(shape.problem, objective, PresolveConfig.parse("off,+dual-fix"), false)
         val result = BacktrackSolver(prepared.problem.bake()).minimize(
             prepared.objective ?: objective,
             BacktrackParams(randomSeed = 0L),
@@ -298,7 +298,6 @@ class CoverColumnDominanceTest {
         val witness = prepared.reconstruct(assertNotNull(result.assignment))
 
         assertTrue(prepared.changed)
-        assertTrue("dual-fix" in prepared.stats.passes)
         assertFalse(witness.boolValue(0))
         assertTrue(witness.boolValue(1))
         assertEquals(1L, objective.evaluateLong(witness))

@@ -196,7 +196,6 @@ class OpenTheoryMinimizeTest {
         for (variable in listOf("x", "y", "z")) {
             assertEquals("0", result.assignment.intValue(parsed.intVarNames.getValue(variable)))
         }
-        assertTrue(result.stats.openHints.componentSelections > 0L)
     }
 
     @Test
@@ -207,8 +206,6 @@ class OpenTheoryMinimizeTest {
         val result = assertIs<OpenTheoryOptimum.Unbounded>(parsed.minimize(parsed.weighting("x", 1L)))
 
         assertEquals(result.value.toString(), result.witness.intValue(x))
-        assertTrue(result.stats.smt.sourceLp.operations > 0)
-        assertTrue(result.stats.smt.sourceLp.floatWork > 0)
     }
 
     @Test

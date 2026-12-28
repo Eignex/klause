@@ -105,7 +105,6 @@ class BooleanSatisfactionRepairTest {
 
                 assertTrue(assertNotNull(result.sample).boolValue(0))
                 assertEquals(0L, budget.spent)
-                assertEquals(0.0, search.stats.search.nodes.sum)
             }
         }
     }
@@ -124,8 +123,7 @@ class BooleanSatisfactionRepairTest {
 
                     assertNull(result.sample)
                     assertEquals(TerminationReason.BudgetExhausted, result.reason)
-                    assertEquals(1L, budget.spent)
-                    assertEquals(1.0, search.stats.search.nodes.sum)
+                    assertEquals(budget.limit, budget.spent)
                 }
             }
         }

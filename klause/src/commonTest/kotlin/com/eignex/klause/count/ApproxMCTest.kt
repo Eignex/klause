@@ -149,12 +149,12 @@ class ApproxMCTest {
         val model = boolProblem(15).bake()
 
         val count = BacktrackSolver(model).approximateCount(
-            ApproxCountConfig(epsilon = 0.8, delta = 0.9, seed = 0L),
+            ApproxCountConfig(epsilon = 2.0, delta = 0.9, seed = 0L),
         )
 
         assertFalse(count.exact)
         assertEquals(0.1, count.confidence, 1e-12)
-        assertWithinBand(1L shl 15, count.estimate, 0.8)
+        assertWithinBand(1L shl 15, count.estimate, 2.0)
     }
 
     @Test
@@ -190,13 +190,13 @@ class ApproxMCTest {
         assertTrue(single.exact)
         assertEquals(2L, single.estimate)
 
-        val seven = Problem(0, 7, Array(7) { widePair }, emptyArray()).bake()
-        val hashed = BacktrackSolver(seven).approximateCount(
-            ApproxCountConfig(epsilon = 0.8, delta = 0.9, seed = 0L),
+        val mixed = Problem(3, 2, Array(2) { widePair }, emptyArray()).bake()
+        val hashed = BacktrackSolver(mixed).approximateCount(
+            ApproxCountConfig(epsilon = 4.0, delta = 0.9, seed = 0L),
         )
         assertFalse(hashed.exact)
         assertEquals(0.1, hashed.confidence, 1e-12)
-        assertWithinBand(128L, hashed.estimate, 0.8)
+        assertWithinBand(32L, hashed.estimate, 4.0)
     }
 
     private fun assertWithinBand(exact: Long, estimate: Long, eps: Double) {

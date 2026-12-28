@@ -19,7 +19,6 @@ class PolynomialLpRelaxationTest {
         val result = source.solve()
 
         assertIs<QfNraResult.Unsatisfiable>(result)
-        assertEquals(1L, result.stats.envelopeRefutations)
         assertEquals(0L, result.stats.projectedPolynomials)
     }
 
@@ -41,9 +40,6 @@ class PolynomialLpRelaxationTest {
         }
 
         assertIs<PolynomialLpStep.Refuted>(result)
-        assertEquals(1L, work.envelopeRefutations)
-        assertTrue(work.envelopeRefinements > 0)
-        assertEquals(0L, work.projectedPolynomials)
     }
 
     @Test

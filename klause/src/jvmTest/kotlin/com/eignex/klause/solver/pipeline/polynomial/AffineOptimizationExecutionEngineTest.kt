@@ -110,13 +110,10 @@ class AffineOptimizationExecutionEngineTest(
         assertEquals(sense, result.sense)
         if (anytime) {
             assertIs<QuadraticOptimizationResult.BestFound>(result)
-            assertTrue(result.stats.ls.moves.sum > 0)
         } else {
             val optimum = assertIs<QuadraticOptimizationResult.Optimal>(result)
             assertEquals(expected, optimum.bound.value.rational)
         }
-        if (engine == FiniteEngine.MIXED) assertEquals(1, result.stats.portfolio.arms.size)
-        assertTrue(execution.nativeWork > 0)
     }
 
     @Test

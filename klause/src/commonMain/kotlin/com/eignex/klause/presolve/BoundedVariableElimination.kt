@@ -28,13 +28,9 @@ internal object BoundedVariableElimination {
         control: ExecutionControl = ExecutionControl.Never,
         resume: SweepResume = SweepResume(),
     ): MatrixPassResult {
-        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
-        if (!resume.hasPending &&
-            matrix.idleSince(cursor, empty = matrix.numBoolVars == 0, bools = true)
-        ) {
-            return MatrixPassResult.UNCHANGED
-        }
-        if (control()) return MatrixPassResult.INTERRUPTED
+        matrix.resultWithoutPass(
+            cursor, control, empty = matrix.numBoolVars == 0, bools = true, resuming = resume.hasPending,
+        )?.let { return it }
 
         val scope = matrix.cleanClauseColumns(objectiveBoolVars, DEFAULT_PASS_WORK_WEIGHT, control)
         if (scope.interrupted) return MatrixPassResult(changed = scope.changed, interrupted = true)

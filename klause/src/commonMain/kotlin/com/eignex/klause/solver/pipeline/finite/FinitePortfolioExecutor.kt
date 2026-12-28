@@ -97,11 +97,7 @@ internal fun FinitePipeline.portfolioExecutor(
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
         "portfolio-work requires a finite Boolean/integer source without numerical companions"
     }
-    val hardProfile = problemProfileOf(problem, scenario.kind == Kind.COP)
-    // A soft-only WCNF has clausal structure even though its hard model is empty.
-    val profile = if (problem.numFactors == 0 && (weightedSource?.numSoftClauses ?: 0) > 0) {
-        hardProfile.copy(problemClass = ProblemClass.Sat)
-    } else hardProfile
+    val profile = finiteProblemProfile(problem, scenario.kind == Kind.COP, weightedSource)
     val minimized = scorer?.objective ?: objective
     val identity = ModelIdentity.of(weightedSource ?: problem, minimized)
     val binding = EngineInvocation(preparedPlan, identity, minimized)
@@ -185,14 +181,9 @@ internal fun FinitePipeline.portfolioExecutor(
         objectiveBound = companionArms.objectiveBound,
     ) { workers ->
         val arms = workers.map { it.backtrackArm }
-        val facts = when {
-            scorer != null -> ProblemFacts.ofScored(problem, profile, scenario.lpCeiling, lpTuning = lpTuning)
-            weightedSource == null -> ProblemFacts.of(problem, profile, scenario.lpCeiling, objective,
-                lpTuning = lpTuning)
-            else -> ProblemFacts.ofWeightedClauses(
-                problem, profile, scenario.lpCeiling, weightedSource.numSoftClauses > 0, null, lpTuning = lpTuning,
-            )
-        }
+        val facts = finiteProblemFacts(
+            problem, profile, scenario.lpCeiling, objective, weightedSource, scorer, lpTuning,
+        )
         val wholeRun = clausalProofShares(scenario, profile, arms).orElse {
             maxSatCoreShares(scenario, profile, workers).orElse {
                 linearMipLpShares(
@@ -249,6 +240,39 @@ private fun List<PortfolioArmFactory>.singleLpRecipe(): Boolean {
     }
 }
 
+internal fun finiteProblemProfile(
+    problem: BakedProblem,
+    optimizing: Boolean,
+    weighted: WeightedClauseSource?,
+): ProblemProfile {
+    val profile = problemProfileOf(problem, optimizing)
+    // A soft-only WCNF has clausal structure even though its hard model is empty.
+    val softOnly = problem.numFactors == 0 && (weighted?.numSoftClauses ?: 0) > 0
+    return if (softOnly) profile.copy(problemClass = ProblemClass.Sat) else profile
+}
+
+internal fun finiteProblemFacts(
+    problem: BakedProblem,
+    profile: ProblemProfile,
+    lpCeiling: LpConfig,
+    objective: LinearObjective?,
+    weighted: WeightedClauseSource?,
+    scorer: ObjectiveScorer?,
+    lpTuning: LpTuning,
+): ProblemFacts = when {
+    scorer != null -> ProblemFacts.ofScored(problem, profile, lpCeiling, lpTuning = lpTuning)
+    weighted == null -> ProblemFacts.of(problem, profile, lpCeiling, objective, lpTuning = lpTuning)
+    else -> ProblemFacts.ofWeightedClauses(
+        problem, profile, lpCeiling, weighted.numSoftClauses > 0, null, lpTuning = lpTuning,
+    )
+}
+
+internal val PortfolioScenario.customArms: Boolean
+    get() = btPool != null || lsPool != null || btEdit != null || annotationArm != null
+
+private fun soloShare(size: Int, arm: Int, share: Double): DoubleArray =
+    if (arm < 0) DoubleArray(0) else DoubleArray(size).also { it[arm] = share }
+
 internal fun booleanIncumbentShares(workers: List<PortfolioWorker>): DoubleArray {
     if (workers.none { it.auxiliaryProof }) return DoubleArray(0)
     val complete = workers.indices.filter {
@@ -266,15 +290,12 @@ internal fun clausalProofShares(
     arms: List<BacktrackArm?>,
 ): DoubleArray {
     if (scenario.kind != Kind.CSP || scenario.engine != EngineMix.MIXED ||
-        profile.problemClass != ProblemClass.Sat || scenario.btPool != null || scenario.lsPool != null ||
-        scenario.btEdit != null || scenario.annotationArm != null
+        profile.problemClass != ProblemClass.Sat || scenario.customArms
     ) {
         return DoubleArray(0)
     }
-    val proof = arms.indexOf(BacktrackArm.ClausalBalanced)
-    if (proof < 0) return DoubleArray(0)
     // A refutation supplies no incumbent progress, so family rewards cannot identify its approaching proof.
-    return DoubleArray(arms.size).also { it[proof] = 0.98 }
+    return soloShare(arms.size, arms.indexOf(BacktrackArm.ClausalBalanced), 0.98)
 }
 
 internal fun continuousLpShares(
@@ -293,11 +314,9 @@ internal fun continuousLpShares(
     ) {
         return DoubleArray(0)
     }
-    val lp = arms.indexOf(BacktrackArm.LpDefault)
-    if (lp < 0) return DoubleArray(0)
     // LP is the complete arm that optimizes continuous objective columns. Its expensive first solves can
     // outweigh several cheap slices before it reaches a witness, so reserve time for that descent.
-    return DoubleArray(arms.size).also { it[lp] = 0.5 }
+    return soloShare(arms.size, arms.indexOf(BacktrackArm.LpDefault), 0.5)
 }
 
 internal fun maxSatCoreShares(
@@ -306,16 +325,14 @@ internal fun maxSatCoreShares(
     workers: List<PortfolioWorker>,
 ): DoubleArray {
     if (scenario.cores != 1 || scenario.kind != Kind.COP || scenario.engine != EngineMix.MIXED ||
-        profile.problemClass != ProblemClass.Sat || scenario.btPool != null || scenario.lsPool != null ||
-        scenario.btEdit != null || scenario.annotationArm != null
+        profile.problemClass != ProblemClass.Sat || scenario.customArms
     ) {
         return DoubleArray(0)
     }
     val core = workers.indexOfFirst {
         it.label == "bt/core-guided" && !it.auxiliaryProof && !it.improvementOnly
     }
-    if (core < 0) return DoubleArray(0)
-    return DoubleArray(workers.size).also { it[core] = MAXSAT_CORE_SHARE }
+    return soloShare(workers.size, core, MAXSAT_CORE_SHARE)
 }
 
 @Suppress("LongParameterList")
@@ -336,9 +353,7 @@ internal fun linearMipLpShares(
     if (!facts.integerLinear && !facts.mixedIntegerLinear && !facts.pseudoBooleanLinear) return DoubleArray(0)
     if (facts.mixedIntegerLinear && continuousMajority && !binaryIntegers) return DoubleArray(0)
     if (!LpConfig.AUTO.cappedUnder(scenario.lpCeiling).resolved(LpTechnique.BOUNDING)) return DoubleArray(0)
-    val lp = arms.indexOf(BacktrackArm.LpDefault)
-    if (lp < 0) return DoubleArray(0)
-    return DoubleArray(arms.size).also { it[lp] = LINEAR_MIP_LP_SHARE }
+    return soloShare(arms.size, arms.indexOf(BacktrackArm.LpDefault), LINEAR_MIP_LP_SHARE)
 }
 
 private inline fun DoubleArray.orElse(fallback: () -> DoubleArray): DoubleArray =

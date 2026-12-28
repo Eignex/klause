@@ -63,7 +63,6 @@ class SearchLearningTest {
         }
 
         assertEquals(cap, learning.size)
-        assertEquals(3L, learning.snapshot().dropped)
     }
 
     @Test
@@ -79,10 +78,10 @@ class SearchLearningTest {
             learning.learn(intArrayOf((it + 10) * 4, (it + 10) * 4 + 2), host)
             learning.propagate(host, SearchTrail())
         }
-        val duringGrowth = learning.snapshot().dropped
+        val afterGrowth = learning.size
         repeat(128) { learning.onRestart() }
 
-        assertTrue(duringGrowth > 0L)
+        assertTrue(afterGrowth < 30)
         assertEquals(4, learning.size)
     }
 
@@ -170,13 +169,12 @@ class SearchLearningTest {
         session.learn(SearchExplanation(intArrayOf(0)))
         cancelled = true
         assertIs<SearchRunEvent.Paused>(run.next())
-        assertEquals(null, session.learnedLifecycle()["learningClauseConsumed"])
+        assertEquals(null, session.boolValue(0))
 
         cancelled = false
         assertIs<SearchRunEvent.Satisfied>(run.next())
 
         assertEquals(true, session.boolValue(0))
-        assertEquals(1L, session.learnedLifecycle()["learningClauseConsumed"])
     }
 
     @Test
@@ -294,7 +292,6 @@ class SearchLearningTest {
         assertEquals(0, session.learnedClauseCount)
         assertEquals(null, session.boolValue(1))
         assertEquals(setOf(0, 2), reason.literals.toSet())
-        assertEquals(1001L, session.learnedLifecycle()["learningClauseRetired"])
     }
 
     @Test
@@ -329,7 +326,6 @@ class SearchLearningTest {
         }
 
         assertEquals(cap, learning.size)
-        assertEquals(excess.toLong(), learning.snapshot().dropped)
     }
 
     @Test
@@ -470,7 +466,6 @@ class SearchLearningTest {
         }
 
         assertEquals(2, learning.size)
-        assertTrue(learning.snapshot().reductions >= 1L)
         val slotsAfterReclaim = learning.allocatedClauseSlots
         val literalsAfterReclaim = learning.usedLiteralInts
         assertTrue(literalsAfterReclaim < 64)

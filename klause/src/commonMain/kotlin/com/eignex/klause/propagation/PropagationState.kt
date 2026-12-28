@@ -446,6 +446,7 @@ class PropagationState private constructor(
     internal var reginValueRows: Array<IntArray> = emptyArray()
 
     internal var tableBitsetScratch: TablePropagator.BitsetScratch? = null
+    internal var tableReasonRows: IntArrayList? = null
     internal var sparseRegularScratch: SparseRegularPropagator.Scratch? = null
     internal var regularCutScratch: RegularExplainer.Scratch? = null
     internal var hallReasonScratch: HallReasonScratch? = null

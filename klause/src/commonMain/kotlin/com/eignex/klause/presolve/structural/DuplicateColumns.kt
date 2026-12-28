@@ -9,13 +9,13 @@ import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.RebuildStep
 import com.eignex.klause.presolve.SourceRebuilds
+import com.eignex.klause.presolve.linear.isAffineFoldableRow
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.ScanMeter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
@@ -269,7 +269,7 @@ internal object DuplicateColumns {
             for (k in slots.indices) {
                 visit(scan, workWeight)
                 val row = matrix.rowOrNull(slots[k])
-                if (!isAggregatableRow(row, columns)) {
+                if (!isAffineFoldableRow(row, columns)) {
                     eligible = false
                     break
                 }
@@ -287,14 +287,6 @@ internal object DuplicateColumns {
             classes.getOrPut(sig) { IntArrayList() }.add(v)
         }
         return classes
-    }
-
-    private fun isAggregatableRow(row: MatrixRow?, columns: MatrixColumns): Boolean {
-        if (row !is MatrixRow.LongRow) return false
-        return row.isUnconditional && row.isIntOnly &&
-            !row.lowerStrict && !row.upperStrict &&
-            row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE &&
-            !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
     }
 
     private fun sourceRepresentative(

@@ -109,8 +109,7 @@ internal fun FinitePipeline.solve(
         return result(
             FinitePipelinePreparation(request.shape.problem, request.shape.linearObjective, { it }, null),
             Duration.ZERO,
-            FiniteSolveOutcome.Completed(FiniteSolveVerdict.UNKNOWN, SolveStats.EMPTY, 0L, null, 0L)
-                .withTerminationReason(request.interruptedReason()),
+            undecided(request.interruptedReason()),
         )
     }
     val sourcePlan = request.shape.preparedPlan
@@ -121,8 +120,7 @@ internal fun FinitePipeline.solve(
         return result(
             FinitePipelinePreparation(request.shape.problem, request.shape.linearObjective, { it }, null),
             Duration.ZERO,
-            FiniteSolveOutcome.Completed(FiniteSolveVerdict.UNKNOWN, SolveStats.EMPTY, 0L, null, 0L)
-                .withTerminationReason(TerminationReason.Unsupported),
+            undecided(TerminationReason.Unsupported),
         )
     }
     val preparationStart = TimeSource.Monotonic.markNow()
@@ -154,8 +152,7 @@ internal fun FinitePipeline.solve(
         return result(
             preparation,
             preparationElapsed,
-            FiniteSolveOutcome.Completed(FiniteSolveVerdict.UNKNOWN, SolveStats.EMPTY, 0L, null, 0L)
-                .withTerminationReason(request.interruptedReason()),
+            undecided(request.interruptedReason()),
         )
     }
     if ((request.shape.sourceInvocation != null || preparation.problem !is BakedProblem) &&
@@ -164,8 +161,7 @@ internal fun FinitePipeline.solve(
         return result(
             preparation,
             preparationElapsed,
-            FiniteSolveOutcome.Completed(FiniteSolveVerdict.UNKNOWN, SolveStats.EMPTY, 0L, null, 0L)
-                .withTerminationReason(TerminationReason.Unsupported),
+            undecided(TerminationReason.Unsupported),
         )
     }
     val invocation = request.shape.sourceInvocation
@@ -513,6 +509,10 @@ private fun FiniteExecutionResult.Completed.liftedDirection(
     if (from.size != to.size) return null
     return List(from.size) { to[it] - from[it] }
 }
+
+private fun undecided(reason: TerminationReason): FiniteSolveOutcome =
+    FiniteSolveOutcome.Completed(FiniteSolveVerdict.UNKNOWN, SolveStats.EMPTY, 0L, null, 0L)
+        .withTerminationReason(reason)
 
 private fun FiniteSolveRequest.interruptedReason(): TerminationReason = when {
     deadlineExceeded() || cancellation.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout

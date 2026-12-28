@@ -70,7 +70,6 @@ class RefinementTest {
                 assertEquals(expected, result.metrics.decline)
                 assertEquals(completed.pivots, result.metrics.pivots)
                 assertEquals(completed.workOps, result.metrics.floatWork)
-                assertEquals(0L, assertNotNull(owner.lastWorkingMetrics).owners.currentOwners)
             }
         }
     }
@@ -114,7 +113,6 @@ class RefinementTest {
                 )
 
                 assertEquals(expected, result.metrics.decline)
-                assertEquals(0L, assertNotNull(owner.lastWorkingMetrics).owners.currentOwners)
             }
         }
     }
@@ -137,7 +135,6 @@ class RefinementTest {
 
             assertEquals(listOf(third), assertNotNull(result.witness).primal)
             assertEquals(third, assertNotNull(result.bound).value)
-            assertEquals(1, result.metrics.rounds)
             assertNull(result.conflict)
         }
     }

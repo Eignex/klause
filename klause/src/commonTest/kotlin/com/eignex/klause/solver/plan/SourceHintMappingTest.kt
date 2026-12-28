@@ -193,13 +193,13 @@ class SourceHintMappingTest {
     }
 
     @Test
-    fun `opaque reconstruction and cancellation should withhold search projection`() {
+    fun `opaque reconstruction should withhold search projection`() {
         val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), emptyArray())
         val hints = SearchHints(listOf(SearchGroup(intArrayOf(), intArrayOf(0))))
         val opaque = SourceMapping(source, source, TransformationGuarantees.IDENTITY, lift = { it })
         val direct = SourceMapping(source, source, TransformationGuarantees.IDENTITY)
 
+        assertNotNull(hints.remapped(direct, ExecutionControl.Never))
         assertNull(hints.remapped(opaque, ExecutionControl.Never))
-        assertNull(hints.remapped(direct, ExecutionControl { true }))
     }
 }

@@ -15,7 +15,6 @@ import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.rem
 import com.eignex.util.numbers.saturatedMul
-import kotlin.math.abs
 
 internal object XorUnits {
 
@@ -141,8 +140,7 @@ internal object XorUnits {
         val rows = ArrayList<LongHashSet>()
         val rhs = IntArrayList()
         private val cols = matrix.columns
-        private val skipIntegralEqualities =
-            cols.semantics.relaxesRows(0) && (cols.absTolerance >= 0.5 || cols.relTolerance > 0.0)
+        private val skipIntegralEqualities = cols.toleranceAdmitsIntegers()
         var infeasible = false
             private set
 
@@ -185,14 +183,7 @@ internal object XorUnits {
             return when (row) {
                 is MatrixRow.LongRow -> {
                     if (!row.hasLower || !row.hasUpper || row.lower != row.upper) return true
-                    if (cols.semantics.relaxesRows(0)) {
-                        var maxAbs = 0.0
-                        for (c in row.coeffs) {
-                            val a = abs(c.toDouble())
-                            if (a > maxAbs) maxAbs = a
-                        }
-                        if (cols.absTolerance * maxOf(1.0, 2.0 * maxAbs) >= 0.5) return true
-                    }
+                    if (cols.rowAdmitsIntegerSlack(row.coeffs)) return true
                     addParityRow(row, row.lower.isOdd()) { row.coeffs[it].isOdd() }
                 }
                 is MatrixRow.WideRow -> {

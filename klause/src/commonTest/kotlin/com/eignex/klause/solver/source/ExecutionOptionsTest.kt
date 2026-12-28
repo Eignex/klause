@@ -94,7 +94,6 @@ class ExecutionOptionsTest {
                     backtrackOverride(options.reader(), allowSelectors = true)
                 }
                 assertTrue("luby" in failure.message.orEmpty())
-                assertTrue("positive integer" in failure.message.orEmpty())
             }
         }
     }

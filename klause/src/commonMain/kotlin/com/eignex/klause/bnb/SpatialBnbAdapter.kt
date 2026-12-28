@@ -41,7 +41,6 @@ import com.eignex.klause.lp.engine.SIMPLEX_FEASIBILITY_TOLERANCE
 import com.eignex.klause.lp.engine.Sense
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
-import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.simplexToleranceFor
 import com.eignex.klause.lp.engine.solveCertificationWork
@@ -54,6 +53,10 @@ import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.includingStop
+import com.eignex.klause.util.toInwardLowerDouble
+import com.eignex.klause.util.toInwardUpperDouble
+import com.eignex.klause.util.toOutwardLowerDouble
+import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntObjectMap
@@ -664,7 +667,7 @@ internal class SpatialBnbAdapter(
                     ?: certified.float?.primal
                     ?: DoubleArray(numColumns)
                 val exactBound = certified.bound?.value
-                val lowerDouble = exactBound?.lowerBoundDouble() ?: Double.NEGATIVE_INFINITY
+                val lowerDouble = exactBound?.toOutwardLowerDouble() ?: Double.NEGATIVE_INFINITY
                 val objDouble = certified.witness?.objective?.toDouble() ?: exactBound?.toDouble() ?: lowerDouble
                 BnbNodeLpResult.Optimal(
                     objective = objDouble,
@@ -698,7 +701,7 @@ internal class SpatialBnbAdapter(
                     if (exactBound != null) {
                         return BnbNodeLpResult.Optimal(
                             objective = floatRes.objective,
-                            certifiedBound = exactBound.lowerBoundDouble() ?: Double.NEGATIVE_INFINITY,
+                            certifiedBound = exactBound.toOutwardLowerDouble(),
                             exactBound = exactBound,
                             primal = floatRes.primal,
                             duals = floatRes.duals,

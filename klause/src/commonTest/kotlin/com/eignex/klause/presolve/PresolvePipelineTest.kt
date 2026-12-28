@@ -15,6 +15,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.bounding.LpPlan
+import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.bake
 import com.eignex.klause.propagation.baked
@@ -28,6 +29,7 @@ import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PresolvePipelineTest {
@@ -88,7 +90,7 @@ class PresolvePipelineTest {
             problem, LinearObjective(), LpPlan(bounding = true), budget.orSpent(ExecutionControl.Never),
         )
 
-        assertEquals(0.0, result.stats.rootPasses.sum)
+        assertSame(problem, result.problem)
     }
 
     @Test
@@ -108,17 +110,13 @@ class PresolvePipelineTest {
                 .filter { it != PresolvePass.LP_HARVEST && it != PresolvePass.MERGE_AMO_CLIQUES }
                 .associateWith { false },
         )
-        val budget = PresolveBudget(Long.MAX_VALUE)
 
-        val outcome = PresolvePipeline.run(problem, null, config, false, presolveBudget = budget)
+        val outcome = PresolvePipeline.run(
+            problem, null, config, false, presolveBudget = PresolveBudget(Long.MAX_VALUE),
+        )
 
         assertTrue(outcome.stats.infeasible)
         assertTrue(requireNotNull(outcome.stats.lpHarvest).rootInfeasible)
-        assertEquals(
-            PresolveInvocationOutcome.REFUTED,
-            budget.invocations.first { it.pass == "lp-harvest" }.outcome,
-        )
-        assertTrue(outcome.stats.lpStats.rootPasses.sum > 0.0)
     }
 
     @Test
@@ -144,14 +142,12 @@ class PresolvePipelineTest {
             overrides = PresolvePass.entries.filter { it != PresolvePass.LP_HARVEST }.associateWith { false },
         )
         for (problem in problems) {
-            val budget = PresolveBudget(Long.MAX_VALUE)
-
-            val outcome = PresolvePipeline.run(problem, null, config, false, presolveBudget = budget)
+            val outcome = PresolvePipeline.run(
+                problem, null, config, false, presolveBudget = PresolveBudget(Long.MAX_VALUE),
+            )
 
             assertTrue(outcome.stats.infeasible)
             assertTrue(requireNotNull(outcome.stats.lpHarvest).rootInfeasible)
-            assertEquals(PresolveInvocationOutcome.REFUTED, budget.invocations.first().outcome)
-            assertTrue(outcome.stats.lpStats.rootPasses.sum > 0.0)
         }
     }
 
@@ -174,7 +170,6 @@ class PresolvePipelineTest {
 
         assertEquals(2L, outcome.problem.finiteIntDomain(3).min)
         assertTrue(requireNotNull(outcome.stats.lpHarvest).objectiveLbRaised)
-        assertTrue(outcome.stats.lpStats.rootPasses.sum > 0.0)
     }
 
     @Test
@@ -216,7 +211,7 @@ class PresolvePipelineTest {
         )
 
         assertTrue(outcome.stats.infeasible)
-        assertEquals(1.0, outcome.stats.lpStats.rootPasses.sum)
+        assertFalse(outcome.problem is BakedProblem)
     }
 
     @Test
@@ -230,7 +225,6 @@ class PresolvePipelineTest {
         val outcome = PresolvePipeline.run(problem, null, PresolveConfig.NONE, solutionSetSensitive = false)
 
         assertEquals(5L, outcome.problem.finiteIntDomain(0).max)
-        assertEquals(5.0, outcome.stats.lpStats.rootPasses.sum)
     }
 
     private fun boxPoints(problem: Problem): List<LongArray> = buildList {

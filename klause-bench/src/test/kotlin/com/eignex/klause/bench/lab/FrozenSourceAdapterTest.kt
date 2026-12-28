@@ -15,12 +15,8 @@ import kotlin.test.assertFailsWith
 class FrozenSourceAdapterTest {
     @ParameterizedTest
     @CsvSource(
-        "cache,DIMACS", "temporary,DIMACS", "cli,DIMACS",
-        "cache,WCNF", "temporary,WCNF", "cli,WCNF",
-        "cache,MPS", "temporary,MPS", "cli,MPS",
-        "cache,OPB", "temporary,OPB", "cli,OPB",
-        "cache,MINIZINC", "temporary,MINIZINC",
-        "cache,SMTLIB", "temporary,SMTLIB", "cli,SMTLIB",
+        "cache,DIMACS", "temporary,WCNF", "cli,MPS",
+        "cache,OPB", "temporary,MINIZINC", "cli,SMTLIB",
     )
     fun `ordinary frozen planning preserves source identity across seeded repeat blocks`(
         target: String,
@@ -81,6 +77,6 @@ class FrozenSourceAdapterTest {
 
         val failure = assertFailsWith<IllegalArgumentException> { FrozenSourceSuite.plan(request) }
 
-        assertContains(failure.message.orEmpty(), "case 'timtab1CUTS': attribute sourcePlainSha256 is missing")
+        assertContains(failure.message.orEmpty(), "timtab1CUTS")
     }
 }

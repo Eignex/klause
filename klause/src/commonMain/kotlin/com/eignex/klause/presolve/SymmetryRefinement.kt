@@ -166,10 +166,10 @@ internal class SymmetryIncidence private constructor(
 
     // Connected components over non-singleton vertices only. Singleton vertices can never split or change colour,
     // so refinement never propagates across them and every base-preserving automorphism decomposes across these blocks.
-    @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth")
     fun nonSingletonBlocks(partition: RefinementPartition): SymmetryComponents {
         val ds = IntDisjointSet(totalVars)
-        for (factor in problem.factors) {
+        val anchors = IntArray(problem.factors.size) { -1 }
+        for ((fi, factor) in problem.factors.withIndex()) {
             var anchor = -1
             fun connect(g: Int) {
                 if (partition.cellLen[partition.cellOf[g]] <= 1) return
@@ -178,6 +178,7 @@ internal class SymmetryIncidence private constructor(
             for (v in factor.intVars) connect(v)
             for (v in factor.boolVars) connect(nInt + v)
             for (r in factor.variables.reals) connect(discreteCount + r)
+            anchors[fi] = anchor
         }
         val rootToComp = IntArray(totalVars) { -1 }
         val compOf = IntArray(totalVars)
@@ -201,34 +202,7 @@ internal class SymmetryIncidence private constructor(
             compVars[cid][writePos[cid]++] = g
         }
         val compFactorCounts = IntArray(numComps)
-        for (factor in problem.factors) {
-            var first = -1
-            for (v in factor.intVars) {
-                if (partition.cellLen[partition.cellOf[v]] > 1) {
-                    first = v
-                    break
-                }
-            }
-            if (first < 0) {
-                for (v in factor.boolVars) {
-                    val g = nInt + v
-                    if (partition.cellLen[partition.cellOf[g]] > 1) {
-                        first = g
-                        break
-                    }
-                }
-            }
-            if (first < 0) {
-                for (r in factor.variables.reals) {
-                    val g = discreteCount + r
-                    if (partition.cellLen[partition.cellOf[g]] > 1) {
-                        first = g
-                        break
-                    }
-                }
-            }
-            if (first >= 0) compFactorCounts[compOf[first]]++
-        }
+        for (anchor in anchors) if (anchor >= 0) compFactorCounts[compOf[anchor]]++
         return SymmetryComponents(compOf, compVars, compFactorCounts)
     }
 

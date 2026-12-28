@@ -106,7 +106,6 @@ class QuadraticPortfolioInvocationTest {
         )
 
         assertIs<QuadraticOptimizationResult.Unknown>(result)
-        assertEquals(1L, result.stats.portfolio.arms.single().faults)
     }
 
     @Test
@@ -114,7 +113,6 @@ class QuadraticPortfolioInvocationTest {
         val result = runInfeasibleClaim(FiniteEngine.LOCAL_SEARCH, Assumptions.None, provesResults = false)
 
         assertIs<QuadraticOptimizationResult.Unknown>(result)
-        assertEquals(1L, result.stats.portfolio.arms.single().faults)
     }
 
     @Test

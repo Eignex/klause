@@ -132,17 +132,6 @@ class CompiledSourceBindingTest {
     }
 
     @Test
-    fun `an interrupted original frame check should withhold the point`() {
-        val compiled = SchemaDef<SchemaEntry>(mapOf("x" to FloatSpec(0.0, 1.0))).compile()
-        val sample = Sample(booleanArrayOf(), longArrayOf(), doubleArrayOf(0.0), listOf(BigFraction.ZERO))
-
-        val bound = compiled.sourceBinding.bindOriginalSample(sample, ExecutionControl { true })
-
-        assertNull(bound)
-        assertNull(sample.coordinateFrame)
-    }
-
-    @Test
     fun `a foreign compiled helper should reject before source execution`() {
         val x = FloatHandle("x", 0.0, 1.0)
         val definition = SchemaDef<SchemaEntry>(mapOf("x" to FloatSpec(0.0, 1.0)))

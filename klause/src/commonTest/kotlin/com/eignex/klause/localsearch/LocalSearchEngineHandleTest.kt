@@ -131,13 +131,13 @@ class LocalSearchEngineHandleTest {
         val solver = LocalSearchSolver(Problem(0, 0, emptyArray(), emptyArray()).bake())
         val owner = solver.resumable(LinearObjective(), LocalSearchParams(randomSeed = 0L, maxFlips = 1))
 
-        val failure = assertFailsWith<IllegalArgumentException> {
-            owner.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) {
-                throw IllegalArgumentException("callback failure")
-            }
+        val failure = IllegalArgumentException("callback failure")
+
+        val thrown = assertFailsWith<IllegalArgumentException> {
+            owner.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1) { throw failure }
         }
 
-        assertEquals("callback failure", failure.message)
+        assertSame(failure, thrown)
         assertIs<SolveResult.Sat>(solver.solve(LocalSearchParams(randomSeed = 0L)))
     }
 }

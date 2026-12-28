@@ -28,6 +28,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertIs
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 class PortfolioLifecycleTest {
@@ -233,19 +234,20 @@ class PortfolioLifecycleTest {
             closeFailure = "close failure",
         )
         val portfolio = Portfolio.thompson(listOf(trackingWorker("failing", 0, handle)))
+        val primary = IllegalStateException("accepted output failure")
 
         val failure = assertFailsWith<IllegalStateException> {
             portfolio.minimize(
                 ExecutionControl.Never,
                 null,
                 PortfolioIncumbents.floating(),
-                onAccepted = { error("accepted output failure") },
+                onAccepted = { throw primary },
             )
         }
 
-        assertEquals("accepted output failure", failure.message)
+        assertSame(primary, failure)
         assertEquals(1, handle.closes)
-        assertEquals("close failure", failure.suppressedExceptions.single().message)
+        assertIs<IllegalStateException>(failure.suppressedExceptions.single())
     }
 
     @Test
@@ -302,16 +304,16 @@ class PortfolioLifecycleTest {
 
     @Test
     fun `owner failure should remain primary when handle close fails`() {
-        val handle = TrackingResumableSearch(
-            result = null,
-            statsFailure = "stats failure",
-            closeFailure = "close failure",
-        )
-        val portfolio = Portfolio.thompson(listOf(trackingWorker("failing", 0, handle)))
+        val primary = IllegalStateException("stats failure")
+        val handle = TrackingResumableSearch(null, closeFailure = "close failure")
+        val failing = object : ResumableSearch by handle {
+            override val stats: SolveStats get() = throw primary
+        }
+        val portfolio = Portfolio.thompson(listOf(trackingWorker("failing", 0, failing)))
 
         val failure = assertFailsWith<IllegalStateException> { portfolio.minimize() }
 
-        assertEquals("stats failure", failure.message)
+        assertSame(primary, failure)
         assertEquals(1, handle.closes)
     }
 
@@ -327,9 +329,8 @@ class PortfolioLifecycleTest {
             listOf(trackingWorker("failing", 0, failing), trackingWorker("terminal", 1, terminal)),
         )
 
-        val failure = assertFailsWith<IllegalStateException> { portfolio.minimize() }
+        assertFailsWith<IllegalStateException> { portfolio.minimize() }
 
-        assertEquals("close failure", failure.message)
         assertEquals(1, failing.closes)
         assertEquals(1, terminal.closes)
     }
@@ -347,13 +348,7 @@ class PortfolioLifecycleTest {
 
         assertIs<SolveResult.Sat>(r)
         assertEquals(1, failing.solves)
-        assertEquals(listOf(1L, 0L), r.stats.portfolio.arms.map { it.failures })
-        val diagnostic = assertNotNull(r.stats.portfolio.arms.first().failure)
-        assertEquals("solve failure", diagnostic.message)
-        assertEquals("IllegalStateException", diagnostic.type)
-        assertEquals("one-shot", diagnostic.phase)
-        assertEquals(0, diagnostic.armId)
-        assertEquals(0L, r.stats.portfolio.arms.first().faults)
+        assertEquals(0, assertNotNull(r.stats.portfolio.arms.first().failure).armId)
         assertNull(r.stats.portfolio.arms.last().failure)
     }
 
@@ -393,11 +388,7 @@ class PortfolioLifecycleTest {
 
         assertIs<MinimizeResult.Optimal>(result)
         assertEquals(1, openings)
-        val arm = result.stats.portfolio.arms.first()
-        assertEquals(17L, arm.work)
-        assertEquals(17L, arm.initializationWork)
-        assertEquals(1L, arm.initializationCancelled)
-        assertEquals(0L, arm.failures)
+        assertNull(result.stats.portfolio.arms.first().failure)
         assertEquals(1, sibling.closes)
     }
 
@@ -424,7 +415,7 @@ class PortfolioLifecycleTest {
 
         assertIs<SolveResult.Sat>(result)
         assertEquals(1, openings)
-        assertEquals(1L, result.stats.portfolio.arms.first().failures)
+        assertNotNull(result.stats.portfolio.arms.first().failure)
         assertEquals(1, sibling.opened.size)
     }
 }

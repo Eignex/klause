@@ -31,17 +31,13 @@ internal class BitsetDomain private constructor(
         min = min,
         max = max,
         word0 = if (bitset.size == 1) {
-            maskSingleWord(bitset[0], (min - bitsetLo).toInt(), (max - bitsetLo).toInt())
+            maskedWord(bitset[0], 0, (min - bitsetLo).toInt(), (max - bitsetLo).toInt())
         } else {
             0L
         },
         bitset = if (bitset.size == 1) null else bitset,
         bitsetLo = bitsetLo,
-        size = if (bitset.size == 1) {
-            maskSingleWord(bitset[0], (min - bitsetLo).toInt(), (max - bitsetLo).toInt()).countOneBits()
-        } else {
-            countBitsInRange(bitset, (min - bitsetLo).toInt(), (max - bitsetLo).toInt())
-        },
+        size = countBitsInRange(bitset, (min - bitsetLo).toInt(), (max - bitsetLo).toInt()),
         storage = storage,
     )
 
@@ -58,50 +54,33 @@ internal class BitsetDomain private constructor(
         check(bitSet((max - bitsetLo).toInt())) { "max $max is not a member (lo=$bitsetLo)" }
     }
 
-    private fun bitSet(bit: Int): Boolean {
+    private val minBit: Int get() = (min - bitsetLo).toInt()
+    private val maxBit: Int get() = (max - bitsetLo).toInt()
+
+    // The value of the first bit in `activeWords`.
+    private val activeLo: Long get() = bitsetLo + ((minBit ushr 6).toLong() shl 6)
+
+    private fun wordAt(w: Int): Long {
         val arr = bitset
-        return if (arr == null) ((word0 ushr bit) and 1L) != 0L else PackedBits.has(arr, bit)
+        return if (arr == null) word0 else arr[w]
     }
+
+    private fun bitSet(bit: Int): Boolean = ((wordAt(bit ushr 6) ushr (bit and 63)) and 1L) != 0L
 
     override fun spanOrNull(maxValues: Long): IntSpan? = if (size.toLong() <= maxValues) this else null
 
-    override fun contains(value: Long): Boolean {
-        if (value !in min..max) return false
-        val bit = (value - bitsetLo).toInt()
-        val arr = bitset
-        return if (arr == null) ((word0 ushr bit) and 1L) != 0L else PackedBits.has(arr, bit)
-    }
+    override fun contains(value: Long): Boolean = value in min..max && bitSet((value - bitsetLo).toInt())
 
     override fun valueAt(i: Int): Long {
-        val arr = bitset
-        if (arr == null) {
-            if (i !in 0 until size) error("valueAt($i) out of range; size=$size")
-            var temp = word0
-            var n = i
-            while (n > 0) {
-                temp = temp and (temp - 1L)
-                n--
-            }
-            return bitsetLo + temp.countTrailingZeroBits()
-        }
         var remaining = i
-        val minBit = (min - bitsetLo).toInt()
-        val maxBit = (max - bitsetLo).toInt()
-        val firstWord = minBit ushr 6
-        val lastWord = maxBit ushr 6
-        for (w in firstWord..lastWord) {
-            val word = maskedWord(arr, w, firstWord, lastWord, minBit, maxBit)
-            val cnt = word.countOneBits()
-            if (remaining < cnt) {
-                var temp = word
-                var n = remaining
-                while (n > 0) {
-                    temp = temp and (temp - 1L)
-                    n--
-                }
-                return bitsetLo + (w shl 6) + temp.countTrailingZeroBits()
+        forEachWord { base, word ->
+            val count = word.countOneBits()
+            if (remaining in 0 until count) {
+                var rest = word
+                repeat(remaining) { rest = rest and (rest - 1L) }
+                return base + rest.countTrailingZeroBits()
             }
-            remaining -= cnt
+            remaining -= count
         }
         error("valueAt($i) out of range; size=$size")
     }
@@ -109,97 +88,52 @@ internal class BitsetDomain private constructor(
     override fun lower(value: Long): Long {
         if (value > max) return max
         val cand = value - 1
-        if (contains(cand)) return cand
-        val candBit = (cand - bitsetLo).toInt()
-        val arr = bitset
-        if (arr == null) {
-            val masked = word0 and highMask(candBit)
-            return bitsetLo + (63 - masked.countLeadingZeroBits())
-        }
-        return bitsetLo + prevSetBit(arr, candBit, (min - bitsetLo).toInt())
+        return if (contains(cand)) cand else bitsetLo + prevSetBit((cand - bitsetLo).toInt(), minBit)
     }
 
     override fun higher(value: Long): Long {
         if (value < min) return min
         val cand = value + 1
-        if (contains(cand)) return cand
-        val candBit = (cand - bitsetLo).toInt()
-        val arr = bitset
-        if (arr == null) {
-            val masked = word0 and (-1L shl candBit)
-            return bitsetLo + masked.countTrailingZeroBits()
-        }
-        return bitsetLo + nextSetBit(arr, candBit, (max - bitsetLo).toInt())
+        return if (contains(cand)) cand else bitsetLo + nextSetBit((cand - bitsetLo).toInt(), maxBit)
     }
 
     override fun excludeValue(value: Long): IntDomain {
         if (!contains(value)) return this
         val newSize = size - 1
         check(newSize > 0) { "Empty domain after excludeValue($value)" }
-        val arr = bitset
-        if (arr == null) {
-            val newWord = word0 and (1L shl (value - bitsetLo).toInt()).inv()
-            val newMin = if (value == min) bitsetLo + newWord.countTrailingZeroBits() else min
-            val newMax = if (value == max) bitsetLo + (63 - newWord.countLeadingZeroBits()) else max
-            if (newSize.toLong() == newMax - newMin + 1L) return ContiguousDomain(newMin, newMax, storage)
-            return BitsetDomain(newMin, newMax, newWord, null, bitsetLo, newSize, storage)
-        }
-        val minBit = (min - bitsetLo).toInt()
-        val maxBit = (max - bitsetLo).toInt()
+        val arr = bitset ?: return ofWord(word0 and (1L shl (value - bitsetLo).toInt()).inv())
         // Edge exclusions narrow the active window without copying the backing array.
         if (value == min) {
-            val firstSet = nextSetBit(arr, minBit + 1, maxBit)
-            check(firstSet >= 0) { "Empty domain after excludeValue($value)" }
-            return fromSlice(bitsetLo + firstSet, max, arr, bitsetLo, newSize, storage)
+            return fromSlice(bitsetLo + nextSetBit(minBit + 1, maxBit), max, arr, bitsetLo, newSize, storage)
         }
         if (value == max) {
-            val lastSet = prevSetBit(arr, maxBit - 1, minBit)
-            check(lastSet >= 0) { "Empty domain after excludeValue($value)" }
-            return fromSlice(min, bitsetLo + lastSet, arr, bitsetLo, newSize, storage)
+            return fromSlice(min, bitsetLo + prevSetBit(maxBit - 1, minBit), arr, bitsetLo, newSize, storage)
         }
-        val firstWord = minBit ushr 6
-        val lastWord = maxBit ushr 6
-        val newBitsetLo = bitsetLo + (firstWord.toLong() shl 6)
-        val newBits = copyMaskedSlice(arr, firstWord, lastWord, minBit, maxBit)
-        PackedBits.clear(newBits, (value - newBitsetLo).toInt())
-        return fromSlice(min, max, newBits, newBitsetLo, newSize, storage)
+        val newBits = activeWords(arr)
+        PackedBits.clear(newBits, (value - activeLo).toInt())
+        return fromSlice(min, max, newBits, activeLo, newSize, storage)
     }
 
     override fun excludeValues(values: LongArray): IntDomain? {
         if (values.isEmpty()) return this
         val arr = bitset
         if (arr == null) {
-            var mask = word0
+            var word = word0
             for (v in values) {
                 if (v < min) continue
                 if (v > max) break
-                mask = mask and (1L shl (v - bitsetLo).toInt()).inv()
+                word = word and (1L shl (v - bitsetLo).toInt()).inv()
             }
-            if (mask == word0) return this
-            if (mask == 0L) return null
-            val newMin = bitsetLo + mask.countTrailingZeroBits()
-            val newMax = bitsetLo + (63 - mask.countLeadingZeroBits())
-            val newSize = mask.countOneBits()
-            if (newSize.toLong() == newMax - newMin + 1L) return ContiguousDomain(newMin, newMax, storage)
-            return BitsetDomain(newMin, newMax, mask, null, bitsetLo, newSize, storage)
-        }
-        var firstHit = -1
-        for (i in values.indices) {
-            val v = values[i]
-            if (v < min) continue
-            if (v > max) break
-            if (PackedBits.has(arr, (v - bitsetLo).toInt())) {
-                firstHit = i
-                break
+            return when (word) {
+                word0 -> this
+                0L -> null
+                else -> ofWord(word)
             }
         }
-        if (firstHit < 0) return this
-        val minBit = (min - bitsetLo).toInt()
-        val maxBit = (max - bitsetLo).toInt()
-        val firstWord = minBit ushr 6
-        val lastWord = maxBit ushr 6
-        val newBitsetLo = bitsetLo + (firstWord.toLong() shl 6)
-        val newBits = copyMaskedSlice(arr, firstWord, lastWord, minBit, maxBit)
+        val firstHit = values.indexOfFirst { it > max || contains(it) }
+        if (firstHit < 0 || values[firstHit] > max) return this
+        val newBitsetLo = activeLo
+        val newBits = activeWords(arr)
         var newSize = size
         for (i in firstHit until values.size) {
             val v = values[i]
@@ -220,140 +154,106 @@ internal class BitsetDomain private constructor(
         if (newMin <= min) return this
         check(newMin <= max) { "withMinAtLeast($newMin) empties domain [$min..$max]" }
         val reqBit = (newMin - bitsetLo).toInt()
-        val arr = bitset
-        if (arr == null) {
-            val newWord = word0 and (-1L shl reqBit)
-            check(newWord != 0L) { "withMinAtLeast($newMin) emptied bitset domain" }
-            val m = bitsetLo + newWord.countTrailingZeroBits()
-            val newSize = newWord.countOneBits()
-            if (newSize.toLong() == max - m + 1L) return ContiguousDomain(m, max, storage)
-            return BitsetDomain(m, max, newWord, null, bitsetLo, newSize, storage)
-        }
-        val minBit = (min - bitsetLo).toInt()
-        val maxBit = (max - bitsetLo).toInt()
-        val firstSet = nextSetBit(arr, reqBit, maxBit)
-        check(firstSet >= 0) { "withMinAtLeast($newMin) emptied bitset domain" }
-        val m = bitsetLo + firstSet
-        check(m <= max) { "withMinAtLeast($newMin): only zero bits remained" }
+        val arr = bitset ?: return ofWord(word0 and (-1L shl reqBit))
+        val firstSet = nextSetBit(reqBit, maxBit)
         val removed = countBitsInRange(arr, minBit, firstSet - 1)
-        return fromSlice(m, max, arr, bitsetLo, size - removed, storage)
+        return fromSlice(bitsetLo + firstSet, max, arr, bitsetLo, size - removed, storage)
     }
 
     override fun withMaxAtMost(newMax: Long): IntDomain {
         if (newMax >= max) return this
         check(newMax >= min) { "withMaxAtMost($newMax) empties domain [$min..$max]" }
         val reqBit = (newMax - bitsetLo).toInt()
-        val arr = bitset
-        if (arr == null) {
-            val newWord = word0 and highMask(reqBit)
-            check(newWord != 0L) { "withMaxAtMost($newMax) emptied bitset domain" }
-            val m = bitsetLo + (63 - newWord.countLeadingZeroBits())
-            val newSize = newWord.countOneBits()
-            if (newSize.toLong() == m - min + 1L) return ContiguousDomain(min, m, storage)
-            return BitsetDomain(min, m, newWord, null, bitsetLo, newSize, storage)
-        }
-        val minBit = (min - bitsetLo).toInt()
-        val maxBit = (max - bitsetLo).toInt()
-        val lastSet = prevSetBit(arr, reqBit, minBit)
-        check(lastSet >= 0) { "withMaxAtMost($newMax) emptied bitset domain" }
-        val m = bitsetLo + lastSet
-        check(m >= min) { "withMaxAtMost($newMax): only zero bits remained" }
+        val arr = bitset ?: return ofWord(word0 and highMask(reqBit))
+        val lastSet = prevSetBit(reqBit, minBit)
         val removed = countBitsInRange(arr, lastSet + 1, maxBit)
-        return fromSlice(min, m, arr, bitsetLo, size - removed, storage)
+        return fromSlice(min, bitsetLo + lastSet, arr, bitsetLo, size - removed, storage)
     }
 
     override fun includeInteriorValue(value: Long): IntDomain {
         require(value > min && value < max) { "includeInteriorValue($value) outside ($min, $max)" }
         if (contains(value)) return this
+        val arr = bitset ?: return ofWord(word0 or (1L shl (value - bitsetLo).toInt()))
         val newSize = size + 1
         if (newSize.toLong() == max - min + 1L) return ContiguousDomain(min, max, storage)
-        val arr = bitset
-        if (arr == null) {
-            val newWord = word0 or (1L shl (value - bitsetLo).toInt())
-            return BitsetDomain(min, max, newWord, null, bitsetLo, newSize, storage)
+        val newBits = activeWords(arr)
+        PackedBits.set(newBits, (value - activeLo).toInt())
+        return BitsetDomain(min, max, 0L, newBits, activeLo, newSize, storage)
+    }
+
+    // The nonempty single-word set `word` over this domain's window.
+    private fun ofWord(word: Long): IntDomain {
+        val newMin = bitsetLo + word.countTrailingZeroBits()
+        val newMax = bitsetLo + (63 - word.countLeadingZeroBits())
+        val newSize = word.countOneBits()
+        if (newSize.toLong() == newMax - newMin + 1L) return ContiguousDomain(newMin, newMax, storage)
+        return BitsetDomain(newMin, newMax, word, null, bitsetLo, newSize, storage)
+    }
+
+    // A copy of the words `min..max` crosses, with only members set.
+    private fun activeWords(arr: LongArray): LongArray {
+        val copy = arr.copyOfRange(minBit ushr 6, (maxBit ushr 6) + 1)
+        copy[0] = copy[0] and (-1L shl (minBit and 63))
+        copy[copy.size - 1] = copy[copy.size - 1] and highMask(maxBit and 63)
+        return copy
+    }
+
+    private fun nextSetBit(fromBit: Int, maxBit: Int): Int {
+        for (w in (fromBit ushr 6)..(maxBit ushr 6)) {
+            val word = maskedWord(wordAt(w), w, fromBit, maxBit)
+            if (word != 0L) return (w shl 6) + word.countTrailingZeroBits()
         }
-        val minBit = (min - bitsetLo).toInt()
-        val maxBit = (max - bitsetLo).toInt()
-        val firstWord = minBit ushr 6
-        val lastWord = maxBit ushr 6
-        val newBitsetLo = bitsetLo + (firstWord.toLong() shl 6)
-        val newBits = copyMaskedSlice(arr, firstWord, lastWord, minBit, maxBit)
-        PackedBits.set(newBits, (value - newBitsetLo).toInt())
-        return BitsetDomain(min, max, 0L, newBits, newBitsetLo, newSize, storage)
+        return -1
+    }
+
+    private fun prevSetBit(fromBit: Int, minBit: Int): Int {
+        if (fromBit < minBit) return -1
+        for (w in (fromBit ushr 6) downTo (minBit ushr 6)) {
+            val word = maskedWord(wordAt(w), w, minBit, fromBit)
+            if (word != 0L) return (w shl 6) + (63 - word.countLeadingZeroBits())
+        }
+        return -1
+    }
+
+    // Visits the members word by word: bit `b` of the second argument is the value `b` past the first.
+    private inline fun forEachWord(visit: (Long, Long) -> Unit) {
+        val firstBit = minBit
+        val lastBit = maxBit
+        for (w in (firstBit ushr 6)..(lastBit ushr 6)) {
+            visit(bitsetLo + (w.toLong() shl 6), maskedWord(wordAt(w), w, firstBit, lastBit))
+        }
     }
 
     override fun forEach(action: IntConsumer) = walkValues { action.accept(it) }
 
     override fun forEachRun(action: RunConsumer) {
-        val arr = bitset
-        if (arr == null) {
-            emitWordRuns(word0, bitsetLo, action)
-            return
-        }
-        val minBit = (min - bitsetLo).toInt()
-        val maxBit = (max - bitsetLo).toInt()
-        val firstWord = minBit ushr 6
-        val lastWord = maxBit ushr 6
         var hasRun = false
         var runLo = 0L
         var runHi = 0L
-        for (w in firstWord..lastWord) {
-            var word = maskedWord(arr, w, firstWord, lastWord, minBit, maxBit)
-            if (word == 0L) continue
-            val base = bitsetLo + (w.toLong() shl 6)
+        forEachWord { base, members ->
+            var word = members
             while (word != 0L) {
                 val lo = word.countTrailingZeroBits()
                 val inv = (word ushr lo).inv()
                 val len = if (inv == 0L) 64 - lo else inv.countTrailingZeroBits()
                 val segLo = base + lo
-                val segHi = segLo + len - 1L
                 word = if (lo + len == 64) 0L else word and (-1L shl (lo + len))
-                if (hasRun && runHi + 1L == segLo) {
-                    runHi = segHi
-                } else {
+                if (!hasRun || runHi + 1L != segLo) {
                     if (hasRun) action.accept(runLo, runHi)
                     runLo = segLo
-                    runHi = segHi
                     hasRun = true
                 }
+                runHi = segLo + len - 1L
             }
         }
         if (hasRun) action.accept(runLo, runHi)
     }
 
-    private fun emitWordRuns(initialWord: Long, base: Long, action: RunConsumer) {
-        var word = initialWord
-        while (word != 0L) {
-            val lo = word.countTrailingZeroBits()
-            val inv = (word ushr lo).inv()
-            val len = if (inv == 0L) 64 - lo else inv.countTrailingZeroBits()
-            val segLo = base + lo
-            action.accept(segLo, segLo + len - 1L)
-            word = if (lo + len == 64) 0L else word and (-1L shl (lo + len))
-        }
-    }
-
     internal inline fun walkValues(visit: (Long) -> Unit) {
-        val arr = bitset
-        if (arr == null) {
-            var word = word0
+        forEachWord { base, members ->
+            var word = members
             while (word != 0L) {
-                val lsb = word.countTrailingZeroBits()
-                visit(bitsetLo + lsb)
-                word = word and (word - 1L)
-            }
-            return
-        }
-        val minBit = (min - bitsetLo).toInt()
-        val maxBit = (max - bitsetLo).toInt()
-        val firstWord = minBit ushr 6
-        val lastWord = maxBit ushr 6
-        for (w in firstWord..lastWord) {
-            var word = maskedWord(arr, w, firstWord, lastWord, minBit, maxBit)
-            val base = bitsetLo + (w.toLong() shl 6)
-            while (word != 0L) {
-                val lsb = word.countTrailingZeroBits()
-                visit(base + lsb)
+                visit(base + word.countTrailingZeroBits())
                 word = word and (word - 1L)
             }
         }
@@ -365,26 +265,10 @@ internal class BitsetDomain private constructor(
         if (from > to) return
         val fromBit = (from - bitsetLo).toInt()
         val toBit = (to - bitsetLo).toInt()
-        val arr = bitset
-        if (arr == null) {
-            var holes = word0.inv() and (-1L shl fromBit) and highMask(toBit)
-            while (holes != 0L) {
-                action.accept(bitsetLo + holes.countTrailingZeroBits())
-                holes = holes and (holes - 1L)
-            }
-            return
-        }
-        // Holes are the *zero* bits in [from, to]. Iterate word by word and emit the set bits of the
-        // inverted (range-masked) word: an all-ones word inverts to 0 and is skipped in one step, so a
-        // dense domain with few holes costs O(span/64 + holes).
-        val firstWord = fromBit ushr 6
-        val lastWord = toBit ushr 6
-        for (w in firstWord..lastWord) {
-            val lowBit = if (w == firstWord) fromBit and 63 else 0
-            val highBit = if (w == lastWord) toBit and 63 else 63
-            val lowMask = -1L shl lowBit
-            val hiMask = highMask(highBit)
-            var holes = arr[w].inv() and lowMask and hiMask
+        // An all-ones word inverts to zero and is skipped in one step, so a dense domain with few holes costs
+        // O(span/64 + holes).
+        for (w in (fromBit ushr 6)..(toBit ushr 6)) {
+            var holes = maskedWord(wordAt(w).inv(), w, fromBit, toBit)
             val base = bitsetLo + (w.toLong() shl 6)
             while (holes != 0L) {
                 action.accept(base + holes.countTrailingZeroBits())
@@ -415,96 +299,26 @@ internal class BitsetDomain private constructor(
 
         private fun highMask(bit: Int): Long = if (bit == 63) -1L else (1L shl (bit + 1)) - 1L
 
-        private fun maskSingleWord(word: Long, minBit: Int, maxBit: Int): Long =
-            word and (-1L shl minBit) and highMask(maxBit)
-
-        internal fun maskedWord(
-            bitset: LongArray,
-            w: Int,
-            firstWord: Int,
-            lastWord: Int,
-            minBit: Int,
-            maxBit: Int,
-        ): Long {
-            var word = bitset[w]
-            if (w == firstWord) word = word and (-1L shl (minBit and 63))
-            if (w == lastWord) {
-                val hi = maxBit and 63
-                if (hi != 63) word = word and ((1L shl (hi + 1)) - 1L)
-            }
-            return word
-        }
-
-        private fun copyMaskedSlice(
-            bitset: LongArray,
-            firstWord: Int,
-            lastWord: Int,
-            minBit: Int,
-            maxBit: Int,
-        ): LongArray {
-            val copy = bitset.copyOfRange(firstWord, lastWord + 1)
-            copy[0] = copy[0] and (-1L shl (minBit and 63))
-            val hi = maxBit and 63
-            if (hi != 63) copy[copy.size - 1] = copy[copy.size - 1] and ((1L shl (hi + 1)) - 1L)
-            return copy
+        // The bits of `word`, at index `w`, that lie in `minBit..maxBit`.
+        internal fun maskedWord(word: Long, w: Int, minBit: Int, maxBit: Int): Long {
+            var masked = word
+            if (w == minBit ushr 6) masked = masked and (-1L shl (minBit and 63))
+            if (w == maxBit ushr 6) masked = masked and highMask(maxBit and 63)
+            return masked
         }
 
         private fun countBitsInRange(bitset: LongArray, fromBit: Int, toBit: Int): Int {
             if (fromBit > toBit) return 0
-            val firstWord = fromBit ushr 6
-            val lastWord = toBit ushr 6
             var count = 0
-            for (w in firstWord..lastWord) {
-                count += maskedWord(bitset, w, firstWord, lastWord, fromBit, toBit).countOneBits()
+            for (w in (fromBit ushr 6)..(toBit ushr 6)) {
+                count += maskedWord(bitset[w], w, fromBit, toBit).countOneBits()
             }
             return count
-        }
-
-        private fun nextSetBit(bitset: LongArray, fromBit: Int, maxBit: Int): Int {
-            if (fromBit > maxBit) return -1
-            val startWord = fromBit ushr 6
-            val endWord = maxBit ushr 6
-            var word = bitset[startWord] and (-1L shl (fromBit and 63))
-            if (startWord == endWord) {
-                val hi = maxBit and 63
-                if (hi != 63) word = word and ((1L shl (hi + 1)) - 1L)
-                return if (word != 0L) (startWord shl 6) + word.countTrailingZeroBits() else -1
-            }
-            if (word != 0L) return (startWord shl 6) + word.countTrailingZeroBits()
-            for (w in startWord + 1 until endWord) {
-                val ww = bitset[w]
-                if (ww != 0L) return (w shl 6) + ww.countTrailingZeroBits()
-            }
-            var last = bitset[endWord]
-            val hi = maxBit and 63
-            if (hi != 63) last = last and ((1L shl (hi + 1)) - 1L)
-            return if (last != 0L) (endWord shl 6) + last.countTrailingZeroBits() else -1
-        }
-
-        private fun prevSetBit(bitset: LongArray, fromBit: Int, minBit: Int): Int {
-            if (fromBit < minBit) return -1
-            val endWord = fromBit ushr 6
-            val startWord = minBit ushr 6
-            var word = bitset[endWord]
-            val hi = fromBit and 63
-            if (hi != 63) word = word and ((1L shl (hi + 1)) - 1L)
-            if (startWord == endWord) {
-                word = word and (-1L shl (minBit and 63))
-                return if (word != 0L) (endWord shl 6) + (63 - word.countLeadingZeroBits()) else -1
-            }
-            if (word != 0L) return (endWord shl 6) + (63 - word.countLeadingZeroBits())
-            for (w in endWord - 1 downTo startWord + 1) {
-                val ww = bitset[w]
-                if (ww != 0L) return (w shl 6) + (63 - ww.countLeadingZeroBits())
-            }
-            val first = bitset[startWord] and (-1L shl (minBit and 63))
-            return if (first != 0L) (startWord shl 6) + (63 - first.countLeadingZeroBits()) else -1
         }
 
         private fun extractSingleWord(bitset: LongArray, minBit: Int, maxBit: Int): Long {
             val w0 = minBit ushr 6
             val shift = minBit and 63
-            val width = maxBit - minBit + 1
             val combined = if (shift == 0) {
                 bitset[w0]
             } else {
@@ -512,7 +326,7 @@ internal class BitsetDomain private constructor(
                 val hiWordIdx = maxBit ushr 6
                 if (hiWordIdx == w0) loPart else loPart or (bitset[hiWordIdx] shl (64 - shift))
             }
-            return if (width == 64) combined else combined and ((1L shl width) - 1L)
+            return combined and highMask(maxBit - minBit)
         }
 
         private fun fromSlice(

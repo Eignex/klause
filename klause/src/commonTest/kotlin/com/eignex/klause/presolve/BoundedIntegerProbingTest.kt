@@ -85,7 +85,6 @@ class BoundedIntegerProbingTest {
         val result = RootBaker.reseedBounded(source, BakeConfig())
 
         assertEquals(source, result)
-        assertEquals(128L, budget.probeCalls)
         assertEquals(PresolveInvocationOutcome.INTERRUPTED, budget.invocations.single().outcome)
     }
 

@@ -5,6 +5,7 @@ import com.eignex.klause.arithmetic.transcendental.halfPiBounds
 import com.eignex.klause.arithmetic.transcendental.numericalExponential
 import com.eignex.klause.arithmetic.transcendental.numericalLogarithmEndpoint
 import com.eignex.klause.util.CircularFunction
+import com.eignex.klause.util.enclosedBy
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.acosh
@@ -19,15 +20,7 @@ import kotlin.math.pow
 internal val piBox = RealBox(halfPiBounds.lo * 2.0, halfPiBounds.hi * 2.0)
 internal val halfPiBox = RealBox(halfPiBounds.lo, halfPiBounds.hi)
 
-internal fun BigFraction.outwardRealBox(): RealBox {
-    val d = toDouble()
-    if (!d.isFinite()) return if (signum() >= 0) RealBox(Double.MAX_VALUE, Double.POSITIVE_INFINITY)
-    else RealBox(Double.NEGATIVE_INFINITY, -Double.MAX_VALUE)
-    val exact = BigFraction.ofDouble(d) ?: return RealBox(d.nextDown(), d.nextUp())
-    val lo = if (exact > this) d.nextDown() else d
-    val hi = if (exact < this) d.nextUp() else d
-    return RealBox(lo, hi)
-}
+internal fun BigFraction.outwardRealBox(): RealBox = enclosedBy { _, below, above -> RealBox(below, above) }
 
 internal fun numericalReciprocalBox(box: RealBox): RealBox {
     if (box.isEmpty) return RealBox.EMPTY
@@ -48,15 +41,7 @@ internal fun numericalQuotientBox(num: RealBox, den: RealBox): RealBox {
     if (den.isPoint && den.lower == 0.0) return RealBox.EMPTY
     if (num.isPoint && num.lower == 0.0) return RealBox.ZERO
     if (den.lower > 0.0 || den.upper < 0.0) {
-        val d1 = divideLower(num.lower, den.lower)
-        val d2 = divideLower(num.lower, den.upper)
-        val d3 = divideLower(num.upper, den.lower)
-        val d4 = divideLower(num.upper, den.upper)
-        val u1 = divideUpper(num.lower, den.lower)
-        val u2 = divideUpper(num.lower, den.upper)
-        val u3 = divideUpper(num.upper, den.lower)
-        val u4 = divideUpper(num.upper, den.upper)
-        return RealBox(minOf(d1, d2, d3, d4), maxOf(u1, u2, u3, u4))
+        return num.overCorners(den, ::divideLower, ::divideUpper)
     }
     if (den.lower == 0.0) {
         return when {
@@ -65,13 +50,7 @@ internal fun numericalQuotientBox(num: RealBox, den: RealBox): RealBox {
             else -> RealBox.ENTIRE
         }
     }
-    if (den.upper == 0.0) {
-        return when {
-            num.lower >= 0.0 -> RealBox(Double.NEGATIVE_INFINITY, divideUpper(num.lower, den.lower))
-            num.upper <= 0.0 -> RealBox(divideLower(num.upper, den.lower), Double.POSITIVE_INFINITY)
-            else -> RealBox.ENTIRE
-        }
-    }
+    if (den.upper == 0.0) return numericalQuotientBox(num.negate(), den.negate())
     return RealBox.ENTIRE
 }
 
@@ -314,56 +293,44 @@ internal fun numericalPositiveNthRoot(value: Double, n: Int, upper: Boolean, ste
 internal fun numericalWaveBackward(arg: RealBox, image: RealBox, phase: Int, step: () -> Unit): RealBox {
     val y = image.intersect(RealBox.UNIT)
     if (arg.isEmpty || y.isEmpty) return RealBox.EMPTY
-    if (!arg.isBounded || (y.lower <= -1.0 && y.upper >= 1.0)) return arg
-    // Only trim when the interval spans a modest number of half-periods so work stays bounded.
-    val span = arg.upper - arg.lower
-    if (!span.isFinite() || span > 64.0 || abs(arg.lower) > 1e12 || abs(arg.upper) > 1e12) return arg
-    val inv = if (phase == 0) {
-        circularImage(CircularFunction.ASIN, y.lower, y.upper, step)
-    } else {
-        circularImage(CircularFunction.ACOS, y.lower, y.upper, step)
-    } ?: return RealBox.EMPTY
-    val twoPiLo = piBox.lower * 2.0
-    val twoPiHi = piBox.upper * 2.0
-    val kMin = floor((arg.lower / if (arg.lower >= 0.0) twoPiHi else twoPiLo) - 2.0).toLong()
-    val kMax = ceil((arg.upper / if (arg.upper >= 0.0) twoPiLo else twoPiHi) + 2.0).toLong()
-    if (kMax - kMin > 32L) return arg
-    var hull = RealBox.EMPTY
-    val twoPi = RealBox(twoPiLo, twoPiHi)
-    for (k in kMin..kMax) {
-        step()
-        val shift = twoPi.timesOutward(RealBox.point(k.toDouble()))
-        if (phase == 0) {
-            // Solutions: 2*k*pi + asin(y) and (2*k+1)*pi - asin(y)
-            val b1 = shift.plusOutward(RealBox(inv.lo, inv.hi)).intersect(arg)
-            val b2 = shift.plusOutward(piBox).minusOutward(RealBox(inv.lo, inv.hi)).intersect(arg)
-            hull = hull.hull(b1).hull(b2)
-        } else {
-            // Solutions: 2*k*pi + acos(y) and 2*k*pi - acos(y)
-            val b1 = shift.plusOutward(RealBox(inv.lo, inv.hi)).intersect(arg)
-            val b2 = shift.minusOutward(RealBox(inv.lo, inv.hi)).intersect(arg)
-            hull = hull.hull(b1).hull(b2)
-        }
+    if (!spansFewPeriods(arg) || (y.lower <= -1.0 && y.upper >= 1.0)) return arg
+    val inverse = if (phase == 0) CircularFunction.ASIN else CircularFunction.ACOS
+    val inv = circularImage(inverse, y.lower, y.upper, step) ?: return RealBox.EMPTY
+    val first = RealBox(inv.lo, inv.hi)
+    return hullOverPeriods(arg, RealBox(piBox.lower * 2.0, piBox.upper * 2.0), step) { shift ->
+        // The second solution mirrors the first: (2*k+1)*pi - asin(y), or 2*k*pi - acos(y).
+        val mirror = if (phase == 0) shift.plusOutward(piBox) else shift
+        shift.plusOutward(first).intersect(arg).hull(mirror.minusOutward(first).intersect(arg))
     }
-    return hull
 }
 
 /** Backward preimage of `tan(x) in image` intersected with [arg]. */
 internal fun numericalTanBackward(arg: RealBox, image: RealBox, step: () -> Unit): RealBox {
     if (arg.isEmpty || image.isEmpty) return RealBox.EMPTY
-    if (!arg.isBounded) return arg
-    val span = arg.upper - arg.lower
-    if (!span.isFinite() || span > 64.0 || abs(arg.lower) > 1e12 || abs(arg.upper) > 1e12) return arg
+    if (!spansFewPeriods(arg)) return arg
     val inv = circularImage(CircularFunction.ATAN, image.lower, image.upper, step) ?: return arg
-    val kMin = floor((arg.lower / if (arg.lower >= 0.0) piBox.upper else piBox.lower) - 2.0).toLong()
-    val kMax = ceil((arg.upper / if (arg.upper >= 0.0) piBox.lower else piBox.upper) + 2.0).toLong()
+    val branch = RealBox(inv.lo, inv.hi)
+    return hullOverPeriods(arg, piBox, step) { shift -> shift.plusOutward(branch).intersect(arg) }
+}
+
+// Only trim when the interval spans a modest number of half-periods so work stays bounded.
+private fun spansFewPeriods(arg: RealBox): Boolean =
+    arg.isBounded && arg.upper - arg.lower <= 64.0 && abs(arg.lower) <= 1e12 && abs(arg.upper) <= 1e12
+
+// Hull of the solutions that `solutions` finds around every multiple of `period` in reach of `arg`.
+private inline fun hullOverPeriods(
+    arg: RealBox,
+    period: RealBox,
+    step: () -> Unit,
+    solutions: (RealBox) -> RealBox,
+): RealBox {
+    val kMin = floor((arg.lower / if (arg.lower >= 0.0) period.upper else period.lower) - 2.0).toLong()
+    val kMax = ceil((arg.upper / if (arg.upper >= 0.0) period.lower else period.upper) + 2.0).toLong()
     if (kMax - kMin > 32L) return arg
     var hull = RealBox.EMPTY
     for (k in kMin..kMax) {
         step()
-        val shift = piBox.timesOutward(RealBox.point(k.toDouble()))
-        val branch = shift.plusOutward(RealBox(inv.lo, inv.hi)).intersect(arg)
-        hull = hull.hull(branch)
+        hull = hull.hull(solutions(period.timesOutward(RealBox.point(k.toDouble()))))
     }
     return hull
 }

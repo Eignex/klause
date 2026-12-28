@@ -11,6 +11,7 @@ import com.eignex.klause.presolve.MatrixColumns
 import com.eignex.klause.presolve.MatrixRow
 import com.eignex.klause.presolve.PresolveMatrix
 import com.eignex.klause.presolve.PresolveScan
+import com.eignex.klause.presolve.PresolveShared.fitsHalfLong
 import com.eignex.klause.presolve.linear.AffineSingletons.AffineCandidate
 import com.eignex.klause.util.isExactSum
 import com.eignex.klause.util.linearRowActivity
@@ -29,12 +30,9 @@ internal fun isAffineDefinition(row: MatrixRow?, columns: MatrixColumns): Boolea
         DependentEqualities.isUnconditionalExactEquality(row) &&
         !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
 
-internal fun isAffineFoldableRow(row: MatrixRow?, columns: MatrixColumns): Boolean {
-    if (row !is MatrixRow.LongRow) return false
-    if (!row.isIntOnly || row.lowerStrict || row.upperStrict) return false
-    if (row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) return false
-    return row.isUnconditional && !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
-}
+internal fun isAffineFoldableRow(row: MatrixRow?, columns: MatrixColumns): Boolean =
+    row is MatrixRow.LongRow && row.isUnconditional && row.isIntOnly && row.hasPlainSides &&
+        !columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)
 
 private fun aliasFactorOverflowsLong(factor: Factor, x: Int, replacement: Int): Boolean {
     for (row in factor.linearRows) {
@@ -172,7 +170,7 @@ internal class MatrixAffineState(
         constTerm: Long,
         scan: PresolveScan,
     ): Boolean {
-        val termsSmall = termsFitHalfLong(constTerm, termCoeffs)
+        val termsSmall = fitsHalfLong(constTerm) && fitsHalfLong(termCoeffs)
         return !everyOtherSlot(defSlot, x, scan) { slot ->
             val row = matrix.readRow(slot, scan)
             row == null || !isAffineFoldableRow(row, matrix.columns) ||
@@ -418,16 +416,10 @@ private fun foldMatrixRowOverflowsLong(
     if (termsSmall && fitsHalfLong(cX) &&
         (!row.hasLower || fitsHalfLong(row.lower)) &&
         (!row.hasUpper || fitsHalfLong(row.upper)) &&
-        (!row.excluded || fitsHalfLong(row.lower))
+        (!row.excluded || fitsHalfLong(row.lower)) &&
+        fitsHalfLong(row.coeffs)
     ) {
-        var allSmall = true
-        for (k in row.coeffs.indices) {
-            if (!fitsHalfLong(row.coeffs[k])) {
-                allSmall = false
-                break
-            }
-        }
-        if (allSmall) return false
+        return false
     }
     return try {
         val shift = mulExact(cX, constTerm)
@@ -442,12 +434,4 @@ private fun foldMatrixRowOverflowsLong(
     } catch (_: CheckedLongOverflowException) {
         true
     }
-}
-
-private fun fitsHalfLong(v: Long): Boolean = v > -(1L shl 31) && v < (1L shl 31)
-
-private fun termsFitHalfLong(constTerm: Long, termCoeffs: LongArray): Boolean {
-    if (!fitsHalfLong(constTerm)) return false
-    for (c in termCoeffs) if (!fitsHalfLong(c)) return false
-    return true
 }

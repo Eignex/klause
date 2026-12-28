@@ -63,7 +63,6 @@ import com.eignex.klause.lp.engine.authoritativeModel
 import com.eignex.klause.lp.engine.certifiedTightObjectiveLowerBound
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.hasIntegralObjective
-import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.newTableauCutSolver
 import com.eignex.klause.lp.engine.solveCertificationWork
@@ -112,6 +111,7 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER
 import com.eignex.klause.util.OriginCounts
 import com.eignex.klause.util.sumDown
+import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BigFraction
@@ -651,7 +651,7 @@ internal class FiniteBnbAdapter(
         if (tight != null && tight.isFinite()) {
             val exact = BigFraction.ofDouble(tight)?.plus(BigFraction.ofLong(relaxation.objectiveConstant))
             if (exact != null) {
-                return (exact.lowerBoundDouble() ?: Double.NEGATIVE_INFINITY) to exact
+                return exact.toOutwardLowerDouble() to exact
             }
         }
         val boundOnly = certifyLpBoundOnly(
@@ -668,7 +668,7 @@ internal class FiniteBnbAdapter(
             val rounded = if (workingModel.hasIntegralObjective()) {
                 fullExact.ceilLongOrNull()?.let(BigFraction::ofLong) ?: fullExact
             } else fullExact
-            return (rounded.lowerBoundDouble() ?: Double.NEGATIVE_INFINITY) to rounded
+            return rounded.toOutwardLowerDouble() to rounded
         }
         return Double.NEGATIVE_INFINITY to null
     }

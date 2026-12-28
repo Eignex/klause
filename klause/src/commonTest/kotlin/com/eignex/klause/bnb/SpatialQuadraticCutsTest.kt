@@ -69,10 +69,10 @@ class SpatialQuadraticCutsTest {
         val adapter = requireNotNull(SpatialBnbAdapter.open(graph, SpatialBnbConfig(numericalMode = true), checker))
         adapter.use {
             val engine = BnbEngine(it, BnbConfig(rootCutRounds = true))
-            val terminal = engine.run(ExecutionControl.Never)
-            val opt = assertIs<BnbTerminal.Optimal>(terminal)
+            engine.runSlice(ExecutionControl.Never, sliceNodes = 1L)
+            assertEquals(0, engine.tree.openCount)
+            val opt = assertIs<BnbTerminal.Optimal>(engine.run(ExecutionControl.Never))
             assertEquals(-1.0, opt.objective, 1e-5)
-            assertEquals(1L, engine.stats.nodesProcessed)
         }
     }
 

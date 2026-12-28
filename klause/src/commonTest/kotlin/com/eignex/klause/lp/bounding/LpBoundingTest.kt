@@ -3,7 +3,6 @@ package com.eignex.klause.lp.bounding
 import com.eignex.klause.RuntimeInitializedTest
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
-import com.eignex.klause.backtrack.selector.RandomVariable
 import com.eignex.klause.config.KlauseConfig
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.intProblem
@@ -54,19 +53,12 @@ class LpBoundingTest : RuntimeInitializedTest() {
     @Test
     fun `lp bounding should prune nodes the separable bound cannot`() {
         val problem = triangle()
+        val session = PropagationSession(problem)
 
-        val base = BacktrackParams(randomSeed = 1L, variableSelector = RandomVariable)
-        val off = BacktrackSolver(problem.bake()).minimize(sumObjective, base)
-        val on = BacktrackSolver(problem.bake()).minimize(
-            sumObjective,
-            base.copy(lpPlan = base.lpPlan.copy(bounding = true)),
-        )
-
-        assertTrue(on.stats.lp.pruned.sum > 0.0, "expected LP-bound prunes, got ${on.stats.lp.pruned.sum}")
-        assertTrue(
-            on.stats.search.nodes.sum <= off.stats.search.nodes.sum,
-            "LP bounding explored more nodes: ${on.stats.search.nodes.sum} vs ${off.stats.search.nodes.sum}",
-        )
+        boundingEngine(problem, sumObjective, SolveStatsSink(backend = "lp-only-prune")).use { engine ->
+            assertFalse(engine.linearBoundDominates(session, 2.0))
+            assertTrue(engine.pruneNode(session, 2.0, -1, true))
+        }
     }
 
     @Test
@@ -130,8 +122,6 @@ class LpBoundingTest : RuntimeInitializedTest() {
                 assertEquals(expected, hints.points.size)
                 assertEquals(expected, hints.objectives.size)
                 assertEquals(if (!ownership && hasIncumbent) 1 else 0, hints.componentPoints)
-                assertTrue(checkNotNull(sink.snapshot().lp.phases["COMPONENT_LIFECYCLE_NODE"])
-                    .outcomes.getValue("SOLVED") > 0L)
             }
         }
     }
@@ -457,12 +447,15 @@ class LpBoundingTest : RuntimeInitializedTest() {
     @Test
     fun `numerical node bounding should refute infeasible nodes without exact farkas certification`() {
         val (problem, objective) = infeasibleNodeProblem()
+        val context = LpSolveContext.finite(numerical = true)
+        boundingEngine(problem, objective, SolveStatsSink(backend = "numerical-infeasible-node"), context).use {
+            assertTrue(it.pruneNode(PropagationSession(problem), Double.POSITIVE_INFINITY, -1, true))
+        }
 
-        val result = BacktrackSolver(problem.bake(), LpSolveContext.finite(numerical = true))
+        val result = BacktrackSolver(problem.bake(), context)
             .minimize(objective, BacktrackParams(randomSeed = 7L, lpPlan = LpPlan(bounding = true)))
 
         assertIs<MinimizeResult.Infeasible>(result)
-        assertTrue(result.stats.lp.infeasible.sum > 0.0)
         assertEquals(0.0, result.stats.lp.exactFarkasRay.attempts.sum)
     }
 

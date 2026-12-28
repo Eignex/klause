@@ -33,7 +33,7 @@ class LinearNeighborhoodInvocationTest {
 
             assertEquals("1/3", assertIs<OpenTheoryResult.Sat>(result, "$engine: $result").assignment.realValue(0))
             if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
-                assertTrue(result.stats.ls.moves.sum > 0, "$engine: ${result.stats}")
+                assertIs<OpenTheoryResult.Unknown>(request.satisfy(params.copy(maxFlips = 0), engine))
             }
         }
     }
@@ -49,11 +49,12 @@ class LinearNeighborhoodInvocationTest {
         val params = TheoryParams(openWorkLimit = 1000, maxFlips = 30, randomSeed = 17)
 
         for (engine in listOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS)) {
+            val unrepaired = request.satisfy(params.copy(maxFlips = 1), engine)
             val result = request.satisfy(params, engine)
 
+            assertIs<OpenTheoryResult.Unknown>(unrepaired)
             val witness = assertIs<OpenTheoryResult.Sat>(result, "$engine: $result").assignment
             assertEquals(parseBigInt("4"), parseBigInt(witness.intValue(0)) + parseBigInt(witness.intValue(1)))
-            assertTrue(result.stats.ls.completionsRefuted.sum > 0)
             assertTrue(!source.intBounds.hasLower(0) && !source.intBounds.hasUpper(0))
         }
     }

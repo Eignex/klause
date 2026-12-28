@@ -200,7 +200,7 @@ class CompilerLiftTest {
 
         val error = assertFailsWith<IllegalArgumentException> { S().compile() }
 
-        assertTrue(error.message.orEmpty().contains("IntAbs cannot materialize"))
+        assertTrue("IntAbs" in error.message.orEmpty())
     }
 
     @Test

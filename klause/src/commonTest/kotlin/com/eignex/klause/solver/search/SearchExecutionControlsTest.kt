@@ -10,7 +10,8 @@ import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
 import kotlin.test.assertSame
-import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class SearchExecutionControlsTest {
     @Test
@@ -57,7 +58,7 @@ class SearchExecutionControlsTest {
     @Test
     fun `invocation controls should preserve the caller meter and deadline`() {
         var charged = 0L
-        val deadline = ExecutionControl.after(1000.milliseconds)
+        val deadline = ExecutionControl.until(TestTimeSource().markNow() + 1.seconds)
         val meter = WorkMeter { charged += it }
         val stop = object : ExecutionControl() {
             override fun isCancelled(): Boolean = deadline()

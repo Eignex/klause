@@ -73,6 +73,7 @@ internal fun forwardQuadraticIncumbent(
 internal fun OpenTheoryExecution.Optimize.asQuadraticExecution(
     invocation: PreparedSourceInvocation,
     answer: SourceAnswer,
+    workSpent: Long = 0L,
 ): QuadraticOptimizationExecution {
     val sense = invocation.sourceSense
     val model = ModelIdentity.of(invocation.source.problem, requireNotNull(invocation.sourceQuadraticObjective))
@@ -86,11 +87,11 @@ internal fun OpenTheoryExecution.Optimize.asQuadraticExecution(
         }
     }
     return QuadraticOptimizationExecution(
-        outcome, PolynomialTheoryStats(), 0L, 0L, semantics = semantics,
+        outcome, PolynomialTheoryStats(), 0L, workSpent, semantics = semantics,
     ).also { if (publication != null) it.retainPublication(publication) }
 }
 
-private fun SourceValue.toAlgebraic(arithmetic: AlgebraicArithmetic): AlgebraicReal? = when (this) {
+internal fun SourceValue.toAlgebraic(arithmetic: AlgebraicArithmetic): AlgebraicReal? = when (this) {
     is SourceValue.Rational -> arithmetic.rational(value)
     is SourceValue.Algebraic -> value
     is SourceValue.Extension -> null

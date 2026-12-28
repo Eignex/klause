@@ -21,7 +21,6 @@ import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.mulExact
 import com.eignex.util.numbers.subExact
@@ -250,10 +249,7 @@ internal object ComparisonClauseFold {
     }
 
     private fun singleVarMatrixComparison(row: MatrixRow, columns: MatrixColumns): Triple<Int, LinearOp, Long>? {
-        if (row !is MatrixRow.LongRow || row.isUnconditional || !row.isIntOnly) return null
-        if (row.lowerStrict || row.upperStrict || row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE) {
-            return null
-        }
+        if (row !is MatrixRow.LongRow || row.isUnconditional || !row.isIntOnly || !row.hasPlainSides) return null
         if (columns.rowEquilibrationAdmitsIntegerSlack(row.coeffs)) return null
         val op: LinearOp
         val bound: Long

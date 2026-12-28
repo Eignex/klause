@@ -130,9 +130,7 @@ class SpatialQuadraticReformulationTest {
         )
 
         val direct = trySolveDirectNumericalConvexQp(graph, 1e-6, ExecutionControl.Never)
-        if (direct != null) {
-            assertNull(direct.certifiedDualBound)
-        }
+        assertNull(direct?.certifiedDualBound)
         val reformulated = reformulateNumericalQuadratics(graph, ExecutionControl.Never)
         assertEquals(graph, reformulated)
     }
@@ -165,9 +163,7 @@ class SpatialQuadraticReformulationTest {
         )
 
         val direct = trySolveDirectNumericalConvexQp(graph, 1e-6, ExecutionControl.Never)
-        if (direct != null) {
-            assertNull(direct.certifiedDualBound)
-        }
+        assertNull(direct?.certifiedDualBound)
     }
 
     @Test
@@ -197,9 +193,7 @@ class SpatialQuadraticReformulationTest {
         )
 
         val direct = trySolveDirectNumericalConvexQp(graph, 1e-6, ExecutionControl.Never)
-        if (direct != null) {
-            assertNull(direct.certifiedDualBound)
-        }
+        assertNull(direct?.certifiedDualBound)
         val reformulated = reformulateNumericalQuadratics(graph, ExecutionControl.Never)
         assertEquals(graph, reformulated)
     }
@@ -472,9 +466,7 @@ class SpatialQuadraticReformulationTest {
         )
 
         val direct = trySolveDirectNumericalConvexQp(graph, 1e-6, ExecutionControl.Never)
-        if (direct != null) {
-            assertNull(direct.certifiedDualBound)
-        }
+        assertNull(direct?.certifiedDualBound)
         val reformulated = reformulateNumericalQuadratics(graph, ExecutionControl.Never)
         assertEquals(graph, reformulated)
     }

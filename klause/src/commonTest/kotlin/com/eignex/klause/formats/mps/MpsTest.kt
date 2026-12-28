@@ -316,10 +316,9 @@ class MpsTest {
 
     @Test
     fun `a value bound with no value should be rejected`() {
-        val ex = assertFailsWith<MpsFormatException> {
+        assertFailsWith<MpsFormatException> {
             Mps.parse("ROWS\n N COST\nCOLUMNS\n X1 COST 1\nBOUNDS\n UP X1\nENDATA")
         }
-        assertTrue("needs a column and a value" in ex.message.orEmpty(), ex.message.orEmpty())
     }
 
     @Test

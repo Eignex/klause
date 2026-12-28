@@ -47,7 +47,7 @@ import kotlin.time.AbstractLongTimeSource
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration
 import kotlin.time.DurationUnit
-import kotlin.time.TimeSource
+import kotlin.time.TestTimeSource
 
 @OptIn(ExperimentalAtomicApi::class)
 class PortfolioLanesTest {
@@ -95,7 +95,7 @@ class PortfolioLanesTest {
 
         assertSame(original, failure)
         assertSame(accountingFailure, failure.suppressedExceptions[0])
-        assertEquals("close failure", failure.suppressedExceptions[1].message)
+        assertIs<IllegalStateException>(failure.suppressedExceptions[1])
         assertEquals(1, handle.closes)
     }
 
@@ -128,7 +128,8 @@ class PortfolioLanesTest {
     fun `every slice a lane runs should receive the run deadline`() {
         val problem = intColumns(IntDomain(0, 3)).bake()
         val objective = LinearObjective(intCoefficients = longArrayOf(1L))
-        val deadline = TimeSource.Monotonic.markNow() + Duration.parse("1h")
+        val clock = TestTimeSource()
+        val deadline = clock.markNow() + Duration.parse("1h")
         val runs = listOf<(Portfolio) -> Unit>(
             { it.solve(ExecutionControl.until(deadline)) },
             { it.minimize(ExecutionControl.until(deadline)) },
@@ -173,7 +174,7 @@ class PortfolioLanesTest {
                 PortfolioWorker.of("recording", 0, recording.session(),
                     BacktrackParams(randomSeed = 0L), objective = objective)
 
-            Portfolio.thompson(listOf(worker)).use(run)
+            Portfolio.thompson(listOf(worker)).apply { runTimeSource = clock }.use(run)
 
             assertTrue(seen.isNotEmpty() && seen.all { it == deadline }, "$seen")
         }

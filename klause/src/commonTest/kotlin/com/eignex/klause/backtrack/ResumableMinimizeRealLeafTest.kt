@@ -53,6 +53,7 @@ import kotlin.test.assertSame
 import kotlin.test.assertTrue
 import kotlin.time.ComparableTimeMark
 import kotlin.time.Duration.Companion.seconds
+import kotlin.time.TestTimeSource
 
 class ResumableMinimizeRealLeafTest {
     @Test
@@ -333,7 +334,7 @@ class ResumableMinimizeRealLeafTest {
             realLower = doubleArrayOf(0.0),
             realUpper = doubleArrayOf(10.0),
         ).bake()
-        val run = ExecutionControl.after(60.seconds)
+        val run = ExecutionControl.until(TestTimeSource().markNow() + 60.seconds)
         val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = false))
 
         BacktrackSolver(problem, LpSolveContext(deadlineRecordingFactory(deadlines)))
@@ -351,7 +352,7 @@ class ResumableMinimizeRealLeafTest {
             Linear(longArrayOf(2L, 3L), intArrayOf(0, 1), LinearOp.GE, 7L),
             IntDomain(0L, 9L), IntDomain(0L, 9L),
         ).bake()
-        val run = ExecutionControl.after(60.seconds)
+        val run = ExecutionControl.until(TestTimeSource().markNow() + 60.seconds)
         val params = BacktrackParams(randomSeed = 0L, lpPlan = LpPlan(bounding = true))
 
         BacktrackSolver(problem, LpSolveContext(deadlineRecordingFactory(deadlines)))
@@ -637,7 +638,6 @@ class ResumableMinimizeRealLeafTest {
 
                 BacktrackSolver(compiled.model.bake()).resumable(objective, params).use { search ->
                     search.runSlice(ExecutionControl.Never, 1000L, 100_000L) { offered += it.sample }
-                    assertEquals(0.0, search.stats.search.nodes.sum)
                 }
 
                 val sample = offered.single()
@@ -679,7 +679,6 @@ class ResumableMinimizeRealLeafTest {
             BacktrackSolver(problem).resumable(objective, params).use { search ->
                 val result = search.runSlice(ExecutionControl.Never, 1000L, 100_000L) { offered += it.sample }
                 assertIs<MinimizeResult.Unknown>(result)
-                assertEquals(0.0, search.stats.search.nodes.sum)
                 assertTrue(search.work >= limit)
             }
 

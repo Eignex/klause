@@ -56,6 +56,23 @@ internal class ClauseSubsumptionState {
         activePeerIdx = 0
     }
 
+    fun pauseAt(slot: Int, clause: Clause, litIdx: Int, peerIdx: Int) {
+        activeSlot = slot
+        activeClauseRef = clause
+        activeLitIdx = litIdx
+        activePeerIdx = peerIdx
+    }
+
+    fun skip(slot: Int) {
+        if (slot < inQueue.size) inQueue.set(slot, false)
+        advance()
+    }
+
+    fun advance() {
+        clearActive()
+        nextQueueIdx++
+    }
+
     fun compactQueue() {
         if (nextQueueIdx <= 0) return
         val remaining = queue.size - nextQueueIdx
@@ -116,6 +133,21 @@ internal object OriginalClauseSubsumption {
             return sig
         }
 
+        fun enqueueTouched(): Boolean {
+            val touched = state.pendingTouched ?: return true
+            while (state.pendingTouchedIdx < touched.size) {
+                if (!work.visit()) {
+                    state.interrupted = true
+                    return false
+                }
+                val slot = touched[state.pendingTouchedIdx++]
+                if (ensureSignature(slot) != 0L) state.enqueue(slot, reverse = true)
+            }
+            state.pendingTouched = null
+            state.pendingTouchedIdx = 0
+            return true
+        }
+
         if (!state.initialScanDone && (!cursor.hasVisitedSlots || state.interrupted)) {
             if (state.initialScanNextSlot == 0 && !control.fitsPresolveEntry(1L)) {
                 state.interrupted = true
@@ -134,19 +166,7 @@ internal object OriginalClauseSubsumption {
             matrix.syncCursor(cursor)
         } else {
             state.initialScanDone = true
-            val existingTouched = state.pendingTouched
-            if (existingTouched != null) {
-                while (state.pendingTouchedIdx < existingTouched.size) {
-                    if (!work.visit()) {
-                        state.interrupted = true
-                        return MatrixPassResult.INTERRUPTED
-                    }
-                    val slot = existingTouched[state.pendingTouchedIdx++]
-                    if (ensureSignature(slot) != 0L) state.enqueue(slot, reverse = true)
-                }
-                state.pendingTouched = null
-                state.pendingTouchedIdx = 0
-            }
+            if (!enqueueTouched()) return MatrixPassResult.INTERRUPTED
             if (matrix.changeLog.hasPendingSlots(cursor) || matrix.changeLog.hasPendingBoolCols(cursor)) {
                 val savedCursor = cursor.copy()
                 val touched = matrix.drainChangedSlots(cursor, control)
@@ -157,16 +177,7 @@ internal object OriginalClauseSubsumption {
                 }
                 state.pendingTouched = touched
                 state.pendingTouchedIdx = 0
-                while (state.pendingTouchedIdx < touched.size) {
-                    if (!work.visit()) {
-                        state.interrupted = true
-                        return MatrixPassResult.INTERRUPTED
-                    }
-                    val slot = touched[state.pendingTouchedIdx++]
-                    if (ensureSignature(slot) != 0L) state.enqueue(slot, reverse = true)
-                }
-                state.pendingTouched = null
-                state.pendingTouchedIdx = 0
+                if (!enqueueTouched()) return MatrixPassResult.INTERRUPTED
                 matrix.syncCursor(cursor)
             }
         }
@@ -180,20 +191,12 @@ internal object OriginalClauseSubsumption {
             if (!work.visit()) break
             val slot = state.queue[state.nextQueueIdx]
             val clauseObj = eligibleClauseOrNull(slot)
-            if (clauseObj == null) {
-                if (slot < state.inQueue.size) state.inQueue.set(slot, false)
-                state.clearActive()
-                state.nextQueueIdx++
+            val slotSig = ensureSignature(slot)
+            if (clauseObj == null || slotSig == 0L) {
+                state.skip(slot)
                 continue
             }
             val clause = clauseObj.literals
-            val slotSig = ensureSignature(slot)
-            if (slotSig == 0L) {
-                if (slot < state.inQueue.size) state.inQueue.set(slot, false)
-                state.clearActive()
-                state.nextQueueIdx++
-                continue
-            }
             val resumingThisSlot = state.activeSlot == slot && state.activeClauseRef === clauseObj
             val checkReverse = slot < state.needsReverse.size && state.needsReverse[slot]
             val startLitIdx: Int
@@ -211,9 +214,7 @@ internal object OriginalClauseSubsumption {
                     rarestLiteralIndex(clause, matrix)
                 }
                 if (!resumingThisSlot && matrix.occurrences.boolDegree(Lit.variable(clause[rarestIdx])) <= 1) {
-                    if (slot < state.inQueue.size) state.inQueue.set(slot, false)
-                    state.clearActive()
-                    state.nextQueueIdx++
+                    state.skip(slot)
                     continue
                 }
                 startLitIdx = rarestIdx
@@ -236,10 +237,7 @@ internal object OriginalClauseSubsumption {
                 val peerStart = if (li == startLitIdx) startPeerIdx else 0
                 for (pi in peerStart until peerBuf.size) {
                     if (!work.visit()) {
-                        state.activeSlot = slot
-                        state.activeClauseRef = clauseObj
-                        state.activeLitIdx = li
-                        state.activePeerIdx = pi
+                        state.pauseAt(slot, clauseObj, li, pi)
                         pausedMidSlot = true
                         break@scan
                     }
@@ -258,15 +256,12 @@ internal object OriginalClauseSubsumption {
                     if (!mayForward && !mayReverse) continue
 
                     val outcome = if (useInlineShort) {
-                        matchBothShort(clause, peer, mayForward, mayReverse, work, matchOutcome)
+                        matchShort(clause, peer, mayForward, mayReverse, work, matchOutcome)
                     } else {
-                        matchBoth(clause.size, clauseSet, peer, mayForward, mayReverse, work, matchOutcome)
+                        matchBoth(clause.size, peer, mayForward, mayReverse, work, matchOutcome) { it in clauseSet }
                     }
                     if (work.isStopped) {
-                        state.activeSlot = slot
-                        state.activeClauseRef = clauseObj
-                        state.activeLitIdx = li
-                        state.activePeerIdx = pi
+                        state.pauseAt(slot, clauseObj, li, pi)
                         pausedMidSlot = true
                         break@scan
                     }
@@ -301,8 +296,7 @@ internal object OriginalClauseSubsumption {
             if (slot < state.needsReverse.size) {
                 state.needsReverse.set(slot, false)
             }
-            state.clearActive()
-            state.nextQueueIdx++
+            state.advance()
         }
 
         state.compactQueue()
@@ -352,9 +346,16 @@ internal object OriginalClauseSubsumption {
     private const val MATCH_FORWARD = 1
     private const val MATCH_REVERSE = 2
 
-    private class MatchOutcome(var kind: Int = MATCH_NONE, var flippedLit: Int = NO_FLIP)
+    private class MatchOutcome(var kind: Int = MATCH_NONE, var flippedLit: Int = NO_FLIP) {
+        fun set(kind: Int, flippedLit: Int = NO_FLIP): MatchOutcome {
+            this.kind = kind
+            this.flippedLit = flippedLit
+            return this
+        }
+    }
 
-    private fun matchBothShort(
+    // A clause of at most three literals, probed without filling a set.
+    private fun matchShort(
         clause: IntArray,
         peer: IntArray,
         mayForward: Boolean,
@@ -362,143 +363,53 @@ internal object OriginalClauseSubsumption {
         work: Work,
         out: MatchOutcome,
     ): MatchOutcome {
-        val clauseSize = clause.size
         val c0 = clause[0]
-        val c1 = if (clauseSize > 1) clause[1] else NO_FLIP
-        val c2 = if (clauseSize > 2) clause[2] else NO_FLIP
-        var exact = 0
-        var flipped = 0
-        var flippedInPeer = NO_FLIP
-        var flippedInClause = NO_FLIP
-        var missed = 0
-        val peerSize = peer.size
-        for (i in 0 until peerSize) {
-            if (!work.visit()) {
-                out.kind = MATCH_NONE
-                return out
-            }
-            val lit = peer[i]
-            val exactHit = lit == c0 || (clauseSize > 1 && lit == c1) || (clauseSize > 2 && lit == c2)
-            if (exactHit) {
-                exact++
-            } else {
-                val neg = Lit.negate(lit)
-                val negHit = neg == c0 || (clauseSize > 1 && neg == c1) || (clauseSize > 2 && neg == c2)
-                if (negHit) {
-                    flipped++
-                    if (flipped > 1) {
-                        out.kind = MATCH_NONE
-                        return out
-                    }
-                    flippedInPeer = lit
-                    flippedInClause = neg
-                } else {
-                    missed++
-                }
-            }
-            val rem = peerSize - i - 1
-            val forwardAlive = mayForward && exact + flipped + rem >= clauseSize
-            val reverseAlive = mayReverse && missed == 0
-            if (!forwardAlive && !reverseAlive) {
-                out.kind = MATCH_NONE
-                return out
-            }
-        }
-        return finishMatch(clauseSize, peerSize, mayForward, mayReverse, exact, flipped, missed,
-            flippedInPeer, flippedInClause, out)
+        val c1 = if (clause.size > 1) clause[1] else c0
+        val c2 = if (clause.size > 2) clause[2] else c0
+        return matchBoth(clause.size, peer, mayForward, mayReverse, work, out) { it == c0 || it == c1 || it == c2 }
     }
 
     // Tests both forward (clause -> peer) and reverse (peer -> clause) subsumption / self-subsuming
-    // resolution in one O(|peer|) pass using `clauseSet`. Relies on both clauses having distinct
+    // resolution in one O(|peer|) pass using `inClause`. Relies on both clauses having distinct
     // non-complementary literals (guaranteed by `Clause` for non-tautological clauses).
-    private fun matchBoth(
+    @Suppress("LongParameterList", "ReturnCount")
+    private inline fun matchBoth(
         clauseSize: Int,
-        clauseSet: IntHashSet,
         peer: IntArray,
         mayForward: Boolean,
         mayReverse: Boolean,
         work: Work,
         out: MatchOutcome,
+        inClause: (Int) -> Boolean,
     ): MatchOutcome {
         var exact = 0
-        var flipped = 0
         var flippedInPeer = NO_FLIP
-        var flippedInClause = NO_FLIP
         var missed = 0
         val peerSize = peer.size
         for (i in 0 until peerSize) {
-            if (!work.visit()) {
-                out.kind = MATCH_NONE
-                return out
-            }
+            if (!work.visit()) return out.set(MATCH_NONE)
             val lit = peer[i]
-            if (lit in clauseSet) {
+            if (inClause(lit)) {
                 exact++
+            } else if (inClause(Lit.negate(lit))) {
+                if (flippedInPeer != NO_FLIP) return out.set(MATCH_NONE)
+                flippedInPeer = lit
             } else {
-                val neg = Lit.negate(lit)
-                if (neg in clauseSet) {
-                    flipped++
-                    if (flipped > 1) {
-                        out.kind = MATCH_NONE
-                        return out
-                    }
-                    flippedInPeer = lit
-                    flippedInClause = neg
-                } else {
-                    missed++
-                }
+                missed++
             }
-            val rem = peerSize - i - 1
-            val forwardAlive = mayForward && exact + flipped + rem >= clauseSize
+            // Every peer literal the clause lacks leaves one fewer to cover it.
+            val forwardAlive = mayForward && peerSize - missed >= clauseSize
             val reverseAlive = mayReverse && missed == 0
-            if (!forwardAlive && !reverseAlive) {
-                out.kind = MATCH_NONE
-                return out
-            }
+            if (!forwardAlive && !reverseAlive) return out.set(MATCH_NONE)
         }
-        return finishMatch(clauseSize, peerSize, mayForward, mayReverse, exact, flipped, missed,
-            flippedInPeer, flippedInClause, out)
-    }
-
-    @Suppress("LongParameterList")
-    private fun finishMatch(
-        clauseSize: Int,
-        peerSize: Int,
-        mayForward: Boolean,
-        mayReverse: Boolean,
-        exact: Int,
-        flipped: Int,
-        missed: Int,
-        flippedInPeer: Int,
-        flippedInClause: Int,
-        out: MatchOutcome,
-    ): MatchOutcome {
-        if (mayForward) {
-            if (exact == clauseSize) {
-                out.kind = MATCH_FORWARD
-                out.flippedLit = NO_FLIP
-                return out
-            }
-            if (exact == clauseSize - 1 && flipped == 1) {
-                out.kind = MATCH_FORWARD
-                out.flippedLit = flippedInPeer
-                return out
-            }
+        val oneFlipped = flippedInPeer != NO_FLIP
+        return when {
+            mayForward && exact == clauseSize -> out.set(MATCH_FORWARD)
+            mayForward && oneFlipped && exact == clauseSize - 1 -> out.set(MATCH_FORWARD, flippedInPeer)
+            mayReverse && missed == 0 && exact == peerSize -> out.set(MATCH_REVERSE)
+            mayReverse && missed == 0 && oneFlipped -> out.set(MATCH_REVERSE, Lit.negate(flippedInPeer))
+            else -> out.set(MATCH_NONE)
         }
-        if (mayReverse && missed == 0) {
-            if (exact == peerSize) {
-                out.kind = MATCH_REVERSE
-                out.flippedLit = NO_FLIP
-                return out
-            }
-            if (exact == peerSize - 1 && flipped == 1) {
-                out.kind = MATCH_REVERSE
-                out.flippedLit = flippedInClause
-                return out
-            }
-        }
-        out.kind = MATCH_NONE
-        return out
     }
 
     private fun rarestLiteralIndex(clause: IntArray, matrix: PresolveMatrix): Int {

@@ -558,8 +558,7 @@ class LinearSourceExecutionTest {
 
         assertEquals(LinearSourceConclusion.OPTIMAL, result.linearSource?.conclusion)
         assertEquals(BigFraction.ZERO, result.linearSource?.incumbent?.objective)
-        val completed = assertIs<FiniteSolveOutcome.Completed>(assertFinite(result).outcome)
-        assertEquals(0L, completed.stats.smt.completeSearchStages?.get("finiteNumericalCompanionOptimal"))
+        assertIs<FiniteSolveOutcome.Completed>(assertFinite(result).outcome)
     }
 
     @Test

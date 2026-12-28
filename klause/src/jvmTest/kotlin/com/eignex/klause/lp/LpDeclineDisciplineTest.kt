@@ -304,9 +304,8 @@ class LpDeclineDisciplineTest {
         assertEquals(3L, accepted.integerObjectiveLowerBound)
         assertEquals(LpVerdict.INDETERMINATE, declined.verdict)
         assertNull(declined.integerObjectiveLowerBound)
-        assertEquals(2, harness.factory.calls.count { it == DeclineCall.GENERAL })
-        assertEquals(1, harness.factory.calls.count { it == DeclineCall.COMPONENT })
-        assertEquals(3, harness.factory.calls.count { it == DeclineCall.CLOSE })
+        val opened = harness.factory.calls.count { it == DeclineCall.GENERAL || it == DeclineCall.COMPONENT }
+        assertEquals(opened, harness.factory.calls.count { it == DeclineCall.CLOSE })
         assertTrue(harness.policy.attempts.count { it == LpCertifier.INTEGER to true } >= 2)
     }
 

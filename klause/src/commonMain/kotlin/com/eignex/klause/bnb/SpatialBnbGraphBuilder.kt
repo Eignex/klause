@@ -35,6 +35,8 @@ import com.eignex.klause.solver.validation.strictRowMargin
 import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
+import com.eignex.klause.util.toOutwardLowerDouble
+import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
@@ -703,6 +705,24 @@ internal object SpatialBnbGraphBuilder {
                 spec.exactLower != null && spec.exactUpper != null &&
                 spec.exactLower >= BigFraction.ZERO && spec.exactUpper <= BigFraction.ONE)
 
+    // Null for a binary64 value without an exact reading.
+    private fun Linear.exactCoefficientAt(index: Int): BigFraction? = when (val storage = storage) {
+        is LinearStorage.Int64 -> BigFraction.ofLong(storage.coefficients.at(index))
+        is LinearStorage.Wide -> BigFraction.of(storage.coefficients.at(index), BIG_ONE)
+        is LinearStorage.Float64 -> {
+            val discrete = boolLits.size + vars.size
+            if (index < discrete) storage.discreteCoefficients.exactAt(index)
+            else storage.realCoefficients.exactAt(index - discrete)
+        }
+    }
+
+    private fun Linear.exactAccepted(shift: BigFraction): LinearRowSet<BigFraction>? = when (val storage = storage) {
+        is LinearStorage.Int64 -> storage.accepted.mapBounds { BigFraction.ofLong(it) - shift }
+        is LinearStorage.Wide -> storage.accepted.mapBounds { BigFraction.of(it, BIG_ONE) - shift }
+        is LinearStorage.Float64 ->
+            storage.accepted.mapBounds { (BigFraction.ofDouble(it) ?: return null) - shift }
+    }
+
     @Suppress("CyclomaticComplexMethod", "ReturnCount")
     private fun tryFoldUnconditionalBound(
         factor: Linear,
@@ -715,19 +735,7 @@ internal object SpatialBnbGraphBuilder {
         val coeff: BigFraction
         val col: Int
         var rhsShift = BigFraction.ZERO
-        val rawCoeff: BigFraction = when (val storage = factor.storage) {
-            is LinearStorage.Int64 -> BigFraction.ofLong(storage.coefficients.at(0))
-            is LinearStorage.Wide -> BigFraction.of(storage.coefficients.at(0), BIG_ONE)
-            is LinearStorage.Float64 -> {
-                val discCount = factor.boolLits.size + factor.vars.size
-                val exact = if (discCount > 0) {
-                    storage.discreteCoefficients.exactAt(0)
-                } else {
-                    storage.realCoefficients.exactAt(0)
-                }
-                exact ?: return BoundFoldOutcome.RETAIN
-            }
-        }
+        val rawCoeff = factor.exactCoefficientAt(0) ?: return BoundFoldOutcome.RETAIN
         when {
             factor.boolLits.isNotEmpty() -> {
                 val lit = factor.boolLits[0]
@@ -750,13 +758,7 @@ internal object SpatialBnbGraphBuilder {
             else -> return BoundFoldOutcome.RETAIN
         }
         if (coeff.isZero) return BoundFoldOutcome.RETAIN
-        val accepted = when (val storage = factor.storage) {
-            is LinearStorage.Int64 -> storage.accepted.mapBounds { BigFraction.ofLong(it) - rhsShift }
-            is LinearStorage.Wide -> storage.accepted.mapBounds { BigFraction.of(it, BIG_ONE) - rhsShift }
-            is LinearStorage.Float64 -> storage.accepted.mapBounds {
-                (BigFraction.ofDouble(it) ?: return BoundFoldOutcome.RETAIN) - rhsShift
-            }
-        }
+        val accepted = factor.exactAccepted(rhsShift)
         val interval = accepted as? LinearRowSet.Interval ?: return BoundFoldOutcome.RETAIN
         val inv = coeff.reciprocal()
         val positive = coeff.signum() > 0
@@ -839,54 +841,33 @@ internal object SpatialBnbGraphBuilder {
         val exactCoeffs = ArrayList<BigFraction>(totalTerms)
         var rhsShiftExact = BigFraction.ZERO
 
-        fun fillTerms(readCoeff: (Int) -> BigFraction?): Boolean {
-            var idx = 0
-            fun addTerm(column: Int, exact: BigFraction, value: Double): Boolean {
-                cols[idx] = column
-                exactCoeffs.add(exact)
-                dblCoeffs[idx++] = value
-                return value.isFinite()
+        var idx = 0
+        fun addTerm(column: Int, exact: BigFraction, value: Double): Boolean {
+            cols[idx] = column
+            exactCoeffs.add(exact)
+            dblCoeffs[idx++] = value
+            return value.isFinite()
+        }
+        for (lit in factor.boolLits) {
+            val c = factor.exactCoefficientAt(idx) ?: return false
+            val column = boolOffset + Lit.variable(lit)
+            val finite = if (Lit.isPositive(lit)) addTerm(column, c, c.toDouble()) else {
+                // c * (1 - b) = c - c*b -> move c to RHS (subtract c from lower & upper)
+                rhsShiftExact += c
+                addTerm(column, c.negated(), -c.toDouble())
             }
-            for (lit in factor.boolLits) {
-                val c = readCoeff(idx) ?: return false
-                val column = boolOffset + Lit.variable(lit)
-                val finite = if (Lit.isPositive(lit)) addTerm(column, c, c.toDouble()) else {
-                    // c * (1 - b) = c - c*b -> move c to RHS (subtract c from lower & upper)
-                    rhsShiftExact += c
-                    addTerm(column, c.negated(), -c.toDouble())
-                }
-                if (!finite) return false
-            }
-            for (variable in factor.vars) {
-                val c = readCoeff(idx) ?: return false
-                if (!addTerm(intOffset + variable, c, c.toDouble())) return false
-            }
-            for (variable in factor.realVars) {
-                val c = readCoeff(idx) ?: return false
-                if (!addTerm(realOffset + variable, c, c.toDouble())) return false
-            }
-            return true
+            if (!finite) return false
+        }
+        for (variable in factor.vars) {
+            val c = factor.exactCoefficientAt(idx) ?: return false
+            if (!addTerm(intOffset + variable, c, c.toDouble())) return false
+        }
+        for (variable in factor.realVars) {
+            val c = factor.exactCoefficientAt(idx) ?: return false
+            if (!addTerm(realOffset + variable, c, c.toDouble())) return false
         }
 
-        val accepted = when (val storage = factor.storage) {
-            is LinearStorage.Int64 -> {
-                if (!fillTerms { BigFraction.ofLong(storage.coefficients.at(it)) }) return false
-                storage.accepted.mapBounds { BigFraction.ofLong(it) - rhsShiftExact }
-            }
-            is LinearStorage.Wide -> {
-                if (!fillTerms { BigFraction.of(storage.coefficients.at(it), BIG_ONE) }) return false
-                storage.accepted.mapBounds { BigFraction.of(it, BIG_ONE) - rhsShiftExact }
-            }
-            is LinearStorage.Float64 -> {
-                val discCount = factor.boolLits.size + factor.vars.size
-                if (!fillTerms { k ->
-                        if (k < discCount) storage.discreteCoefficients.exactAt(k)
-                        else storage.realCoefficients.exactAt(k - discCount)
-                    }
-                ) return false
-                storage.accepted.mapBounds { (BigFraction.ofDouble(it) ?: return false) - rhsShiftExact }
-            }
-        }
+        val accepted = factor.exactAccepted(rhsShiftExact) ?: return false
 
         val effectiveAbsTol = if (readsSlack && !rhsShiftExact.isZero && !rowRelTol.isZero) {
             val shiftMag = if (rhsShiftExact.signum() < 0) rhsShiftExact.negated() else rhsShiftExact

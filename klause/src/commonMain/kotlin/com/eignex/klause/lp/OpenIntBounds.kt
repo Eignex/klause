@@ -242,40 +242,37 @@ private fun fbbtTightenOpenIntBounds(
             cancellation.charge(FBBT_WORK_WEIGHT * (1L + f.vars.size))
             val row = f.integerConstants ?: continue
             val coeffs = row.coeffs // materialising accessor: read once per row, never per direction
-            if (numericalMode) {
-                if (propagateNumericalIntRow(coeffs, f.vars, row.bound, 1.0, b, absTol, relTol)) changed = true
-                if (f.op == LinearOp.EQ && !b.crossed &&
-                    propagateNumericalIntRow(coeffs, f.vars, row.bound, -1.0, b, absTol, relTol)
-                ) {
-                    changed = true
+            for (sign in ROW_SIDES) {
+                if (b.crossed || !f.op.states(sign)) continue
+                val tightened = if (numericalMode) {
+                    propagateNumericalIntRow(coeffs, f.vars, row.bound, sign.toDouble(), b, absTol, relTol)
+                } else {
+                    propagateRow(coeffs, f.vars, row.bound, sign, b)
                 }
-            } else {
-                if (propagateRow(coeffs, f.vars, row.bound, sign = 1L, b = b)) changed = true
-                if (f.op == LinearOp.EQ && propagateRow(coeffs, f.vars, row.bound, sign = -1L, b = b)) changed = true
+                if (tightened) changed = true
             }
         }
         for (f in mixed) {
             if (spent || b.crossed || budgetSpent()) break
             cancellation.charge(FBBT_WORK_WEIGHT * (1L + f.vars.size + f.realVars.size))
-            if (numericalMode) {
-                if (f.op != LinearOp.GE &&
-                    propagateNumericalRealRow(f, sign = 1.0, b = b, rLo = rLo, rUp = rUp, absTol, relTol)
-                ) {
-                    changed = true
+            for (sign in ROW_SIDES) {
+                if (b.crossed || !f.op.states(sign)) continue
+                val tightened = if (numericalMode) {
+                    propagateNumericalRealRow(f, sign.toDouble(), b, rLo, rUp, absTol, relTol)
+                } else {
+                    propagateRealRow(f, sign.toDouble(), b, rLo, rUp)
                 }
-                if (f.op != LinearOp.LE && !b.crossed &&
-                    propagateNumericalRealRow(f, sign = -1.0, b = b, rLo = rLo, rUp = rUp, absTol, relTol)
-                ) {
-                    changed = true
-                }
-            } else {
-                if (f.op != LinearOp.GE && propagateRealRow(f, sign = 1.0, b = b, rLo = rLo, rUp = rUp)) changed = true
-                if (f.op != LinearOp.LE && propagateRealRow(f, sign = -1.0, b = b, rLo = rLo, rUp = rUp)) changed = true
+                if (tightened) changed = true
             }
         }
     }
     return result()
 }
+
+// A row reads `sign·activity ≤ sign·bound` on each side it states, the upper one first.
+private val ROW_SIDES = longArrayOf(1L, -1L)
+
+private fun LinearOp.states(sign: Long): Boolean = this != if (sign > 0L) LinearOp.GE else LinearOp.LE
 
 // A setter that moves a side past the opposite one records `crossed` instead of storing a crossed pair.
 internal interface IntervalBounds {
@@ -286,6 +283,25 @@ internal interface IntervalBounds {
     fun hiVal(i: Int): Long
     fun setLo(i: Int, v: Long)
     fun setHi(i: Int, v: Long)
+}
+
+// Moves one side inward to `value`; false when the side is already as tight.
+private fun IntervalBounds.tighten(i: Int, upper: Boolean, value: Long): Boolean {
+    if (upper) {
+        if (!hiOpen(i) && value >= hiVal(i)) return false
+        setHi(i, value)
+    } else {
+        if (!loOpen(i) && value <= loVal(i)) return false
+        setLo(i, value)
+    }
+    return true
+}
+
+private fun tightenReal(lower: DoubleArray, upper: DoubleArray, i: Int, isUpper: Boolean, value: Double): Boolean {
+    val side = if (isUpper) upper else lower
+    if (!(if (isUpper) value < side[i] else value > side[i])) return false
+    side[i] = value
+    return true
 }
 
 private class MutableIntBounds(n: Int) : IntervalBounds {
@@ -365,19 +381,8 @@ internal fun propagateRow(
                 else -> continue
             }
             val num = subExact(effBound, restMin)
-            if (a > 0L) {
-                val cand = floorDivOrNull(num, a) ?: continue
-                if (b.hiOpen(v) || cand < b.hiVal(v)) {
-                    b.setHi(v, cand)
-                    changed = true
-                }
-            } else {
-                val cand = ceilDivOrNull(num, a) ?: continue
-                if (b.loOpen(v) || cand > b.loVal(v)) {
-                    b.setLo(v, cand)
-                    changed = true
-                }
-            }
+            val cand = (if (a > 0L) floorDivOrNull(num, a) else ceilDivOrNull(num, a)) ?: continue
+            if (b.tighten(v, a > 0L, cand)) changed = true
         }
         changed
     } catch (_: CheckedLongOverflowException) {
@@ -475,19 +480,9 @@ private fun propagateRealRow(
         }
         val cand = widen(effBound - (act - own), margin) / a
         if (!cand.isFinite() || abs(cand) >= REAL_FBBT_CANDIDATE_LIMIT) continue
-        if (a > 0.0) {
-            val hi = floor(cand + REAL_FBBT_ROUNDING_MARGIN * abs(cand)).toLong()
-            if (b.hiOpen(v) || hi < b.hiVal(v)) {
-                b.setHi(v, hi)
-                changed = true
-            }
-        } else {
-            val lo = ceil(cand - REAL_FBBT_ROUNDING_MARGIN * abs(cand)).toLong()
-            if (b.loOpen(v) || lo > b.loVal(v)) {
-                b.setLo(v, lo)
-                changed = true
-            }
-        }
+        val roundoff = REAL_FBBT_ROUNDING_MARGIN * abs(cand)
+        val next = if (a > 0.0) floor(cand + roundoff) else ceil(cand - roundoff)
+        if (b.tighten(v, a > 0.0, next.toLong())) changed = true
     }
     for (j in reals.indices) {
         if (b.crossed) break
@@ -502,19 +497,8 @@ private fun propagateRealRow(
         }
         val raw = widen(effBound - (act - own), margin) / c
         if (raw.isNaN()) continue
-        if (c > 0.0) {
-            val cand = raw + REAL_FBBT_ROUNDING_MARGIN * abs(raw)
-            if (cand < rUp[rv]) {
-                rUp[rv] = cand
-                changed = true
-            }
-        } else {
-            val cand = raw - REAL_FBBT_ROUNDING_MARGIN * abs(raw)
-            if (cand > rLo[rv]) {
-                rLo[rv] = cand
-                changed = true
-            }
-        }
+        val roundoff = REAL_FBBT_ROUNDING_MARGIN * abs(raw)
+        if (tightenReal(rLo, rUp, rv, c > 0.0, if (c > 0.0) raw + roundoff else raw - roundoff)) changed = true
     }
     return changed
 }
@@ -719,23 +703,9 @@ private fun propagateNumericalLinearRow(
         val raw = rhs / a
         if (!raw.isFinite()) continue
         val divErr = 4.0 * UNIT_ROUNDOFF * abs(raw) + Double.MIN_VALUE
-        if (a > 0.0) {
-            val cand = raw + divErr
-            if (!cand.isFinite() || abs(cand) >= REAL_FBBT_CANDIDATE_LIMIT) continue
-            val hi = floor(cand).toLong()
-            if (b.hiOpen(v) || hi < b.hiVal(v)) {
-                b.setHi(v, hi)
-                changed = true
-            }
-        } else {
-            val cand = raw - divErr
-            if (!cand.isFinite() || abs(cand) >= REAL_FBBT_CANDIDATE_LIMIT) continue
-            val lo = ceil(cand).toLong()
-            if (b.loOpen(v) || lo > b.loVal(v)) {
-                b.setLo(v, lo)
-                changed = true
-            }
-        }
+        val cand = if (a > 0.0) raw + divErr else raw - divErr
+        if (!cand.isFinite() || abs(cand) >= REAL_FBBT_CANDIDATE_LIMIT) continue
+        if (b.tighten(v, a > 0.0, (if (a > 0.0) floor(cand) else ceil(cand)).toLong())) changed = true
     }
     for (j in reals.indices) {
         if (b.crossed) break
@@ -761,19 +731,7 @@ private fun propagateNumericalLinearRow(
         val raw = rhs / c
         if (!raw.isFinite()) continue
         val divErr = 4.0 * UNIT_ROUNDOFF * abs(raw) + Double.MIN_VALUE
-        if (c > 0.0) {
-            val cand = raw + divErr
-            if (cand < rUp[rv]) {
-                rUp[rv] = cand
-                changed = true
-            }
-        } else {
-            val cand = raw - divErr
-            if (cand > rLo[rv]) {
-                rLo[rv] = cand
-                changed = true
-            }
-        }
+        if (tightenReal(rLo, rUp, rv, c > 0.0, if (c > 0.0) raw + divErr else raw - divErr)) changed = true
     }
     return changed
 }

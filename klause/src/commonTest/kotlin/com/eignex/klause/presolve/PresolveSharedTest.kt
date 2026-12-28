@@ -16,7 +16,7 @@ import com.eignex.klause.util.ExecutionControl
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertTrue
-import kotlin.time.Duration
+import kotlin.time.TestTimeSource
 
 class PresolveSharedTest {
     @Test
@@ -127,7 +127,7 @@ class PresolveSharedTest {
             arrayOf(IntDomain(0, 3), IntDomain(0, 3)),
             Linear(intArrayOf(1, -1), intArrayOf(0, 1), LinearOp.EQ, 0),
             Linear(intArrayOf(1, 1), intArrayOf(0, 1), LinearOp.GE, 2),
-        ).bake(ExecutionControl.after(Duration.ZERO))
+        ).bake(ExecutionControl.until(TestTimeSource().markNow()))
 
         val rebuilt = PresolveShared.rebuildProblem(
             problem,

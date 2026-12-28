@@ -22,6 +22,9 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
 
 internal data class PolynomialAtom(val polynomial: Polynomial, val relation: PolynomialRelation) {
+    // The atom that holds when this one is [truth].
+    fun asserted(truth: Boolean): PolynomialAtom = if (truth) this else complemented()
+
     fun complemented(): PolynomialAtom = copy(relation = when (relation) {
         PolynomialRelation.EQ -> PolynomialRelation.NE
         PolynomialRelation.NE -> PolynomialRelation.EQ
@@ -173,7 +176,7 @@ internal class PolynomialFormula private constructor(
             require(id in 0 until boolCount) { "conditioned Boolean id out of range" }
             val definition = booleanDefinitions[id]
             if (definition != null) {
-                val defined = if (value == definition.sameTruth) definition.atom else definition.atom.complemented()
+                val defined = definition.atom.asserted(value == definition.sameTruth)
                 var polynomial = defined.polynomial
                 if (substitute != null) polynomial = substitute(polynomial)
                 polynomial = specialize(polynomial)
@@ -256,23 +259,18 @@ internal class PolynomialFormula private constructor(
         PolynomialFormula(sharing.nodes, sharedRoot, sharing.atoms, sharing.booleanVariables())
     }
 
-    fun forcedAtoms(arithmetic: PolynomialArithmetic): List<PolynomialAtom>? {
-        val state = PolynomialBooleanPropagation(nodes, root, arithmetic)
-        if (!state.initialize()) return null
-        if (!state.assignConstantAtoms(atoms)) return null
-        if (!state.propagate()) return null
-        return state.assignedAtoms(atoms)
-    }
+    fun forcedAtoms(arithmetic: PolynomialArithmetic): List<PolynomialAtom>? =
+        propagated(arithmetic)?.assignedAtoms(atoms)
+
+    private fun propagated(arithmetic: PolynomialArithmetic): PolynomialBooleanPropagation? =
+        PolynomialBooleanPropagation(nodes, root, arithmetic).takeIf { it.initialize(atoms) && it.propagate() }
 
     // Returns the highest-impact unassigned Boolean variable id after unit propagation,
     // `NO_BOOLEAN_DECISION` when none remain, or `BOOLEAN_DECISION_CONFLICT` on conflict.
     @Suppress("ReturnCount")
     fun unassignedBooleanDecision(arithmetic: PolynomialArithmetic): Int {
         if (booleanVariables.isEmpty()) return NO_BOOLEAN_DECISION
-        val state = PolynomialBooleanPropagation(nodes, root, arithmetic)
-        if (!state.initialize() || !state.assignConstantAtoms(atoms) || !state.propagate()) {
-            return BOOLEAN_DECISION_CONFLICT
-        }
+        val state = propagated(arithmetic) ?: return BOOLEAN_DECISION_CONFLICT
         val refCounts = IntArray(nodes.size)
         for (node in nodes) {
             arithmetic.step()
@@ -350,7 +348,7 @@ internal class PolynomialFormula private constructor(
                         arithmetic.step()
                         indices.add(atom.atom)
                     }
-                    result.add(if (atom === node) atoms[atom.atom] else atoms[atom.atom].complemented())
+                    result.add(atoms[atom.atom].asserted(atom === node))
                 }
                 node is FormulaNode.Junction && node.conjunction -> {
                     for (child in node.children.indices.reversed()) {
@@ -718,47 +716,23 @@ internal class ConditionedPolynomialAssumptions(
     )
 
     fun forcedAtomsWithAssumptions(arithmetic: PolynomialArithmetic): ForcedAssumptionState {
-        val state = PolynomialBooleanPropagation(
-            nodes = nodes,
-            root = root,
-            arithmetic = arithmetic,
-            assumptions = assumptionLits,
-        )
-        if (!state.initialize() || !state.assignConstantAtoms(atoms)) {
-            return ForcedAssumptionState.Conflict(PolynomialConflictCore.EMPTY)
-        }
-        when (state.search(assumptionsOnly = true)) {
-            BooleanRegionResult.Witness -> Unit
-            BooleanRegionResult.Refuted -> return ForcedAssumptionState.Conflict(PolynomialConflictCore.EMPTY)
-            BooleanRegionResult.AssumptionConflict ->
-                return ForcedAssumptionState.Conflict(coreFromIndices(state.conflictAssumptionIndices))
-        }
-        val forcedAtoms = ArrayList<PolynomialAtom>()
+        val state = assumedState(arithmetic)
+        conflictOf(state, assumptionsOnly = true)?.let { return ForcedAssumptionState.Conflict(it) }
         val forcedNodes = IntArrayList()
-        for ((index, node) in nodes.withIndex()) {
-            arithmetic.step()
-            if (node !is FormulaNode.Atom) continue
-            val value = state.value(index)
-            if (value == PolynomialFormula.UNASSIGNED) continue
-            val atom = atoms[node.atom]
-            forcedAtoms.add(if (value == PolynomialFormula.TRUE) atom else atom.complemented())
-            forcedNodes.add(index)
-        }
+        val forcedAtoms = state.assignedAtoms(atoms, forcedNodes)
         return ForcedAssumptionState.Consistent(state, forcedAtoms, forcedNodes.toIntArray())
     }
 
-    fun refuteBooleanWithCore(arithmetic: PolynomialArithmetic): PolynomialConflictCore? {
-        val state = PolynomialBooleanPropagation(
-            nodes = nodes,
-            root = root,
-            arithmetic = arithmetic,
-            assumptions = assumptionLits,
-        )
-        if (!state.initialize() || !state.assignConstantAtoms(atoms)) return PolynomialConflictCore.EMPTY
-        return when (state.search()) {
+    fun refuteBooleanWithCore(arithmetic: PolynomialArithmetic): PolynomialConflictCore? =
+        conflictOf(assumedState(arithmetic), assumptionsOnly = false)
+
+    private fun assumedState(arithmetic: PolynomialArithmetic) =
+        PolynomialBooleanPropagation(nodes, root, arithmetic, assumptions = assumptionLits)
+
+    private fun conflictOf(state: PolynomialBooleanPropagation, assumptionsOnly: Boolean): PolynomialConflictCore? =
+        if (!state.initialize(atoms)) PolynomialConflictCore.EMPTY else when (state.search(assumptionsOnly)) {
             BooleanRegionResult.Witness -> null
             BooleanRegionResult.Refuted -> PolynomialConflictCore.EMPTY
             BooleanRegionResult.AssumptionConflict -> coreFromIndices(state.conflictAssumptionIndices)
         }
-    }
 }

@@ -47,6 +47,7 @@ import kotlin.test.assertFailsWith
 import kotlin.test.assertFalse
 import kotlin.test.assertIs
 import kotlin.test.assertNull
+import kotlin.test.assertSame
 import kotlin.test.assertTrue
 
 private enum class LifecycleKind { GENERAL, COMPONENT, TABLEAU, PERSISTENT }
@@ -239,11 +240,12 @@ class LpLifecycleTest {
     @Test
     fun `repair rebind failure should close retained factors and keep the primary failure`() {
         var starts = 0
+        val primary = IllegalStateException("rebind failure")
         val exchange = object : ClauseExchange {
             override fun onRestart(session: PropagationSession) = Unit
 
             override fun onSearchStart(session: PropagationSession) {
-                if (++starts == 3) error("rebind failure")
+                if (++starts == 3) throw primary
             }
         }
         val factory = LifecycleFactory().also { it.failPersistentClose = true }
@@ -265,8 +267,8 @@ class LpLifecycleTest {
             )
         }
 
-        assertEquals("rebind failure", failure.message)
-        assertTrue(failure.suppressed.any { it.message?.startsWith("close failure") == true })
+        assertSame(primary, failure)
+        assertTrue(failure.suppressed.isNotEmpty())
         factory.assertAllClosed()
     }
 
@@ -278,12 +280,14 @@ class LpLifecycleTest {
             params().copy(lpConfig = null),
         )
 
+        val primary = IllegalStateException("callback failure")
+
         val failure = assertFailsWith<IllegalStateException> {
-            search.runSlice(ExecutionControl.Never, 60_000) { error("callback failure") }
+            search.runSlice(ExecutionControl.Never, 60_000) { throw primary }
         }
 
-        assertEquals("callback failure", failure.message)
-        assertTrue(failure.suppressed.any { it.message?.startsWith("close failure") == true })
+        assertSame(primary, failure)
+        assertTrue(failure.suppressed.isNotEmpty())
         factory.assertAllClosed()
     }
 

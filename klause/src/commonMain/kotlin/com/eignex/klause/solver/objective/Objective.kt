@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.objective
 
+import com.eignex.klause.ir.LinearObjectiveCoefficients
 import com.eignex.klause.ir.LinearObjectiveSpec
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.solution.Assignment
@@ -215,11 +216,11 @@ interface IncrementalObjective : Objective {
  * arrays are copied on input and export. [constant] is added to every value.
  */
 class LinearObjective private constructor(
-    val constant: Long,
-    internal val boolWeightValues: LongArray,
-    internal val intCoefficientValues: LongArray,
-    internal val realCoefficientValues: DoubleArray,
-) : Objective {
+    constant: Long,
+    boolWeightValues: LongArray,
+    intCoefficientValues: LongArray,
+    realCoefficientValues: DoubleArray,
+) : LinearObjectiveCoefficients(constant, boolWeightValues, intCoefficientValues, realCoefficientValues), Objective {
     /** Capture coefficients, including LP-only real coefficients ignored by [evaluateLong]. */
     @JvmOverloads
     constructor(
@@ -243,15 +244,6 @@ class LinearObjective private constructor(
 
     internal val sourcePairing: SourceObjectivePairing? get() = capturedSourcePairing
 
-    /** Independent copy of the boolWeights coordinates. */
-    val boolWeights: LongArray get() = boolWeightValues.copyOf()
-
-    /** Independent copy of the intCoefficients coordinates. */
-    val intCoefficients: LongArray get() = intCoefficientValues.copyOf()
-
-    /** Independent copy of the realCoefficients coordinates. */
-    val realCoefficients: DoubleArray get() = realCoefficientValues.copyOf()
-
     /** Copy this objective, capturing every replacement coefficient buffer. */
     fun copy(
         boolWeights: LongArray = boolWeightValues,
@@ -272,22 +264,6 @@ class LinearObjective private constructor(
             it.capturedSourcePairing = pairing
             it.capturedBinaryIntegerSource = capturedBinaryIntegerSource
         }
-
-    /** Independent Boolean coefficients for destructuring. */
-    operator fun component1(): LongArray = boolWeights
-
-    /** Independent integer coefficients for destructuring. */
-    operator fun component2(): LongArray = intCoefficients
-
-    /** Constant term for destructuring. */
-    operator fun component3(): Long = constant
-
-    /** Independent real coefficients for destructuring. */
-    operator fun component4(): DoubleArray = realCoefficients
-
-    override fun toString(): String = "LinearObjective(boolWeights=${boolWeightValues.contentToString()}, " +
-        "intCoefficients=${intCoefficientValues.contentToString()}, constant=$constant, " +
-        "realCoefficients=${realCoefficientValues.contentToString()})"
 
     /** This objective with every coefficient and the constant negated: minimizing it maximizes this one. */
     fun negated(): LinearObjective = LinearObjective(
@@ -412,22 +388,6 @@ class LinearObjective private constructor(
         }
         if (found < 0) return null
         return SingleIntObjective(found, ascending = intCoefficientValues[found] > 0L)
-    }
-
-    override fun equals(other: Any?): Boolean {
-        if (other !is LinearObjective) return false
-        return constant == other.constant &&
-            boolWeightValues.contentEquals(other.boolWeightValues) &&
-            intCoefficientValues.contentEquals(other.intCoefficientValues) &&
-            realCoefficientValues.contentEquals(other.realCoefficientValues)
-    }
-
-    override fun hashCode(): Int {
-        var h = constant.hashCode()
-        h = 31 * h + boolWeightValues.contentHashCode()
-        h = 31 * h + intCoefficientValues.contentHashCode()
-        h = 31 * h + realCoefficientValues.contentHashCode()
-        return h
     }
 }
 

@@ -6,7 +6,6 @@ import com.eignex.klause.intProblem
 import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.propagate
-import kotlin.random.Random
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
@@ -39,17 +38,13 @@ class SymmetricAllDifferentPropagatorTest {
 
     @Test
     fun `symmetric alldifferent reasons should cover mirror deductions and conflicts`() {
-        val rng = Random(0x5A11)
-        repeat(2) { iter ->
-            val n = 5
-            val problem = intProblem(SymmetricAllDifferent(IntArray(n) { it }), *Array(n) { IntDomain(0, n - 1L) })
-            val (first, second, third) = (0 until n).shuffled(rng)
-            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "symmetric-alldiff#$iter") { state ->
-                state.setInt(first, second.toLong()) &&
-                    (iter % 2 == 0 || state.setInt(second, third.toLong()))
+        val problem = intProblem(SymmetricAllDifferent(IntArray(5) { it }), *Array(5) { IntDomain(0, 4) })
+        for ((mismatch, expected) in listOf(false to Outcome.DEDUCTION, true to Outcome.CONFLICT)) {
+            val outcome = PropagationReasonOracle.assertReasonsImply(problem, "mismatch=$mismatch") { state ->
+                state.setInt(1, 3) && (!mismatch || state.setInt(3, 0))
             }
 
-            assertEquals(if (iter % 2 == 0) Outcome.DEDUCTION else Outcome.CONFLICT, outcome)
+            assertEquals(expected, outcome)
         }
     }
 }

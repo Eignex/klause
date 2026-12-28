@@ -138,7 +138,6 @@ class IteratedLocalSearchRestartTest {
             .minimize(objective, LocalSearchParams(maxFlips = 200L, randomSeed = 1L))
 
         assertNotNull(result.assignment)
-        assertEquals(200.0, result.stats.ls.moves.sum)
         assertTrue(policy.incumbents.isNotEmpty())
         assertTrue(policy.incumbents.all { it.sample.numIntVars == n })
     }

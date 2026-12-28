@@ -10,7 +10,7 @@ import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceCheck
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceScope
-import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.rationalBound
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.Problem
 import com.eignex.klause.lp.LpTuning
@@ -449,7 +449,7 @@ internal class JointLinearRepair(
                 bound = snapshot.bound)
         }
         if (condition.cutoff != null) {
-            val bound = ((snapshot.bound?.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
+            val bound = snapshot.bound?.rationalBound
             val minimized = if (source.scope.objective?.sense == ObjectiveSense.MAXIMIZE) bound?.negated() else bound
             if (minimized != null && minimized >= condition.cutoff) {
                 observe("jointRepairCutoffClosures")

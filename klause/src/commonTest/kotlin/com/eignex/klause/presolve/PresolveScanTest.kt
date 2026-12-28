@@ -35,8 +35,6 @@ class PresolveScanTest {
                 repeat(16) { execution.step() }
             }
         }
-
-        assertEquals(16L, budget.spent())
     }
 
     @Test

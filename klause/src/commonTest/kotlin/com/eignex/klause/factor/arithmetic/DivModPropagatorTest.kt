@@ -212,9 +212,11 @@ class DivModPropagatorTest {
         for (convention in DivisionConvention.entries) {
             for ((variable, value) in listOf(0 to -2L, 1 to 1L, 2 to 0L, 3 to 0L)) {
                 val source = intProblem(DivMod(0, 1, 2, 3, convention), *Array(4) { IntDomain(-2, 2) })
-                PropagationReasonOracle.assertReasonsImply(source, "$convention $variable $value") { state ->
-                    state.excludeIntValue(variable, value)
+                val outcome = PropagationReasonOracle.assertReasonsImply(source, "$convention $variable $value") {
+                    it.excludeIntValue(variable, value)
                 }
+
+                assertEquals(PropagationReasonOracle.Outcome.DEDUCTION, outcome)
             }
         }
     }

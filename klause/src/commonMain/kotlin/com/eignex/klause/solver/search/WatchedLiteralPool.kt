@@ -108,12 +108,14 @@ internal abstract class WatchedLiteralPool(
             val blocker = watchBlocker(entry)
             val blockerTruth = truth(blocker)
             if (blockerTruth == 1) {
-                watching[target++] = entry
+                if (target != source - 1) watching[target] = entry
+                target++
                 continue
             }
             val clause = watchClause(entry)
             if (watchIsBinary(entry)) {
-                watching[target++] = entry
+                if (target != source - 1) watching[target] = entry
+                target++
                 outcome = if (blockerTruth == 0) conflict(clause) else imply(clause, blocker)
                 if (outcome !is ComponentResult.Consistent) break
                 continue
@@ -150,8 +152,14 @@ internal abstract class WatchedLiteralPool(
             outcome = if (otherTruth == 0) conflict(clause) else imply(clause, other)
             if (outcome !is ComponentResult.Consistent) break
         }
-        while (source < watching.size) watching[target++] = watching[source++]
-        watching.truncateTo(target)
+        if (target != source) {
+            val remaining = watching.size - source
+            if (remaining > 0) {
+                charge(remaining.toLong())
+                while (source < watching.size) watching[target++] = watching[source++]
+            }
+            watching.truncateTo(target)
+        }
         return outcome
     }
 

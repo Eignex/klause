@@ -21,9 +21,7 @@ import kotlin.test.assertTrue
 class LpClaimTest {
     @Test
     fun `bound requests should avoid primal reconstruction and continuation`() {
-        val sink = LpStatsSink(LpRoute.STANDALONE)
-
-        val result = solveAndCertify(lowerRowModel(), claim = LpClaim.BOUND, observer = sink.certificationObserver())
+        val result = solveAndCertify(lowerRowModel(), claim = LpClaim.BOUND)
 
         assertEquals(LpVerdict.CERTIFIED_BOUND, result.verdict)
         assertEquals(BigFraction.ONE, result.lowerBound)
@@ -31,28 +29,20 @@ class LpClaimTest {
         assertNull(result.continuation)
         assertNull(result.refinement)
         assertEquals(0, result.reconstruction?.pointChecks ?: 0)
-        val request = assertNotNull(sink.snapshot().phases["CLAIM_BOUND_STANDALONE"])
-        assertEquals(mapOf("SATISFIED" to 1L), request.outcomes)
-        assertTrue(request.work > 0L)
     }
 
     @Test
     fun `a checked bound should not satisfy an attained optimum request`() {
         val model = assertNotNull(lowerRowModel().authorityState().ownerWorkingModel())
-        val sink = LpStatsSink(LpRoute.STANDALONE)
 
         LpSolveSession().use { owner ->
             assertNull(owner.solve(model, claim = LpClaim.BOUND).witness)
-            val optimum = owner.solve(model, claim = LpClaim.ATTAINED_OPTIMUM,
-                observer = sink.certificationObserver())
-            val bound = owner.solve(model, claim = LpClaim.BOUND, observer = sink.certificationObserver())
+            val optimum = owner.solve(model, claim = LpClaim.ATTAINED_OPTIMUM)
+            val bound = owner.solve(model, claim = LpClaim.BOUND)
 
             assertEquals(LpVerdict.ATTAINED_OPTIMUM, optimum.verdict)
             assertFalse(optimum.certificationReused)
             assertTrue(bound.certificationReused)
-            val reused = assertNotNull(sink.snapshot().phases["CLAIM_BOUND_STANDALONE"])
-            assertEquals(mapOf("REUSED" to 1L), reused.outcomes)
-            assertEquals(0L, reused.work)
         }
     }
 
@@ -135,15 +125,13 @@ class LpClaimTest {
         for (limited in listOf(false, true)) {
             val builder = LpBuilder()
             if (limited) builder.addVar(0L, Long.MAX_VALUE, cost = 1L) else builder.addFreeVar(null, null, cost = 1L)
-            val sink = LpStatsSink(LpRoute.STANDALONE)
             val limits = if (limited) ReconstructionLimits(maxBits = 24) else ReconstructionLimits()
 
-            val result = certifyLpBoundOnly(builder.build(Sense.MINIMIZE), doubleArrayOf(), limits,
-                observer = sink.certificationObserver())
+            val result = certifyLpBoundOnly(builder.build(Sense.MINIMIZE), doubleArrayOf(), limits)
 
             assertNull(result.bound)
-            val request = assertNotNull(sink.snapshot().phases["CLAIM_BOUND_STANDALONE"])
-            assertEquals(mapOf((if (limited) "BITS" else "MISSING_BOUND_SIDE") to 1L), request.outcomes)
+            assertEquals(limited, result.metrics.decline == ReconstructionDecline.BITS)
+            assertEquals(!limited, result.metrics.dualRejection != null)
         }
     }
 

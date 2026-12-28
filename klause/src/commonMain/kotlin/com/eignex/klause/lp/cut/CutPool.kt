@@ -338,7 +338,7 @@ internal class CutPool(
     fun observe(primal: DoubleArray) {
         for (entry in entries) {
             val cut = entry.cut ?: continue
-            val active = slack(cut, primal) <= cutActiveTolerance(feasibilityTolerance)
+            val active = abs(cut.rhs - activity(cut, primal)) <= cutActiveTolerance(feasibilityTolerance)
             observe(cut.family, "AGING", if (active) "TIGHT" else "SLACK")
             entry.activity *= tuning.cutActivityDecay
             if (active) {
@@ -387,13 +387,13 @@ internal class CutPool(
         portableGlobalsIndexed = false
     }
 
-    private fun slack(cut: Cut, primal: DoubleArray): Double {
-        var lhs = 0.0
+    private fun activity(cut: Cut, values: DoubleArray): Double {
+        var sum = 0.0
         for (k in 0 until cut.terms.size) {
             val col = cut.terms.columnAt(k)
-            if (col in primal.indices) lhs += cut.terms.coefficientAt(k) * primal[col]
+            if (col in values.indices) sum += cut.terms.coefficientAt(k) * values[col]
         }
-        return abs(cut.rhs - lhs)
+        return sum
     }
 
     // Score is efficacy plus objective parallelism (Achterberg, "Constraint Integer Programming", PhD thesis,
@@ -435,20 +435,11 @@ internal class CutPool(
         objectiveNorm: Double,
     ): Double {
         if (cutNorm == 0.0 || objectiveNorm == 0.0 || !cutNorm.isFinite() || !objectiveNorm.isFinite()) return 0.0
-        var dot = 0.0
-        for (k in 0 until cut.terms.size) {
-            val col = cut.terms.columnAt(k)
-            if (col in objective.indices) dot += cut.terms.coefficientAt(k).toDouble() * objective[col]
-        }
-        return abs(dot) / (cutNorm * objectiveNorm)
+        return abs(activity(cut, objective)) / (cutNorm * objectiveNorm)
     }
 
     private fun efficacy(cut: Cut, primal: DoubleArray, norm: Double): Double {
-        var lhs = 0.0
-        for (k in 0 until cut.terms.size) {
-            val col = cut.terms.columnAt(k)
-            if (col in primal.indices) lhs += cut.terms.coefficientAt(k) * primal[col]
-        }
+        val lhs = activity(cut, primal)
         val violation = when (cut.rel) {
             Relation.GE -> cut.rhs - lhs
 

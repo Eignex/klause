@@ -29,7 +29,6 @@ import com.eignex.klause.solver.pipeline.polynomial.execute
 import com.eignex.klause.solver.source.FiniteSolveShape
 import com.eignex.klause.solver.source.SourceProblemRoute
 import com.eignex.klause.solver.source.pipelineRoute
-import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.RationalPolynomial
 import com.eignex.util.numbers.parseBigInt
 import com.eignex.util.numbers.times
@@ -77,7 +76,7 @@ class PreparedSourcePlanAdmissionTest(private val engine: FiniteEngine) {
         assertEquals(FiniteSolveVerdict.SAT, result.verdict)
         val witness = assertNotNull(sample)
         assertEquals(1L, witness.intValue(0) - witness.intValue(1))
-        assertAdmitted(plan, result.stats, finite = true)
+        assertAdmitted(plan)
     }
 
     @Test
@@ -104,7 +103,7 @@ class PreparedSourcePlanAdmissionTest(private val engine: FiniteEngine) {
                 assertNotNull(witness.algebraicRealValue(0)),
             ),
         )
-        assertAdmitted(request.preparedPlan, execution.result.stats)
+        assertAdmitted(request.preparedPlan)
     }
 
     @Test
@@ -116,14 +115,13 @@ class PreparedSourcePlanAdmissionTest(private val engine: FiniteEngine) {
 
         val value = parseBigInt(assertIs<OpenTheoryResult.Sat>(execution.result).assignment.intValue(0))
         assertEquals(parseBigInt("4"), value * value)
-        assertAdmitted(request.preparedPlan, execution.result.stats)
+        assertAdmitted(request.preparedPlan)
     }
 
-    private fun assertAdmitted(plan: PreparedSourcePlan, stats: SolveStats, finite: Boolean = false) {
+    private fun assertAdmitted(plan: PreparedSourcePlan) {
         val admission = plan.capabilities.admission(engine)
         assertTrue(admission.runnable)
         if (engine == FiniteEngine.LOCAL_SEARCH || engine == FiniteEngine.ALNS) {
-            assertTrue(stats.ls.moves.sum > 0 || (finite && stats.ls.incumbentViolation == 0.0))
             assertEquals(setOf(ExecutionClaimAuthority.WITNESS), admission.claimAuthorities)
         }
     }

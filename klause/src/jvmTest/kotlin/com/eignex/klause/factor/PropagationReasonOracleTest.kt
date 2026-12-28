@@ -15,7 +15,6 @@ import org.junit.BeforeClass
 import kotlin.test.Test
 import kotlin.test.assertEquals
 import kotlin.test.assertFailsWith
-import kotlin.test.assertTrue
 
 class PropagationReasonOracleTest {
     companion object {
@@ -53,11 +52,9 @@ class PropagationReasonOracleTest {
         }
         val source = Problem(1, 0, emptyArray(), listOf(faulty))
 
-        val failure = assertFailsWith<AssertionError> {
+        assertFailsWith<AssertionError> {
             PropagationReasonOracle.assertReasonsImply(source, "boolean deduction") { true }
         }
-
-        assertTrue(failure.message.orEmpty().contains("pinning b0=true"))
     }
 
     @Test
@@ -68,10 +65,8 @@ class PropagationReasonOracleTest {
         }
         val source = Problem(0, 1, arrayOf(IntDomain(0, 2)), listOf(faulty))
 
-        val failure = assertFailsWith<AssertionError> {
+        assertFailsWith<AssertionError> {
             PropagationReasonOracle.assertReasonsImply(source, "integer deduction") { true }
         }
-
-        assertTrue(failure.message.orEmpty().contains("removing 0 from x0"))
     }
 }

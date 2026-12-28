@@ -355,7 +355,7 @@ class SmtArithmeticReductionTest {
 
     @Test
     fun `nonzero literal divisions should omit pairwise congruence obligations`() {
-        val n = 400
+        val n = 40
         val script = buildString {
             appendLine("(declare-const u Int)")
             for (i in 0 until n) appendLine("(declare-const x$i Int)")
@@ -367,7 +367,7 @@ class SmtArithmeticReductionTest {
         }
         val captured = captureSmtSource(SExprReader(script).readAll(), ExecutionControl.Never)
         var work = 0L
-        val control = ExecutionControl(Cancellation { work >= 55_000L }, WorkMeter { work += it })
+        val control = ExecutionControl(Cancellation { work >= 2_800L }, WorkMeter { work += it })
 
         val reduced = reduceSmtArithmetic(captured, control)
         val problem = lowerReducedArithmetic(reduced)

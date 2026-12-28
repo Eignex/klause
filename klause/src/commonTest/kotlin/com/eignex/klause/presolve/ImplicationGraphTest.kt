@@ -229,7 +229,6 @@ class ImplicationGraphTest {
         assertFalse(result.changed)
         assertTrue(result.interrupted)
         assertTrue(matrix.composedRebuilds().isEmpty)
-        assertEquals(5, polls)
     }
 
     @Test

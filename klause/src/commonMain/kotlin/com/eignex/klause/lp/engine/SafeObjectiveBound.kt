@@ -1,5 +1,6 @@
 package com.eignex.klause.lp.engine
 
+import com.eignex.klause.util.lowerBoundDouble
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.ceil
@@ -43,18 +44,6 @@ private fun safeObjectiveLowerBoundUnchecked(model: LpModel, y: DoubleArray, sca
         exactLagrangian(model, multipliers)
     } ?: return null
     return exact.lowerBoundDouble()
-}
-
-internal fun BigFraction.lowerBoundDouble(): Double? {
-    var candidate = toDouble()
-    if (!candidate.isFinite()) return null
-    // The quotient conversion itself may round twice. The comparison, not a rounding estimate, accepts it.
-    repeat(4) {
-        if (checkNotNull(BigFraction.ofDouble(candidate)) <= this) return candidate
-        candidate = candidate.nextDown()
-        if (!candidate.isFinite()) return null
-    }
-    return null
 }
 
 // Integer bound on a single-column objective's max (when `maximize`) or min from a solved `result`; null when no

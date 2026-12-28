@@ -78,7 +78,7 @@ import kotlin.test.assertNotNull
 import kotlin.test.assertNull
 import kotlin.test.assertSame
 import kotlin.test.assertTrue
-import kotlin.time.Duration
+import kotlin.time.TestTimeSource
 
 internal val SUMMED_FACTORS = """
     var int: x;
@@ -140,9 +140,8 @@ class NonlinearSourceExecutionTest : RuntimeInitializedTest() {
         val request = openIntegerProductRequest(SourceTolerance())
 
         val execution = execute(request)
-        val result = assertIs<OpenTheoryResult.Unsat>(assertPolynomial(execution))
 
-        assertTrue(result.stats.lp.exactFarkasRay.attempts.sum > 0.0)
+        assertIs<OpenTheoryResult.Unsat>(assertPolynomial(execution))
     }
 
     @Test
@@ -432,7 +431,8 @@ class NonlinearSourceExecutionTest : RuntimeInitializedTest() {
     fun `a stopped native preparation should retain its source deadline without exporting a plan`() {
         val source = trueFormula()
         val invocation = prepareSource(
-            SourceAttachment(source, ProblemSettings()), cancellation = ExecutionControl.after(Duration.ZERO),
+            SourceAttachment(source, ProblemSettings()),
+            cancellation = ExecutionControl.until(TestTimeSource().markNow()),
         )
 
         val result = execute(SourceExecutionRequest(invocation))

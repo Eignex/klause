@@ -41,9 +41,8 @@ internal class DiffnInvariant(
 
     private fun overlaps(x1: Long, y1: Long, w1: Long, h1: Long, x2: Long, y2: Long, w2: Long, h2: Long): Boolean {
         if (nonStrict && (w1 == 0L || h1 == 0L || w2 == 0L || h2 == 0L)) return false
-        val xOverlap = beforeDiffnEnd(x1, x2, w2) && beforeDiffnEnd(x2, x1, w1)
-        val yOverlap = beforeDiffnEnd(y1, y2, h2) && beforeDiffnEnd(y2, y1, h1)
-        return xOverlap && yOverlap
+        return beforeDiffnEnd(x1, x2, w2) && beforeDiffnEnd(x2, x1, w1) &&
+            beforeDiffnEnd(y1, y2, h2) && beforeDiffnEnd(y2, y1, h1)
     }
 
     // `ov < 0` means no override.
@@ -95,16 +94,27 @@ internal class DiffnInvariant(
     ): Boolean =
         overlaps(x, y, w, h, rx(state, j, ov, nv), ry(state, j, ov, nv), rw(state, j, ov, nv), rh(state, j, ov, nv))
 
-    private fun pairsInvolvingRect(state: LocalSearchState, r: Int, ov: Int, nv: Long): Int {
-        val xr = rx(state, r, ov, nv)
-        val yr = ry(state, r, ov, nv)
-        val wr = rw(state, r, ov, nv)
-        val hr = rh(state, r, ov, nv)
-        var bad = 0
+    // Only r reads the override, so both positions share the same neighbors.
+    private fun overlapDelta(state: LocalSearchState, r: Int, variable: Int, value: Long): Int {
+        val x = rx(state, r, -1, 0L)
+        val y = ry(state, r, -1, 0L)
+        val w = rw(state, r, -1, 0L)
+        val h = rh(state, r, -1, 0L)
+        val newX = rx(state, r, variable, value)
+        val newY = ry(state, r, variable, value)
+        val newW = rw(state, r, variable, value)
+        val newH = rh(state, r, variable, value)
+        var delta = 0
         for (j in 0 until n) {
-            if (j != r && overlapsRect(xr, yr, wr, hr, state, j, ov, nv)) bad++
+            if (j == r) continue
+            val xj = rx(state, j, -1, 0L)
+            val yj = ry(state, j, -1, 0L)
+            val wj = rw(state, j, -1, 0L)
+            val hj = rh(state, j, -1, 0L)
+            if (overlaps(x, y, w, h, xj, yj, wj, hj)) delta--
+            if (overlaps(newX, newY, newW, newH, xj, yj, wj, hj)) delta++
         }
-        return bad
+        return delta
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) {
@@ -128,9 +138,7 @@ internal class DiffnInvariant(
         val after = if (r < 0) {
             countOverlaps(state, intVar, newValue)
         } else {
-            val oldPairsR = pairsInvolvingRect(state, r, ov = -1, nv = 0L)
-            val newPairsR = pairsInvolvingRect(state, r, ov = intVar, nv = newValue)
-            current - oldPairsR + newPairsR
+            current + overlapDelta(state, r, intVar, newValue)
         }
         return state.violationChange(before = current, after = after)
     }
@@ -144,9 +152,7 @@ internal class DiffnInvariant(
         val after = if (r < 0) {
             countOverlaps(state, ov = -1, nv = 0L)
         } else {
-            val newPairsR = pairsInvolvingRect(state, r, ov = -1, nv = 0L)
-            val oldPairsR = pairsInvolvingRect(state, r, ov = intVar, nv = oldValue)
-            before - oldPairsR + newPairsR
+            before - overlapDelta(state, r, intVar, oldValue)
         }
         state.longPayload[factorId] = after
         return state.violationChange(before = before, after = after)

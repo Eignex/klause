@@ -9494,26 +9494,10 @@ final class com.eignex.klause.ir/IntegerConstants : com.eignex.klause.ir/Integra
     final fun exactCoeff(kotlin/Int): com.eignex.util.numbers/BigInt // com.eignex.klause.ir/IntegerConstants.exactCoeff|exactCoeff(kotlin.Int){}[0]
 }
 
-final class com.eignex.klause.ir/LinearObjectiveSpec { // com.eignex.klause.ir/LinearObjectiveSpec|null[0]
+final class com.eignex.klause.ir/LinearObjectiveSpec : com.eignex.klause.ir/LinearObjectiveCoefficients { // com.eignex.klause.ir/LinearObjectiveSpec|null[0]
     constructor <init>(kotlin/LongArray = ..., kotlin/LongArray = ..., kotlin/Long = ..., kotlin/DoubleArray = ...) // com.eignex.klause.ir/LinearObjectiveSpec.<init>|<init>(kotlin.LongArray;kotlin.LongArray;kotlin.Long;kotlin.DoubleArray){}[0]
 
-    final val boolWeights // com.eignex.klause.ir/LinearObjectiveSpec.boolWeights|{}boolWeights[0]
-        final fun <get-boolWeights>(): kotlin/LongArray // com.eignex.klause.ir/LinearObjectiveSpec.boolWeights.<get-boolWeights>|<get-boolWeights>(){}[0]
-    final val constant // com.eignex.klause.ir/LinearObjectiveSpec.constant|{}constant[0]
-        final fun <get-constant>(): kotlin/Long // com.eignex.klause.ir/LinearObjectiveSpec.constant.<get-constant>|<get-constant>(){}[0]
-    final val intCoefficients // com.eignex.klause.ir/LinearObjectiveSpec.intCoefficients|{}intCoefficients[0]
-        final fun <get-intCoefficients>(): kotlin/LongArray // com.eignex.klause.ir/LinearObjectiveSpec.intCoefficients.<get-intCoefficients>|<get-intCoefficients>(){}[0]
-    final val realCoefficients // com.eignex.klause.ir/LinearObjectiveSpec.realCoefficients|{}realCoefficients[0]
-        final fun <get-realCoefficients>(): kotlin/DoubleArray // com.eignex.klause.ir/LinearObjectiveSpec.realCoefficients.<get-realCoefficients>|<get-realCoefficients>(){}[0]
-
-    final fun component1(): kotlin/LongArray // com.eignex.klause.ir/LinearObjectiveSpec.component1|component1(){}[0]
-    final fun component2(): kotlin/LongArray // com.eignex.klause.ir/LinearObjectiveSpec.component2|component2(){}[0]
-    final fun component3(): kotlin/Long // com.eignex.klause.ir/LinearObjectiveSpec.component3|component3(){}[0]
-    final fun component4(): kotlin/DoubleArray // com.eignex.klause.ir/LinearObjectiveSpec.component4|component4(){}[0]
     final fun copy(kotlin/LongArray = ..., kotlin/LongArray = ..., kotlin/Long = ..., kotlin/DoubleArray = ...): com.eignex.klause.ir/LinearObjectiveSpec // com.eignex.klause.ir/LinearObjectiveSpec.copy|copy(kotlin.LongArray;kotlin.LongArray;kotlin.Long;kotlin.DoubleArray){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.ir/LinearObjectiveSpec.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.ir/LinearObjectiveSpec.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.ir/LinearObjectiveSpec.toString|toString(){}[0]
 }
 
 final class com.eignex.klause.ir/LinearSourceIndicator { // com.eignex.klause.ir/LinearSourceIndicator|null[0]
@@ -9532,15 +9516,13 @@ final class com.eignex.klause.ir/LinearSourceIndicator { // com.eignex.klause.ir
     final fun toString(): kotlin/String // com.eignex.klause.ir/LinearSourceIndicator.toString|toString(){}[0]
 }
 
-final class com.eignex.klause.ir/LinearSourceObjective { // com.eignex.klause.ir/LinearSourceObjective|null[0]
+final class com.eignex.klause.ir/LinearSourceObjective : com.eignex.klause.ir/LinearSourceTerms { // com.eignex.klause.ir/LinearSourceObjective|null[0]
     constructor <init>(kotlin.collections/List<com.eignex.klause.ir/LinearSourceTerm>, com.eignex.klause.ir/SemanticRational = ..., com.eignex.klause.ir/ObjectiveSense = ...) // com.eignex.klause.ir/LinearSourceObjective.<init>|<init>(kotlin.collections.List<com.eignex.klause.ir.LinearSourceTerm>;com.eignex.klause.ir.SemanticRational;com.eignex.klause.ir.ObjectiveSense){}[0]
 
     final val constant // com.eignex.klause.ir/LinearSourceObjective.constant|{}constant[0]
         final fun <get-constant>(): com.eignex.klause.ir/SemanticRational // com.eignex.klause.ir/LinearSourceObjective.constant.<get-constant>|<get-constant>(){}[0]
     final val sense // com.eignex.klause.ir/LinearSourceObjective.sense|{}sense[0]
         final fun <get-sense>(): com.eignex.klause.ir/ObjectiveSense // com.eignex.klause.ir/LinearSourceObjective.sense.<get-sense>|<get-sense>(){}[0]
-    final val terms // com.eignex.klause.ir/LinearSourceObjective.terms|{}terms[0]
-        final fun <get-terms>(): kotlin.collections/List<com.eignex.klause.ir/LinearSourceTerm> // com.eignex.klause.ir/LinearSourceObjective.terms.<get-terms>|<get-terms>(){}[0]
 }
 
 final class com.eignex.klause.ir/LinearSourceProblem : com.eignex.klause.ir/SourceSemanticsOwner { // com.eignex.klause.ir/LinearSourceProblem|null[0]
@@ -9560,15 +9542,13 @@ final class com.eignex.klause.ir/LinearSourceProblem : com.eignex.klause.ir/Sour
         final fun <get-variables>(): kotlin.collections/List<com.eignex.klause.ir/LinearSourceVariable> // com.eignex.klause.ir/LinearSourceProblem.variables.<get-variables>|<get-variables>(){}[0]
 }
 
-final class com.eignex.klause.ir/LinearSourceRow { // com.eignex.klause.ir/LinearSourceRow|null[0]
+final class com.eignex.klause.ir/LinearSourceRow : com.eignex.klause.ir/LinearSourceTerms { // com.eignex.klause.ir/LinearSourceRow|null[0]
     constructor <init>(kotlin.collections/List<com.eignex.klause.ir/LinearSourceTerm>, com.eignex.klause.ir/SemanticRational? = ..., com.eignex.klause.ir/SemanticRational? = ..., com.eignex.klause.ir/LinearSourceIndicator? = ...) // com.eignex.klause.ir/LinearSourceRow.<init>|<init>(kotlin.collections.List<com.eignex.klause.ir.LinearSourceTerm>;com.eignex.klause.ir.SemanticRational?;com.eignex.klause.ir.SemanticRational?;com.eignex.klause.ir.LinearSourceIndicator?){}[0]
 
     final val indicator // com.eignex.klause.ir/LinearSourceRow.indicator|{}indicator[0]
         final fun <get-indicator>(): com.eignex.klause.ir/LinearSourceIndicator? // com.eignex.klause.ir/LinearSourceRow.indicator.<get-indicator>|<get-indicator>(){}[0]
     final val lower // com.eignex.klause.ir/LinearSourceRow.lower|{}lower[0]
         final fun <get-lower>(): com.eignex.klause.ir/SemanticRational? // com.eignex.klause.ir/LinearSourceRow.lower.<get-lower>|<get-lower>(){}[0]
-    final val terms // com.eignex.klause.ir/LinearSourceRow.terms|{}terms[0]
-        final fun <get-terms>(): kotlin.collections/List<com.eignex.klause.ir/LinearSourceTerm> // com.eignex.klause.ir/LinearSourceRow.terms.<get-terms>|<get-terms>(){}[0]
     final val upper // com.eignex.klause.ir/LinearSourceRow.upper|{}upper[0]
         final fun <get-upper>(): com.eignex.klause.ir/SemanticRational? // com.eignex.klause.ir/LinearSourceRow.upper.<get-upper>|<get-upper>(){}[0]
 }
@@ -14841,33 +14821,17 @@ final class com.eignex.klause.solver.execution/SourceFiniteOptions { // com.eign
         final fun <get-solveBudgetMillis>(): kotlin/Long? // com.eignex.klause.solver.execution/SourceFiniteOptions.solveBudgetMillis.<get-solveBudgetMillis>|<get-solveBudgetMillis>(){}[0]
 }
 
-final class com.eignex.klause.solver.objective/LinearObjective : com.eignex.klause.solver.objective/Objective { // com.eignex.klause.solver.objective/LinearObjective|null[0]
+final class com.eignex.klause.solver.objective/LinearObjective : com.eignex.klause.ir/LinearObjectiveCoefficients, com.eignex.klause.solver.objective/Objective { // com.eignex.klause.solver.objective/LinearObjective|null[0]
     constructor <init>(kotlin/LongArray = ..., kotlin/LongArray = ..., kotlin/Long = ..., kotlin/DoubleArray = ...) // com.eignex.klause.solver.objective/LinearObjective.<init>|<init>(kotlin.LongArray;kotlin.LongArray;kotlin.Long;kotlin.DoubleArray){}[0]
 
-    final val boolWeights // com.eignex.klause.solver.objective/LinearObjective.boolWeights|{}boolWeights[0]
-        final fun <get-boolWeights>(): kotlin/LongArray // com.eignex.klause.solver.objective/LinearObjective.boolWeights.<get-boolWeights>|<get-boolWeights>(){}[0]
-    final val constant // com.eignex.klause.solver.objective/LinearObjective.constant|{}constant[0]
-        final fun <get-constant>(): kotlin/Long // com.eignex.klause.solver.objective/LinearObjective.constant.<get-constant>|<get-constant>(){}[0]
-    final val intCoefficients // com.eignex.klause.solver.objective/LinearObjective.intCoefficients|{}intCoefficients[0]
-        final fun <get-intCoefficients>(): kotlin/LongArray // com.eignex.klause.solver.objective/LinearObjective.intCoefficients.<get-intCoefficients>|<get-intCoefficients>(){}[0]
-    final val realCoefficients // com.eignex.klause.solver.objective/LinearObjective.realCoefficients|{}realCoefficients[0]
-        final fun <get-realCoefficients>(): kotlin/DoubleArray // com.eignex.klause.solver.objective/LinearObjective.realCoefficients.<get-realCoefficients>|<get-realCoefficients>(){}[0]
-
-    final fun component1(): kotlin/LongArray // com.eignex.klause.solver.objective/LinearObjective.component1|component1(){}[0]
-    final fun component2(): kotlin/LongArray // com.eignex.klause.solver.objective/LinearObjective.component2|component2(){}[0]
-    final fun component3(): kotlin/Long // com.eignex.klause.solver.objective/LinearObjective.component3|component3(){}[0]
-    final fun component4(): kotlin/DoubleArray // com.eignex.klause.solver.objective/LinearObjective.component4|component4(){}[0]
     final fun copy(kotlin/LongArray = ..., kotlin/LongArray = ..., kotlin/Long = ..., kotlin/DoubleArray = ...): com.eignex.klause.solver.objective/LinearObjective // com.eignex.klause.solver.objective/LinearObjective.copy|copy(kotlin.LongArray;kotlin.LongArray;kotlin.Long;kotlin.DoubleArray){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.objective/LinearObjective.equals|equals(kotlin.Any?){}[0]
     final fun evaluate(com.eignex.klause.solution/Assignment): kotlin/Double // com.eignex.klause.solver.objective/LinearObjective.evaluate|evaluate(com.eignex.klause.solution.Assignment){}[0]
     final fun evaluate(com.eignex.klause.solution/Sample): kotlin/Double // com.eignex.klause.solver.objective/LinearObjective.evaluate|evaluate(com.eignex.klause.solution.Sample){}[0]
     final fun evaluateExact(com.eignex.klause.solution/Sample): com.eignex.util.numbers/BigFraction // com.eignex.klause.solver.objective/LinearObjective.evaluateExact|evaluateExact(com.eignex.klause.solution.Sample){}[0]
     final fun evaluateLong(com.eignex.klause.solution/Assignment): kotlin/Long // com.eignex.klause.solver.objective/LinearObjective.evaluateLong|evaluateLong(com.eignex.klause.solution.Assignment){}[0]
     final fun evaluateLong(com.eignex.klause.solution/Sample): kotlin/Long // com.eignex.klause.solver.objective/LinearObjective.evaluateLong|evaluateLong(com.eignex.klause.solution.Sample){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.solver.objective/LinearObjective.hashCode|hashCode(){}[0]
     final fun negated(): com.eignex.klause.solver.objective/LinearObjective // com.eignex.klause.solver.objective/LinearObjective.negated|negated(){}[0]
     final fun singleIntObjective(): com.eignex.klause.solver.objective/SingleIntObjective? // com.eignex.klause.solver.objective/LinearObjective.singleIntObjective|singleIntObjective(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.solver.objective/LinearObjective.toString|toString(){}[0]
 }
 
 final class com.eignex.klause.solver.objective/ObjectiveSupport { // com.eignex.klause.solver.objective/ObjectiveSupport|null[0]
@@ -17717,7 +17681,7 @@ final class com.eignex.klause.stats/ValueOrderingStats { // com.eignex.klause.st
     final fun toString(): kotlin/String // com.eignex.klause.stats/ValueOrderingStats.toString|toString(){}[0]
 }
 
-final class com.eignex.klause.theory.euf/ArrayTheoryComponent : com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.euf/ArrayTheoryComponent|null[0]
+final class com.eignex.klause.theory.euf/ArrayTheoryComponent : com.eignex.klause.solver.search/NonAssertingComponent, com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.euf/ArrayTheoryComponent|null[0]
     constructor <init>(com.eignex.klause.theory.euf/CongruenceClosureComponent, kotlin/Function3<com.eignex.klause.solver.search/SearchContext, kotlin/Int, kotlin/Int, kotlin/Int?> = ..., kotlin/Function2<kotlin/Int, kotlin/Int, kotlin/Unit>? = ...) // com.eignex.klause.theory.euf/ArrayTheoryComponent.<init>|<init>(com.eignex.klause.theory.euf.CongruenceClosureComponent;kotlin.Function3<com.eignex.klause.solver.search.SearchContext,kotlin.Int,kotlin.Int,kotlin.Int?>;kotlin.Function2<kotlin.Int,kotlin.Int,kotlin.Unit>?){}[0]
 
     final fun addSelect(kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.theory.euf/ArrayTheoryComponent.addSelect|addSelect(kotlin.Int;kotlin.Int){}[0]
@@ -17795,7 +17759,7 @@ final class com.eignex.klause.theory.euf/DatatypeTheoryComponent : com.eignex.kl
     final fun snapshotModel(): com.eignex.klause.theory.euf/DatatypeModelSnapshot // com.eignex.klause.theory.euf/DatatypeTheoryComponent.snapshotModel|snapshotModel(){}[0]
 }
 
-final class com.eignex.klause.theory.euf/EqualitySharingComponent : com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher, com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.euf/EqualitySharingComponent|null[0]
+final class com.eignex.klause.theory.euf/EqualitySharingComponent : com.eignex.klause.solver.search/NonAssertingComponent, com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher, com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.euf/EqualitySharingComponent|null[0]
     constructor <init>(com.eignex.klause.theory.euf/CongruenceClosureComponent, com.eignex.klause.theory.qflra/IncrementalLiraComponent) // com.eignex.klause.theory.euf/EqualitySharingComponent.<init>|<init>(com.eignex.klause.theory.euf.CongruenceClosureComponent;com.eignex.klause.theory.qflra.IncrementalLiraComponent){}[0]
 
     final val branchKind // com.eignex.klause.theory.euf/EqualitySharingComponent.branchKind|{}branchKind[0]
@@ -18434,6 +18398,25 @@ open class com.eignex.klause.formats/FormatException : kotlin/RuntimeException {
     constructor <init>(kotlin/String, kotlin/String, kotlin/Throwable? = ...) // com.eignex.klause.formats/FormatException.<init>|<init>(kotlin.String;kotlin.String;kotlin.Throwable?){}[0]
 }
 
+open class com.eignex.klause.ir/LinearObjectiveCoefficients { // com.eignex.klause.ir/LinearObjectiveCoefficients|null[0]
+    final val boolWeights // com.eignex.klause.ir/LinearObjectiveCoefficients.boolWeights|{}boolWeights[0]
+        final fun <get-boolWeights>(): kotlin/LongArray // com.eignex.klause.ir/LinearObjectiveCoefficients.boolWeights.<get-boolWeights>|<get-boolWeights>(){}[0]
+    final val constant // com.eignex.klause.ir/LinearObjectiveCoefficients.constant|{}constant[0]
+        final fun <get-constant>(): kotlin/Long // com.eignex.klause.ir/LinearObjectiveCoefficients.constant.<get-constant>|<get-constant>(){}[0]
+    final val intCoefficients // com.eignex.klause.ir/LinearObjectiveCoefficients.intCoefficients|{}intCoefficients[0]
+        final fun <get-intCoefficients>(): kotlin/LongArray // com.eignex.klause.ir/LinearObjectiveCoefficients.intCoefficients.<get-intCoefficients>|<get-intCoefficients>(){}[0]
+    final val realCoefficients // com.eignex.klause.ir/LinearObjectiveCoefficients.realCoefficients|{}realCoefficients[0]
+        final fun <get-realCoefficients>(): kotlin/DoubleArray // com.eignex.klause.ir/LinearObjectiveCoefficients.realCoefficients.<get-realCoefficients>|<get-realCoefficients>(){}[0]
+
+    final fun component1(): kotlin/LongArray // com.eignex.klause.ir/LinearObjectiveCoefficients.component1|component1(){}[0]
+    final fun component2(): kotlin/LongArray // com.eignex.klause.ir/LinearObjectiveCoefficients.component2|component2(){}[0]
+    final fun component3(): kotlin/Long // com.eignex.klause.ir/LinearObjectiveCoefficients.component3|component3(){}[0]
+    final fun component4(): kotlin/DoubleArray // com.eignex.klause.ir/LinearObjectiveCoefficients.component4|component4(){}[0]
+    open fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.ir/LinearObjectiveCoefficients.equals|equals(kotlin.Any?){}[0]
+    open fun hashCode(): kotlin/Int // com.eignex.klause.ir/LinearObjectiveCoefficients.hashCode|hashCode(){}[0]
+    open fun toString(): kotlin/String // com.eignex.klause.ir/LinearObjectiveCoefficients.toString|toString(){}[0]
+}
+
 open class com.eignex.klause.ir/Problem : com.eignex.klause.ir/SourceSemanticsOwner { // com.eignex.klause.ir/Problem|null[0]
     final val declaredIntDomains // com.eignex.klause.ir/Problem.declaredIntDomains|{}declaredIntDomains[0]
         final fun <get-declaredIntDomains>(): com.eignex.klause.ir/SourceIntDomains // com.eignex.klause.ir/Problem.declaredIntDomains.<get-declaredIntDomains>|<get-declaredIntDomains>(){}[0]
@@ -18549,6 +18532,11 @@ sealed class com.eignex.klause.ir/LinearForm { // com.eignex.klause.ir/LinearFor
         final val rows // com.eignex.klause.ir/LinearForm.Relaxation.rows|{}rows[0]
             final fun <get-rows>(): kotlin.collections/List<com.eignex.klause.ir/LinearRow> // com.eignex.klause.ir/LinearForm.Relaxation.rows.<get-rows>|<get-rows>(){}[0]
     }
+}
+
+sealed class com.eignex.klause.ir/LinearSourceTerms { // com.eignex.klause.ir/LinearSourceTerms|null[0]
+    final val terms // com.eignex.klause.ir/LinearSourceTerms.terms|{}terms[0]
+        final fun <get-terms>(): kotlin.collections/List<com.eignex.klause.ir/LinearSourceTerm> // com.eignex.klause.ir/LinearSourceTerms.terms.<get-terms>|<get-terms>(){}[0]
 }
 
 sealed class com.eignex.klause.solver.execution/FiniteSolveOutcome { // com.eignex.klause.solver.execution/FiniteSolveOutcome|null[0]

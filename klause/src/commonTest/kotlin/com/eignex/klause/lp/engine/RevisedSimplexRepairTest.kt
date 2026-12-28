@@ -109,7 +109,6 @@ class RevisedSimplexRepairTest {
                     assertNotNull(if (primal) it.solvePrimal() else it.solve())
                 }
 
-                assertEquals(1, factors.repairAttempts)
                 assertTrue(factors.installedPermutedUnits)
                 assertEquals(fresh.objective, result.objective, 1e-9)
                 assertTrue(result.primal.all { it >= -1e-7 })
@@ -134,8 +133,6 @@ class RevisedSimplexRepairTest {
 private class PermutingRepairSolver(private val delegate: BasisSolver, private val structuralColumns: Int) :
     BasisSolver by delegate {
     private var ordinaryAttempts = 0
-    var repairAttempts = 0
-        private set
     var installedPermutedUnits = false
         private set
 
@@ -145,7 +142,6 @@ private class PermutingRepairSolver(private val delegate: BasisSolver, private v
     }
 
     override fun refactorizeRepairing(basicIndex: IntArray, control: BasisRepairControl): BasisRepair? {
-        repairAttempts++
         val unitRows = IntArray(n) { n - it - 1 }
         val logicals = IntArray(n) { structuralColumns + unitRows[it] }
         if (!delegate.refactorize(logicals)) return null

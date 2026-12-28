@@ -474,12 +474,14 @@ class SmtGroundArraysTest {
     }
 
     @Test
-    fun `cancellation should interrupt array closure before publication`() {
+    fun `cancellation partway through array closure should withhold the reduction`() {
         val input = capture("(declare-const a (Array Bool Bool))")
+        var total = 0L
+        reduceSmtGroundArrays(input, ExecutionControl(accounting = WorkMeter { total += it }))
+        var work = 0L
+        val control = ExecutionControl(Cancellation { work > total / 2 }, WorkMeter { work += it })
 
-        assertFailsWith<PolynomialSourceInterrupted> {
-            reduceSmtGroundArrays(input, ExecutionControl(Cancellation { true }))
-        }
+        assertFailsWith<PolynomialSourceInterrupted> { reduceSmtGroundArrays(input, control) }
     }
 
     private fun source(script: String): SmtLibProblem = admitSmt(script)

@@ -128,11 +128,10 @@ internal class CompactFrontierRefutations(
         val second = bounds.second.key
         val key = if ((indexed[first]?.size ?: 0) <= (indexed[second]?.size ?: 0)) first else second
         val entry = Entry(bounds, proof, key, ++retained)
-        val bucket = indexed[key] ?: arrayListOf<Entry>().also { indexed.put(key, it) }
         entries.addLast(entry)
-        bucket += entry
-        watch(first, entry)
-        watch(second, entry)
+        indexed.append(key, entry)
+        watched.append(first, entry)
+        watched.append(second, entry)
         lifecycle.note(LearnedKind.SourceRefutation, LearnedStage.Admitted)
     }
 
@@ -258,24 +257,21 @@ internal class CompactFrontierRefutations(
 
     private fun evict() {
         val entry = entries.removeFirst()
-        val bucket = checkNotNull(indexed[entry.key])
-        bucket.removeAt(0)
-        if (bucket.isEmpty()) indexed.remove(entry.key)
-        val bounds = entry.bounds
-        unwatch(bounds.first.key)
-        unwatch(bounds.second.key)
+        indexed.removeOldest(entry.key)
+        watched.removeOldest(entry.bounds.first.key)
+        watched.removeOldest(entry.bounds.second.key)
         lifecycle.note(LearnedKind.SourceRefutation, LearnedStage.Retired)
     }
 
-    private fun watch(key: Long, entry: Entry) {
-        val bucket = watched[key] ?: arrayListOf<Entry>().also { watched.put(key, it) }
+    private fun MutableLongObjectMap<MutableList<Entry>>.append(key: Long, entry: Entry) {
+        val bucket = this[key] ?: arrayListOf<Entry>().also { put(key, it) }
         bucket += entry
     }
 
-    private fun unwatch(key: Long) {
-        val bucket = checkNotNull(watched[key])
+    private fun MutableLongObjectMap<MutableList<Entry>>.removeOldest(key: Long) {
+        val bucket = checkNotNull(this[key])
         bucket.removeAt(0)
-        if (bucket.isEmpty()) watched.remove(key)
+        if (bucket.isEmpty()) remove(key)
     }
 
     fun consumed() = lifecycle.note(LearnedKind.SourceRefutation, LearnedStage.Consumed)

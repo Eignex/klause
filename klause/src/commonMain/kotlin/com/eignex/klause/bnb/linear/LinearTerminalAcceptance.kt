@@ -5,7 +5,7 @@ import com.eignex.klause.evidence.SourceDerivation
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceEvidenceVerifier
 import com.eignex.klause.evidence.SourceProofContext
-import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.rationalBound
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.lp.optimization.withLinearAuthority
 import com.eignex.klause.result.LinearOptimizationResult
@@ -31,7 +31,7 @@ internal fun LinearOptimizationResult.verifyTerminal(
         val point = incumbent ?: return Verification.Rejected("gap completion has no incumbent")
         val exact = value ?: return Verification.Rejected("gap completion has no objective value")
         val checkedBound = bound ?: return Verification.Rejected("gap completion has no global bound")
-        val boundValue = ((checkedBound.claim as? SourceClaim.Bound)?.value as? SourceValue.Rational)?.value
+        val boundValue = checkedBound.rationalBound
             ?: return Verification.Rejected("gap completion has no rational global bound")
         val closes = gap?.closes(exact, boundValue) ?: gapTolerance
             .closesDeclaredGap(exact, boundValue, requireNotNull(scope.objective).sense)

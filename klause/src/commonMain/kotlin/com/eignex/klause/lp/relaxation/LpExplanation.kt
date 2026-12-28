@@ -1,7 +1,6 @@
 package com.eignex.klause.lp.relaxation
 
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.lp.engine.CutExpression
 import com.eignex.klause.lp.engine.CutPremise
 import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
@@ -10,12 +9,14 @@ import com.eignex.klause.lp.engine.FloatFarkasCertificate
 import com.eignex.klause.lp.engine.FloatRayColumnLookup
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpDeductionCertificate
+import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpModel
 import com.eignex.klause.lp.engine.LpRowBound
 import com.eignex.klause.lp.engine.exactBounds
 import com.eignex.klause.lp.engine.exactShift
 import com.eignex.klause.lp.engine.integerFarkasRay
 import com.eignex.klause.lp.engine.integerRayColumnCombination
+import com.eignex.klause.lp.engine.toCutPremises
 import com.eignex.klause.propagation.PremiseSink
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.util.collections.IntArrayList
@@ -74,18 +75,30 @@ internal object LpExplanation {
         return boundLiteral(CutSource(kind, varId), value, !lowerSide, side.strict, session)
     }
 
-    fun boundPremiseLits(
+    // False when the premise has no expressible CP atom.
+    private fun citeBound(
+        lits: IntArrayList,
+        seen: IntHashSet,
         relaxation: LpRelaxation,
         session: PropagationSession,
         column: Int,
         lowerSide: Boolean,
-    ): IntArray? = when (val literal = premiseLit(relaxation, session, column, lowerSide)) {
-        PREMISE_AUX -> null
-        PREMISE_NONE -> intArrayOf()
-        else -> intArrayOf(literal)
+    ): Boolean {
+        when (val literal = premiseLit(relaxation, session, column, lowerSide)) {
+            PREMISE_AUX -> return false
+            PREMISE_NONE -> Unit
+            else -> if (seen.add(literal)) lits.add(literal)
+        }
+        return true
     }
 
-    // As [boundPremiseLits], but an integer column's bound reaches [sink] as its endpoint, so no atom is allocated
+    // Whether a logical side is the one its row was stated with, which no branch or premise supports.
+    private fun LpExactState.sideIsSource(column: Int, upper: Boolean): Boolean {
+        val support = activeSide(column, upper) ?: return false
+        return support.witness < 0L && support.side.premises == null
+    }
+
+    // As [premiseLit], but an integer column's bound reaches [sink] as its endpoint, so no atom is allocated
     // until the reason is read. False when the premise has no expressible CP atom.
     fun addBoundPremise(
         relaxation: LpRelaxation,
@@ -176,8 +189,7 @@ internal object LpExplanation {
         if (!addDualRowPremiseLits(lits, seen, relaxation, cert, session, observer)) return null
         for (col in relaxation.colVarId.indices) {
             for (lowerSide in citedSides(cert, col)) {
-                val premises = boundPremiseLits(relaxation, session, col, lowerSide) ?: return null
-                for (lit in premises) if (seen.add(lit)) lits.add(lit)
+                if (!citeBound(lits, seen, relaxation, session, col, lowerSide)) return null
             }
         }
         return lits.toIntArray()
@@ -208,10 +220,8 @@ internal object LpExplanation {
                 if (side == null || side.premises != null || side != if (lower) base?.lower else base?.upper) {
                     supported = false
                 }
-            } else {
-                val premises = boundPremiseLits(relaxation, session, column, lower)
-                if (premises == null) supported = false
-                else for (literal in premises) if (seen.add(literal)) lits.add(literal)
+            } else if (!citeBound(lits, seen, relaxation, session, column, lower)) {
+                supported = false
             }
         }
         return if (supported) lits.toIntArray() else null
@@ -232,28 +242,15 @@ internal object LpExplanation {
         model.exactState?.let { state ->
             for (row in rows) {
                 val slack = model.slackCol(row)
-                val mask = cert.citedSides[slack].toInt()
-                if (mask and 1 != 0) {
-                    val support = state.activeSide(slack, upper = false) ?: return null
-                    if (support.witness >= 0L || support.side.premises != null) return null
-                }
-                if (mask and 2 != 0) {
-                    val support = state.activeSide(slack, upper = true) ?: return null
-                    if (support.witness >= 0L || support.side.premises != null) return null
+                for (lowerSide in CITED_SIDES[cert.citedSides[slack].toInt()]) {
+                    if (!state.sideIsSource(slack, !lowerSide)) return null
                 }
             }
         }
         if (!addRowPremiseLits(lits, seen, relaxation, rows, session)) return null
         for (col in relaxation.colVarId.indices) {
-            val mask = cert.citedSides[col].toInt()
-            if (mask == 0) continue
-            if (mask and 1 != 0) {
-                val premises = boundPremiseLits(relaxation, session, col, lowerSide = true) ?: return null
-                for (lit in premises) if (seen.add(lit)) lits.add(lit)
-            }
-            if (mask and 2 != 0) {
-                val premises = boundPremiseLits(relaxation, session, col, lowerSide = false) ?: return null
-                for (lit in premises) if (seen.add(lit)) lits.add(lit)
+            for (lowerSide in CITED_SIDES[cert.citedSides[col].toInt()]) {
+                if (!citeBound(lits, seen, relaxation, session, col, lowerSide)) return null
             }
         }
         return lits.toIntArray()
@@ -279,8 +276,7 @@ internal object LpExplanation {
         // A cited row's slack must rest on its unbranched source side, as for a dual certificate's rows.
         model.exactState?.let { state ->
             for (row in rows) {
-                val support = state.activeSide(model.slackCol(row), ray[row] > 0L) ?: return null
-                if (support.witness >= 0L || support.side.premises != null) return null
+                if (!state.sideIsSource(model.slackCol(row), upper = ray[row] > 0L)) return null
             }
         }
         if (!addRowPremiseLits(lits, seen, relaxation, rows, session)) return null
@@ -292,20 +288,14 @@ internal object LpExplanation {
             if (lookup != null) {
                 val mask = lookup.sides(col)
                 if (mask < 0) return null
-                if (mask and 1 != 0) {
-                    val premises = boundPremiseLits(relaxation, session, col, lowerSide = true) ?: return null
-                    for (lit in premises) if (seen.add(lit)) lits.add(lit)
-                }
-                if (mask and 2 != 0) {
-                    val premises = boundPremiseLits(relaxation, session, col, lowerSide = false) ?: return null
-                    for (lit in premises) if (seen.add(lit)) lits.add(lit)
+                for (lowerSide in CITED_SIDES[mask]) {
+                    if (!citeBound(lits, seen, relaxation, session, col, lowerSide)) return null
                 }
                 continue
             }
             val sign = rayColumnSign(model, ray, col, dot) ?: return null
             if (sign == 0) continue
-            val premises = boundPremiseLits(relaxation, session, col, lowerSide = sign < 0) ?: return null
-            for (lit in premises) if (seen.add(lit)) lits.add(lit)
+            if (!citeBound(lits, seen, relaxation, session, col, lowerSide = sign < 0)) return null
         }
         return lits.toIntArray()
     }
@@ -334,8 +324,7 @@ internal object LpExplanation {
             model.forEachInColumnD(col) { i, _ -> if (inRows.contains(i)) touches = true }
             if (!touches) continue
             for (lower in listOf(false, true)) {
-                val premises = boundPremiseLits(relaxation, session, col, lower) ?: return null
-                for (literal in premises) if (seen.add(literal)) lits.add(literal)
+                if (!citeBound(lits, seen, relaxation, session, col, lower)) return null
             }
         }
         return lits.toIntArray()
@@ -365,32 +354,10 @@ internal object LpExplanation {
                 }
                 continue
             }
-            if (model.exactState != null) {
-                val premises = model.exactState.model.row(r).premises ?: return false
-                for (bound in premises.boundEntries()) {
-                    val premise = CutPremise.Bound(
-                        CutExpression(mapOf(CutSource(CutSourceKind.INTEGER, bound.variable) to BigFraction.ONE)),
-                        bound.upper, bound.threshold.value,
-                    )
-                    if (!addSourcePremise(lits, seen, premise, session)) return false
-                }
-                for (literal in premises.literalEntries()) {
-                    if (!addSourcePremise(lits, seen, CutPremise.Literal(literal), session)) return false
-                }
-                continue
-            }
-            val prem = model.rowPremises[r] ?: return false
-            if (prem.vars.size != prem.isUpper.size || prem.vars.size != prem.thresholds.size) return false
-            for (k in prem.vars.indices) {
-                if (prem.vars[k] !in 0 until session.problem.numIntVars) return false
-                val premise = CutPremise.Bound(
-                    CutExpression(mapOf(CutSource(CutSourceKind.INTEGER, prem.vars[k]) to BigFraction.ONE)),
-                    prem.isUpper[k], BigFraction.ofLong(prem.thresholds[k]),
-                )
+            val premises = if (model.exactState != null) model.exactState.model.row(r).premises
+            else model.rowPremises[r]?.toExactOrNull()
+            for (premise in (premises ?: return false).toCutPremises()) {
                 if (!addSourcePremise(lits, seen, premise, session)) return false
-            }
-            for (bl in prem.boolLits) {
-                if (!addSourcePremise(lits, seen, CutPremise.Literal(bl), session)) return false
             }
         }
         return true
@@ -412,8 +379,7 @@ internal object LpExplanation {
             if (state != null) {
                 val column = relaxation.model.slackCol(it)
                 for (lowerSide in citedSides(cert, column)) {
-                    val support = state.activeSide(column, !lowerSide) ?: return false
-                    if (support.witness >= 0L || support.side.premises != null) return false
+                    if (!state.sideIsSource(column, !lowerSide)) return false
                 }
             }
             cert.dualNonzeroRow(it) || integralRows?.contains(it) == true
@@ -428,9 +394,8 @@ internal object LpExplanation {
         session: PropagationSession,
     ): Boolean {
         if (premise is CutPremise.Fixed) {
-            val expression = CutExpression(mapOf(premise.source to BigFraction.ONE))
-            return addSourcePremise(lits, seen, CutPremise.Bound(expression, false, premise.value), session) &&
-                addSourcePremise(lits, seen, CutPremise.Bound(expression, true, premise.value), session)
+            return addSourcePremise(lits, seen, premise.side(upper = false), session) &&
+                addSourcePremise(lits, seen, premise.side(upper = true), session)
         }
         val literal = when (premise) {
             is CutPremise.Literal -> {

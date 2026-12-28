@@ -60,25 +60,6 @@ class ConflictAnalyzerTest {
     }
 
     @Test
-    fun `a factor conflict should count its seed by arithmetic source`() {
-        for (arithmetic in listOf(false, true)) {
-            val session = if (arithmetic) {
-                PropagationSession(doublingProblem())
-                    .also { assertIs<PropagationResult.Implied>(it.pinIntAtMost(2, 7)) }
-            } else {
-                PropagationSession(clauses(2, intArrayOf(Lit.make(0, false), Lit.make(1, true)),
-                    intArrayOf(Lit.make(0, false), Lit.make(1, false))))
-            }
-
-            assertIs<PropagationResult.Unsat>(if (arithmetic) session.pinIntAtLeast(0, 2) else session.pinBool(0, true))
-
-            val counts = session.learnedLifecycle()
-            assertEquals(if (arithmetic) listOf(1L, 0L) else listOf(0L, 1L),
-                listOf(counts["learningAnalysisArithmeticSeeds"] ?: 0L, counts["learningAnalysisFactorSeeds"] ?: 0L))
-        }
-    }
-
-    @Test
     fun `a decision against an implied pin should learn nothing`() {
         for (explained in listOf(true, false)) {
             val clause = if (explained) {

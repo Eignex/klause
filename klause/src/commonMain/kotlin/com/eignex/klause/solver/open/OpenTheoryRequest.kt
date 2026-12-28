@@ -13,6 +13,7 @@ import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.plan.ComponentPlan
 import com.eignex.klause.solver.plan.ExecutionOperation
 import com.eignex.klause.solver.plan.ExecutionStrategy
+import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.componentPlan
@@ -164,6 +165,13 @@ sealed interface OpenTheoryExecution {
 internal fun TheoryParams.preparationStopReason(stop: ExecutionControl): TerminationReason =
     if (timeout() || stop.deadline()?.hasPassedNow() == true) TerminationReason.Timeout
     else TerminationReason.Cancelled
+
+// Why a run over plan ends before any engine starts, or null when one may start.
+internal fun TheoryParams.startRefusal(plan: PreparedSourcePlan, stop: ExecutionControl): TerminationReason? = when {
+    !stop() && plan.decline != PreparedPlanDecline.RESOURCE -> null
+    stop() -> preparationStopReason(stop)
+    else -> TerminationReason.BudgetExhausted
+}
 
 internal fun incompleteOpenExecution(objective: LinearObjective?, reason: TerminationReason): OpenTheoryExecution =
     if (objective == null) OpenTheoryExecution.Satisfy(OpenTheoryResult.Unknown(reason, SolveStats.EMPTY))

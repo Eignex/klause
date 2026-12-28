@@ -207,12 +207,9 @@ class BooleanProofPortfolioTest {
         BooleanProofPortfolio(pinned, scoped, listOf(1), params, probeFirst = true).use { tasks ->
             val first = tasks.open(0, ExecutionControl.Never)
             assertNull(first.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L))
-            val root = first.stats.search.rootPropagationWork.sum
             val probe = tasks.probeWork
             assertEquals(2, Lit.variable(assertNotNull(tasks.partitionLiteral)))
             assertEquals(2, tasks.size)
-            assertEquals(1, tasks.probeSegments)
-            assertEquals(1, tasks.retainedProbes)
             assertTrue(probe > 0L)
             assertEquals(probe, tasks.work)
             assertNull(first.runSlice(ExecutionControl.Never, Long.MAX_VALUE, 5000L))
@@ -221,7 +218,6 @@ class BooleanProofPortfolioTest {
 
             assertTrue(result is SolveResult.Unsat)
             assertEquals(pins, assertNotNull(result.assumptionCore).bools)
-            assertEquals(root, first.stats.search.rootPropagationWork.sum)
             assertEquals(2, tasks.completed)
             assertEquals(first.work + second.work, tasks.work)
             assertTrue(tasks.work >= probe)

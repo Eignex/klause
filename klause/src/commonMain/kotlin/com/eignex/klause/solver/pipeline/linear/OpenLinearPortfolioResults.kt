@@ -8,6 +8,7 @@ import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.rationalBound
 import com.eignex.klause.ir.OptimalityTolerance
 import com.eignex.klause.portfolio.PortfolioIncumbents
 import com.eignex.klause.portfolio.PortfolioTerminalCheck
@@ -16,6 +17,7 @@ import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.result.incompleteReason
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.Verification
 import com.eignex.klause.solver.objective.closesDeclaredGap
@@ -79,15 +81,13 @@ internal class OpenLinearPortfolioResults(
         val reason = terminal?.result?.reason ?: when {
             timeout() -> TerminationReason.Timeout
             cancellation() -> TerminationReason.Cancelled
-            result is MinimizeResult.BestFound -> result.reason
-            result is MinimizeResult.Unknown -> result.reason
-            else -> TerminationReason.BudgetExhausted
+            else -> result.incompleteReason ?: TerminationReason.BudgetExhausted
         }
         val authority = LinearOptimizationResult(original.scope, terminal?.result?.terminal, bound,
             pooled?.assignment, pooled?.objective?.source, reason, result.stats, original.semantics,
             gapClosed = terminal?.result?.gapClosed == true && pooled != null && bound != null &&
                 gapTolerance.closesDeclaredGap(pooled.objective.source,
-                    ((bound.claim as SourceClaim.Bound).value as SourceValue.Rational).value,
+                    requireNotNull(bound.rationalBound),
                     requireNotNull(original.scope.objective).sense))
         val point = pooled?.assignment?.let { OpenTheoryAssignment.Sampled(it) }
         val score = pooled?.objective?.source?.let(::minimized)
@@ -112,11 +112,10 @@ internal class OpenLinearPortfolioResults(
             if (snapshot.scope != original.scope) continue
             val candidate = snapshot.bound?.takeIf { it.scope == original.scope } ?: continue
             val claim = candidate.claim as? SourceClaim.Bound ?: continue
-            val value = (claim.value as? SourceValue.Rational)?.value ?: continue
-            val old = standing?.claim as? SourceClaim.Bound
-            val oldValue = (old?.value as? SourceValue.Rational)?.value
+            val value = candidate.rationalBound ?: continue
+            val oldValue = standing?.rationalBound
             if (oldValue == null || values.improves(oldValue, value) ||
-                (oldValue == value && claim.strict && old.strict != true)
+                (oldValue == value && claim.strict && (standing?.claim as? SourceClaim.Bound)?.strict != true)
             ) standing = candidate
         }
         return standing

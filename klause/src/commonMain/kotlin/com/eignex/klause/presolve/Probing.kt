@@ -25,7 +25,6 @@ import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.collections.LongHashSet
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.addExact
 import com.eignex.util.numbers.subExact
@@ -38,24 +37,6 @@ import kotlin.math.nextDown
 import kotlin.math.nextUp
 
 internal object Probing {
-
-    // The result when there is nothing to probe or no budget to do it with, null when probing should run.
-    private fun withoutProbing(
-        matrix: PresolveMatrix,
-        cursor: MatrixChangeCursor,
-        resume: PassResume,
-        control: ExecutionControl,
-        secondaryResume: PassResume? = null,
-    ): MatrixPassResult? {
-        if (matrix.infeasible) return MatrixPassResult(changed = false, infeasible = true)
-        if (resume.nextIndex == 0 &&
-            (secondaryResume == null || secondaryResume.nextIndex == 0) &&
-            matrix.changeLog.unchangedSince(cursor, bools = true, ints = true, reals = true)
-        ) {
-            return MatrixPassResult.UNCHANGED
-        }
-        return if (control()) MatrixPassResult.INTERRUPTED else null
-    }
 
     private fun refuted(matrix: PresolveMatrix, cursor: MatrixChangeCursor, resume: PassResume): MatrixPassResult {
         resume.clear()
@@ -72,7 +53,9 @@ internal object Probing {
         control: ExecutionControl = ExecutionControl.Never,
         resume: PassResume = PassResume(),
     ): MatrixPassResult {
-        withoutProbing(matrix, cursor, resume, control)?.let { return it }
+        matrix.resultWithoutPass(
+            cursor, control, bools = true, ints = true, reals = true, resuming = resume.nextIndex != 0,
+        )?.let { return it }
         val probe = MatrixIntervalProbe(matrix, control)
         if (!probe.hasRows) {
             if (!probe.stopped) {
@@ -124,7 +107,10 @@ internal object Probing {
         resume: PassResume = PassResume(),
         realResume: PassResume = PassResume(),
     ): MatrixPassResult {
-        withoutProbing(matrix, cursor, resume, control, realResume)?.let { return it }
+        matrix.resultWithoutPass(
+            cursor, control, bools = true, ints = true, reals = true,
+            resuming = resume.nextIndex != 0 || realResume.nextIndex != 0,
+        )?.let { return it }
 
         if (matrix.modified && !hasNonLinearCpFactor(matrix) && !hasIntDomainHoles(matrix)) {
             return probeIntervalOnMatrix(matrix, cursor, control, resume)
@@ -639,9 +625,7 @@ private class MatrixIntervalProbe(
 
     private fun compileMatrixRow(row: MatrixRow, implied: Boolean) {
         val relaxed = cols.semantics.relaxesRows(row.realCount)
-        if (!relaxed && row is MatrixRow.LongRow && !row.hasReals &&
-            !row.lowerStrict && !row.upperStrict && row.lowerDivisor == BIG_ONE && row.upperDivisor == BIG_ONE
-        ) {
+        if (!relaxed && row is MatrixRow.LongRow && !row.hasReals && row.hasPlainSides) {
             val rCols = IntArray(row.size) { k ->
                 val ref = row.refs[k]
                 if (Term.isBool(ref)) numInts + Lit.variable(Term.lit(ref)) else Term.intVar(ref)

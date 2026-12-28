@@ -12,6 +12,7 @@ import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceEvidence
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.rationalBound
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.ir.Factor
 import com.eignex.klause.ir.LinearForm
@@ -51,12 +52,12 @@ import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.neighborhood.exactNeighborhoodWorker
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.OptimalityGap
-import com.eignex.klause.solver.objective.floorDouble
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.open.linearAuthorityContext
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.source.autoArms
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.floorDouble
 import com.eignex.util.numbers.BigFraction
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
@@ -86,9 +87,9 @@ internal fun finiteNumericalCompanionEligibility(
     val declines = buildList {
         if (scenario.kind != Kind.COP || objective == null) add("canonical-objective-required")
         if (scenario.engine != EngineMix.MIXED) add("mixed-pool-required")
-        if (scenario.explicitArms || !isAutomaticCompanionArmCount(scenario) || scenario.btPool != null ||
-            scenario.lsPool != null || scenario.btEdit != null || scenario.annotationArm != null
-        ) add("explicit-finite-recipe")
+        if (scenario.explicitArms || !isAutomaticCompanionArmCount(scenario) || scenario.customArms) {
+            add("explicit-finite-recipe")
+        }
         if (problem.numIntVars == 0 || problem.numRealVars == 0 || problem.numBoolVars != 0) {
             add("integer-continuous-fragment-required")
         }
@@ -128,9 +129,9 @@ internal fun numericalJointRepairEligibility(
         if (scenario.kind != Kind.COP || objective == null) add("canonical-objective-required")
         if (scenario.engine != EngineMix.MIXED) add("mixed-pool-required")
         // An explicit recipe names its whole worker set.
-        if (scenario.explicitArms || !isAutomaticCompanionArmCount(scenario) || scenario.btPool != null ||
-            scenario.lsPool != null || scenario.btEdit != null || scenario.annotationArm != null
-        ) add("explicit-finite-recipe")
+        if (scenario.explicitArms || !isAutomaticCompanionArmCount(scenario) || scenario.customArms) {
+            add("explicit-finite-recipe")
+        }
         // Without both parts there is no residual for the LP to complete.
         if (problem.numIntVars + problem.numBoolVars == 0 || problem.numRealVars == 0) {
             add("integer-continuous-fragment-required")
@@ -358,7 +359,7 @@ internal fun finiteNumericalCompletion(result: LinearOptimizationResult, context
     // A verified relaxation proof uses the finite working coordinates and objective.
     if (result.verifyTerminal(context, cancellation, gap = gap) is Verification.Accepted) {
         if (result.gapClosed) {
-            val bound = ((requireNotNull(result.bound).claim as SourceClaim.Bound).value as SourceValue.Rational).value
+            val bound = requireNotNull(result.bound?.rationalBound)
             val proved = gap?.proved(bound) ?: bound
             val value = requireNotNull(result.value)
             return MinimizeResult.Optimal(requireNotNull(result.incumbent), value.toDouble(),

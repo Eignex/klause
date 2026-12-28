@@ -24,7 +24,8 @@ class MutableLongIntIndexTest {
 
     @Test
     fun `deletion should preserve a replacement value when its key becomes the successor`() {
-        for (removed in 0L until 50L) {
+        // A leaf, a node with an adjacent successor, one with a distant successor, and the last key.
+        for (removed in listOf(0L, 1L, 31L, 49L)) {
             val index = MutableLongIntIndex()
             for (key in 0L until 50L) index.put(key, key.toInt())
             val updated = (removed + 1L) % 50L

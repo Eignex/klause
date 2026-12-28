@@ -27,10 +27,7 @@ internal class MatrixUndoJournal(
     val savedObjective: LinearObjective?,
     val savedObjectiveOffset: Double,
     val savedRebuildSize: Int,
-    val savedSlotLogSize: Int,
-    val savedBoolColLogSize: Int,
-    val savedIntColLogSize: Int,
-    val savedRealColLogSize: Int,
+    val savedLogHead: MatrixChangeCursor,
     val savedColumnsInfeasible: Boolean,
     val savedNumBoolVars: Int,
     val savedBoolColumnsModified: Boolean,
@@ -689,12 +686,7 @@ internal class PresolveMatrix internal constructor(
             for (v in 0 until numIntVars) enqueueInt(v)
             for (r in 0 until numRealVars) enqueueReal(r)
 
-            val colWatch = MatrixChangeCursor(
-                slotPos = changeLog.slotLogSize,
-                boolColPos = changeLog.boolColLogSize,
-                intColPos = changeLog.intColLogSize,
-                realColPos = changeLog.realColLogSize,
-            )
+            val colWatch = syncedCursor()
 
             fun harvestNewlyFixed() {
                 for (b in changeLog.drainBoolCols(colWatch)) {
@@ -750,14 +742,40 @@ internal class PresolveMatrix internal constructor(
 
     fun newCursor(): MatrixChangeCursor = MatrixChangeCursor()
 
+    // A cursor for which only later changes are pending.
+    fun syncedCursor(): MatrixChangeCursor = newCursor().also { syncCursor(it) }
+
     fun syncCursor(cursor: MatrixChangeCursor) {
         changeLog.syncToHead(cursor)
     }
 
     // Whether a pass has nothing to do: its input is empty, or unchanged since `cursor`. An empty input counts as seen.
-    fun idleSince(cursor: MatrixChangeCursor, empty: Boolean, bools: Boolean = false, ints: Boolean = false): Boolean {
+    fun idleSince(
+        cursor: MatrixChangeCursor,
+        empty: Boolean,
+        bools: Boolean = false,
+        ints: Boolean = false,
+        reals: Boolean = false,
+    ): Boolean {
         if (empty) syncCursor(cursor)
-        return empty || changeLog.unchangedSince(cursor, bools, ints)
+        return empty || changeLog.unchangedSince(cursor, bools, ints, reals)
+    }
+
+    // The result of a pass that has nothing to do or no budget to do it with, null when the pass should run. A pass
+    // that is `resuming` an interrupted slice has work left even on an unchanged matrix.
+    fun resultWithoutPass(
+        cursor: MatrixChangeCursor,
+        control: ExecutionControl,
+        empty: Boolean = false,
+        bools: Boolean = false,
+        ints: Boolean = false,
+        reals: Boolean = false,
+        resuming: Boolean = false,
+    ): MatrixPassResult? = when {
+        infeasible -> MatrixPassResult(changed = false, infeasible = true)
+        !resuming && idleSince(cursor, empty, bools, ints, reals) -> MatrixPassResult.UNCHANGED
+        control() -> MatrixPassResult.INTERRUPTED
+        else -> null
     }
 
     fun drainChangedSlots(cursor: MatrixChangeCursor, control: ExecutionControl = ExecutionControl.Never): IntArray =
@@ -803,10 +821,7 @@ internal class PresolveMatrix internal constructor(
             savedObjective = objective,
             savedObjectiveOffset = objectiveOffset,
             savedRebuildSize = rebuildStack.size,
-            savedSlotLogSize = changeLog.slotLogSize,
-            savedBoolColLogSize = changeLog.boolColLogSize,
-            savedIntColLogSize = changeLog.intColLogSize,
-            savedRealColLogSize = changeLog.realColLogSize,
+            savedLogHead = syncedCursor(),
             savedColumnsInfeasible = columns.infeasible,
             savedNumBoolVars = columns.numBoolVars,
             savedBoolColumnsModified = columns.boolColumnsModified,
@@ -877,12 +892,7 @@ internal class PresolveMatrix internal constructor(
         while (rebuildStack.size > journal.savedRebuildSize) {
             rebuildStack.removeAt(rebuildStack.size - 1)
         }
-        changeLog.truncate(
-            journal.savedSlotLogSize,
-            journal.savedBoolColLogSize,
-            journal.savedIntColLogSize,
-            journal.savedRealColLogSize,
-        )
+        changeLog.truncate(journal.savedLogHead)
         if (columns.numBoolVars > journal.savedNumBoolVars) {
             occurrences.shrinkBoolVars(journal.savedNumBoolVars)
             changeLog.shrinkBoolVars(journal.savedNumBoolVars)

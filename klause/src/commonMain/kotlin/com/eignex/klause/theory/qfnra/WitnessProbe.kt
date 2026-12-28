@@ -20,6 +20,13 @@ internal fun PolynomialArithmetic.chargeSteps(units: Long) {
     }
 }
 
+// A point of one cell of the line cut at [roots]. Odd cells are the roots, even ones the open intervals around them.
+internal fun AlgebraicArithmetic.cellSample(roots: List<AlgebraicReal>, cell: Int): AlgebraicReal {
+    val root = cell / 2
+    return if (cell and 1 != 0) roots[root]
+    else rational(sampleBetween(roots.getOrNull(root - 1), roots.getOrNull(root)))
+}
+
 internal fun probeInequalityWitness(
     guides: List<PolynomialAtom>,
     realCount: Int,
@@ -61,10 +68,7 @@ internal fun probeInequalityWitness(
                 var bestScore = -1
                 for (cell in 0..2 * roots.size) {
                     if (probe.exhausted) return null
-                    val root = cell / 2
-                    val coordinate = if (cell and 1 != 0) roots[root] else algebraic.rational(
-                        algebraic.sampleBetween(roots.getOrNull(root - 1), roots.getOrNull(root)),
-                    )
+                    val coordinate = algebraic.cellSample(roots, cell)
                     repeat(realCount + 1) { arithmetic.step() }
                     val proposed = LinkedHashMap(point)
                     proposed[variable] = coordinate
@@ -107,6 +111,8 @@ internal class WitnessProbe(
     private var admittedTerms: Triple<List<PolynomialAtom>, List<Int>, List<List<PolynomialTerm>>>? = null
     private var coupledTerms: List<List<PolynomialTerm>>? = null
     val exhausted: Boolean get() = proposals == MAX_WITNESS_PROPOSALS
+    private val halfSpent: Boolean
+        get() = queries >= MAX_WITNESS_AXES / 2 || proposals >= MAX_WITNESS_PROPOSALS / 2
 
     fun probeWitness(
         realCount: Int,
@@ -161,7 +167,7 @@ internal class WitnessProbe(
                     arithmetic.step()
                     fixed[id] ?: BigFraction.ZERO
                 }
-                candidate(point.mapIndexed { id, value -> id to algebraic.rational(value) }.toMap())?.let { return it }
+                candidate(point)?.let { return it }
                 repeat(2 * guideIndices.size + 1) { arithmetic.step() }
                 val guideTermCounts = guideIndices.map { index ->
                     arithmetic.step()
@@ -202,11 +208,7 @@ internal class WitnessProbe(
                     }
                 }?.let { return it }
             }
-            if (nonlinear && conjunctive != null && conjunctive.none {
-                    arithmetic.step()
-                    it.relation == PolynomialRelation.EQ && !it.polynomial.isZero
-                }
-            ) {
+            if (nonlinear && conjunctive != null && inequalitiesOnly(conjunctive)) {
                 return probeInequalityWitness(
                     conjunctive, realCount, arithmetic, algebraic, fixed, terms, termCounts, this,
                 )
@@ -269,6 +271,11 @@ internal class WitnessProbe(
             admittedTerms = null
             coupledTerms = null
         }
+    }
+
+    private fun inequalitiesOnly(atoms: List<PolynomialAtom>): Boolean = atoms.none {
+        arithmetic.step()
+        it.relation == PolynomialRelation.EQ && !it.polynomial.isZero
     }
 
     private fun definitionWitness(
@@ -346,7 +353,7 @@ internal class WitnessProbe(
             for (variable in atom.polynomial.variables) {
                 arithmetic.step()
                 if (variable in fixed) continue
-                if (queries >= MAX_WITNESS_AXES / 2 || proposals >= MAX_WITNESS_PROPOSALS / 2) return null
+                if (halfSpent) return null
                 queries++
                 val axis = plan.axis(atom.polynomial, variable) ?: return null
                 if (axis.isZero || axis.degree <= 0) continue
@@ -382,6 +389,9 @@ internal class WitnessProbe(
         }
         return null
     }
+
+    private fun candidate(point: List<BigFraction>): QfNraAssignment? =
+        candidate(point.mapIndexed { id, value -> id to algebraic.rational(value) }.toMap())
 
     fun candidate(point: Map<Int, AlgebraicReal>): QfNraAssignment? = candidate(point, null)
 
@@ -499,11 +509,7 @@ internal class WitnessProbe(
                     }
                 if (complete) coupledTerms = captured.third
             }
-            if (atomIndices != null && atoms.none {
-                    arithmetic.step()
-                    it.relation == PolynomialRelation.EQ && !it.polynomial.isZero
-                }
-            ) {
+            if (atomIndices != null && inequalitiesOnly(atoms)) {
                 require(atomIndices.size == atoms.size)
                 for (index in atomIndices) {
                     arithmetic.step()
@@ -533,7 +539,7 @@ internal class WitnessProbe(
         fixed: Map<Int, BigFraction>,
         atomTermCounts: List<Int>?,
     ): QfNraAssignment? {
-        if (queries >= MAX_WITNESS_AXES / 2 || proposals >= MAX_WITNESS_PROPOSALS / 2) return null
+        if (halfSpent) return null
         val active = LinkedHashSet<Int>()
         val groups = LinkedHashSet<List<Int>>()
         val affine = ArrayList<Polynomial>()
@@ -576,11 +582,7 @@ internal class WitnessProbe(
             arithmetic.step()
             it !in pivots
         }
-        val scaled = if (queries == 0 && atomTermCounts != null && affine.isEmpty() && atoms.none {
-                arithmetic.step()
-                it.relation == PolynomialRelation.EQ && !it.polynomial.isZero
-            }
-        ) try {
+        val scaled = if (queries == 0 && atomTermCounts != null && affine.isEmpty() && inequalitiesOnly(atoms)) try {
             work?.let {
                 it.dyadicAttempts += minOf(1L, Long.MAX_VALUE - it.dyadicAttempts)
                 it.dyadicPreExtraction = true
@@ -605,7 +607,7 @@ internal class WitnessProbe(
         val guides = coupledGuides(atoms)
         val seen = ArrayList<Pair<List<BigFraction>, List<BigFraction>>>()
         fun offer(center: Int, group: List<Int>, alternating: Boolean): QfNraAssignment? {
-            if (queries >= MAX_WITNESS_AXES / 2 || proposals >= MAX_WITNESS_PROPOSALS / 2) return null
+            if (halfSpent) return null
             val base = bases[center] ?: return null
             val direction = coupledDirection(seed.size, group, alternating, variables, rows, pivots, free)
                 ?: return null
@@ -613,18 +615,18 @@ internal class WitnessProbe(
         }
         bases[0]?.let { base ->
             if (proposals >= MAX_WITNESS_PROPOSALS / 2) return null
-            candidate(base.mapIndexed { id, value -> id to algebraic.rational(value) }.toMap())?.let { return it }
+            candidate(base)?.let { return it }
         }
         offer(0, variables, true)?.let { return it }
         for (group in groups) {
-            if (queries >= MAX_WITNESS_AXES / 2 || proposals >= MAX_WITNESS_PROPOSALS / 2) return null
+            if (halfSpent) return null
             val previous = seen.size
             offer(0, group, false)?.let { return it }
             if (seen.size > previous) break
         }
         if (rows.isNotEmpty()) bases[1]?.let { base ->
             if (proposals >= MAX_WITNESS_PROPOSALS / 2) return null
-            candidate(base.mapIndexed { id, value -> id to algebraic.rational(value) }.toMap())?.let { return it }
+            candidate(base)?.let { return it }
         }
         offer(1, variables, false)?.let { return it }
         offer(0, variables, false)?.let { return it }
@@ -635,7 +637,7 @@ internal class WitnessProbe(
         for (group in orderedGroups) {
             for (alternating in listOf(false, true)) {
                 for (center in bases.indices) {
-                    if (queries >= MAX_WITNESS_AXES / 2 || proposals >= MAX_WITNESS_PROPOSALS / 2) return null
+                    if (halfSpent) return null
                     offer(center, group, alternating)?.let { return it }
                 }
             }
@@ -652,18 +654,29 @@ internal class WitnessProbe(
     ): List<BigFraction>? {
         val base = seed.toMutableList()
         for ((index, row) in rows.withIndex()) {
-            var value = row.last()
-            for (column in free) {
-                arithmetic.step()
-                val product = row[column] * base[variables[column]]
-                if (!arithmetic.admitsWitnessFraction(product)) return null
-                arithmetic.step()
-                value -= product
-                if (!arithmetic.admitsWitnessFraction(value)) return null
-            }
-            base[variables[pivots[index]]] = value
+            base[variables[pivots[index]]] = pivotValue(row.last(), row, variables, free, base) ?: return null
         }
         return base.takeIf { it.all(arithmetic::admitsWitnessFraction) }
+    }
+
+    // The coordinate a reduced affine row fixes once the free coordinates of [point] are chosen.
+    private fun pivotValue(
+        constant: BigFraction,
+        row: Array<BigFraction>,
+        variables: List<Int>,
+        free: List<Int>,
+        point: List<BigFraction>,
+    ): BigFraction? {
+        var value = constant
+        for (column in free) {
+            arithmetic.step()
+            val product = row[column] * point[variables[column]]
+            if (!arithmetic.admitsWitnessFraction(product)) return null
+            arithmetic.step()
+            value -= product
+            if (!arithmetic.admitsWitnessFraction(value)) return null
+        }
+        return value
     }
 
     private fun coupledDirection(
@@ -688,16 +701,8 @@ internal class WitnessProbe(
             }
         }
         for ((index, row) in rows.withIndex()) {
-            var value = BigFraction.ZERO
-            for (column in free) {
-                arithmetic.step()
-                val product = row[column] * direction[variables[column]]
-                if (!arithmetic.admitsWitnessFraction(product)) return null
-                arithmetic.step()
-                value -= product
-                if (!arithmetic.admitsWitnessFraction(value)) return null
-            }
-            direction[variables[pivots[index]]] = value
+            direction[variables[pivots[index]]] =
+                pivotValue(BigFraction.ZERO, row, variables, free, direction) ?: return null
         }
         return direction.takeIf {
             it.count { value ->
@@ -822,6 +827,11 @@ internal class WitnessProbe(
         }
     }
 
+    private fun List<Polynomial>.holds(polynomial: Polynomial): Boolean = any {
+        chargeWitnessPolynomial(it)
+        it == polynomial
+    }
+
     private fun coupledLine(
         atoms: List<PolynomialAtom>,
         base: List<BigFraction>,
@@ -867,11 +877,7 @@ internal class WitnessProbe(
                 }
                 chargeWitnessPolynomial(residual)
                 if (residual.isZero || residual.degree(parameter) <= 0) continue
-                if (seen.any {
-                        chargeWitnessPolynomial(it)
-                        it == residual
-                    }
-                ) continue
+                if (seen.holds(residual)) continue
                 seen.add(residual)
                 for (root in roots(residual, parameter, emptyMap()) ?: return null) {
                     arithmetic.step()
@@ -885,11 +891,7 @@ internal class WitnessProbe(
         val line = AffineLineEvaluation(base, direction, algebraic)
         for (cell in coupledCells(roots)) {
             if (proposals >= proposalEnd) return null
-            val root = cell / 2
-            val sample = if (cell and 1 != 0) roots[root] else algebraic.rational(
-                algebraic.sampleBetween(roots.getOrNull(root - 1), roots.getOrNull(root)),
-            )
-            candidate(line.at(sample))?.let { return it }
+            candidate(line.at(algebraic.cellSample(roots, cell)))?.let { return it }
         }
         return null
     }
@@ -933,11 +935,7 @@ internal class WitnessProbe(
             repeat(termCount + 1) { arithmetic.step() }
             if (atom.polynomial.degree(variable) > MAX_WITNESS_DEGREE) continue
             chargeWitnessPolynomial(atom.polynomial)
-            if (seen.any {
-                    chargeWitnessPolynomial(it)
-                    it == atom.polynomial
-                }
-            ) continue
+            if (seen.holds(atom.polynomial)) continue
             val roots = roots(atom.polynomial, variable, point) ?: return null
             arithmetic.step()
             seen.add(atom.polynomial)

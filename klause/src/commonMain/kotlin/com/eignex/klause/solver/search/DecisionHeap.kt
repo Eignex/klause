@@ -13,6 +13,10 @@ internal class DecisionHeap(
 ) {
     private var boolCount: Int = boolCount
 
+    // Most recently popped open Boolean when keepBooleans is false, so an uncommitted pick is restored before the
+    // next pick without rescanning every slot.
+    private var lastPickedBool: Int = -1
+
     fun slotOfBool(id: Int): Int = if (id in firstBool until firstBool + boolCount) id - firstBool else -1
 
     fun slotOfInt(id: Int): Int = if (id in 0 until intCount) boolCount + id else -1
@@ -26,6 +30,7 @@ internal class DecisionHeap(
     }
 
     fun restoreAll() {
+        lastPickedBool = -1
         for (slot in 0 until boolCount + intCount) heap.restore(slot)
     }
 
@@ -39,7 +44,9 @@ internal class DecisionHeap(
     fun offerInt(id: Int) = offerSlot(slotOfInt(id))
 
     private fun offerSlot(slot: Int) {
-        if (slot >= 0) heap.restore(slot)
+        if (slot < 0) return
+        if (slot == lastPickedBool) lastPickedBool = -1
+        heap.restore(slot)
     }
 
     fun raiseBool(id: Int, amount: Double) = raise(slotOfBool(id), amount)
@@ -59,16 +66,24 @@ internal class DecisionHeap(
 
     // The open variable with the highest score, or null when nothing in this tier needs a decision. A picked integer
     // stays in the heap, because its branch may only narrow the domain and no backtrack would offer it again.
-    // A picked Boolean leaves it unless [keepBooleans].
-    fun pick(state: BranchingState, keepBooleans: Boolean): VarRef? {
+    // A picked Boolean leaves it unless [keepBooleans]. With [allowRefill] false, an empty heap returns null without
+    // rescanning every slot so multi-tier callers can skip drained tiers and refill only before reporting a leaf.
+    fun pick(state: BranchingState, keepBooleans: Boolean, allowRefill: Boolean = true): VarRef? {
+        val pending = lastPickedBool
+        if (pending >= 0) {
+            if (!heap.contains(pending) && state.needsBoolDecision(firstBool + pending)) {
+                heap.restore(pending)
+            }
+            lastPickedBool = -1
+        }
         do {
             while (heap.size > 0) {
                 val slot = heap.extractMax()
                 val variable = openVariable(slot, state) ?: continue
-                if (keepBooleans || slot >= boolCount) heap.restore(slot)
+                if (keepBooleans || slot >= boolCount) heap.restore(slot) else lastPickedBool = slot
                 return variable
             }
-        } while (refill(state))
+        } while (allowRefill && refill(state))
         return null
     }
 
@@ -97,7 +112,9 @@ internal class DecisionHeap(
             val score = heap.keyOf(slot)
             if (heap.contains(slot)) copy.insert(slot, score) else if (score > 0.0) copy.updateKey(slot, score)
         }
-        return DecisionHeap(copy, firstBool, boolCount, 0, owner)
+        return DecisionHeap(copy, firstBool, boolCount, 0, owner).also {
+            it.lastPickedBool = lastPickedBool
+        }
     }
 
     companion object {

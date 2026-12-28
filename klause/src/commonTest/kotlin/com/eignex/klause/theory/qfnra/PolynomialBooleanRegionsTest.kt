@@ -153,15 +153,13 @@ class PolynomialBooleanRegionsTest {
         )
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val progress = PolynomialQueryProgress()
         val conflicts = ArrayList<List<PolynomialAtom>>()
 
-        val regions = formula.booleanRegions(arithmetic, progress) { conflicts.add(it) }
+        val regions = formula.booleanRegions(arithmetic) { conflicts.add(it) }
             .asSequence().filterNotNull().toList()
 
         assertTrue(regions.isNotEmpty())
         assertTrue(regions.all { it.bools.getValue(0) && it.atoms.isEmpty() })
-        assertEquals(1L, progress.partialConflicts)
         assertEquals(mapOf(PolynomialRelation.GT to 2, PolynomialRelation.LT to 1),
             conflicts.single().groupingBy { it.relation }.eachCount())
     }
@@ -174,15 +172,13 @@ class PolynomialBooleanRegionsTest {
         )
         val arithmetic = PolynomialArithmetic()
         val formula = PolynomialFormula.normalize(source.formula, arithmetic)
-        val progress = PolynomialQueryProgress()
-        val original = formula.booleanRegions(arithmetic, progress).asSequence().filterNotNull().toList()
+        val original = formula.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
         val replacement = formula.withAtoms(formula.atoms.map { atom ->
             if (atom.relation == PolynomialRelation.LT) atom.copy(relation = PolynomialRelation.GT) else atom
         }, arithmetic)
 
         val regions = replacement.booleanRegions(arithmetic).asSequence().filterNotNull().toList()
 
-        assertEquals(1L, progress.partialConflicts)
         assertTrue(original.all { it.atoms.isEmpty() && it.bools.getValue(0) })
         assertTrue(regions.any { it.atoms.isNotEmpty() })
         assertTrue(regions.any { it.bools[0] == true })
@@ -332,13 +328,14 @@ class PolynomialBooleanRegionsTest {
                 "(assert (or (and (not b) (= (+ (* x0 x0) (* x1 x1)) 1) (= (* x0 x1) 1)) (and b (= x0 3))))",
         )
 
-        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+        val params = QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0))
 
-        val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
+        val refused = source.solve(params, PolynomialCondition(bools = mapOf(0 to false)))
+        val witness = source.satisfyingAssignment(params)
+
+        assertEquals(PolynomialResource.MATRIX_CELLS, assertIs<QfNraResult.Unknown>(refused).resource)
         assertTrue(witness.boolValue(0))
         assertEquals(BigFraction.ofLong(3), witness.realValue(0).rational)
-        assertEquals(1L, result.stats.booleanTheoryResourceRefusals)
-        assertEquals(PolynomialResource.MATRIX_CELLS, result.stats.lastBooleanTheoryResource)
     }
 
     @Test
@@ -390,7 +387,6 @@ class PolynomialBooleanRegionsTest {
             assertEquals(33, witness.realCount)
             assertEquals(65, witness.boolCount)
             assertEquals(truth, witness.boolValue(0))
-            assertTrue(result.stats.liftedCells > 0)
         }
     }
 
@@ -463,9 +459,13 @@ class PolynomialBooleanRegionsTest {
             "(declare-const b Bool) (declare-const x Real) (assert (and b (or b (= (* x x) 2))))",
         )
         val normalized = PolynomialFormula.normalize(source.formula, PolynomialArithmetic())
-        val stopped = PolynomialArithmetic(ExecutionControl { true })
+        var charged = 0L
+        var limit = Long.MAX_VALUE
+        val arithmetic = PolynomialArithmetic(ExecutionControl({ charged >= limit }, WorkMeter { charged += it }))
+        assertTrue(normalized.booleanRegions(arithmetic).asSequence().filterNotNull().any())
+        limit = charged + charged / 2
 
-        assertFailsWith<PolynomialInterrupted> { normalized.booleanRegions(stopped).hasNext() }
+        assertFailsWith<PolynomialInterrupted> { normalized.booleanRegions(arithmetic).asSequence().toList() }
     }
 
     @Test

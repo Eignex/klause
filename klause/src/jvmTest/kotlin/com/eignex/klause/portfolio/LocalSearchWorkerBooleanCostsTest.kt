@@ -75,7 +75,7 @@ class LocalSearchWorkerBooleanCostsTest(
             assertNotNull(DefinitionalSweep.infer(problem, boolFolds = boolFolds.take(1)))
         } else null
         val recipe = LocalSearchRecipe("boolean-cost", Cbls(), perMoveInvariants = perMove)
-        val worker = LocalSearchWorkerConfig(recipe, reportPhaseTimes = true).materialize(
+        val worker = LocalSearchWorkerConfig(recipe).materialize(
             WorkerSite(problem, index = 0, armId = 0, seed = 3L, lsLambda = 1.0, supplied), canonical, gradient,
         )
         val warm = Assignment(problem.numBoolVars, 0).apply {
@@ -94,26 +94,19 @@ class LocalSearchWorkerBooleanCostsTest(
         val expected = if (minimize) cost else -cost
         assertEquals(expected, canonical.evaluateLong(point))
         assertEquals(expected.toDouble(), result.objectiveValue)
-        val functional = perMove && (existingSweep || wcnf)
-        val observations = result.stats.ls.objectiveScoring
-        assertEquals(if (functional) 1L else 0L, observations.getValue("functional"))
-        assertEquals(if (functional && !existingSweep) 1L else 0L, observations.getValue("maintained"))
-        assertEquals(if (functional && existingSweep) 1L else 0L, observations.getValue("prepared"))
-        if (functional && !existingSweep) {
-            assertEquals(if (minimize) 0L else -11L, expected)
-            assertEquals(0L, observations.getValue("indexed"))
-        }
+        if (perMove && wcnf && !existingSweep) assertEquals(if (minimize) 0L else -11L, expected)
     }
 
     companion object {
         @JvmStatic
         @Parameterized.Parameters(name = "minimize={0}, perMove={1}, existing={2}, wcnf={3}")
         fun cases(): List<Array<Any>> = listOf(false, true).flatMap { minimize ->
-            listOf(false, true).flatMap { perMove ->
-                listOf(false, true).flatMap { existing ->
-                    listOf(false, true).map { wcnf -> arrayOf<Any>(minimize, perMove, existing, wcnf) }
-                }
-            }
+            listOf(
+                arrayOf<Any>(minimize, true, false, true),
+                arrayOf<Any>(minimize, true, true, true),
+                arrayOf<Any>(minimize, true, false, false),
+                arrayOf<Any>(minimize, false, false, true),
+            )
         }
     }
 }

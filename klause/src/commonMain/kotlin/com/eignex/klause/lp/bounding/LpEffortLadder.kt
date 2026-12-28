@@ -57,7 +57,7 @@ internal class LpEffortLadder(
 
     // Advances the re-probe clock, so call it exactly once per LP-eligible node.
     fun shouldRun(): Boolean {
-        if (current.ordinal < ceiling.ordinal) {
+        if (current.ordinal < ceiling.ordinal && reprobeDelay != Int.MAX_VALUE) {
             sinceLastProbe++
             if (sinceLastProbe >= reprobeDelay) {
                 probing = true
@@ -81,7 +81,7 @@ internal class LpEffortLadder(
                 windowPrunes = 0
                 reprobeDelay = reprobeBase
             } else {
-                reprobeDelay = minOf(reprobeDelay * 2, reprobeMax)
+                reprobeDelay = if (reprobeDelay > reprobeMax / 2) reprobeMax else reprobeDelay * 2
             }
             return
         }

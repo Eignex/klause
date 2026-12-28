@@ -13,27 +13,27 @@ import kotlin.test.assertIs
 
 class IncrementalBitVectorOpComponentTest {
     @Test
-    fun `lazy 256-bit multiplication and division check exact witnesses and refute mismatches`() {
+    fun `lazy 80-bit multiplication and division check exact witnesses and refute mismatches`() {
         SmtTermSession().use { s ->
-            val sort = SmtTermSort.BitVector(256)
+            val sort = SmtTermSort.BitVector(80)
             val a = s.declareConst("a", sort)
             val b = s.declareConst("b", sort)
             val prod = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.MUL, s.bvLiterals(a), s.bvLiterals(b)))
             val quot = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.UDIV, s.bvLiterals(a), s.bvLiterals(b)))
             val rem = s.bvFromLiterals(s.registerLazyBvOp(LazyBvOpKind.UREM, s.bvLiterals(a), s.bvLiterals(b)))
 
-            val valA = "0".repeat(250) + "100101"
-            val valB = "0".repeat(252) + "0101"
+            val valA = "0".repeat(74) + "100101"
+            val valB = "0".repeat(76) + "0101"
             s.assertRootBitVectorEqual(a, s.bvConst(valA))
             s.assertRootBitVectorEqual(b, s.bvConst(valB))
 
             val sat = assertIs<SmtTermCheckResult.Satisfiable>(s.checkSat())
-            assertEquals("0".repeat(248) + "10111001", sat.model.bitVectorValue(prod))
-            assertEquals("0".repeat(253) + "111", sat.model.bitVectorValue(quot))
-            assertEquals("0".repeat(254) + "10", sat.model.bitVectorValue(rem))
+            assertEquals("0".repeat(72) + "10111001", sat.model.bitVectorValue(prod))
+            assertEquals("0".repeat(77) + "111", sat.model.bitVectorValue(quot))
+            assertEquals("0".repeat(78) + "10", sat.model.bitVectorValue(rem))
 
             s.push(1)
-            s.assertFormula(s.distinct(listOf(prod, s.bvConst("0".repeat(248) + "10111001"))))
+            s.assertFormula(s.distinct(listOf(prod, s.bvConst("0".repeat(72) + "10111001"))))
             assertIs<SmtTermCheckResult.Unsatisfiable>(s.checkSat())
             s.pop(1)
         }

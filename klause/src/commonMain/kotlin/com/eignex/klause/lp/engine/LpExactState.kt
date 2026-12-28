@@ -725,8 +725,22 @@ internal class LpExactState private constructor(
         if (!ensureMatrixProjection(meter)) return null
         val matrix = projection ?: return null
         val projected = projectVectors(meter) ?: return null
-        val scalars = if (copyVectors) projected.ownedCopy(model, meter) else projected
-        val layout = scalars.layout
+        return if (copyVectors) {
+            buildOwnedWorkingModel(matrix, projected, meter)
+        } else {
+            buildSharedWorkingModel(matrix, projected, meter)
+        }
+    }
+
+    private fun buildOwnedWorkingModel(
+        matrix: LpMatrixProjection,
+        projected: LpVectorProjection,
+        meter: LpProjectionMeter,
+    ): LpModel {
+        meter.reserveVectors(model)
+        val layout = LpProjectionLayout(model)
+        val hasUpper = projected.hasUpper.toBooleanArray()
+        val hasLower = projected.hasLower.toBooleanArray()
         meter.reserve(1L, 512L, matrix = false)
         return LpModel(
             n = model.n,
@@ -735,21 +749,71 @@ internal class LpExactState private constructor(
             rhs = layout.rhs,
             cost = layout.cost,
             upper = layout.upper,
-            hasUpper = scalars.hasUpper,
+            hasUpper = hasUpper,
             loShift = layout.origins,
             objConstant = 0L,
             sense = model.objective.sense,
             tag = layout.tag,
             lower = layout.lower,
-            hasLower = scalars.hasLower,
+            hasLower = hasLower,
             rowGlobal = layout.rowGlobal,
             rowStrict = layout.rowStrict,
             rowPremises = layout.rowPremises,
             colContinuous = layout.continuous,
             doubleView = LpDoubleView(
-                matrix.colPtr, matrix.rowIdx, matrix.values, scalars.rhs, scalars.cost,
-                scalars.upper, scalars.hasUpper, scalars.constant, scalars.origins,
-                lower = scalars.lower, hasLower = scalars.hasLower,
+                matrix.colPtr,
+                matrix.rowIdx,
+                matrix.values,
+                projected.rhs.copyOf(),
+                projected.cost.toDoubleArray(),
+                projected.upper.toDoubleArray(),
+                hasUpper,
+                projected.constant,
+                projected.origins.copyOf(),
+                lower = projected.lower.toDoubleArray(),
+                hasLower = hasLower,
+            ),
+            exactState = this,
+        )
+    }
+
+    private fun buildSharedWorkingModel(
+        matrix: LpMatrixProjection,
+        projected: LpVectorProjection,
+        meter: LpProjectionMeter,
+    ): LpModel {
+        val layout = projected.layout
+        meter.reserve(1L, 512L, matrix = false)
+        return LpModel(
+            n = model.n,
+            m = model.m,
+            csc = matrix.csc,
+            rhs = layout.rhs,
+            cost = layout.cost,
+            upper = layout.upper,
+            hasUpper = layout.hasUpper,
+            loShift = layout.origins,
+            objConstant = 0L,
+            sense = model.objective.sense,
+            tag = layout.tag,
+            lower = layout.lower,
+            hasLower = layout.hasLower,
+            rowGlobal = layout.rowGlobal,
+            rowStrict = layout.rowStrict,
+            rowPremises = layout.rowPremises,
+            colContinuous = layout.continuous,
+            doubleView = LpDoubleView.shared(
+                colPtr = matrix.colPtr,
+                rowIdx = matrix.rowIdx,
+                colVal = matrix.values,
+                rhs = projected.rhs,
+                cost = projected.cost,
+                lower = projected.lower,
+                hasLower = projected.hasLower,
+                upper = projected.upper,
+                hasUpper = projected.hasUpper,
+                objConstant = projected.constant,
+                loShift = projected.origins,
             ),
             exactState = this,
         )
@@ -783,11 +847,11 @@ internal class LpExactState private constructor(
         meter.poll()
         return LpVectorProjection(
             rhs,
-            costs,
-            lowers,
-            hasLower,
-            uppers,
-            hasUpper,
+            LpDoubleVector.fromOwned(costs),
+            LpDoubleVector.fromOwned(lowers),
+            LpBitVector.of(hasLower),
+            LpDoubleVector.fromOwned(uppers),
+            LpBitVector.of(hasUpper),
             constant,
             origins,
             LpProjectionLayout(model),
@@ -964,7 +1028,9 @@ private class LpProjectionLayout(model: ExactLpModel) {
     val rhs = LongArray(model.m)
     val cost = LongArray(model.numVars)
     val lower = LongArray(model.numVars)
+    val hasLower = BooleanArray(model.numVars)
     val upper = LongArray(model.numVars)
+    val hasUpper = BooleanArray(model.numVars)
     val origins = LongArray(model.n)
     val tag = IntArray(model.n) { model.column(it).tag }
     val rowGlobal = BooleanArray(model.m) { model.row(it).global }
@@ -977,28 +1043,46 @@ private class LpProjectionNonzero(
     val rhs: IntArray,
     val costs: IntArray,
     val origins: IntArray,
-    val bounds: IntArray,
+    val lowerBounds: LpBitVector,
+    val upperBounds: LpBitVector,
 ) {
     constructor(model: ExactLpModel) : this(
         (0 until model.m).filter { !model.rhs(it).value.isZero }.toIntArray(),
         (0 until model.numVars).filter { !model.objective.cost(it).value.isZero }.toIntArray(),
         (0 until model.n).filter { !model.column(it).origin.value.isZero }.toIntArray(),
-        IntArray(model.numVars) { boundMask(model.column(it).bounds) },
+        LpBitVector.build(model.numVars) { model.column(it).bounds.lower?.number?.value?.isZero == false },
+        LpBitVector.build(model.numVars) { model.column(it).bounds.upper?.number?.value?.isZero == false },
     )
 
     fun withBounds(model: ExactLpModel, columns: IntArray, meter: LpProjectionMeter): LpProjectionNonzero {
-        var next = bounds
-        for (column in columns) {
-            meter.poll()
-            val mask = boundMask(model.column(column).bounds)
-            if (mask == bounds[column]) continue
-            if (next === bounds) {
-                meter.reserve(bounds.size.toLong(), bounds.size * 4L, matrix = false)
-                next = bounds.copyOf()
-            }
-            next[column] = mask
+        if (columns.isEmpty()) return this
+        val reserve: (Int, Int) -> Unit = { leafEntries, spineRefs ->
+            val entries = leafEntries.toLong() + spineRefs
+            meter.reserve(entries, entries * 8L, matrix = false)
         }
-        return LpProjectionNonzero(rhs, costs, origins, next)
+        val nextLower: LpBitVector
+        val nextUpper: LpBitVector
+        if (columns.size == 1) {
+            meter.poll()
+            val column = columns[0]
+            val bounds = model.column(column).bounds
+            nextLower = lowerBounds.with(column, bounds.lower?.number?.value?.isZero == false, reserve)
+            nextUpper = upperBounds.with(column, bounds.upper?.number?.value?.isZero == false, reserve)
+        } else {
+            val count = columns.size
+            val lowers = BooleanArray(count)
+            val uppers = BooleanArray(count)
+            for (pos in 0 until count) {
+                meter.poll()
+                val bounds = model.column(columns[pos]).bounds
+                lowers[pos] = bounds.lower?.number?.value?.isZero == false
+                uppers[pos] = bounds.upper?.number?.value?.isZero == false
+            }
+            nextLower = lowerBounds.withSorted(columns, lowers, reserve)
+            nextUpper = upperBounds.withSorted(columns, uppers, reserve)
+        }
+        if (nextLower === lowerBounds && nextUpper === upperBounds) return this
+        return LpProjectionNonzero(rhs, costs, origins, nextLower, nextUpper)
     }
 
     fun withCosts(model: ExactLpModel, columns: IntArray, meter: LpProjectionMeter): LpProjectionNonzero {
@@ -1029,24 +1113,19 @@ private class LpProjectionNonzero(
                 next[position++] = costs[old++]
             }
         }
-        return LpProjectionNonzero(rhs, next, origins, bounds)
-    }
-
-    private companion object {
-        fun boundMask(bounds: ExactLpBounds): Int = (if (bounds.lower?.number?.value?.isZero == false) 1 else 0) or
-            (if (bounds.upper?.number?.value?.isZero == false) 2 else 0)
+        return LpProjectionNonzero(rhs, next, origins, lowerBounds, upperBounds)
     }
 }
 
-// Snapshots share immutable projected vectors, copying only arrays with changed values. No projection retains
+// Snapshots share immutable persistent projected vectors, copying only touched chunks. No projection retains
 // its predecessor's exact state, so the numerical cache cannot keep the search trail alive.
 private class LpVectorProjection(
     val rhs: DoubleArray,
-    val cost: DoubleArray,
-    val lower: DoubleArray,
-    val hasLower: BooleanArray,
-    val upper: DoubleArray,
-    val hasUpper: BooleanArray,
+    val cost: LpDoubleVector,
+    val lower: LpDoubleVector,
+    val hasLower: LpBitVector,
+    val upper: LpDoubleVector,
+    val hasUpper: LpBitVector,
     val constant: Double,
     val origins: DoubleArray,
     val layout: LpProjectionLayout,
@@ -1056,106 +1135,136 @@ private class LpVectorProjection(
         for (i in nonzero.rhs) if (model.rhsD(i) == 0.0) return true
         for (j in nonzero.costs) if (model.costD(j) == 0.0) return true
         for (j in nonzero.origins) if (model.loShiftD(j) == 0.0) return true
-        for (j in nonzero.bounds.indices) {
-            val mask = nonzero.bounds[j]
-            if (mask and 1 != 0 && model.lowerD(j) == 0.0) return true
-            if (mask and 2 != 0 && model.upperD(j) == 0.0) return true
-        }
+        if (!nonzero.lowerBounds.forEachSetBit { j -> model.lowerD(j) != 0.0 }) return true
+        if (!nonzero.upperBounds.forEachSetBit { j -> model.upperD(j) != 0.0 }) return true
         return false
-    }
-
-    fun ownedCopy(model: ExactLpModel, meter: LpProjectionMeter): LpVectorProjection {
-        meter.reserveVectors(model)
-        return LpVectorProjection(
-            rhs.copyOf(),
-            cost.copyOf(),
-            lower.copyOf(),
-            hasLower.copyOf(),
-            upper.copyOf(),
-            hasUpper.copyOf(),
-            constant,
-            origins.copyOf(),
-            LpProjectionLayout(model),
-            nonzero,
-        )
     }
 
     fun withBounds(model: ExactLpModel, columns: IntArray, meter: LpProjectionMeter): LpVectorProjection? {
         meter.reserve(columns.size * 4L + 1L, 0L, matrix = false)
-        var nextLower = lower
-        var nextHasLower = hasLower
-        var nextUpper = upper
-        var nextHasUpper = hasUpper
-        for (column in columns) {
-            meter.poll()
-            val bounds = model.column(column).bounds
-            val lowerBound = bounds.lower
-            val lowerValue = if (lowerBound == null) 0.0 else lowerBound.number.project()
-            if (lowerValue.isNaN()) return null
-            nextLower = nextLower.withEntry(column, lowerValue, lower, meter)
-            nextHasLower = nextHasLower.withEntry(column, lowerBound != null, hasLower, meter)
-            val bound = bounds.upper
-            val value = if (bound == null) 0.0 else bound.number.project()
-            if (value.isNaN()) return null
-            nextUpper = nextUpper.withEntry(column, value, upper, meter)
-            nextHasUpper = nextHasUpper.withEntry(column, bound != null, hasUpper, meter)
-        }
+        if (columns.isEmpty()) return this
+        val updated = if (columns.size == 1) {
+            withSingleBound(model, columns[0], meter)
+        } else {
+            withMultipleBounds(model, columns, meter)
+        } ?: return null
+        val nextNonzero = nonzero.withBounds(model, columns, meter)
         meter.poll()
+        if (updated.lower === lower && updated.hasLower === hasLower &&
+            updated.upper === upper && updated.hasUpper === hasUpper && nextNonzero === nonzero
+        ) {
+            return this
+        }
         return LpVectorProjection(
             rhs,
             cost,
-            nextLower,
-            nextHasLower,
-            nextUpper,
-            nextHasUpper,
+            updated.lower,
+            updated.hasLower,
+            updated.upper,
+            updated.hasUpper,
             constant,
             origins,
             layout,
-            nonzero.withBounds(model, columns, meter),
+            nextNonzero,
         )
     }
 
+    private fun withSingleBound(
+        model: ExactLpModel,
+        column: Int,
+        meter: LpProjectionMeter,
+    ): ProjectedBounds? {
+        meter.poll()
+        val bounds = model.column(column).bounds
+        val lowerBound = bounds.lower
+        val lowerValue = if (lowerBound == null) 0.0 else lowerBound.number.project()
+        val upperBound = bounds.upper
+        val upperValue = if (upperBound == null) 0.0 else upperBound.number.project()
+        if (lowerValue.isNaN() || upperValue.isNaN()) return null
+        val reserve: (Int, Int) -> Unit = { leafEntries, spineRefs ->
+            val entries = leafEntries.toLong() + spineRefs
+            meter.reserve(entries, entries * 8L, matrix = false)
+        }
+        return ProjectedBounds(
+            lower.with(column, lowerValue, reserve),
+            hasLower.with(column, lowerBound != null, reserve),
+            upper.with(column, upperValue, reserve),
+            hasUpper.with(column, upperBound != null, reserve),
+        )
+    }
+
+    private fun withMultipleBounds(
+        model: ExactLpModel,
+        columns: IntArray,
+        meter: LpProjectionMeter,
+    ): ProjectedBounds? {
+        val count = columns.size
+        val lowerValues = DoubleArray(count)
+        val hasLowerValues = BooleanArray(count)
+        val upperValues = DoubleArray(count)
+        val hasUpperValues = BooleanArray(count)
+        for (pos in 0 until count) {
+            meter.poll()
+            val bounds = model.column(columns[pos]).bounds
+            val lowerBound = bounds.lower
+            val lowerValue = if (lowerBound == null) 0.0 else lowerBound.number.project()
+            val upperBound = bounds.upper
+            val upperValue = if (upperBound == null) 0.0 else upperBound.number.project()
+            if (lowerValue.isNaN() || upperValue.isNaN()) return null
+            lowerValues[pos] = lowerValue
+            hasLowerValues[pos] = lowerBound != null
+            upperValues[pos] = upperValue
+            hasUpperValues[pos] = upperBound != null
+        }
+        val reserve: (Int, Int) -> Unit = { leafEntries, spineRefs ->
+            val entries = leafEntries.toLong() + spineRefs
+            meter.reserve(entries, entries * 8L, matrix = false)
+        }
+        return ProjectedBounds(
+            lower.withSorted(columns, lowerValues, reserve),
+            hasLower.withSorted(columns, hasLowerValues, reserve),
+            upper.withSorted(columns, upperValues, reserve),
+            hasUpper.withSorted(columns, hasUpperValues, reserve),
+        )
+    }
+
+    private class ProjectedBounds(
+        val lower: LpDoubleVector,
+        val hasLower: LpBitVector,
+        val upper: LpDoubleVector,
+        val hasUpper: LpBitVector,
+    )
+
     fun withObjective(model: ExactLpModel, columns: IntArray, meter: LpProjectionMeter): LpVectorProjection? {
         meter.reserve(columns.size * 2L + 4L, 0L, matrix = false)
-        var nextCost = cost
-        for (column in columns) {
+        val reserve: (Int, Int) -> Unit = { leafEntries, spineRefs ->
+            val entries = leafEntries.toLong() + spineRefs
+            meter.reserve(entries, entries * 8L, matrix = false)
+        }
+        val nextCost = if (columns.isEmpty()) {
+            cost
+        } else if (columns.size == 1) {
             meter.poll()
+            val column = columns[0]
             val value = model.objective.cost(column).project(nonzeroRequired = true)
             if (value.isNaN()) return null
-            nextCost = nextCost.withEntry(column, value, cost, meter)
+            cost.with(column, value, reserve)
+        } else {
+            val count = columns.size
+            val values = DoubleArray(count)
+            for (pos in 0 until count) {
+                meter.poll()
+                val value = model.objective.cost(columns[pos]).project(nonzeroRequired = true)
+                if (value.isNaN()) return null
+                values[pos] = value
+            }
+            cost.withSorted(columns, values, reserve)
         }
         val nextConstant = model.objective.projectConstant() ?: return null
         meter.poll()
         return LpVectorProjection(rhs, nextCost, lower, hasLower, upper, hasUpper, nextConstant, origins, layout,
             nonzero.withCosts(model, columns, meter))
     }
-}
-
-// Copy-on-write edits of a projected vector: the receiver is `original` until the first entry that differs from it.
-private fun DoubleArray.withEntry(
-    column: Int,
-    value: Double,
-    original: DoubleArray,
-    meter: LpProjectionMeter,
-): DoubleArray {
-    if (original[column].toRawBits() == value.toRawBits()) return this
-    if (this === original) meter.reserve(original.size.toLong(), original.size * 8L, matrix = false)
-    val edited = if (this === original) original.copyOf() else this
-    edited[column] = value
-    return edited
-}
-
-private fun BooleanArray.withEntry(
-    column: Int,
-    value: Boolean,
-    original: BooleanArray,
-    meter: LpProjectionMeter,
-): BooleanArray {
-    if (original[column] == value) return this
-    if (this === original) meter.reserve(original.size.toLong(), original.size.toLong(), matrix = false)
-    val edited = if (this === original) original.copyOf() else this
-    edited[column] = value
-    return edited
 }
 
 private class LpMatrixProjection(

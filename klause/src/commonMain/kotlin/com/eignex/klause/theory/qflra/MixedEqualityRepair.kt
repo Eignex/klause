@@ -99,9 +99,9 @@ internal class MixedEqualityRepair(
         realCompletion: ((Int, List<ExactRationalInequality>, ExecutionControl) -> List<BigFraction>?)?,
     ): List<BigFraction>? {
         val residual = ArrayList<ExactRationalInequality>()
-        val heap = IntMinHeap()
+        val eliminator = SparseEqualityEliminator(elimination, work, stop, pivotsOnly = true)
         for ((index, row) in rows.withIndex()) {
-            if (!reduceRow(index, row, residual, heap)) return null
+            if (!reduceRow(index, row, residual, eliminator)) return null
         }
         val free = if (residual.isEmpty()) {
             if (stop.stoppedAfter(elimination.columns.toLong())) return null
@@ -118,49 +118,17 @@ internal class MixedEqualityRepair(
         source: Int,
         row: ExactRationalInequality,
         residual: ArrayList<ExactRationalInequality>,
-        heap: IntMinHeap,
+        eliminator: SparseEqualityEliminator,
     ): Boolean {
-        if (stop.stoppedAfter(3L * row.columns.size + 1L)) return false
-        val coefficients = HashMap<Int, BigFraction>(row.columns.size * 2)
-        heap.clear()
-        for (index in row.columns.indices) {
-            val column = row.columns[index]
-            val coefficient = row.coefficients[index]
-            if (coefficient.isZero) continue
-            coefficients[column] = coefficient
-            if (elimination.hasPivot(column)) heap.push(column)
-        }
-        var bound = row.rhs
-        val steps = EliminationSteps()
-        var lastPivot = -1
-        while (!heap.isEmpty()) {
-            val pivot = heap.popMin()
-            if (pivot == lastPivot) continue
-            lastPivot = pivot
-            val coefficient = coefficients.remove(pivot) ?: continue
-            if (coefficient.isZero) continue
-            val equation = elimination.equation(pivot) ?: continue
-            if (stop.stoppedAfter(equation.columns.size + 1L)) return false
-            val scale = work.quotient(coefficient, equation.coefficients.first()) ?: return false
-            steps.add(pivot, scale)
-            bound = work.subtractProduct(bound, scale, equation.rhs) ?: return false
-            for (index in 1 until equation.columns.size) {
-                val column = equation.columns[index]
-                val value = work.subtractProduct(
-                    coefficients[column] ?: BigFraction.ZERO, scale, equation.coefficients[index],
-                ) ?: return false
-                if (value.isZero) {
-                    coefficients.remove(column)
-                } else if (coefficients.put(column, value) == null) {
-                    if (elimination.hasPivot(column)) heap.push(column)
-                    if (stop.stoppedAfter()) return false
-                }
-            }
-        }
+        if (!eliminator.start(row.columns.size, row.rhs)) return false
+        for (index in row.columns.indices) eliminator.enter(row.columns[index], row.coefficients[index])
+        eliminator.clearPivots() ?: return false
+        val coefficients = eliminator.coefficients
+        val bound = eliminator.bound
         if (coefficients.isEmpty()) {
             if (if (row.strict) BigFraction.ZERO >= bound else BigFraction.ZERO > bound) {
                 onStage?.invoke("RECOVERY_EQUALITY_RESIDUAL_FALSE")
-                if (onFalse != null) elimination.combine(source, steps)?.let(onFalse)
+                if (onFalse != null) elimination.combine(source, eliminator.steps)?.let(onFalse)
                 return false
             }
             return true

@@ -23,7 +23,6 @@ import com.eignex.klause.lp.engine.TableauCutSolver
 import com.eignex.klause.lp.engine.certifyLpBoundOnly
 import com.eignex.klause.lp.engine.certifyLpIntegerBoundOnly
 import com.eignex.klause.lp.engine.hasIntegralObjective
-import com.eignex.klause.lp.engine.lowerBoundDouble
 import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LpAssemblyCancelled
 import com.eignex.klause.lp.relaxation.LpRelaxation
@@ -32,6 +31,7 @@ import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.MAX_EXACT_INTEGER_DOUBLE
 import com.eignex.klause.util.MutableExecutionControl
+import com.eignex.klause.util.lowerBoundDouble
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.suppressing
 import com.eignex.util.numbers.BigFraction

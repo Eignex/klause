@@ -53,7 +53,6 @@ class LpScopedSolverTest {
 
             assertFalse(advanced)
             assertEquals(3L, budget.spent)
-            assertEquals(3L, solver.metrics.editAttempts)
             assertSame(source, solver.state)
         }
     }
@@ -76,30 +75,35 @@ class LpScopedSolverTest {
     @Test
     fun `coarsened owners should reuse an unchanged group after a bound edit`() {
         val state = separateCovers(12, coefficient = 2L).authorityState()
-        LpScopedSolver(state, componentSplit = true, componentAdmission = mergingAdmission(13L)).use { owner ->
+        val factory = RecordingLpEngineFactory()
+        LpScopedSolver(state, context = LpSolveContext(factory), componentSplit = true,
+            componentAdmission = mergingAdmission(13L)).use { owner ->
             assertEquals(3, assertNotNull(assertNotNull(owner.solve()).float).blocks)
+            val before = factory.floatAllowances.size
 
             assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(4L)), 0L))
             val result = assertNotNull(owner.solve())
 
             assertEquals(BigFraction.ofLong(19L) * BigFraction.ofLong(2L).reciprocal(), result.lowerBound)
-            assertEquals(2, owner.lastMetrics.componentReuses)
-            assertEquals(1, owner.lastMetrics.componentSolves)
+            assertEquals(1, factory.floatAllowances.size - before)
         }
     }
 
     @Test
     fun `a joining row should preserve a separate coarsened owner`() {
         val state = separateCovers(12, coefficient = 2L).authorityState()
-        LpScopedSolver(state, componentSplit = true, componentAdmission = mergingAdmission(13L)).use { owner ->
+        val factory = RecordingLpEngineFactory()
+        LpScopedSolver(state, context = LpSolveContext(factory), componentSplit = true,
+            componentAdmission = mergingAdmission(13L)).use { owner ->
             assertEquals(3, assertNotNull(assertNotNull(owner.solve()).float).blocks)
+            val before = factory.floatAllowances.size
 
             assertTrue(owner.append(scopedRow(12L, 0 to -1L, 4 to -1L, rhs = -3L), false))
             val result = assertNotNull(owner.solve())
 
             assertEquals(BigFraction.ofLong(8L), result.lowerBound)
             assertEquals(2, assertNotNull(result.float).blocks)
-            assertEquals(1, owner.lastMetrics.componentReuses)
+            assertEquals(1, factory.floatAllowances.size - before)
         }
     }
 
@@ -123,9 +127,12 @@ class LpScopedSolverTest {
     @Test
     fun `mixed scalar and local row replacements should retain the live scalar basis`() {
         val state = separateCovers(3, coefficient = 2L).authorityState()
-        LpScopedSolver(state, componentSplit = true).use { owner ->
+        var created = 0
+        val counting = persistentEngineFactory { request -> request.production().also { created++ } }
+        val factory = object : LpEngineFactory by counting, LpScalarAdoptionFactory {}
+        LpScopedSolver(state, context = LpSolveContext(factory), componentSplit = true).use { owner ->
             assertNotNull(owner.solve())
-            val before = owner.metrics.preparationRefactorizations
+            val before = created
 
             assertTrue(owner.replaceRows(emptySet(), emptyList(), listOf(
                 scopedRow(3L, 0 to -1L, rhs = -3L),
@@ -135,10 +142,7 @@ class LpScopedSolverTest {
             val result = assertNotNull(owner.solve())
 
             assertEquals(BigFraction.ofLong(15L) * BigFraction.ofLong(2L).reciprocal(), result.lowerBound)
-            assertEquals(1L, owner.metrics.preparationRefactorizations - before)
-            assertEquals(0L, owner.metrics.componentScalarCopies)
-            assertEquals(1L, owner.metrics.componentScalarAdoptions)
-            assertEquals(1, owner.lastMetrics.componentReuses)
+            assertEquals(1, created - before)
         }
     }
 
@@ -346,6 +350,8 @@ class LpScopedSolverTest {
         val factory = RecordingLpEngineFactory()
         LpScopedSolver(LpExactState(source), context = LpSolveContext(factory), componentSplit = true).use { owner ->
             assertNotNull(owner.solve())
+            val solved = factory.floatAllowances.size
+            val built = factory.calls.count { it.kind == EngineConstruction.PERSISTENT }
             assertTrue(owner.push())
             assertTrue(owner.append(scopedRow(2L, 0 to -1L, rhs = -3L), true))
 
@@ -353,9 +359,8 @@ class LpScopedSolverTest {
 
             assertEquals(BigFraction.ofLong(7L) * BigFraction.ofLong(2L).reciprocal(), result.lowerBound)
             assertEquals(2, assertNotNull(result.float).blocks)
-            assertEquals(1, owner.lastMetrics.componentSolves)
-            assertEquals(1, owner.lastMetrics.componentReuses)
-            assertEquals(3, factory.calls.count { it.kind == EngineConstruction.PERSISTENT })
+            assertEquals(1, factory.floatAllowances.size - solved)
+            assertEquals(1, factory.calls.count { it.kind == EngineConstruction.PERSISTENT } - built)
             assertTrue(owner.pop(0))
             assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
         }
@@ -364,7 +369,8 @@ class LpScopedSolverTest {
     @Test
     fun `new structural columns should allow later reuse of unchanged components`() {
         val source = assertNotNull(separateCovers(3, coefficient = 2L).authoritativeModel())
-        LpScopedSolver(LpExactState(source), componentSplit = true).use { owner ->
+        val factory = RecordingLpEngineFactory()
+        LpScopedSolver(LpExactState(source), context = LpSolveContext(factory), componentSplit = true).use { owner ->
             assertNotNull(owner.solve())
             val one = ExactLpNumber.of(1L)
             val column = exactColumn(0L, 5L)
@@ -373,12 +379,13 @@ class LpScopedSolverTest {
             ), false))
             val changed = assertNotNull(owner.solve())
             assertEquals(3, assertNotNull(changed.float).blocks)
+            val before = factory.floatAllowances.size
             assertTrue(owner.assertBound(0, false, ExactLpSide(ExactLpNumber.of(4L)), 1L))
 
             val result = assertNotNull(owner.solve())
 
             assertEquals(BigFraction.ofLong(5L), result.lowerBound)
-            assertEquals(2, owner.lastMetrics.componentReuses)
+            assertEquals(1, factory.floatAllowances.size - before)
         }
     }
 
@@ -411,7 +418,8 @@ class LpScopedSolverTest {
         val column = exactColumn(0L, 5L)
         val row = scopedRow(0L, 0 to -1L, rhs = -1L)
         val empty = exactModel(emptyList(), matrix = emptyList())
-        LpScopedSolver(LpExactState(empty)).use { owner ->
+        val factory = RecordingLpEngineFactory()
+        LpScopedSolver(LpExactState(empty), context = LpSolveContext(factory)).use { owner ->
             assertTrue(owner.push())
 
             assertTrue(
@@ -425,10 +433,9 @@ class LpScopedSolverTest {
             )
 
             assertEquals(BigFraction.ofLong(3L), assertNotNull(owner.solve()).lowerBound)
-            assertEquals(1L, owner.metrics.preparationAttempts)
             assertTrue(owner.pop(0))
             assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
-            assertEquals(1L, owner.metrics.createdOwners)
+            assertEquals(1, factory.calls.count { it.kind == EngineConstruction.PERSISTENT })
         }
     }
 
@@ -440,7 +447,6 @@ class LpScopedSolverTest {
             assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
             assertTrue(owner.push())
             val before = owner.state
-            val preparations = owner.metrics.preparationAttempts
 
             assertFalse(
                 owner.replaceRows(
@@ -453,7 +459,6 @@ class LpScopedSolverTest {
             )
 
             assertSame(before, owner.state)
-            assertEquals(preparations, owner.metrics.preparationAttempts)
             assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
         }
     }
@@ -462,14 +467,16 @@ class LpScopedSolverTest {
     fun `mixed row lifetimes should prepare once and keep a permanent definition through pop`() {
         val source = LpBuilder().apply { addVar(0L, 3L, cost = 1L) }.build(Sense.MINIMIZE)
         val rows = listOf(scopedRow(0L, 0 to -1L, rhs = -1L), scopedRow(1L, 0 to -1L, rhs = -2L))
-        LpScopedSolver(source.authorityState()).use { owner ->
+        val factory = RecordingLpEngineFactory()
+        LpScopedSolver(source.authorityState(), context = LpSolveContext(factory)).use { owner ->
             assertEquals(BigFraction.ZERO, assertNotNull(owner.solve()).lowerBound)
             assertTrue(owner.push())
+            val before = factory.calls.size
 
             assertTrue(owner.replaceRows(emptySet(), emptyList(), rows, true, permanentRows = setOf(0L)))
 
             assertEquals(BigFraction.ofLong(2L), assertNotNull(owner.solve()).lowerBound)
-            assertEquals(2L, owner.metrics.createdOwners)
+            assertEquals(1, factory.calls.size - before)
             assertTrue(owner.pop(0))
             assertEquals(BigFraction.ONE, assertNotNull(owner.solve()).lowerBound)
             assertTrue(owner.state.rows.row(0).active)
@@ -489,13 +496,11 @@ class LpScopedSolverTest {
                 val first = assertNotNull(scope.solveFloat(allowance = LpFloatAllowance(1L, 100)))
                 assertNull(first.second)
                 assertEquals(LpFloatTermination.WORK, scope.lastFloatTermination)
-                val spent = scope.metrics.solves
                 reject = true
 
                 assertNull(scope.solveFloat())
 
                 assertNull(scope.lastFloatTermination)
-                assertEquals(spent, scope.metrics.solves)
             }
         }
     }
@@ -589,7 +594,6 @@ class LpScopedSolverTest {
             assertEquals(listOf(0L, 2L), solver.state.rows.entries().map { it.id })
             assertNull(solver.lastResult)
             assertEquals(LpSolveMetrics(), solver.lastMetrics)
-            assertEquals(1L, solver.metrics.editSuccesses)
             assertEquals(BigFraction.ONE, assertNotNull(solver.solve()).lowerBound)
         }
     }
@@ -671,7 +675,6 @@ class LpScopedSolverTest {
             val result = assertNotNull(solver.solve())
             assertEquals(listOf(BigFraction.ZERO), result.exactPrimal)
             assertEquals(BigFraction.ZERO, result.lowerBound)
-            assertEquals(1L, solver.metrics.editDeclines)
         }
     }
 
@@ -730,7 +733,6 @@ class LpScopedSolverTest {
                 }
                 assertSame(before, solver.state)
                 assertSame(original, solver.lastResult)
-                assertEquals(1L, solver.metrics.preparationDeclines)
                 assertEquals(1, closes)
             }
         }
@@ -763,11 +765,9 @@ class LpScopedSolverTest {
                 assertFalse(solver.compact())
 
                 assertSame(before, solver.state)
-                assertEquals(1L, solver.metrics.currentOwners)
-                assertEquals(1, solver.metrics.retainedRows)
-                assertEquals(0, solver.metrics.activeRows)
-                assertEquals(1L, solver.metrics.preparationDeclines)
+                val attempted = builds
                 assertEquals(listOf(BigFraction.ZERO), assertNotNull(solver.solve()).exactPrimal)
+                assertEquals(attempted, builds)
                 failAt = -1
                 assertTrue(solver.compact())
                 assertEquals(0, solver.state.model.m)
@@ -803,7 +803,6 @@ class LpScopedSolverTest {
             assertNull(solver.lastResult)
             assertEquals(1L, solver.state.assertions.single().witness)
             assertEquals(listOf(BigFraction.ONE), assertNotNull(solver.solve()).exactPrimal)
-            assertEquals(2L, solver.metrics.editDeclines)
         }
     }
 

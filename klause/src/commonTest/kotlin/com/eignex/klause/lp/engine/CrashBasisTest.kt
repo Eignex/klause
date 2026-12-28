@@ -7,7 +7,6 @@ import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertNotNull
 import kotlin.test.assertNull
-import kotlin.test.assertTrue
 
 class CrashBasisTest {
     @Test
@@ -84,9 +83,7 @@ class CrashBasisTest {
         val attempt = triangularCrashBasis(builder.build(Sense.MINIMIZE))
 
         assertContentEquals(intArrayOf(first, second, third), assertNotNull(attempt.basis).basicVars)
-        assertEquals(3, attempt.metrics.selected)
         assertNull(attempt.metrics.decline)
-        assertTrue(attempt.metrics.workOps > 0L)
     }
 
     @Test

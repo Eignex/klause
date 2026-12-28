@@ -95,7 +95,7 @@ internal fun ProjectedDefinitionHints.partitionForBlocks(
             IntIntMap.build(block.ints, IntArray(block.ints.size) { it }, absent = -1),
         ).also { remaps[owner] = it }
     }
-    val perBlockHints = Array<MutableList<DefinitionHint>?>(blocks.size) { null }
+    val blockHints = List(blocks.size) { ArrayList<DefinitionHint>() }
     for (hint in hints) {
         if (stop.stoppedAfter()) return null
         val owner = if (hint is DefinitionHint.Boolean) {
@@ -103,51 +103,30 @@ internal fun ProjectedDefinitionHints.partitionForBlocks(
         } else {
             intOwner.getOrElse(hint.output) { -1 }
         }
-        if (owner >= 0) {
-            hint.remap(remapOf(owner))?.let { mapped ->
-                val list = perBlockHints[owner] ?: ArrayList<DefinitionHint>().also { perBlockHints[owner] = it }
-                list.add(mapped)
-            }
-        }
+        if (owner >= 0) hint.remap(remapOf(owner))?.let(blockHints[owner]::add)
     }
-    val perBlockInts = references?.let { Array<IntArrayList?>(blocks.size) { null } }
-    val perBlockFolds = references?.let { Array<MutableList<BoolFoldDefinition>?>(blocks.size) { null } }
-    if (references != null && perBlockInts != null && perBlockFolds != null) {
+    val blockInts = List(blocks.size) { IntArrayList() }
+    val blockFolds = List(blocks.size) { ArrayList<BoolFoldDefinition>() }
+    if (references != null) {
         for (id in references.integers) {
             if (stop.stoppedAfter()) return null
             val owner = intOwner.getOrElse(id) { -1 }
-            if (owner >= 0) {
-                val list = perBlockInts[owner] ?: IntArrayList().also { perBlockInts[owner] = it }
-                list.add(intLocal[id])
-            }
+            if (owner >= 0) blockInts[owner].add(intLocal[id])
         }
         for (fold in references.folds) {
             if (stop.stoppedAfter()) return null
             val owner = boolOwner.getOrElse(fold.out) { -1 }
-            if (owner >= 0) {
-                val mapped = fold.remapped(remapOf(owner), stop) { return null }
-                if (mapped != null) {
-                    val list = perBlockFolds[owner]
-                        ?: ArrayList<BoolFoldDefinition>().also { perBlockFolds[owner] = it }
-                    list.add(mapped)
-                }
-            }
+            if (owner >= 0) fold.remapped(remapOf(owner), stop) { return null }?.let(blockFolds[owner]::add)
         }
     }
     return List(blocks.size) { owner ->
-        val blockHintList = perBlockHints[owner] ?: emptyList()
-        val blockRefs = if (references == null) {
-            null
-        } else {
-            SourceDefinitionReferences(
-                perBlockInts?.get(owner)?.toIntArray() ?: IntArray(0),
-                perBlockFolds?.get(owner) ?: emptyList(),
-            )
+        val ownReferences = references?.let {
+            SourceDefinitionReferences(blockInts[owner].toIntArray(), blockFolds[owner])
         }
-        if (blockHintList.isEmpty() && blockRefs == null) {
+        if (blockHints[owner].isEmpty() && ownReferences == null) {
             ProjectedDefinitionHints.EMPTY
         } else {
-            ProjectedDefinitionHints(blockHintList, blockRefs)
+            ProjectedDefinitionHints(blockHints[owner], ownReferences)
         }
     }
 }

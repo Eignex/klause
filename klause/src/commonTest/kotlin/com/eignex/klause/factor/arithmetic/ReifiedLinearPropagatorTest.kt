@@ -63,9 +63,11 @@ class ReifiedLinearPropagatorTest {
                         numBoolVars = 1,
                     )
 
-                    PropagationReasonOracle.assertReasonsImply(problem, "$op fixed binary $target $value") { state ->
+                    val outcome = PropagationReasonOracle.assertReasonsImply(problem, "$op $target $value") { state ->
                         if (value == 1L) state.tightenIntMin(0, value) else state.tightenIntMax(0, value)
                     }
+
+                    assertEquals(Outcome.DEDUCTION, outcome)
                 }
             }
         }
@@ -82,9 +84,11 @@ class ReifiedLinearPropagatorTest {
                         numBoolVars = 1,
                     )
 
-                    PropagationReasonOracle.assertReasonsImply(problem, "$op binary $target $indicator") { state ->
-                        state.pinBool(0, indicator)
+                    val outcome = PropagationReasonOracle.assertReasonsImply(problem, "$op $target $indicator") {
+                        it.pinBool(0, indicator)
                     }
+
+                    assertEquals(Outcome.DEDUCTION, outcome)
                 }
             }
         }
@@ -121,9 +125,11 @@ class ReifiedLinearPropagatorTest {
                     numBoolVars = 1,
                 )
 
-                PropagationReasonOracle.assertReasonsImply(problem, "$op signed indicator $coefficient") { state ->
+                val outcome = PropagationReasonOracle.assertReasonsImply(problem, "$op $coefficient") { state ->
                     state.tightenIntMin(0, 2L) && state.tightenIntMin(1, 2L)
                 }
+
+                assertEquals(Outcome.DEDUCTION, outcome)
             }
         }
     }

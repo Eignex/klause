@@ -23,7 +23,6 @@ internal class ClauseDbReasonOwnershipTest {
             }
 
             assertEquals(0, session.activeLearnedClauseCount)
-            assertEquals(cap.toLong(), session.learnedLifecycle()["learningClauseRetired"])
         }
     }
 }

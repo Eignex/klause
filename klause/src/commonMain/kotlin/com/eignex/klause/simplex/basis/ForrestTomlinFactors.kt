@@ -172,14 +172,7 @@ internal class ForrestTomlinFactors private constructor(
             scatterSpike(checkNotNull(spike))
         }
         stageRowsWithSpike(pivot)
-        val pivotRowEdit = rowEdits.overrideOrNull(pivot)
-        if (pivotRowEdit != null) {
-            row.load(pivotRowEdit)
-        } else {
-            row.load(
-                transpose.baseIndices, transpose.baseValues, transpose.baseOffset(pivot), transpose.baseCount(pivot),
-            )
-        }
+        transpose.readColumn(pivot, rowEdits.overrideOrNull(pivot), row::load)
         val position = positionAt(pivot)
         eliminateSpikeRow(position)
         column.requireFinite()
@@ -222,57 +215,34 @@ internal class ForrestTomlinFactors private constructor(
             val j = spike.indices[k]
             val value = spike.values[j]
             if (value == 0.0) continue
-            val override = upper.overrideOrNull(j)
-            val colCount = override?.count ?: upper.baseCount(j)
-            column.scatterUnchecked(
-                value,
-                override?.indices ?: upper.baseIndices,
-                override?.values ?: upper.baseValues,
-                override?.offset ?: upper.baseOffset(j),
-                colCount,
-            )
-            columnProducts += colCount
+            upper.readColumn(j) { indices, values, offset, count ->
+                column.scatterUnchecked(value, indices, values, offset, count)
+                columnProducts += count
+            }
         }
     }
 
     // The row view with `pivot`'s entry in every touched row replaced by the spike's.
     private fun stageRowsWithSpike(pivot: Int) {
-        val oldOverride = upper.overrideOrNull(pivot)
-        val oldIndices = oldOverride?.indices ?: upper.baseIndices
-        val oldValues = oldOverride?.values ?: upper.baseValues
-        val oldOffset = oldOverride?.offset ?: upper.baseOffset(pivot)
-        val oldCount = oldOverride?.count ?: upper.baseCount(pivot)
-        for (k in oldOffset until oldOffset + oldCount) {
-            val i = oldIndices[k]
-            val next = column.values[i]
-            if (oldValues[k] != next) {
-                val replacement = replaceRowEntry(i, pivot, next)
-                rowEdits[i] = replacement
-                copiedEntries += replacement.count
+        upper.readColumn(pivot) { indices, values, offset, count ->
+            for (k in offset until offset + count) {
+                if (values[k] != column.values[indices[k]]) stageRow(indices[k], pivot)
             }
         }
         for (k in 0 until column.count) {
             val i = column.indices[k]
             val next = column.values[i]
             if (next == 0.0 || rowEdits.contains(i)) continue
-            if (transpose.entry(i, pivot) != next) {
-                val replacement = replaceRowEntry(i, pivot, next)
-                rowEdits[i] = replacement
-                copiedEntries += replacement.count
-            }
+            if (transpose.entry(i, pivot) != next) stageRow(i, pivot)
         }
     }
 
-    private fun replaceRowEntry(rowIndex: Int, pivot: Int, value: Double): BasisSlice {
-        val override = transpose.overrideOrNull(rowIndex)
-        return replace(
-            override?.indices ?: transpose.baseIndices,
-            override?.values ?: transpose.baseValues,
-            override?.offset ?: transpose.baseOffset(rowIndex),
-            override?.count ?: transpose.baseCount(rowIndex),
-            pivot,
-            value,
-        )
+    private fun stageRow(rowIndex: Int, pivot: Int) {
+        val replacement = transpose.readColumn(rowIndex) { indices, values, offset, count ->
+            replace(indices, values, offset, count, pivot, column.values[rowIndex])
+        }
+        rowEdits[rowIndex] = replacement
+        copiedEntries += replacement.count
     }
 
     // Eliminate the pivot row past its position in `order`, visiting only reached columns in order.
@@ -288,14 +258,11 @@ internal class ForrestTomlinFactors private constructor(
             if (value == 0.0) continue
             val multiplier = value / diagonal[j]
             multipliers.set(j, multiplier)
-            val override = rowEdits.overrideOrNull(j)
-            val factorIndices = override?.indices ?: transpose.baseIndices
-            val factorValues = override?.values ?: transpose.baseValues
-            val factorOffset = override?.offset ?: transpose.baseOffset(j)
-            val factorCount = override?.count ?: transpose.baseCount(j)
             val beforeCount = row.count
-            row.scatterUnchecked(-multiplier, factorIndices, factorValues, factorOffset, factorCount)
-            rowProducts += factorCount
+            transpose.readColumn(j, rowEdits.overrideOrNull(j)) { indices, values, offset, count ->
+                row.scatterUnchecked(-multiplier, indices, values, offset, count)
+                rowProducts += count
+            }
             // The eliminated entry is structural zero, independent of division roundoff.
             row.set(j, 0.0)
             for (idx in beforeCount until row.count) {
@@ -346,22 +313,20 @@ internal class ForrestTomlinFactors private constructor(
         val compacted = compact(column)
         columnEdits[pivot] = compacted
         copiedEntries += compacted.count
-        val rowOverride = transpose.overrideOrNull(pivot)
-        val rowIndices = rowOverride?.indices ?: transpose.baseIndices
-        val rowOffset = rowOverride?.offset ?: transpose.baseOffset(pivot)
-        val rowCount = rowOverride?.count ?: transpose.baseCount(pivot)
-        for (k in rowOffset until rowOffset + rowCount) {
-            val j = rowIndices[k]
-            if (j == pivot) continue
-            val colOverride = upper.overrideOrNull(j)
-            val colIndices = colOverride?.indices ?: upper.baseIndices
-            val colValues = colOverride?.values ?: upper.baseValues
-            val colOffset = colOverride?.offset ?: upper.baseOffset(j)
-            val colCount = colOverride?.count ?: upper.baseCount(j)
-            val found = colIndices.binarySearchInt(pivot, colOffset, colOffset + colCount)
-            if (found >= 0 && colValues[found] != 0.0) {
-                val replacement = removeAt(colIndices, colValues, colOffset, colCount, found)
-                columnEdits[j] = replacement
+        transpose.readColumn(pivot) { rowIndices, _, rowOffset, rowCount ->
+            for (k in rowOffset until rowOffset + rowCount) {
+                val j = rowIndices[k]
+                if (j != pivot) clearRowEntry(j, pivot)
+            }
+        }
+    }
+
+    private fun clearRowEntry(columnIndex: Int, pivot: Int) {
+        upper.readColumn(columnIndex) { indices, values, offset, count ->
+            val found = indices.binarySearchInt(pivot, offset, offset + count)
+            if (found >= 0 && values[found] != 0.0) {
+                val replacement = removeAt(indices, values, offset, count, found)
+                columnEdits[columnIndex] = replacement
                 copiedEntries += replacement.count
             }
         }

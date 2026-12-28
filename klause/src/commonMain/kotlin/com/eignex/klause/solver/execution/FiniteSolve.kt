@@ -159,17 +159,9 @@ class FiniteSolveResult(
         preparationElapsed: Duration,
         outcome: FiniteSolveOutcome,
         nativeSourceResult: SolveResult?,
+        nativeSourceMinimum: MinimizeResult? = null,
     ) : this(preparation, preparationElapsed, outcome) {
         retainedSourceResult = nativeSourceResult
-    }
-
-    internal constructor(
-        preparation: FinitePipelinePreparation,
-        preparationElapsed: Duration,
-        outcome: FiniteSolveOutcome,
-        nativeSourceResult: SolveResult?,
-        nativeSourceMinimum: MinimizeResult?,
-    ) : this(preparation, preparationElapsed, outcome, nativeSourceResult) {
         retainedSourceMinimum = nativeSourceMinimum
     }
 }

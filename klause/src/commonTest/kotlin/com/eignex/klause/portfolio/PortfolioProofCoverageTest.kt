@@ -79,8 +79,6 @@ class PortfolioProofCoverageTest {
         }.use { it.minimize(ExecutionControl { elapsed >= 4_500L }) }
 
         assertIs<MinimizeResult.Optimal>(result)
-        assertTrue(result.stats.portfolio.arms[0].meanReward > result.stats.portfolio.arms[1].meanReward)
-        assertEquals(0.0, result.stats.portfolio.arms[1].meanReward)
     }
 
     @Test

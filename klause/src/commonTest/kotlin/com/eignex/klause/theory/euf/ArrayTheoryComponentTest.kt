@@ -297,6 +297,144 @@ class ArrayTheoryComponentTest {
         assertEquals(0, arrays.selectsSnapshot().size)
     }
 
+    @Test
+    fun `extensionality should track array arguments at multiple positions of long application registered later`() {
+        val localCc = CongruenceClosureComponent()
+        val f = localCc.addFunctionSymbol()
+        val a1 = localCc.addConstant(ARRAY_SORT)
+        val b1 = localCc.addConstant(ARRAY_SORT)
+        val a2 = localCc.addConstant(SECOND_ARRAY_SORT)
+        val b2 = localCc.addConstant(SECOND_ARRAY_SORT)
+        val padding = IntArray(30) { localCc.addConstant(VALUE_SORT) }
+        val argsA = IntArray(32) { idx ->
+            when (idx) {
+                0 -> a1
+                31 -> a2
+                else -> padding[idx - 1]
+            }
+        }
+        val argsB = IntArray(32) { idx ->
+            when (idx) {
+                0 -> b1
+                31 -> b2
+                else -> padding[idx - 1]
+            }
+        }
+        val fA = localCc.addApplication(f, argsA, VALUE_SORT)
+        val fB = localCc.addApplication(f, argsB, VALUE_SORT)
+        localCc.addApplication(f, padding, VALUE_SORT)
+
+        val localArrays = ArrayTheoryComponent(localCc).apply {
+            registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
+            registerArraySort(SECOND_ARRAY_SORT, INDEX_SORT, VALUE_SORT)
+        }
+        val i = localCc.addConstant(INDEX_SORT)
+        val j = localCc.addConstant(INDEX_SORT)
+        val same1 = localArrays.addStore(a1, i, localArrays.addSelect(a1, i))
+        val same2 = localArrays.addStore(a2, j, localArrays.addSelect(a2, j))
+        assertTrue(localCc.addUnconditionalEquality(b1, same1))
+        assertTrue(localCc.addUnconditionalEquality(b2, same2))
+        localCc.separate(fA, fB)
+
+        val session = startedSession(0, localCc, localArrays)
+        assertIs<SearchResult.Exhausted>(session.solve(0))
+    }
+
+    @Test
+    fun `late registered array sort should track arguments added after earlier sort registration and backtracking`() {
+        val localCc = CongruenceClosureComponent()
+        val localArrays = ArrayTheoryComponent(localCc).apply {
+            registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
+        }
+        val f = localCc.addFunctionSymbol()
+        val branchA = localCc.addConstant(VALUE_SORT)
+        val branchB = localCc.addConstant(VALUE_SORT)
+        val c = localCc.addConstant(SECOND_ARRAY_SORT)
+        val d = localCc.addConstant(SECOND_ARRAY_SORT)
+        val padding = IntArray(10) { localCc.addConstant(VALUE_SORT) }
+
+        val session = startedSession(0, localCc, localArrays)
+        val branchEq = assertNotNull(localCc.equalityLiteral(session, branchA, branchB))
+        assertIs<ComponentResult.Consistent>(session.push(SearchDecision.Bool(branchEq)))
+        val fC = localCc.addApplication(f, padding + c, VALUE_SORT)
+        val fD = localCc.addApplication(f, padding + d, VALUE_SORT)
+        session.popTo(0)
+
+        localArrays.registerArraySort(SECOND_ARRAY_SORT, INDEX_SORT, VALUE_SORT)
+        val i = localCc.addConstant(INDEX_SORT)
+        val same = localArrays.addStore(c, i, localArrays.addSelect(c, i))
+        assertTrue(localCc.addUnconditionalEquality(d, same))
+        localCc.separate(fC, fD)
+
+        assertIs<SearchResult.Exhausted>(session.solve(0))
+    }
+
+    @Test
+    fun `late registered index array sort should track select index`() {
+        val localCc = CongruenceClosureComponent()
+        val localArrays = ArrayTheoryComponent(localCc).apply {
+            registerArraySort(OUTER_ARRAY_SORT, INNER_ARRAY_SORT, VALUE_SORT)
+        }
+        val outer = localCc.addConstant(OUTER_ARRAY_SORT)
+        val a = localCc.addConstant(INNER_ARRAY_SORT)
+        val b = localCc.addConstant(INNER_ARRAY_SORT)
+        val readA = localArrays.addSelect(outer, a)
+        val readB = localArrays.addSelect(outer, b)
+
+        localArrays.registerArraySort(INNER_ARRAY_SORT, INDEX_SORT, VALUE_SORT)
+        val i = localCc.addConstant(INDEX_SORT)
+        val same = localArrays.addStore(a, i, localArrays.addSelect(a, i))
+        assertTrue(localCc.addUnconditionalEquality(b, same))
+        localCc.separate(readA, readB)
+
+        val session = startedSession(0, localCc, localArrays)
+        assertIs<SearchResult.Exhausted>(session.solve(0))
+    }
+
+    @Test
+    fun `registering another array sort after selects should not treat select targets as shared`() {
+        val localCc = CongruenceClosureComponent()
+        val localArrays = ArrayTheoryComponent(localCc).apply {
+            registerArraySort(ARRAY_SORT, INDEX_SORT, VALUE_SORT)
+        }
+        val a = localCc.addConstant(ARRAY_SORT)
+        val b = localCc.addConstant(ARRAY_SORT)
+        val i = localCc.addConstant(INDEX_SORT)
+        localArrays.addSelect(a, i)
+        localArrays.addSelect(b, i)
+
+        localArrays.registerArraySort(SECOND_ARRAY_SORT, INDEX_SORT, VALUE_SORT)
+        val session = startedSession(0, localCc, localArrays)
+        assertIs<SearchResult.Satisfied>(session.solve(0))
+        assertEquals(2, localArrays.selectsSnapshot().size)
+    }
+
+    @Test
+    fun `registering many array sorts after a high arity application should stay linear and sound`() {
+        val localCc = CongruenceClosureComponent()
+        val f = localCc.addFunctionSymbol()
+        val arity = 4_000
+        val sortCount = 100
+        val targetSort = BASE_EXTRA_ARRAY_SORT + sortCount - 1
+        val sharedPrefix = IntArray(arity - 1) { localCc.addConstant(VALUE_SORT) }
+        val a = localCc.addConstant(targetSort)
+        val b = localCc.addConstant(targetSort)
+        val fA = localCc.addApplication(f, sharedPrefix + a, VALUE_SORT)
+        val fB = localCc.addApplication(f, sharedPrefix + b, VALUE_SORT)
+
+        val localArrays = ArrayTheoryComponent(localCc)
+        for (offset in 0 until sortCount) {
+            localArrays.registerArraySort(BASE_EXTRA_ARRAY_SORT + offset, INDEX_SORT, VALUE_SORT)
+        }
+        val i = localCc.addConstant(INDEX_SORT)
+        val same = localArrays.addStore(a, i, localArrays.addSelect(a, i))
+        assertTrue(localCc.addUnconditionalEquality(b, same))
+        localCc.separate(fA, fB)
+
+        val session = startedSession(0, localCc, localArrays)
+        assertIs<SearchResult.Exhausted>(session.solve(0))
+    }
+
     private companion object {
         const val INDEX_SORT = 1
         const val VALUE_SORT = 2
@@ -304,5 +442,7 @@ class ArrayTheoryComponentTest {
         const val ARRAY_SORT = 10
         const val INNER_ARRAY_SORT = 11
         const val OUTER_ARRAY_SORT = 12
+        const val SECOND_ARRAY_SORT = 13
+        const val BASE_EXTRA_ARRAY_SORT = 100
     }
 }

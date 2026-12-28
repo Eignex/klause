@@ -31,8 +31,8 @@ internal fun weightedCoreDefaultScenario(
 ): PortfolioScenario {
     if (cancellation() || objective == null || scenario.cores != 1 || scenario.kind != Kind.COP ||
         scenario.engine != EngineMix.MIXED || scenario.explicitArms || options.explicitArms ||
-        scenario.arms != PortfolioScenario.DEFAULT_ARMS || scenario.btPool != null || scenario.lsPool != null ||
-        scenario.btEdit != null || scenario.annotationArm != null || scenario.diagnosticWorkLimit != null ||
+        scenario.arms != PortfolioScenario.DEFAULT_ARMS || scenario.customArms ||
+        scenario.diagnosticWorkLimit != null ||
         scenario.earlyCoreAdmission || scenario.coreRefinement != CoreRefinementMode.AUTO
     ) return scenario
     val reader = options.bound

@@ -13,7 +13,6 @@ import com.eignex.klause.presolve.PresolveScan
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.MutableIntIntMap
-import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 
 // Recognize whole groups before local reductions erase individual premises. Each rewrite
@@ -31,9 +30,7 @@ internal class IntegerStructure private constructor(
             scan.charge(1)
             if (scan.poll()) return false
             val row = matrix.rowOrNull(slot) as? MatrixRow.LongRow ?: continue
-            if (!row.isIntOnly || row.lowerStrict || row.upperStrict ||
-                row.lowerDivisor != BIG_ONE || row.upperDivisor != BIG_ONE
-            ) continue
+            if (!row.isIntOnly || !row.hasPlainSides) continue
             if (row.excluded && row.isUnconditional && row.size == 2) {
                 if (row.refs.all { matrix.columns.isIntClosed(Term.intVar(it)) }) distinct.record(row, slot)
             } else if (matrix.numBoolVars > 0 && !matrix.columns.semantics.relaxesRows(0)) {

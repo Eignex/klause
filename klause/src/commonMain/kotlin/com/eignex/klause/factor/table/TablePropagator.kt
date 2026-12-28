@@ -18,6 +18,7 @@ import com.eignex.klause.propagation.ExtensionalSupportProvider
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.InterruptiblePropagator
 import com.eignex.klause.propagation.PropagationState
+import com.eignex.klause.propagation.RETAINED_REASON_TERMS
 import com.eignex.klause.propagation.carvedAt
 import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.domainAt
@@ -189,10 +190,22 @@ internal class TablePropagator(
     // and for each ruled-out tuple that held a removed value one column that ruled it out, preferring one already
     // cited, else the one needing fewest literals.
     private fun supportLoss(state: PropagationState, col: Int, atTrail: Int): IntArray {
+        if (numTuples > RETAINED_REASON_TERMS) return supportLoss(state, col, atTrail, IntArrayList())
+        val ruledOut = state.tableReasonRows ?: IntArrayList()
+        // A nested explanation must not overwrite the outer scan's rows.
+        state.tableReasonRows = null
+        return try {
+            supportLoss(state, col, atTrail, ruledOut)
+        } finally {
+            ruledOut.clear()
+            state.tableReasonRows = ruledOut
+        }
+    }
+
+    private fun supportLoss(state: PropagationState, col: Int, atTrail: Int, ruledOut: IntArrayList): IntArray {
         val snapshot = ExplanationSnapshot(state, xs, atTrail)
         val out = LitSet()
         if (col >= 0) columnLiterals(state, col, snapshot, out)
-        val ruledOut = IntArrayList()
         val keptLo = if (hi != null && col >= 0) LongArrayList() else null
         val keptHi = if (hi != null && col >= 0) LongArrayList() else null
         val groundSupport = if (hi == null && col >= 0) LongHashSet() else null

@@ -267,6 +267,12 @@ internal abstract class BnbSearchHandle<A>(
         )
     }
 
+    protected fun unproved(
+        sample: Sample?, objective: Double, reason: TerminationReason, stats: SolveStats,
+    ): MinimizeResult =
+        if (sample != null && objective.isFinite()) MinimizeResult.BestFound(sample, objective, reason, stats)
+        else MinimizeResult.Unknown(reason, stats)
+
     protected open fun solveVerdict(terminal: BnbTerminal, stop: ExecutionControl): SolveResult {
         val snapshot = stats
         fun satisfied(witness: Any?, reason: TerminationReason): SolveResult {

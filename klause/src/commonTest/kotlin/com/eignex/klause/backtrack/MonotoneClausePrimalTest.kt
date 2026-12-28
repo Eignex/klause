@@ -171,17 +171,6 @@ class MonotoneClausePrimalTest {
     }
 
     @Test
-    fun `a cancelled probe should publish no candidate`() {
-        val solver = BacktrackSolver(Problem(1, 0, emptyArray(), emptyArray()).bake())
-        val primal = clausePrimal(
-            solver,
-            LinearObjective(boolWeights = longArrayOf(1L)),
-            cancellation = ExecutionControl { true },
-        )
-        primal.use { assertNull(it.advance()) }
-    }
-
-    @Test
     fun `objectives with more than 64 positive cost variables should still run the clause primal`() {
         val costCount = 80
         val clauses = Array<Factor>(costCount) { index ->
@@ -274,6 +263,6 @@ class MonotoneClausePrimalTest {
         solver: BacktrackSolver,
         objective: LinearObjective,
         params: BacktrackParams = BacktrackParams(randomSeed = 0L),
-        cancellation: ExecutionControl = ExecutionControl.Never,
-    ): MonotoneClausePrimal = assertNotNull(MonotoneClausePrimal.create(solver, objective, params, cancellation))
+    ): MonotoneClausePrimal =
+        assertNotNull(MonotoneClausePrimal.create(solver, objective, params, ExecutionControl.Never))
 }

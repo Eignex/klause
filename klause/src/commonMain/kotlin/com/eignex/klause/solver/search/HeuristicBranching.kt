@@ -107,7 +107,9 @@ class HeuristicBooleanBranching internal constructor(
     }
 
     override fun onUnassign(variable: Int) {
-        if (heuristic.tracksUnassign) heuristic.onUnassign(VarRef.Bool(variable))
+        if (!heuristic.tracksUnassign) return
+        val vsids = heuristic as? Vsids
+        if (vsids != null) vsids.onUnassignBool(variable) else heuristic.onUnassign(VarRef.Bool(variable))
     }
 
     internal fun onUnassignValue(variable: Int, value: Boolean) {

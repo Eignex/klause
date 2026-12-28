@@ -226,10 +226,6 @@ internal class NumericalSpatialBnbSearch(
             else -> Double.POSITIVE_INFINITY
         }
         val reason = if (terminal is BnbTerminal.Stopped) terminal.reason else TerminationReason.BudgetExhausted
-        return if (sample != null && obj.isFinite()) {
-            MinimizeResult.BestFound(sample, obj, reason, snap)
-        } else {
-            MinimizeResult.Unknown(reason, snap)
-        }
+        return unproved(sample, obj, reason, snap)
     }
 }

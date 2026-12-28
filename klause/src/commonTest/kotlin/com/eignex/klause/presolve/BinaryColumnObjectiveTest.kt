@@ -203,7 +203,6 @@ class BinaryColumnObjectiveTest {
         assertEquals(0, sample.numBoolVars)
         assertEquals(1L, original.evaluateLong(sample))
         assertEquals(original.evaluateExact(sample), objective.evaluateExact(result.sample))
-        assertTrue(result.stats.coreGuided.cores > 0)
         assertTrue(2 * sample.intValue(0) + 2 * sample.intValue(1) + sample.intValue(2) >= 3)
     }
 

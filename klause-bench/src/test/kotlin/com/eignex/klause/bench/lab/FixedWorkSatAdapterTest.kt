@@ -2,6 +2,7 @@ package com.eignex.klause.bench.lab
 
 import com.eignex.lab.bench.BenchRequest
 import com.eignex.lab.bench.BenchStatus
+import kotlinx.serialization.json.JsonArray
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.boolean
 import kotlinx.serialization.json.buildJsonObject
@@ -9,6 +10,7 @@ import kotlinx.serialization.json.jsonPrimitive
 import kotlinx.serialization.json.put
 import kotlin.test.Test
 import kotlin.test.assertEquals
+import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class FixedWorkSatAdapterTest {
@@ -34,8 +36,8 @@ class FixedWorkSatAdapterTest {
         val result = outcome(listOf(warmup), exit = null, killed = true)
 
         assertEquals(BenchStatus.FAILED, result.status)
-        assertTrue(result.message.orEmpty().contains("emergency process ceiling"))
         assertTrue(result.details.flag("interrupted"))
+        assertEquals(JsonArray(listOf(warmup)), result.details?.get("warmups"))
     }
 
     @Test
@@ -46,7 +48,7 @@ class FixedWorkSatAdapterTest {
 
         assertEquals(BenchStatus.SUCCESS, result.status)
         assertEquals(listOf("completedWork", "decisions", "failures"), result.metrics.map { it.name })
-        assertTrue(result.message.orEmpty().contains("not comparable"))
+        assertFalse(result.details.flag("comparable"))
         assertTrue(result.details.flag("interrupted"))
     }
 

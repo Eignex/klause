@@ -47,7 +47,6 @@ class LearnedExactPbPropagatorTest {
         assertEquals(true, state.boolValues[1])
         assertEquals(true, state.boolValues[2])
         assertSame(retained, state.factorAt(state.boolReason[1]))
-        assertEquals(1L, native.learnedLifecycle()["learningPbConsumed"])
         native.popToLevel(0)
         assertIs<PropagationResult.Implied>(native.pinBool(1, false))
         assertEquals(true, state.boolValues[0])
@@ -69,7 +68,6 @@ class LearnedExactPbPropagatorTest {
         native.forgetLearnedClauses { _, _ -> false }
 
         assertEquals(0, native.learnedClauseCount)
-        assertEquals(1L, native.learnedLifecycle()["learningPbRetired"])
         assertIs<PropagationResult.Implied>(native.pinBool(0, false))
         assertEquals(null, native.explanationState.boolValues[1])
     }

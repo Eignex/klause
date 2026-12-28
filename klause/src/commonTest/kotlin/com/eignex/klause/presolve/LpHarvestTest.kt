@@ -199,7 +199,6 @@ class LpHarvestTest {
         val result = lpRootInfeasibleReporting(problem, LinearObjective(), LpPlan(bounding = true))
 
         assertTrue(result.infeasible)
-        assertTrue(result.stats.rootPasses.sum > 0.0)
     }
 
     @Test
@@ -235,7 +234,6 @@ class LpHarvestTest {
 
         assertEquals(5L, result.problem.finiteIntDomain(0).max)
         assertEquals(10L, result.problem.finiteIntDomain(2).max)
-        assertEquals(4.0, result.stats.rootPasses.sum)
     }
 
     @Test

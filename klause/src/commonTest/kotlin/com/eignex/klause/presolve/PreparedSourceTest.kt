@@ -65,7 +65,7 @@ class PreparedSourceTest {
             presolveBudget = parent,
         )
 
-        assertContains(prepared.stats.passes, PresolvePass.AGGREGATE_SUB_SUMS.id)
+        assertTrue(prepared.changed)
         assertTrue(parent.remaining() > 0L)
     }
 

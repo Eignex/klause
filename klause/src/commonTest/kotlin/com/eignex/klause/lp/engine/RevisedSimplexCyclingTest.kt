@@ -112,7 +112,6 @@ class RevisedSimplexCyclingTest {
 
                 assertNull(result)
                 assertEquals(limit, solver.lastPivots)
-                assertEquals(1, solver.lastNumericalMetrics.capExits)
             }
         }
     }
@@ -242,7 +241,6 @@ class RevisedSimplexCyclingTest {
         RevisedSimplex(lp, scalingOptions = LpScalingOptions(enabled = false)).use { solver ->
             val result = assertNotNull(solver.solve(warm))
 
-            assertEquals(1, solver.lastPivots)
             assertEquals(1, result.basis.basicVars[0])
             assertTrue(abs(result.objective) <= 1e-7)
         }
