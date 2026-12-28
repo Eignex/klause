@@ -13,9 +13,7 @@ import com.eignex.klause.solver.search.SearchIntValue
 import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.toCheck
-import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.qflra.IncrementalLiraComponent
-import com.eignex.klause.theory.retractLate
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableLongIntMap
 import com.eignex.util.numbers.BigFraction
@@ -43,15 +41,10 @@ class EqualitySharingComponent(
     private val intTermToLiraVar = MutableIntIntMap()
     private val realTermToLiraVar = MutableIntIntMap()
 
-    // One representative shared term per equivalence class for O(1) spanning-tree merge propagation.
-    private val repIntTerm = MutableIntIntMap()
-    private val repRealTerm = MutableIntIntMap()
-    private val repUndoStack = ArrayList<RepUndo>()
-    private val lateSharedTerms = ArrayList<LateSharedTerm>()
+    private val classTerms = ClassTerms(cc, kinds = 2)
 
     private val sharedEqLiterals = MutableLongIntMap()
     private val arrangementByRep = MutableIntIntMap()
-    private val pendingMerges = ArrayList<PendingSharedMerge>()
     private var pendingSplit: List<SearchDecision.Bool>? = null
     private var context: SearchContext? = null
 
@@ -61,13 +54,11 @@ class EqualitySharingComponent(
         if (ccListenersAttached) return
         ccListenersAttached = true
         cc.addMergeListener { absorbedRep, survivingRep ->
-            if (repIntTerm.size == 0 && repRealTerm.size == 0) return@addMergeListener
-            val level = context?.decisionLevel ?: 0
-            if (repIntTerm.size > 0) onClassMerge(absorbedRep, survivingRep, level, isInt = true)
-            if (repRealTerm.size > 0) onClassMerge(absorbedRep, survivingRep, level, isInt = false)
+            classTerms.merge(absorbedRep, survivingRep, context?.decisionLevel ?: 0)
         }
         cc.addRetractListener { decisionLevel ->
-            onCcRetract(decisionLevel)
+            pendingSplit = null
+            classTerms.retract(decisionLevel)
         }
     }
 
@@ -97,9 +88,7 @@ class EqualitySharingComponent(
         }
         liraVars.put(term, liraVar)
         (if (isInt) sharedInts else sharedReals).add(SharedTerm(term, liraVar))
-        val level = context?.decisionLevel ?: 0
-        registerTermInClass(term, isInt, level)
-        if (level > 0) lateSharedTerms.add(LateSharedTerm(term, isInt, minSeenLevel = level))
+        classTerms.register(term, if (isInt) INT_TERMS else REAL_TERMS, context?.decisionLevel ?: 0)
         context?.requestPropagation()
     }
 
@@ -123,44 +112,15 @@ class EqualitySharingComponent(
     }
 
     override fun retract(decisionLevel: Int) {
-        pendingMerges.clear()
+        classTerms.pendingLinks.clear()
         pendingSplit = null
-    }
-
-    private fun onCcRetract(decisionLevel: Int) {
-        if (pendingMerges.isEmpty() && pendingSplit == null &&
-            repUndoStack.isEmpty() && lateSharedTerms.isEmpty()
-        ) {
-            return
-        }
-        pendingMerges.clear()
-        pendingSplit = null
-        while (repUndoStack.isNotEmpty() && repUndoStack.last().level > decisionLevel) {
-            when (val undo = repUndoStack.removeAt(repUndoStack.lastIndex)) {
-                is RepUndo.Index -> {
-                    val map = if (undo.isInt) repIntTerm else repRealTerm
-                    map.remove(undo.rep)
-                }
-
-                is RepUndo.Merge -> {
-                    val map = if (undo.isInt) repIntTerm else repRealTerm
-                    if (undo.previousB < 0) {
-                        map.remove(undo.repB)
-                    } else {
-                        map.put(undo.repB, undo.previousB)
-                    }
-                    map.put(undo.repA, undo.movedTerm)
-                }
-            }
-        }
-        lateSharedTerms.retractLate(decisionLevel) { registerTermInClass(it.term, it.isInt, decisionLevel) }
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
         this.context = context
-        if (pendingMerges.isEmpty()) return ComponentResult.Consistent
+        if (classTerms.pendingLinks.isEmpty()) return ComponentResult.Consistent
         if (context.cancelled()) return ComponentResult.Indeterminate
-        return drainPendingMerges(context)
+        return assertClassEqualities(context)
     }
 
     override fun nextBranch(context: SearchContext): List<SearchDecision>? {
@@ -171,17 +131,14 @@ class EqualitySharingComponent(
 
     override fun check(context: SearchContext): ComponentCheck {
         this.context = context
-        if (sharedInts.size < 2 && sharedReals.size < 2 && pendingMerges.isEmpty()) {
+        if (sharedInts.size < 2 && sharedReals.size < 2 && classTerms.pendingLinks.isEmpty()) {
             return ComponentCheck.Feasible
         }
         if (context.cancelled()) return ComponentCheck.Indeterminate
         val ccCheck = cc.check(context)
         if (ccCheck !is ComponentCheck.Feasible) return ccCheck
-        when (val propagated = drainPendingMerges(context)) {
-            ComponentResult.Consistent -> Unit
-            is ComponentResult.Conflict -> return ComponentCheck.Infeasible(propagated.explanation)
-            ComponentResult.Indeterminate -> return ComponentCheck.Indeterminate
-        }
+        val propagated = assertClassEqualities(context)
+        if (propagated !is ComponentResult.Consistent) return propagated.toCheck()
         val liraCheck = lira.check(context)
         if (liraCheck !is ComponentCheck.Feasible) return liraCheck
         checkSortArrangement(
@@ -200,65 +157,14 @@ class EqualitySharingComponent(
     }
 
     override fun onRestart(context: SearchContext) {
-        pendingMerges.clear()
+        classTerms.pendingLinks.clear()
         pendingSplit = null
     }
 
-    private fun registerTermInClass(term: Int, isInt: Boolean, level: Int) {
-        val rep = cc.representative(term)
-        val map = if (isInt) repIntTerm else repRealTerm
-        val existing = map.getOrDefault(rep, -1)
-        if (existing < 0) {
-            map.put(rep, term)
-            if (level > 0) repUndoStack.add(RepUndo.Index(level, isInt, rep))
-        } else if (existing != term) {
-            pendingMerges.add(PendingSharedMerge(existing, term, isInt))
+    private fun assertClassEqualities(context: SearchContext): ComponentResult =
+        classTerms.assertLinks(context) { link ->
+            sharedEqualityLiteral(context, link.termA, link.termB, isInt = link.kind == INT_TERMS)
         }
-    }
-
-    private fun onClassMerge(absorbedRep: Int, survivingRep: Int, level: Int, isInt: Boolean) {
-        val map = if (isInt) repIntTerm else repRealTerm
-        val termA = map.getOrDefault(absorbedRep, -1)
-        if (termA < 0) return
-        val termB = map.getOrDefault(survivingRep, -1)
-        if (termB >= 0) {
-            if (termA != termB) pendingMerges.add(PendingSharedMerge(termA, termB, isInt))
-            map.remove(absorbedRep)
-            repUndoStack.add(RepUndo.Merge(level, isInt, absorbedRep, survivingRep, termA, termB))
-        } else {
-            map.remove(absorbedRep)
-            map.put(survivingRep, termA)
-            repUndoStack.add(RepUndo.Merge(level, isInt, absorbedRep, survivingRep, termA, -1))
-        }
-    }
-
-    private fun drainPendingMerges(context: SearchContext): ComponentResult {
-        var idx = 0
-        while (idx < pendingMerges.size) {
-            if (context.cancelled()) {
-                pendingMerges.clear()
-                return ComponentResult.Indeterminate
-            }
-            val merge = pendingMerges[idx++]
-            if (!cc.areEqual(merge.termA, merge.termB)) continue
-            val eqLit = sharedEqualityLiteral(context, merge.termA, merge.termB, merge.isInt)
-                ?: run {
-                    pendingMerges.clear()
-                    return ComponentResult.Indeterminate
-                }
-            val assigned = context.boolValue(eqLit ushr 1)
-            val positive = (eqLit and 1) == 0
-            if (assigned == positive) continue
-            val proof = cc.explainEquality(merge.termA, merge.termB) ?: continue
-            val res = context.implyProven(eqLit, proof, falsified = assigned != null)
-            if (res !is ComponentResult.Consistent) {
-                pendingMerges.clear()
-                return res
-            }
-        }
-        pendingMerges.clear()
-        return ComponentResult.Consistent
-    }
 
     private fun <V : Any> checkSortArrangement(
         context: SearchContext,
@@ -381,11 +287,7 @@ class EqualitySharingComponent(
         isInt: Boolean,
     ): ComponentCheck? {
         val eqLit = sharedEqualityLiteral(context, termA, termB, isInt) ?: return ComponentCheck.Indeterminate
-        val assigned = context.boolValue(eqLit ushr 1)
-        val positive = (eqLit and 1) == 0
-        if (assigned == positive) return null
-        val proof = cc.explainEquality(termA, termB) ?: return ComponentCheck.Indeterminate
-        val res = context.implyProven(eqLit, proof, falsified = assigned != null)
+        val res = classTerms.assertEquality(context, eqLit, termA, termB) ?: return ComponentCheck.Indeterminate
         return if (res is ComponentResult.Consistent) null else res.toCheck()
     }
 
@@ -421,20 +323,9 @@ class EqualitySharingComponent(
     }
 
     private data class SharedTerm(val term: Int, val liraVar: Int)
-    private data class PendingSharedMerge(val termA: Int, val termB: Int, val isInt: Boolean)
-    private class LateSharedTerm(val term: Int, val isInt: Boolean, override var minSeenLevel: Int) : LateEntry
-    private sealed interface RepUndo {
-        val level: Int
-        val isInt: Boolean
 
-        class Index(override val level: Int, override val isInt: Boolean, val rep: Int) : RepUndo
-        class Merge(
-            override val level: Int,
-            override val isInt: Boolean,
-            val repA: Int,
-            val repB: Int,
-            val movedTerm: Int,
-            val previousB: Int,
-        ) : RepUndo
+    private companion object {
+        const val INT_TERMS = 0
+        const val REAL_TERMS = 1
     }
 }
