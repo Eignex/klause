@@ -539,18 +539,8 @@ class SearchSession(
 
             is SearchDecision.IntAtMost, is SearchDecision.IntAtLeast, is SearchDecision.IntEqual -> {
                 val result = if (decision is SearchDecision.IntEqual) {
-                    val lowerPremise = equalLower?.let { assertion ->
-                        val variable = assertion.literal ushr 1
-                        val value = if (assertion.literal and 1 == 0) TRUE else FALSE
-                        if (trail.rawBoolValue(variable) == UNASSIGNED) assignBool(variable, value, source)
-                        SearchAtomPremise.Asserted(SearchDecision.Theory(assertion))
-                    } ?: SearchAtomPremise.Unavailable
-                    val upperPremise = equalUpper?.let { assertion ->
-                        val variable = assertion.literal ushr 1
-                        val value = if (assertion.literal and 1 == 0) TRUE else FALSE
-                        if (trail.rawBoolValue(variable) == UNASSIGNED) assignBool(variable, value, source)
-                        SearchAtomPremise.Asserted(SearchDecision.Theory(assertion))
-                    } ?: SearchAtomPremise.Unavailable
+                    val lowerPremise = assertedPremise(equalLower, source)
+                    val upperPremise = assertedPremise(equalUpper, source)
                     trail.updateIntFact(decision, lowerPremise, this, upperPremise)
                 } else {
                     updateIntFact(decision, SearchAtomPremise.Unavailable)
@@ -566,6 +556,14 @@ class SearchSession(
         val result = runComponents(assertionRecipients, skip = source) { it.assert(decision, this) }
         if (result !is ComponentResult.Consistent) return result
         return propagate()
+    }
+
+    private fun assertedPremise(assertion: RegisteredTheoryDecision?, source: SearchComponent?): SearchAtomPremise {
+        if (assertion == null) return SearchAtomPremise.Unavailable
+        val variable = assertion.literal ushr 1
+        val value = if (assertion.literal and 1 == 0) TRUE else FALSE
+        if (trail.rawBoolValue(variable) == UNASSIGNED) assignBool(variable, value, source)
+        return SearchAtomPremise.Asserted(SearchDecision.Theory(assertion))
     }
 
     internal fun observeUnassignments(listener: TrailUnassignListener?) {
@@ -647,13 +645,7 @@ class SearchSession(
         conflictResolver = null
         conflictOwner = null
         if (trail.pendingAssertions.isNotEmpty() || selfPublicationsPending) {
-            return when (val propagated = propagate()) {
-                ComponentResult.Consistent -> LeafCheckResult.Rebranch
-                is ComponentResult.Conflict -> LeafCheckResult.Check(
-                    ComponentCheck.Infeasible(propagated.explanation),
-                )
-                ComponentResult.Indeterminate -> LeafCheckResult.Check(ComponentCheck.Indeterminate)
-            }
+            return propagateAtLeaf()
         }
         inLeafCheck = true
         leafStateChanged = false
@@ -669,13 +661,7 @@ class SearchSession(
                     ComponentCheck.Feasible -> {
                         if (leafStateChanged) {
                             inLeafCheck = false
-                            return when (val propagated = propagate()) {
-                                ComponentResult.Consistent -> LeafCheckResult.Rebranch
-                                is ComponentResult.Conflict -> LeafCheckResult.Check(
-                                    ComponentCheck.Infeasible(propagated.explanation),
-                                )
-                                ComponentResult.Indeterminate -> LeafCheckResult.Check(ComponentCheck.Indeterminate)
-                            }
+                            return propagateAtLeaf()
                         }
                     }
 
@@ -694,6 +680,12 @@ class SearchSession(
         }
         if (learning.unassignedPermanentLiteral(this) >= 0) return LeafCheckResult.Rebranch
         return LeafCheckResult.Check(ComponentCheck.Feasible)
+    }
+
+    private fun propagateAtLeaf(): LeafCheckResult {
+        val propagated = propagate()
+        return if (propagated == ComponentResult.Consistent) LeafCheckResult.Rebranch
+        else LeafCheckResult.Check(propagated.toCheck())
     }
 
     internal fun conflictResolution(): SearchConflictResolution? {
