@@ -188,8 +188,7 @@ class SearchRun internal constructor(
             cancelled = {
                 val disposition = lifecycle.onCancellation(session)
                 if (disposition != SearchRunDisposition.Pause) rememberIndeterminate()
-                disposition.toEvent(SearchComponentStop.Site.ExecutionControl)
-                    ?: finish(SearchRunEvent.Indeterminate.Cancelled)
+                cancelledEvent(disposition)
             },
             observer = observer,
             openRun = {
@@ -252,8 +251,7 @@ class SearchRun internal constructor(
         }
         pendingModel?.let { model ->
             if (session.cancelled()) {
-                return lifecycle.onCancellation(session).toEvent(SearchComponentStop.Site.ExecutionControl)
-                    ?: finish(SearchRunEvent.Indeterminate.Cancelled)
+                return cancelledEvent()
             }
             cancellationPoller.rearm()
             completeModel(model)?.let { return it }
@@ -262,19 +260,7 @@ class SearchRun internal constructor(
             pendingAdvance = false
             if (!backtrack()) return stopAfterBacktrack()
         }
-        if (resumeAfterSolution) {
-            stopBeforeModelBlock()?.let { return it }
-            resumeAfterSolution = false
-            when (modelContinuation) {
-                SearchModelContinuation.Chronological -> if (!backtrack()) return stopAfterBacktrack()
-
-                SearchModelContinuation.BlockAtRoot -> excludeConsumedModelAtRoot(
-                    checkNotNull(lastModel),
-                    onConsistent = { frontier.clear() },
-                    onConflict = { finish(SearchRunEvent.Exhausted) },
-                )?.let { return it }
-            }
-        }
+        if (resumeAfterSolution) continueAfterModel()?.let { return it }
         return checkNotNull(traversal.drive())
     }
 
@@ -292,10 +278,7 @@ class SearchRun internal constructor(
             return SearchStep.Select
         }
 
-        private fun cancelled(): SearchStep = emit(
-            lifecycle.onCancellation(session).toEvent(SearchComponentStop.Site.ExecutionControl)
-                ?: finish(SearchRunEvent.Indeterminate.Cancelled),
-        )
+        private fun cancelled(): SearchStep = emit(cancelledEvent())
 
         override fun evaluate(): SearchStep {
             if (pendingCheck) return checkLeaf()
@@ -389,10 +372,7 @@ class SearchRun internal constructor(
             if (disposition == SearchRunDisposition.Pause) return SearchStep.Pause
             if (disposition != null) {
                 rememberIndeterminate()
-                return emit(
-                    disposition.toEvent(SearchComponentStop.Site.ExecutionControl)
-                        ?: finish(SearchRunEvent.Indeterminate.Cancelled),
-                )
+                return emit(cancelledEvent(disposition))
             }
             retainLeaf()
             return retreat(indeterminate = true)
@@ -460,30 +440,29 @@ class SearchRun internal constructor(
                 skipModel()?.let { return it }
             }
 
-            SearchModelDisposition.Continue -> {
-                stopBeforeModelBlock()?.let { return it }
-                resumeAfterSolution = false
-                when (modelContinuation) {
-                    SearchModelContinuation.Chronological -> if (!backtrack()) {
-                        return stopAfterBacktrack()
-                    }
-
-                    SearchModelContinuation.BlockAtRoot -> excludeConsumedModelAtRoot(
-                        checkNotNull(lastModel),
-                        onConsistent = { frontier.clear() },
-                        onConflict = { finish(SearchRunEvent.Exhausted) },
-                    )?.let { return it }
-                }
-            }
+            SearchModelDisposition.Continue -> continueAfterModel()?.let { return it }
         }
         return null
+    }
+
+    private fun continueAfterModel(): SearchRunEvent? {
+        stopBeforeModelBlock()?.let { return it }
+        resumeAfterSolution = false
+        return when (modelContinuation) {
+            SearchModelContinuation.Chronological -> if (backtrack()) null else stopAfterBacktrack()
+
+            SearchModelContinuation.BlockAtRoot -> excludeConsumedModelAtRoot(
+                checkNotNull(lastModel),
+                onConsistent = { frontier.clear() },
+                onConflict = { finish(SearchRunEvent.Exhausted) },
+            )
+        }
     }
 
     private fun skipModel(): SearchRunEvent? {
         // A complete check can cost more than the nodes between cadence polls.
         if (session.cancelled()) {
-            val event = lifecycle.onCancellation(session).toEvent(SearchComponentStop.Site.ExecutionControl)
-                ?: finish(SearchRunEvent.Indeterminate.Cancelled)
+            val event = cancelledEvent()
             if (event == SearchRunEvent.Paused) pendingAdvance = true
             return event
         }
@@ -496,8 +475,7 @@ class SearchRun internal constructor(
         if (retryingLeaves && leafRetries?.pending == true && disposition != SearchRunDisposition.Pause) {
             rememberIndeterminate()
         }
-        return disposition.toEvent(SearchComponentStop.Site.ExecutionControl)
-            ?: finish(SearchRunEvent.Indeterminate.Cancelled)
+        return cancelledEvent(disposition)
     }
 
     private fun alternatives(): List<SearchDecision>? =
@@ -765,10 +743,14 @@ class SearchRun internal constructor(
         return event
     }
 
+    private fun cancelledEvent(
+        disposition: SearchRunDisposition = lifecycle.onCancellation(session),
+    ): SearchRunEvent = disposition.toEvent(SearchComponentStop.Site.ExecutionControl)
+        ?: finish(SearchRunEvent.Indeterminate.Cancelled)
+
     private fun cancelledAssertion(): SearchRunEvent {
         pendingCancellation = false
-        return lifecycle.onCancellation(session).toEvent(SearchComponentStop.Site.ExecutionControl)
-            ?: finish(SearchRunEvent.Indeterminate.Cancelled)
+        return cancelledEvent()
     }
 
     private fun stopAfterBacktrack(indeterminate: Boolean = false): SearchRunEvent {
@@ -780,8 +762,7 @@ class SearchRun internal constructor(
             return finish(exhausted())
         }
         if (session.cancelled()) {
-            return lifecycle.onCancellation(session).toEvent(SearchComponentStop.Site.ExecutionControl)
-                ?: finish(SearchRunEvent.Indeterminate.Cancelled)
+            return cancelledEvent()
         }
         return when {
             budgetInterrupted -> finish(SearchRunEvent.Indeterminate.Budget)
@@ -803,8 +784,7 @@ class SearchRun internal constructor(
         is ComponentResult.Conflict -> finish(SearchRunEvent.Exhausted)
 
         ComponentResult.Indeterminate -> if (session.cancelled()) {
-            lifecycle.onCancellation(session).toEvent(SearchComponentStop.Site.ExecutionControl)
-                ?: finish(SearchRunEvent.Indeterminate.Cancelled)
+            cancelledEvent()
         } else {
             finish(SearchRunEvent.Indeterminate.Component, SearchComponentStop.Site.RestartPropagation)
         }
