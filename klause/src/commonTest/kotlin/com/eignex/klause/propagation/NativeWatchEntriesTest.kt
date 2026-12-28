@@ -46,6 +46,7 @@ class NativeWatchEntriesTest {
     fun `truncation and regrowth should preserve entries across offsets and storage modes`() {
         for (initialSize in listOf(0, 1, 15)) {
             val entries = NativeWatchEntries(initialSize)
+            val emptyBytes = entries.primitiveBytes
             repeat(257) { entries.append(it.toLong() * 3L + 1L) }
             val peakBytes = entries.primitiveBytes
 
@@ -76,7 +77,7 @@ class NativeWatchEntriesTest {
 
             entries.truncateTo(0)
             assertEquals(0, entries.size)
-            assertEquals(24L, entries.primitiveBytes)
+            assertEquals(emptyBytes, entries.primitiveBytes)
 
             repeat(17) { entries.append(it.toLong() + 100L) }
             assertEquals(List(17) { it.toLong() + 100L }, List(entries.size) { entries[it] })
@@ -94,6 +95,7 @@ class NativeWatchEntriesTest {
             val crossPageBound = baseline.truncationWork(1)
 
             val entries = NativeWatchEntries(geometryOnly = geometryOnly)
+            val emptyBytes = entries.primitiveBytes
             repeat(65_537) { entries.append(it.toLong()) }
             entries.truncateTo(1)
 
@@ -114,7 +116,7 @@ class NativeWatchEntriesTest {
 
             entries.truncateTo(0)
             assertEquals(0, entries.size)
-            assertEquals(24L, entries.primitiveBytes)
+            assertEquals(emptyBytes, entries.primitiveBytes)
         }
     }
 }
