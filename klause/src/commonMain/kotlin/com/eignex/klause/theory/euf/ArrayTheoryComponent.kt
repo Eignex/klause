@@ -50,9 +50,13 @@ class ArrayTheoryComponent(
 
     // Array terms shared outside pure read/write target positions (uninterpreted functions,
     // datatype constructors, or array-valued indices of select/store).
-    private val sharedArrayTermSet = IntHashSet()
+    private val sharedArgTermSet = IntHashSet()
     private val sharedArrayTermsBySort = MutableIntObjectMap<IntArrayList>()
     private val sharedArraySortIds = IntArrayList()
+
+    // Shared-position arguments discovered while scanning applications before their sort is registered.
+    private val pendingSharedArgsBySort = MutableIntObjectMap<IntArrayList>()
+    private var indexedAppNodes = 0
 
     private var ccListenersAttached = false
 
@@ -371,10 +375,23 @@ class ArrayTheoryComponent(
                 distinctArrayGroupIds.add(group)
             }
         }
-        cc.forEachApplicationArg { symbol, argIndex, arg ->
-            if (cc.sortOf(arg) == arraySort && isSharedArgPosition(symbol, argIndex)) {
-                recordSharedArrayTerm(arg, arraySort)
+        syncExistingApplications(arraySort)
+    }
+
+    private fun syncExistingApplications(arraySort: Int) {
+        pendingSharedArgsBySort[arraySort]?.let { pending ->
+            pendingSharedArgsBySort.remove(arraySort)
+            if (pending.size > 0) {
+                sharedArrayTermsBySort.put(arraySort, pending)
+                sharedArraySortIds.add(arraySort)
             }
+        }
+        val currentCount = cc.termCount
+        if (indexedAppNodes >= currentCount) return
+        val start = indexedAppNodes
+        indexedAppNodes = currentCount
+        cc.forEachApplicationArg(fromNode = start) { symbol, argIndex, arg ->
+            if (isSharedArgPosition(symbol, argIndex)) recordSharedArg(arg)
         }
     }
 
@@ -427,15 +444,26 @@ class ArrayTheoryComponent(
 
     private fun markSharedIfArray(term: Int) {
         val sortId = cc.sortOf(term)
-        if (arraySorts[sortId] != null) recordSharedArrayTerm(term, sortId)
+        if (arraySorts[sortId] != null && sharedArgTermSet.add(term)) {
+            appendSharedArrayTerm(term, sortId)
+        }
     }
 
-    private fun recordSharedArrayTerm(term: Int, sortId: Int) {
-        if (!sharedArrayTermSet.add(term)) return
-        var list = sharedArrayTermsBySort[sortId]
-        if (list == null) {
-            list = IntArrayList(4)
-            sharedArrayTermsBySort.put(sortId, list)
+    private fun recordSharedArg(term: Int) {
+        if (!sharedArgTermSet.add(term)) return
+        val sortId = cc.sortOf(term)
+        if (arraySorts[sortId] != null) {
+            appendSharedArrayTerm(term, sortId)
+        } else {
+            val list = pendingSharedArgsBySort[sortId]
+                ?: IntArrayList(4).also { pendingSharedArgsBySort.put(sortId, it) }
+            list.add(term)
+        }
+    }
+
+    private fun appendSharedArrayTerm(term: Int, sortId: Int) {
+        val list = sharedArrayTermsBySort[sortId] ?: IntArrayList(4).also {
+            sharedArrayTermsBySort.put(sortId, it)
             sharedArraySortIds.add(sortId)
         }
         list.add(term)

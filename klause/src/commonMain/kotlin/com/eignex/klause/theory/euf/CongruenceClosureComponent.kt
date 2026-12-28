@@ -313,8 +313,11 @@ class CongruenceClosureComponent : SearchComponent {
         distinctRepByGroup[group]?.forEach { _, term -> action(term) }
     }
 
-    internal fun forEachApplicationArg(action: (symbol: Int, argIndex: Int, arg: Int) -> Unit) {
-        cc.forEachApplicationArg(action)
+    internal fun forEachApplicationArg(
+        fromNode: Int = 0,
+        action: CongruenceClosure.ApplicationArgVisitor,
+    ) {
+        cc.forEachApplicationArg(fromNode, action)
     }
 
     override fun initialize(context: SearchContext): ComponentResult {
