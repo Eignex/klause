@@ -7,6 +7,7 @@ import com.eignex.klause.ir.IntDomain
 import com.eignex.klause.ir.intdomain.intDomainFromSurvivors
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.bake
+import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.VarRef
 import kotlin.random.Random
 import kotlin.test.Test
@@ -35,6 +36,18 @@ class ValueSelectorTest {
         val values = IndomainMax.values(session, VarRef.IntVar(0), rng).toList()
 
         assertEquals(listOf(1_000_000_000_000L, 0L), values)
+    }
+
+    @Test
+    fun `indomain best should start at the cheap end of a domain too wide to list`() {
+        val session = PropagationSession(intColumns(IntDomain(0L, 1_000_000_000_000L)))
+
+        val firsts = listOf(1L, -1L).map { cost ->
+            IndomainBest(LinearObjective(intCoefficients = longArrayOf(cost)))
+                .values(session, VarRef.IntVar(0), rng).first()
+        }
+
+        assertEquals(listOf(0L, 1_000_000_000_000L), firsts)
     }
 
     @Test
