@@ -12,8 +12,9 @@ import kotlin.math.ln
 // Loop steps between two cancellation polls in simplex phases.
 internal const val SIMPLEX_CANCEL_POLL: Int = 32
 
-// Amortize a fork and join over thousands of reduced-cost comparisons per lane. Smaller scans stay inline.
-internal const val PRICING_COLUMNS_PER_LANE: Int = 4096
+// Splitting the roughly 14k-column pricing scan on 80bau3b cost more than it saved.
+// Keep scans below 16k inline and require another 8k columns per additional lane.
+internal const val PRICING_COLUMNS_PER_LANE: Int = 8192
 
 // Each forward solve visits two triangular factors. Require thousands of rows of potential
 // work across them before borrowing a lane. Smaller bases keep both solves on the owner.

@@ -151,6 +151,7 @@ internal class NonlinearIntegerBnbSearch(
         )
     }
     private val lanes get() = frontier.lanes
+
     // Let a cheap first plunge finish before paying for speculative siblings. A costly
     // relaxation consumes the same allowance sooner. Both counters survive slice resumes.
     private val plungeWork = saturatedMul(initialCadWorkBudget, config.preIncumbentPlungeLimit.toLong())
