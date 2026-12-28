@@ -2,6 +2,7 @@ package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.evidence.SourceClaim
 import com.eignex.klause.evidence.SourceValue
+import com.eignex.klause.evidence.rationalBound
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.result.LinearOptimizationResult
 import com.eignex.klause.solver.open.OpenTheoryAssignment
@@ -13,7 +14,7 @@ internal fun LinearOptimizationResult.openOptimum(): OpenTheoryOptimum {
     val sampled = incumbent?.let { OpenTheoryAssignment.Sampled(it) }
     val score = value?.let { it * sign }
     if (gapClosed) return OpenTheoryOptimum.Optimal(requireNotNull(sampled), requireNotNull(score), stats, this,
-        gapBound = ((requireNotNull(bound).claim as SourceClaim.Bound).value as SourceValue.Rational).value * sign)
+        gapBound = requireNotNull(bound?.rationalBound) * sign)
     return when (val claim = terminal?.claim) {
         is SourceClaim.Optimal -> OpenTheoryOptimum.Optimal(OpenTheoryAssignment.Sampled(claim.sample),
             (claim.value as SourceValue.Rational).value * sign, stats, this)
