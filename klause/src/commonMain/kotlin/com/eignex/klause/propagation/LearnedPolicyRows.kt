@@ -263,8 +263,7 @@ internal open class LearnedPolicyRows(
     }
 
     fun sweepDirectory(active: ReclamationPreparation) = emptied.drain({
-        active.visit(it)
-        active.visit(0L)
+        active.fund(it)
     }, active::advanced)
 
     private fun unlink(page: Page) {

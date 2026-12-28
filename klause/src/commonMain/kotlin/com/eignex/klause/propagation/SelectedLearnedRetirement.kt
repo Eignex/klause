@@ -47,8 +47,7 @@ private fun PropagationState.retireSelectedGeneralClause(
         learned.store[index, GeneralLearnedRows.STAGES] and 4 != 0 ||
         learned.store[index, GeneralLearnedRows.STAGES] and 1 == 0
     ) return LearnedRetirementResult(LearnedRetirementStatus.ProtectedFloor)
-    budget.visit(32L)
-    budget.visit(0L)
+    budget.fund(32L)
     retireLearnedRow(index)
     learned.capRanking.invalidateRetiredHandles()
     return LearnedRetirementResult(LearnedRetirementStatus.Retired, payloadReleased = true)

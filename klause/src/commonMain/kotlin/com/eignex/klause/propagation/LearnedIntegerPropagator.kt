@@ -228,34 +228,8 @@ internal class LearnedIntegerPropagator(
         if (variable < state.problem.numBoolVars) {
             return state.pinBool(variable, !Lit.isPositive(guard), reason)
         }
-        val atom = state.atomIdOf(variable)
-        return when (state.atoms.kind[atom]) {
-            AtomKind.EQ -> if (Lit.isPositive(guard)) {
-                state.excludeIntValue(state.atoms.intVar[atom], state.atoms.threshold[atom], reason)
-            } else {
-                true
-            }
-            AtomKind.GE -> if (Lit.isPositive(guard)) {
-                val threshold = state.atoms.threshold[atom]
-                if (threshold > Long.MIN_VALUE) {
-                    state.tightenIntMax(state.atoms.intVar[atom], threshold - 1L, reason)
-                } else {
-                    true
-                }
-            } else {
-                state.tightenIntMin(state.atoms.intVar[atom], state.atoms.threshold[atom], reason)
-            }
-            AtomKind.LE -> if (Lit.isPositive(guard)) {
-                val threshold = state.atoms.threshold[atom]
-                if (threshold < Long.MAX_VALUE) {
-                    state.tightenIntMin(state.atoms.intVar[atom], threshold + 1L, reason)
-                } else {
-                    true
-                }
-            } else {
-                state.tightenIntMax(state.atoms.intVar[atom], state.atoms.threshold[atom], reason)
-            }
-        }
+        if (!state.canPropagateGuardRefutation(guard)) return true
+        return state.moveToAtom(state.atomIdOf(variable), !Lit.isPositive(guard), reason)
     }
 
     // Called with the watched event of term [term] before the row is queued. False only when a fire would change

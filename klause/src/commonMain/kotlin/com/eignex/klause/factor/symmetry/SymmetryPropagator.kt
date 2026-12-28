@@ -4,10 +4,12 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
+import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.checkFiniteWork
+import com.eignex.klause.propagation.currentBoundLiteral
+import com.eignex.klause.propagation.mergeReasons
 import com.eignex.klause.util.PermutationKey
-import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 
 // At every search node enforces the lex-leader predicate `V ≤lex σ(V)` for each generator. The lex-minimum of
@@ -477,20 +479,14 @@ internal class SymmetryPropagator(
     // For each moved prefix position `p = supportOrder(r)` with `r < index`, `x_p >= val` and `x_{perm(p)} <= val`
     // together with `V ≤lex perm(V)` force `x_p == x_{perm(p)}` by induction over `r`.
     private fun prefixLits(state: PropagationState, perm: IntArray, index: Int): IntArray {
-        val out = IntArrayList()
+        val cited = ReasonLiterals()
         for (r in 0 until index) {
             val imgCompact = perm[r]
             if (imgCompact == r) continue
-            addUnique(out, boundLit(state, supportOrder[r], upper = false))
-            addUnique(out, boundLit(state, supportOrder[imgCompact], upper = true))
+            cited.add(boundLit(state, supportOrder[r], upper = false))
+            cited.add(boundLit(state, supportOrder[imgCompact], upper = true))
         }
-        return if (out.isEmpty()) emptyIntArray() else out.toIntArray()
-    }
-
-    private fun addUnique(out: IntArrayList, lit: Int) {
-        if (lit == Lit.NONE) return
-        for (i in 0 until out.size) if (out[i] == lit) return
-        out.add(lit)
+        return cited.literals()
     }
 
     private fun boundLit(state: PropagationState, v: Int, upper: Boolean): Int = if (v >= nInt) {
@@ -501,43 +497,20 @@ internal class SymmetryPropagator(
             else -> Lit.NONE
         }
     } else {
-        val d = state.intDomains[v]
-        val root = state.rootDomains[v]
-        when {
-            upper && d.max < root.max -> Lit.make(state.atomVarLe(v, d.max), false)
-            !upper && d.min > root.min -> Lit.make(state.atomVarGe(v, d.min), false)
-            else -> Lit.NONE
-        }
+        state.currentBoundLiteral(v, upper)
     }
 
     private fun orbitalBoundReason(state: PropagationState, prefix: IntArray?, v: Int, upper: Boolean): IntArray? {
         val lit = boundLit(state, v, upper)
-        if (prefix == null || prefix.isEmpty()) {
-            return if (lit == Lit.NONE) null else intArrayOf(lit)
-        }
-        if (lit == Lit.NONE || prefix.contains(lit)) return prefix
-        val combined = IntArray(prefix.size + 1)
-        prefix.copyInto(combined)
-        combined[prefix.size] = lit
-        return combined
+        return mergeReasons(prefix, if (lit == Lit.NONE) null else intArrayOf(lit))
     }
 
     private fun orbitalConflictReason(state: PropagationState, prefix: IntArray?, k: Int, j: Int): IntArray {
-        val loLit = boundLit(state, k, upper = false)
-        val hiLit = boundLit(state, j, upper = true)
-        if (prefix == null || prefix.isEmpty()) {
-            return when {
-                loLit != Lit.NONE && hiLit != Lit.NONE -> intArrayOf(loLit, hiLit)
-                loLit != Lit.NONE -> intArrayOf(loLit)
-                hiLit != Lit.NONE -> intArrayOf(hiLit)
-                else -> emptyIntArray()
-            }
-        }
-        val out = IntArrayList(prefix.size + 2)
-        for (lit in prefix) out.add(lit)
-        addUnique(out, loLit)
-        addUnique(out, hiLit)
-        return out.toIntArray()
+        val cited = ReasonLiterals()
+        cited.addAll(prefix)
+        cited.add(boundLit(state, k, upper = false))
+        cited.add(boundLit(state, j, upper = true))
+        return cited.literals()
     }
 
     // Returns a recorded orbital-fixing contradiction when present, otherwise finds the generator whose

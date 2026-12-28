@@ -180,8 +180,7 @@ internal class NativeSatState(
 
     internal fun sweepRetiredMetadata(budget: ReclamationPreparation): Boolean {
         if (metadata.hasEmptyReservation) {
-            budget.visit(12L, 16L)
-            budget.visit(0L)
+            budget.fund(12L, 16L)
             metadata.releaseEmptyReservation()
             budget.advanced()
         }
@@ -272,13 +271,11 @@ internal class NativeSatState(
         if (retiredCount == 0) return
         if (watchCleanupEpoch < 0) {
             if (watchCleanupEpoch.inv() == retiredCount) return
-            budget.visit(4L)
-            budget.visit(0L)
+            budget.fund(4L)
             watchCleanupEpoch = retiredCount
         }
         while (watchCleanupLiteral < watches.literalCount) {
-            budget.visit(4L)
-            budget.visit(0L)
+            budget.fund(4L)
             val lit = watchCleanupLiteral
             val holdsRetired = watches.holdsLearnedRetired(lit)
             if (watchCleanupIndex == 0 && watchCleanupScan == 0) watchCleanupListEpoch = retiredCount
@@ -286,8 +283,7 @@ internal class NativeSatState(
                 // A row retired since the scan began may own a posting before the cursor, so the flag stays for the
                 // sweep that row starts.
                 val clear = holdsRetired && watchCleanupListEpoch == retiredCount
-                budget.visit((if (watchCleanupScan == 0) 0L else 1L) + (if (clear) 1L else 0L))
-                budget.visit(0L)
+                budget.fund((if (watchCleanupScan == 0) 0L else 1L) + (if (clear) 1L else 0L))
                 if (clear) watches.clearLearnedRetired(lit)
                 watchCleanupLiteral++
                 watchCleanupIndex = 0
@@ -295,14 +291,12 @@ internal class NativeSatState(
             } else if (watchCleanupReadIndex > watchCleanupIndex) {
                 advanceWatchCleanup(lit, budget)
             } else if (watchPostingRetired(watches[lit, watchCleanupIndex])) {
-                budget.visit(1L)
-                budget.visit(0L)
+                budget.fund(1L)
                 watchCleanupScan = watchCleanupIndex + 1
             } else watchCleanupIndex++
             budget.advanced()
         }
-        budget.visit(4L)
-        budget.visit(0L)
+        budget.fund(4L)
         watchCleanupEpoch = watchCleanupEpoch.inv()
         watchCleanupLiteral = 0
         watchCleanupIndex = 0
@@ -329,15 +323,13 @@ internal class NativeSatState(
         budget.visit(1L)
         val entry = watches[lit, read]
         if (watchPostingRetired(entry)) {
-            budget.visit(1L)
-            budget.visit(0L)
+            budget.fund(1L)
             watchCleanupScan = if (read + 1 == size) read + 1 else (read + 1).inv()
         } else {
-            budget.visit(
+            budget.fund(
                 4L + watches.prefixWriteWork(lit, watchCleanupIndex) + watches.prefixWriteWork(lit, read),
                 watches.prefixWriteScratchBytes(lit, watchCleanupIndex) + watches.prefixWriteScratchBytes(lit, read),
             )
-            budget.visit(0L)
             val retired = watches[lit, watchCleanupIndex]
             watches[lit, watchCleanupIndex] = entry
             watches[lit, read] = retired
@@ -352,8 +344,7 @@ internal class NativeSatState(
         if (watchPostingRetired(watches[lit, last])) {
             removeWatchCleanupTail(last, budget)
         } else {
-            budget.visit(1L)
-            budget.visit(0L)
+            budget.fund(1L)
             // A complemented scan retains the checked live tail while filling this hole.
             watchCleanupScan = watchCleanupScan.inv()
         }
@@ -362,8 +353,7 @@ internal class NativeSatState(
     private fun removeWatchCleanupTail(last: Int, budget: ReclamationPreparation) {
         val lit = watchCleanupLiteral
         val scratch = watches.removalScratchBytes(lit)
-        budget.visit(watchRemovalWork(lit, last) + if (scratch == 0L) 0L else 1L, scratch)
-        budget.visit(0L)
+        budget.fund(watchRemovalWork(lit, last) + if (scratch == 0L) 0L else 1L, scratch)
         removeWatchAt(lit, last)
     }
 
@@ -675,13 +665,11 @@ internal class NativeSatState(
             if (!mayDrop(index)) return false
             val pinned = if (index == prepared) protected else {
                 val length = literalCountOf(index)
-                budget.visit(8L)
-                budget.visit(0L)
+                budget.fund(8L)
                 capProtected(index, length)
             }
             if (pinned) return false
-            budget.visit(24L)
-            budget.visit(0L)
+            budget.fund(24L)
             retireStoredRow(index)
             return true
         }
@@ -738,8 +726,7 @@ internal class NativeSatState(
     }
 
     private fun retireRow(index: Int, budget: ReclamationPreparation) {
-        budget.visit(40L)
-        budget.visit(0L)
+        budget.fund(40L)
         retireStoredRow(index)
         capRanking.invalidateRetiredHandles()
     }

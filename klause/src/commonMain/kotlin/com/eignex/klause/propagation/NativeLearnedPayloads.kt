@@ -206,8 +206,7 @@ internal class NativeLearnedPayloads(private val state: PropagationState? = null
     }
 
     fun sweepDirectory(budget: ReclamationPreparation) = emptied.drain({
-        budget.visit(it)
-        budget.visit(0L)
+        budget.fund(it)
     }, budget::advanced)
 
     private fun unlink(page: Page) {
