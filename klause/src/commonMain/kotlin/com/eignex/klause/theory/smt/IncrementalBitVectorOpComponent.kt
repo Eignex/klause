@@ -6,8 +6,8 @@ import com.eignex.klause.lowering.GateClauses
 import com.eignex.klause.lowering.LiteralGates
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.LiteralSplitComponent
-import com.eignex.klause.solver.search.SearchBranchKind
+import com.eignex.klause.solver.search.NonAssertingComponent
+import com.eignex.klause.solver.search.SearchComponent
 import com.eignex.klause.solver.search.SearchContext
 import com.eignex.klause.solver.search.SearchExplanation
 import com.eignex.klause.solver.search.litTruth
@@ -42,14 +42,20 @@ import com.eignex.util.numbers.unaryMinus
  */
 internal class IncrementalBitVectorOpComponent(
     private val onBoolAllocated: (Int) -> Unit,
-) : LiteralSplitComponent(SearchBranchKind.Finite) {
+    private val completeBooleans: () -> BooleanArray?,
+) : SearchComponent, NonAssertingComponent {
+
     private var trueLit = -1
     private val entries = ArrayList<LazyOpEntry>()
     private val entryByKey = HashMap<OpKey, LazyOpEntry>()
     private val pendingClauses = PendingLemmaQueue()
     private var pendingBlast: PendingBlast? = null
+    private var rootCheckPending = false
+    var completedValues = BooleanArray(0)
+        private set
     private var totalBlastedClauses = 0L
     private var totalViolations = 0L
+    private var context: SearchContext? = null
 
     val blastedClauseCount: Long get() = totalBlastedClauses
 
@@ -107,267 +113,81 @@ internal class IncrementalBitVectorOpComponent(
         return flushPendingClauses(context)
     }
 
-    override fun onRestart(context: SearchContext) {
-        clearSplit()
+    fun beginQuery() {
+        rootCheckPending = true
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
         this.context = context
-        if (pendingBlast == null && pendingClauses.isEmpty()) return ComponentResult.Consistent
-        if (context.cancelled()) return ComponentResult.Indeterminate
-        return flushPendingClauses(context)
+        if (pendingBlast != null || pendingClauses.isNotEmpty()) {
+            val result = flushPendingClauses(context)
+            if (result !is ComponentResult.Consistent) return result
+        }
+        if (!rootCheckPending || context.decisionLevel != 0) return ComponentResult.Consistent
+        rootCheckPending = false
+        // At root only a clause whose entire support is fixed can refute the partial assignment.
+        for (entry in entries) {
+            if (entry.blasted) continue
+            context.executionControls.cancellation.charge(entry.lhs.size.toLong())
+            if (context.cancelled()) return ComponentResult.Indeterminate
+            if (entry.result.none { context.boolValue(it ushr 1) != null }) continue
+            val clause = mismatch(context, entry, root = true) ?: continue
+            if (clause.all { context.boolValue(it ushr 1) != null }) {
+                return ComponentResult.Conflict(SearchExplanation(clause))
+            }
+        }
+        return ComponentResult.Consistent
     }
 
     override fun check(context: SearchContext): ComponentCheck {
-        this.context = context
-        if (entries.isEmpty() && pendingBlast == null && pendingClauses.isEmpty()) return ComponentCheck.Feasible
         if (context.cancelled()) return ComponentCheck.Indeterminate
         val flushed = flushPendingClauses(context)
         if (flushed !is ComponentResult.Consistent) return flushed.toCheck()
-        if (entries.isEmpty()) return ComponentCheck.Feasible
-
-        for (i in entries.indices) {
-            context.executionControls.cancellation.charge(1L)
-            if (context.cancelled()) return ComponentCheck.Indeterminate
-            val entry = entries[i]
+        // Registration order is topological. Each result is fresh, so a free bit can be filled once
+        // and read by all later operations, including through a complemented wire.
+        completedValues = completeBooleans() ?: return ComponentCheck.Indeterminate
+        for (entry in entries) {
             if (entry.blasted) continue
-            checkEntry(context, entry)?.let { return it }
+            context.executionControls.cancellation.charge(entry.lhs.size.toLong())
+            if (context.cancelled()) return ComponentCheck.Indeterminate
+            val clause = mismatch(context, entry, root = false) ?: continue
+            recordViolationAndMaybeBlast(context, entry)?.let { return it }
+            val explanation = SearchExplanation(clause)
+            if (clause.all { context.boolValue(it ushr 1) != null }) return ComponentCheck.Infeasible(explanation)
+            // A guessed input is a premise of the lemma, never a fact on the trail.
+            return context.addLemma(explanation).toCheck()
         }
         return ComponentCheck.Feasible
     }
 
-    private fun checkEntry(context: SearchContext, entry: LazyOpEntry): ComponentCheck? = when (entry.kind) {
-        LazyBvOpKind.AND, LazyBvOpKind.OR, LazyBvOpKind.XOR -> checkBitwiseEntry(context, entry)
-        LazyBvOpKind.ITE -> checkIteEntry(context, entry)
-        LazyBvOpKind.COMP -> checkCompEntry(context, entry)
-        LazyBvOpKind.REDOR, LazyBvOpKind.REDAND -> checkReductionEntry(context, entry)
-        else -> checkArithmeticEntry(context, entry)
-    }
-
-    private fun checkBitwiseEntry(context: SearchContext, entry: LazyOpEntry): ComponentCheck? {
+    private fun mismatch(context: SearchContext, entry: LazyOpEntry, root: Boolean): IntArray? {
         val lhs = entry.lhs
         val rhs = entry.rhs
-        val result = entry.result
-        for (i in lhs.indices) {
-            val aLit = lhs[i]
-            val bLit = rhs[i]
-            val rLit = result[i]
-            val aVal = assignedTruth(context, aLit)
-            val bVal = assignedTruth(context, bLit)
-            val rVal = assignedTruth(context, rLit)
-            val aEff = aVal ?: false
-            val bEff = bVal ?: false
-            val rEff = rVal ?: false
-            val exp = when (entry.kind) {
-                LazyBvOpKind.AND -> aEff && bEff
-                LazyBvOpKind.OR -> aEff || bEff
-                LazyBvOpKind.XOR -> aEff != bEff
-                else -> error("unexpected bitwise kind ${entry.kind}")
+        val kind = entry.kind
+        val bitwise = kind == LazyBvOpKind.AND || kind == LazyBvOpKind.OR || kind == LazyBvOpKind.XOR
+        val selected = if (kind == LazyBvOpKind.ITE && truth(context, entry.condLit, root)) lhs else rhs
+        val word = !bitwise && kind != LazyBvOpKind.ITE
+        val a = if (word) unsigned(context, lhs, root) else BIG_ZERO
+        val b = if (word && !kind.unary) unsigned(context, rhs, root) else BIG_ZERO
+        val expected = if (word) evaluateExact(kind, a, b, lhs.size) else BIG_ZERO
+        for (i in entry.result.indices) {
+            val literal = entry.result[i]
+            val assigned = context.boolValue(literal ushr 1)
+            if (root && assigned == null) continue
+            val bit = when (kind) {
+                LazyBvOpKind.AND -> truth(context, lhs[i], root) && truth(context, rhs[i], root)
+                LazyBvOpKind.OR -> truth(context, lhs[i], root) || truth(context, rhs[i], root)
+                LazyBvOpKind.XOR -> truth(context, lhs[i], root) != truth(context, rhs[i], root)
+                LazyBvOpKind.ITE -> truth(context, selected[i], root)
+                else -> testBit(expected, i)
             }
-            if (rEff == exp) continue
-
-            if (entry.kind == LazyBvOpKind.AND && rVal == true) {
-                if (aVal == false) return reportBitwiseConflict(context, entry, aLit, false, -1, false, rLit, false)
-                if (bVal == false) return reportBitwiseConflict(context, entry, -1, false, bLit, false, rLit, false)
-            } else if (entry.kind == LazyBvOpKind.OR && rVal == false) {
-                if (aVal == true) return reportBitwiseConflict(context, entry, aLit, true, -1, false, rLit, true)
-                if (bVal == true) return reportBitwiseConflict(context, entry, -1, false, bLit, true, rLit, true)
-            }
-
-            if (aVal == null) return requestSplit(context, aLit, preferTrue = false)
-            if (bVal == null) return requestSplit(context, bLit, preferTrue = false)
-            if (rVal == null) return requestSplit(context, rLit, preferTrue = exp)
-            return reportBitwiseConflict(context, entry, aLit, aEff, bLit, bEff, rLit, exp)
-        }
-        return null
-    }
-
-    private fun reportBitwiseConflict(
-        context: SearchContext,
-        entry: LazyOpEntry,
-        aLit: Int,
-        aTruth: Boolean,
-        bLit: Int,
-        bTruth: Boolean,
-        rLit: Int,
-        expBit: Boolean,
-    ): ComponentCheck = refute(context, entry) { add ->
-        if (aLit >= 0) addFalsifiedLit(aLit, aTruth, add)
-        if (bLit >= 0) addFalsifiedLit(bLit, bTruth, add)
-        add(if (expBit) rLit else (rLit xor 1))
-    }
-
-    private fun checkIteEntry(context: SearchContext, entry: LazyOpEntry): ComponentCheck? {
-        val cLit = entry.condLit
-        val cVal = assignedTruth(context, cLit)
-        val cEff = cVal ?: false
-        val selected = if (cEff) entry.lhs else entry.rhs
-        val result = entry.result
-        for (i in selected.indices) {
-            val sLit = selected[i]
-            val rLit = result[i]
-            val sVal = assignedTruth(context, sLit)
-            val rVal = assignedTruth(context, rLit)
-            val sEff = sVal ?: false
-            val rEff = rVal ?: false
-            if (rEff == sEff) continue
-            if (cVal == null) return requestSplit(context, cLit, preferTrue = false)
-            if (sVal == null) return requestSplit(context, sLit, preferTrue = false)
-            if (rVal == null) return requestSplit(context, rLit, preferTrue = sEff)
-            return refute(context, entry) { add ->
-                addFalsifiedLit(cLit, cEff, add)
-                addFalsifiedLit(sLit, sEff, add)
-                add(if (sEff) rLit else (rLit xor 1))
+            if (assigned == null) {
+                completedValues[literal ushr 1] = bit
+            } else if (assigned != bit) {
+                return buildConflictClause(context, entry, a, b, i, bit, root)
             }
         }
         return null
-    }
-
-    private fun checkCompEntry(context: SearchContext, entry: LazyOpEntry): ComponentCheck? {
-        val lhs = entry.lhs
-        val rhs = entry.rhs
-        val rLit = entry.result[0]
-        val rVal = assignedTruth(context, rLit)
-        val rEff = rVal ?: false
-        var firstDiff = -1
-        var assignedDiff = -1
-        for (i in lhs.indices) {
-            val aVal = assignedTruth(context, lhs[i])
-            val bVal = assignedTruth(context, rhs[i])
-            val aEff = aVal ?: false
-            val bEff = bVal ?: false
-            if (aEff != bEff) {
-                if (firstDiff < 0) firstDiff = i
-                if (aVal != null && bVal != null && assignedDiff < 0) {
-                    assignedDiff = i
-                    break
-                }
-            }
-        }
-        val expectedEq = firstDiff < 0
-        if (rEff == expectedEq) return null
-        if (!expectedEq) {
-            val idx = if (assignedDiff >= 0) assignedDiff else firstDiff
-            val aVal = assignedTruth(context, lhs[idx])
-            val bVal = assignedTruth(context, rhs[idx])
-            if (aVal == null) return requestSplit(context, lhs[idx], preferTrue = false)
-            if (bVal == null) return requestSplit(context, rhs[idx], preferTrue = false)
-            if (rVal == null) return requestSplit(context, rLit, preferTrue = false)
-            return refute(context, entry) { add ->
-                addFalsifiedLit(lhs[idx], aVal, add)
-                addFalsifiedLit(rhs[idx], bVal, add)
-                add(rLit xor 1)
-            }
-        }
-        val unassignedInput = findFirstUnassigned(context, lhs, lhs.size).let {
-            if (it >= 0) it else findFirstUnassigned(context, rhs, rhs.size)
-        }
-        if (unassignedInput >= 0) return requestSplit(context, unassignedInput, preferTrue = false)
-        if (rVal == null) return requestSplit(context, rLit, preferTrue = true)
-        return refute(context, entry) { add ->
-            for (lit in lhs) addFalsifiedLit(lit, literalTruth(context, lit), add)
-            for (lit in rhs) addFalsifiedLit(lit, literalTruth(context, lit), add)
-            add(rLit)
-        }
-    }
-
-    private fun checkReductionEntry(context: SearchContext, entry: LazyOpEntry): ComponentCheck? {
-        val isOr = entry.kind == LazyBvOpKind.REDOR
-        val targetBit = isOr
-        val lhs = entry.lhs
-        val rLit = entry.result[0]
-        val rVal = assignedTruth(context, rLit)
-        val rEff = rVal ?: false
-        var firstWitness = -1
-        var assignedWitness = -1
-        for (i in lhs.indices) {
-            val v = assignedTruth(context, lhs[i])
-            val eff = v ?: false
-            if (eff == targetBit) {
-                if (firstWitness < 0) firstWitness = i
-                if (v != null && assignedWitness < 0) {
-                    assignedWitness = i
-                    break
-                }
-            }
-        }
-        val expected = if (isOr) firstWitness >= 0 else firstWitness < 0
-        if (rEff == expected) return null
-        if (firstWitness >= 0) {
-            val idx = if (assignedWitness >= 0) assignedWitness else firstWitness
-            val wVal = assignedTruth(context, lhs[idx])
-            if (wVal == null) return requestSplit(context, lhs[idx], preferTrue = false)
-            if (rVal == null) return requestSplit(context, rLit, preferTrue = expected)
-            return refute(context, entry) { add ->
-                addFalsifiedLit(lhs[idx], wVal, add)
-                add(if (expected) rLit else (rLit xor 1))
-            }
-        }
-        val unassignedInput = findFirstUnassigned(context, lhs, lhs.size)
-        if (unassignedInput >= 0) return requestSplit(context, unassignedInput, preferTrue = false)
-        if (rVal == null) return requestSplit(context, rLit, preferTrue = expected)
-        return refute(context, entry) { add ->
-            for (lit in lhs) addFalsifiedLit(lit, literalTruth(context, lit), add)
-            add(if (expected) rLit else (rLit xor 1))
-        }
-    }
-
-    private fun checkArithmeticEntry(context: SearchContext, entry: LazyOpEntry): ComponentCheck? {
-        val ua = evalUnsignedDefaultFalse(context, entry.lhs)
-        val ub = if (entry.kind.unary) BIG_ZERO else evalUnsignedDefaultFalse(context, entry.rhs)
-        val ur = evalUnsignedDefaultFalse(context, entry.result)
-        val expected = evaluateExact(entry.kind, ua, ub, entry.lhs.size)
-        if (ur == expected) return null
-
-        val resultWidth = entry.result.size
-        var mismatchBit = 0
-        while (mismatchBit < resultWidth && testBit(ur, mismatchBit) == testBit(expected, mismatchBit)) {
-            mismatchBit++
-        }
-
-        val unassignedInput = findRequiredUnassignedInput(context, entry, ub, mismatchBit)
-        if (unassignedInput >= 0) return requestSplit(context, unassignedInput, preferTrue = false)
-
-        val resLit = entry.result[mismatchBit]
-        if (assignedTruth(context, resLit) == null) {
-            return requestSplit(context, resLit, preferTrue = testBit(expected, mismatchBit))
-        }
-
-        recordViolationAndMaybeBlast(context, entry)?.let { return it }
-        val conflict = buildConflictClause(context, entry, ua, ub, mismatchBit, expected)
-        return ComponentCheck.Infeasible(SearchExplanation(conflict))
-    }
-
-    private fun findRequiredUnassignedInput(
-        context: SearchContext,
-        entry: LazyOpEntry,
-        ub: BigInt,
-        mismatchBit: Int,
-    ): Int {
-        val width = entry.lhs.size
-        return when (entry.kind) {
-            LazyBvOpKind.ADD, LazyBvOpKind.SUB, LazyBvOpKind.MUL -> {
-                val prefix = mismatchBit + 1
-                findFirstUnassigned(context, entry.lhs, prefix).let {
-                    if (it >= 0) it else findFirstUnassigned(context, entry.rhs, prefix)
-                }
-            }
-            LazyBvOpKind.NEG -> findFirstUnassigned(context, entry.lhs, mismatchBit + 1)
-            LazyBvOpKind.SHL, LazyBvOpKind.LSHR, LazyBvOpKind.ASHR -> {
-                val unassignedShift = findFirstUnassigned(context, entry.rhs, entry.rhs.size)
-                if (unassignedShift >= 0) return unassignedShift
-                val srcBit = shiftSourceBitIndex(entry.kind, ub, width, mismatchBit)
-                if (srcBit >= 0 && assignedTruth(context, entry.lhs[srcBit]) == null) entry.lhs[srcBit] else -1
-            }
-            else -> {
-                val lhsUnassigned = findFirstUnassigned(context, entry.lhs, entry.lhs.size)
-                if (lhsUnassigned >= 0 || entry.kind.unary) {
-                    lhsUnassigned
-                } else {
-                    findFirstUnassigned(context, entry.rhs, entry.rhs.size)
-                }
-            }
-        }
     }
 
     private fun shiftSourceBitIndex(kind: LazyBvOpKind, ub: BigInt, width: Int, targetBit: Int): Int {
@@ -381,13 +201,6 @@ internal class IncrementalBitVectorOpComponent(
             LazyBvOpKind.ASHR -> minOf(targetBit + s, width - 1)
             else -> -1
         }
-    }
-
-    private fun requestSplit(context: SearchContext, lit: Int, preferTrue: Boolean): ComponentCheck {
-        val preferred = if (preferTrue) lit else (lit xor 1)
-        splitOn(preferred)
-        context.requestPropagation()
-        return ComponentCheck.Feasible
     }
 
     private fun recordViolationAndMaybeBlast(context: SearchContext, entry: LazyOpEntry): ComponentCheck? {
@@ -408,13 +221,6 @@ internal class IncrementalBitVectorOpComponent(
         }
         return null
     }
-
-    private fun refute(
-        context: SearchContext,
-        entry: LazyOpEntry,
-        populate: ((Int) -> Unit) -> Unit,
-    ): ComponentCheck = recordViolationAndMaybeBlast(context, entry)
-        ?: ComponentCheck.Infeasible(SearchExplanation(buildSmallConflictClause(populate)))
 
     private fun buildSmallConflictClause(populate: ((Int) -> Unit) -> Unit): IntArray {
         val falseLit = trueLit xor 1
@@ -438,17 +244,48 @@ internal class IncrementalBitVectorOpComponent(
         ua: BigInt,
         ub: BigInt,
         mismatchBit: Int,
-        expected: BigInt,
+        expBit: Boolean,
+        root: Boolean,
     ): IntArray = buildSmallConflictClause { add ->
         fun addFalsifiedInputs(bits: IntArray, limit: Int) {
             for (i in 0 until limit) {
                 val lit = bits[i]
-                addFalsifiedLit(lit, literalTruth(context, lit), add)
+                addFalsifiedLit(lit, truth(context, lit, root), add)
             }
         }
 
         val width = entry.lhs.size
         when {
+            entry.kind == LazyBvOpKind.ITE -> {
+                val condition = truth(context, entry.condLit, root)
+                addFalsifiedLit(entry.condLit, condition, add)
+                val selected = if (condition) entry.lhs else entry.rhs
+                addFalsifiedLit(selected[mismatchBit], expBit, add)
+            }
+            entry.kind == LazyBvOpKind.AND || entry.kind == LazyBvOpKind.OR || entry.kind == LazyBvOpKind.XOR -> {
+                val left = entry.lhs[mismatchBit]
+                val right = entry.rhs[mismatchBit]
+                val a = truth(context, left, root)
+                val b = truth(context, right, root)
+                val controlling = when (entry.kind) {
+                    LazyBvOpKind.AND -> false
+                    LazyBvOpKind.OR -> true
+                    else -> null
+                }
+                if (a == controlling || b != controlling) addFalsifiedLit(left, a, add)
+                if (a != controlling) addFalsifiedLit(right, b, add)
+            }
+            entry.kind == LazyBvOpKind.COMP && !expBit -> {
+                val i = entry.lhs.indices.first {
+                    truth(context, entry.lhs[it], root) != truth(context, entry.rhs[it], root)
+                }
+                addFalsifiedLit(entry.lhs[i], truth(context, entry.lhs[i], root), add)
+                addFalsifiedLit(entry.rhs[i], truth(context, entry.rhs[i], root), add)
+            }
+            (entry.kind == LazyBvOpKind.REDOR && expBit) || (entry.kind == LazyBvOpKind.REDAND && !expBit) -> {
+                val lit = entry.lhs.first { truth(context, it, root) == expBit }
+                addFalsifiedLit(lit, expBit, add)
+            }
             entry.kind == LazyBvOpKind.MUL && ua == BIG_ZERO -> addFalsifiedInputs(entry.lhs, mismatchBit + 1)
             entry.kind == LazyBvOpKind.MUL && ub == BIG_ZERO -> addFalsifiedInputs(entry.rhs, mismatchBit + 1)
             entry.kind == LazyBvOpKind.MUL || entry.kind == LazyBvOpKind.ADD || entry.kind == LazyBvOpKind.SUB -> {
@@ -462,7 +299,7 @@ internal class IncrementalBitVectorOpComponent(
                 val srcBit = shiftSourceBitIndex(entry.kind, ub, width, mismatchBit)
                 if (srcBit >= 0) {
                     val lit = entry.lhs[srcBit]
-                    addFalsifiedLit(lit, literalTruth(context, lit), add)
+                    addFalsifiedLit(lit, truth(context, lit, root), add)
                 }
             }
             entry.kind == LazyBvOpKind.UDIV && ub == BIG_ZERO -> addFalsifiedInputs(entry.rhs, entry.rhs.size)
@@ -470,7 +307,7 @@ internal class IncrementalBitVectorOpComponent(
                 ub == BIG_ZERO -> {
                 addFalsifiedInputs(entry.rhs, entry.rhs.size)
                 val lhsBit = entry.lhs[mismatchBit]
-                addFalsifiedLit(lhsBit, literalTruth(context, lhsBit), add)
+                addFalsifiedLit(lhsBit, truth(context, lhsBit, root), add)
             }
             entry.kind.unary -> addFalsifiedInputs(entry.lhs, entry.lhs.size)
             else -> {
@@ -479,7 +316,6 @@ internal class IncrementalBitVectorOpComponent(
             }
         }
 
-        val expBit = testBit(expected, mismatchBit)
         val resLit = entry.result[mismatchBit]
         add(if (expBit) resLit else (resLit xor 1))
     }
@@ -648,21 +484,15 @@ internal class IncrementalBitVectorOpComponent(
         return context.litTruth(lit)
     }
 
-    private fun findFirstUnassigned(context: SearchContext, bits: IntArray, limit: Int): Int {
-        for (i in 0 until limit) {
-            val lit = bits[i]
-            if (assignedTruth(context, lit) == null) return lit
-        }
-        return -1
+    private fun truth(context: SearchContext, lit: Int, root: Boolean): Boolean {
+        if (!root) return completedValues.truth(lit)
+        return assignedTruth(context, lit) ?: !Lit.isPositive(lit)
     }
 
-    private fun literalTruth(context: SearchContext, lit: Int): Boolean =
-        assignedTruth(context, lit) ?: !Lit.isPositive(lit)
-
-    private fun evalUnsignedDefaultFalse(context: SearchContext, bits: IntArray): BigInt {
+    private fun unsigned(context: SearchContext, bits: IntArray, root: Boolean): BigInt {
         var acc = BIG_ZERO
         for (i in bits.lastIndex downTo 0) {
-            acc = (acc shl 1) + if (literalTruth(context, bits[i])) BIG_ONE else BIG_ZERO
+            acc = (acc shl 1) + if (truth(context, bits[i], root)) BIG_ONE else BIG_ZERO
         }
         return acc
     }
