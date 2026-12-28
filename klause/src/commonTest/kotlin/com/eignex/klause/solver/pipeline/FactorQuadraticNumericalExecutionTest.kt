@@ -498,14 +498,33 @@ class FactorQuadraticNumericalExecutionTest : RuntimeInitializedTest() {
     }
 
     @Test
-    fun `local search on numerical quadratic objective should decline as unsupported`() {
+    fun `local search on numerical quadratic objective should return checked incumbent without claiming optimal`() {
         val problem = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0)).numerical()
         val x = QuadraticVariable.Real(SourceRealId(0))
         val objective = QuadraticObjectiveSpec(
             listOf(QuadraticObjectiveTerm(SemanticRational.ONE, x, x)),
         )
 
-        val result = runQuadratic(problem, objective, engine = FiniteEngine.LOCAL_SEARCH)
+        val result = runQuadratic(
+            problem,
+            objective,
+            engine = FiniteEngine.LOCAL_SEARCH,
+            nodeBudget = NodeBudget(50),
+        )
+
+        val answer = assertIs<SourceAnswer.Incumbent>(result.answer)
+        assertTrue(rationalValue(answer.value) <= BigFraction.ONE)
+    }
+
+    @Test
+    fun `alns on numerical quadratic objective should decline as unsupported`() {
+        val problem = realProblem(realLower = doubleArrayOf(-1.0), realUpper = doubleArrayOf(1.0)).numerical()
+        val x = QuadraticVariable.Real(SourceRealId(0))
+        val objective = QuadraticObjectiveSpec(
+            listOf(QuadraticObjectiveTerm(SemanticRational.ONE, x, x)),
+        )
+
+        val result = runQuadratic(problem, objective, engine = FiniteEngine.ALNS)
 
         assertEquals(TerminationReason.Unsupported, result.reason)
         assertIs<SourceAnswer.Undecided>(result.answer)
