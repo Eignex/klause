@@ -737,16 +737,13 @@ private class MatrixIntervalProbe(
 
     private fun isAmoCliqueHalf(coeffs: LongArray, rCols: IntArray, rhs: Long, sign: Long): Boolean {
         if (rCols.size < 3) return false
-        var minAct = 0L
         for (k in rCols.indices) {
             val c = rCols[k]
             if (loOpen[c] || hiOpen[c] || lo[c] != 0L || hi[c] != 1L) return false
             val a = coeffs[k]
             if (a != 1L && a != -1L) return false
-            if (a * sign < 0L) minAct--
         }
-        val signedRhs = if (sign > 0L) rhs else if (rhs == Long.MIN_VALUE) return false else -rhs
-        return signedRhs == minAct + 1L
+        return isUnitAmoSide(coeffs, rhs, sign)
     }
 
     private fun addLongHalf(
@@ -1872,21 +1869,22 @@ private class FiniteProbeLifter private constructor(
             return true
         }
 
-        private fun isUnitAmoSide(coeffs: LongArray, rhs: Long, sign: Long): Boolean {
-            var minAct = 0L
-            for (a in coeffs) {
-                if (a * sign < 0L) minAct--
-            }
-            val signedRhs = if (sign > 0L) rhs else if (rhs == Long.MIN_VALUE) return false else -rhs
-            return signedRhs == minAct + 1L
-        }
-
         private fun termToDiscreteOrNeg(ref: Int, numInts: Int): Int = when {
             Term.isInt(ref) -> Term.intVar(ref)
             Term.isBool(ref) -> numInts + Lit.variable(Term.lit(ref))
             else -> -1
         }
     }
+}
+
+// Whether a side over unit coefficients and 0/1 columns lets at most one term rise from its least value.
+private fun isUnitAmoSide(coeffs: LongArray, rhs: Long, sign: Long): Boolean {
+    var minAct = 0L
+    for (a in coeffs) {
+        if (a * sign < 0L) minAct--
+    }
+    val signedRhs = if (sign > 0L) rhs else if (rhs == Long.MIN_VALUE) return false else -rhs
+    return signedRhs == minAct + 1L
 }
 
 private fun earliestResumeCandidate(
