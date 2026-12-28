@@ -708,7 +708,7 @@ internal class SmtLibScope(
                 is Frame.MatchResult -> {
                     val branches = pop(frame.cases.size)
                     val sorts = branches.map(::nodeSort)
-                    val result = if (sorts.all { it == sorts[0] }) sorts[0] else numericResult(sorts) ?: return null
+                    val result = if (sorts.all { it == sorts[0] }) sorts[0] else numericSmtResult(sorts) ?: return null
                     val instance = datatypes.instance(nodeSort(frame.scrutinee)) ?: return null
                     var branch = branches.last()
                     for (index in branches.lastIndex - 1 downTo 0) {
@@ -764,8 +764,8 @@ internal class SmtLibScope(
     }
 
     private fun operator(head: String, args: List<SmtSort>): SmtSort? = when (head) {
-        "+", "*" -> numericResult(args)
-        "-" -> if (args.isEmpty()) null else numericResult(args)
+        "+", "*" -> numericSmtResult(args)
+        "-" -> if (args.isEmpty()) null else numericSmtResult(args)
         "/" -> if (args.size >= 2 && args.all(::numeric)) SmtSort.Real else null
         "^" -> if (args.size == 2 && numeric(args[0]) && args[1] == SmtSort.Int) args[0] else null
         "**" -> if (args == listOf(SmtSort.Int, SmtSort.Int)) SmtSort.Int else null
@@ -778,7 +778,7 @@ internal class SmtLibScope(
         "ite" -> {
             if (args.size != 3) smtUnsupported("ite expects 3 arguments")
             if (args[0] != SmtSort.Bool) null
-            else if (args[1] == args[2]) args[1] else numericResult(args.drop(1))
+            else if (args[1] == args[2]) args[1] else numericSmtResult(args.drop(1))
         }
         "to_real" -> if (args == listOf(SmtSort.Int)) SmtSort.Real else null
         "to_int" -> if (args.size == 1 && numeric(args[0])) SmtSort.Int else null
@@ -798,8 +798,6 @@ internal class SmtLibScope(
     }
 
     private fun numeric(sort: SmtSort): Boolean = sort == SmtSort.Int || sort == SmtSort.Real
-    private fun numericResult(args: List<SmtSort>): SmtSort? = if (!args.all(::numeric)) null
-    else if (SmtSort.Real in args) SmtSort.Real else SmtSort.Int
     private fun accepts(expected: SmtSort, actual: SmtSort): Boolean = expected == actual ||
         (expected == SmtSort.Real && actual == SmtSort.Int)
 
