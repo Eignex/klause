@@ -3,7 +3,7 @@ package com.eignex.klause.lp.cut
 // Every tuning constant of cut separation and the cut pool that is not a float margin, in one place so that each can
 // be read against the others. The float margins are in `CutMargins.kt`.
 
-// Work-flush batch for clique and scheduling-completion separators.
+// Work-flush batch of every separator that meters its work.
 internal const val SEPARATOR_POLL_BATCH: Long = 256L
 
 // Splits a total cut-separation work budget evenly across [rounds] rounds, keeping at least 1 op when totalWork > 0.

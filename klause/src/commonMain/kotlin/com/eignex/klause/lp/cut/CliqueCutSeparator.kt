@@ -11,7 +11,6 @@ import com.eignex.klause.lp.engine.CutSource
 import com.eignex.klause.lp.engine.CutSourceKind
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.relaxation.CutSourceMap
-import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
@@ -28,12 +27,12 @@ internal class CliqueCutSeparator(private val proofTerms: Int = CutMappingLimits
     override fun separate(ctx: CutContext): List<Cut> {
         val source = ctx.relaxation.sourceMap ?: return emptyList()
         if (source.model !== ctx.problem || ctx.relaxation.model.n > proofTerms) return emptyList()
-        val work = CliqueSeparationWork(ctx.cancellation, ctx.onWork, ctx.workLimit)
+        val work = SeparationWork(ctx)
         val cuts = ArrayList<Cut>()
         try {
             work.checkpoint()
             CliqueCutSearch(ctx, source, work, proofTerms).findCuts(cuts)
-        } catch (_: CliqueSeparationStopped) {
+        } catch (_: SeparationStopped) {
             // Only complete cliques can reach the output.
         } finally {
             work.flush()
@@ -45,7 +44,7 @@ internal class CliqueCutSeparator(private val proofTerms: Int = CutMappingLimits
 private class CliqueCutSearch(
     private val ctx: CutContext,
     private val source: CutSourceMap,
-    private val work: CliqueSeparationWork,
+    private val work: SeparationWork,
     private val proofTerms: Int,
 ) {
     private val graph = SignedConflictGraph(ctx.problem, work) { weight(it) > 0.0 }
@@ -183,36 +182,3 @@ private class CliqueCutSearch(
         return CutProofFact(row, global = true)
     }
 }
-
-internal class CliqueSeparationWork(
-    private val cancellation: ExecutionControl,
-    private val onWork: (Long) -> Unit,
-    workLimit: Long = CutTuning.DEFAULT.separatorWorkLimit,
-) {
-    private var remaining = workLimit
-    private var pending = 0L
-
-    fun visit(units: Int = 1) = visit(units.toLong())
-
-    fun visit(units: Long) {
-        if (units > remaining) throw CliqueSeparationStopped()
-        remaining -= units
-        pending += units
-        if (pending >= SEPARATOR_POLL_BATCH) checkpoint()
-    }
-
-    fun checkpoint() {
-        flush()
-        if (cancellation()) throw CliqueSeparationStopped()
-    }
-
-    fun flush() {
-        if (pending == 0L) return
-        val units = pending
-        pending = 0L
-        cancellation.charge(units)
-        onWork(units)
-    }
-}
-
-private class CliqueSeparationStopped : RuntimeException()
