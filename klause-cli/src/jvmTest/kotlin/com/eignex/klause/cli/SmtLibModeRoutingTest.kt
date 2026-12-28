@@ -1,6 +1,9 @@
 package com.eignex.klause.cli
 
+import com.eignex.klause.cli.config.CliOptions
+import com.eignex.klause.cli.config.RunContext
 import com.eignex.klause.cli.mode.SmtScriptSessionKind
+import com.eignex.klause.cli.mode.canUseIncrementalSession
 import com.eignex.klause.cli.mode.prescanSession
 import com.eignex.klause.formats.smtlib.SExprReader
 import com.eignex.klause.util.ExecutionControl
@@ -12,6 +15,13 @@ import kotlin.test.assertFalse
 import kotlin.test.assertTrue
 
 class SmtLibModeRoutingTest {
+    @Test
+    fun `a reproducible node budget allows incremental sessions`() {
+        val options = CliOptions(parallel = 1, engineParams = listOf("node-limit=100", "reproducible=true"))
+
+        assertTrue(canUseIncrementalSession(RunContext(options)))
+    }
+
     @Test
     fun `single-query linear and bitvector scripts route to snapshot pipeline under session prescan`() {
         val scripts = listOf(
