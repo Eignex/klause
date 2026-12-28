@@ -263,24 +263,24 @@ class PolynomialFormulaTest {
 
     @Test
     fun `Boolean completion with repeated residual children stays within bounded work`() {
-        val count = 2_000
+        val count = 10
+        val repeats = 100
         val x = PolynomialExpression.Variable(SourceRealId(0))
-        val conjuncts = ArrayList<PolynomialRealFormula>(count * 2)
+        val conjuncts = ArrayList<PolynomialRealFormula>(count * repeats)
         for (i in 0 until count) {
             val boolVar = PolynomialRealFormula.BooleanVariable(SourceBoolId(i))
-            val p = PolynomialRealFormula.Atom(
-                x, PolynomialRelation.GT, PolynomialExpression.Constant.of(bigIntOf(i + 1L)),
-            )
-            val q = PolynomialRealFormula.Atom(
-                x, PolynomialRelation.LT, PolynomialExpression.Constant.of(bigIntOf(-(i + 1L))),
-            )
-            conjuncts.add(PolynomialRealFormula.Or(listOf(boolVar, p)))
-            conjuncts.add(PolynomialRealFormula.Or(listOf(boolVar, q)))
+            for (r in 0 until repeats) {
+                val threshold = i.toLong() * repeats + r + 1L
+                val predicate = PolynomialRealFormula.Atom(
+                    x, PolynomialRelation.GT, PolynomialExpression.Constant.of(bigIntOf(threshold)),
+                )
+                conjuncts.add(PolynomialRealFormula.Or(listOf(boolVar, predicate)))
+            }
         }
         val formula = PolynomialFormula.normalize(PolynomialRealFormula.And(conjuncts), PolynomialArithmetic())
         val atomValues = IntArray(formula.atoms.size) { PolynomialFormula.FALSE }
         var spent = 0L
-        val control = ExecutionControl({ spent >= 500_000L }, WorkMeter { spent += it })
+        val control = ExecutionControl({ spent >= 21_000L }, WorkMeter { spent += it })
 
         val assigned = assertNotNull(formula.completeBooleans(count, atomValues, PolynomialArithmetic(control)))
 
