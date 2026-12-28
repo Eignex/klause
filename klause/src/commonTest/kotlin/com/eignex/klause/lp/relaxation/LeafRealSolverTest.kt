@@ -535,8 +535,27 @@ class LeafRealSolverTest {
         }
     }
 
-    @Test
-    fun `refused numerical leaf optima should retry without fixed big M columns at tighter tolerance`() {
+    private class DriftedBigMLeaf(
+        private val problem: Problem,
+        private val objective: LinearObjective,
+        private val context: LpSolveContext,
+        private val leaf: Sample,
+    ) {
+        fun solve(entryPoint: String, accept: FiniteSourceAcceptance): LeafRealResult = when (entryPoint) {
+            "fresh" -> leafRealFeasibility(problem, objective, leaf, context = context, toleranceCheck = accept)
+            "retained" -> LeafRealSolver(problem, objective, context = context).use {
+                it.solve(leaf, toleranceCheck = accept)
+            }
+            "opened" -> LeafRealSolver(problem, objective, context = context).use { owner ->
+                owner.openSolve(leaf, toleranceCheck = accept).use {
+                    assertIs<LpSolveStep.Completed<LeafRealResult>>(it.advance()).value
+                }
+            }
+            else -> error("Unknown leaf entry point: $entryPoint")
+        }
+    }
+
+    private fun driftedBigMLeaf(): DriftedBigMLeaf {
         val problem = realProblem(
             Linear(intArrayOf(0), doubleArrayOf(-117.04), intArrayOf(0), doubleArrayOf(1.0), LinearOp.LE, 0.0),
             Linear(intArrayOf(), doubleArrayOf(), intArrayOf(0, 1), doubleArrayOf(1.0, 1.0), LinearOp.EQ, 0.0),
@@ -630,38 +649,40 @@ class LeafRealSolverTest {
                 model, parts, solvers, isolated, numericalDeductions, feasibilityTolerance,
             )
         }
-        val context = LpSolveContext(
-            engineFactory = driftedFactory,
-            numericalDeductions = true,
-            feasibilityTolerance = 1e-7,
+        return DriftedBigMLeaf(
+            problem = problem,
+            objective = objective,
+            context = LpSolveContext(
+                engineFactory = driftedFactory,
+                numericalDeductions = true,
+                feasibilityTolerance = 1e-7,
+            ),
+            leaf = Sample(booleanArrayOf(), longArrayOf(0L)),
         )
+    }
+
+    @Test
+    fun `refused numerical leaf optima should recover across leaf entry points`() {
+        val fixture = driftedBigMLeaf()
         val accept = FiniteSourceAcceptance(
             accepts = { sample ->
                 sample.approximateRealValue(0) <= 1e-7 && sample.approximateRealValue(1) >= -1e-7
             },
             permitsToleranceOptimum = true,
         )
-        val leaf = Sample(booleanArrayOf(), longArrayOf(0L))
 
-        val fresh = leafRealFeasibility(problem, objective, leaf, context = context, toleranceCheck = accept)
-        val retained = LeafRealSolver(problem, objective, context = context).use {
-            it.solve(leaf, toleranceCheck = accept)
-        }
-        val opened = LeafRealSolver(problem, objective, context = context).use { owner ->
-            owner.openSolve(leaf, toleranceCheck = accept).use {
-                assertIs<LpSolveStep.Completed<LeafRealResult>>(it.advance()).value
-            }
-        }
+        for (entryPoint in listOf("fresh", "retained", "opened")) {
+            val result = fixture.solve(entryPoint, accept)
 
-        for (result in listOf(fresh, retained, opened)) {
-            assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict)
-            assertEquals(0.0, result.reals[0], 1e-9)
-            assertEquals(0.0, result.reals[1], 1e-9)
+            assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict, entryPoint)
+            assertEquals(0.0, result.reals[0], 1e-9, entryPoint)
+            assertEquals(0.0, result.reals[1], 1e-9, entryPoint)
         }
+    }
 
-        // When scaled tolerance admits the drifted point (1.02141e-7 <= 1.28e-5) but unscaledAccept rejects it
-        // (> 1e-7), polishing still replaces it with the unscaled-feasible leaf point; if no unscaled point exists,
-        // the accepted scaled optimum is preserved.
+    @Test
+    fun `scaled numerical leaf optima should polish to unscaled feasibility`() {
+        val fixture = driftedBigMLeaf()
         val polishOnly = FiniteSourceAcceptance(
             accepts = { sample ->
                 sample.approximateRealValue(0) <= 1.28e-5 && sample.approximateRealValue(1) >= -1e-7
@@ -671,13 +692,19 @@ class LeafRealSolverTest {
                 sample.approximateRealValue(0) <= 1e-7 && sample.approximateRealValue(1) >= -1e-7
             },
         )
-        val polished = LeafRealSolver(problem, objective, context = context).use {
-            it.solve(leaf, toleranceCheck = polishOnly)
-        }
-        assertEquals(LpVerdict.TOLERANCE_OPTIMUM, polished.verdict)
-        assertEquals(0.0, polished.reals[0], 1e-9)
-        assertEquals(0.0, polished.reals[1], 1e-9)
 
+        for (entryPoint in listOf("fresh", "retained", "opened")) {
+            val result = fixture.solve(entryPoint, polishOnly)
+
+            assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict, entryPoint)
+            assertEquals(0.0, result.reals[0], 1e-9, entryPoint)
+            assertEquals(0.0, result.reals[1], 1e-9, entryPoint)
+        }
+    }
+
+    @Test
+    fun `scaled numerical leaf optima should stand when no unscaled point exists`() {
+        val fixture = driftedBigMLeaf()
         val fallbackScaled = FiniteSourceAcceptance(
             accepts = { sample ->
                 sample.approximateRealValue(0) <= 1.28e-5 && sample.approximateRealValue(1) >= -1e-7
@@ -685,10 +712,12 @@ class LeafRealSolverTest {
             permitsToleranceOptimum = true,
             unscaledAccept = { false },
         )
-        val preserved = LeafRealSolver(problem, objective, context = context).use {
-            it.solve(leaf, toleranceCheck = fallbackScaled)
+
+        for (entryPoint in listOf("fresh", "retained", "opened")) {
+            val result = fixture.solve(entryPoint, fallbackScaled)
+
+            assertEquals(LpVerdict.TOLERANCE_OPTIMUM, result.verdict, entryPoint)
+            assertEquals(1.021410599634374e-7, result.reals[0], 1e-12, entryPoint)
         }
-        assertEquals(LpVerdict.TOLERANCE_OPTIMUM, preserved.verdict)
-        assertEquals(1.021410599634374e-7, preserved.reals[0], 1e-12)
     }
 }
