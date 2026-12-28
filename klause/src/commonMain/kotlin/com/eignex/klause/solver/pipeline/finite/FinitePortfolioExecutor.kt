@@ -185,8 +185,8 @@ internal fun FinitePipeline.portfolioExecutor(
                 problem, profile, scenario.lpCeiling, weightedSource.numSoftClauses > 0, null, lpTuning = lpTuning,
             )
         }
-        val wholeRun = clausalProofShares(scenario, profile, arms).ifEmpty {
-            maxSatCoreShares(scenario, profile, workers).ifEmpty {
+        val wholeRun = clausalProofShares(scenario, profile, arms).orElse {
+            maxSatCoreShares(scenario, profile, workers).orElse {
                 linearMipLpShares(
                     scenario,
                     profile,
@@ -205,7 +205,7 @@ internal fun FinitePipeline.portfolioExecutor(
                 objective,
                 problem.continuousMajority,
                 problem.binaryIntegers,
-            ).ifEmpty { booleanIncumbentShares(workers) }
+            ).orElse { booleanIncumbentShares(workers) }
         } else {
             DoubleArray(0)
         }
@@ -319,3 +319,6 @@ internal fun linearMipLpShares(
     if (lp < 0) return DoubleArray(0)
     return DoubleArray(arms.size).also { it[lp] = LINEAR_MIP_LP_SHARE }
 }
+
+private inline fun DoubleArray.orElse(fallback: () -> DoubleArray): DoubleArray =
+    if (isNotEmpty()) this else fallback()
