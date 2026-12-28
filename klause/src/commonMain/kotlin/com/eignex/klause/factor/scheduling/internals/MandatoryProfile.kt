@@ -4,8 +4,6 @@ import com.eignex.klause.util.partitionPoint
 import com.eignex.util.arrays.emptyLongArray
 import com.eignex.util.collections.LongArrayList
 import com.eignex.util.numbers.saturatedAdd
-import kotlin.math.max
-import kotlin.math.min
 
 // Sums the compulsory parts `[lst, ect) = [s.max, s.min + d)` of present tasks into disjoint constant-level
 // segments; Disjunctive uses it with capacity 1 and unit demand. Time-tabling after Aggoun and Beldiceanu,
@@ -117,30 +115,6 @@ internal class MandatoryProfile {
             k++
         }
         return best
-    }
-
-    // With ownsMandatory, the task's own compulsory part `[lstI, ectI)` is discounted where it overlaps.
-    fun overloadsAt(
-        s: Long,
-        sPlusD: Long,
-        r: Long,
-        cap: Long,
-        ownsMandatory: Boolean,
-        lstI: Long,
-        ectI: Long,
-    ): Boolean {
-        var k = firstSegmentEndingAfter(s)
-        while (k < segCount && segFromA[k] < sPlusD) {
-            var effective = segLevelA[k]
-            if (ownsMandatory) {
-                val ovFrom = max(segFromA[k], lstI)
-                val ovTo = min(segToA[k], ectI)
-                if (ovFrom < ovTo) effective -= r
-            }
-            if (effective > cap - r) return true
-            k++
-        }
-        return false
     }
 
     // Finds the earliest feasible start in `[start, maxStart]` by jumping past each overloaded segment in

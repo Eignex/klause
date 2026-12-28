@@ -409,17 +409,6 @@ class SmtTermSession(
         return registerTerm(SmtTermSort.BitVector(bits.length), boolLit = -1, ccNode = -1, affine = null, bits = lits)
     }
 
-    /** Assemble a `BitVector` term from least-significant-bit-first `Bool` [bits]. */
-    fun bvFromBits(bits: List<SmtTerm>): SmtTerm {
-        checkOpen()
-        require(bits.isNotEmpty()) { "bitvector width must be positive" }
-        val lits = IntArray(bits.size) { i ->
-            require(bits[i].sort == SmtTermSort.Bool) { "bit $i expects Bool, got ${bits[i].sort}" }
-            termBoolLit[bits[i].id]
-        }
-        return registerTerm(SmtTermSort.BitVector(bits.size), boolLit = -1, ccNode = -1, affine = null, bits = lits)
-    }
-
     /** Extract the least-significant-bit-first `Bool` terms of a `BitVector`-sorted [term]. */
     fun bvBits(term: SmtTerm): List<SmtTerm> {
         checkOpen()

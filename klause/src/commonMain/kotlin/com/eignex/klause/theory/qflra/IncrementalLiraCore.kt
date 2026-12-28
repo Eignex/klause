@@ -205,7 +205,6 @@ internal class IncrementalLiraCore(
 
     val hasFloatCandidate: Boolean get() = floatCandidate != null
     val currentFloatCandidate: DoubleArray? get() = floatCandidate
-    val gmiEnabled: Boolean get() = gmiTrialGate != null
 
     private val canonicalTerms = ExactRowTermPool()
     private val normalized = HashMap<ExactOrderedTerms, SmtTermSlot>()
