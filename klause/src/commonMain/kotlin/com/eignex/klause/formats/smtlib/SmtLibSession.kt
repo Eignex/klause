@@ -532,7 +532,7 @@ class SmtLibSession private constructor(
             }
             val definitions = queryDefinitions + prepared.definitions
             pairs = prepared.terms.mapIndexed { index, term ->
-                "(${terms.items[index].smtText()} ${current.evaluate(withQueryDefinitions(term, definitions))})"
+                "(${terms.items[index].smtText()} ${current.evaluate(smtWithDefinitions(term, definitions))})"
             }
             committed = true
         } finally {
@@ -556,7 +556,7 @@ class SmtLibSession private constructor(
         val pairs = labels.mapNotNull { definition ->
             val name = definition.items[1]
             if (definition.items[3] == SExpr.Atom("Bool")) {
-                "(${name.smtText()} ${current.evaluate(withQueryDefinitions(name, queryDefinitions))})"
+                "(${name.smtText()} ${current.evaluate(smtWithDefinitions(name, queryDefinitions))})"
             } else null
         }
         channels.regular(pairs.joinToString(" ", "(", ")"))
@@ -573,7 +573,7 @@ class SmtLibSession private constructor(
         }
         val value = current.objectiveValue ?: current.model?.let { model ->
             val term = objectiveTerm ?: objective
-            model.evaluate(withQueryDefinitions(term, queryDefinitions))
+            model.evaluate(smtWithDefinitions(term, queryDefinitions))
         } ?: fail("the last result has no available objective value")
         channels.regular("(objectives (${objective.smtText()} $value))")
     }
@@ -686,14 +686,6 @@ class SmtLibSession private constructor(
         cachedUnsatCoreIndices = null
         cachedUnsatAssumptionIndices = null
         queryDefinitions.clear()
-    }
-    private fun withQueryDefinitions(term: SExpr, definitions: List<SExpr.SList>): SExpr {
-        var wrapped = term
-        for (definition in definitions.asReversed()) {
-            val binding = SExpr.SList(listOf(definition.items[1], definition.items[4]))
-            wrapped = SExpr.SList(listOf(SExpr.Atom("let"), SExpr.SList(listOf(binding)), wrapped))
-        }
-        return wrapped
     }
     private fun checkpoint() {
         cancellation.charge(1)

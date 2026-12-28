@@ -59,38 +59,21 @@ internal class SmtFixedModel(
         for (expression in source) {
             val command = expression as? SExpr.SList ?: continue
             when (command.head()) {
-                "define-fun", "define-fun-rec", "define-const" -> {
-                    val constant = command.head() == "define-const"
-                    val parameters = if (constant) emptyList() else
-                        (command.items[2] as SExpr.SList).items.map {
-                            symbol(((it as SExpr.SList).items[0] as SExpr.Atom).text)
-                        }
-                    definitions[symbol((command.items[1] as SExpr.Atom).text)] =
-                        Definition(parameters, SmtSourceDeclaration((command.items[1] as SExpr.Atom).text,
-                            if (constant) emptyList() else (command.items[2] as SExpr.SList).items.map {
-                                sourceScope.sourceSort((it as SExpr.SList).items[1])
-                            }, sourceScope.sourceSort(command.items[if (constant) 2 else 3])),
-                            command.items[if (constant) 3 else 4])
-                }
-                "define-funs-rec" -> {
-                    val signatures = (command.items[1] as SExpr.SList).items
-                    val bodies = (command.items[2] as SExpr.SList).items
-                    signatures.forEachIndexed { index, expression ->
-                        val signature = expression as SExpr.SList
-                        val parameters = (signature.items[1] as SExpr.SList).items.map {
-                            symbol(((it as SExpr.SList).items[0] as SExpr.Atom).text)
-                        }
-                        definitions[symbol((signature.items[0] as SExpr.Atom).text)] =
-                            Definition(parameters, SmtSourceDeclaration((signature.items[0] as SExpr.Atom).text,
-                                (signature.items[1] as SExpr.SList).items.map {
-                                    sourceScope.sourceSort((it as SExpr.SList).items[1])
-                                }, sourceScope.sourceSort(signature.items[2])), bodies[index])
-                    }
-                }
+                "define-const" -> define(listOf(command.items[1], SExpr.SList(emptyList())) + command.items.drop(2))
+                "define-fun" -> define(command.items.drop(1))
+                "define-fun-rec", "define-funs-rec" -> smtRecursiveFields(command).forEach(::define)
                 "declare-datatype" -> datatype(command.items[2])
                 "declare-datatypes" -> (command.items[2] as SExpr.SList).items.forEach(::datatype)
             }
         }
+    }
+
+    private fun define(fields: List<SExpr>) {
+        val name = (fields[0] as SExpr.Atom).text
+        val parameters = (fields[1] as SExpr.SList).items.map { it as SExpr.SList }
+        definitions[symbol(name)] = Definition(parameters.map { symbol((it.items[0] as SExpr.Atom).text) },
+            SmtSourceDeclaration(name, parameters.map { sourceScope.sourceSort(it.items[1]) },
+                sourceScope.sourceSort(fields[2])), fields[3])
     }
 
     override fun withRecursiveDefinitions(source: List<SExpr>): SmtSessionModel {
@@ -101,14 +84,8 @@ internal class SmtFixedModel(
             } else null
         }.toSet()
         val names = source.flatMap { expression ->
-            val command = expression as? SExpr.SList
-            when (command?.head()) {
-                "define-fun-rec" -> listOf(symbol((command.items[1] as SExpr.Atom).text))
-                "define-funs-rec" -> (command.items[1] as SExpr.SList).items.map {
-                    symbol(((it as SExpr.SList).items[0] as SExpr.Atom).text)
-                }
-                else -> emptyList()
-            }
+            (expression as? SExpr.SList)?.let(::smtRecursiveFields).orEmpty()
+                .map { symbol((it[0] as SExpr.Atom).text) }
         }.toSet()
         val ordinary = SmtSourceModel(model.values.filter {
             symbol(it.first.name) in declared && symbol(it.first.name) !in names
@@ -133,12 +110,7 @@ internal class SmtFixedModel(
         val abstracts = abstractValues()
         val query = prepareSmtSessionQueries(source, listOf(term), control, abstracts)
         val scope = query.scope
-        var expanded = query.terms.single()
-        for (definition in query.definitions.asReversed()) {
-            val binding = SExpr.SList(listOf(definition.items[1], definition.items[4]))
-            expanded = smtForm("let", SExpr.SList(listOf(binding)), expanded)
-        }
-        expanded = copyExpression(expanded)
+        val expanded = copyExpression(smtWithDefinitions(query.terms.single(), query.definitions))
         val resultSorts = HashMap<SmtExpressionIdentity, SmtSort>()
         val type = scope.termSort(expanded, emptyMap(), resultSorts)
             ?: unavailable("query is not a closed well-sorted term")

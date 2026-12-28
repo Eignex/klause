@@ -22,7 +22,7 @@ private fun prepareRecursiveCommand(
     command: SExpr.SList,
     control: ExecutionControl,
 ): List<SExpr.SList> {
-    val fields = recursiveFields(command)
+    val fields = smtRecursiveFields(command)
     val used = sessionSymbols(listOf(command))
     var next = 0
     fun fresh() = SExpr.Atom(generateSequence { "klause-session-recursive-${next++}" }
@@ -49,7 +49,7 @@ private fun prepareRecursiveCommand(
     for (label in labels) {
         normalizeSmtSourceCommands(listOf(label), scope, control)
     }
-    val normalizedFields = recursiveFields(normalized)
+    val normalizedFields = smtRecursiveFields(normalized)
     for (definition in normalizedFields) {
         normalizeSmtSourceCommands(listOf(recursiveDeclaration(definition)), scope, control)
     }
@@ -65,7 +65,8 @@ private fun prepareRecursiveCommand(
     return result
 }
 
-private fun recursiveFields(command: SExpr.SList): List<List<SExpr>> = when (command.headText) {
+// The name, parameters, sort and body of each recursive definition in a command.
+internal fun smtRecursiveFields(command: SExpr.SList): List<List<SExpr>> = when (command.headText) {
     "define-fun-rec" -> {
         if (command.items.size != 5) throw UnsupportedSmtException("invalid recursive definition")
         listOf(command.items.drop(1))
@@ -106,7 +107,7 @@ internal fun smtSessionScope(
         val command = expression as? SExpr.SList ?: throw UnsupportedSmtException("expected a command")
         val head = command.headText
         if (head in setOf("check-sat", "check-sat-assuming", "get-model", "get-objectives", "exit")) continue
-        val definitions = recursiveFields(command)
+        val definitions = smtRecursiveFields(command)
         if (definitions.isEmpty()) {
             normalizeSmtSourceCommands(listOf(command), scope, control)
         } else {
@@ -170,6 +171,12 @@ internal fun prepareSmtSessionQueries(
     }
     return SmtSessionQueries(terms, definitions, scope)
 }
+
+internal fun smtWithDefinitions(term: SExpr, definitions: List<SExpr.SList>): SExpr =
+    definitions.foldRight(term) { definition, wrapped ->
+        val binding = SExpr.SList(listOf(definition.items[1], definition.items[4]))
+        smtForm("let", SExpr.SList(listOf(binding)), wrapped)
+    }
 
 private fun sessionSymbols(expressions: List<SExpr>): MutableSet<String> {
     val names = HashSet<String>()
