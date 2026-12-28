@@ -160,7 +160,9 @@ private fun quadraticStatement(
     return result.stated(
         optimizes = true,
         publishLastPoint = point?.let {
-            publisher(SourceValue.Algebraic(it.value), polynomialAssignment(it.sample), render, receipt?.version)
+            publisher(
+                SourceValue.Algebraic(it.value), OpenTheoryAssignment.Sampled(it.sample), render, receipt?.version,
+            )
         },
         counters = execution.counters(),
         quadraticOptimum = execution.result,
