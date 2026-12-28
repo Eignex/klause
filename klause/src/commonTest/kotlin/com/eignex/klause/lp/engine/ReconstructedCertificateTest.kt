@@ -456,6 +456,26 @@ class ReconstructedCertificateTest {
         assertTrue(result.complementary)
     }
 
+    @Test
+    fun `tiny defect reconstruction should reach the floor without blowing up correction bits`() {
+        val tiny = BigFraction.of(BIG_ONE, BIG_ONE shl 180)
+        val candidate = BigFraction.of(BIG_ONE, BIG_ONE shl 25)
+        val source = exactModel(
+            listOf(exactColumn(0L, 1L, integral = false), exactColumn(0L, 0L, integral = false)),
+            matrix = listOf(listOf(ExactLpEntry(0, ExactLpNumber.of(tiny)))),
+            rhs = longArrayOf(0L),
+        )
+
+        val result = reconstructRationalCertificate(
+            assertNotNull(LpExactState(source).toWorkingModel()),
+            primal = listOf(candidate),
+            limits = ReconstructionLimits(maxBits = 512),
+        )
+
+        assertEquals(listOf(BigFraction.ZERO), assertNotNull(result.witness).primal)
+        assertNull(result.metrics.decline)
+    }
+
     // The ray of the two reciprocals cancels the structural column.
     private fun independentDenominators(secondRhs: Long): LpModel = assertNotNull(LpExactState(exactModel(
         listOf(exactColumn()) + List(2) { exactColumn(0L) },
