@@ -131,24 +131,22 @@ private fun DestroyRequest.shawPick(ranked: IntArray, count: Int): FreedVars {
     return if (cancellation()) FreedVars.NONE else FreedVars.split(picked, boolCount)
 }
 
+// The indices of the positive [scores], highest score first.
+private fun rankedPositives(scores: DoubleArray): IntArray {
+    val positives = IntArray(scores.count { it > 0.0 })
+    var next = 0
+    for (v in scores.indices) if (scores[v] > 0.0) positives[next++] = v
+    val order = argsortBy(positives.size) { a, b -> scores[positives[b]].compareTo(scores[positives[a]]) }
+    return IntArray(positives.size) { positives[order[it]] }
+}
+
 private fun DestroyRequest.freeWorstObjective(): FreedVars {
     if (total == 0 || cancellation()) return FreedVars.NONE
     val slack = objectiveSlack() ?: return FreedVars.NONE
-    var positiveCount = 0
-    for (v in 0 until total) if (slack[v] > 0.0) positiveCount++
-    val ranked = IntArray(total)
-    if (positiveCount == 0) {
-        for (v in 0 until total) ranked[v] = v
-    } else {
-        val positives = IntArray(positiveCount)
-        var p = 0
-        var z = positiveCount
-        for (v in 0 until total) {
-            if (slack[v] > 0.0) positives[p++] = v else ranked[z++] = v
-        }
-        val order = argsortBy(positiveCount) { a, b -> slack[positives[b]].compareTo(slack[positives[a]]) }
-        for (i in 0 until positiveCount) ranked[i] = positives[order[i]]
-    }
+    val positives = rankedPositives(slack)
+    val ranked = positives.copyOf(total)
+    var next = positives.size
+    for (v in 0 until total) if (slack[v] <= 0.0) ranked[next++] = v
     return shawPick(ranked, freedCount())
 }
 
@@ -156,50 +154,31 @@ private fun DestroyRequest.freeDisagreeing(rootLpPoint: SharedRootLpPoint): Free
     val lp = rootLpPoint.latest() ?: return freeAdjacent()
     if (total == 0 || cancellation()) return FreedVars.NONE
     val distances = DoubleArray(total)
-    var disagreeCount = 0
     val nBool = minOf(boolCount, lp.boolValues.size)
     for (b in 0 until nBool) {
         if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
         if (!lp.boolKnown[b]) continue
         val inc = if (incumbent.boolValue(b)) 1.0 else 0.0
         val diff = abs(inc - lp.boolValues[b])
-        if (diff >= RINS_AGREEMENT_TOLERANCE) {
-            distances[b] = diff
-            disagreeCount++
-        }
+        if (diff >= RINS_AGREEMENT_TOLERANCE) distances[b] = diff
     }
     val nInt = minOf(problem.numIntVars, lp.intValues.size)
     for (i in 0 until nInt) {
         if (!visitDestroyEntry(cancellation)) return FreedVars.NONE
         if (!lp.intKnown[i]) continue
         val diff = abs(incumbent.intValue(i).toDouble() - lp.intValues[i])
-        if (diff >= RINS_AGREEMENT_TOLERANCE) {
-            distances[boolCount + i] = diff
-            disagreeCount++
-        }
+        if (diff >= RINS_AGREEMENT_TOLERANCE) distances[boolCount + i] = diff
     }
-    if (disagreeCount == 0) return freeAdjacent()
-    val disagreeing = IntArray(disagreeCount)
-    var pos = 0
-    for (v in 0 until total) {
-        if (distances[v] >= RINS_AGREEMENT_TOLERANCE) disagreeing[pos++] = v
-    }
-    val order = argsortBy(disagreeCount) { a, b -> distances[disagreeing[b]].compareTo(distances[disagreeing[a]]) }
-    val ranked = IntArray(disagreeCount) { disagreeing[order[it]] }
-    return shawPick(ranked, freedCount(disagreeCount))
+    val ranked = rankedPositives(distances)
+    if (ranked.isEmpty()) return freeAdjacent()
+    return shawPick(ranked, freedCount(ranked.size))
 }
 
 private fun DestroyRequest.freeObjectiveCluster(): FreedVars {
     if (total == 0 || cancellation()) return FreedVars.NONE
     val slack = objectiveSlack() ?: return FreedVars.NONE
-    var positiveCount = 0
-    for (s in slack) if (s > 0.0) positiveCount++
-    if (positiveCount == 0) return freeAdjacent()
-    val positives = IntArray(positiveCount)
-    var p = 0
-    for (v in 0 until total) if (slack[v] > 0.0) positives[p++] = v
-    val order = argsortBy(positiveCount) { a, b -> slack[positives[b]].compareTo(slack[positives[a]]) }
-    val ranked = IntArray(positiveCount) { positives[order[it]] }
+    val ranked = rankedPositives(slack)
+    if (ranked.isEmpty()) return freeAdjacent()
     return expandCluster {
         ranked[(rng.nextDouble().pow(SHAW_EXPONENT) * ranked.size).toInt().coerceIn(0, ranked.size - 1)]
     }
