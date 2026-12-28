@@ -349,7 +349,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         if (state.integerRowLearning && seedFactorId >= 0) {
             if (state.hasIntegerArithmeticSource(seedFactorId)) {
                 val clauseSeed = checkNotNull(seedReason)
-                val fallback = runResolution(clauseResolvent, clauseSeed, currentLevel)
+                val fallback = resolveClause(clauseSeed, currentLevel)
                 if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
                 (fallback as? AnalysisResult.Learned)?.let {
                     state.arithmeticLearningTrace?.clause("integer.fallback", it.literals, state)
@@ -437,7 +437,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 }
                 val result = if (r is AnalysisResult.LearnedPb && state.problem.numIntVars > 0) {
                     val clauseSeed = seedReason ?: checkNotNull(lazySeedClause).invoke()
-                    val fallback = runResolution(clauseResolvent, clauseSeed, currentLevel) as? AnalysisResult.Learned
+                    val fallback = resolveClause(clauseSeed, currentLevel) as? AnalysisResult.Learned
                     fallback?.let { state.arithmeticLearningTrace?.clause("pb.fallback", it.literals, state) }
                     r.copy(fallbackClause = fallback)
                 } else if (r is AnalysisResult.Learned && r.literals.isNotEmpty()) {
@@ -451,7 +451,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         }
         lastResolvent = clauseResolvent
         val clauseSeed = seedReason ?: checkNotNull(lazySeedClause).invoke()
-        val result = runResolution(clauseResolvent, clauseSeed, currentLevel)
+        val result = resolveClause(clauseSeed, currentLevel)
         (result as? AnalysisResult.Learned)?.let {
             state.arithmeticLearningTrace?.clause("analysis.clause-result", it.literals, state)
         }
@@ -507,47 +507,34 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
     }
 
     // Runs `ClauseResolvent`, returning null immediately if a resolved pivot is forced by a loadable PB row.
-    private fun runClauseResolutionOrAbortOnPb(seedReason: IntArray, currentLevel: Int): AnalysisResult? {
-        state.cutoffReasonDeclined = false
-        clauseResolvent.reset(universe)
-        clauseResolvent.resolve(seedReason, currentLevel)
-        rescanFromTop = true
-        while (true) {
-            val pivot = nextPivot(clauseResolvent, currentLevel, buildReasons = false)
-            if (pivot == PIVOT_DECLINED) return AnalysisResult.NotApplicable
-            if (pivot == NO_PIVOT) break
-            clauseResolvent.resolveOut(pivot)
-            if (clauseResolvent.liveAtCurrentLevel == 0) {
-                clauseResolvent.addAsserting(pivot)
-                return clauseResolvent.finalizeResult(currentLevel)
-            }
-            if (!hasAntecedent(pivot)) {
-                if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-                return finishAtLeaf(clauseResolvent, pivot, currentLevel)
-            }
-            if (isPbRowPivot(pivot)) return null
-            if (!reasonSliceOf(pivot, pivotSlice)) {
-                if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-                return finishAtLeaf(clauseResolvent, pivot, currentLevel)
-            }
-            noteResolvedClauseUse(pivot, pivotSlice)
-            clauseResolvent.resolveSlice(pivotSlice.data, pivotSlice.start, pivotSlice.end, currentLevel)
-        }
-        clauseResolvent.drainFrontier()
-        return clauseResolvent.finalizeResult(currentLevel)
-    }
+    private fun runClauseResolutionOrAbortOnPb(seedReason: IntArray, currentLevel: Int): AnalysisResult? =
+        resolveClauseSlice(seedReason, 0, seedReason.size, currentLevel) { hasAntecedent(it) && isPbRowPivot(it) }
+
+    private fun resolveClause(seedReason: IntArray, currentLevel: Int): AnalysisResult =
+        runClauseResolutionSlice(seedReason, 0, seedReason.size, currentLevel)
 
     private fun runClauseResolutionSlice(data: IntArray, start: Int, end: Int, currentLevel: Int): AnalysisResult {
         val native = state.nativeEngine
         if (native != null && state.problem.numIntVars == 0) {
             return runNativeBoolClauseResolution(data, start, end, currentLevel, native)
         }
+        return checkNotNull(resolveClauseSlice(data, start, end, currentLevel) { false })
+    }
+
+    // Null once `abortsAt` holds for a resolved pivot.
+    private inline fun resolveClauseSlice(
+        data: IntArray,
+        start: Int,
+        end: Int,
+        currentLevel: Int,
+        abortsAt: (Int) -> Boolean,
+    ): AnalysisResult? {
         state.cutoffReasonDeclined = false
         clauseResolvent.reset(universe)
         clauseResolvent.resolveSlice(data, start, end, currentLevel)
         rescanFromTop = true
         while (true) {
-            val pivot = nextPivot(clauseResolvent, currentLevel, buildReasons = false)
+            val pivot = nextPivot(clauseResolvent, currentLevel)
             if (pivot == PIVOT_DECLINED) return AnalysisResult.NotApplicable
             if (pivot == NO_PIVOT) break
             clauseResolvent.resolveOut(pivot)
@@ -555,6 +542,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 clauseResolvent.addAsserting(pivot)
                 return clauseResolvent.finalizeResult(currentLevel)
             }
+            if (abortsAt(pivot)) return null
             if (!reasonSliceOf(pivot, pivotSlice)) {
                 if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
                 return finishAtLeaf(clauseResolvent, pivot, currentLevel)
@@ -693,7 +681,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         if (pb.isAsserting(currentLevel)) return pb.finalizeResult(currentLevel)
         rescanFromTop = true
         while (true) {
-            val pivot = nextPivot(pb, currentLevel, buildReasons = false)
+            val pivot = nextPivot(pb, currentLevel)
             if (pivot == PIVOT_DECLINED) return AnalysisResult.NotApplicable
             if (pivot == NO_PIVOT) break
             pb.resolveOut(pivot)
@@ -720,34 +708,8 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         return pb.finalizeResult(currentLevel)
     }
 
-    private fun runResolution(resolvent: ConflictResolvent, seedReason: IntArray, currentLevel: Int): AnalysisResult {
-        if (resolvent === clauseResolvent) {
-            return runClauseResolutionSlice(seedReason, 0, seedReason.size, currentLevel)
-        }
-        state.cutoffReasonDeclined = false
-        resolvent.reset(universe)
-        resolvent.resolve(seedReason, currentLevel)
-        rescanFromTop = true
-        while (true) {
-            val pivot = nextPivot(resolvent, currentLevel, buildReasons = true)
-            if (pivot == PIVOT_DECLINED) return AnalysisResult.NotApplicable
-            if (pivot == NO_PIVOT) break
-            resolvent.resolveOut(pivot)
-            if (resolvent.liveAtCurrentLevel == 0) {
-                resolvent.addAsserting(pivot)
-                return resolvent.finalizeResult(currentLevel)
-            }
-            val antecedents = antecedentsOf(pivot)
-            if (state.cutoffReasonDeclined) return AnalysisResult.NotApplicable
-            if (antecedents == null) return finishAtLeaf(resolvent, pivot, currentLevel)
-            resolvent.resolve(antecedents, currentLevel)
-        }
-        resolvent.drainFrontier()
-        return resolvent.finalizeResult(currentLevel)
-    }
-
     // The next frontier literal at `currentLevel` to resolve out, `NO_PIVOT` once none is left, or `PIVOT_DECLINED`.
-    private fun nextPivot(resolvent: ConflictResolvent, currentLevel: Int, buildReasons: Boolean): Int {
+    private fun nextPivot(resolvent: ConflictResolvent, currentLevel: Int): Int {
         val numBoolVars = state.numBoolVars
         val scanFrom = if (rescanFromTop) state.boolPinOrder.size - 1 else pinCursor
         val pivotPos = trailPivotPosition(resolvent, scanFrom, currentLevel, numBoolVars)
@@ -755,8 +717,7 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         // A trail pivot with no reason is the level's decision, so it is the UIP only once nothing else at
         // the level is live; a literal the cursor passed, or an atom off the trail, may still be, and
         // resolving it first keeps the clause asserting.
-        val decisionTooSoon = pivot >= 0 && resolvent.liveAtCurrentLevel > 1 &&
-            (if (buildReasons) antecedentsOf(pivot) == null else !hasAntecedent(pivot))
+        val decisionTooSoon = pivot >= 0 && resolvent.liveAtCurrentLevel > 1 && !hasAntecedent(pivot)
         if (state.cutoffReasonDeclined) return PIVOT_DECLINED
         val offTrailFirst = if (decisionTooSoon) explainedPivot(resolvent, currentLevel, numBoolVars) else -1
         if (state.cutoffReasonDeclined) return PIVOT_DECLINED
