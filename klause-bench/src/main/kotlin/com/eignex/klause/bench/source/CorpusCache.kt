@@ -3,15 +3,12 @@ package com.eignex.klause.bench.source
 import com.eignex.klause.bench.lab.LabInputs
 import java.io.File
 import java.io.IOException
-import java.nio.channels.FileChannel
 import java.nio.file.AtomicMoveNotSupportedException
 import java.nio.file.Files
 import java.nio.file.LinkOption.NOFOLLOW_LINKS
 import java.nio.file.Path
 import java.nio.file.StandardCopyOption
-import java.nio.file.StandardOpenOption
 import java.util.Properties
-import java.util.concurrent.ConcurrentHashMap
 
 // Size and last-use metadata live in `.meta/<id>.properties`, avoiding instance-file walks. Collections in inUse are
 // pinned for the run; evicted collections can be fetched again.
@@ -211,15 +208,8 @@ internal class CorpusCache(
     }
 
     // Serializes metadata read-modify-write across threads and processes so concurrent increments cannot overwrite.
-    private fun <T> withMetaLock(id: String, action: () -> T): T {
-        metaDir.mkdirs()
-        val lock = File(metaDir, "$id$META_LOCK_SUFFIX").canonicalFile
-        return synchronized(metaLocks.computeIfAbsent(lock.path) { Any() }) {
-            FileChannel.open(lock.toPath(), StandardOpenOption.CREATE, StandardOpenOption.WRITE).use { channel ->
-                channel.lock().use { action() }
-            }
-        }
-    }
+    private fun <T> withMetaLock(id: String, action: () -> T): T =
+        CorpusFiles.locked(File(metaDir, "$id$META_LOCK_SUFFIX"), action)
 
     // Temp file and rename, so a reader never sees a torn file.
     private fun writeMeta(id: String, props: Properties) {
@@ -248,8 +238,6 @@ internal class CorpusCache(
         private const val BYTES = "bytes"
 
         private const val LAST_USED = "lastUsed"
-
-        private val metaLocks = ConcurrentHashMap<String, Any>()
 
         internal fun sizeOf(dir: File): Long = dir.walkTopDown().filter { it.isFile }.sumOf { it.length() }
 
