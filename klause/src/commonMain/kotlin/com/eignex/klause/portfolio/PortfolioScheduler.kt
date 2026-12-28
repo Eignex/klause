@@ -228,7 +228,7 @@ internal class PortfolioScheduler(
         val admittedBlocks = lp.phases["COMPONENT_ADMISSION_NODE"]?.outcomes?.get("BLOCKS_SUM") ?: 0L
         val activeLp = hasNodeLpEffect(stats)
         if (activeLp) declinedLpSegments[arm] = 0
-        val declined = !activeLp && admittedBlocks == 0L && lp.componentBlocks.max <= 0.0 &&
+        val declined = !activeLp && admittedBlocks == 0L && !(lp.componentBlocks.max > 0.0) &&
             lp.componentSplits.sum == 0.0 && lp.nodePasses.sum > 0.0 && hasNonLpCompletePeer(arm)
         if (!declined) return null
         val noRootLpActivity = lp.rootPasses.sum == 0.0 && lp.rootPivots.sum == 0.0 &&
@@ -250,7 +250,7 @@ internal class PortfolioScheduler(
         workers[arm].backtrackArm == BacktrackArm.LpDefault &&
         settings.minShares.getOrElse(arm) { 0.0 } == 0.0 &&
         !failed && !initializationCancelled && !turnInterrupted && claim.fault == null &&
-        !claim.closedProof && !claim.improved && claim.acceptedIncumbents == 0 &&
+        !claim.closedProof && !claim.improved && claim.acceptedIncumbents == 0L &&
         !claim.preparing && !(roster[arm].hasResumableSearch && roster[arm].preparationPending) &&
         work > 0L
 
