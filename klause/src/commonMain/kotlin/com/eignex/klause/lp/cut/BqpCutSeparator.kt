@@ -14,6 +14,8 @@ import com.eignex.klause.lp.rootDomainOf
 import com.eignex.klause.lp.statesBothBounds
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.SparseLongRow
+import com.eignex.klause.util.siftHeapDown
+import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.arrays.argsortBy
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
@@ -545,39 +547,27 @@ private class BqpMinHeap(initialCapacity: Int) {
             nodes = nodes.copyOf(next)
             keys = keys.copyOf(next)
         }
-        var idx = size++
-        while (idx > 0) {
-            val parent = (idx - 1) ushr 1
-            if (keys[parent] <= key) break
-            nodes[idx] = nodes[parent]
-            keys[idx] = keys[parent]
-            idx = parent
-        }
-        nodes[idx] = node
-        keys[idx] = key
+        nodes[size] = node
+        keys[size] = key
+        siftHeapUp(size++, ::precedes, ::swap)
     }
 
     fun pop(): Int {
         val top = nodes[0]
-        val lastIdx = --size
-        if (lastIdx > 0) {
-            val node = nodes[lastIdx]
-            val key = keys[lastIdx]
-            var idx = 0
-            val half = lastIdx ushr 1
-            while (idx < half) {
-                var child = (idx shl 1) + 1
-                val right = child + 1
-                if (right < lastIdx && keys[right] < keys[child]) child = right
-                if (key <= keys[child]) break
-                nodes[idx] = nodes[child]
-                keys[idx] = keys[child]
-                idx = child
-            }
-            nodes[idx] = node
-            keys[idx] = key
-        }
+        swap(0, --size)
+        siftHeapDown(0, size, ::precedes, ::swap)
         return top
+    }
+
+    private fun precedes(a: Int, b: Int): Boolean = keys[a] < keys[b]
+
+    private fun swap(a: Int, b: Int) {
+        val node = nodes[a]
+        nodes[a] = nodes[b]
+        nodes[b] = node
+        val key = keys[a]
+        keys[a] = keys[b]
+        keys[b] = key
     }
 }
 
