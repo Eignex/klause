@@ -197,7 +197,7 @@ jobs:
           native-toolchain: restore
 
       - name: Run linter
-        run: ./gradlew lintDocs checkKdoc checkNativeSafeTestNames :klause:checkKotlinAbi
+        run: ./gradlew lintDocs checkKdoc checkNativeSafeTestNames checkTestFileLength :klause:checkKotlinAbi
 
       - name: Upload the ABI dump
         if: failure()

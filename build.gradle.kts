@@ -75,3 +75,28 @@ allprojects {
         inputs.property("kotlin.tests.individualTaskReports", providers.gradleProperty("kotlin.tests.individualTaskReports"))
     }
 }
+
+// A long test class hides which behaviors are covered and makes concurrent edits collide.
+subprojects {
+    val checkTestFileLength = tasks.register("checkTestFileLength") {
+        group = "verification"
+        description = "Fails on test files over 800 lines."
+        val maxLines = 800
+        val testSources = fileTree("src") { include("*Test/**/*Test.kt", "test/**/*Test.kt") }
+        val projectDirFile = projectDir
+        inputs.files(testSources).withPropertyName("testSources")
+        doLast {
+            val offenders = testSources.files.sorted().mapNotNull { file ->
+                val lines = file.useLines { it.count() }
+                if (lines > maxLines) "${file.relativeTo(projectDirFile)}: $lines lines" else null
+            }
+            if (offenders.isNotEmpty()) {
+                throw GradleException(
+                    "Test file(s) over $maxLines lines; split them by topic:\n" +
+                        offenders.joinToString("\n").prependIndent("  "),
+                )
+            }
+        }
+    }
+    tasks.matching { it.name == "check" }.configureEach { dependsOn(checkTestFileLength) }
+}
