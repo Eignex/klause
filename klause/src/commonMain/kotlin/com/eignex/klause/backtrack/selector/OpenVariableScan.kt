@@ -52,30 +52,31 @@ internal fun PropagationSession.randomOpenVariable(
     return if (candidates.isEmpty()) null else candidates[rng.nextInt(candidates.size)]
 }
 
-// The open variable with the highest score above `floor`, or null when none exceeds it. Ties keep the earliest
-// visited. A caller that wants the lowest score inverts its bits, which negation would overflow at the minimum.
+// The open variable with the highest score at least `minScore`, or null when none qualifies. Ties keep the
+// earliest visited. A caller that wants the lowest score inverts its bits, which negation would overflow at the
+// minimum.
 internal inline fun PropagationSession.highestOpenVariable(
     boolVars: IntArray? = null,
     intVars: IntArray? = null,
-    floor: Long = Long.MIN_VALUE,
+    minScore: Long = Long.MIN_VALUE,
     boolScore: (Int) -> Long,
     intScore: (Int) -> Long,
 ): VarRef? {
     var best: VarRef? = null
-    var bestScore = floor
+    var bestScore = minScore
     forEachOpenVariable(
         boolVars,
         intVars,
         onBool = { v ->
             val score = boolScore(v)
-            if (score > bestScore) {
+            if (score > bestScore || (best == null && score == minScore)) {
                 best = VarRef.Bool(v)
                 bestScore = score
             }
         },
         onInt = { v ->
             val score = intScore(v)
-            if (score > bestScore) {
+            if (score > bestScore || (best == null && score == minScore)) {
                 best = VarRef.IntVar(v)
                 bestScore = score
             }
