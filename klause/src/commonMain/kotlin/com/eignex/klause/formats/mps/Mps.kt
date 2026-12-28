@@ -6,6 +6,7 @@ import com.eignex.klause.formats.MipExpressionSections
 import com.eignex.klause.formats.MipExpressionTree
 import com.eignex.klause.formats.MipTerms
 import com.eignex.klause.formats.MipWrittenTerms
+import com.eignex.klause.formats.NameIds
 import com.eignex.klause.formats.SourceNumber
 import com.eignex.klause.formats.parseSignedDecimalDouble
 import com.eignex.klause.formats.parseUnsignedDecimal
@@ -107,75 +108,18 @@ object Mps {
         }
     }
 
-    // Open-addressed table supporting allocation-free lookup by `(line, start, end)` slices.
-    private class NameTable<T : Any>(initialCapacity: Int = 64) {
-        private var keys = arrayOfNulls<String>(initialCapacity)
-        private var values = arrayOfNulls<Any>(initialCapacity)
-        private var mask = initialCapacity - 1
-        private var size = 0
+    private class NameTable<T : Any> {
+        private val names = NameIds()
+        private val values = ArrayList<T>()
 
-        private fun hash(line: CharSequence, start: Int, end: Int): Int {
-            var h = 0
-            for (i in start until end) h = 31 * h + line[i].code
-            return h xor (h ushr 16)
-        }
+        fun get(line: String, start: Int, end: Int): T? = values.getOrNull(names.idOf(line, start, end))
 
-        private fun matches(key: String, line: String, start: Int, end: Int): Boolean {
-            val len = end - start
-            return key.length == len && line.regionMatches(start, key, 0, len, ignoreCase = false)
-        }
-
-        @Suppress("UNCHECKED_CAST")
-        fun get(line: String, start: Int, end: Int): T? {
-            var slot = hash(line, start, end) and mask
-            while (true) {
-                val key = keys[slot] ?: return null
-                if (matches(key, line, start, end)) return values[slot] as T
-                slot = (slot + 1) and mask
-            }
-        }
-
-        @Suppress("UNCHECKED_CAST")
         fun get(key: String): T? = get(key, 0, key.length)
 
         fun containsKey(key: String): Boolean = get(key) != null
 
-        @Suppress("UNCHECKED_CAST")
-        fun put(key: String, value: T): T? {
-            if ((size + 1) * 10 >= keys.size * 7) rehash()
-            var slot = hash(key, 0, key.length) and mask
-            while (true) {
-                val existing = keys[slot]
-                if (existing == null) {
-                    keys[slot] = key
-                    values[slot] = value
-                    size++
-                    return null
-                }
-                if (existing == key) {
-                    val previous = values[slot] as T
-                    values[slot] = value
-                    return previous
-                }
-                slot = (slot + 1) and mask
-            }
-        }
-
-        private fun rehash() {
-            val oldKeys = keys
-            val oldValues = values
-            val newCap = oldKeys.size * 2
-            keys = arrayOfNulls(newCap)
-            values = arrayOfNulls(newCap)
-            mask = newCap - 1
-            for (i in oldKeys.indices) {
-                val key = oldKeys[i] ?: continue
-                var slot = hash(key, 0, key.length) and mask
-                while (keys[slot] != null) slot = (slot + 1) and mask
-                keys[slot] = key
-                values[slot] = oldValues[i]
-            }
-        }
+        // False when [key] already has a value, which stays.
+        fun add(key: String, value: T): Boolean = names.intern(key) == values.size && values.add(value)
     }
 
     // A row keeps binary64 coefficients, or the written ones beside their projections.
@@ -504,7 +448,7 @@ object Mps {
         }
         val rowName = fields.text(line, 1)
         val row = Row(rowName, type, keepDecimals)
-        if (rowByName.put(rowName, row) != null) {
+        if (!rowByName.add(rowName, row)) {
             mpsError("duplicate ROWS name '$rowName'")
         }
         rows.add(row)
@@ -556,7 +500,7 @@ object Mps {
                 val colName = line.substring(colStart, colEnd)
                 Var(colName, vars.size).also {
                     vars.add(it)
-                    varByName.put(colName, it)
+                    varByName.add(colName, it)
                 }
             }
         }
