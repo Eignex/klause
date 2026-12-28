@@ -156,8 +156,10 @@ internal class CumulativeInvariant(
         return overageDegree(state, after) - violationDegree(state, factorId)
     }
 
-    override fun refinedDeltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Double {
-        val after = overageAfterIntSet(state, factorId, intVar, newValue)
+    override fun refinedDeltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Double =
+        refinedDelta(state, factorId, overageAfterIntSet(state, factorId, intVar, newValue))
+
+    private fun refinedDelta(state: LocalSearchState, factorId: Int, after: Long): Double {
         if (after < 0L) return 0.0
         val beforeRaw = state.intPayload[factorId]
         val afterRaw = clampOverage(after)
@@ -289,16 +291,8 @@ internal class CumulativeInvariant(
         return overageDegree(state, after) - violationDegree(state, factorId)
     }
 
-    override fun refinedDeltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Double {
-        val after = overageAfterBoolFlip(state, factorId, boolVar)
-        if (after < 0L) return 0.0
-        val beforeRaw = state.intPayload[factorId]
-        val afterRaw = clampOverage(after)
-        val degDelta = overageDegree(state, afterRaw.toLong()) - overageDegree(state, beforeRaw.toLong())
-        val fracDelta = cumulativeOverageFraction(afterRaw, state.violationSoftCap) -
-            cumulativeOverageFraction(beforeRaw, state.violationSoftCap)
-        return degDelta.toDouble() + fracDelta
-    }
+    override fun refinedDeltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Double =
+        refinedDelta(state, factorId, overageAfterBoolFlip(state, factorId, boolVar))
 
     private fun overageAfterBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Long {
         if (presents.isEmpty()) return -1L
