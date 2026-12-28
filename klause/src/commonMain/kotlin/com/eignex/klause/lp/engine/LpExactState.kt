@@ -454,14 +454,7 @@ internal class LpExactState private constructor(
         upperBuf: Array<LpBoundNode?>,
     ) {
         if (j >= baseModel.n && !rows.row(j - baseModel.n).active) return
-        val declared = baseModel.column(j).bounds
-        val bounds = if (j >= baseModel.n && baseModel.row(j - baseModel.n).strict &&
-            declared.lower?.number?.value?.isZero == true
-        ) {
-            declared.copy(lower = declared.lower.copy(strict = true))
-        } else {
-            declared
-        }
+        val bounds = baseModel.effectiveBounds(j)
         val prior = previous?.takeIf { j < it.lower.size }
         lowerBuf[j] = bounds.lower?.let { declaredNode(j, upper = false, it, prior?.lower?.get(j)) }
         upperBuf[j] = bounds.upper?.let { declaredNode(j, upper = true, it, prior?.upper?.get(j)) }
