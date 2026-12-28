@@ -37,6 +37,10 @@ internal class LpRowPremises(
         vars.indices.map { ExactLpPremise(vars[it], isUpper[it], ExactLpNumber.of(thresholds[it])) },
         boolLits.toList(),
     )
+
+    // Null when the parallel arrays do not describe premises over real variables.
+    fun toExactOrNull(): ExactLpPremises? =
+        if (vars.size == isUpper.size && vars.size == thresholds.size && vars.all { it >= 0 }) toExact() else null
 }
 
 // `MAXIMIZE` is negated at build time.
