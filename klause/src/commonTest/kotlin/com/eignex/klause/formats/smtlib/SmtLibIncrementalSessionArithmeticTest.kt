@@ -1,5 +1,6 @@
 package com.eignex.klause.formats.smtlib
 
+import com.eignex.klause.theory.smt.SmtProbeLimits
 import kotlin.test.Test
 import kotlin.test.assertEquals
 
@@ -153,7 +154,7 @@ class SmtLibIncrementalSessionArithmeticTest {
 
     @Test
     fun `incremental session should fall back to snapshot solver when nonlinear linearization stalls`() {
-        val replies = repliesWithUnknownFallback(
+        val (fallbackCalls, replies) = runSession(
             """
             (set-logic QF_UFNRA)
             (declare-fun f (Real) Real)
@@ -168,8 +169,10 @@ class SmtLibIncrementalSessionArithmeticTest {
             (assert (= (* x x) 9.0))
             (check-sat)
             """.trimIndent(),
-        )
+            nonlinearLimits = SmtProbeLimits(maxRefinements = 4),
+        ) { SmtSessionResult("unknown") }
 
+        assertEquals(1, fallbackCalls)
         assertEquals(listOf("unknown", "sat"), replies)
     }
 }

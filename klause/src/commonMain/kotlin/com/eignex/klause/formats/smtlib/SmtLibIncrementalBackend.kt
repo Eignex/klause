@@ -15,7 +15,6 @@ import com.eignex.klause.theory.smt.SmtTermModel
 import com.eignex.klause.theory.smt.SmtTermSession
 import com.eignex.klause.theory.smt.SmtTermSort
 import com.eignex.klause.theory.smt.SmtTermValue
-import com.eignex.klause.theory.smt.SmtTuning
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.numbers.BIG_ONE
@@ -44,6 +43,7 @@ internal data class IncrementalCheckOutcome(
  */
 internal class SmtLibIncrementalBackend(
     private val cancellation: ExecutionControl,
+    private val nonlinearLimits: SmtProbeLimits,
 ) : AutoCloseable {
     private val termSession = SmtTermSession(cancellation)
     private var activeQueryStop: ExecutionControl = ExecutionControl.Never
@@ -468,7 +468,7 @@ internal class SmtLibIncrementalBackend(
             maxDecisions = maxDecisions,
             workLimit = workLimit,
         )
-        val probe = if (allowNonlinearProbeFallback) NONLINEAR_PROBE_LIMITS else SmtProbeLimits.None
+        val probe = if (allowNonlinearProbeFallback) nonlinearLimits else SmtProbeLimits.None
         val verdict = termSession.checkSatWithProbe(
             assumptions = assumptionTerms,
             controls = effectiveControls,
@@ -2115,12 +2115,6 @@ internal class SmtLibIncrementalBackend(
             "QF_AUFDTBVNIA",
             "QF_AUFBVDTNIRA",
             "QF_AUFDTBVNIRA",
-        )
-
-        val NONLINEAR_PROBE_LIMITS = SmtProbeLimits(
-            maxDecisions = SmtTuning.NONLINEAR_FALLBACK_DECISION_LIMIT,
-            workLimit = SmtTuning.NONLINEAR_FALLBACK_WORK_LIMIT,
-            maxRefinements = SmtTuning.NONLINEAR_FALLBACK_REFINEMENT_LIMIT,
         )
 
         val NONLINEAR_FALLBACK_LOGICS = setOf(
