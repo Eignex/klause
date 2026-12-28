@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.simplex.basis.RationalBasisLimits
 import com.eignex.klause.simplex.basis.RationalBasisOrder
+import com.eignex.klause.simplex.basis.isPermutation
 import com.eignex.klause.simplex.exact.BigRationalConflict
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
@@ -150,7 +151,7 @@ internal class ExactBasisCache(private val propose: ((ExactBasisAuthority) -> Ra
         meter.charge(6L * n, 256L + 18L * n)
         val rows = proposed.rows.copyOf()
         val columns = proposed.columns.copyOf()
-        if (!orderPermutation(rows) || !orderPermutation(columns)) {
+        if (!rows.isPermutation(n) || !columns.isPermutation(n)) {
             meter.orderDecline = ExactBasisOrderDecline.INVALID
             return null
         }
@@ -332,15 +333,6 @@ private fun observeBasisVerification(
         LpCertifierCost.Reported,
     )
     if (rayRow == null) observer?.observe(LpCertifier.RATIONAL, result.bound != null, LpCertifierCost.Reported)
-}
-
-private fun orderPermutation(order: IntArray): Boolean {
-    val seen = BooleanArray(order.size)
-    for (value in order) {
-        if (value !in seen.indices || seen[value]) return false
-        seen[value] = true
-    }
-    return true
 }
 
 private fun verifyBasisCandidates(

@@ -231,7 +231,7 @@ internal fun copyOrderProposal(proposal: SymbolicLu, dimension: Int): SymbolicLu
     return SymbolicLu(rows, columns)
 }
 
-private fun IntArray.isPermutation(dimension: Int): Boolean {
+internal fun IntArray.isPermutation(dimension: Int): Boolean {
     if (size != dimension) return false
     val seen = BooleanArray(dimension)
     for (value in this) {
