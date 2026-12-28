@@ -2,6 +2,7 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.factor.arithmetic.Power
 import com.eignex.klause.factor.arithmetic.RealFunction
+import com.eignex.klause.ir.SourceRealId
 
 internal fun FlatZincCompiler.emitIntPower(c: FznConstraint) {
     expectArity(c, 3)
@@ -19,14 +20,8 @@ internal fun FlatZincCompiler.emitFloatPower(c: FznConstraint) {
         expRef.value <= Int.MAX_VALUE.toDouble() &&
         expRef.value == expRef.value.toInt().toDouble()
     ) {
-        fun coordinate(expression: FznExpr): Power.Coordinate.Real {
-            val ref = resolveFloatVarOrConst(expression)
-            val id = when (ref) {
-                is FloatRef.Const -> constFloat(ref.value).varId
-                is FloatRef.Var -> ref.bk.varId
-            }
-            return Power.Coordinate.Real(com.eignex.klause.ir.SourceRealId(id))
-        }
+        fun coordinate(expression: FznExpr) =
+            Power.Coordinate.Real(SourceRealId(resolveFloatElement(expression).varId))
         factors.add(Power(coordinate(c.args[0]), expRef.value.toInt(), coordinate(c.args[2])))
         return
     }
