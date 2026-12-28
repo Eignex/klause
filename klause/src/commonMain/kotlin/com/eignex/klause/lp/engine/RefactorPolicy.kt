@@ -274,7 +274,7 @@ internal class RefactorPolicy(private val config: RefactorPolicyConfig = Refacto
             backendSingular -> EngineRefactorTrigger.BACKEND_SINGULAR
 
             updateCount >= config.hardUpdateCap ||
-                updatesSinceFactorization - carriedUpdates >= SINGLE_SOLVE_REFACTOR_UPDATES ->
+                (wideSolve && updatesSinceFactorization - carriedUpdates >= SINGLE_SOLVE_REFACTOR_UPDATES) ->
                 EngineRefactorTrigger.HARD_UPDATE_CAP
 
             backendRequested -> EngineRefactorTrigger.BACKEND_REQUESTED

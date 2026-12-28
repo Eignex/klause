@@ -48,9 +48,9 @@ internal const val COMPACT_AUTHORITY_SCALAR_RADIUS: Int = 8
 internal const val REFACTOR_RESIDUAL_SAMPLE_INTERVAL: Int = 8
 internal const val REFACTOR_MAX_RESIDUAL_BACKOFF_LEVEL: Int = 3
 
-// With at least three structural columns per basis row, the cost of pricing dominates the
-// smaller basis rebuild. Shortening these chains cut root pivots in a fixed-work MIP comparison.
-// Narrower matrices lost proofs at the shorter interval and keep the ordinary update cap.
+// With many columns to price per basis row, a rebuild costs less relative to a pricing pass.
+// Three columns per row separates the wide LPs that saved pivots from narrower LPs that lost
+// proofs at the shorter interval in fixed-work comparisons.
 internal const val WIDE_LP_COLUMNS_PER_ROW: Int = 3
 
 // Rebuild after this many consecutive updates in one wide solve. At 160, long root LPs needed
