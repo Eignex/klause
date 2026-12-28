@@ -18,11 +18,16 @@ import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.TranscendentalProblem
 import com.eignex.klause.ir.WeightedClauseSource
+import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.SourceMapping
+import com.eignex.klause.presolve.observePreparation
+import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.projection.FactorProjectionProviders
 import com.eignex.klause.projection.PreparedFactorProjections
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.solver.objective.LinearObjective
+import com.eignex.klause.stats.PresolveLane
+import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.theory.EncoderDecline
 import com.eignex.klause.theory.EncoderFailure
 import com.eignex.klause.theory.EncodingTarget
@@ -746,6 +751,19 @@ internal fun Problem.preparePolynomialExecutionPlan(
         original, execution, descriptors, sourceBools, numIntVars, sourceReals,
         objective, maximize, factorProjections = projections,
     )
+}
+
+// Selects a polynomial plan over this view, observed by `budget` as source encoding.
+internal fun Problem.observedPolynomialPlan(
+    budget: PresolveBudget?,
+    projections: PreparedFactorProjections,
+    cancellation: ExecutionControl,
+    original: Any = this,
+): PreparedSourcePlan = budget.observePreparation(
+    PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.SOURCE, this, cancellation,
+) { token, observation ->
+    preparePolynomialExecutionPlan(original = original, projections = projections, cancellation = token)
+        .also { if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted() }
 }
 
 /** Preserve the original polynomial snapshot while preparing its finite and completion projections. */

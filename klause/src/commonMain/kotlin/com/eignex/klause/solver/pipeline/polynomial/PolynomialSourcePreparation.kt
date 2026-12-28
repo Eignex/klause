@@ -8,8 +8,6 @@ import com.eignex.klause.presolve.PreparedSource
 import com.eignex.klause.presolve.PresolveBudget
 import com.eignex.klause.presolve.PresolveConfig
 import com.eignex.klause.presolve.PresolvePipeline
-import com.eignex.klause.presolve.observePreparation
-import com.eignex.klause.presolve.preparationInterrupted
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.objective.LinearObjective
@@ -19,16 +17,13 @@ import com.eignex.klause.solver.open.QuadraticIncumbentPublication
 import com.eignex.klause.solver.open.polynomialRequest
 import com.eignex.klause.solver.open.resolvedModel
 import com.eignex.klause.solver.plan.PreparedExecution
-import com.eignex.klause.solver.plan.PreparedPlanDecline
 import com.eignex.klause.solver.plan.independentLayout
-import com.eignex.klause.solver.plan.preparePolynomialExecutionPlan
+import com.eignex.klause.solver.plan.observedPolynomialPlan
 import com.eignex.klause.solver.result.QuadraticIncumbent
 import com.eignex.klause.solver.result.QuadraticObjectiveBound
 import com.eignex.klause.solver.result.QuadraticOptimizationResult
 import com.eignex.klause.solver.result.withIncumbent
 import com.eignex.klause.solver.result.withStats
-import com.eignex.klause.stats.PresolveLane
-import com.eignex.klause.stats.PresolvePreparationStage
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.RetainedArithmeticCursor
@@ -54,14 +49,11 @@ internal fun PolynomialTheoryRequest.afterSourcePreparation(
     require(prepared.source === resolvedModel().source)
     val mark = TimeSource.Monotonic.markNow()
     val selected = if (prepared.changed) {
-        val plan = prepared.budget.observePreparation(
-            PresolvePreparationStage.SOURCE_ENCODER, PresolveLane.SOURCE, prepared.problem, cancellation,
-        ) { token, observation ->
-            prepared.problem.preparePolynomialExecutionPlan(
-                projections = requireNotNull(preparedPlan.factorProjections).forEngineView(prepared.problem),
-                cancellation = token,
-            ).also { if (it.decline == PreparedPlanDecline.RESOURCE) observation.preparationInterrupted() }
-        }
+        val plan = prepared.problem.observedPolynomialPlan(
+            prepared.budget,
+            requireNotNull(preparedPlan.factorProjections).forEngineView(prepared.problem),
+            cancellation,
+        )
         if (plan.execution !is PreparedExecution.Polynomial) {
             prepared.elapsed += mark.elapsedNow()
             return null
