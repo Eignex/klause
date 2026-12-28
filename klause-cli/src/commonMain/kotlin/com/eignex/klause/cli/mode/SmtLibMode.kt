@@ -198,8 +198,15 @@ internal object SmtLibMode : CliMode {
                         val current = sessionRef()
                         val queryContext = sessionQueryContext(context, current)
                         lastIncrementalBudget = queryContext.nodeBudget
+                        // The query inherits the invocation deadline. Share its identity so the session polls
+                        // it once, unless a script resource limit changes how the query schedules work.
+                        val queryStop = if (queryContext.reproducible == context.reproducible) {
+                            stop
+                        } else {
+                            queryContext.invocationStop
+                        }
                         SmtIncrementalQueryControls(
-                            cancellation = queryContext.invocationStop.withBoundedPolling(),
+                            cancellation = queryStop.withBoundedPolling(),
                             nodeBudget = queryContext.nodeBudget,
                             workLimit = current.reproducibleResourceLimit,
                         )
