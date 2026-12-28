@@ -186,6 +186,34 @@ class NValuePropagatorTest {
     }
 
     @Test
+    fun `the count bound should cite both deficient groups and omit unrelated variables`() {
+        val problem = nvalueProblem(Array(5) { IntDomain(0, 3) }, IntDomain(0, 5), NValue.Mode.AtLeast)
+        val state = recordingState(problem, level = 1)
+        check(state.setInt(0, 0) && state.setInt(1, 3) && state.setInt(2, 0) && state.setInt(3, 3))
+        check(state.tightenIntMax(4, 2))
+        state.currentFactor = 0
+
+        check(state.factorAt(0).propagate(state, 0))
+
+        val cited = state.citedAtoms(state.intMaxAntecedents[5])
+        assertEquals(setOf(0, 1, 2, 3), cited.map { it.first }.toSet())
+    }
+
+    @Test
+    fun `identical domains should tighten the distinct count within quadratic work`() {
+        val count = 96
+        val xsDomains = Array(count) { IntDomain(1, count.toLong()) }
+        val problem = nvalueProblem(xsDomains, IntDomain(0, count + 1L), NValue.Mode.AtLeast)
+        val state = PropagationState(problem, Assumptions.None)
+        state.currentFactor = 0
+        state.workLimit = state.work + 6L * count * count
+
+        assertTrue(state.factorAt(0).propagate(state, 0))
+
+        assertEquals(count.toLong(), state.intDomains[count].max)
+    }
+
+    @Test
     fun `long augmenting path chain should tighten the distinct count without overflowing the stack`() {
         val chainLength = 40_000
         val xsDomains = Array(chainLength + 1) { i ->

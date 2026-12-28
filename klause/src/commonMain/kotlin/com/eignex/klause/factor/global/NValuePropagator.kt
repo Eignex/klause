@@ -4,13 +4,11 @@ import com.eignex.klause.config.DEFAULT_DOMAIN_WALK_CAP
 import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecedents
 import com.eignex.klause.factor.circuit.internals.CpGate
 import com.eignex.klause.factor.circuit.internals.cpGateShouldSkip
-import com.eignex.klause.factor.global.internals.REGIN_RETAINED_MATCHING_ENTRIES
 import com.eignex.klause.factor.global.internals.REGIN_RETAINED_MATCHING_NODES
-import com.eignex.klause.factor.global.internals.ReginAugmentScratch
 import com.eignex.klause.factor.global.internals.ReginReachability
 import com.eignex.klause.factor.global.internals.hallReason
+import com.eignex.klause.factor.global.internals.reginMaximumMatching
 import com.eignex.klause.factor.global.internals.reginTarjanScc
-import com.eignex.klause.factor.global.internals.reginTryAugment
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.IntEvent
@@ -37,7 +35,13 @@ internal class NValuePropagator(
 ) : InterruptiblePropagator {
 
     private class NValueGate : CpGate() {
-        var augmentScratch: ReginAugmentScratch? = null
+        var scratch: MatchingScratch? = null
+    }
+
+    private class MatchingScratch(n: Int) {
+        val distance = IntArray(n)
+        val queue = IntArray(n)
+        val iter = IntArray(n)
     }
 
     override fun interrupted(state: PropagationState, factorId: Int) {
@@ -92,7 +96,7 @@ internal class NValuePropagator(
                 val cover = if (state.currentLevel == 0) {
                     null
                 } else {
-                    hallReason(state, kingCoverVars(state, matching), emptyIntArray())
+                    hallReason(state, coverVars(matching), emptyIntArray())
                 }
                 if (matching.size < state.intDomains[n].max &&
                     !state.tightenIntMax(n, matching.size.toLong(), cover)
@@ -113,20 +117,11 @@ internal class NValuePropagator(
         return true
     }
 
-    // The variables reachable over alternating paths (unmatched edges var→value, matched value→var) from the
-    // unmatched variables. A maximum matching has no augmenting path, so each search only marks what it reaches.
-    private fun kingCoverVars(state: PropagationState, m: Matching): IntArray {
-        val scratch = m.scratch
-        val stamp = scratch.nextStamp()
-        for (i in xs.indices) {
-            if (m.varToVal[i] == -1) {
-                reginTryAugment(i, m.adj, m.varToVal, m.valToVar, scratch, stamp, state)
-            }
-        }
+    // The final BFS reaches the Hall set from all unmatched variables. Keep the original variable order.
+    private fun coverVars(m: Matching): IntArray {
         val cover = IntArrayList()
         for (i in xs.indices) {
-            val matched = m.varToVal[i]
-            if (matched == -1 || scratch.isVisited(matched)) cover.add(xs[i])
+            if (m.distance[i] != Int.MAX_VALUE) cover.add(xs[i])
         }
         return cover.toIntArray()
     }
@@ -193,7 +188,7 @@ internal class NValuePropagator(
         val values: LongArray,
         val adj: Array<IntArray>,
         val size: Int,
-        val scratch: ReginAugmentScratch,
+        val distance: IntArray,
     )
 
     private fun buildMatching(state: PropagationState, gate: NValueGate): Matching {
@@ -219,19 +214,13 @@ internal class NValuePropagator(
         val nVals = values.size
         val varToVal = IntArray(xs.size) { -1 }
         val valToVar = IntArray(nVals) { -1 }
-        val scratch = if (xs.size <= REGIN_RETAINED_MATCHING_NODES && nVals <= REGIN_RETAINED_MATCHING_ENTRIES) {
-            (gate.augmentScratch ?: ReginAugmentScratch(xs.size, nVals).also { gate.augmentScratch = it }).also {
-                it.ensureCapacity(xs.size, nVals)
-            }
-        } else {
-            ReginAugmentScratch(xs.size, nVals)
+        val scratch = gate.scratch ?: MatchingScratch(xs.size).also {
+            if (xs.size <= REGIN_RETAINED_MATCHING_NODES) gate.scratch = it
         }
-        var matched = 0
-        for (i in xs.indices) {
-            state.checkFiniteWork()
-            if (reginTryAugment(i, adj, varToVal, valToVar, scratch, scratch.nextStamp(), state)) matched++
-        }
-        return Matching(varToVal, valToVar, values.toLongArray(), adj, matched, scratch)
+        val matched = reginMaximumMatching(
+            xs.size, adj, varToVal, valToVar, scratch.distance, scratch.queue, state, scratch.iter,
+        )
+        return Matching(varToVal, valToVar, values.toLongArray(), adj, matched, scratch.distance)
     }
 
     // With a mandatory maximum matching, a pair in no maximum matching is removed and a matched pair crossing
