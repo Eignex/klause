@@ -3,6 +3,8 @@ package com.eignex.klause.bnb
 import com.eignex.klause.arithmetic.nonlinear.NonlinearFunctionTable
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.arithmetic.nonlinear.RealBox
+import com.eignex.klause.ir.OptimalityTolerance
+import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.lp.engine.ExactLpNumber
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.stats.LpRoute
@@ -43,8 +45,9 @@ class SpatialBnbIncrementalTest {
         val config = SpatialBnbConfig(
             numericalMode = true,
             feasibilityTolerance = 1e-6,
-            absoluteGap = 1e-5,
-            relativeGap = 1e-5,
+            optimalityTolerance = OptimalityTolerance(
+                SemanticRational.fromDouble(1e-5), SemanticRational.fromDouble(1e-5),
+            ),
             tuning = BnbTuning(spatialBoundedObbtMaxColumns = 0),
         )
         val checker = SpatialWitnessChecker { pt, _, _ ->
@@ -262,8 +265,9 @@ class SpatialBnbIncrementalTest {
         val config = SpatialBnbConfig(
             numericalMode = true,
             feasibilityTolerance = 1e-5,
-            absoluteGap = 1e-4,
-            relativeGap = 1e-4,
+            optimalityTolerance = OptimalityTolerance(
+                SemanticRational.fromDouble(1e-4), SemanticRational.fromDouble(1e-4),
+            ),
         )
         val checker = SpatialWitnessChecker { pt, _, _ ->
             val x = pt[0]
@@ -782,8 +786,9 @@ class SpatialBnbIncrementalTest {
         val config = SpatialBnbConfig(
             numericalMode = true,
             feasibilityTolerance = 1e-6,
-            absoluteGap = 1e-5,
-            relativeGap = 1e-5,
+            optimalityTolerance = OptimalityTolerance(
+                SemanticRational.fromDouble(1e-5), SemanticRational.fromDouble(1e-5),
+            ),
             tuning = BnbTuning(spatialBoundedObbtMaxColumns = 0),
         )
         val adapter = assertNotNull(
@@ -840,8 +845,9 @@ class SpatialBnbIncrementalTest {
         val config = SpatialBnbConfig(
             numericalMode = true,
             feasibilityTolerance = 1e-6,
-            absoluteGap = 1e-4,
-            relativeGap = 1e-4,
+            optimalityTolerance = OptimalityTolerance(
+                SemanticRational.fromDouble(1e-4), SemanticRational.fromDouble(1e-4),
+            ),
             tuning = BnbTuning(spatialBoundedObbtMaxColumns = 0),
         )
         val adapter = assertNotNull(
