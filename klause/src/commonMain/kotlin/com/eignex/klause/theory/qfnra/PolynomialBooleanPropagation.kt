@@ -177,6 +177,8 @@ internal class PolynomialBooleanPropagation(
         assign(root, TRUE)
     }
 
+    fun initialize(atoms: List<PolynomialAtom>): Boolean = initialize() && assignConstantAtoms(atoms)
+
     // Constant predicates have the same truth at every point.
     fun assignConstantAtoms(atoms: List<PolynomialAtom>): Boolean {
         for ((index, node) in nodes.withIndex()) {
@@ -190,16 +192,16 @@ internal class PolynomialBooleanPropagation(
         return true
     }
 
-    // The atoms with a value, each stated so that it holds.
-    fun assignedAtoms(atoms: List<PolynomialAtom>): List<PolynomialAtom> {
+    // The atoms with a value, each stated so that it holds, and their nodes in [assigned].
+    fun assignedAtoms(atoms: List<PolynomialAtom>, assigned: IntArrayList? = null): List<PolynomialAtom> {
         val result = ArrayList<PolynomialAtom>()
         for ((index, node) in nodes.withIndex()) {
             arithmetic.step()
             if (node !is FormulaNode.Atom) continue
             val value = trail.rawBoolValue(index)
             if (value == UNASSIGNED) continue
-            val atom = atoms[node.atom]
-            result.add(if (value == TRUE) atom else atom.complemented())
+            result.add(atoms[node.atom].asserted(value == TRUE))
+            assigned?.add(index)
         }
         return result
     }
@@ -236,13 +238,11 @@ internal class PolynomialBooleanPropagation(
         if (currentLevel == 0) return false
         val clauseId = pendingConflictClause
         check(clauseId >= 0)
-        val conflictLiterals = if (pendingConflictKind == REASON_LEARNED) {
-            learning.explanationOf(clauseId).literals
-        } else {
-            baseClauses.explanationOf(clauseId).literals
-        }
-        return analyzeConflictLiterals(conflictLiterals)
+        return analyzeConflictLiterals(explanationOf(pendingConflictKind, clauseId).literals)
     }
+
+    private fun explanationOf(kind: Byte, clause: Int): SearchExplanation =
+        if (kind == REASON_LEARNED) learning.explanationOf(clause) else baseClauses.explanationOf(clause)
 
     // Adds a permanent clause falsified under the current trail (e.g. a region blocking cube or numeric core)
     // and resolves it via CDCL backjumping. Returns false when the remaining search space is exhausted.
@@ -264,9 +264,7 @@ internal class PolynomialBooleanPropagation(
             val unitLit = dedupScratch[0]
             recordConflictAndBump(intArrayOf(unitLit), lbd = 1)
             backtrackTo(0)
-            if (isFalse(unitLit)) return false
-            if (!isTrue(unitLit)) assignInternal(unitLit ushr 1, literalValue(unitLit), REASON_NONE, NO_REASON)
-            return true
+            return assertUnit(unitLit)
         }
         val clause = dedupScratch.toIntArray()
         var firstLevel = -1
@@ -382,12 +380,7 @@ internal class PolynomialBooleanPropagation(
         flushConflictBumps()
         restart.recordConflict(lbd = lbd, trailSize = trail.booleanCount)
         backtrackTo(asserting.backjump)
-        if (clause.size == 1) {
-            val uipLit = clause[0]
-            if (isFalse(uipLit)) return false
-            if (!isTrue(uipLit)) assignInternal(uipLit ushr 1, literalValue(uipLit), REASON_NONE, NO_REASON)
-            return true
-        }
+        if (clause.size == 1) return assertUnit(clause[0])
         val learnedLbd = learning.learn(clause, learnedWatchHost)
         if (learnedLbd < 0) {
             val recheck = learning.addLemma(clause, learnedWatchHost)
@@ -396,16 +389,18 @@ internal class PolynomialBooleanPropagation(
         return true
     }
 
+    private fun assertUnit(literal: Int): Boolean {
+        if (isFalse(literal)) return false
+        if (!isTrue(literal)) assignInternal(literal ushr 1, literalValue(literal), REASON_NONE, NO_REASON)
+        return true
+    }
+
     private fun reasonForAnalysis(variable: Int, implied: Int): SearchExplanation? {
         arithmetic.step()
-        val explanation = when (reasonKind[variable]) {
-            REASON_BASE -> baseClauses.explanationOf(reasonClause[variable])
-            REASON_LEARNED -> {
-                learning.onReasonUsed(variable, learnedWatchHost)
-                learning.explanationOf(reasonClause[variable])
-            }
-            else -> return null
-        }
+        val kind = reasonKind[variable]
+        if (kind == REASON_NONE) return null
+        if (kind == REASON_LEARNED) learning.onReasonUsed(variable, learnedWatchHost)
+        val explanation = explanationOf(kind, reasonClause[variable])
         collectConflictLeaves(explanation.literals)
         return explanation
     }
@@ -516,11 +511,7 @@ internal class PolynomialBooleanPropagation(
                 val lvl = trail.levelOf(node shl 1)
                 if (lvl in 1..assumptions.size) result.add(lvl - 1)
             } else {
-                val lits = if (kind == REASON_LEARNED) {
-                    learning.explanationOf(reasonClause[node]).literals
-                } else {
-                    baseClauses.explanationOf(reasonClause[node]).literals
-                }
+                val lits = explanationOf(kind, reasonClause[node]).literals
                 for (i in lits.indices) {
                     arithmetic.step()
                     val v = lits[i] ushr 1
