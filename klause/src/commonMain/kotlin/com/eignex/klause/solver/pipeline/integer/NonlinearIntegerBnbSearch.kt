@@ -126,7 +126,6 @@ internal class NonlinearIntegerBnbSearch(
     }
 
     private val config = BnbConfig(
-        keepPlungeOnPause = scope != null,
         rootCutRounds = false,
         boundPruningTolerance = 0.0,
         preemptOnSliceDeadline = false,
@@ -151,17 +150,6 @@ internal class NonlinearIntegerBnbSearch(
         )
     }
     private val lanes get() = frontier.lanes
-
-    // Let a cheap first plunge finish before paying for speculative siblings. A costly
-    // relaxation consumes the same allowance sooner. Both counters survive slice resumes.
-    private val plungeWork = saturatedMul(initialCadWorkBudget, config.preIncumbentPlungeLimit.toLong())
-
-    private fun searchWidth(): Long {
-        val first = lanes.singleOrNull()?.adapter ?: return Long.MAX_VALUE
-        return if (first.completedNodes < config.preIncumbentPlungeLimit && first.workSpent < plungeWork) 1L
-        else Long.MAX_VALUE
-    }
-
     private var retainedNodes = 0L
     private var retainedWork = 0L
     private var retainedNative = QfNraStats(0, 0, 0)
@@ -206,7 +194,7 @@ internal class NonlinearIntegerBnbSearch(
                 lane.adapter.sliceExpired = slice::expired
                 lane.engine.runSlice(lifetime, sliceMillis, slice.remainingNodes(), workExpired = slice::expired)
             } else {
-                frontier.advance(lifetime, slice::expired, ::searchWidth) { adapter, index, width ->
+                frontier.advance(lifetime, slice::expired) { adapter, index, width ->
                     val start = adapter.workSpent
                     val allowance = slice.remainingLpWork()?.let { it / width + if (index < it % width) 1 else 0 }
                     adapter.sliceExpired = {

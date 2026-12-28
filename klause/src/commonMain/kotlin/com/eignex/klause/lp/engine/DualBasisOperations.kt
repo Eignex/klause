@@ -10,7 +10,6 @@ internal interface DualBasisOperations : SimplexPhasePricing {
     fun pivotalRow(row: Int): IndexedVector
     fun weightFtran(pivotRow: IndexedVector): IndexedVector
     fun spike(column: Int): IndexedVector
-    fun pairedDirections(column: Int, flips: IntArrayList, count: Int): DualDirections? = null
     fun flipDelta(columns: IntArrayList, count: Int): IndexedVector?
     fun refactorAtSafePoint(): SimplexBasisRefactor?
     fun pivotalRowResidualAcceptable(row: Int): Boolean
@@ -19,8 +18,6 @@ internal interface DualBasisOperations : SimplexPhasePricing {
     fun columnNnz(column: Int): Int
     fun sampleBoundSupport(column: Int, leavingRow: Int, enforced: BooleanArray?): TheoryProbe
 }
-
-internal class DualDirections(val spike: IndexedVector, val flip: IndexedVector?)
 
 internal sealed interface TheoryProbe {
     data class Success(val nonFreeBasics: Int) : TheoryProbe

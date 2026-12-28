@@ -42,7 +42,6 @@ import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.suppressing
-import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.concurrent.Mutex
 
 /**
@@ -124,7 +123,6 @@ object PortfolioBuilder {
         localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
         backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
         lpTuning: LpTuning = LpTuning.DEFAULT,
-        lpScope: ExecutionScope? = null,
     ): List<FinitePortfolioFactory> {
         val observe: (String, WorkerEligibility) -> Unit = { recipe, eligibility ->
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
@@ -253,7 +251,7 @@ object PortfolioBuilder {
                     guided.withRootPointObserver(onRootPoint) else guided
                 val withTuning = when (rooted) {
                     is BacktrackWorkerConfig -> rooted.withBnbTuning(bnbTuning)
-                        .withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning, lpScope)
+                        .withBacktrackTuning(backtrackTuning).withLpTuning(lpTuning)
                     is CoreGuidedWorkerConfig -> rooted.withBacktrackTuning(backtrackTuning)
                         .withLpTuning(lpTuning)
                     is LocalSearchWorkerConfig -> rooted.withLocalSearchTuning(localSearchTuning)

@@ -10,16 +10,13 @@ import com.eignex.klause.simplex.basis.BasisSolveQuality
 import com.eignex.klause.simplex.basis.BasisSolver
 import com.eignex.klause.simplex.basis.BasisUpdate
 import com.eignex.klause.simplex.basis.IndexedVector
-import com.eignex.klause.simplex.basis.KotlinBasisSolver
 import com.eignex.klause.simplex.basis.RationalBasisOrder
-import com.eignex.klause.simplex.basis.units
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.UNIT_ROUNDOFF
 import com.eignex.klause.util.pollStop
 import com.eignex.klause.util.runFinally
 import com.eignex.klause.util.suppressing
 import com.eignex.util.collections.IntArrayList
-import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.linalg.SparseMatrix
 import com.eignex.util.numbers.saturatedAdd
 import kotlin.math.abs
@@ -85,7 +82,6 @@ internal class RevisedSimplex(
     private var initialFactorCopy: SimplexFactorCopy? = null,
     internal val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
     private val numericalMode: Boolean = scalingOptions.numericalMode || pricing.numericalMode,
-    private val scope: ExecutionScope? = null,
 ) : TableauCutSolver,
     PersistentLpSolver,
     ResumableLpSolver,
@@ -274,7 +270,7 @@ internal class RevisedSimplex(
     }
     private val primalPhases = PrimalSimplexPhases(
         basisLifecycle, workspace, solveControl, observations, primalOperations, phaseMonitor,
-        tolerance = tolerance, feasibilityTolerance = feasibilityTolerance, tuning = tuning, scope = scope,
+        tolerance = tolerance, feasibilityTolerance = feasibilityTolerance, tuning = tuning,
     )
 
     private val artificialBounds = SimplexArtificialBounds(status, observations, tuning)
@@ -297,8 +293,6 @@ internal class RevisedSimplex(
         }
         override fun flipDelta(columns: IntArrayList, count: Int): IndexedVector? =
             this@RevisedSimplex.flipDelta(columns, count)
-        override fun pairedDirections(column: Int, flips: IntArrayList, count: Int): DualDirections? =
-            this@RevisedSimplex.pairedDirections(column, flips, count)
         override fun refactorAtSafePoint(): SimplexBasisRefactor? = refactorAtQualitySafePoint()
         override fun pivotalRowResidualAcceptable(row: Int): Boolean =
             this@RevisedSimplex.pivotalRowResidualAcceptable(row)
@@ -963,10 +957,6 @@ internal class RevisedSimplex(
             chargeSparseSolve(rhsCount, spikeVec.count, SimplexBasisOperation.ENTERING_FTRAN)
         }
         refactorPolicy.recordBasisSolve(operationDelta(before, operationWork(solver)) { it.ftran })
-        finishSpike(q, solver)
-    }
-
-    private fun finishSpike(q: Int, solver: BasisSolver) {
         if (qualitySampleDue || shouldSampleQuality(transpose = false)) {
             qualitySampleDue = false
             sampleSolveQuality(solver, denseColumn(q), spikeVec, transpose = false, cadenceChecked = true)
@@ -983,7 +973,7 @@ internal class RevisedSimplex(
 
     // Δβ = B⁻¹ Σ_{f flipped} (s_f − s_f') A_f in the pre-pivot factorization.
     @Suppress("ReturnCount")
-    private fun flipRhs(columns: IntArrayList, count: Int): IndexedVector? {
+    private fun flipDelta(columns: IntArrayList, count: Int): IndexedVector? {
         rhsVec.clear()
         for (f in 0 until count) {
             val column = columns[f]
@@ -999,35 +989,7 @@ internal class RevisedSimplex(
         }
         var finite = true
         rhsVec.forEachStored { _, value -> if (!value.isFinite()) finite = false }
-        return rhsVec.takeIf { finite }
-    }
-
-    private fun pairedDirections(q: Int, columns: IntArrayList, count: Int): DualDirections? {
-        val executor = scope ?: return null
-        if (executor.parallelism < 2 || m < PAIRED_FTRAN_MIN_ROWS) return null
-        val basis = solver() as? KotlinBasisSolver ?: return null
-        val rhs = flipRhs(columns, count)
-        if (rhs == null || rhs.count == 0) {
-            spike(q)
-            return DualDirections(spikeVec, rhs)
-        }
-        scatterColumn(q, spikeVec)
-        val spikeCount = spikeVec.count
-        val flipCount = rhs.count
-        val units = try {
-            profiled(SimplexProfilePhase.FTRAN) { basis.pairedFtran(executor, spikeVec, ftranDensity, rhs) }
-        } finally {
-            chargeSparseSolve(spikeCount, spikeVec.count, SimplexBasisOperation.ENTERING_FTRAN)
-            chargeSparseSolve(flipCount, rhs.count, SimplexBasisOperation.FLIP_FTRAN)
-        }
-        refactorPolicy.recordBasisSolve(units)
-        finishSpike(q, basis)
-        refactorPolicy.recordBasisSolve(basis.lastSolveWork?.units)
-        return DualDirections(spikeVec, rhs)
-    }
-
-    private fun flipDelta(columns: IntArrayList, count: Int): IndexedVector? {
-        flipRhs(columns, count) ?: return null
+        if (!finite) return null
         val rhsCount = rhsVec.count
         if (rhsCount == 0) return rhsVec
         val solver = solver()

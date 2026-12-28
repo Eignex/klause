@@ -1,6 +1,5 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.util.concurrent.ExecutionScope
 import com.eignex.util.linalg.SparseMatrix
 import kotlin.math.abs
 import kotlin.math.max
@@ -50,8 +49,6 @@ internal class KotlinBasisSolver private constructor(
     private val mapped = BasisWorkspace(n)
     private val retainedSpikeW = BasisWorkspace(n)
     private val reachWorkspace = BasisReachWorkspace(n)
-    private val secondWorkspace by lazy(LazyThreadSafetyMode.NONE) { BasisWorkspace(n) }
-    private val secondReach by lazy(LazyThreadSafetyMode.NONE) { BasisReachWorkspace(n) }
     private val qualityProduct = DoubleArray(n)
     private var cache: BasisSolveCache? = null
     private var columns = IntArray(0)
@@ -431,46 +428,6 @@ internal class KotlinBasisSolver private constructor(
 
     override fun btran(x: IndexedVector, expectedDensity: Double) = solve(x, expectedDensity, transpose = true)
 
-    // The flip density hint normally depends on the completed spike. Keep the unmodified RHS
-    // until join so a missed prediction can use exactly the serial triangular traversal.
-    fun pairedFtran(
-        scope: ExecutionScope,
-        spike: IndexedVector,
-        density: Double,
-        flip: IndexedVector,
-    ): Long {
-        requireOpen()
-        require(spike !== flip && !flip.retainForUpdate && flip.size == n && flip.count > 0)
-        val current = checkNotNull(cache)
-        val scratch = secondWorkspace
-        val reader = current.reader(densityThreshold, secondReach)
-        val hint = max(density, flip.density)
-        var result: BasisSolveWork? = null
-        var declined: BasisArithmeticException? = null
-        scope.forkJoin(2) { lane ->
-            try {
-                if (lane == 0) ftran(spike, density) else result = reader.forward(scratch, flip, hint)
-            } catch (failure: BasisArithmeticException) {
-                // A numerical decline is recoverable by the simplex, not a scope failure.
-                if (lane == 0) declined = failure
-            }
-        }
-        declined?.let { throw it }
-        val spikeUnits = checkNotNull(lastSolveWork).units
-        val actual = max(spike.density, flip.density)
-        val completed = result
-        if (completed == null || (hint <= densityThreshold) != (actual <= densityThreshold)) {
-            ftran(flip, actual)
-        } else {
-            recordSolveAttempt(false)
-            scratch.write(flip, current.factors.symbolic.columnOrder)
-            val measured = completed.copy(outputSupport = flip.count)
-            lastSolveWork = measured
-            recordSolveSuccess(false, measured.units)
-        }
-        return spikeUnits
-    }
-
     @Suppress("LongMethod", "CyclomaticComplexMethod")
     private fun solve(
         x: IndexedVector,
@@ -807,23 +764,4 @@ internal class BasisSolveCache(
     val lowerTranspose = HyperSparseSolve(factors.lowerTranspose, lower = false, unitDiagonal = true, threshold,
         reachWorkspace)
     val upperTranspose = HyperSparseSolve(ft.transpose, lower = true, unitDiagonal = false, threshold, reachWorkspace)
-
-    private var second: ForwardReader? = null
-
-    fun reader(threshold: Double, reach: BasisReachWorkspace): ForwardReader =
-        second ?: ForwardReader(this, threshold, reach).also { second = it }
-}
-
-internal class ForwardReader(private val cache: BasisSolveCache, threshold: Double, reach: BasisReachWorkspace) {
-    private val lower = HyperSparseSolve(cache.factors.lower, true, true, threshold, reach)
-    private val upper = HyperSparseSolve(cache.ft.upper, false, false, threshold, reach)
-
-    fun forward(work: BasisWorkspace, rhs: IndexedVector, density: Double): BasisSolveWork {
-        work.load(rhs, cache.factors.symbolic.rowPosition)
-        val first = lower.solve(work, density)
-        val entries = cache.ft.forwardReadOnly(work)
-        val second = upper.solve(work, density)
-        work.requireFinite()
-        return BasisSolveWork(first, second, entries, 0)
-    }
 }

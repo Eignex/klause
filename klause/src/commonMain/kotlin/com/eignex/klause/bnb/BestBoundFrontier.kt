@@ -77,7 +77,7 @@ internal class BestBoundFrontier(
     }
 
     fun pause() {
-        if (shared.concurrent && !config.keepPlungeOnPause) shared.releasePlunge(slot)
+        if (shared.concurrent) shared.releasePlunge(slot)
     }
 
     fun restart() {

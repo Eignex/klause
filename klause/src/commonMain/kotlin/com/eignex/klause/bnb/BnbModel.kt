@@ -337,8 +337,6 @@ internal data class BnbConfig(
     // positive restartNodeInterval ends the current plunge after that many processed nodes.
     val plungeLimit: Int = 16,
     val preIncumbentPlungeLimit: Int = plungeLimit,
-    // A cooperative wave can pause the owner without surrendering its preferred (still stealable) child.
-    val keepPlungeOnPause: Boolean = false,
     val restartNodeInterval: Long = 0L,
     val inRootRestarts: Boolean = true,
     val rootCutRounds: Boolean = true,

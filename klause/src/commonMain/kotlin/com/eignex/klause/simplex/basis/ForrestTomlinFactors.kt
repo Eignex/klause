@@ -87,17 +87,13 @@ internal class ForrestTomlinFactors private constructor(
         lastSolveEntries = 0
         for (i in transforms.indices) {
             val transform = transforms[i]
-            lastSolveEntries = saturatedAdd(lastSolveEntries, transform.entries.count.toLong())
-            transform.forward(work)
+            try {
+                transform.forward(work)
+            } finally {
+                lastSolveEntries = saturatedAdd(lastSolveEntries, transform.lastWork)
+            }
         }
         return lastSolveEntries
-    }
-
-    // A concurrent FTRAN owns its meter. The owner cannot edit rows until both solves join.
-    fun forwardReadOnly(work: BasisWorkspace): Long {
-        var entries = 0L
-        for (i in transforms.indices) entries = saturatedAdd(entries, transforms[i].forward(work))
-        return entries
     }
 
     fun backward(work: BasisWorkspace): Long {
@@ -491,6 +487,7 @@ internal class ForrestTomlinRow(val pivot: Int, val entries: BasisSlice) {
 
     fun forward(work: BasisWorkspace): Long {
         val count = entries.count
+        lastWork = count.toLong()
         val indices = entries.indices
         val values = entries.values
         val workValues = work.values
@@ -502,7 +499,7 @@ internal class ForrestTomlinRow(val pivot: Int, val entries: BasisSlice) {
             k++
         }
         work.set(pivot, workValues[pivot] - dot)
-        return count.toLong()
+        return lastWork
     }
 
     fun transpose(work: BasisWorkspace): Long {

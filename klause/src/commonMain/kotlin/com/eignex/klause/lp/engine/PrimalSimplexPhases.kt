@@ -3,7 +3,6 @@ package com.eignex.klause.lp.engine
 import com.eignex.klause.simplex.basis.BasisArithmeticException
 import com.eignex.klause.simplex.basis.IndexedVector
 import com.eignex.klause.util.SparseSlices
-import com.eignex.util.concurrent.ExecutionScope
 import kotlin.math.abs
 
 internal class PrimalSimplexPhases(
@@ -16,7 +15,6 @@ internal class PrimalSimplexPhases(
     private val tolerance: Double = SIMPLEX_TOLERANCE,
     private val feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     private val tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
-    private val scope: ExecutionScope? = null,
 ) {
     private val basicVar = basis.basicVar
     private val status = basis.status
@@ -329,8 +327,6 @@ internal class PrimalSimplexPhases(
         val carryDuals = m > 1
         val useDevex = m >= tuning.primalDevexMinRows
         val primalWeights = if (useDevex) DoubleArray(numVars) { 1.0 } else null
-        val fixed = BooleanArray(numVars, model::fixed)
-        val pricing = PrimalPricing(status, fixed, reducedCosts, primalWeights, primalPricingTolerance, scope)
         val primalRef = if (useDevex) BooleanArray(numVars) { status[it] != VarStatus.BASIC } else null
         val devexResetCadence = maxOf(tuning.devexPrimalResetMinPivots, m)
         var devexPivots = 0
@@ -384,7 +380,7 @@ internal class PrimalSimplexPhases(
                 monitor.profiled(SimplexProfilePhase.PRICING) {
                     val products = operations.columnProducts(freshDuals)
                     for (j in 0 until numVars) {
-                        if (status[j] == VarStatus.BASIC || fixed[j]) continue
+                        if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
                         operations.chargeColumn(j)
                         reducedCosts[j] = numerical.costD(j) - products[j]
                     }
@@ -392,12 +388,33 @@ internal class PrimalSimplexPhases(
                 duals = freshDuals
                 dualUpdates = 0
             }
+            var q = -1
+            var qAtLower = true
+            var bestScore = 0.0
             monitor.sample(SimplexPhase.PRIMAL_OBJECTIVE, beta)
-            val chosen = monitor.profiled(SimplexProfilePhase.PRICING) { pricing.select(bland) }
-            progressTrace?.let { it.pricedColumns += chosen.visited }
-            if (!pricedFresh) work.add(chosen.visited)
-            val q = chosen.column
-            val qAtLower = chosen.atLower
+            monitor.profiled(SimplexProfilePhase.PRICING) {
+                for (j in 0 until numVars) {
+                    if (status[j] == VarStatus.BASIC || model.fixed(j)) continue
+                    progressTrace?.let { it.pricedColumns++ }
+                    if (!pricedFresh) work.add(1)
+                    val dj = reducedCosts[j]
+                    val atLower = status[j] == VarStatus.AT_LOWER || (status[j] == VarStatus.FREE && dj < 0.0)
+                    // From lower, increasing improves iff d_j < 0; from upper, decreasing improves iff d_j > 0.
+                    val gain = if (atLower) -dj else dj
+                    if (gain <= primalPricingTolerance) continue
+                    if (bland) {
+                        q = j // first (lowest-index) improving column
+                        qAtLower = atLower
+                        break
+                    }
+                    val score = if (primalWeights != null) gain * gain / primalWeights[j] else gain
+                    if (score > bestScore) {
+                        bestScore = score
+                        q = j
+                        qAtLower = atLower
+                    }
+                }
+            }
             if (q == -1) {
                 if (dualUpdates > 0 || valueUpdates > 0) {
                     if (valueUpdates > 0) {

@@ -1,6 +1,5 @@
 package com.eignex.klause.simplex.basis
 
-import com.eignex.util.concurrent.executionScope
 import com.eignex.util.linalg.SparseMatrix
 import kotlin.random.Random
 import kotlin.test.Test
@@ -13,29 +12,6 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class KotlinBasisSolverTest {
-    @Test
-    fun `paired forward solves preserve the updated factors and retained spike`() {
-        val source = ftSource("dense", 8)
-        fun run(width: Int, hint: Double): List<Double> =
-            KotlinBasisSolver(source, fillFactor = 100.0).use { solver ->
-                assertTrue(solver.refactorize(IntArray(8) { it }))
-                assertEquals(BasisUpdate.APPLIED, solver.exchange(source, 1, 9))
-                val spike = IndexedVector(8, retainForUpdate = true).also { it.scatterColumn(source, 10) }
-                val flip = IndexedVector(8).also { it.unit(3) }
-                if (width == 1) {
-                    solver.ftran(spike, hint)
-                    solver.ftran(flip, maxOf(spike.density, flip.density))
-                } else {
-                    executionScope(width) { solver.pairedFtran(it, spike, hint, flip) }
-                }
-                val result = List(8) { spike[it] } + List(8) { flip[it] }
-                assertEquals(BasisUpdate.APPLIED, solver.update(2, 10, spike))
-                solver.assertSolvesSource(source, intArrayOf(0, 9, 10, 3, 4, 5, 6, 7))
-                result
-            }
-        for (hint in listOf(0.0, 1.0)) assertEquals(run(1, hint), run(2, hint))
-    }
-
     @Test
     fun `quality checks should retain short sparse column products in both directions`() {
         for (size in listOf(3, 4, 8)) {

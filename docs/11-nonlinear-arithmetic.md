@@ -138,18 +138,11 @@ the real solver. When exact algebraic search stalls on a node, a work-funded cut
 to an exact Boolean, finite-domain, or sign partition split and grows the allowance on the
 resulting children so no deduction is lost given enough budget.
 
-The first worker gets a short head start down the preferred branch. Other branches stay
-queued until one plunge's worth of nodes or arithmetic work has been spent. A costly
-relaxation can therefore bring in helpers before the descent reaches its depth limit.
-
 Satisfiable instances are often easier to guess than to derive. Alongside the systematic
 branching, rounding a real solution or running concurrent exact neighborhood arms in a
 mixed portfolio — fixing or tightening integer neighborhoods and asking the polynomial
 procedure to complete the reals — can find a solution early. A rounded solution is simply
 checked, and a failed neighborhood guess rules out nothing beyond that guess.
-With a finite node budget and parallel mixed search, the neighborhood arms together
-can spend a quarter of the remaining budget. The complete search can use any unspent
-share. A standalone local search still has the full allowance.
 
 In numerical mode, open nonlinear integer models — including quadratic objectives over
 factor models — use the box search of the previous section, where the final check still

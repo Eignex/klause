@@ -57,7 +57,6 @@ import com.eignex.klause.stats.ProblemClass
 import com.eignex.klause.stats.ProblemProfile
 import com.eignex.klause.theory.statesRealChoices
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.concurrent.ExecutionScope
 
 /** Materializes [scenario] over [problem] and schedules it on one lane per core, checking every result an arm
  *  claims against [problem] and reporting each arm quarantined for a refuted claim to [onFault]. */
@@ -94,7 +93,6 @@ internal fun FinitePipeline.portfolioExecutor(
     localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
     backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
     lpTuning: LpTuning = LpTuning.DEFAULT,
-    scope: ExecutionScope? = null,
 ): PortfolioInvocation {
     require(scenario.diagnosticWorkLimit == null || problem.numRealVars == 0) {
         "portfolio-work requires a finite Boolean/integer source without numerical companions"
@@ -132,7 +130,6 @@ internal fun FinitePipeline.portfolioExecutor(
         localSearchTuning = localSearchTuning,
         backtrackTuning = backtrackTuning,
         lpTuning = lpTuning,
-        lpScope = scope,
     ).map { factory ->
         PortfolioArmFactory(preparedPlan, factory.armId, factory.family, binding = { worker ->
             SourceWorkerBinding(
@@ -161,7 +158,6 @@ internal fun FinitePipeline.portfolioExecutor(
         factories,
         PortfolioInvocationControls(
             parallelism = if (rootOnly) 1 else scenario.cores, workerSeed = scenario.seed, cancellation = cancellation,
-            executionScope = scope,
             nodeBudget = scenario.nodeBudget,
             baseSliceWork = scenario.sliceWork, maxSliceWork = scenario.maxSliceWork,
             sliceGrowth = scenario.sliceGrowth, phaseRetention = scenario.phaseRetention,
