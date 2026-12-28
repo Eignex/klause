@@ -149,6 +149,22 @@ internal fun LpRelaxation.gatedEnforcement(session: PropagationSession, out: Boo
     }
 }
 
+// The model under the integer and Boolean terms of `objective`; every other column costs nothing.
+internal inline fun LpRelaxation.modelUnder(objective: LinearObjective, beforeColumn: () -> Unit = {}): LpModel {
+    val costs = LongArray(model.n) { column ->
+        beforeColumn()
+        val variable = colVarId[column]
+        when {
+            variable < 0 || colRealId[column] >= 0 -> 0L
+            colIsBool[column] ->
+                if (boolColOf[variable] == column) objective.boolWeightValues.getOrElse(variable) { 0L } else 0L
+            intColOf[variable] == column -> objective.intCoefficientValues.getOrElse(variable) { 0L }
+            else -> 0L
+        }
+    }
+    return model.withRowObjective(IntArray(model.n) { it }, costs)
+}
+
 internal fun LpRelaxation.withModel(
     reboundModel: LpModel,
     sources: CutSourceMap? = sourceMap?.withBounds(reboundModel),
