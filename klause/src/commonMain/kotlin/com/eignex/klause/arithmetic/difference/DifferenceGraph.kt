@@ -184,9 +184,4 @@ internal class DifferenceGraph(val numVars: Int) {
         }
         return ShortestPaths.Infeasible
     }
-
-    private fun addOverflows(a: Long, b: Long): Boolean {
-        val r = a + b
-        return ((a xor r) and (b xor r)) < 0L
-    }
 }

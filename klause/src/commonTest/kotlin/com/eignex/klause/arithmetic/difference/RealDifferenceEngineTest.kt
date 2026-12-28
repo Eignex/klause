@@ -116,6 +116,29 @@ class RealDifferenceEngineTest {
     }
 
     @Test
+    fun `potentials drifting beyond the long range should continue exactly`() {
+        val bound = Long.MAX_VALUE / 32
+        val edges = listOf(
+            RealDifferenceEdge(0, 1, BigFraction.ofLong(-bound)),
+            RealDifferenceEdge(1, 0, BigFraction.ofLong(-bound)),
+        )
+        val (fragment, engine) = engineOf(edges)
+        assertNotNull(fragment.longScale())
+        repeat(101) { step ->
+            engine.retractTo(0)
+            assertIs<RealActivationResult.Consistent>(engine.activateEdge(step % 2, 1, ExecutionControl.Never))
+        }
+
+        val witness = assertNotNull(engine.extractWitness(fragment.zeroNode, ExecutionControl.Never))
+
+        val x0 = witness[fragment.nodeOf(0)]
+        val x1 = witness[fragment.nodeOf(1)]
+        assertTrue(x0 < BigFraction.ofLong(Long.MIN_VALUE))
+        assertTrue(x1 - x0 <= BigFraction.ofLong(-bound))
+        assertIs<RealActivationResult.Conflict>(engine.activateEdge(1, 2, ExecutionControl.Never))
+    }
+
+    @Test
     fun `zero reduced path should detect entailed equality and leave loose pairs open`() {
         val edges = listOf(
             RealDifferenceEdge(0, 1, BigFraction.ofLong(3L), strict = false),

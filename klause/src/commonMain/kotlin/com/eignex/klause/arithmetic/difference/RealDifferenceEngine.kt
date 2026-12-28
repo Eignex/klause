@@ -7,11 +7,9 @@ import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntIndexedCollection
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.addExactOrNull
 import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.signum
-import com.eignex.util.numbers.subExactOrNull
 
 private val HALF = BigFraction.of(1L, 2L)
 
@@ -35,15 +33,8 @@ internal class RealDifferenceEngine private constructor(
     val target: IntArray,
     val strict: BooleanArray,
     val exactWeights: Array<BigFraction>,
-    private val scaleDen: Long,
-    private val longWeights: LongArray?,
+    private var lane: DifferenceLane,
 ) {
-    private var useLong: Boolean = longWeights != null
-    private val potVal: LongArray = if (useLong) LongArray(numNodes) else LongArray(0)
-    private val potEps: LongArray = LongArray(numNodes)
-    private var exactPotVal: Array<BigFraction> =
-        if (useLong) emptyArray() else Array(numNodes) { BigFraction.ZERO }
-
     private val active = BooleanArray(source.size)
     private val activeHead = IntArray(numNodes) { -1 }
     private val activeNext = IntArray(source.size) { -1 }
@@ -82,207 +73,50 @@ internal class RealDifferenceEngine private constructor(
 
     fun activateEdge(edge: Int, level: Int, stop: ExecutionControl): RealActivationResult {
         if (active[edge]) return RealActivationResult.Consistent
+        val result = repair(edge, stop) ?: if (lane.recenter()) repair(edge, stop) else null
+        if (result == null) {
+            lane = lane.promoted(exactWeights) ?: return RealActivationResult.Abandoned
+            return activateEdge(edge, level, stop)
+        }
+        if (result === RealActivationResult.Consistent) linkActive(edge, level)
+        return result
+    }
+
+    // Moves the potentials so that they satisfy `edge` besides the active edges. Null when the lane cannot represent
+    // a sum on the way, which leaves the potentials as they were.
+    @Suppress("ReturnCount")
+    private fun repair(edge: Int, stop: ExecutionControl): RealActivationResult? {
         val u = source[edge]
         val v = target[edge]
-        val edgeEps = if (strict[edge]) -1L else 0L
-        if (u == v) {
-            val negative = if (useLong) {
-                isNegativeInfLong(checkNotNull(longWeights)[edge], edgeEps)
-            } else {
-                isNegativeInfExact(exactWeights[edge], edgeEps)
-            }
-            if (negative) return RealActivationResult.Conflict(intArrayOf(edge))
-            linkActive(edge, level)
-            return RealActivationResult.Consistent
-        }
-        return if (useLong) {
-            activateEdgeLong(edge, u, v, edgeEps, level, stop)
-        } else {
-            activateEdgeExact(edge, u, v, edgeEps, level, stop)
-        }
-    }
-
-    @Suppress("ReturnCount")
-    private fun activateEdgeLong(
-        edge: Int,
-        u: Int,
-        v: Int,
-        edgeEps: Long,
-        level: Int,
-        stop: ExecutionControl,
-    ): RealActivationResult {
-        val weights = checkNotNull(longWeights)
-        val w = weights[edge]
-        var gammaVal = computeLongReduced(potVal[u], w, potVal[v])
-        var gammaEps = computeLongReduced(potEps[u], edgeEps, potEps[v])
-        if (gammaVal == null || gammaEps == null) {
-            if (!recenterLongPotentials()) {
-                promoteToExact()
-                return activateEdgeExact(edge, u, v, edgeEps, level, stop)
-            }
-            gammaVal = computeLongReduced(potVal[u], w, potVal[v])
-            gammaEps = computeLongReduced(potEps[u], edgeEps, potEps[v])
-            if (gammaVal == null || gammaEps == null) {
-                promoteToExact()
-                return activateEdgeExact(edge, u, v, edgeEps, level, stop)
-            }
-        }
-        if (!isNegativeInfLong(gammaVal, gammaEps)) {
-            linkActive(edge, level)
-            return RealActivationResult.Consistent
-        }
-        val limitVal = subExactOrNull(0L, gammaVal)
-        val limitEps = subExactOrNull(0L, gammaEps)
-        if (limitVal == null || limitEps == null) {
-            promoteToExact()
-            return activateEdgeExact(edge, u, v, edgeEps, level, stop)
-        }
-        var status = runIncrementalLongDijkstra(edge, u, v, gammaVal, gammaEps, limitVal, limitEps, stop)
-        if (status === LongIncrementalOutcome.Overflow && recenterLongPotentials()) {
-            status = runIncrementalLongDijkstra(edge, u, v, gammaVal, gammaEps, limitVal, limitEps, stop)
-        }
-        return when (status) {
-            is LongIncrementalOutcome.Conflict -> RealActivationResult.Conflict(status.cycle)
-            LongIncrementalOutcome.Abandoned -> RealActivationResult.Abandoned
-            LongIncrementalOutcome.Overflow -> {
-                promoteToExact()
-                activateEdgeExact(edge, u, v, edgeEps, level, stop)
-            }
-            LongIncrementalOutcome.Updated -> {
-                linkActive(edge, level)
-                RealActivationResult.Consistent
-            }
-        }
-    }
-
-    private sealed interface LongIncrementalOutcome {
-        data object Updated : LongIncrementalOutcome
-        class Conflict(val cycle: IntArray) : LongIncrementalOutcome
-        data object Abandoned : LongIncrementalOutcome
-        data object Overflow : LongIncrementalOutcome
-    }
-
-    @Suppress("ReturnCount", "LongParameterList")
-    private fun runIncrementalLongDijkstra(
-        newEdge: Int,
-        u: Int,
-        v: Int,
-        gammaVal: Long,
-        gammaEps: Long,
-        limitVal: Long,
-        limitEps: Long,
-        stop: ExecutionControl,
-    ): LongIncrementalOutcome {
-        val weights = checkNotNull(longWeights)
         val accounting = stop.accounting
-        scratch.begin(v, EMPTY_ENDPOINTS, exact = false, stop)
+        lane.clear()
+        if (!lane.reduce(edge, u, v, accounting)) return null
+        if (!lane.reducedIsNegative()) return RealActivationResult.Consistent
+        if (!lane.raiseLimit()) return null
+        scratch.begin(v, EMPTY_ENDPOINTS, lane.exact, stop)
         settledNodes.clear()
-        while (!scratch.longHeap.isEmpty()) {
-            if (stop()) return LongIncrementalOutcome.Abandoned
-            accounting?.charge(1)
-            val x = scratch.longHeap.pop(stop)
-            scratch.settle(x)
-            settledNodes.add(x)
-            if (x == u) {
-                scratch.completion = DifferencePathCompletion.Completed
-                val path = scratch.pathTo(u, source, stop) ?: return LongIncrementalOutcome.Abandoned
-                val cycle = IntArray(path.size + 1) { if (it < path.size) path[it] else newEdge }
-                return LongIncrementalOutcome.Conflict(cycle)
-            }
-            relaxLong(
-                x, weights, scratch, unbounded = false, limitVal, limitEps, stop, accounting,
-                interrupted = { return LongIncrementalOutcome.Abandoned },
-                undecided = { return LongIncrementalOutcome.Overflow },
-            )
-        }
-        // Pre-validate every potential update before mutating so overflow leaves potentials intact.
-        for (i in 0 until settledNodes.size) {
-            val x = settledNodes[i]
-            val deltaVal = addExactOrNull(scratch.longDistVal[x], gammaVal) ?: return LongIncrementalOutcome.Overflow
-            val deltaEps = addExactOrNull(scratch.longDistEps[x], gammaEps) ?: return LongIncrementalOutcome.Overflow
-            addExactOrNull(potVal[x], deltaVal) ?: return LongIncrementalOutcome.Overflow
-            addExactOrNull(potEps[x], deltaEps) ?: return LongIncrementalOutcome.Overflow
-        }
-        for (i in 0 until settledNodes.size) {
-            val x = settledNodes[i]
-            potVal[x] += scratch.longDistVal[x] + gammaVal
-            potEps[x] += scratch.longDistEps[x] + gammaEps
-        }
-        return LongIncrementalOutcome.Updated
-    }
-
-    @Suppress("ReturnCount")
-    private fun activateEdgeExact(
-        edge: Int,
-        u: Int,
-        v: Int,
-        edgeEps: Long,
-        level: Int,
-        stop: ExecutionControl,
-    ): RealActivationResult {
-        val accounting = stop.accounting
-        val w = exactWeights[edge]
-        accounting?.charge(exactWorkUnits(exactPotVal[u], w) + exactWorkUnits(w, exactPotVal[v]))
-        val gammaVal = exactPotVal[u] + w - exactPotVal[v]
-        val gammaEps = computeLongReduced(potEps[u], edgeEps, potEps[v]) ?: run {
-            if (!recenterExactEps()) return RealActivationResult.Abandoned
-            computeLongReduced(potEps[u], edgeEps, potEps[v]) ?: return RealActivationResult.Abandoned
-        }
-        if (!isNegativeInfExact(gammaVal, gammaEps)) {
-            linkActive(edge, level)
-            return RealActivationResult.Consistent
-        }
-        val limitVal = gammaVal.negated()
-        val limitEps = subExactOrNull(0L, gammaEps) ?: return RealActivationResult.Abandoned
-        scratch.begin(v, EMPTY_ENDPOINTS, exact = true, stop)
-        settledNodes.clear()
-        while (!scratch.exactHeap.isEmpty()) {
-            if (stop()) return RealActivationResult.Abandoned
-            accounting?.charge(1)
-            val x = scratch.exactHeap.pop(stop)
-            scratch.settle(x)
+        // The endpoint left pending is never planted, so the query ends at `u` or when nothing is left below the limit.
+        val completion = scratch.settleEndpoints(1, scratch.queue, stop, { scratch.queue.pop(stop) }) { x ->
             settledNodes.add(x)
             if (x == u) {
                 scratch.completion = DifferencePathCompletion.Completed
                 val path = scratch.pathTo(u, source, stop) ?: return RealActivationResult.Abandoned
-                val cycle = IntArray(path.size + 1) { if (it < path.size) path[it] else edge }
-                return RealActivationResult.Conflict(cycle)
+                return RealActivationResult.Conflict(path + edge)
             }
-            relaxExact(
-                x, scratch, unbounded = false, limitVal, limitEps, stop, accounting,
+            relax(
+                x, scratch, bounded = true, stop, accounting,
                 interrupted = { return RealActivationResult.Abandoned },
-                undecided = { return RealActivationResult.Abandoned },
+                undecided = { return null },
             )
         }
-        for (i in 0 until settledNodes.size) {
-            val x = settledNodes[i]
-            val deltaEps = addExactOrNull(scratch.exactDistEps[x], gammaEps) ?: return RealActivationResult.Abandoned
-            addExactOrNull(potEps[x], deltaEps) ?: return RealActivationResult.Abandoned
-        }
-        for (i in 0 until settledNodes.size) {
-            val x = settledNodes[i]
-            accounting?.charge(exactWorkUnits(exactPotVal[x], scratch.exactDistVal[x]))
-            exactPotVal[x] = exactPotVal[x] + scratch.exactDistVal[x] + gammaVal
-            potEps[x] += scratch.exactDistEps[x] + gammaEps
-        }
-        linkActive(edge, level)
-        return RealActivationResult.Consistent
+        if (completion == DifferencePathCompletion.Abandoned) return RealActivationResult.Abandoned
+        return if (lane.shift(settledNodes, scratch, accounting)) RealActivationResult.Consistent else null
     }
 
     // Checks whether the current feasible potential satisfies `x[t] - x[s] == bound` exactly in
     // `(value, eps)` space. Only when it does can active edges possibly force the equality.
-    fun potentialEquals(s: Int, t: Int, exactBound: BigFraction, scaledBound: Long?): Boolean {
-        if (potEps[t] != potEps[s]) return false
-        return if (useLong && scaledBound != null) {
-            val diff = subExactOrNull(potVal[t], potVal[s])
-            if (diff != null) diff == scaledBound
-            else BigFraction.of(bigIntOf(potVal[t]) - bigIntOf(potVal[s]), bigIntOf(scaleDen)) == exactBound
-        } else if (useLong) {
-            BigFraction.of(bigIntOf(potVal[t]) - bigIntOf(potVal[s]), bigIntOf(scaleDen)) == exactBound
-        } else {
-            exactPotVal[t] - exactPotVal[s] == exactBound
-        }
-    }
+    fun potentialEquals(s: Int, t: Int, exactBound: BigFraction, scaledBound: Long?): Boolean =
+        lane.potentialEps[t] == lane.potentialEps[s] && lane.differenceEquals(s, t, exactBound, scaledBound)
 
     // BFS over active edges with zero reduced weight `(0, 0)`. Under a feasible potential every active
     // edge has non-negative reduced weight, so a zero-reduced-weight path from `from` to `to` exists
@@ -302,7 +136,6 @@ internal class RealDifferenceEngine private constructor(
         bfsVisited[from] = mark
         bfsPred[from] = -1
         bfsQueue[tail++] = from
-        val weights = longWeights
         while (head < tail) {
             if (stop()) return null
             val x = bfsQueue[head++]
@@ -311,7 +144,7 @@ internal class RealDifferenceEngine private constructor(
                 accounting?.charge(1)
                 if (stop()) return null
                 val y = target[e]
-                if (bfsVisited[y] != mark && isZeroReducedEdge(e, x, y, weights, accounting)) {
+                if (bfsVisited[y] != mark && lane.isTight(e, x, y, accounting)) {
                     bfsVisited[y] = mark
                     bfsPred[y] = e
                     if (y == to) return extractBfsPath(from, to, stop)
@@ -321,25 +154,6 @@ internal class RealDifferenceEngine private constructor(
             }
         }
         return null
-    }
-
-    private fun isZeroReducedEdge(
-        e: Int,
-        x: Int,
-        y: Int,
-        weights: LongArray?,
-        accounting: WorkMeter?,
-    ): Boolean {
-        val eEps = if (strict[e]) -1L else 0L
-        val redEps = computeLongReduced(potEps[x], eEps, potEps[y]) ?: return false
-        if (redEps != 0L) return false
-        return if (useLong && weights != null) {
-            computeLongReduced(potVal[x], weights[e], potVal[y]) == 0L
-        } else {
-            val ew = exactWeights[e]
-            accounting?.charge(exactWorkUnits(exactPotVal[x], ew) + exactWorkUnits(ew, exactPotVal[y]))
-            (exactPotVal[x] + ew - exactPotVal[y]).isZero
-        }
     }
 
     @Suppress("ReturnCount")
@@ -380,7 +194,6 @@ internal class RealDifferenceEngine private constructor(
         var nextIndex = 0
         var nextScc = 0
         var stackTop = 0
-        val weights = longWeights
         fun abort(): Boolean {
             while (stackTop > 0) tarjanOnStack[tarjanStack[--stackTop]] = false
             return false
@@ -411,7 +224,7 @@ internal class RealDifferenceEngine private constructor(
                     accounting?.charge(1)
                     if (stop()) return abort()
                     val w = target[e]
-                    if (!isZeroReducedEdge(e, v, w, weights, accounting)) continue
+                    if (!lane.isTight(e, v, w, accounting)) continue
                     if (tarjanIndex[w] < 0) {
                         tarjanIndex[w] = nextIndex
                         tarjanLow[w] = nextIndex
@@ -456,166 +269,41 @@ internal class RealDifferenceEngine private constructor(
         origin: Int,
         openEdges: IntArrayList,
         violatedEdges: IntArrayList,
-        queryScratch: RealDifferencePathScratch,
+        paths: RealDifferencePathScratch,
         stop: ExecutionControl,
     ): DifferencePathCompletion {
         violatedEdges.clear()
         bucketNeeded.clear()
-        return if (useLong) {
-            shortestPathsForOpenBucketLong(origin, openEdges, violatedEdges, queryScratch, stop)
-        } else {
-            shortestPathsForOpenBucketExact(origin, openEdges, violatedEdges, queryScratch, stop)
-        }
-    }
-
-    @Suppress("ReturnCount")
-    private fun shortestPathsForOpenBucketLong(
-        origin: Int,
-        openEdges: IntArrayList,
-        violatedEdges: IntArrayList,
-        queryScratch: RealDifferencePathScratch,
-        stop: ExecutionControl,
-    ): DifferencePathCompletion {
-        val weights = checkNotNull(longWeights)
+        lane.clear()
         val accounting = stop.accounting
-        val originVal = potVal[origin]
-        val originEps = potEps[origin]
-        var maxLimitVal = 0L
-        var maxLimitEps = 0L
-        var unbounded = false
+        var bounded = true
         for (i in 0 until openEdges.size) {
             accounting?.charge(1)
             if (stop()) return DifferencePathCompletion.Abandoned
             val edge = openEdges[i]
-            val u = source[edge]
-            val edgeEps = if (strict[edge]) -1L else 0L
-            val gammaVal = computeLongReduced(potVal[u], weights[edge], originVal)
-            val gammaEps = computeLongReduced(potEps[u], edgeEps, originEps)
-            if (gammaVal == null || gammaEps == null) {
-                unbounded = true
-                violatedEdges.add(edge)
-                bucketNeeded.add(u)
-            } else if (isNegativeInfLong(gammaVal, gammaEps)) {
-                violatedEdges.add(edge)
-                bucketNeeded.add(u)
-                if (!unbounded) {
-                    val limVal = subExactOrNull(0L, gammaVal)
-                    val limEps = subExactOrNull(0L, gammaEps)
-                    if (limVal == null || limEps == null) {
-                        unbounded = true
-                    } else if (compareInfLong(limVal, limEps, maxLimitVal, maxLimitEps) > 0) {
-                        maxLimitVal = limVal
-                        maxLimitEps = limEps
-                    }
-                }
-            }
+            val reduced = lane.reduce(edge, source[edge], origin, accounting)
+            if (reduced && !lane.reducedIsNegative()) continue
+            violatedEdges.add(edge)
+            bucketNeeded.add(source[edge])
+            if (!reduced || !lane.raiseLimit()) bounded = false
         }
         if (violatedEdges.isEmpty()) return DifferencePathCompletion.Declined
-        return shortestPathsLong(origin, bucketNeeded, unbounded, maxLimitVal, maxLimitEps, queryScratch, stop)
-    }
-
-    @Suppress("ReturnCount")
-    private fun shortestPathsForOpenBucketExact(
-        origin: Int,
-        openEdges: IntArrayList,
-        violatedEdges: IntArrayList,
-        queryScratch: RealDifferencePathScratch,
-        stop: ExecutionControl,
-    ): DifferencePathCompletion {
-        val accounting = stop.accounting
-        val originVal = exactPotVal[origin]
-        val originEps = potEps[origin]
-        var maxLimitVal = BigFraction.ZERO
-        var maxLimitEps = 0L
-        var unbounded = false
-        for (i in 0 until openEdges.size) {
-            accounting?.charge(1)
-            if (stop()) return DifferencePathCompletion.Abandoned
-            val edge = openEdges[i]
-            val u = source[edge]
-            val edgeEps = if (strict[edge]) -1L else 0L
-            val w = exactWeights[edge]
-            accounting?.charge(exactWorkUnits(exactPotVal[u], w) + exactWorkUnits(w, originVal))
-            val gammaVal = exactPotVal[u] + w - originVal
-            val gammaEps = computeLongReduced(potEps[u], edgeEps, originEps)
-            if (gammaEps == null) {
-                unbounded = true
-                violatedEdges.add(edge)
-                bucketNeeded.add(u)
-            } else if (isNegativeInfExact(gammaVal, gammaEps)) {
-                violatedEdges.add(edge)
-                bucketNeeded.add(u)
-                if (!unbounded) {
-                    val limVal = gammaVal.negated()
-                    val limEps = subExactOrNull(0L, gammaEps)
-                    if (limEps == null) {
-                        unbounded = true
-                    } else if (compareInfExact(limVal, limEps, maxLimitVal, maxLimitEps) > 0) {
-                        maxLimitVal = limVal
-                        maxLimitEps = limEps
-                    }
-                }
-            }
-        }
-        if (violatedEdges.isEmpty()) return DifferencePathCompletion.Declined
-        return shortestPathsExact(origin, bucketNeeded, unbounded, maxLimitVal, maxLimitEps, queryScratch, stop)
-    }
-
-    @Suppress("ReturnCount", "LongParameterList")
-    private fun shortestPathsLong(
-        origin: Int,
-        needed: IntIndexedCollection,
-        unbounded: Boolean,
-        maxLimitVal: Long,
-        maxLimitEps: Long,
-        queryScratch: RealDifferencePathScratch,
-        stop: ExecutionControl,
-    ): DifferencePathCompletion {
-        val weights = checkNotNull(longWeights)
-        val accounting = stop.accounting
-        val pending = queryScratch.begin(origin, needed, exact = false, stop)
-        val queue = queryScratch.longHeap
-        return queryScratch.settleEndpoints(pending, queue, stop, { queue.pop(stop) }) { x ->
-            relaxLong(
-                x, weights, queryScratch, unbounded, maxLimitVal, maxLimitEps, stop, accounting,
-                interrupted = { return DifferencePathCompletion.Abandoned.also { queryScratch.completion = it } },
+        val pending = paths.begin(origin, bucketNeeded, lane.exact, stop)
+        return paths.settleEndpoints(pending, paths.queue, stop, { paths.queue.pop(stop) }) { x ->
+            relax(
+                x, paths, bounded, stop, accounting,
+                interrupted = { return DifferencePathCompletion.Abandoned.also { paths.completion = it } },
                 undecided = { return DifferencePathCompletion.Declined },
             )
         }
     }
 
-    @Suppress("ReturnCount", "LongParameterList")
-    private fun shortestPathsExact(
-        origin: Int,
-        needed: IntIndexedCollection,
-        unbounded: Boolean,
-        maxLimitVal: BigFraction,
-        maxLimitEps: Long,
-        queryScratch: RealDifferencePathScratch,
-        stop: ExecutionControl,
-    ): DifferencePathCompletion {
-        val accounting = stop.accounting
-        val pending = queryScratch.begin(origin, needed, exact = true, stop)
-        val queue = queryScratch.exactHeap
-        return queryScratch.settleEndpoints(pending, queue, stop, { queue.pop(stop) }) { x ->
-            relaxExact(
-                x, queryScratch, unbounded, maxLimitVal, maxLimitEps, stop, accounting,
-                interrupted = { return DifferencePathCompletion.Abandoned.also { queryScratch.completion = it } },
-                undecided = { return DifferencePathCompletion.Declined },
-            )
-        }
-    }
-
-    // Relaxes the active edges out of the settled node `x`, keeping distances below the limit unless `unbounded`.
-    // `undecided` takes a sum outside `Long` or a negative reduced weight.
+    // Relaxes the active edges out of the settled node `x`, keeping distances below the limit when `bounded`.
     @Suppress("LongParameterList")
-    private inline fun relaxLong(
+    private inline fun relax(
         x: Int,
-        weights: LongArray,
         paths: RealDifferencePathScratch,
-        unbounded: Boolean,
-        limitVal: Long,
-        limitEps: Long,
+        bounded: Boolean,
         stop: ExecutionControl,
         accounting: WorkMeter?,
         interrupted: () -> Nothing,
@@ -627,150 +315,48 @@ internal class RealDifferenceEngine private constructor(
             if (stop()) interrupted()
             val y = target[e]
             if (!paths.settled(y)) {
-                val eEps = if (strict[e]) -1L else 0L
-                val redVal = computeLongReduced(potVal[x], weights[e], potVal[y]) ?: undecided()
-                val redEps = computeLongReduced(potEps[x], eEps, potEps[y]) ?: undecided()
-                if (isNegativeInfLong(redVal, redEps)) undecided()
-                val candVal = addExactOrNull(paths.longDistVal[x], redVal) ?: undecided()
-                val candEps = addExactOrNull(paths.longDistEps[x], redEps) ?: undecided()
-                val withinLimit = unbounded || compareInfLong(candVal, candEps, limitVal, limitEps) < 0
-                val improves = withinLimit && (!paths.reached(y) ||
-                    compareInfLong(candVal, candEps, paths.longDistVal[y], paths.longDistEps[y]) < 0)
-                if (improves) {
-                    paths.reach(y)
-                    paths.longDistVal[y] = candVal
-                    paths.longDistEps[y] = candEps
-                    paths.predecessor[y] = e
-                    paths.longHeap.push(y, candVal, candEps, stop)
+                when (lane.offer(e, x, y, paths, bounded, accounting)) {
+                    DifferenceOffer.Improved -> {
+                        paths.reach(y)
+                        paths.predecessor[y] = e
+                        paths.queue.push(y, stop)
+                    }
+
+                    DifferenceOffer.Rejected -> Unit
+
+                    DifferenceOffer.Undecided -> undecided()
                 }
             }
             e = activeNext[e]
         }
     }
 
-    @Suppress("LongParameterList")
-    private inline fun relaxExact(
-        x: Int,
-        paths: RealDifferencePathScratch,
-        unbounded: Boolean,
-        limitVal: BigFraction,
-        limitEps: Long,
-        stop: ExecutionControl,
-        accounting: WorkMeter?,
-        interrupted: () -> Nothing,
-        undecided: () -> Nothing,
-    ) {
-        var e = activeHead[x]
-        while (e >= 0) {
-            accounting?.charge(1)
-            if (stop()) interrupted()
-            val y = target[e]
-            if (!paths.settled(y)) {
-                val eEps = if (strict[e]) -1L else 0L
-                val redEps = computeLongReduced(potEps[x], eEps, potEps[y]) ?: undecided()
-                val ew = exactWeights[e]
-                accounting?.charge(exactWorkUnits(exactPotVal[x], ew) + exactWorkUnits(ew, exactPotVal[y]))
-                val redVal = exactPotVal[x] + ew - exactPotVal[y]
-                if (isNegativeInfExact(redVal, redEps)) undecided()
-                val candEps = addExactOrNull(paths.exactDistEps[x], redEps) ?: undecided()
-                accounting?.charge(exactWorkUnits(paths.exactDistVal[x], redVal))
-                val candVal = paths.exactDistVal[x] + redVal
-                val withinLimit = unbounded || compareInfExact(candVal, candEps, limitVal, limitEps) < 0
-                val improves = withinLimit && (!paths.reached(y) ||
-                    compareInfExact(candVal, candEps, paths.exactDistVal[y], paths.exactDistEps[y]) < 0)
-                if (improves) {
-                    paths.reach(y)
-                    paths.exactDistVal[y] = candVal
-                    paths.exactDistEps[y] = candEps
-                    paths.predecessor[y] = e
-                    paths.exactHeap.push(y, candVal, candEps, stop)
-                }
-            }
-            e = activeNext[e]
-        }
-    }
-
-    @Suppress("ReturnCount")
-    fun closesNegativeCycle(
+    // Whether the shortest path to the source of `edge` leaves its cycle through `origin` possibly negative. A sum
+    // outside the lane rules nothing out; `verifyNegativeCycle` adds the weights themselves.
+    fun mayCloseNegativeCycle(
         origin: Int,
         edge: Int,
-        queryScratch: RealDifferencePathScratch,
+        paths: RealDifferencePathScratch,
         stop: ExecutionControl,
     ): Boolean {
         val node = source[edge]
-        val edgeEps = if (strict[edge]) -1L else 0L
-        if (!queryScratch.exactMode && useLong) {
-            val weights = checkNotNull(longWeights)
-            val gammaVal = computeLongReduced(potVal[node], weights[edge], potVal[origin])
-            val gammaEps = computeLongReduced(potEps[node], edgeEps, potEps[origin])
-            if (gammaVal != null && gammaEps != null) {
-                val cycleVal = addExactOrNull(queryScratch.longDistVal[node], gammaVal)
-                val cycleEps = addExactOrNull(queryScratch.longDistEps[node], gammaEps)
-                if (cycleVal != null && cycleEps != null) {
-                    return isNegativeInfLong(cycleVal, cycleEps)
-                }
-            }
-        }
-        val originPot = if (useLong) BigFraction.of(potVal[origin], scaleDen) else exactPotVal[origin]
-        val nodePot = if (useLong) BigFraction.of(potVal[node], scaleDen) else exactPotVal[node]
-        val distVal = if (queryScratch.exactMode) {
-            queryScratch.exactDistVal[node] - originPot + nodePot
-        } else {
-            BigFraction.of(queryScratch.longDistVal[node], scaleDen) - originPot + nodePot
-        }
-        val distEps = if (queryScratch.exactMode) {
-            val off = subExactOrNull(queryScratch.exactDistEps[node], potEps[origin]) ?: return false
-            addExactOrNull(off, potEps[node]) ?: return false
-        } else {
-            val off = subExactOrNull(queryScratch.longDistEps[node], potEps[origin]) ?: return false
-            addExactOrNull(off, potEps[node]) ?: return false
-        }
-        val cycleEps = addExactOrNull(distEps, edgeEps) ?: return false
-        stop.charge(exactWorkUnits(distVal, exactWeights[edge]))
-        return isNegativeInfExact(distVal + exactWeights[edge], cycleEps)
+        return !lane.reduce(edge, node, origin, accounting = null) ||
+            !lane.extend(paths, node, stop.accounting) || lane.sumIsNegative()
     }
 
+    // The weights of a `Long` lane leave room for one sum over every node, so a simple cycle never leaves its range.
     @Suppress("ReturnCount")
     fun verifyNegativeCycle(edge: Int, path: IntArray, stop: ExecutionControl): Boolean {
+        val accounting = stop.accounting
         var current = source[edge]
-        var sumEps = 0L
-        if (useLong) {
-            val weights = checkNotNull(longWeights)
-            var sumVal = 0L
-            for (step in path) {
-                stop.charge(1)
-                if (stop() || step !in source.indices || !active[step] || target[step] != current) return false
-                sumVal = addExactOrNull(sumVal, weights[step]) ?: return verifyNegativeCycleExact(edge, path, stop)
-                sumEps = addExactOrNull(sumEps, if (strict[step]) -1L else 0L) ?: return false
-                current = source[step]
-            }
-            if (current != target[edge]) return false
-            val cycleVal = addExactOrNull(sumVal, weights[edge]) ?: return verifyNegativeCycleExact(edge, path, stop)
-            val cycleEps = addExactOrNull(sumEps, if (strict[edge]) -1L else 0L) ?: return false
-            return isNegativeInfLong(cycleVal, cycleEps)
-        }
-        return verifyNegativeCycleExact(edge, path, stop)
-    }
-
-    @Suppress("ReturnCount")
-    private fun verifyNegativeCycleExact(edge: Int, path: IntArray, stop: ExecutionControl): Boolean {
-        var current = source[edge]
-        var sumVal = BigFraction.ZERO
-        var sumEps = 0L
+        lane.clear()
         for (step in path) {
             stop.charge(1)
             if (stop() || step !in source.indices || !active[step] || target[step] != current) return false
-            val w = exactWeights[step]
-            stop.charge(exactWorkUnits(sumVal, w))
-            sumVal += w
-            sumEps = addExactOrNull(sumEps, if (strict[step]) -1L else 0L) ?: return false
+            if (!lane.addWeight(step, accounting)) return false
             current = source[step]
         }
-        if (current != target[edge]) return false
-        val w = exactWeights[edge]
-        stop.charge(exactWorkUnits(sumVal, w))
-        val cycleEps = addExactOrNull(sumEps, if (strict[edge]) -1L else 0L) ?: return false
-        return isNegativeInfExact(sumVal + w, cycleEps)
+        return current == target[edge] && lane.addWeight(edge, accounting) && lane.sumIsNegative()
     }
 
     fun isExactComplement(edge: Int, other: Int): Boolean =
@@ -780,10 +366,46 @@ internal class RealDifferenceEngine private constructor(
             exactWeights[other] == exactWeights[edge].negated()
 
     @Suppress("ReturnCount")
-    fun extractWitness(zeroNode: Int, stop: ExecutionControl): Array<BigFraction>? = if (useLong) {
-        extractWitnessLong(zeroNode, stop)
-    } else {
-        extractWitnessExact(zeroNode, stop)
+    fun extractWitness(zeroNode: Int, stop: ExecutionControl): Array<BigFraction>? {
+        val eps = lane.potentialEps
+        var offset = false
+        for (node in 0 until numNodes) {
+            if (stop.stoppedAfter()) return null
+            if (eps[node] != eps[zeroNode]) {
+                offset = true
+                break
+            }
+        }
+        val delta = if (offset) strictDelta(stop) ?: return null else BigFraction.ZERO
+        return Array(numNodes) { node ->
+            val value = lane.difference(node, zeroNode)
+            if (stop.stoppedAfter((if (offset) 2L else 1L) + lane.work(value, delta))) return null
+            if (eps[node] == eps[zeroNode]) {
+                value
+            } else {
+                value + BigFraction.of(bigIntOf(eps[node]) - bigIntOf(eps[zeroNode]), BIG_ONE) * delta
+            }
+        }
+    }
+
+    // A value of `delta` at which the potentials still satisfy every active edge.
+    @Suppress("ReturnCount")
+    private fun strictDelta(stop: ExecutionControl): BigFraction? {
+        val eps = lane.potentialEps
+        var minRatio: BigFraction? = null
+        for (i in 0 until activeTrail.size) {
+            if (stop.stoppedAfter()) return null
+            val e = activeTrail[i]
+            val rise = bigIntOf(eps[target[e]]) - bigIntOf(eps[source[e]])
+            if (rise.signum() <= 0) continue
+            val difference = lane.difference(target[e], source[e])
+            stop.charge(lane.work(exactWeights[e], difference))
+            val slack = exactWeights[e] - difference
+            if (slack.signum() <= 0) return null
+            val ratio = slack * BigFraction.of(BIG_ONE, rise)
+            if (minRatio == null || ratio < minRatio) minRatio = ratio
+        }
+        return chooseDelta(minRatio, lane.unit)
     }
 
     @Suppress("ReturnCount", "LongParameterList")
@@ -846,7 +468,7 @@ internal class RealDifferenceEngine private constructor(
                 }
             }
         }
-        val alpha = chooseDelta(upperBound)
+        val alpha = chooseDelta(upperBound, BigFraction.ONE)
         val zeroScc = sccId[zeroNode]
         return Array(numNodes) { i ->
             val shift = sccId[i] - zeroScc
@@ -858,118 +480,6 @@ internal class RealDifferenceEngine private constructor(
                 base[i] + delta
             }
         }
-    }
-
-    @Suppress("ReturnCount")
-    private fun extractWitnessLong(zeroNode: Int, stop: ExecutionControl): Array<BigFraction>? {
-        val weights = checkNotNull(longWeights)
-        val baseVal = potVal[zeroNode]
-        val baseEps = potEps[zeroNode]
-        var anyStrictOffset = false
-        for (i in 0 until numNodes) {
-            if (stop.stoppedAfter()) return null
-            if (potEps[i] != baseEps) {
-                anyStrictOffset = true
-                break
-            }
-        }
-        if (!anyStrictOffset) {
-            val denBig = bigIntOf(scaleDen)
-            return Array(numNodes) { i ->
-                if (stop.stoppedAfter()) return null
-                val diff = subExactOrNull(potVal[i], baseVal)
-                if (diff != null) BigFraction.of(diff, scaleDen)
-                else BigFraction.of(bigIntOf(potVal[i]) - bigIntOf(baseVal), denBig)
-            }
-        }
-        var minRatio: BigFraction? = null
-        for (i in 0 until activeTrail.size) {
-            if (stop.stoppedAfter()) return null
-            val e = activeTrail[i]
-            val u = source[e]
-            val v = target[e]
-            val deltaEps = bigIntOf(potEps[v]) - bigIntOf(potEps[u])
-            if (deltaEps.signum() <= 0) continue
-            val slack = bigIntOf(weights[e]) - (bigIntOf(potVal[v]) - bigIntOf(potVal[u]))
-            if (slack.signum() <= 0) return null
-            val ratio = BigFraction.of(slack, deltaEps)
-            if (minRatio == null || ratio < minRatio) minRatio = ratio
-        }
-        val deltaScaled = chooseDelta(minRatio)
-        val invDen = if (scaleDen == 1L) BigFraction.ONE else BigFraction.of(1L, scaleDen)
-        return Array(numNodes) { i ->
-            if (stop.stoppedAfter(2)) return null
-            val pDiff = BigFraction.of(bigIntOf(potVal[i]) - bigIntOf(baseVal), BIG_ONE)
-            val kDiff = bigIntOf(potEps[i]) - bigIntOf(baseEps)
-            val scaled = if (kDiff.signum() == 0) pDiff else pDiff + BigFraction.of(kDiff, BIG_ONE) * deltaScaled
-            if (scaleDen == 1L) scaled else scaled * invDen
-        }
-    }
-
-    @Suppress("ReturnCount")
-    private fun extractWitnessExact(zeroNode: Int, stop: ExecutionControl): Array<BigFraction>? {
-        val baseVal = exactPotVal[zeroNode]
-        val baseEps = potEps[zeroNode]
-        var anyStrictOffset = false
-        for (i in 0 until numNodes) {
-            if (stop.stoppedAfter()) return null
-            if (potEps[i] != baseEps) {
-                anyStrictOffset = true
-                break
-            }
-        }
-        if (!anyStrictOffset) {
-            return Array(numNodes) { i ->
-                if (stop.stoppedAfter(exactWorkUnits(exactPotVal[i], baseVal))) return null
-                exactPotVal[i] - baseVal
-            }
-        }
-        var minRatio: BigFraction? = null
-        for (i in 0 until activeTrail.size) {
-            if (stop.stoppedAfter()) return null
-            val e = activeTrail[i]
-            val u = source[e]
-            val v = target[e]
-            val deltaEps = bigIntOf(potEps[v]) - bigIntOf(potEps[u])
-            if (deltaEps.signum() <= 0) continue
-            val w = exactWeights[e]
-            stop.charge(exactWorkUnits(exactPotVal[v], exactPotVal[u]) + exactWorkUnits(w, exactPotVal[v]))
-            val slack = w - (exactPotVal[v] - exactPotVal[u])
-            if (slack.signum() <= 0) return null
-            val ratio = slack * BigFraction.of(BIG_ONE, deltaEps)
-            if (minRatio == null || ratio < minRatio) minRatio = ratio
-        }
-        val delta = chooseDelta(minRatio)
-        return Array(numNodes) { i ->
-            val pDiff = exactPotVal[i] - baseVal
-            val kDiff = bigIntOf(potEps[i]) - bigIntOf(baseEps)
-            if (stop.stoppedAfter(exactWorkUnits(pDiff, delta))) return null
-            if (kDiff.signum() == 0) pDiff else pDiff + BigFraction.of(kDiff, BIG_ONE) * delta
-        }
-    }
-
-    private fun recenterLongPotentials(): Boolean {
-        if (numNodes == 0) return true
-        val valShift = midpointOrNull(potVal) ?: return false
-        val epsShift = midpointOrNull(potEps) ?: return false
-        for (i in 0 until numNodes) {
-            potVal[i] -= valShift
-            potEps[i] -= epsShift
-        }
-        return true
-    }
-
-    private fun recenterExactEps(): Boolean {
-        if (numNodes == 0) return true
-        val epsShift = midpointOrNull(potEps) ?: return false
-        for (i in 0 until numNodes) potEps[i] -= epsShift
-        return true
-    }
-
-    private fun promoteToExact() {
-        if (!useLong) return
-        exactPotVal = Array(numNodes) { i -> BigFraction.of(potVal[i], scaleDen) }
-        useLong = false
     }
 
     private fun linkActive(edge: Int, level: Int) {
@@ -1024,42 +534,24 @@ internal class RealDifferenceEngine private constructor(
                 exactWeights[i] = edge.bound
             }
             if (stop.stoppedAfter(edgeCount * 6L + fragment.numNodes * 10L)) return null
+            val potentialEps = LongArray(fragment.numNodes)
             return RealDifferenceEngine(
                 numNodes = fragment.numNodes,
                 source = source,
                 target = target,
                 strict = strict,
                 exactWeights = exactWeights,
-                scaleDen = scale?.denominator ?: 0L,
-                longWeights = scale?.edgeWeights,
+                lane = if (scale != null) {
+                    LongDifferenceLane(scale.edgeWeights, scale.denominator, strict, potentialEps)
+                } else {
+                    ExactDifferenceLane(
+                        exactWeights, strict, potentialEps, Array(fragment.numNodes) { BigFraction.ZERO },
+                    )
+                },
             )
         }
     }
 }
 
-private fun chooseDelta(minRatio: BigFraction?): BigFraction = when {
-    minRatio == null || minRatio > BigFraction.ONE -> BigFraction.ONE
-    else -> minRatio * HALF
-}
-
-private fun computeLongReduced(potU: Long, weight: Long, potV: Long): Long? {
-    val first = addExactOrNull(potU, weight) ?: return null
-    return subExactOrNull(first, potV)
-}
-
-private fun midpointOrNull(values: LongArray): Long? {
-    var min = values[0]
-    var max = values[0]
-    for (i in 1 until values.size) {
-        val v = values[i]
-        if (v < min) min = v
-        if (v > max) max = v
-    }
-    val span = subExactOrNull(max, min) ?: return null
-    return min + (span ushr 1)
-}
-
-private fun exactWorkUnits(a: BigFraction, b: BigFraction): Long {
-    val bits = a.maxBitLength().toLong() + b.maxBitLength().toLong()
-    return 1L + bits / Long.SIZE_BITS
-}
+private fun chooseDelta(minRatio: BigFraction?, ceiling: BigFraction): BigFraction =
+    if (minRatio == null || minRatio > ceiling) ceiling else minRatio * HALF

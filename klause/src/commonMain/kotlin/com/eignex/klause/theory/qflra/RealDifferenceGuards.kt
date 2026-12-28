@@ -117,7 +117,7 @@ internal class RealDifferenceGuards private constructor(
                 val src = engine.source[edge]
                 if (context.boolValue(Lit.variable(guard)) != null || !scratch.settled(src)) continue
                 stop.charge(3)
-                if (!engine.closesNegativeCycle(origin, edge, scratch, stop)) continue
+                if (!engine.mayCloseNegativeCycle(origin, edge, scratch, stop)) continue
                 if (stop.forcePoll()) return ComponentResult.Indeterminate
                 val path = scratch.pathTo(src, engine.source, stop)
                     ?: if (stop()) return ComponentResult.Indeterminate else continue
