@@ -21,7 +21,7 @@ internal fun Compiler.Builder.retainDeclarationBounds() {
         factors.add(Linear.exact(
             intArrayOf(if (real) Term.ofRealVar(id) else Term.ofIntVar(id)),
             listOf(BigFraction.ONE), if (lower) LinearOp.GE else LinearOp.LE,
-            BigFraction.of(value.numerator, value.denominator),
+            value.fraction(),
         ))
     }
 }

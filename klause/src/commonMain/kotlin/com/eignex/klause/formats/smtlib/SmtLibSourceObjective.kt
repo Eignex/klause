@@ -54,7 +54,7 @@ private fun QuadraticObjectiveSpec.affineObjective(
     for (term in terms) {
         cancellation.polynomialSourceCheckpoint(1)
         if (term.second != null) return null
-        val value = BigFraction.of(term.coefficient.numerator, term.coefficient.denominator)
+        val value = term.coefficient.fraction()
         coefficients[term.first] = (coefficients[term.first] ?: BigFraction.ZERO) + value
     }
     for ((variable, coefficient) in coefficients) {

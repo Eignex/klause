@@ -82,7 +82,7 @@ internal class CompiledSourceBinding(
         val reals = Array(originalProblem.numRealVars) { BigFraction.ZERO }
         for (term in original.terms) {
             if (term.second != null) return null
-            val coefficient = BigFraction.of(term.coefficient.numerator, term.coefficient.denominator)
+            val coefficient = term.coefficient.fraction()
             when (val variable = term.first) {
                 is QuadraticVariable.Bool -> booleans[variable.id.index] += coefficient
                 is QuadraticVariable.Int -> integers[variable.id.index] += coefficient

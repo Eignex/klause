@@ -14,7 +14,6 @@ import com.eignex.klause.ir.SourceFunctionResult
 import com.eignex.klause.ir.SourceNumericalFunction
 import com.eignex.klause.util.CircularFunction
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.util.numbers.BigFraction
 
 // Appends a free real column whose name is added to `names`, the names already taken.
 internal fun MutableList<LinearSourceVariable>.addRealColumn(names: MutableSet<String>): Int {
@@ -43,8 +42,8 @@ internal class QuadraticSourceBuilder(private val source: LinearSourceProblem) {
     fun numericalDeclaration(column: Int): LinearSourceVariable {
         val tolerance = checkNotNull(source.semantics.effective.feasibilityTolerance)
         return source.variableValues[column].numericalDeclarationBand(
-            BigFraction.of(tolerance.absolute.numerator, tolerance.absolute.denominator),
-            BigFraction.of(tolerance.relative.numerator, tolerance.relative.denominator),
+            tolerance.absolute.fraction(),
+            tolerance.relative.fraction(),
             column in source.binaryColumns,
         )
     }
