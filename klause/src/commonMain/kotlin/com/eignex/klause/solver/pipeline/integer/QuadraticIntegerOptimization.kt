@@ -9,8 +9,8 @@ import com.eignex.klause.ir.NonlinearIntegerProblem
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.PolynomialExpression
 import com.eignex.klause.ir.PolynomialRealFormula
-import com.eignex.klause.ir.PolynomialSelection
 import com.eignex.klause.ir.QuadraticObjectiveSpec
+import com.eignex.klause.ir.children
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.evidence.QuadraticEngineDerivation
 import com.eignex.klause.solver.neighborhood.ExactNeighborhoodCompletion
@@ -176,14 +176,8 @@ internal class QuadraticIntegerOptimization(
             preparation.step()
             val formula = booleanWork.removeLast()
             if (!booleanSeen.add(formula)) continue
-            when (formula) {
-                is PolynomialRealFormula.BooleanVariable -> booleanIds += formula.id.index
-                is PolynomialRealFormula.And -> booleanWork.addAll(formula.operands)
-                is PolynomialRealFormula.Or -> booleanWork.addAll(formula.operands)
-                is PolynomialRealFormula.Not -> booleanWork.addLast(formula.operand)
-                is PolynomialSelection -> booleanWork.addLast(formula.condition)
-                else -> Unit
-            }
+            if (formula is PolynomialRealFormula.BooleanVariable) booleanIds += formula.id.index
+            booleanWork.addAll(formula.children())
         }
         relevantBooleans = booleanIds.toSet()
         val canonical = if (sense == ObjectiveSense.MINIMIZE) expression.expression else PolynomialExpression.Product(
