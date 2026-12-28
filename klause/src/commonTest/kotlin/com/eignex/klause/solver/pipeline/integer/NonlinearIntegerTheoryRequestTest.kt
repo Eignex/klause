@@ -598,6 +598,68 @@ class NonlinearIntegerTheoryRequestTest {
         }
     }
 
+    @Test
+    fun `remainder disequality should refute parity contradictions at the root node`() {
+        val parityMod = integerModel(
+            "(declare-const b Int) (declare-const p Int) (declare-const d Int) " +
+                "(declare-const qp Int) (declare-const qd Int) (declare-const rd Int) " +
+                "(assert (and (= p (* 2 qp)) (= d (+ (* 2 qd) rd)) (>= rd 0) (<= rd 1) " +
+                "(not (= rd 0)) (= (* b p) d)))",
+        )
+
+        val execution = OpenTheoryPipeline.execute(
+            parityMod.pipelineRequest(),
+            NonlinearIntegerTheoryParams(maximumCandidates = 1L, nodeBudget = NodeBudget(1L)),
+            engine = FiniteEngine.BACKTRACK,
+        )
+
+        assertIs<OpenTheoryResult.Unsat>(execution.result)
+    }
+
+    @Test
+    fun `half bounded bilinear envelopes should refute infeasible systems at the root node`() {
+        val halfBoundedBilinear = integerModel(
+            "(declare-const c Int) (declare-const y Int) (declare-const l0 Int) (declare-const l3 Int) " +
+                "(declare-const l4 Int) " +
+                "(assert (and (>= y 1) (<= (+ c y) 0) (>= l0 0) (>= l3 0) (>= l4 0) " +
+                "(= (+ (- l0) (- l3) l4) 0) (> (+ l3 (* c l4) (- 1)) 0)))",
+        )
+
+        val execution = OpenTheoryPipeline.execute(
+            halfBoundedBilinear.pipelineRequest(),
+            NonlinearIntegerTheoryParams(maximumCandidates = 1L, nodeBudget = NodeBudget(1L)),
+            engine = FiniteEngine.BACKTRACK,
+        )
+
+        assertIs<OpenTheoryResult.Unsat>(execution.result)
+    }
+
+    @Test
+    fun `cad work and projection cutoffs should enumerate small span ternary nonlinear integers cleanly`() {
+        val ternaryUnsat = integerModel(
+            "(declare-const w Int) (declare-const c Int) (declare-const y Int) " +
+                "(declare-const l0 Int) (declare-const l3 Int) (declare-const l4 Int) " +
+                "(assert (and (>= w (- 1)) (<= w 1) (>= y 1) (<= (+ c (* w y)) 0) " +
+                "(>= l0 0) (>= l3 0) (>= l4 0) (= (+ (- l0) (- l3) (* w l4)) 0) " +
+                "(> (+ l3 (* c l4) (- 1)) 0)))",
+        )
+        val cutoffs = listOf(
+            16L to NONLINEAR_NODE_CAD_INITIAL_PROJECTIONS,
+            NONLINEAR_NODE_CAD_INITIAL_WORK to 1L,
+        )
+
+        for ((workCutoff, projectionCutoff) in cutoffs) {
+            branchAndBound(
+                ternaryUnsat,
+                maxNodes = 64L,
+                initialCadWorkBudget = workCutoff,
+                initialCadProjectionBudget = projectionCutoff,
+            ).use { bnb ->
+                assertIs<SolveResult.Unsat>(bnb.finishWithin(slices = 1_000))
+            }
+        }
+    }
+
     private fun integerModel(script: String): NonlinearIntegerProblem =
         SmtLibPolynomial.parse(script).integerSource()
 
@@ -610,6 +672,7 @@ class NonlinearIntegerTheoryRequestTest {
         maxNodes: Long,
         budget: NodeBudget? = null,
         initialCadWorkBudget: Long = NONLINEAR_NODE_CAD_INITIAL_WORK,
+        initialCadProjectionBudget: Long = NONLINEAR_NODE_CAD_INITIAL_PROJECTIONS,
         scope: ExecutionScope? = null,
     ) = NonlinearIntegerBnbSearch(
         source = source,
@@ -629,6 +692,7 @@ class NonlinearIntegerTheoryRequestTest {
         },
         onProgress = { _, _, _ -> },
         initialCadWorkBudget = initialCadWorkBudget,
+        initialCadProjectionBudget = initialCadProjectionBudget,
     )
 
     // Runs one-node slices until one of them returns a verdict.

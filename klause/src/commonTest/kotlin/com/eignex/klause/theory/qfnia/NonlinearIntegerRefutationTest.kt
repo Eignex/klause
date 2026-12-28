@@ -180,6 +180,49 @@ class NonlinearIntegerRefutationTest {
         assertEquals(bigIntOf(999), result.upper[1])
     }
 
+    @Test
+    fun `linear integer disequalities should tighten matching domain endpoints`() {
+        val remainder = refute("(declare-const r Int) (assert (and (>= r 0) (<= r 1) (not (= r 0))))")
+
+        assertFalse(remainder.infeasible)
+        assertEquals(bigIntOf(1), remainder.lower[0])
+        assertEquals(bigIntOf(1), remainder.upper[0])
+    }
+
+    @Test
+    fun `product disequalities against zero should exclude zero from factor endpoints`() {
+        val product = refute(
+            "(declare-const x Int) (declare-const y Int) (assert (and (>= x 0) (>= y 0) (not (= (* x y) 0))))",
+        )
+
+        assertFalse(product.infeasible)
+        assertEquals(bigIntOf(1), product.lower[0])
+        assertEquals(bigIntOf(1), product.lower[1])
+    }
+
+    @Test
+    fun `univariate power disequalities should exclude matching exact root endpoints`() {
+        val square = refute("(declare-const x Int) (assert (and (>= x (- 1)) (<= x 1) (not (= (* x x) 1))))")
+
+        assertFalse(square.infeasible)
+        assertEquals(bigIntOf(0), square.lower[0])
+        assertEquals(bigIntOf(0), square.upper[0])
+    }
+
+    @Test
+    fun `pure integer disequalities should refute contradictory fixed zero expressions`() {
+        val unsatCases = listOf(
+            "(declare-const x Int) (assert (and (>= x 3) (<= x 3) (not (= x 3))))",
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 2) (<= x 2) (>= y 2) (<= y 2) (not (= (- x y) 0))))",
+            "(declare-const x Int) (assert (and (>= x 0) (<= x 1) (not (= x 0)) (not (= x 1))))",
+        )
+
+        val unrefuted = unsatCases.filterNot { refute(it).infeasible }
+
+        assertEquals(emptyList(), unrefuted)
+    }
+
     private fun refute(
         smt: String,
         condition: PolynomialCondition = PolynomialCondition(),

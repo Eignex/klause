@@ -692,20 +692,26 @@ internal fun TranscendentalArithmetic.exactProductEstimators(left: ExactBox, rig
     if (left.isEmpty || right.isEmpty) return emptyList()
     if (left.isPoint) return exactScaledOperand(1, checkNotNull(left.lower))
     if (right.isPoint) return exactScaledOperand(0, checkNotNull(right.lower))
-    val lLo = left.lower ?: return emptyList()
-    val lHi = left.upper ?: return emptyList()
-    val rLo = right.lower ?: return emptyList()
-    val rHi = right.upper ?: return emptyList()
+    val lLo = left.lower
+    val lHi = left.upper
+    val rLo = right.lower
+    val rHi = right.upper
     val cuts = ArrayList<ExactLinearCut>(4)
-    forEachMcCormickPlane(lLo, lHi, rLo, rHi) { a, b, upper ->
+    fun addPlane(a: BigFraction, b: BigFraction, upper: Boolean) {
         val prod = multiply(a, b)
-        if (!a.fitsExactLp() || !b.fitsExactLp() || !prod.fitsExactLp()) return@forEachMcCormickPlane
+        if (!a.fitsExactLp() || !b.fitsExactLp() || !prod.fitsExactLp()) return
         cuts += if (upper) {
             ExactLinearCut(intArrayOf(0, 1), listOf(b.negated(), a.negated()), BigFraction.ONE, prod.negated())
         } else {
             ExactLinearCut(intArrayOf(0, 1), listOf(b, a), BigFraction.MINUS_ONE, prod)
         }
     }
+    // Each McCormick plane relies only on its two participating endpoint bounds, so half-bounded
+    // operands still contribute sound linear envelopes.
+    if (lLo != null && rLo != null) addPlane(lLo, rLo, upper = false)
+    if (lHi != null && rHi != null) addPlane(lHi, rHi, upper = false)
+    if (lHi != null && rLo != null) addPlane(lHi, rLo, upper = true)
+    if (lLo != null && rHi != null) addPlane(lLo, rHi, upper = true)
     return cuts
 }
 

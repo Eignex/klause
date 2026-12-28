@@ -20,6 +20,7 @@ import com.eignex.util.numbers.abs
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
+import com.eignex.util.numbers.gcd
 import com.eignex.util.numbers.isZero
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.maxOf
@@ -261,7 +262,17 @@ internal class NonlinearIntegerRefuter private constructor(
             val pureAtoms = ArrayList<PureIntAtom>(atoms.size)
             for (rawAtom in atoms) {
                 arithmetic.step()
-                if (rawAtom.relation == PolynomialRelation.NE) continue
+                if (rawAtom.relation == PolynomialRelation.NE) {
+                    val neAtom = preparePureIntDisequality(
+                        rawAtom, integerCoordinates, ::localVar, arithmetic,
+                    )
+                    when (neAtom) {
+                        PreparedDisequality.Infeasible -> return empty(infeasible = true, arithmetic = arithmetic)
+                        PreparedDisequality.Skip -> continue
+                        is PreparedDisequality.Keep -> pureAtoms.add(neAtom.atom)
+                    }
+                    continue
+                }
                 val atom = when (val step = tightenPureIntegerAtom(
                     rawAtom, integerCoordinates, arithmetic, INTEGER_INTERVAL_MAX_BITS,
                 )) {
@@ -586,6 +597,12 @@ private fun propagatePureIntAtom(
         }
     }
 
+    if (atom.relation == PolynomialRelation.NE) {
+        return propagatePureIntDisequality(
+            atom, termLo, termHi, sumLo, sumHi, infLo, infHi, lo, hi, tightenVar, arithmetic,
+        )
+    }
+
     val needGeZero = atom.relation == PolynomialRelation.EQ || atom.relation == PolynomialRelation.GE
     val needLeZero = atom.relation == PolynomialRelation.EQ || atom.relation == PolynomialRelation.LE
     if (needGeZero && infHi == 0 && sumHi.signum() < 0) return false
@@ -610,6 +627,152 @@ private fun propagatePureIntAtom(
         if (reqTermLo == null && reqTermHi == null) continue
         if (!tightenTermBackward(atom.terms[i], reqTermLo, reqTermHi, lo, hi, tightenVar, arithmetic)) {
             return false
+        }
+    }
+    return true
+}
+
+private sealed interface PreparedDisequality {
+    data object Skip : PreparedDisequality
+    data object Infeasible : PreparedDisequality
+    class Keep(val atom: PureIntAtom) : PreparedDisequality
+}
+
+@Suppress("CyclomaticComplexMethod", "LongMethod", "ReturnCount")
+private fun preparePureIntDisequality(
+    rawAtom: PolynomialAtom,
+    integerCoordinates: Set<Int>,
+    localVar: (Int) -> Int,
+    arithmetic: PolynomialArithmetic,
+): PreparedDisequality {
+    val polyVars = rawAtom.polynomial.variables
+    for (v in polyVars) {
+        arithmetic.step()
+        if (v !in integerCoordinates) return PreparedDisequality.Skip
+    }
+    var lcm = BIG_ONE
+    for (term in rawAtom.polynomial.terms) {
+        arithmetic.step()
+        val den = term.coefficient.den
+        if (den != BIG_ONE) {
+            val g = lcm.gcd(den)
+            lcm = (lcm / g) * den
+            if (lcm.magnitudeBitLength() > INTEGER_INTERVAL_MAX_BITS) return PreparedDisequality.Skip
+        }
+    }
+    var constant = BIG_ZERO
+    val rawTerms = ArrayList<Pair<Monomial, BigInt>>(rawAtom.polynomial.terms.size)
+    for (term in rawAtom.polynomial.terms) {
+        arithmetic.step()
+        val scale = if (lcm == term.coefficient.den) BIG_ONE else lcm / term.coefficient.den
+        val c = term.coefficient.num * scale
+        if (c.magnitudeBitLength() > INTEGER_INTERVAL_MAX_BITS) return PreparedDisequality.Skip
+        if (term.monomial == Monomial.ONE) {
+            constant = c
+        } else if (!c.isZero()) {
+            rawTerms.add(term.monomial to c)
+        }
+    }
+    if (rawTerms.isEmpty()) {
+        return if (constant.isZero()) PreparedDisequality.Infeasible else PreparedDisequality.Skip
+    }
+    var content = BIG_ZERO
+    for ((_, c) in rawTerms) {
+        arithmetic.step()
+        content = content.gcd(c.abs())
+    }
+    if (content > BIG_ONE && !constant.remainderOf(content).isZero()) {
+        return PreparedDisequality.Skip
+    }
+    val reducedConstant = if (content > BIG_ONE) constant / content else constant
+    val terms = ArrayList<PureIntTerm>(rawTerms.size)
+    for ((m, c) in rawTerms) {
+        arithmetic.step()
+        val reducedCoeff = if (content > BIG_ONE) c / content else c
+        val vars = IntArray(m.variableCount)
+        val exps = IntArray(m.variableCount)
+        for (k in 0 until m.variableCount) {
+            vars[k] = localVar(m.variableAt(k))
+            exps[k] = m.degreeAt(k)
+        }
+        terms.add(PureIntTerm(vars, exps, reducedCoeff))
+    }
+    val activeVars = IntArray(polyVars.size) { localVar(polyVars[it]) }
+    return PreparedDisequality.Keep(PureIntAtom(reducedConstant, terms, PolynomialRelation.NE, activeVars))
+}
+
+@Suppress("CyclomaticComplexMethod", "LongMethod", "LongParameterList", "NestedBlockDepth", "ReturnCount")
+private fun propagatePureIntDisequality(
+    atom: PureIntAtom,
+    termLo: Array<BigInt?>,
+    termHi: Array<BigInt?>,
+    sumLo: BigInt,
+    sumHi: BigInt,
+    infLo: Int,
+    infHi: Int,
+    lo: Array<BigInt?>,
+    hi: Array<BigInt?>,
+    tightenVar: (Int, BigInt?, BigInt?) -> Int,
+    arithmetic: PolynomialArithmetic,
+): Boolean {
+    if (infLo == 0 && infHi == 0 && sumLo.isZero() && sumHi.isZero()) return false
+    if ((infLo == 0 && sumLo.signum() > 0) || (infHi == 0 && sumHi.signum() < 0)) return true
+
+    fun forbidValue(v: Int, value: BigInt): Boolean {
+        val curLo = lo[v]
+        val curHi = hi[v]
+        if (curLo == value && curHi == value) return false
+        if (curLo == value && tightenVar(v, value + BIG_ONE, null) < 0) return false
+        if (curHi == value && tightenVar(v, null, value - BIG_ONE) < 0) return false
+        return true
+    }
+
+    for (i in atom.terms.indices) {
+        arithmetic.step()
+        val curTermLo = termLo[i]
+        val curTermHi = termHi[i]
+        val restLo = when {
+            infLo == 0 && curTermLo != null -> sumLo - curTermLo
+            infLo == 1 && curTermLo == null -> sumLo
+            else -> null
+        }
+        val restHi = when {
+            infHi == 0 && curTermHi != null -> sumHi - curTermHi
+            infHi == 1 && curTermHi == null -> sumHi
+            else -> null
+        }
+        if (restLo == null || restHi == null || restLo != restHi) continue
+        val term = atom.terms[i]
+        if (restLo.isZero()) {
+            for (v in term.vars) {
+                if (!forbidValue(v, BIG_ZERO)) return false
+            }
+            continue
+        }
+        if (term.vars.size != 1) continue
+        val a = term.coeff
+        if (!restLo.remainderOf(a.abs()).isZero()) continue
+        val rhs = (-restLo) / a
+        val v = term.vars[0]
+        val e = term.exps[0]
+        if (e == 1) {
+            if (!forbidValue(v, rhs)) return false
+        } else if (e <= INTEGER_ROOT_MAX_DEGREE) {
+            val even = (e and 1) == 0
+            if (even) {
+                if (rhs.signum() < 0) continue
+                val r = floorKthRoot(rhs, e, arithmetic)
+                if (powBounded(r, e, rhs, arithmetic) == rhs) {
+                    if (!forbidValue(v, r) || !forbidValue(v, -r)) return false
+                }
+            } else {
+                val mag = rhs.abs()
+                val r = floorKthRoot(mag, e, arithmetic)
+                if (powBounded(r, e, mag, arithmetic) == mag) {
+                    val signed = if (rhs.signum() < 0) -r else r
+                    if (!forbidValue(v, signed)) return false
+                }
+            }
         }
     }
     return true
