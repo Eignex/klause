@@ -45,8 +45,6 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         private val exact = HashMap<BigInt, Int>()
         var excess = 0
 
-        private fun word(position: Int, source: Long): Long? = wordOffsets?.let { addExactOrNull(source, it[position]) }
-
         fun contains(position: Int, source: Long): Boolean {
             val key = word(position, source) ?: return value(position, source) in exact
             return words.containsKey(key)
@@ -75,6 +73,8 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
             return maxOf(0, after - 1) - maxOf(0, before - 1)
         }
     }
+
+    private fun word(position: Int, source: Long): Long? = wordOffsets?.let { addExactOrNull(source, it[position]) }
 
     private fun value(position: Int, source: Long): BigInt = bigIntOf(source) + offsets[position]
 
@@ -120,10 +120,14 @@ internal class AffineDistinctInvariant(private val vars: IntArray, private val o
         val duplicates = counts.duplicates()
         var selected = duplicates.first()
         for (i in duplicates.indices) if (state.rng.nextInt(i + 1) == 0) selected = duplicates[i]
+        val selectedWord = if (wordOffsets != null && selected.fitsLong()) selected.toLongExact() else null
         var occupant = -1
         var seen = 0
         for (i in vars.indices) {
-            if (value(i, state.assignment.intValue(vars[i])) != selected) continue
+            val source = state.assignment.intValue(vars[i])
+            if (selectedWord != null) {
+                if (word(i, source) != selectedWord) continue
+            } else if (value(i, source) != selected) continue
             if (state.rng.nextInt(++seen) == 0) occupant = i
         }
         if (occupant < 0) return
