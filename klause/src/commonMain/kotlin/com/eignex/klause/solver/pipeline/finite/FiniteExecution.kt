@@ -1,10 +1,7 @@
 package com.eignex.klause.solver.pipeline.finite
 
-import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.SemanticRational
-import com.eignex.klause.lp.bounding.LpRootPointObservation
-import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.lp.relaxation.LpSourcePreparation
 import com.eignex.klause.lp.relaxation.provesUnbounded
@@ -14,7 +11,6 @@ import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.presolve.linear.hasNominalFloatOperands
 import com.eignex.klause.projection.encodingPreparationScope
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.exactly
@@ -26,9 +22,9 @@ import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveRequest
 import com.eignex.klause.solver.execution.FiniteSolveResult
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
+import com.eignex.klause.solver.execution.PortfolioObservers
 import com.eignex.klause.solver.execution.SourceFiniteControls
 import com.eignex.klause.solver.execution.SourceWitnessPublication
-import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.objective.OptimalityGap
 import com.eignex.klause.solver.open.TheoryParams
 import com.eignex.klause.solver.plan.ExecutionOperation
@@ -66,11 +62,7 @@ internal fun FinitePipeline.solve(
     callbacks: FiniteSolveCallbacks,
     lpSolveContext: LpSolveContext,
     numericalCompanions: TheoryParams? = null,
-    onPortfolioLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
-    onPortfolioGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
-    onPortfolioJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
-    onPortfolioSession: ((String, PropagationSession) -> Unit)? = null,
-    onPortfolioRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
+    observers: PortfolioObservers = PortfolioObservers(),
 ): FiniteSolveResult {
     require(request.engine == FiniteEngine.FIXED || lpSolveContext == request.lpSolveContext) {
         "custom LP dependencies require the fixed finite route"
@@ -242,11 +234,7 @@ internal fun FinitePipeline.solve(
             onPortfolioEvent = request.onPortfolioEvent,
             onPortfolioFault = request.onPortfolioFault,
             lpSolveContext = lpSolveContext,
-            onPortfolioLpQuery = onPortfolioLpQuery,
-            onPortfolioGuidance = onPortfolioGuidance,
-            onPortfolioJointRepair = onPortfolioJointRepair,
-            onPortfolioSession = onPortfolioSession,
-            onPortfolioRootPoint = onPortfolioRootPoint,
+            observers = observers,
             toleranceCheck = sourceCheck?.let { check ->
                 val numerical = lpSolveContext.numericalDeductions && check.permitsToleranceOptimum()
                 val acceptance = check as? FiniteSourceAcceptance

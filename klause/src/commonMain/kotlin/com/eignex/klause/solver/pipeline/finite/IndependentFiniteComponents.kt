@@ -907,8 +907,8 @@ private fun FiniteExecutionRequest.separable(): Boolean {
     if (!optimize && (allSolutions || (solutionCap ?: 1L) > 1L)) return false
     if (sourceControls != null ||
         preparedPlan.weightedClauses != null || (optimize && objective == null) ||
-        numericalRepairCheck != null || onPortfolioSession != null || onPortfolioRootPoint != null ||
-        onPortfolioJointRepair != null || problem.rootDeductions !is PropagationResult.Implied
+        numericalRepairCheck != null || observers.onSession != null || observers.onRootPoint != null ||
+        observers.onJointRepair != null || problem.rootDeductions !is PropagationResult.Implied
     ) return false
     val options = executionOptions.bound
     return options[ExecutionOption.dryRunSolver] != true && options[ExecutionOption.maxDecisions] == null &&
@@ -937,7 +937,7 @@ private fun FiniteExecutionRequest.child(
         sourceInvocation = sourceInvocation.takeIf { state.blockHints != null },
         sourceBlockHints = state.blockHints,
         numericalCompanionParams = companions?.copy(nodeBudget = childBudget),
-        onPortfolioLpQuery = onPortfolioLpQuery, onPortfolioGuidance = onPortfolioGuidance,
+        observers = observers,
     )
 }
 

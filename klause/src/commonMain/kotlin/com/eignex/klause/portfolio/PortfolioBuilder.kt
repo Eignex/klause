@@ -128,14 +128,9 @@ object PortfolioBuilder {
             onEvent?.invoke("portfolio", SearchEvent.WorkerAdmission(recipe, eligibility.admitted,
                 eligibility.requirements.toString(), eligibility.declines))
         }
-        val facts = when {
-            scorer != null -> ProblemFacts.ofScored(problem, profile, scenario.lpCeiling, observe, lpTuning)
-            weightedSource == null -> ProblemFacts.of(problem, profile, scenario.lpCeiling, objective, observe,
-                lpTuning)
-            else -> ProblemFacts.ofWeightedClauses(
-                problem, profile, scenario.lpCeiling, weightedSource.numSoftClauses > 0, observe, lpTuning,
-            )
-        }
+        val facts = ProblemFacts.of(
+            problem, profile, scenario.lpCeiling, objective, weightedSource, scorer, observe, lpTuning,
+        )
         val plan = PortfolioComposition.plan(scenario.inArithmeticOf(problem), facts)
         if (weightedSource == null && scenario.btPool != null &&
             plan.arms.any { it is BacktrackWorkerConfig && it.arm == BacktrackArm.CoreGuided } &&

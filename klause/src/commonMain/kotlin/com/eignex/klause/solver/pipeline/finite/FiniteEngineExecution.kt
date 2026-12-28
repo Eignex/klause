@@ -4,7 +4,6 @@ import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackRecipe
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.backtrack.PooledGuidanceObservation
 import com.eignex.klause.backtrack.SearchOutcome
 import com.eignex.klause.backtrack.toBacktrackParams
 import com.eignex.klause.config.pipelineConfigError
@@ -23,8 +22,6 @@ import com.eignex.klause.localsearch.PreparedWeightedClauseObjective
 import com.eignex.klause.localsearch.WeightedClauseOccurrences
 import com.eignex.klause.localsearch.strategy.LocalSearchRecipe
 import com.eignex.klause.lp.bounding.LpConfig
-import com.eignex.klause.lp.bounding.LpRootPointObservation
-import com.eignex.klause.lp.engine.LpQueryObservation
 import com.eignex.klause.lp.engine.LpSolveContext
 import com.eignex.klause.meta.weighted.WeightedClauseRelaxation
 import com.eignex.klause.portfolio.ArmFault
@@ -47,7 +44,6 @@ import com.eignex.klause.portfolio.editing
 import com.eignex.klause.portfolio.finiteObjectiveBound
 import com.eignex.klause.presolve.SourceMapping
 import com.eignex.klause.propagation.BakedProblem
-import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
@@ -58,8 +54,8 @@ import com.eignex.klause.solver.execution.FiniteSolveCallbacks
 import com.eignex.klause.solver.execution.FiniteSolveImprovement
 import com.eignex.klause.solver.execution.FiniteSolveOutcome
 import com.eignex.klause.solver.execution.FiniteSolveVerdict
+import com.eignex.klause.solver.execution.PortfolioObservers
 import com.eignex.klause.solver.execution.SourceFiniteControls
-import com.eignex.klause.solver.neighborhood.JointRepairObservation
 import com.eignex.klause.solver.neighborhood.NumericalRepairValidation
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.Objective
@@ -120,11 +116,7 @@ internal class FiniteExecutionRequest(
     val sourceControls: SourceFiniteControls? = null,
     val numericalCompanionParams: TheoryParams? = null,
     val numericalRepairCheck: ((Sample, ExecutionControl) -> Boolean)? = null,
-    val onPortfolioLpQuery: ((String, Double?, LpQueryObservation) -> Unit)? = null,
-    val onPortfolioGuidance: ((String, PooledGuidanceObservation) -> Unit)? = null,
-    val onPortfolioJointRepair: ((String, Long, JointRepairObservation) -> Unit)? = null,
-    val onPortfolioSession: ((String, PropagationSession) -> Unit)? = null,
-    val onPortfolioRootPoint: ((String, LpRootPointObservation) -> Unit)? = null,
+    val observers: PortfolioObservers = PortfolioObservers(),
     val optimalityGap: OptimalityGap? = null,
     // A caller's score over [problem], minimized in place of [objective].
     val scorer: ObjectiveScorer? = null,
@@ -524,9 +516,9 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
     val scenario = if (request.optimize &&
         baseScenario.isDefaultMix(Kind.COP, request.defaultArms, request.executionOptions.explicitArms)
     ) {
-        val facts = finiteProblemFacts(
+        val facts = ProblemFacts.of(
             request.problem, profile, baseScenario.lpCeiling, request.objective, weighted, request.scorer,
-            request.executionOptions.tuning.lp,
+            lpTuning = request.executionOptions.tuning.lp,
         )
         defaultOptimizationScenario(
             baseScenario, profile, facts, request.defaultArms, explicitArms = request.executionOptions.explicitArms,
@@ -542,11 +534,7 @@ private fun preparePortfolioExecution(request: FiniteExecutionRequest): Prepared
         onFault = request.onPortfolioFault,
         preparedPlan = request.preparedPlan,
         cancellation = request.cancellation,
-        onLpQuery = request.onPortfolioLpQuery,
-        onGuidance = request.onPortfolioGuidance,
-        onJointRepair = request.onPortfolioJointRepair,
-        onSession = request.onPortfolioSession,
-        onRootPoint = request.onPortfolioRootPoint,
+        observers = request.observers,
         numericalCompanions = request.numericalCompanionParams?.let {
             FiniteNumericalOptions(it,
                 numericalRepairCheck = request.numericalRepairCheck?.let { check ->
