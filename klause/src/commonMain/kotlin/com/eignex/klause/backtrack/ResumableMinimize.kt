@@ -1055,15 +1055,9 @@ internal class ResumableMinimize(
         if (!unresolved && !external.isNaN()) exhaustionBound = minOf(gapFloor, external, bestObj)
         val known = maxOf(exhaustionBound, minOf(provedRootBound, gapFloor))
         return when {
-            b != null && unresolved ->
-                MinimizeResult.BestFound(b.assignment, b.objective.display, reason, stats)
+            unresolved -> unproved(reason, stats)
 
-            unresolved -> MinimizeResult.Unknown(reason, stats)
-
-            externalShared && b != null ->
-                MinimizeResult.BestFound(b.assignment, b.objective.display, TerminationReason.SearchExhausted, stats)
-
-            externalShared -> MinimizeResult.Unknown(TerminationReason.SearchExhausted, stats)
+            externalShared -> unproved(TerminationReason.SearchExhausted, stats)
 
             b != null -> MinimizeResult.Optimal(b.assignment, b.objective.display, stats,
                 gapBound = if (known < b.objective.display) {
@@ -1084,14 +1078,12 @@ internal class ResumableMinimize(
         val reason = (run.componentStop?.stopCause ?: searchSession.executionControls.stopCause).terminationReason()
         observeIncomplete(SearchEvent.BacktrackIncomplete.Path.Component)
         sink.stop()
-        val stats = sink.snapshot()
-        val b = incumbents.current()
-        return if (b != null) {
-            MinimizeResult.BestFound(b.assignment, b.objective.display, reason, stats)
-        } else {
-            MinimizeResult.Unknown(reason, stats)
-        }
+        return unproved(reason, sink.snapshot())
     }
+
+    private fun unproved(reason: TerminationReason, stats: SolveStats): MinimizeResult =
+        incumbents.current()?.let { MinimizeResult.BestFound(it.assignment, it.objective.display, reason, stats) }
+            ?: MinimizeResult.Unknown(reason, stats)
 
     private fun observeIncomplete(path: SearchEvent.BacktrackIncomplete.Path) {
         params.onEvent?.let { onEvent ->
@@ -1104,13 +1096,7 @@ internal class ResumableMinimize(
         val reason = searchSession.executionControls.stopCause?.terminationReason() ?: TerminationReason.BudgetExhausted
         sink.stop()
         sink.timedOut = true
-        val stats = sink.snapshot()
-        val b = incumbents.current()
-        return if (b != null) {
-            MinimizeResult.BestFound(b.assignment, b.objective.display, reason, stats)
-        } else {
-            MinimizeResult.Unknown(reason, stats)
-        }
+        return unproved(reason, sink.snapshot())
     }
 
     // Exhausted iff the bound empties the root, proving the incumbent optimal.
@@ -1266,15 +1252,8 @@ internal class ResumableMinimize(
     // deductions made under a bound no tighter than the new one, which stay valid under it. Exhausted iff it empties
     // the root.
     private fun followCutoffAtRoot(): SearchRunDisposition {
-        singleObj?.let { selected ->
-            if (rebindable) return SearchRunDisposition.Continue
-            val shared = sharedSingleObjBest(selected) ?: return SearchRunDisposition.Continue
-            val last = lastObjBoundAsserted
-            val pending = when {
-                selected.ascending -> shared == Long.MIN_VALUE || last == null || shared - 1 < last
-                else -> shared == Long.MAX_VALUE || last == null || shared + 1 > last
-            }
-            if (!pending) return SearchRunDisposition.Continue
+        if (singleObj != null) {
+            if (!hasPendingSharedCutoff()) return SearchRunDisposition.Continue
             val asserted = assertObjectiveVarBoundAtRoot()
             if (asserted != SearchRunDisposition.Continue) return asserted
             return publishRootToPeers()
