@@ -442,7 +442,7 @@ internal class FlatLearnedClauseStore(
         return imply(id, l0, host)
     }
 
-    fun recheck(id: Int, host: ClauseWatchHost): ComponentResult {
+    fun recheck(id: Int, host: ClauseWatchHost, preserveReason: ((Int) -> Unit)? = null): ComponentResult {
         if (isRetired(id)) return ComponentResult.Consistent
         if (!isAttached(id)) return attach(id, host)
         val meter = activeMeter()
@@ -463,6 +463,11 @@ internal class FlatLearnedClauseStore(
         if (host.truth(old0) != false && host.truth(old1) != false) {
             watchVisits++
             return ComponentResult.Consistent
+        }
+        // Re-learning can reorder the literals of a pinned reason before its first read.
+        if (clauseReasonCount[id] > 0 && preserveReason != null) {
+            val implied = if (host.truth(old0) == true) old0 else old1
+            preserveReason(implied ushr 1)
         }
         // Restore the two-watched-literal invariant when backtracking or re-learning left a falsified watch.
         orderWatches(start, start + len, host, meter)

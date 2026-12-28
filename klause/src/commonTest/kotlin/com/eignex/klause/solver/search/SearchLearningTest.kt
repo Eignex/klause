@@ -3,11 +3,47 @@ package com.eignex.klause.solver.search
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.WorkMeter
 import kotlin.test.Test
+import kotlin.test.assertContentEquals
 import kotlin.test.assertEquals
 import kotlin.test.assertIs
 import kotlin.test.assertTrue
 
 class SearchLearningTest {
+    @Test
+    fun `attaching a learned clause should preserve a reason supplied before propagation`() {
+        val session = SearchSession(emptyList())
+        session.push(SearchDecision.Bool(1))
+        session.learn(SearchExplanation(intArrayOf(0, 2)))
+        session.implied(0, 2)
+
+        session.propagate()
+
+        assertContentEquals(intArrayOf(0, 2), session.reasonFor(1)?.literals)
+    }
+
+    @Test
+    fun `rechecking a lemma should preserve the original implication reason order`() {
+        val session = SearchSession(emptyList())
+        val lemma = SearchExplanation(intArrayOf(0, 2))
+        session.addLemma(lemma)
+        session.push(SearchDecision.Bool(1))
+
+        session.addLemma(lemma)
+
+        assertContentEquals(intArrayOf(0, 2), session.reasonFor(1)?.literals)
+    }
+
+    @Test
+    fun `a redundant implication should leave an existing decision without a reason`() {
+        val session = SearchSession(emptyList())
+        session.push(SearchDecision.Bool(0))
+        session.addLemma(SearchExplanation(intArrayOf(0)))
+
+        session.implied(0, 0)
+
+        assertEquals(null, session.reasonFor(0))
+    }
+
     @Test
     fun `default count cap should retire eligible clauses across small funded windows`() {
         val cap = 4_000

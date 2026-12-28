@@ -61,7 +61,13 @@ class SearchSession(
     private val learning = SearchLearning(
         learnedDb,
         meterSource = { this.executionControls.cancellation.accounting },
+        preserveReason = { reasonFor(it) },
     )
+    // Only the store guarantees the clause is attached and unit on the implied watch.
+    private val learnedHost = object : ClauseWatchHost by this {
+        override fun implied(clause: Int, literal: Int): ComponentResult =
+            applyImplication(clause, literal, fromWatch = true)
+    }
     private var selfPublicationsPending = false
     private var inLeafCheck = false
     private var leafStateChanged = false
@@ -117,7 +123,7 @@ class SearchSession(
         val previous = activeComponent
         activeComponent = null
         val result = try {
-            learning.addLemma(clause, this)
+            learning.addLemma(clause, learnedHost)
         } finally {
             activeComponent = previous
         }
@@ -1327,7 +1333,7 @@ class SearchSession(
 
     private fun propagateLearnedClauses(): ComponentResult {
         conflictOwner = null
-        return learning.propagate(this, trail)
+        return learning.propagate(learnedHost, trail)
     }
 
     override fun truth(literal: Int): Boolean? {
@@ -1337,15 +1343,19 @@ class SearchSession(
 
     override fun levelOf(literal: Int): Int = trail.levelOf(literal)
 
-    override fun implied(clause: Int, literal: Int): ComponentResult {
-        val result = if (activeComponent == null && trail.rawBoolValue(literal ushr 1) == UNASSIGNED) {
+    override fun implied(clause: Int, literal: Int): ComponentResult =
+        applyImplication(clause, literal, fromWatch = false)
+
+    private fun applyImplication(clause: Int, literal: Int, fromWatch: Boolean): ComponentResult {
+        val unassigned = trail.rawBoolValue(literal ushr 1) == UNASSIGNED
+        val result = if (fromWatch && activeComponent == null && unassigned) {
             // Charge at propagation so the work budget is independent of when a reason is read.
             learning.chargeExplanation(clause)
             assignImplied(literal, null)
         } else {
             imply(literal, learning.explanationOf(clause))
         }
-        if (result !is ComponentResult.Indeterminate) learning.implied(clause, literal)
+        if (unassigned && result is ComponentResult.Consistent) learning.implied(clause, literal)
         return result
     }
 

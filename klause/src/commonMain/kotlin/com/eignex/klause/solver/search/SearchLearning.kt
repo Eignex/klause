@@ -12,6 +12,7 @@ internal class SearchLearning(
     private val learnedDb: SearchLearnedDbParams,
     private val chargeWork: WorkMeter? = null,
     private val meterSource: (() -> WorkMeter?)? = null,
+    private val preserveReason: ((Int) -> Unit)? = null,
 ) {
     val lifecycle = LearnedLifecycle()
     private var store = FlatLearnedClauseStore(learnedDb.glueLbd, chargeWork, meterSource)
@@ -267,7 +268,7 @@ internal class SearchLearning(
             chargeOrdinary(4L)
             lifecycle.note(LearnedKind.Clause, LearnedStage.Asserted)
         }
-        val result = if (store.isAttached(id)) store.recheck(id, host) else store.attach(id, host)
+        val result = store.recheck(id, host, preserveReason)
         val recheckLevel = store.watchRecheckLevel(id, host)
         if (recheckLevel > 0) {
             deferredRecheckLevels.add(recheckLevel)
@@ -312,7 +313,7 @@ internal class SearchLearning(
                 chargeOrdinary(4L)
                 lifecycle.note(LearnedKind.Clause, LearnedStage.Asserted)
             }
-            val result = if (store.isAttached(id)) store.recheck(id, host) else store.attach(id, host)
+            val result = store.recheck(id, host, preserveReason)
             if (result is ComponentResult.Indeterminate) return result
             val recheckLevel = store.watchRecheckLevel(id, host)
             if (recheckLevel > 0) {
@@ -333,7 +334,7 @@ internal class SearchLearning(
                 pendingRecheckHead++
                 continue
             }
-            val result = store.recheck(id, host)
+            val result = store.recheck(id, host, preserveReason)
             if (result is ComponentResult.Indeterminate) return result
             val recheckLevel = store.watchRecheckLevel(id, host)
             if (recheckLevel > 0) {
