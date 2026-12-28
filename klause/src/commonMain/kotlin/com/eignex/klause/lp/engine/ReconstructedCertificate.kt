@@ -5,6 +5,7 @@ import com.eignex.klause.simplex.exact.ExactSimplexBound
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.magnitudeBitLength
 import com.eignex.util.numbers.mulExactOrNull
 import com.eignex.util.numbers.subExactOrNull
@@ -492,8 +493,7 @@ private fun reconstructCandidates(
         ) {
             var violation = if (goal == ReconstructionGoal.BOUND) null else
                 reconstructionViolation(authority, x, y ?: rho, ray = y == null && rho != null, meter)
-            var correction = BigFraction.ofLong(2L)
-            var previous: BigInt? = null
+            var scheduledDenominator: BigInt? = null
             var round = 0
             for (attempt in 0 until limits.maxAttempts) {
                 val repairBasis = goal == ReconstructionGoal.BOUND &&
@@ -508,18 +508,16 @@ private fun reconstructCandidates(
                 val defect = violation ?: reconstructionViolation(authority, x, y ?: rho,
                     ray = y == null && rho != null, meter).also { violation = it }
                 meter.phase = ReconstructionPhase.SCHEDULE
-                val denominator = if (defect.isZero) {
+                val denominator = scheduledDenominator ?: (if (defect.isZero) {
                     tuning.reconstructionFloor
                 } else {
                     reconstructionDenominator(
                         defect,
-                        correction,
+                        BigFraction.ofLong(2L),
                         meter,
                         tuning.reconstructionFloor,
                     )
-                }
-                if (denominator == previous) break
-                previous = denominator
+                }).also { scheduledDenominator = it }
                 if (!repairBasis) meter.attempts++
                 if (x != null) {
                     reconstructExactVector(x, denominator, meter)?.let { current.point(it) }
@@ -556,16 +554,19 @@ private fun reconstructCandidates(
                 }
                 if (current.attained() || current.conflict != null ||
                     (goal == ReconstructionGoal.BOUND && current.bound != null) ||
-                    (goal == ReconstructionGoal.POINT && current.point != null)
+                    (goal == ReconstructionGoal.POINT && current.point != null) ||
+                    denominator <= tuning.reconstructionFloor ||
+                    attempt + 1 >= limits.maxAttempts ||
+                    round == Int.MAX_VALUE
                 ) break
                 val next = nextReconstructionRound(round)
-                repeat(
+                meter.phase = ReconstructionPhase.SCHEDULE
+                scheduledDenominator = decayReconstructionDenominator(
+                    denominator,
                     next - round,
-                ) {
-                    correction = meter.fraction(
-                        correction * BigFraction.of(11L, 10L),
-                    )
-                }
+                    meter,
+                    tuning.reconstructionFloor,
+                )
                 round = next
             }
         }

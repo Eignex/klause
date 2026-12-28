@@ -137,8 +137,60 @@ internal fun reconstructionDenominator(
     }
 }
 
+// 30-bit fixed-point mantissa of sqrt(10/11), preserving the 11/10 per-round correction growth without
+// forming multi-thousand-bit BigFraction powers. Products stay within 60 bits of signed Long.
+private const val DENOMINATOR_DECAY_SHIFT: Int = 30
+private const val DENOMINATOR_DECAY_UNIT: Long = 1L shl DENOMINATOR_DECAY_SHIFT
+private const val DENOMINATOR_DECAY_HALF: Long = 1L shl (DENOMINATOR_DECAY_SHIFT - 1)
+private const val DENOMINATOR_DECAY_MANTISSA: Long = 1_023_772_306L
+
 internal fun nextReconstructionRound(round: Int): Int = (round.toLong() * 6L / 5L + 1L)
     .coerceAtMost(Int.MAX_VALUE.toLong()).toInt()
+
+private fun normalizeFixedDecay(product: Long): Long =
+    if (product < DENOMINATOR_DECAY_HALF) product shl 1 else product
+
+// Decays a denominator bound by (10/11)^(steps / 2) in O(log steps) fixed-point arithmetic, clamped at floor.
+internal fun decayReconstructionDenominator(
+    denominator: BigInt,
+    steps: Int,
+    meter: ReconstructionMeter,
+    floor: BigInt = LpEngineTuning.DEFAULT.reconstructionFloor,
+): BigInt {
+    require(denominator.signum() > 0 && steps >= 0)
+    if (steps == 0 || denominator <= floor) return maxOf(floor, denominator)
+    val bitLimit = denominator.magnitudeBitLength().toLong()
+    var resMantissa = DENOMINATOR_DECAY_UNIT
+    var resShift = 0L
+    var baseMantissa = DENOMINATOR_DECAY_MANTISSA
+    var baseShift = 0L
+    var remaining = steps
+    while (remaining > 0 && resShift < bitLimit) {
+        meter.step()
+        if ((remaining and 1) != 0) {
+            val raw = (resMantissa * baseMantissa) ushr DENOMINATOR_DECAY_SHIFT
+            resShift += baseShift + if (raw < DENOMINATOR_DECAY_HALF) 1L else 0L
+            resMantissa = normalizeFixedDecay(raw)
+        }
+        remaining = remaining ushr 1
+        if (remaining > 0 && resShift < bitLimit) {
+            val raw = (baseMantissa * baseMantissa) ushr DENOMINATOR_DECAY_SHIFT
+            baseShift += baseShift + if (raw < DENOMINATOR_DECAY_HALF) 1L else 0L
+            baseMantissa = normalizeFixedDecay(raw)
+            if (baseShift >= bitLimit) resShift = bitLimit
+        }
+    }
+    return if (resShift >= bitLimit) {
+        floor
+    } else {
+        val shifted = meter.integer(denominator shr resShift.toInt())
+        if (shifted <= floor) {
+            floor
+        } else {
+            maxOf(floor, meter.integer((shifted * bigIntOf(resMantissa)) shr DENOMINATOR_DECAY_SHIFT))
+        }
+    }
+}
 
 internal fun reconstructExactVector(
     values: List<BigFraction>,

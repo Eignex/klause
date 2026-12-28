@@ -3,6 +3,7 @@ package com.eignex.klause.lp.engine
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.bigIntOf
+import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.shl
 import kotlin.test.Test
 import kotlin.test.assertEquals
@@ -81,6 +82,27 @@ class RationalReconstructionTest {
 
         assertNull(result)
         assertEquals(1, meter.vectorRestarts)
+    }
+
+    @Test
+    fun `denominator decay should shrink strictly to the floor across large round jumps`() {
+        val floor = BIG_ONE shl 24
+        val initial = BIG_ONE shl 200
+        val meter = ReconstructionMeter(ReconstructionLimits(maxBits = 256))
+        var current = initial
+        var round = 0
+
+        while (current > floor) {
+            val next = nextReconstructionRound(round)
+            val decayed = decayReconstructionDenominator(current, next - round, meter, floor)
+            assertTrue(decayed < current)
+            assertTrue(decayed >= floor)
+            current = decayed
+            round = next
+        }
+
+        assertEquals(floor, current)
+        assertEquals(floor, decayReconstructionDenominator(initial, Int.MAX_VALUE, meter, floor))
     }
 
     private fun assertNotNullRational(r: Rational?): Rational {
