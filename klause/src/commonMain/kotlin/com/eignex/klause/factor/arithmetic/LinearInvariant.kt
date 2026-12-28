@@ -39,9 +39,32 @@ internal class LinearInvariant(
     private val activatorVar: Int = if (activatorLit == Lit.NONE) -1 else Lit.variable(activatorLit)
     private val activeTruth: Boolean = activatorLit != Lit.NONE && Lit.isPositive(activatorLit)
 
-    // Move scoring asks for one coefficient per candidate per containing row; O(1) here keeps a
-    // wide row's move pick linear instead of quadratic.
-    private val coeffIndex = LinearCoeffIndex(coeffs, vars)
+    // Keep x and y of x - y on the invariant itself. Scoring and applying a move both need the sign.
+    private val positiveVar: Int
+    private val negativeVar: Int
+    private val coeffIndex: LinearCoeffIndex?
+
+    init {
+        val binary = vars.size == 2 && vars[0] != vars[1]
+        if (binary && (coeffs[0] == 1L || coeffs[0] == -1L) && coeffs[1] == -coeffs[0]) {
+            positiveVar = if (coeffs[0] == 1L) vars[0] else vars[1]
+            negativeVar = if (coeffs[0] == 1L) vars[1] else vars[0]
+            coeffIndex = null
+        } else {
+            positiveVar = -1
+            negativeVar = -1
+            coeffIndex = LinearCoeffIndex(coeffs, vars)
+        }
+    }
+
+    private fun coeffOf(intVar: Int): Long {
+        if (coeffIndex != null) return coeffIndex.coeffOf(intVar)
+        return when (intVar) {
+            positiveVar -> 1L
+            negativeVar -> -1L
+            else -> 0L
+        }
+    }
 
     // Term indices in ascending |coeff| (zeros excluded, ties by position) let channeling stop
     // at the first admissible partner whose coefficient divides the drift.
@@ -83,7 +106,7 @@ internal class LinearInvariant(
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         val active = isActive(state)
         if (reification == Linear.Reification.IMPLIED && !active) return 0
-        val coeff = coeffIndex.coeffOf(intVar)
+        val coeff = coeffOf(intVar)
         val old = state.assignment.intValue(intVar)
         val sum = state.longPayload[factorId]
         val newSum = sum + coeff * (newValue - old)
@@ -91,7 +114,7 @@ internal class LinearInvariant(
     }
 
     override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
-        state.longPayload[factorId] += coeffIndex.coeffOf(intVar) * (state.assignment.intValue(intVar) - oldValue)
+        state.longPayload[factorId] += coeffOf(intVar) * (state.assignment.intValue(intVar) - oldValue)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
@@ -203,7 +226,7 @@ internal class LinearInvariant(
     override fun proposeIntJumps(state: LocalSearchState, factorId: Int, intVar: Int, sink: MoveSink) {
         val active = isActive(state)
         if (reification == Linear.Reification.IMPLIED && !active) return
-        val c = coeffIndex.coeffOf(intVar)
+        val c = coeffOf(intVar)
         if (c == 0L) return
         val cur = state.assignment.intValue(intVar)
         val sumWithout = state.longPayload[factorId] - c * cur
@@ -239,7 +262,7 @@ internal class LinearInvariant(
                 // Keeps a satisfied EQ balanced by counter-shifting one partner. A violated EQ is what the
                 // move is repairing, so a counter-shift would undo it.
                 if (state.violated.contains(factorId)) return
-                val coeffV = coeffIndex.coeffOf(intVar)
+                val coeffV = coeffOf(intVar)
                 if (coeffV == 0L) return
                 val drift = coeffV * (newValue - oldValue)
                 for (i in byAbsCoeff) {
@@ -371,7 +394,7 @@ internal class LinearInvariant(
     override fun updateIntBreakMakeForIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         if (reification == Linear.Reification.NONE) return
         val newSum = state.longPayload[factorId]
-        val coeff = coeffIndex.coeffOf(intVar)
+        val coeff = coeffOf(intVar)
         val newValue = state.assignment.intValue(intVar)
         val oldSum = newSum - coeff * (newValue - oldValue)
         val oldHolds = op.holds(oldSum, bound)
