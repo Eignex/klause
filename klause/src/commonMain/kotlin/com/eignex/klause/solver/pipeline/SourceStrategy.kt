@@ -51,11 +51,8 @@ import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.solver.source.preparationDecline
 import com.eignex.klause.stats.SolveStats
-import com.eignex.klause.util.ArithmeticWorkSource
+import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.PooledWorkSource
-import com.eignex.klause.util.WorkCreditPool
-import com.eignex.klause.util.WorkMeter
 
 /**
  * Source-aware strategy selected by the `source` factories of [BacktrackSolver] and [LocalSearchSolver].
@@ -555,28 +552,12 @@ class SourceStrategy internal constructor(
         val theory: TheoryParams,
         private val originalPolynomial: PolynomialTheoryParams,
     ) {
-        private val preparationPool = WorkCreditPool(originalPolynomial.maximumWork)
-        private val preparationPools = listOf(preparationPool)
-        private val preparationWork: Long get() = preparationPool.spent
+        private val preparation = ArithmeticBudget(stop, originalPolynomial.maximumWork)
         val polynomial: PolynomialTheoryParams get() = originalPolynomial.copy(
-            maximumWork = originalPolynomial.maximumWork?.let { (it - preparationWork).coerceAtLeast(0) },
+            maximumWork = originalPolynomial.maximumWork?.let { (it - preparation.spent).coerceAtLeast(0) },
         )
-        fun polynomialPreparation(): ExecutionControl {
-            if (originalPolynomial.maximumWork == null) return stop
-            return object : ExecutionControl() {
-                override fun isCancelled(): Boolean = stop() ||
-                    preparationPool.exhausted
-                override fun deadline() = stop.deadline()
-                override val accounting: WorkMeter = WorkMeter { units ->
-                    preparationPool.debit(units)
-                    stop.charge (units)
-                }
-                override val admission: ArithmeticWorkSource
-                    get() = object : PooledWorkSource(stop, preparationPools) {
-                        override val drained get() = preparationPool.exhausted
-                    }
-            }
-        }
+        fun polynomialPreparation(): ExecutionControl =
+            if (originalPolynomial.maximumWork == null) stop else preparation
         fun stopReason(): TerminationReason = stopReason(stop, timeout)
         fun finiteRequest(shape: FiniteSolveShape, engine: FiniteEngine): FiniteSolveRequest = FiniteSolveRequest(
             shape,

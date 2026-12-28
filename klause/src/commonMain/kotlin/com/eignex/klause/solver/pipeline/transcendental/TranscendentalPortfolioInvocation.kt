@@ -26,11 +26,7 @@ import com.eignex.klause.solver.plan.arm
 import com.eignex.klause.solver.plan.engine
 import com.eignex.klause.solver.plan.portfolioArms
 import com.eignex.klause.solver.source.EngineTuning
-import com.eignex.klause.util.ArithmeticWorkSource
-import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.PooledWorkSource
-import com.eignex.klause.util.WorkCreditPool
-import com.eignex.klause.util.WorkMeter
+import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.kumulant.core.Concurrency
 
 internal class TranscendentalPortfolioInvocation(
@@ -58,7 +54,11 @@ internal class TranscendentalPortfolioInvocation(
         }
         val assumptions = backend.mergedWith(params.strategy.assumptions)
         val binding = EngineInvocation(plan, identity, sourceAssumptions = assumptions)
-        val scope = TranscendentalNativeScope(params, cores)
+        val scope = ArithmeticBudget(
+            params.timeout.withAccounting(params.cancellation) or params.cancellation,
+            params.maximumWork,
+            if (cores > 1) Concurrency.Relaxed else Concurrency.None,
+        )
         val workers = ArrayList<TranscendentalWorkerAdapter>()
         val factories = plan.capabilities.admission(engine).portfolioArms(engine).map { strategy ->
             PortfolioArmFactory(plan, strategy.arm, strategy.family, binding = {
@@ -67,7 +67,7 @@ internal class TranscendentalPortfolioInvocation(
                 val strategyParams = params.strategy
                 val controls = params.copy(
                     maximumWork = params.maximumWork?.let(slot::nativeAllowance),
-                    cancellation = scope.cancellation,
+                    cancellation = scope,
                     nodeBudget = slot.nodeBudget,
                     strategy = strategyParams.copy(
                         assumptions = binding.assumptions,
@@ -99,14 +99,14 @@ internal class TranscendentalPortfolioInvocation(
             PortfolioInvocationControls(
                 parallelism = cores,
                 seed = seed ?: 0,
-                cancellation = scope.cancellation,
+                cancellation = scope,
                 nodeBudget = budget,
                 reseedStaleThreshold = 0,
             ),
-            PortfolioEvidence(identity, polynomialWitnessVerifier(binding, scope.cancellation))
-                .bindInvocation(binding, scope.cancellation),
+            PortfolioEvidence(identity, polynomialWitnessVerifier(binding, scope))
+                .bindInvocation(binding, scope),
         ) { PortfolioInvocationPolicy(shares = completeShares(it, 0.75)) }
-        val result = invocation.use { it.solve(scope.cancellation) }
+        val result = invocation.use { it.solve(scope) }
         val published = when (result) {
             is SolveResult.Sat -> OpenTheoryResult.Sat(TranscendentalAssignment(result.assignment), result.stats)
 
@@ -129,26 +129,6 @@ internal class TranscendentalPortfolioInvocation(
                 result.stats,
             )
         }
-        return TranscendentalTheoryExecution(published, scope.work, workers.any { it.representationDeclined })
-    }
-}
-
-private class TranscendentalNativeScope(private val params: TranscendentalTheoryParams, cores: Int) {
-    private val pool = WorkCreditPool(params.maximumWork, if (cores > 1) Concurrency.Relaxed else Concurrency.None)
-    private val pools = listOf(pool)
-    private val external = params.timeout.withAccounting(params.cancellation) or params.cancellation
-    val work: Long get() = pool.spent
-    private val meter = WorkMeter { units ->
-        require(units >= 0)
-        pool.debit(units)
-        external.charge(units)
-    }
-    val cancellation: ExecutionControl = object : ExecutionControl() {
-        override fun isCancelled(): Boolean = external() || params.maximumWork?.let { work >= it } == true
-        override fun deadline() = external.deadline()
-        override val accounting: WorkMeter get() = meter
-        override val admission: ArithmeticWorkSource get() = object : PooledWorkSource(external, pools) {
-            override val drained get() = pool.exhausted
-        }
+        return TranscendentalTheoryExecution(published, scope.spent, workers.any { it.representationDeclined })
     }
 }
