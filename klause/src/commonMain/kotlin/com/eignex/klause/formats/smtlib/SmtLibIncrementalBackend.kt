@@ -965,6 +965,36 @@ internal class SmtLibIncrementalBackend(
             work.addLast(LowerWork.Eval(def.body, resultTermSort))
         }
 
+        fun evalThen(finish: LowerWork, args: List<SExpr>, sort: SmtTermSort?) {
+            work.addLast(finish)
+            for (i in args.indices.reversed()) work.addLast(LowerWork.Eval(args[i], sort))
+        }
+
+        // A call of an indexed identifier such as `(_ extract 3 0)`, whose [target] sort is [qualified] by `as` or only
+        // expected by the context.
+        fun dispatchIndexedCall(
+            identifier: SExpr.SList,
+            rawArgs: List<SExpr>,
+            target: SmtTermSort?,
+            qualified: Boolean,
+        ) {
+            if (identifier.items.size < 3) bail()
+            val name = (identifier.items[1] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
+            val indices = identifier.items.drop(2).map { (it as? SExpr.Atom)?.text ?: bail() }
+            if (indices.size == 1 && (name == "is" || name == "divisible")) {
+                if (rawArgs.size != 1 || (qualified && target != SmtTermSort.Bool)) bail()
+                if (name == "is") {
+                    evalThen(LowerWork.FinishTester(smtSessionSymbol(indices[0])), rawArgs, null)
+                } else {
+                    evalThen(LowerWork.FinishDivisible(indices[0]), rawArgs, SmtTermSort.Int)
+                }
+                return
+            }
+            if (name !in SmtIncrementalBitVectors.INDEXED_OPERATORS) bail()
+            val argumentSort = if (name == "int_to_bv" || name == "int2bv") SmtTermSort.Int else null
+            evalThen(LowerWork.FinishIndexedBvOp(name, indices, rawArgs.size, target), rawArgs, argumentSort)
+        }
+
         fun dispatchCall(head: String, rawArgs: List<SExpr>, targetSort: SmtTermSort?) {
             findDefinition(head)?.let { def ->
                 if (def.params.size != rawArgs.size) bail()
@@ -990,39 +1020,31 @@ internal class SmtLibIncrementalBackend(
                 return
             }
             if (datatypes.hasOperator(head)) {
-                work.addLast(LowerWork.FinishDatatypeOp(head, rawArgs.size, targetSort))
-                for (i in rawArgs.indices.reversed()) {
-                    work.addLast(LowerWork.Eval(rawArgs[i], null))
-                }
+                evalThen(LowerWork.FinishDatatypeOp(head, rawArgs.size, targetSort), rawArgs, null)
                 return
             }
             when (head) {
                 "not" -> {
                     if (rawArgs.size != 1) bail()
-                    work.addLast(LowerWork.FinishNot)
-                    work.addLast(LowerWork.Eval(rawArgs[0], SmtTermSort.Bool))
+                    evalThen(LowerWork.FinishNot, rawArgs, SmtTermSort.Bool)
                 }
 
                 "and" -> {
-                    work.addLast(LowerWork.FinishAnd(rawArgs.size))
-                    for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], SmtTermSort.Bool))
+                    evalThen(LowerWork.FinishAnd(rawArgs.size), rawArgs, SmtTermSort.Bool)
                 }
 
                 "or" -> {
-                    work.addLast(LowerWork.FinishOr(rawArgs.size))
-                    for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], SmtTermSort.Bool))
+                    evalThen(LowerWork.FinishOr(rawArgs.size), rawArgs, SmtTermSort.Bool)
                 }
 
                 "xor" -> {
                     if (rawArgs.size < 2) bail()
-                    work.addLast(LowerWork.FinishXor(rawArgs.size))
-                    for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], SmtTermSort.Bool))
+                    evalThen(LowerWork.FinishXor(rawArgs.size), rawArgs, SmtTermSort.Bool)
                 }
 
                 "=>" -> {
                     if (rawArgs.size < 2) bail()
-                    work.addLast(LowerWork.FinishImplies(rawArgs.size))
-                    for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], SmtTermSort.Bool))
+                    evalThen(LowerWork.FinishImplies(rawArgs.size), rawArgs, SmtTermSort.Bool)
                 }
 
                 "ite" -> {
@@ -1035,73 +1057,60 @@ internal class SmtLibIncrementalBackend(
 
                 "=" -> {
                     if (rawArgs.size < 2) bail()
-                    work.addLast(LowerWork.FinishEq(rawArgs.size))
-                    for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], null))
+                    evalThen(LowerWork.FinishEq(rawArgs.size), rawArgs, null)
                 }
 
                 "distinct" -> {
-                    work.addLast(LowerWork.FinishDistinct(rawArgs.size))
-                    for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], null))
+                    evalThen(LowerWork.FinishDistinct(rawArgs.size), rawArgs, null)
                 }
 
                 "+" -> {
                     if (rawArgs.isEmpty()) bail()
-                    work.addLast(LowerWork.FinishAdd(rawArgs.size, targetSort))
-                    for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], targetSort))
+                    evalThen(LowerWork.FinishAdd(rawArgs.size, targetSort), rawArgs, targetSort)
                 }
 
                 "-" -> {
                     if (rawArgs.isEmpty()) bail()
                     if (rawArgs.size == 1) {
-                        work.addLast(LowerWork.FinishNeg(targetSort))
-                        work.addLast(LowerWork.Eval(rawArgs[0], targetSort))
+                        evalThen(LowerWork.FinishNeg(targetSort), rawArgs, targetSort)
                     } else {
-                        work.addLast(LowerWork.FinishSub(rawArgs.size, targetSort))
-                        for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], targetSort))
+                        evalThen(LowerWork.FinishSub(rawArgs.size, targetSort), rawArgs, targetSort)
                     }
                 }
 
                 "*" -> {
                     if (rawArgs.size < 2) bail()
-                    work.addLast(LowerWork.FinishMul(rawArgs.size, targetSort))
-                    for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], targetSort))
+                    evalThen(LowerWork.FinishMul(rawArgs.size, targetSort), rawArgs, targetSort)
                 }
 
                 "/" -> {
                     if (rawArgs.size < 2) bail()
-                    work.addLast(LowerWork.FinishDiv(rawArgs.size))
-                    for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], SmtTermSort.Real))
+                    evalThen(LowerWork.FinishDiv(rawArgs.size), rawArgs, SmtTermSort.Real)
                 }
 
                 "div" -> {
                     if (rawArgs.size < 2) bail()
-                    work.addLast(LowerWork.FinishIntDiv(rawArgs.size, targetSort))
-                    for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], SmtTermSort.Int))
+                    evalThen(LowerWork.FinishIntDiv(rawArgs.size, targetSort), rawArgs, SmtTermSort.Int)
                 }
 
                 "mod" -> {
                     if (rawArgs.size != 2) bail()
-                    work.addLast(LowerWork.FinishIntMod(targetSort))
-                    work.addLast(LowerWork.Eval(rawArgs[1], SmtTermSort.Int))
-                    work.addLast(LowerWork.Eval(rawArgs[0], SmtTermSort.Int))
+                    evalThen(LowerWork.FinishIntMod(targetSort), rawArgs, SmtTermSort.Int)
                 }
 
                 "abs" -> {
                     if (rawArgs.size != 1) bail()
-                    work.addLast(LowerWork.FinishAbs(targetSort))
-                    work.addLast(LowerWork.Eval(rawArgs[0], null))
+                    evalThen(LowerWork.FinishAbs(targetSort), rawArgs, null)
                 }
 
                 "to_int" -> {
                     if (rawArgs.size != 1) bail()
-                    work.addLast(LowerWork.FinishToInt(targetSort))
-                    work.addLast(LowerWork.Eval(rawArgs[0], SmtTermSort.Real))
+                    evalThen(LowerWork.FinishToInt(targetSort), rawArgs, SmtTermSort.Real)
                 }
 
                 "is_int" -> {
                     if (rawArgs.size != 1) bail()
-                    work.addLast(LowerWork.FinishIsInt)
-                    work.addLast(LowerWork.Eval(rawArgs[0], SmtTermSort.Real))
+                    evalThen(LowerWork.FinishIsInt, rawArgs, SmtTermSort.Real)
                 }
 
                 "^", "**" -> {
@@ -1113,14 +1122,12 @@ internal class SmtLibIncrementalBackend(
 
                 "to_real" -> {
                     if (rawArgs.size != 1) bail()
-                    work.addLast(LowerWork.FinishToReal)
-                    work.addLast(LowerWork.Eval(rawArgs[0], SmtTermSort.Int))
+                    evalThen(LowerWork.FinishToReal, rawArgs, SmtTermSort.Int)
                 }
 
                 "<", "<=", ">", ">=" -> {
                     if (rawArgs.size < 2) bail()
-                    work.addLast(LowerWork.FinishCompare(head, rawArgs.size))
-                    for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], null))
+                    evalThen(LowerWork.FinishCompare(head, rawArgs.size), rawArgs, null)
                 }
 
                 "select" -> {
@@ -1138,8 +1145,7 @@ internal class SmtLibIncrementalBackend(
                 }
 
                 "concat", in SMT_WORD_OPERATORS, in SMT_WORD_TO_INT_OPERATORS -> {
-                    work.addLast(LowerWork.FinishBvOp(head, rawArgs.size, targetSort))
-                    for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], null))
+                    evalThen(LowerWork.FinishBvOp(head, rawArgs.size, targetSort), rawArgs, null)
                 }
 
                 else -> bail()
@@ -1205,85 +1211,20 @@ internal class SmtLibIncrementalBackend(
                             val headExpr = items[0]
                             val target = step.expectedSort
                             if (headExpr is SExpr.SList) {
-                                val headTag = (headExpr.items.firstOrNull() as? SExpr.Atom)?.text
-                                if (headTag == "_" && headExpr.items.size == 3 &&
-                                    (headExpr.items[1] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) == "is"
-                                ) {
-                                    val ctorName =
-                                        (headExpr.items[2] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
-                                    if (items.size != 2) bail()
-                                    work.addLast(LowerWork.FinishTester(ctorName))
-                                    work.addLast(LowerWork.Eval(items[1], null))
-                                } else if (headTag == "_" && headExpr.items.size == 3 &&
-                                    (headExpr.items[1] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) == "divisible"
-                                ) {
-                                    val divisorText = (headExpr.items[2] as? SExpr.Atom)?.text ?: bail()
-                                    if (items.size != 2) bail()
-                                    work.addLast(LowerWork.FinishDivisible(divisorText))
-                                    work.addLast(LowerWork.Eval(items[1], SmtTermSort.Int))
-                                } else if (headTag == "_" && headExpr.items.size >= 3) {
-                                    val opName =
-                                        (headExpr.items[1] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
-                                    if (opName !in SmtIncrementalBitVectors.INDEXED_OPERATORS) bail()
-                                    val rawIndices = headExpr.items.drop(2).map { (it as? SExpr.Atom)?.text ?: bail() }
-                                    val argExpected = if (opName == "int_to_bv" || opName == "int2bv") {
-                                        SmtTermSort.Int
-                                    } else {
-                                        null
-                                    }
-                                    val argCount = items.size - 1
-                                    work.addLast(LowerWork.FinishIndexedBvOp(opName, rawIndices, argCount, target))
-                                    for (i in items.lastIndex downTo 1) {
-                                        work.addLast(LowerWork.Eval(items[i], argExpected))
-                                    }
+                                val headTag = headExpr.headText
+                                val rawArgs = items.subList(1, items.size)
+                                if (headTag == "_") {
+                                    dispatchIndexedCall(headExpr, rawArgs, target, qualified = false)
                                 } else if (headTag == "as" && headExpr.items.size == 3) {
                                     val targetSort = toTermSort(resolveSmtSort(headExpr.items[2], emptyMap()))
                                     val inner = headExpr.items[1]
-                                    if (inner is SExpr.SList &&
-                                        (inner.items.firstOrNull() as? SExpr.Atom)?.text == "_" &&
-                                        inner.items.size == 3 &&
-                                        (inner.items[1] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) == "is"
-                                    ) {
-                                        if (targetSort != SmtTermSort.Bool || items.size != 2) bail()
-                                        val ctorName =
-                                            (inner.items[2] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
-                                        work.addLast(LowerWork.FinishTester(ctorName))
-                                        work.addLast(LowerWork.Eval(items[1], null))
-                                    } else if (inner is SExpr.SList &&
-                                        (inner.items.firstOrNull() as? SExpr.Atom)?.text == "_" &&
-                                        inner.items.size == 3 &&
-                                        (inner.items[1] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) == "divisible"
-                                    ) {
-                                        if (targetSort != SmtTermSort.Bool || items.size != 2) bail()
-                                        val divisorText = (inner.items[2] as? SExpr.Atom)?.text ?: bail()
-                                        work.addLast(LowerWork.FinishDivisible(divisorText))
-                                        work.addLast(LowerWork.Eval(items[1], SmtTermSort.Int))
-                                    } else if (inner is SExpr.SList &&
-                                        (inner.items.firstOrNull() as? SExpr.Atom)?.text == "_" &&
-                                        inner.items.size >= 3
-                                    ) {
-                                        val opName =
-                                            (inner.items[1] as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
-                                        if (opName !in SmtIncrementalBitVectors.INDEXED_OPERATORS) bail()
-                                        val rawIndices =
-                                            inner.items.drop(2).map { (it as? SExpr.Atom)?.text ?: bail() }
-                                        val argExpected = if (opName == "int_to_bv" || opName == "int2bv") {
-                                            SmtTermSort.Int
-                                        } else {
-                                            null
-                                        }
-                                        val argCount = items.size - 1
-                                        work.addLast(
-                                            LowerWork.FinishIndexedBvOp(opName, rawIndices, argCount, targetSort),
-                                        )
-                                        for (i in items.lastIndex downTo 1) {
-                                            work.addLast(LowerWork.Eval(items[i], argExpected))
-                                        }
+                                    if (inner is SExpr.SList && inner.headText == "_") {
+                                        dispatchIndexedCall(inner, rawArgs, targetSort, qualified = true)
                                     } else {
                                         val innerName =
                                             (inner as? SExpr.Atom)?.text?.let(::smtSessionSymbol) ?: bail()
                                         if (innerName == "const") bail()
-                                        dispatchCall(innerName, items.subList(1, items.size), targetSort)
+                                        dispatchCall(innerName, rawArgs, targetSort)
                                     }
                                 } else {
                                     bail()
