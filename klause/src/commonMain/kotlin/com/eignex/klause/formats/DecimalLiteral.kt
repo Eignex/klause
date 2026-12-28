@@ -276,18 +276,8 @@ internal fun isUnsignedDecimalLiteral(
     end: Int,
     allowDExponent: Boolean = false,
 ): Boolean {
-    if (start >= end) return false
-    var i = start
-    while (i < end && text[i] in '0'..'9') i++
-    val intDigits = i - start
-    var fracDigits = 0
-    if (i < end && text[i] == '.') {
-        i++
-        val fracStart = i
-        while (i < end && text[i] in '0'..'9') i++
-        fracDigits = i - fracStart
-    }
-    if (intDigits == 0 && fracDigits == 0) return false
+    val i = scanMantissaEnd(text, start, end)
+    if (i < 0) return false
     if (i == end) return true
     val expMarker = text[i]
     val validExpMarker = expMarker == 'e' || expMarker == 'E' ||
@@ -296,22 +286,25 @@ internal fun isUnsignedDecimalLiteral(
     return parseAsciiLongOrNull(text, i + 1, end) != null
 }
 
+// End of the digits with at most one point that [start, end) opens with, or -1 when it holds no digit.
+private fun scanMantissaEnd(text: CharSequence, start: Int, end: Int): Int {
+    var i = start
+    while (i < end && text[i] in '0'..'9') i++
+    var digits = i - start
+    if (i < end && text[i] == '.') {
+        val fraction = ++i
+        while (i < end && text[i] in '0'..'9') i++
+        digits += i - fraction
+    }
+    return if (digits == 0) -1 else i
+}
+
 // Scans the longest prefix at `start` matching `(?:[0-9]+(?:\.[0-9]*)?|\.[0-9]+)(?:[eE][+-]?[0-9]+)?`, or -1.
 internal fun scanUnsignedDecimalEnd(text: CharSequence, start: Int): Int {
     val n = text.length
-    if (start >= n) return -1
-    var i = start
-    while (i < n && text[i] in '0'..'9') i++
-    val intDigits = i - start
-    var fracDigits = 0
-    if (i < n && text[i] == '.') {
-        i++
-        val fracStart = i
-        while (i < n && text[i] in '0'..'9') i++
-        fracDigits = i - fracStart
-    }
-    if (intDigits == 0 && fracDigits == 0) return -1
-    val mantissaEnd = i
+    val mantissaEnd = scanMantissaEnd(text, start, n)
+    if (mantissaEnd < 0) return -1
+    var i = mantissaEnd
     if (i < n && (text[i] == 'e' || text[i] == 'E')) {
         i++
         if (i < n && (text[i] == '+' || text[i] == '-')) i++
@@ -423,30 +416,18 @@ private fun parseAsciiLongOrNull(text: CharSequence, start: Int, end: Int): Long
 
 internal fun parseUnsignedDecimal(token: String): ParsedDecimal? {
     val n = token.length
-    if (n == 0) return null
-    var i = 0
-    while (i < n && token[i] in '0'..'9') i++
-    val intDigits = i
-    var dot = -1
-    var fracDigits = 0
-    if (i < n && token[i] == '.') {
-        dot = i
-        i++
-        val fracStart = i
-        while (i < n && token[i] in '0'..'9') i++
-        fracDigits = i - fracStart
-    }
-    if (intDigits == 0 && fracDigits == 0) return null
-    val mantissaEnd = i
-    val exponent = if (i == n) {
+    val mantissaEnd = scanMantissaEnd(token, 0, n)
+    if (mantissaEnd < 0) return null
+    val exponent = if (mantissaEnd == n) {
         0L
     } else {
-        val c = token[i]
+        val c = token[mantissaEnd]
         if (c != 'e' && c != 'E') return null
-        parseAsciiLongOrNull(token, i + 1, n) ?: return null
+        parseAsciiLongOrNull(token, mantissaEnd + 1, n) ?: return null
     }
     val mantissa = if (mantissaEnd == n) token else token.substring(0, mantissaEnd)
-    val places = if (dot < 0) 0 else fracDigits
+    val dot = mantissa.indexOf('.')
+    val places = if (dot < 0) 0 else mantissaEnd - dot - 1
     val digits = mantissa.replace(".", "").trimStart('0')
     if (digits.isEmpty()) return ParsedDecimal(BIG_ZERO, 0)
     val significand = digits.trimEnd('0')
