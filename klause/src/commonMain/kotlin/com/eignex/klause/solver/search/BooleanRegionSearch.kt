@@ -13,10 +13,17 @@ internal interface BooleanRegionState {
     fun witnessed(): Boolean
     fun restartDue(): Boolean
     fun restartAtRoot()
-    fun truth(literal: Int): Boolean?
+    fun truth(literal: Int): Int
     fun recordAssumptionConflict(literal: Int)
-    fun chooseLiteral(): Int?
+    fun chooseLiteral(): Int
     fun enter(literal: Int, implied: Boolean)
+
+    companion object {
+        const val TRUTH_UNASSIGNED: Int = -1
+        const val TRUTH_FALSE: Int = 0
+        const val TRUTH_TRUE: Int = 1
+        const val NO_LITERAL: Int = -1
+    }
 }
 
 internal interface BooleanRegionChecks {
@@ -50,25 +57,28 @@ internal class BooleanRegionSearch(
                 return SearchStep.Refuted
             }
         }
-        if (state.currentLevel >= state.assumptions.size && state.witnessed()) return SearchStep.Candidate
-        if (!assumptionsOnly && state.currentLevel > state.assumptions.size && state.restartDue()) {
-            return SearchStep.Restart
-        }
-        while (state.currentLevel < state.assumptions.size) {
-            state.chargeDecision()
-            decision = state.assumptions[state.currentLevel]
-            when (state.truth(decision)) {
-                // A level per assumption preserves core indices even for implied literals.
-                true -> state.enter(decision, implied = true)
-                false -> {
-                    state.recordAssumptionConflict(decision)
-                    return emit(BooleanRegionResult.AssumptionConflict)
+        val assumptionCount = state.assumptions.size
+        if (state.currentLevel >= assumptionCount) {
+            if (assumptionsOnly || state.witnessed()) return SearchStep.Candidate
+            if (state.currentLevel > assumptionCount && state.restartDue()) return SearchStep.Restart
+        } else {
+            while (state.currentLevel < assumptionCount) {
+                state.chargeDecision()
+                decision = state.assumptions[state.currentLevel]
+                when (state.truth(decision)) {
+                    // A level per assumption preserves core indices even for implied literals.
+                    BooleanRegionState.TRUTH_TRUE -> state.enter(decision, implied = true)
+                    BooleanRegionState.TRUTH_FALSE -> {
+                        state.recordAssumptionConflict(decision)
+                        return emit(BooleanRegionResult.AssumptionConflict)
+                    }
+                    else -> return SearchStep.Split
                 }
-                null -> return SearchStep.Split
             }
+            if (assumptionsOnly || state.witnessed()) return SearchStep.Candidate
         }
-        if (assumptionsOnly || state.witnessed()) return SearchStep.Candidate
-        decision = state.chooseLiteral() ?: return SearchStep.Candidate
+        decision = state.chooseLiteral()
+        if (decision == BooleanRegionState.NO_LITERAL) return SearchStep.Candidate
         state.chargeDecision()
         return SearchStep.Split
     }

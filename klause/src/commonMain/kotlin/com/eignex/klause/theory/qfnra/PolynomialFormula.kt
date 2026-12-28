@@ -197,7 +197,7 @@ internal class PolynomialFormula private constructor(
             require(id in 0 until realCount) { "conditioned real id out of range" }
             var polynomial = Polynomial.of(
                 listOf(
-                    PolynomialTerm(Monomial.of(mapOf(id to 1)), BigFraction.ONE),
+                    PolynomialTerm(Monomial.variable(id), BigFraction.ONE),
                     PolynomialTerm(Monomial.ONE, value.negated()),
                 ),
             )
@@ -551,7 +551,7 @@ internal class PolynomialFormula private constructor(
             arithmetic: PolynomialArithmetic,
             fixed: Map<Int, BigFraction> = emptyMap(),
             sharePredicates: Boolean = true,
-        ): PolynomialFormula {
+        ): PolynomialFormula = arithmetic.execution.operation {
             val expressions = PolynomialNormalizer(arithmetic, fixed)
             val nodes = mutableListOf<FormulaNode>()
             val atoms = mutableListOf<PolynomialAtom>()
@@ -599,7 +599,7 @@ internal class PolynomialFormula private constructor(
                 left.compareTo(right)
             })
             val normalized = PolynomialFormula(nodes, root, atoms, variables)
-            return if (sharePredicates) normalized.sharePredicates(arithmetic) else normalized
+            if (sharePredicates) normalized.sharePredicates(arithmetic) else normalized
         }
     }
 }
@@ -630,8 +630,18 @@ private class PolynomialNormalizer(
                     ?: Polynomial.variable(node.id.index)
                 is PolynomialExpression.Power ->
                     if (node.exponent == 0) Polynomial.ONE else arithmetic.power(operands.single(), node.exponent)
-                is PolynomialExpression.Sum -> operands.fold(Polynomial.ZERO, arithmetic::add)
-                is PolynomialExpression.Product -> operands.fold(Polynomial.ONE, arithmetic::multiply)
+                is PolynomialExpression.Sum -> arithmetic.sum(operands)
+                is PolynomialExpression.Product -> when (operands.size) {
+                    0 -> Polynomial.ONE
+                    1 -> operands[0]
+                    else -> {
+                        var product = operands[0]
+                        for (index in 1 until operands.size) {
+                            product = arithmetic.multiply(product, operands[index])
+                        }
+                        product
+                    }
+                }
             }
         }
 }
