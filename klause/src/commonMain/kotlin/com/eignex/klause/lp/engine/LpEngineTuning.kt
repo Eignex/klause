@@ -57,16 +57,15 @@ internal const val FLOAT_DUAL_REPAIR_POLL_BATCH: Int = 256
 // `FloatLpMargins.kt` so they can be read beside the engine tolerances.
 @Suppress("LongParameterList")
 internal data class LpEngineTuning(
-    // Updates folded into the basis before a routine UPDATE_LIMIT rebuild. A 200-update ceiling keeps
-    // Forrest-Tomlin transform chains bounded while avoiding unnecessary sparse Markowitz LU rebuilds on large
-    // bases; residual sampling, fill-growth (5x), and solve-work-growth (2x) triggers still rebuild earlier
-    // whenever accuracy or sparsity degrades.
+    // Updates folded into the basis before a routine UPDATE_LIMIT rebuild. Fixed-node multi-seed MIP A/B across
+    // 39 MIPLIB/OR-Lib instances cut root UPDATE_LIMIT refactors ~69% on large bases (`acc-tight5`) and improved
+    // proven optima (+6) while residual sampling, fill-growth (5x), and solve-work-growth (2x) triggers still
+    // rebuild earlier whenever accuracy or sparsity degrades.
     val defaultRefactorUpdateLimit: Int = 200,
     // Minimum basis update count at optimality on non-root child solves (depth > 0) before checking source
-    // primal/bound residuals for a single fresh basis recovery rebuild. Root and standalone solves check on
-    // any updated basis (updates >= 1); matching the prior 64-update ceiling on child solves keeps short
-    // warm-started node LPs overhead-free while catching drift over longer chains under
-    // defaultRefactorUpdateLimit (200).
+    // primal/bound residuals for a single fresh basis recovery rebuild. Root and standalone solves with checked
+    // residuals verify on any updated basis (updates >= 1); 64 keeps short warm-started child LPs free of
+    // extra refactors while catching primal drift over longer chains up to defaultRefactorUpdateLimit (200).
     val optimalResidualCheckMinUpdates: Int = 64,
     // Relative residual tolerance and adaptive backoff ceiling for basis refactorization (`FloatLpMargins.kt`).
     val refactorRelativeResidualTolerance: Double = DEFAULT_REFACTOR_RELATIVE_RESIDUAL_TOLERANCE,

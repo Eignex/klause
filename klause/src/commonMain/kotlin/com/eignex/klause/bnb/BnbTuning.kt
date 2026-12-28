@@ -63,12 +63,12 @@ internal data class BnbTuning(
     // cap and reload the saved ancestor warm-start basis instead.
     val nodeLpCompactRetiredRows: Int = 32,
     val nodeLpLiveReuseMaxPopDepth: Int = 2,
-    // Adaptive strong-branching probing caps: per-side simplex iteration limit scales to
-    // probeSideNodeIterationFactor * avgNodeLpIterations clamped to
-    // [probeMinIterationsPerSide, BnbConfig.maxProbeIterationsPerSide], avoiding expensive probes on fast-LP
-    // models; probing also requires at least 2 * probeMinIterationsPerSide remaining budget before launching a
-    // candidate (so budget slivers do not pay scope setup for 1-pivot probes), and once at least one candidate
-    // is probed at a node, further candidates stop once node probe iterations reach
+    // Adaptive strong-branching probing caps: per-side simplex iteration limit matches average node solve cost
+    // (probeSideNodeIterationFactor = 1 * avgNodeLpIterations, clamped to [probeMinIterationsPerSide,
+    // BnbConfig.maxProbeIterationsPerSide]) so each probe side stays bounded by one typical node solve; probing
+    // also requires at least 2 * probeMinIterationsPerSide remaining budget before launching a candidate (so
+    // budget slivers do not pay scope setup for 1-pivot probes), and once at least one candidate is probed at a
+    // node, further candidates stop once node probe iterations reach
     // max(2 * adaptiveSideLimit, remainingBudget / probeNodeBudgetDivisor) so early nodes do not exhaust the
     // initial probe budget in one cliff. Exceeding any cap stops probing and falls back to pseudocost scores.
     val probeSideNodeIterationFactor: Int = 1,
