@@ -915,41 +915,19 @@ internal class ParityGateFolder(
         var i = 0
         var j = 0
         var outLen = 0
-        while (i < l1 && j < l2) {
-            val a = pool[s1 + i]
-            val b = pool[s2 + j]
-            val va = Lit.variable(a)
-            val vb = Lit.variable(b)
-            when {
-                va == vb -> {
-                    if (a != b || outLen >= maxRemLen) return -1
-                    out[outLen++] = a
-                    i++
-                    j++
-                }
-                va < vb -> {
-                    if (va >= activeVars || varToGates[va] == null || outLen >= maxRemLen) return -1
-                    out[outLen++] = a
-                    i++
-                }
-                else -> {
-                    if (vb >= activeVars || varToGates[vb] == null || outLen >= maxRemLen) return -1
-                    out[outLen++] = b
-                    j++
-                }
+        while (i < l1 || j < l2) {
+            val va = if (i < l1) Lit.variable(pool[s1 + i]) else Int.MAX_VALUE
+            val vb = if (j < l2) Lit.variable(pool[s2 + j]) else Int.MAX_VALUE
+            if (outLen >= maxRemLen) return -1
+            if (va == vb) {
+                if (pool[s1 + i] != pool[s2 + j]) return -1
+            } else {
+                val lone = minOf(va, vb)
+                if (lone >= activeVars || varToGates[lone] == null) return -1
             }
-        }
-        while (i < l1) {
-            val a = pool[s1 + i++]
-            val va = Lit.variable(a)
-            if (va >= activeVars || varToGates[va] == null || outLen >= maxRemLen) return -1
-            out[outLen++] = a
-        }
-        while (j < l2) {
-            val b = pool[s2 + j++]
-            val vb = Lit.variable(b)
-            if (vb >= activeVars || varToGates[vb] == null || outLen >= maxRemLen) return -1
-            out[outLen++] = b
+            out[outLen++] = if (va <= vb) pool[s1 + i] else pool[s2 + j]
+            if (va <= vb) i++
+            if (vb <= va) j++
         }
         return outLen
     }
