@@ -187,7 +187,7 @@ class BitVectorCircuitTest {
                     assertEquals(a * b >= modulus, circuit.unsignedMultiplyOverflow(bits(a, width), bits(b, width)))
                     assertEquals(product !in minimum..maximum,
                         circuit.signedMultiplyOverflow(bits(a, width), bits(b, width)))
-                    assertEquals(a < b, circuit.unsignedSubtractOverflow(bits(a, width), bits(b, width)))
+                    assertEquals(a < b, circuit.unsignedLess(bits(a, width), bits(b, width)))
                     assertEquals(difference !in minimum..maximum,
                         circuit.signedSubtractOverflow(bits(a, width), bits(b, width)))
                     assertEquals(signed(a, width) == minimum && signed(b, width) == -1,

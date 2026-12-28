@@ -1137,7 +1137,7 @@ internal class SmtLibIncrementalBackend(
                     work.addLast(LowerWork.Eval(rawArgs[0], null))
                 }
 
-                in SmtIncrementalBitVectors.OPERATORS -> {
+                "concat", in SMT_WORD_OPERATORS, in SMT_WORD_TO_INT_OPERATORS -> {
                     work.addLast(LowerWork.FinishBvOp(head, rawArgs.size, targetSort))
                     for (i in rawArgs.indices.reversed()) work.addLast(LowerWork.Eval(rawArgs[i], null))
                 }
