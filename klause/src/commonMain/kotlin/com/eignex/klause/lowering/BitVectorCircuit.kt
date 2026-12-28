@@ -45,6 +45,10 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
         return acc
     }
 
+    fun anyBit(value: List<T>): T = value.fold(zero, gates::or)
+
+    fun allBits(value: List<T>): T = value.fold(one, gates::and)
+
     fun unsignedLess(left: List<T>, right: List<T>): T {
         requireSameWidth(left, right)
         var less = zero
@@ -281,8 +285,6 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
         return gates.and(gates.not(gates.xor(left.last(), right.last())), gates.xor(left.last(), sum.last()))
     }
 
-    fun unsignedSubtractOverflow(left: List<T>, right: List<T>): T = unsignedLess(left, right)
-
     fun signedSubtractOverflow(left: List<T>, right: List<T>): T {
         val difference = subtract(left, right)
         return gates.and(gates.xor(left.last(), right.last()), gates.xor(left.last(), difference.last()))
@@ -290,13 +292,13 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
 
     fun signedDivideOverflow(left: List<T>, right: List<T>): T {
         requireSameWidth(left, right)
-        return gates.and(negateOverflow(left), right.fold(one, gates::and))
+        return gates.and(negateOverflow(left), allBits(right))
     }
 
     fun unsignedMultiplyOverflow(left: List<T>, right: List<T>): T {
         requireSameWidth(left, right)
         val product = multiply(extend(left, left.size, false), extend(right, right.size, false))
-        return product.drop(left.size).fold(zero, gates::or)
+        return anyBit(product.drop(left.size))
     }
 
     fun signedMultiplyOverflow(left: List<T>, right: List<T>): T {
@@ -322,7 +324,7 @@ internal class BitVectorCircuit<T>(private val gates: BitVectorGates<T>) {
             result = ite(bit, shifted, result)
             distance = minOf(value.size.toLong(), distance.toLong() * 2).toInt()
         }
-        val oversized = amount.drop(index).fold(zero, gates::or)
+        val oversized = anyBit(amount.drop(index))
         return ite(oversized, List(value.size) { fill }, result)
     }
 

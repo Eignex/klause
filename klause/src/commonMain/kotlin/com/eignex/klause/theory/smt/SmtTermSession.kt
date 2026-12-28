@@ -814,7 +814,7 @@ class SmtTermSession(
                     diffBits++
                 }
             }
-            if (diffBits > 0 && permanentClauseCount + diffBits.toLong() * ITE_GATE_CLAUSES >
+            if (diffBits > 0 && permanentClauseCount + diffBits.toLong() * SmtTuning.BV_ITE_CLAUSES >
                 SmtTuning.EAGER_BV_CLAUSE_BUDGET
             ) {
                 val outBits = registerLazyBvOp(LazyBvOpKind.ITE, resolvedT, resolvedE, condLit = resolvedC)
@@ -1475,7 +1475,7 @@ class SmtTermSession(
             diffCount++
             if (a != trueLit && a != falseLit && b != trueLit && b != falseLit) nonTrivial++
         }
-        val estimatedClauses = nonTrivial.toLong() * XOR_GATE_CLAUSES +
+        val estimatedClauses = nonTrivial.toLong() * SmtTuning.BV_XOR_CLAUSES +
             if (diffCount > 1) diffCount.toLong() + 1L else 0L
         if (estimatedClauses > 0L && permanentClauseCount + estimatedClauses > SmtTuning.EAGER_BV_CLAUSE_BUDGET) {
             return boolTerm(registerLazyBvOp(LazyBvOpKind.COMP, resolvedA, resolvedB)[0])
@@ -2577,8 +2577,6 @@ class SmtTermSession(
     private companion object {
         const val BOOL_DISTINCT_GROUP = 0
         const val BV_DISTINCT_GROUP = 1
-        const val ITE_GATE_CLAUSES = 4L
-        const val XOR_GATE_CLAUSES = 4L
     }
 }
 

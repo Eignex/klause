@@ -340,7 +340,7 @@ internal class SmtFixedModel(
             else -> null
         }
         if (result != null) return result
-        if (name.startsWith("bv") || name in setOf("concat", "ubv_to_int", "sbv_to_int", "bv2nat", "bv2int")) {
+        if (isSmtBitVectorOperator(name)) {
             return bitVector(name, emptyList(), args)
         }
         return function(name, args, null)
