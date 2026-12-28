@@ -178,10 +178,7 @@ internal class RationalSourcePoint(
         magnitude: BigFraction,
         floor: BigFraction,
     ): Boolean {
-        val low = lower?.fraction()
-        val outside = bandMiss(value, low, upper?.fraction(), magnitude, floor) ?: reject()
-        // A point between crossed sides misses both, and only its lower miss is reported.
-        val missed = if (low != null && value < low) low - value else outside
+        val missed = bandMiss(value, lower?.fraction(), upper?.fraction(), magnitude, floor) ?: reject()
         record(missed)
         return missed > absolute
     }

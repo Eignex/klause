@@ -68,6 +68,22 @@ class LinearSourceWitnessTest {
     }
 
     @Test
+    fun `a point between crossed row sides should report the larger miss`() {
+        val source = LinearSourceProblem(
+            listOf(LinearSourceVariable("x", false)),
+            listOf(sourceRow(0 to 1L, lower = 5L, upper = 0L)),
+            semantics = SourceSemantics(
+                SourceFormat.MPS,
+                feasibilityTolerance = SourceTolerance(absolute = SemanticRational.ofLong(10L)),
+            ).resolve(),
+        )
+
+        val result = checkLinearSourceWitness(source, listOf(BigFraction.ofLong(3)), ExecutionControl.Never)
+
+        assertEquals(BigFraction.ofLong(3), assertIs<LinearSourceCheck.Accepted>(result).witness.violation)
+    }
+
+    @Test
     fun `an accepted point should list the exponents of only the rows it misses beyond the absolute tolerance`() {
         val large = SemanticRational.ofLong(30_000_000_000L)
         val source = LinearSourceProblem(
