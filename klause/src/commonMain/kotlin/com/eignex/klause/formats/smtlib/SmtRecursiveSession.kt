@@ -555,6 +555,13 @@ private fun substituteRecTerm(
                     }
                     work += RecursiveSubstitutionFrame.Evaluate(term.items[1], frame.environment)
                     work += RecursiveSubstitutionFrame.Literal(term.items[0])
+                } else if (term.recHead() == "as" && term.items.size == 3) {
+                    val selected = term.items[1]
+                    val replacement = (selected as? SExpr.Atom)?.takeIf { sourceScope.literalSort(it.text) == null }
+                        ?.let { frame.environment[smtSessionSymbol(it.text)] }
+                    values += replacement ?: term
+                } else if (term.recHead() == "_") {
+                    values += term
                 } else {
                     work += RecursiveSubstitutionFrame.Combine(term.items.size)
                     for (child in term.items.asReversed()) {

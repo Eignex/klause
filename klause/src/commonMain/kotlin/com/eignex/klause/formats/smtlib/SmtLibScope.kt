@@ -582,16 +582,25 @@ internal class SmtLibScope(
                                 values.addLast(term("($key)", emptyList(), type))
                                 continue
                             }
-                            val name = node.polynomialName(1)
+                            val raw = (node.items[1] as? SExpr.Atom)?.text ?: return null
+                            val name = polynomialSymbol(raw)
+                            val targetSort = sourceSort(node.items[2])
+                            if (literalSort(raw) != null && name != "true" && name != "false") return null
+                            val local = localStacks[name]?.lastOrNull()
+                            if (local != null) {
+                                if (nodeSort(local) != targetSort) return null
+                                values.addLast(local)
+                                continue
+                            }
                             val signature = globals[name]
                             val result = signature?.takeIf { it.parameters.isEmpty() }?.let {
                                 instantiateSmtRank(it.parameters, it.result, globalSortParameters, emptyList(),
-                                    sourceSort(node.items[2]), cancellation)?.second
+                                    targetSort, cancellation)?.second
                             }
                                 ?: literalSort(name)?.takeIf { name == "true" || name == "false" }
-                                ?: datatypes.resolve(name, emptyList(), sourceSort(node.items[2]))?.result
+                                ?: datatypes.resolve(name, emptyList(), targetSort)?.result
                                 ?: if (name == "pi") SmtSort.Real else return null
-                            if (result != sourceSort(node.items[2])) return null
+                            if (result != targetSort) return null
                             val datatype = if (signature == null) datatypes.resolve(name, emptyList(), result) else null
                             values.addLast(datatype?.let { datatypeTerm(it, emptyList()) }
                                 ?: term(if (signature == null) name else "symbol:${signature.identity}:$name",

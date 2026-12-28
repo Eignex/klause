@@ -131,13 +131,17 @@ private class SmtGroundDatatypeReducer(private val input: SmtReduction, cancella
     }
 
     private fun qualifiedConstant(node: SExpr.SList) {
-        val constant = node.polynomialName(1)
-        val sort = scope.sourceSort(node.items[2])
+        val selected = node.items[1]
+        if (selected !is SExpr.Atom) return schedule(selected)
+        val constant = polynomialSymbol(selected.text)
+        literal(selected)?.let { return push(it) }
+        lookup(constant)?.let { return push(it) }
         val macro = visible(constant)?.macro
         if (macro != null) return callNullary(macro)
-        push(lookup(constant)
-            ?: registry.resolve(constant, emptyList(), sort)?.let { constructor(it, emptyList()) }
-            ?: smtUnsupported("ambiguous qualified datatype constant"))
+        val sort = scope.sourceSort(node.items[2])
+        push(registry.resolve(constant, emptyList(), sort)?.let { constructor(it, emptyList()) }
+            ?: if (constant in setOf("true", "false", "pi")) constant(SExpr.Atom(constant))
+            else smtUnsupported("ambiguous qualified datatype constant"))
     }
 
     private fun applyOperator(head: SExpr, arguments: List<SExpr>) {

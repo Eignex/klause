@@ -326,7 +326,9 @@ private fun freeAnnotationSymbols(
                     work += annotationVisit(node.items[1])
                 } else if (head == "!") {
                     node.items.getOrNull(1)?.let { work += annotationVisit(it) }
-                } else if (head == "as" || head == "_") {
+                } else if (head == "as") {
+                    node.items.getOrNull(1)?.let { work += annotationVisit(it) }
+                } else if (head == "_") {
                     continue
                 } else node.items.asReversed().forEach { work += annotationVisit(it) }
             }

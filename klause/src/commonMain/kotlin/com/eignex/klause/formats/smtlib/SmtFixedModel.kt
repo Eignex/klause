@@ -230,9 +230,14 @@ internal class SmtFixedModel(
                         "!" -> work += FixedFrame.Evaluate(expression.items[1], frame.locals)
                         "as" -> {
                             val selected = expression.items[1] as? SExpr.Atom
-                            if (selected != null && symbol(selected.text) in definitions)
-                                apply(expression, emptyList(), result)
-                            else stack += qualifiedConstant(expression, result)
+                            val local = selected?.takeIf { literalValue(it.text) == null }
+                                ?.let { frame.locals[symbol(it.text)] }
+                            when {
+                                local != null -> stack += local
+                                selected != null && symbol(selected.text) in definitions ->
+                                    apply(expression, emptyList(), result)
+                                else -> stack += qualifiedConstant(expression, result)
+                            }
                         }
                         "_" -> stack += indexed(expression, emptyList())
                         else -> {
@@ -537,6 +542,8 @@ internal class SmtFixedModel(
         val name = symbol(selected.text)
         if (name.startsWith('@')) return SmtValue.Uninterpreted(sort, selected.text)
         if (name in constructors) return constructorValue(name, emptyList(), sort)
+        if (name in declaredNames) return function(name, emptyList(), sort)
+        if (name == "pi") return real(arithmetic.pi())
         return function(name, emptyList(), sort)
     }
 

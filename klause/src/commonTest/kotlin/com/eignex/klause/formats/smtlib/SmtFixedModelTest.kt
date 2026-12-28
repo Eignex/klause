@@ -360,4 +360,18 @@ class SmtFixedModelTest {
         assertTrue(rendered.length < 1_000)
         assertEquals("true", model.evaluate(equality))
     }
+
+    @Test
+    fun `qualified identifier evaluates local let binding over global symbols`() {
+        val cases = listOf(
+            "(declare-const c Int) (assert (= c 7))" to longArrayOf(7L),
+            "(define-fun c () Int 7)" to longArrayOf(),
+        )
+
+        for ((source, ints) in cases) {
+            val model = admitSmt(source).reconstructSessionModel(Sample(booleanArrayOf(), ints))
+
+            assertEquals("5", model.evaluate(SExprReader("(let ((c 5)) (as c Int))").readAll().single()))
+        }
+    }
 }
