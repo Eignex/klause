@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global
 
 import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.global.internals.ReginAugmentScratch
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
 import com.eignex.klause.factor.global.internals.proposeRandomSwaps
 import com.eignex.klause.factor.global.internals.reginTryAugment
@@ -190,10 +191,9 @@ internal class AllDifferentInvariant(
         }
         val matchVar = IntArray(m) { -1 }
         val matchVal = IntArray(values.size) { -1 }
-        val visited = BooleanArray(values.size)
+        val scratch = ReginAugmentScratch(m, values.size)
         for (k in 0 until m) {
-            visited.fill(false)
-            reginTryAugment(k, valuesPerVar, matchVar, matchVal, visited)
+            reginTryAugment(k, valuesPerVar, matchVar, matchVal, scratch, scratch.nextStamp())
         }
         for (k in 0 until m) {
             val v = freeVars[k]
