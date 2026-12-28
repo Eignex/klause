@@ -8,8 +8,8 @@ import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.completeShares
 import com.eignex.klause.portfolio.family
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
+import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.open.NonlinearIntegerTheoryParams
@@ -88,11 +88,9 @@ internal class NonlinearIntegerPortfolio(
             PortfolioInvocationPolicy(shares = completeShares(it, 0.75))
         }
         val result = invocation.use { it.solve(scope.polynomial) }
-        val published = when (result) {
-            is SolveResult.Sat -> OpenTheoryResult.Sat(nonlinearIntegerAssignment(result.assignment), result.stats)
-            is SolveResult.Unsat -> OpenTheoryResult.Unsat(result.stats)
-            is SolveResult.Unknown -> OpenTheoryResult.Unknown(if (polynomial.timeout()) TerminationReason.Timeout
-            else if (polynomial.cancellation()) TerminationReason.Cancelled else result.reason, result.stats)
+        val published = result.openResult(::nonlinearIntegerAssignment) { reason ->
+            if (polynomial.timeout()) TerminationReason.Timeout
+            else if (polynomial.cancellation()) TerminationReason.Cancelled else reason
         }
         return PolynomialTheoryExecution(published, scope.polynomialStats, workers.firstNotNullOfOrNull { it.resource })
     }

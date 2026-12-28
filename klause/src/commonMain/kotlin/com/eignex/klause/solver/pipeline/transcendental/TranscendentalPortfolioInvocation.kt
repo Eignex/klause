@@ -8,12 +8,11 @@ import com.eignex.klause.portfolio.PortfolioInvocationPolicy
 import com.eignex.klause.portfolio.SourceWorkerBinding
 import com.eignex.klause.portfolio.completeShares
 import com.eignex.klause.portfolio.family
-import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Assumptions
+import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.ModelIdentity
-import com.eignex.klause.solver.open.OpenTheoryResult
 import com.eignex.klause.solver.open.TranscendentalAssignment
 import com.eignex.klause.solver.open.TranscendentalTheoryExecution
 import com.eignex.klause.solver.open.TranscendentalTheoryParams
@@ -107,27 +106,20 @@ internal class TranscendentalPortfolioInvocation(
                 .bindInvocation(binding, scope),
         ) { PortfolioInvocationPolicy(shares = completeShares(it, 0.75)) }
         val result = invocation.use { it.solve(scope) }
-        val published = when (result) {
-            is SolveResult.Sat -> OpenTheoryResult.Sat(TranscendentalAssignment(result.assignment), result.stats)
+        val published = result.openResult(::TranscendentalAssignment) {
+            when {
+                params.timeout() -> TerminationReason.Timeout
 
-            is SolveResult.Unsat -> OpenTheoryResult.Unsat(result.stats)
+                params.cancellation() -> TerminationReason.Cancelled
 
-            is SolveResult.Unknown -> OpenTheoryResult.Unknown(
-                when {
-                    params.timeout() -> TerminationReason.Timeout
+                (engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.MIXED) &&
+                    params.strategy.backtrack.cancellation() -> TerminationReason.Cancelled
 
-                    params.cancellation() -> TerminationReason.Cancelled
+                engine in setOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS, FiniteEngine.MIXED) &&
+                    params.strategy.localSearch.cancellation() -> TerminationReason.Cancelled
 
-                    (engine == FiniteEngine.BACKTRACK || engine == FiniteEngine.MIXED) &&
-                        params.strategy.backtrack.cancellation() -> TerminationReason.Cancelled
-
-                    engine in setOf(FiniteEngine.LOCAL_SEARCH, FiniteEngine.ALNS, FiniteEngine.MIXED) &&
-                        params.strategy.localSearch.cancellation() -> TerminationReason.Cancelled
-
-                    else -> TerminationReason.BudgetExhausted
-                },
-                result.stats,
-            )
+                else -> TerminationReason.BudgetExhausted
+            }
         }
         return TranscendentalTheoryExecution(published, scope.spent, workers.any { it.representationDeclined })
     }

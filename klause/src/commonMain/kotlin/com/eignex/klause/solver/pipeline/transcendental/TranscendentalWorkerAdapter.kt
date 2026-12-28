@@ -18,6 +18,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.finiteIntegers
 import com.eignex.klause.solver.execution.TheoryTraversal
+import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
@@ -131,11 +132,7 @@ internal class TranscendentalWorkerAdapter(
         check(!closed) { "transcendental worker is closed" }
         val result = finiteCompletion?.solve(engine)?.let {
             strategyStats = it.stats
-            when (it) {
-                is SolveResult.Sat -> OpenTheoryResult.Sat(TranscendentalAssignment(it.assignment), it.stats)
-                is SolveResult.Unsat -> OpenTheoryResult.Unsat(it.stats)
-                is SolveResult.Unknown -> OpenTheoryResult.Unknown(it.reason, it.stats)
-            }
+            it.openResult(::TranscendentalAssignment)
         } ?: when (engine) {
             FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> search()
             FiniteEngine.LOCAL_SEARCH -> walk(false)
@@ -322,11 +319,8 @@ internal class TranscendentalWorkerAdapter(
     }
 
     private fun search(): OpenTheoryResult = completeHandle().use { handle ->
-        when (val result = requireNotNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1))) {
-            is SolveResult.Sat -> OpenTheoryResult.Sat(TranscendentalAssignment(result.assignment), result.stats)
-            is SolveResult.Unsat -> OpenTheoryResult.Unsat(result.stats)
-            is SolveResult.Unknown -> OpenTheoryResult.Unknown(result.reason, result.stats)
-        }
+        requireNotNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1))
+            .openResult(::TranscendentalAssignment)
     }
 
     private fun neighborhood(adaptive: Boolean): ExactNeighborhood {
