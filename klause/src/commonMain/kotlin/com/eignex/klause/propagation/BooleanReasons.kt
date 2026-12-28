@@ -16,9 +16,11 @@ internal class BooleanReasons private constructor(
     private var nativePositions: PagedPropagationInts? = null,
     private val rootFactors: RootBoolReasons? = null,
     private val positionPromotion: ContiguousColumnPromotion? = null,
+    private val binaryAntecedents: IntArray? = null,
 ) {
     internal val denseLevels: IntArray? get() = levels
     internal val denseFactors: IntArray? get() = factors
+    internal val denseBinaryAntecedents: IntArray? get() = binaryAntecedents
     internal var tracksPositions: Boolean = positions != null || nativePositions != null
         private set
     internal var hasPremises: Boolean = false
@@ -127,9 +129,14 @@ internal class BooleanReasons private constructor(
         return premises?.get(variable) ?: nativePremises?.get(variable)
     }
 
+    fun recordBinaryAntecedent(variable: Int, literal: Int) {
+        binaryAntecedents?.set(variable, literal)
+    }
+
     fun record(variable: Int, level: Int, factor: Int, antecedents: IntArray?) {
         levels?.set(variable, level) ?: nativeLevels?.set(variable, level)
         factors?.set(variable, factor) ?: nativeFactors?.set(variable, factor)
+        binaryAntecedents?.set(variable, -1)
         rootFactors?.set(variable, factor)
         if (antecedents != null) {
             hasPremises = true
@@ -142,6 +149,7 @@ internal class BooleanReasons private constructor(
     fun clear(variable: Int) {
         levels?.set(variable, -1) ?: nativeLevels?.set(variable, -1)
         factors?.set(variable, -1) ?: nativeFactors?.set(variable, -1)
+        binaryAntecedents?.set(variable, -1)
         // Dense positions are read only for live pins. Reset paged entries to release empty pages.
         if (tracksPositions) {
             positions?.set(variable, 0) ?: nativePositions?.set(variable, 0)
@@ -183,6 +191,7 @@ internal class BooleanReasons private constructor(
                     positions = if (trackPositions) IntArray(size) else null,
                     nativePremises = NativeBoolAntecedents(size, promotion),
                     positionPromotion = promotion,
+                    binaryAntecedents = IntArray(size) { -1 },
                 )
                 native -> BooleanReasons(
                     assignments,

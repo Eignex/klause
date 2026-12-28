@@ -195,6 +195,7 @@ private fun PropagationState.replayPureBoolNativeUndo(
     val truth = checkNotNull(assignments.denseTruth)
     val levels = checkNotNull(booleanReasons.denseLevels)
     val factors = checkNotNull(booleanReasons.denseFactors)
+    val binAnts = booleanReasons.denseBinaryAntecedents
     val phaseSink = flatBoolPhaseSink
     val baseCount = baseFactorCount
     val reasons = booleanReasons
@@ -216,6 +217,7 @@ private fun PropagationState.replayPureBoolNativeUndo(
         }
         levels[v] = -1
         factors[v] = -1
+        binAnts?.set(v, -1)
         if (clearPremises) reasons.clearPremiseAt(v)
         if (clearPositions) reasons.clearPositionAt(v)
         unassigned?.onVariable(v)

@@ -116,6 +116,26 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     // Current-level literals join the frontier; lower-level ones go straight to the clause.
     override fun resolve(reason: IntArray, currentLevel: Int) = resolveSlice(reason, 0, reason.size, currentLevel)
 
+    internal fun resolvePureBoolLiteral(lit: Int, currentLevel: Int) {
+        val v = Lit.variable(lit)
+        val states = varState
+        if (states[v] != STATE_UNSEEN) return
+        val reasons = state.booleanReasons
+        val denseLevels = reasons.denseLevels
+        val lvl = denseLevels?.get(v) ?: reasons.levelAt(v)
+        if (lvl <= state.bindingTop) return
+        bumpBoolVars.add(v)
+        if (lvl == currentLevel) {
+            states[v] = STATE_FRONTIER
+            currentLevelCount++
+        } else {
+            states[v] = STATE_CLOSED
+            val denseTruth = state.assignments.denseTruth
+            val truth = if (denseTruth != null) denseTruth[v] == 2.toByte() else state.boolValueAt(v)
+            learned.add(Lit.make(v, !truth))
+        }
+    }
+
     internal fun resolvePureBoolSlice(data: IntArray, start: Int, end: Int, currentLevel: Int) {
         val reasons = state.booleanReasons
         val denseLevels = reasons.denseLevels
@@ -251,7 +271,7 @@ internal class ClauseResolvent(private val state: PropagationState, private val 
     }
 
     private fun minimizedLearned(clause: IntArrayList, currentLevel: Int): ConflictAnalyzer.AnalysisResult.Learned {
-        val denseLevels = if (state.problem.numIntVars == 0) state.booleanReasons.denseLevels else null
+        val denseLevels = graph.denseLevels
         // Protect the clause's own highest level rather than only `currentLevel`: when every literal sits below
         // `currentLevel`, that highest literal is the asserting one and must survive minimization.
         var highest = 0

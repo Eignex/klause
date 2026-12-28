@@ -580,6 +580,9 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         clauseResolvent.resolvePureBoolSlice(data, start, end, currentLevel)
         val pinOrder = state.boolPinOrder
         val varState = clauseResolvent.varState
+        val binAnts = booleanReasons.denseBinaryAntecedents
+        val denseFactors = booleanReasons.denseFactors
+        val baseCount = state.problem.numFactors
         var cursor = pinOrder.size - 1
         while (true) {
             var pivotPos = -1
@@ -595,6 +598,15 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
                 clauseResolvent.resolveOut(pivot)
                 clauseResolvent.addAsserting(pivot)
                 return clauseResolvent.finalizeResult(currentLevel)
+            }
+            val binAnt = binAnts?.get(pivot) ?: -1
+            if (binAnt >= 0) {
+                cursor = pivotPos - 1
+                clauseResolvent.resolveOut(pivot)
+                val fid = if (denseFactors != null) denseFactors[pivot] else booleanReasons.factorAt(pivot)
+                if (fid >= baseCount) state.noteLearnedUse(fid)
+                clauseResolvent.resolvePureBoolLiteral(binAnt, currentLevel)
+                continue
             }
             if (reasonSliceOfNativeBool(pivot, native, pivotSlice)) {
                 cursor = pivotPos - 1
@@ -864,6 +876,12 @@ internal class ConflictAnalyzer internal constructor(private val state: Propagat
         out.end = ant.size
         return true
     }
+
+    override val denseLevels: IntArray?
+        get() = if (state.problem.numIntVars == 0) booleanReasons.denseLevels else null
+
+    override val denseBinaryAntecedents: IntArray?
+        get() = if (state.problem.numIntVars == 0) booleanReasons.denseBinaryAntecedents else null
 
     override fun levelOf(v: Int): Int {
         val numBoolVars = state.problem.numBoolVars
