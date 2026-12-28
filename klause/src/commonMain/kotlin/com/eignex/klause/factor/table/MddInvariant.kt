@@ -75,10 +75,11 @@ internal class MddInvariant(
     }
 
     override fun initializeSteps(state: LocalSearchState, factorId: Int): Sequence<Unit> = sequence {
-        val st = buildState { fresh, layer, forward -> updateLayerSteps(state, fresh, layer, forward) }
-        refreshDistanceSteps(st)
-        refreshCostRangeSteps(state, st)
-        refreshCostGapSteps(state, st)
+        val batch = StepBatch()
+        val st = buildState { fresh, layer, forward -> updateLayerSteps(state, fresh, layer, forward, batch) }
+        refreshDistanceSteps(st, batch)
+        refreshCostRangeSteps(state, st, batch)
+        refreshCostGapSteps(state, st, batch)
         state.refPayload[factorId] = st
         state.factorDegree[factorId] = violationDegree(state, factorId)
     }
@@ -211,38 +212,43 @@ internal class MddInvariant(
         val positions = positionsByVar[intVar]
         if (positions == null && intVar != cost) return@sequence
         val st = state.refPayload[factorId] as MddLsState
+        val batch = StepBatch()
         if (positions != null) {
-            sweepChanged(positions) { layer, forward -> updateLayerSteps(state, st, layer, forward) }
-            refreshDistanceSteps(st)
-            refreshCostRangeSteps(state, st)
+            sweepChanged(positions) { layer, forward -> updateLayerSteps(state, st, layer, forward, batch) }
+            refreshDistanceSteps(st, batch)
+            refreshCostRangeSteps(state, st, batch)
         }
-        refreshCostGapSteps(state, st)
+        refreshCostGapSteps(state, st, batch)
     }
 
-    // The stepped forms run the same kernels and yield once per batch. Each is a function of its own to keep the
-    // sequence bodies within the size the JIT compiles.
+    // The stepped forms run the same kernels and yield once per batch. A batch spans the whole update, so a deep diagram
+    // of small layers yields too. Each is a function of its own to keep the sequence bodies within the size the JIT
+    // compiles.
     private suspend fun SequenceScope<Unit>.updateLayerSteps(
         state: LocalSearchState,
         st: MddLsState,
         layer: Int,
         forward: Boolean,
-    ): Boolean {
-        val batch = StepBatch()
-        return updateLayer(state, st, layer, forward) { if (batch.isFull()) yield(Unit) }
-    }
+        batch: StepBatch,
+    ): Boolean = updateLayer(state, st, layer, forward) { if (batch.isFull()) yield(Unit) }
 
-    private suspend fun SequenceScope<Unit>.refreshDistanceSteps(st: MddLsState) {
-        val batch = StepBatch()
+    private suspend fun SequenceScope<Unit>.refreshDistanceSteps(st: MddLsState, batch: StepBatch) {
         st.distance = acceptingDistance(st.forward[seq.size]) { if (batch.isFull()) yield(Unit) }
     }
 
-    private suspend fun SequenceScope<Unit>.refreshCostRangeSteps(state: LocalSearchState, st: MddLsState) {
-        val batch = StepBatch()
+    private suspend fun SequenceScope<Unit>.refreshCostRangeSteps(
+        state: LocalSearchState,
+        st: MddLsState,
+        batch: StepBatch,
+    ) {
         st.costRange = currentCostRange(state, st) { if (batch.isFull()) yield(Unit) }
     }
 
-    private suspend fun SequenceScope<Unit>.refreshCostGapSteps(state: LocalSearchState, st: MddLsState) {
-        val batch = StepBatch()
+    private suspend fun SequenceScope<Unit>.refreshCostGapSteps(
+        state: LocalSearchState,
+        st: MddLsState,
+        batch: StepBatch,
+    ) {
         st.costGap = currentCostGap(state, st) { if (batch.isFull()) yield(Unit) }
     }
 
