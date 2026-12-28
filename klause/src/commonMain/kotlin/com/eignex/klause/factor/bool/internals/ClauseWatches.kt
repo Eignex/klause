@@ -4,14 +4,11 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.propagation.PropagationState
 
-internal fun litFalseInPropState(state: PropagationState, literals: IntArray, idx: Int): Boolean =
-    state.litFalse(literals[idx])
-
 // -1 when every other literal is false.
 internal fun findNonFalseLitExcept(state: PropagationState, literals: IntArray, excludeA: Int, excludeB: Int): Int {
     for (i in literals.indices) {
         if (i == excludeA || i == excludeB) continue
-        if (!litFalseInPropState(state, literals, i)) return i
+        if (!state.litFalse(literals[i])) return i
     }
     return -1
 }
@@ -46,25 +43,9 @@ internal fun wasLitTrueInLsState(state: LocalSearchState, literals: IntArray, id
     return Lit.evaluate(lit, pre)
 }
 
-internal fun anyOtherLitTrue(state: LocalSearchState, literals: IntArray, excludeIdx: Int): Boolean {
-    for (i in literals.indices) {
-        if (i == excludeIdx) continue
-        if (litTrueInLsState(state, literals, i)) return true
-    }
-    return false
-}
-
-internal fun findTrueLitExcept(state: LocalSearchState, literals: IntArray, exclude1: Int, exclude2: Int): Int {
+internal fun findTrueLitExcept(state: LocalSearchState, literals: IntArray, exclude1: Int, exclude2: Int = -1): Int {
     for (i in literals.indices) {
         if (i == exclude1 || i == exclude2) continue
-        if (litTrueInLsState(state, literals, i)) return i
-    }
-    return -1
-}
-
-internal fun findTrueLitExceptIndex(state: LocalSearchState, literals: IntArray, excludeIdx: Int): Int {
-    for (i in literals.indices) {
-        if (i == excludeIdx) continue
         if (litTrueInLsState(state, literals, i)) return i
     }
     return -1
