@@ -268,7 +268,7 @@ internal class NativeSatState(
     }
 
     // Live postings keep their order, so the sweep that follows meets them as it would without the retired ones.
-    private fun dropRetiredPostings(lit: Int) {
+    private fun dropRetiredPostings(lit: Int): Int {
         var write = 0
         for (read in 0 until watches.size(lit)) {
             state.work++
@@ -288,6 +288,7 @@ internal class NativeSatState(
             watchCleanupIndex = 0
             watchCleanupScan = 0
         }
+        return write
     }
 
     private fun flagRetiredPostings(index: Int) {
@@ -1244,16 +1245,16 @@ internal class NativeSatState(
 
     // Returns false on conflict.
     private fun propagateFalse(falseLit: Int, truthPage: ByteArray?): Boolean {
-        val cleaned = watches.holdsRetired(falseLit)
-        if (cleaned) dropRetiredPostings(falseLit)
-        val flat = watches.borrowContiguous(falseLit)
         val sourceStart = watches.sourceStart(falseLit)
         val sourceCapacity = watches.sourceCapacity(falseLit, sourceStart)
+        val size = watches.sizeForScan(falseLit, sourceCapacity)
+        val cleaned = size < 0
+        val initialSize = if (cleaned) dropRetiredPostings(falseLit) else size
+        val flat = watches.borrowContiguous(falseLit)
         // Posting and truth reads are charged once per exit instead of one ledger write each.
         var work = 0L
         // A replacement is non-false, so moving a watch can only shrink this literal's list.
-        var listSize = watches.size(falseLit, sourceCapacity)
-        val initialSize = listSize
+        var listSize = initialSize
         var wi = 0
         val falseLitLevel = reasons.levelAt(Lit.variable(falseLit))
         while (wi < listSize) {
