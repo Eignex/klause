@@ -513,6 +513,43 @@ class NonlinearIntegerTheoryRequestTest {
         }
     }
 
+    @Test
+    fun `remainder disequality and half bounded bilinear envelopes should refute at the root node`() {
+        val parityMod = integerModel(
+            "(declare-const b Int) (declare-const p Int) (declare-const d Int) " +
+                "(assert (and (= (mod p 2) 0) (not (= (mod d 2) 0)) (= (* b p) d)))",
+        )
+        val halfBoundedBilinear = integerModel(
+            "(declare-const c Int) (declare-const y Int) (declare-const l0 Int) (declare-const l3 Int) " +
+                "(declare-const l4 Int) " +
+                "(assert (and (>= y 1) (<= (+ c y) 0) (>= l0 0) (>= l3 0) (>= l4 0) " +
+                "(= (+ (- l0) (- l3) l4) 0) (> (+ l3 (* c l4) (- 1)) 0)))",
+        )
+        for (source in listOf(parityMod, halfBoundedBilinear)) {
+            val execution = OpenTheoryPipeline.execute(
+                source.pipelineRequest(),
+                NonlinearIntegerTheoryParams(maximumCandidates = 1L, nodeBudget = NodeBudget(1L)),
+                engine = FiniteEngine.BACKTRACK,
+            )
+
+            assertIs<OpenTheoryResult.Unsat>(execution.result)
+        }
+    }
+
+    @Test
+    fun `cad work cutoff should enumerate small span ternary nonlinear integers cleanly`() {
+        val ternaryUnsat = integerModel(
+            "(declare-const w Int) (declare-const c Int) (declare-const y Int) " +
+                "(declare-const l0 Int) (declare-const l3 Int) (declare-const l4 Int) " +
+                "(assert (and (>= w (- 1)) (<= w 1) (>= y 1) (<= (+ c (* w y)) 0) " +
+                "(>= l0 0) (>= l3 0) (>= l4 0) (= (+ (- l0) (- l3) (* w l4)) 0) " +
+                "(> (+ l3 (* c l4) (- 1)) 0)))",
+        )
+        branchAndBound(ternaryUnsat, maxNodes = 64L, initialCadWorkBudget = 16L).use { bnb ->
+            assertIs<SolveResult.Unsat>(bnb.finishWithin(slices = 1_000))
+        }
+    }
+
     private fun integerModel(script: String): NonlinearIntegerProblem =
         SmtLibPolynomial.parse(script).integerSource()
 

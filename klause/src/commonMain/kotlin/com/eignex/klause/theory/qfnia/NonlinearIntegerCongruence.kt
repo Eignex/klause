@@ -42,6 +42,7 @@ private class IntRangeConstraint(
     val terms: List<Pair<Monomial, BigInt>>,
     val lower: BigInt,
     val upper: BigInt,
+    val excluded: Set<BigInt> = emptySet(),
 )
 
 private class ModTerm(val vars: IntArray, val exps: IntArray, val coeff: Int)
@@ -79,9 +80,9 @@ internal fun prepareIntegerCongruenceRefutation(
     }
     val equations = ArrayList<IntEquation>()
     val bounds = LinkedHashMap<CanonicalExpression, Pair<BigInt?, BigInt?>>()
+    val forbidden = HashMap<CanonicalExpression, MutableSet<BigInt>>()
     for (atom in atoms) {
         arithmetic.step()
-        if (atom.relation == PolynomialRelation.NE) continue
         if (!isPureInteger(atom.polynomial, integerCoordinates, arithmetic)) continue
         val (constant, nonConst) = clearDenominators(atom.polynomial, arithmetic)
         if (nonConst.isEmpty()) {
@@ -91,7 +92,7 @@ internal fun prepareIntegerCongruenceRefutation(
                 PolynomialRelation.GT -> constant.signum() <= 0
                 PolynomialRelation.LE -> constant.signum() > 0
                 PolynomialRelation.LT -> constant.signum() >= 0
-                PolynomialRelation.NE -> false
+                PolynomialRelation.NE -> constant.isZero()
             }
             if (violated) {
                 arithmetic.step()
@@ -104,6 +105,20 @@ internal fun prepareIntegerCongruenceRefutation(
         for ((_, coeff) in nonConst) {
             arithmetic.step()
             content = content.gcd(coeff.abs())
+        }
+        if (atom.relation == PolynomialRelation.NE) {
+            if (content > BIG_ONE && !constant.remainderOf(content).isZero()) continue
+            val leadSign = nonConst.last().second.signum()
+            val canonicalTerms = nonConst.map { (m, c) ->
+                arithmetic.step()
+                val scaled = if (content > BIG_ONE) c / content else c
+                m to if (leadSign < 0) -scaled else scaled
+            }
+            val reducedConst = if (content > BIG_ONE) constant / content else constant
+            val forbiddenVal = if (leadSign < 0) reducedConst else -reducedConst
+            forbidden.getOrPut(CanonicalExpression(canonicalTerms)) { HashSet() }.add(forbiddenVal)
+            yield(null)
+            continue
         }
         if (atom.relation == PolynomialRelation.EQ) {
             if (content > BIG_ONE && !constant.remainderOf(content).isZero()) {
@@ -118,7 +133,24 @@ internal fun prepareIntegerCongruenceRefutation(
                     m to (c / content)
                 }
             } else nonConst
-            equations.add(IntEquation(dividedConstant, dividedTerms))
+            val leadSign = dividedTerms.last().second.signum()
+            val canonicalTerms = if (leadSign < 0) {
+                dividedTerms.map { (m, c) ->
+                    arithmetic.step()
+                    m to -c
+                }
+            } else dividedTerms
+            val eqValue = if (leadSign < 0) dividedConstant else -dividedConstant
+            val key = CanonicalExpression(canonicalTerms)
+            val prev = bounds[key]
+            val nextLo = prev?.first?.let { if (eqValue > it) eqValue else it } ?: eqValue
+            val nextHi = prev?.second?.let { if (eqValue < it) eqValue else it } ?: eqValue
+            if (nextLo > nextHi) {
+                arithmetic.step()
+                yield(true)
+                return@sequence
+            }
+            bounds[key] = nextLo to nextHi
             yield(null)
             continue
         }
@@ -169,10 +201,52 @@ internal fun prepareIntegerCongruenceRefutation(
         bounds[key] = lo to hi
         yield(null)
     }
+    for ((expr, _) in forbidden) {
+        if (expr.terms.size == 1) {
+            val (m, c) = expr.terms[0]
+            if (c == BIG_ONE && m.variableCount == 1 && m.degreeAt(0) == 1) {
+                val coord = m.variableAt(0)
+                val cLo = condition.lower[coord]?.ceilInteger()
+                val cHi = condition.upper[coord]?.floorInteger()
+                if (cLo != null || cHi != null) {
+                    val prev = bounds[expr]
+                    val pLo = prev?.first
+                    val pHi = prev?.second
+                    val nextLo = when {
+                        pLo == null -> cLo
+                        cLo == null -> pLo
+                        cLo > pLo -> cLo
+                        else -> pLo
+                    }
+                    val nextHi = when {
+                        pHi == null -> cHi
+                        cHi == null -> pHi
+                        cHi < pHi -> cHi
+                        else -> pHi
+                    }
+                    bounds[expr] = nextLo to nextHi
+                }
+            }
+        }
+    }
     val ranges = ArrayList<IntRangeConstraint>()
     for ((expr, pair) in bounds) {
         arithmetic.step()
-        val (lo, hi) = pair
+        var lo = pair.first
+        var hi = pair.second
+        val excl = forbidden[expr]
+        if (excl != null) {
+            while (lo != null && lo in excl) {
+                arithmetic.step()
+                lo += BIG_ONE
+                if (hi != null && lo > hi) break
+            }
+            while (hi != null && hi in excl) {
+                arithmetic.step()
+                hi -= BIG_ONE
+                if (lo != null && lo > hi) break
+            }
+        }
         if (lo != null && hi != null) {
             if (lo > hi) {
                 arithmetic.step()
@@ -182,7 +256,7 @@ internal fun prepareIntegerCongruenceRefutation(
             if (lo == hi) {
                 equations.add(IntEquation(-lo, expr.terms))
             } else if (hi - lo < MAX_MODULUS) {
-                ranges.add(IntRangeConstraint(expr.terms, lo, hi))
+                ranges.add(IntRangeConstraint(expr.terms, lo, hi, excl ?: emptySet()))
             }
         }
     }
@@ -493,9 +567,12 @@ private fun prepareModSystem(
         val widthInt = width.toLongExact().toInt()
         val startMod = modInt(range.lower, m, bigM)
         var allowed = 0L
+        val excluded = range.excluded
         for (offset in 0..widthInt) {
+            if (excluded.isNotEmpty() && (range.lower + bigIntOf(offset)) in excluded) continue
             allowed = allowed or (1L shl ((startMod + offset) % m))
         }
+        if (allowed == 0L) return null
         if (allowed == allMask) continue
         val constraint = buildConstraint(range.terms, allowed)
         if (constraint == null) {

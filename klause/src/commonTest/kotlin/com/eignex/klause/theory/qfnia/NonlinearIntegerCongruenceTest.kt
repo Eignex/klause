@@ -83,6 +83,27 @@ class NonlinearIntegerCongruenceTest {
     }
 
     @Test
+    fun `bounded disequalities should force parity and refute modular contradictions`() {
+        val cases = listOf(
+            "(declare-const b Int) (declare-const p Int) (declare-const d Int) " +
+                "(declare-const qp Int) (declare-const qd Int) (declare-const rd Int) " +
+                "(assert (and (= p (* 2 qp)) (= d (+ (* 2 qd) rd)) (>= rd 0) (<= rd 1) " +
+                "(not (= rd 0)) (= (* b p) d)))",
+            "(declare-const x Int) (declare-const y Int) (declare-const z Int) " +
+                "(assert (and (>= (+ (* 2 x) y) 0) (<= (+ (* 2 x) y) 1) " +
+                "(not (= (+ (* 2 x) y) 0)) (= y (* 2 z))))",
+        )
+        for (smt in cases) {
+            assertTrue(refutes(smt), smt)
+        }
+        val sat = "(declare-const b Int) (declare-const p Int) (declare-const d Int) " +
+            "(declare-const qp Int) (declare-const qd Int) (declare-const rd Int) " +
+            "(assert (and (= p (+ (* 2 qp) 1)) (= d (+ (* 2 qd) rd)) (>= rd 0) (<= rd 1) " +
+            "(not (= rd 0)) (= (* b p) d)))"
+        assertFalse(refutes(sat))
+    }
+
+    @Test
     fun `conditioned integer windows should restrict modular domains soundly`() {
         val smt = "(declare-const x Int) (declare-const y Int) (declare-const r Int) " +
             "(assert (= (- (* x x) (* 4 y) (* 2 r)) 2))"

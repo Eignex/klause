@@ -180,6 +180,33 @@ class NonlinearIntegerRefutationTest {
         assertEquals(bigIntOf(999), result.upper[1])
     }
 
+    @Test
+    fun `pure integer disequalities should tighten endpoints and refute zero contradictions`() {
+        val remainder = refute("(declare-const r Int) (assert (and (>= r 0) (<= r 1) (not (= r 0))))")
+        assertFalse(remainder.infeasible)
+        assertEquals(bigIntOf(1), remainder.lower[0])
+        assertEquals(bigIntOf(1), remainder.upper[0])
+
+        val product = refute(
+            "(declare-const x Int) (declare-const y Int) (assert (and (>= x 0) (>= y 0) (not (= (* x y) 0))))",
+        )
+        assertFalse(product.infeasible)
+        assertEquals(bigIntOf(1), product.lower[0])
+        assertEquals(bigIntOf(1), product.lower[1])
+
+        val square = refute("(declare-const x Int) (assert (and (>= x (- 1)) (<= x 1) (not (= (* x x) 1))))")
+        assertFalse(square.infeasible)
+        assertEquals(bigIntOf(0), square.lower[0])
+        assertEquals(bigIntOf(0), square.upper[0])
+
+        val unsatCases = listOf(
+            "(declare-const x Int) (assert (and (= x 3) (not (= x 3))))",
+            "(declare-const x Int) (declare-const y Int) (assert (and (= x 2) (= y 2) (not (= (- x y) 0))))",
+            "(declare-const x Int) (assert (and (>= x 0) (<= x 1) (not (= x 0)) (not (= x 1))))",
+        )
+        assertEquals(emptyList(), unsatCases.filterNot { refute(it).infeasible })
+    }
+
     private fun refute(
         smt: String,
         condition: PolynomialCondition = PolynomialCondition(),

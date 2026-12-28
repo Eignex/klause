@@ -77,11 +77,13 @@ import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_TWO
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
+import com.eignex.util.numbers.bigIntOf
 import com.eignex.util.numbers.compareTo
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.fitsLong
 import com.eignex.util.numbers.minus
 import com.eignex.util.numbers.plus
+import com.eignex.util.numbers.saturatedAdd
 import com.eignex.util.numbers.saturatedMul
 import com.eignex.util.numbers.signum
 import com.eignex.util.numbers.toLongExact
@@ -1013,30 +1015,49 @@ private class NonlinearIntegerBnbAdapter(
                     }
                 }
             }
-            val nextBudget = saturatedMul(state.cadWorkBudget, NONLINEAR_NODE_CAD_WORK_GROWTH)
+            val nextFiniteBudget = saturatedAdd(
+                state.cadWorkBudget,
+                (state.cadWorkBudget ushr NONLINEAR_NODE_CAD_FINITE_GROWTH_SHIFT).coerceAtLeast(1L),
+            )
+            val nextOpenBudget = saturatedMul(state.cadWorkBudget, NONLINEAR_NODE_CAD_WORK_GROWTH)
             val nextCutoffs = state.cadCutoffCount + 1
 
-            // 1. Binary-span nonlinear integers: fixing both halves linearizes products immediately.
-            var bestBinaryCol = -1
-            var bestBinaryScore = 0
+            // 1. Small-span nonlinear integers (`span <= 2`, e.g. `{0, 1}` or `{-1, 0, 1}`): fixing every value
+            //    linearizes bilinear products across all children immediately.
+            var bestSmallCol = -1
+            var bestSmallSpan = Long.MAX_VALUE
+            var bestSmallScore = 0
             for (col in 0 until numColumns) {
                 arithmetic.step()
                 val coord = source.integerCoordinates[col]
                 val lo = state.condition.lower[coord]?.ceilInteger() ?: continue
                 val hi = state.condition.upper[coord]?.floorInteger() ?: continue
-                if (hi - lo != BIG_ONE) continue
+                if (lo >= hi) continue
+                val span = hi - lo
+                if (!span.fitsLong()) continue
+                val spanLong = span.toLongExact()
+                if (spanLong > NONLINEAR_NODE_CAD_SMALL_SPAN) continue
                 val score = nonlinearCounts.getOrDefault(coord, 0)
-                if (score > bestBinaryScore) {
-                    bestBinaryScore = score
-                    bestBinaryCol = col
+                if (score <= 0) continue
+                val better = bestSmallCol < 0 ||
+                    spanLong < bestSmallSpan ||
+                    (spanLong == bestSmallSpan && score > bestSmallScore)
+                if (better) {
+                    bestSmallCol = col
+                    bestSmallSpan = spanLong
+                    bestSmallScore = score
                 }
             }
-            if (bestBinaryCol >= 0) {
-                val coord = source.integerCoordinates[bestBinaryCol]
+            if (bestSmallCol >= 0) {
+                val coord = source.integerCoordinates[bestSmallCol]
                 val lo = requireNotNull(state.condition.lower[coord]).ceilInteger()
-                return CutoffOutcome.Split(
-                    buildCutoffIntegerSplit(state, bestBinaryCol, lo, nextBudget, nextCutoffs),
-                )
+                val hi = requireNotNull(state.condition.upper[coord]).floorInteger()
+                val branch = if (bestSmallSpan == 1L) {
+                    buildCutoffIntegerSplit(state, bestSmallCol, lo, nextFiniteBudget, nextCutoffs)
+                } else {
+                    buildSmallSpanEnumerationBranch(state, bestSmallCol, lo, hi, nextFiniteBudget, nextCutoffs)
+                }
+                return CutoffOutcome.Split(branch)
             }
 
             // 2. Unassigned Boolean variables unlock unit propagation and richer forced atoms.
@@ -1049,11 +1070,11 @@ private class NonlinearIntegerBnbAdapter(
                         val trueCond = state.condition.withBool(boolId, true)
                         val children = listOf(
                             BnbBranchChild(
-                                adapterState = NonlinearBnbNode(falseCond, nextBudget, nextCutoffs),
+                                adapterState = NonlinearBnbNode(falseCond, nextFiniteBudget, nextCutoffs),
                                 preferred = true,
                             ),
                             BnbBranchChild(
-                                adapterState = NonlinearBnbNode(trueCond, nextBudget, nextCutoffs),
+                                adapterState = NonlinearBnbNode(trueCond, nextFiniteBudget, nextCutoffs),
                                 preferred = false,
                             ),
                         )
@@ -1096,7 +1117,7 @@ private class NonlinearIntegerBnbAdapter(
                 val hi = requireNotNull(state.condition.upper[coord]).floorInteger()
                 val mid = lo + (hi - lo) / BIG_TWO
                 return CutoffOutcome.Split(
-                    buildCutoffIntegerSplit(state, bestFiniteCol, mid, nextBudget, nextCutoffs),
+                    buildCutoffIntegerSplit(state, bestFiniteCol, mid, nextFiniteBudget, nextCutoffs),
                 )
             }
 
@@ -1118,7 +1139,7 @@ private class NonlinearIntegerBnbAdapter(
                 }
             }
             if (bestSignCol >= 0) {
-                return CutoffOutcome.Split(buildSignPartitionBranch(state, bestSignCol, nextBudget, nextCutoffs))
+                return CutoffOutcome.Split(buildSignPartitionBranch(state, bestSignCol, nextOpenBudget, nextCutoffs))
             }
 
             // 5. Half-bounded strictly-signed integers: cycle across candidates so no single variable peels forever.
@@ -1143,7 +1164,7 @@ private class NonlinearIntegerBnbAdapter(
                 val splitPoint = if (lo != null) lo else requireNotNull(hi) - BIG_ONE
                 return CutoffOutcome.Split(
                     buildCutoffIntegerSplit(
-                        state, col, splitPoint, nextBudget, nextCutoffs, preferUpper = lo == null,
+                        state, col, splitPoint, nextOpenBudget, nextCutoffs, preferUpper = lo == null,
                     ),
                 )
             }
@@ -1183,6 +1204,39 @@ private class NonlinearIntegerBnbAdapter(
             source = BnbBranchSource.ADAPTER,
             column = column,
         )
+    }
+
+    @Suppress("LongParameterList")
+    private fun buildSmallSpanEnumerationBranch(
+        state: NonlinearBnbNode,
+        column: Int,
+        lo: BigInt,
+        hi: BigInt,
+        nextBudget: Long,
+        nextCutoffs: Int,
+    ): BnbBranch {
+        val coord = source.integerCoordinates[column]
+        val span = (hi - lo).toLongExact().toInt()
+        val values = ArrayList<BigInt>(span + 1)
+        val includesZero = lo.signum() <= 0 && hi.signum() >= 0
+        if (includesZero) values.add(bigIntOf(0L))
+        for (offset in 0..span) {
+            val v = lo + bigIntOf(offset.toLong())
+            if (!includesZero || v.signum() != 0) values.add(v)
+        }
+        val children = ArrayList<BnbBranchChild>(values.size)
+        for (idx in values.indices) {
+            val frac = BigFraction.of(values[idx], BIG_ONE)
+            val cond = state.condition.tightenLower(coord, frac).tightenUpper(coord, frac)
+            children.add(
+                BnbBranchChild(
+                    adapterState = NonlinearBnbNode(cond, nextBudget, nextCutoffs),
+                    preferred = idx == 0,
+                    branchColumn = column,
+                ),
+            )
+        }
+        return BnbBranch(children, BnbBranchSource.ADAPTER, column)
     }
 
     private fun buildSignPartitionBranch(
