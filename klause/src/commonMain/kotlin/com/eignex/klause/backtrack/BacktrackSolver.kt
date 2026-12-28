@@ -328,35 +328,15 @@ class BacktrackSolver internal constructor(
     override fun samples(params: BacktrackParams): Sequence<Sample> = sequence {
         var seed = params.randomSeed ?: Random.Default.nextLong()
         while (true) {
-            val perCall = params.copy(randomSeed = seed)
-            when (val r = solveOnce(perCall)) {
-                is SolveResult.Sat -> yield(r.assignment)
-                is SolveResult.Unsat -> return@sequence
-                is SolveResult.Unknown -> return@sequence
-            }
+            val outcome = CpSatisfactionTraversal(
+                problem, params.copy(randomSeed = seed), null, lpSolveContext, tuning = tuning, lpTuning = lpTuning,
+            ).use { traversal -> checkNotNull(traversal.next()) { "an unsliced traversal never pauses" } }
+            if (outcome !is SearchOutcome.Found) return@sequence
+            yield(outcome.sample.withSourceSemantics(problem.semantics))
             // Deterministic LCG advance: the same parent seed reproduces the same sample sequence.
             seed = seed * 6364136223846793005L + 1442695040888963407L
         }
     }
-
-    private fun solveOnce(params: BacktrackParams): SolveResult =
-        CpSatisfactionTraversal(
-            problem, params, null, lpSolveContext, tuning = tuning, lpTuning = lpTuning,
-        ).use { traversal ->
-            when (val outcome = checkNotNull(traversal.next()) { "an unsliced traversal never pauses" }) {
-                is SearchOutcome.Found -> SolveResult.Sat(outcome.sample)
-
-                // An undecided leaf cannot establish exhaustion of the source.
-                is SearchOutcome.Exhausted -> if (outcome.indeterminate) {
-                    SolveResult.Unknown(outcome.stopCause.terminationReason())
-                } else {
-                    SolveResult.Unsat(outcome.core)
-                }
-
-                is SearchOutcome.BudgetCapped -> SolveResult.Unknown(
-                    outcome.stopCause?.terminationReason() ?: TerminationReason.BudgetExhausted)
-            }
-        }.withSourceSemantics(problem.semantics)
 
     /**
      * Distinct models from one depth-first traversal. Given enough budget, every feasible assignment is yielded
@@ -384,15 +364,13 @@ class BacktrackSolver internal constructor(
                 onIncumbent = ResumableMinimize::releaseForSequenceYield,
             )
         } else {
-            openScoredImprovements(objective, params)
+            openImprovementStream(
+                open = { ResumableScoredMinimize(this, objective, params, pausable = false) },
+                advance = ResumableScoredMinimize::runUntilEvent,
+            )
         }
 
-    private fun openScoredImprovements(objective: Objective, params: BacktrackParams): SearchStream<MinimizeResult> =
-        openImprovementStream(
-            open = { ResumableScoredMinimize(this, objective, params, pausable = false) },
-            advance = ResumableScoredMinimize::runUntilEvent,
-        )
-
+    // `pausable = false` makes a fired cancellation terminal, as a one-shot stream requires.
     private fun <S : AutoCloseable> openImprovementStream(
         open: () -> S,
         advance: (S) -> StepEvent,
@@ -481,38 +459,7 @@ class BacktrackSolver internal constructor(
      * target structure the problem contains.
      */
     override fun improvements(objective: Objective, params: BacktrackParams): Sequence<MinimizeResult> =
-        if (objective is LinearObjective) {
-            linearImprovements(objective, params)
-        } else {
-            sequence { for (result in openScoredImprovements(objective, params)) yield(result) }
-        }
-
-    @Suppress("TooGenericExceptionCaught") // a lazy callback failure remains primary if cleanup also fails
-    private fun linearImprovements(objective: LinearObjective, params: BacktrackParams): Sequence<MinimizeResult> =
-        sequence {
-            // `pausable = false` makes a fired cancellation terminal, as a one-shot stream requires.
-            val search = ResumableMinimize(this@BacktrackSolver, objective, params, pausable = false)
-            try {
-                while (true) {
-                    when (val event = search.runUntilEvent()) {
-                        is StepEvent.Incumbent -> {
-                            search.releaseForSequenceYield()
-                            yield(event.result.withSourceSemantics(problem.semantics))
-                        }
-
-                        is StepEvent.Terminal -> {
-                            yield(event.result.withSourceSemantics(problem.semantics))
-                            break
-                        }
-
-                        StepEvent.Paused -> break // unreachable when pausable = false
-                    }
-                }
-            } catch (failure: Throwable) {
-                failure.suppressing { search.close() }
-                throw failure
-            }
-        }
+        sequence { for (result in openImprovements(objective, params)) yield(result) }
 
     /** Receiver of the `source` factories, which select this engine for an original model. */
     companion object
