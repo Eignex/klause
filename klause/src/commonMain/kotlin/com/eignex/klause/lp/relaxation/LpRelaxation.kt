@@ -154,54 +154,25 @@ internal fun LpRelaxation.withModel(
     remap: LpLayoutRemap? = null,
     objectiveConstant: Long = this.objectiveConstant,
     preparationTemplates: LpPreparationTemplates? = null,
-): LpRelaxation {
-    require(remap == null || remap.retainedColumns.size == model.n) { "column removal requires source metadata" }
-    val gates = remap?.let { gatedRows.indices.filter { index -> it.row(gatedRows[index]) >= 0 } }
-    return LpRelaxation(
-        model = reboundModel,
-        colVarId = colVarId,
-        colIsBool = colIsBool,
-        objectiveConstant = objectiveConstant,
-        intColOf = intColOf,
-        boolColOf = boolColOf,
-        circuitArcs = circuitArcs,
-        persistentEligible = persistentEligible,
-        colReq = colReq,
-        colPresentUpper = colPresentUpper,
-        colPresence = colPresence,
-        hullFactorIds = hullFactorIds,
-        colRealId = colRealId,
-        colRealSign = colRealSign,
-        gatedRows = if (gates == null) {
-            gatedRows
-        } else {
-            gates.map { requireNotNull(remap).row(gatedRows[it]) }.toIntArray()
-        },
-        gatedAux = if (gates == null) gatedAux else gates.map { gatedAux[it] }.toIntArray(),
-        gatedWhenTrue = if (gates == null) gatedWhenTrue else BooleanArray(gates.size) { gatedWhenTrue[gates[it]] },
-        sourceMap = sources,
-        rowFactorIds = if (remap != null) {
-            remap.retainedRows.map { rowFactorIds.getOrElse(it) { -1 } }.toIntArray()
-        } else if (reboundModel.m == model.m) rowFactorIds else {
-            require(reboundModel.m >= model.m) { "row removal requires a metadata remap" }
-            IntArray(reboundModel.m) { rowFactorIds.getOrElse(it) { -1 } }
-        },
-        realUpperRows = if (remap == null) realUpperRows else realUpperRows.mapNotNull { (row, variable) ->
-            remap.row(row).takeIf { it >= 0 }?.let { it to variable }
-        }.toMap(),
-        preparationTemplates = preparationTemplates,
-    )
-}
+): LpRelaxation = rebound(reboundModel, sources, listOfNotNull(remap), objectiveConstant, preparationTemplates)
 
 internal fun LpRelaxation.withCompactedModel(
     reboundModel: LpModel,
     remaps: List<LpLayoutRemap>,
     sources: CutSourceMap? = sourceMap?.withBounds(reboundModel),
+): LpRelaxation = rebound(reboundModel, sources, remaps, objectiveConstant, preparationTemplates = null)
+
+private fun LpRelaxation.rebound(
+    reboundModel: LpModel,
+    sources: CutSourceMap?,
+    remaps: List<LpLayoutRemap>,
+    objectiveConstant: Long,
+    preparationTemplates: LpPreparationTemplates?,
 ): LpRelaxation {
-    if (remaps.isEmpty()) return withModel(reboundModel, sources = sources)
     var curGatedRows = gatedRows
     var curGatedAux = gatedAux
     var curGatedWhenTrue = gatedWhenTrue
+    var rowCount = model.m
     var curRowFactorIds = rowFactorIds
     var curRealUpperRows = realUpperRows
     for (remap in remaps) {
@@ -210,15 +181,16 @@ internal fun LpRelaxation.withCompactedModel(
         curGatedRows = gates.map { remap.row(curGatedRows[it]) }.toIntArray()
         curGatedAux = gates.map { curGatedAux[it] }.toIntArray()
         curGatedWhenTrue = BooleanArray(gates.size) { curGatedWhenTrue[gates[it]] }
-        curRowFactorIds = IntArray(remap.retainedRows.size) { index ->
+        rowCount = remap.retainedRows.size
+        curRowFactorIds = IntArray(rowCount) { index ->
             curRowFactorIds.getOrElse(remap.retainedRows[index]) { -1 }
         }
         curRealUpperRows = curRealUpperRows.mapNotNull { (row, variable) ->
             remap.row(row).takeIf { it >= 0 }?.let { it to variable }
         }.toMap()
     }
-    require(reboundModel.m >= curRowFactorIds.size) { "row removal requires a metadata remap" }
-    val finalRowFactorIds = if (reboundModel.m == curRowFactorIds.size) {
+    require(reboundModel.m >= rowCount) { "row removal requires a metadata remap" }
+    val finalRowFactorIds = if (reboundModel.m == rowCount) {
         curRowFactorIds
     } else {
         IntArray(reboundModel.m) { curRowFactorIds.getOrElse(it) { -1 } }
@@ -244,7 +216,7 @@ internal fun LpRelaxation.withCompactedModel(
         sourceMap = sources,
         rowFactorIds = finalRowFactorIds,
         realUpperRows = curRealUpperRows,
-        preparationTemplates = null,
+        preparationTemplates = preparationTemplates,
     )
 }
 
