@@ -487,36 +487,41 @@ class SearchSession(
     fun push(decision: SearchDecision): ComponentResult {
         checkBindingCurrent()
         lastPushCreatedLevel = false
-        return recordAndDispatch(decision, source = null)
+        return recordAndDispatch(decision)
     }
 
     internal fun lastPushCreatedLevel(): Boolean = lastPushCreatedLevel
 
-    private fun recordAndDispatch(decision: SearchDecision, source: SearchComponent?): ComponentResult {
+    private fun recordAndDispatch(decision: SearchDecision): ComponentResult {
         conflictResolver = null
         conflictOwner = null
+        if (decision !is SearchDecision.Bool) return recordNonBoolean(decision)
+        if (!acceptsLiteral(decision.literal)) return ComponentResult.Indeterminate
+        val variable = decision.literal ushr 1
+        val value = if (decision.literal and 1 == 0) TRUE else FALSE
+        when (trail.rawBoolValue(variable)) {
+            value -> return ComponentResult.Consistent
+            UNASSIGNED -> Unit
+            else -> return ComponentResult.Conflict()
+        }
+        enterDecision(decision)
+        assignBool(variable, value, source = null)
+        return dispatch(decision)
+    }
+
+    private fun recordNonBoolean(decision: SearchDecision): ComponentResult {
         if (atoms != null) {
             val bound = SearchIntegerBound.of(decision)
             if (bound != null) {
                 if (cancelled()) return ComponentResult.Indeterminate
                 val atom = registerAtom(bound, bound.complement())
-                if (atom != null) return recordAndDispatch(SearchDecision.Theory(atom.positive), source)
+                if (atom != null) return recordAndDispatch(SearchDecision.Theory(atom.positive))
                 if (cancelled()) return ComponentResult.Indeterminate
             }
         }
         if (decision is SearchDecision.Theory && decision.decision is RegisteredTheoryDecision) {
             val literal = atomLiteral(decision) ?: return ComponentResult.Indeterminate
-            return recordAndDispatch(SearchDecision.Bool(literal), source)
-        }
-        if (decision is SearchDecision.Bool) {
-            if (!acceptsLiteral(decision.literal)) return ComponentResult.Indeterminate
-            val variable = decision.literal ushr 1
-            val value = if (decision.literal and 1 == 0) TRUE else FALSE
-            when (trail.rawBoolValue(variable)) {
-                value -> return ComponentResult.Consistent
-                UNASSIGNED -> Unit
-                else -> return ComponentResult.Conflict()
-            }
+            return recordAndDispatch(SearchDecision.Bool(literal))
         }
         var equalLower: RegisteredTheoryDecision? = null
         var equalUpper: RegisteredTheoryDecision? = null
@@ -531,41 +536,37 @@ class SearchSession(
             if (equalLower != null && isFalseLiteral(equalLower.literal)) return ComponentResult.Conflict()
             if (equalUpper != null && isFalseLiteral(equalUpper.literal)) return ComponentResult.Conflict()
         }
+        enterDecision(decision)
+        val result = when (decision) {
+            is SearchDecision.IntEqual -> {
+                val lowerPremise = assertedPremise(equalLower)
+                val upperPremise = assertedPremise(equalUpper)
+                trail.updateIntFact(decision, lowerPremise, this, upperPremise)
+            }
+            is SearchDecision.IntAtMost, is SearchDecision.IntAtLeast ->
+                updateIntFact(decision, SearchAtomPremise.Unavailable)
+            else -> ComponentResult.Consistent
+        }
+        if (result !is ComponentResult.Consistent) return result
+        return dispatch(decision)
+    }
+
+    private fun enterDecision(decision: SearchDecision) {
         trail.enter(decision)
         lastPushCreatedLevel = true
-        when (decision) {
-            is SearchDecision.Bool -> assignBool(
-                decision.literal ushr 1,
-                if (decision.literal and 1 == 0) TRUE else FALSE,
-                source,
-            )
+    }
 
-            is SearchDecision.IntAtMost, is SearchDecision.IntAtLeast, is SearchDecision.IntEqual -> {
-                val result = if (decision is SearchDecision.IntEqual) {
-                    val lowerPremise = assertedPremise(equalLower, source)
-                    val upperPremise = assertedPremise(equalUpper, source)
-                    trail.updateIntFact(decision, lowerPremise, this, upperPremise)
-                } else {
-                    updateIntFact(decision, SearchAtomPremise.Unavailable)
-                }
-                when (result) {
-                    ComponentResult.Consistent -> Unit
-                    else -> return result
-                }
-            }
-
-            is SearchDecision.Theory -> Unit
-        }
-        val result = runComponents(assertionRecipients, skip = source) { it.assert(decision, this) }
+    private fun dispatch(decision: SearchDecision): ComponentResult {
+        val result = runComponents(assertionRecipients) { it.assert(decision, this) }
         if (result !is ComponentResult.Consistent) return result
         return propagate()
     }
 
-    private fun assertedPremise(assertion: RegisteredTheoryDecision?, source: SearchComponent?): SearchAtomPremise {
+    private fun assertedPremise(assertion: RegisteredTheoryDecision?): SearchAtomPremise {
         if (assertion == null) return SearchAtomPremise.Unavailable
         val variable = assertion.literal ushr 1
         val value = if (assertion.literal and 1 == 0) TRUE else FALSE
-        if (trail.rawBoolValue(variable) == UNASSIGNED) assignBool(variable, value, source)
+        if (trail.rawBoolValue(variable) == UNASSIGNED) assignBool(variable, value, source = null)
         return SearchAtomPremise.Asserted(SearchDecision.Theory(assertion))
     }
 
@@ -1308,11 +1309,9 @@ class SearchSession(
     private inline fun runComponents(
         targets: List<SearchComponent>,
         stopOnPublication: Boolean = false,
-        skip: SearchComponent? = null,
         call: (SearchComponent) -> ComponentResult,
     ): ComponentResult {
         forEachComponent(targets) { component ->
-            if (component === skip) return@forEachComponent
             activeComponent = component
             val result = call(component)
             activeComponent = null
