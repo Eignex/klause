@@ -71,13 +71,13 @@ class TieredSearchTest {
     }
 
     @Test
-    fun `smallest domain tier should pick an open variable with saturated value count`() {
-        val session = PropagationSession(intColumns(IntDomain(Long.MIN_VALUE, Long.MAX_VALUE)))
-        val tier = SearchTier(IntArray(0), intArrayOf(0), TierVarSelect.SmallestDomain, IndomainMin)
+    fun `smallest lower bound tier should not fall through on Long MIN_VALUE`() {
+        val session = PropagationSession(intColumns(IntDomain(0, 5), IntDomain(Long.MIN_VALUE, 0)))
+        val tier = SearchTier(IntArray(0), intArrayOf(1), TierVarSelect.SmallestLowerBound, IndomainMin)
 
         val picked = TieredVariableSelector(listOf(tier), InputOrder).pick(session, rng)
 
-        assertEquals(VarRef.IntVar(0), picked)
+        assertEquals(VarRef.IntVar(1), picked)
     }
 
     @Test
