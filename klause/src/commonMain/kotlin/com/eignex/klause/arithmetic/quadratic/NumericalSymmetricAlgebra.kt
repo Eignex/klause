@@ -92,11 +92,7 @@ internal class SparseSymmetricMatrix(
     fun connectedComponents(stop: ExecutionControl = ExecutionControl.Never): List<IntArray>? {
         val active = BooleanArray(dimension)
         val adj = Array(dimension) { IntArrayList() }
-        for (k in values.indices) {
-            if (stop.stoppedAfter()) return null
-            if (values[k] == 0.0) continue
-            val r = rowIndices[k]
-            val c = colIndices[k]
+        fun link(r: Int, c: Int) {
             active[r] = true
             active[c] = true
             if (r != c) {
@@ -104,16 +100,13 @@ internal class SparseSymmetricMatrix(
                 adj[c].add(r)
             }
         }
+        for (k in values.indices) {
+            if (stop.stoppedAfter()) return null
+            if (values[k] != 0.0) link(rowIndices[k], colIndices[k])
+        }
         for (k in errorEdgeRows.indices) {
             if (stop.stoppedAfter()) return null
-            val r = errorEdgeRows[k]
-            val c = errorEdgeCols[k]
-            active[r] = true
-            active[c] = true
-            if (r != c) {
-                adj[r].add(c)
-                adj[c].add(r)
-            }
+            link(errorEdgeRows[k], errorEdgeCols[k])
         }
         val visited = BooleanArray(dimension)
         val queue = IntArrayDeque()
@@ -190,10 +183,8 @@ internal class SparseSymmetricMatrix(
                     if (err != 0.0 || !next.isFinite()) {
                         val errs = rowErrs ?: DoubleArray(dimension).also { rowErrs = it }
                         val bound = if (err.isFinite()) err.nextUp() else Double.POSITIVE_INFINITY
-                        errs[a] = if (errs[a] == 0.0) bound else (errs[a] + bound).nextUp()
-                        if (a != b) {
-                            errs[b] = if (errs[b] == 0.0) bound else (errs[b] + bound).nextUp()
-                        }
+                        errs[a] = outwardSum(errs[a], bound)
+                        if (a != b) errs[b] = outwardSum(errs[b], bound)
                         val er = errEdgeR ?: IntArrayList().also { errEdgeR = it }
                         val ec = errEdgeC ?: IntArrayList().also { errEdgeC = it }
                         er.add(a)
@@ -257,7 +248,33 @@ internal sealed interface PsdBlockResult {
         val sourceErrorsAbsorbed: Boolean = true,
     ) : PsdBlockResult {
         val rank: Int get() = pivots.size
+
+        fun withUnabsorbedSourceErrors() = PositiveSemidefinite(
+            factors, pivots, pivotIndices, rowResidualSums, residualInfNorm, gershgorinCertifiedPsd,
+            sourceErrorsAbsorbed = false,
+        )
     }
+}
+
+/** Sum of two error bounds rounded up, exact while either is zero. */
+internal fun outwardSum(a: Double, b: Double): Double = when {
+    a == 0.0 -> b
+    b == 0.0 -> a
+    else -> (a + b).nextUp()
+}
+
+/** Largest absolute row sum, or NaN when an entry is not finite. */
+private fun infinityNorm(matrix: Array<DoubleArray>): Double {
+    var norm = 0.0
+    for (row in matrix) {
+        var rowSum = 0.0
+        for (v in row) {
+            if (!v.isFinite()) return Double.NaN
+            rowSum += abs(v)
+        }
+        if (rowSum > norm) norm = rowSum
+    }
+    return norm
 }
 
 /**
@@ -281,16 +298,8 @@ internal fun pivotedLdltPsd(
             emptyArray(), DoubleArray(0), IntArray(0), DoubleArray(0), 0.0, true,
         )
     }
-    var infNorm = 0.0
-    for (i in 0 until k) {
-        var rowSum = 0.0
-        for (j in 0 until k) {
-            val v = matrix[i][j]
-            if (!v.isFinite()) return PsdBlockResult.Indefinite
-            rowSum += abs(v)
-        }
-        if (rowSum > infNorm) infNorm = rowSum
-    }
+    val infNorm = infinityNorm(matrix)
+    if (infNorm.isNaN()) return PsdBlockResult.Indefinite
     if (infNorm == 0.0) {
         val hasExtra = extraRowErrors != null && extraRowErrors.any { !it.isFinite() || it > 0.0 }
         return PsdBlockResult.PositiveSemidefinite(
@@ -315,10 +324,7 @@ internal fun pivotedLdltPsd(
     val hasExtra = !extraValid || maxExtraErr > 0.0
     if (raw.gershgorinCertifiedPsd && !hasExtra) return raw
     if (!allowGershgorinShift || !extraValid) {
-        return if (!hasExtra) raw else PsdBlockResult.PositiveSemidefinite(
-            raw.factors, raw.pivots, raw.pivotIndices, raw.rowResidualSums, raw.residualInfNorm,
-            raw.gershgorinCertifiedPsd, sourceErrorsAbsorbed = false,
-        )
+        return if (hasExtra) raw.withUnabsorbedSourceErrors() else raw
     }
 
     // Try certifying A_true = L~ D~ L~^T + (D_shift + E_src + E~) where each diagonal shift >= extra_i + delta
@@ -368,10 +374,7 @@ internal fun pivotedLdltPsd(
         if (nextDelta <= delta) break
         delta = nextDelta
     }
-    return if (!hasExtra) raw else PsdBlockResult.PositiveSemidefinite(
-        raw.factors, raw.pivots, raw.pivotIndices, raw.rowResidualSums, raw.residualInfNorm,
-        raw.gershgorinCertifiedPsd, sourceErrorsAbsorbed = false,
-    )
+    return if (hasExtra) raw.withUnabsorbedSourceErrors() else raw
 }
 
 @Suppress("CyclomaticComplexMethod", "LongMethod", "NestedBlockDepth", "ReturnCount")
@@ -549,16 +552,8 @@ internal fun symmetricEigen(
     if (n == 0) {
         return SymmetricEigenResult(DoubleArray(0), emptyArray(), DoubleArray(0), 0.0, 0.0)
     }
-    var infNorm = 0.0
-    for (i in 0 until n) {
-        var rowSum = 0.0
-        for (j in 0 until n) {
-            val v = matrix[i][j]
-            if (!v.isFinite()) return null
-            rowSum += abs(v)
-        }
-        if (rowSum > infNorm) infNorm = rowSum
-    }
+    val infNorm = infinityNorm(matrix)
+    if (infNorm.isNaN()) return null
     if (infNorm == 0.0) {
         val eye = Array(n) { i -> DoubleArray(n) { j -> if (i == j) 1.0 else 0.0 } }
         return SymmetricEigenResult(DoubleArray(n), eye, DoubleArray(n), 0.0, 0.0)
