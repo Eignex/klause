@@ -70,7 +70,7 @@ internal fun analyzeSmtBindingUsage(
                     active[name]?.lastOrNull()?.let { it.uses++ }
                 }
                 is SExpr.SList -> {
-                    val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+                    val head = node.headText
                     when {
                         head == "let" && node.items.size == 3 && node.items[1] is SExpr.SList -> {
                             val pairs = (node.items[1] as SExpr.SList).items
@@ -136,7 +136,7 @@ internal fun analyzeSmtBindingUsage(
 internal fun isTrivialSmtValue(expression: SExpr): Boolean = when (expression) {
     is SExpr.Atom -> true
     is SExpr.SList -> {
-        val head = (expression.items.firstOrNull() as? SExpr.Atom)?.text
+        val head = expression.headText
         when {
             head == "_" && expression.items.size == 3 -> {
                 val numeral = (expression.items[1] as? SExpr.Atom)?.text?.let(::polynomialSymbol)
@@ -164,7 +164,7 @@ internal fun smtLiteralKey(expression: SExpr): String? = when (expression) {
         }
     }
     is SExpr.SList -> {
-        val head = (expression.items.firstOrNull() as? SExpr.Atom)?.text
+        val head = expression.headText
         when {
             head == "_" && expression.items.size == 3 -> {
                 val numeral = (expression.items[1] as? SExpr.Atom)?.text?.let(::polynomialSymbol)

@@ -71,7 +71,7 @@ internal fun Compiler.Builder.isRealExpr(t: SExpr): Boolean {
                 }
             }
 
-            is SExpr.SList -> when (val head = (node.items.firstOrNull() as? SExpr.Atom)?.text) {
+            is SExpr.SList -> when (val head = node.headText) {
                 "to_real", "/" -> return true
 
                 "to_int" -> Unit

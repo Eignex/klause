@@ -11,7 +11,7 @@ internal fun prepareSmtSessionCommand(
     command: SExpr.SList,
     control: ExecutionControl,
 ): List<SExpr.SList> {
-    if ((command.items.firstOrNull() as? SExpr.Atom)?.text in setOf("define-fun-rec", "define-funs-rec")) {
+    if (command.headText in setOf("define-fun-rec", "define-funs-rec")) {
         return prepareRecursiveCommand(scope, command, control)
     }
     return normalizeSmtSourceCommands(listOf(command), scope, control).map { it as SExpr.SList }
@@ -34,7 +34,7 @@ private fun prepareRecursiveCommand(
             normalizeSmtSourceCommands(listOf(recursiveDeclaration(definition)), scope, control)
         }
         fields.map { definition ->
-            val wrapper = SExpr.SList(listOf(SExpr.Atom("define-fun"), fresh()) + definition.drop(1))
+            val wrapper = smtForm("define-fun", listOf(fresh()) + definition.drop(1))
             val normalized = normalizeSmtSourceCommands(listOf(wrapper), scope, control)
             labels += normalized.dropLast(1).map { it as SExpr.SList }
             (normalized.last() as SExpr.SList).items[4]
@@ -56,7 +56,7 @@ private fun prepareRecursiveCommand(
     val bodyMark = scope.mark()
     try {
         for (definition in normalizedFields) {
-            val check = SExpr.SList(listOf(SExpr.Atom("define-fun"), fresh()) + definition.drop(1))
+            val check = smtForm("define-fun", listOf(fresh()) + definition.drop(1))
             normalizeSmtSourceCommands(listOf(check), scope, control)
         }
     } finally {
@@ -65,9 +65,7 @@ private fun prepareRecursiveCommand(
     return result
 }
 
-private fun recursiveFields(command: SExpr.SList): List<List<SExpr>> = when (
-    (command.items.firstOrNull() as? SExpr.Atom)?.text
-) {
+private fun recursiveFields(command: SExpr.SList): List<List<SExpr>> = when (command.headText) {
     "define-fun-rec" -> {
         if (command.items.size != 5) throw UnsupportedSmtException("invalid recursive definition")
         listOf(command.items.drop(1))
@@ -106,7 +104,7 @@ internal fun smtSessionScope(
     for (expression in commands) {
         control.charge(1)
         val command = expression as? SExpr.SList ?: throw UnsupportedSmtException("expected a command")
-        val head = (command.items.firstOrNull() as? SExpr.Atom)?.text
+        val head = command.headText
         if (head in setOf("check-sat", "check-sat-assuming", "get-model", "get-objectives", "exit")) continue
         val definitions = recursiveFields(command)
         if (definitions.isEmpty()) {
@@ -116,7 +114,7 @@ internal fun smtSessionScope(
                 normalizeSmtSourceCommands(listOf(recursiveDeclaration(definition)), scope, control)
             }
             for (definition in definitions) {
-                val check = SExpr.SList(listOf(SExpr.Atom("define-fun"), fresh()) + definition.drop(1))
+                val check = smtForm("define-fun", listOf(fresh()) + definition.drop(1))
                 normalizeSmtSourceCommands(listOf(check), scope, control)
             }
         }
@@ -131,7 +129,7 @@ private fun recursiveDeclaration(definition: List<SExpr>): SExpr.SList {
         if (pair.items.size != 2) smtUnsupported("invalid recursive parameter")
         pair.items[1]
     }
-    return SExpr.SList(listOf(SExpr.Atom("declare-fun"), definition[0], SExpr.SList(sorts), definition[2]))
+    return smtForm("declare-fun", definition[0], SExpr.SList(sorts), definition[2])
 }
 
 internal data class SmtSessionQueries(val terms: List<SExpr>, val definitions: List<SExpr.SList>,

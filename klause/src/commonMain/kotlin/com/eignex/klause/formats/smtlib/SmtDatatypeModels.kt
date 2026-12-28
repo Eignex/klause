@@ -75,7 +75,7 @@ internal fun finishSmtGroundDatatypes(input: SmtReduction, cancellation: Executi
             if (instance == null) commands += command else {
                 val name = (command.items[1] as SExpr.Atom).text
                 coordinates += SmtDatatypeCoordinate(name, instance.sort)
-                commands += form("declare-const", SExpr.Atom(name), SExpr.Atom("Int"))
+                commands += smtForm("declare-const", SExpr.Atom(name), SExpr.Atom("Int"))
             }
         } else commands += command
     }
@@ -86,8 +86,8 @@ internal fun finishSmtGroundDatatypes(input: SmtReduction, cancellation: Executi
         cancellation.polynomialSourceCheckpoint(1)
         val cardinality = cardinalities.of(sort)
         if (cardinality != null) {
-            constraints += form("assert", form("and", form("<=", SExpr.Atom("0"), SExpr.Atom(name)),
-                form("<", SExpr.Atom(name), SExpr.Atom(cardinality.toString()))))
+            constraints += smtForm("assert", smtForm("and", smtForm("<=", SExpr.Atom("0"), SExpr.Atom(name)),
+                smtForm("<", SExpr.Atom(name), SExpr.Atom(cardinality.toString()))))
         }
     }
     commands.addAll(commands.firstQueryPosition(), constraints)
@@ -574,4 +574,3 @@ private fun datatypeValueDepth(root: SmtValue, step: () -> Unit): Int {
 
 private fun SmtModelValues.equivalent(left: SmtValue, right: SmtValue): Boolean =
     equal(left, right) ?: throw SmtSourceCheckingUnavailable()
-private fun form(head: String, vararg args: SExpr): SExpr.SList = SExpr.SList(listOf(SExpr.Atom(head)) + args)

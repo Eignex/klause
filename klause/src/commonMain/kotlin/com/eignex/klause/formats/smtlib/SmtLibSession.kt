@@ -335,7 +335,7 @@ class SmtLibSession private constructor(
         logic?.let(::add)
         for (scope in scopes) {
             for (entry in scope.entries) {
-                val head = (entry.command.items.firstOrNull() as? SExpr.Atom)?.text
+                val head = entry.command.headText
                 if (head != "assert" && head != "minimize" && head != "maximize") add(entry.command)
             }
         }
@@ -484,7 +484,7 @@ class SmtLibSession private constructor(
                     commands() + prepared.terms.map { assertion(it) }
                 }
                 if (!isDefaultValidator()) validate(source, cancellation)
-                val fallback = solve(source + SExpr.SList(listOf(SExpr.Atom("check-sat"))))
+                val fallback = solve(source + smtForm("check-sat"))
                     .also { committed = true }
                 if (prepared != null && prepared.definitions.isNotEmpty()) {
                     for (definition in prepared.definitions) {
@@ -605,11 +605,11 @@ class SmtLibSession private constructor(
         channels.regular(selected.joinToString(" ", "(", ")") { assumptions[it].first.smtText() })
     }
 
-    private fun assertion(term: SExpr) = SExpr.SList(listOf(SExpr.Atom("assert"), term))
+    private fun assertion(term: SExpr) = smtForm("assert", term)
 
     // An objective matters to satisfiability only through the domain of its partial functions.
     private fun constrains(entry: Entry): Boolean {
-        val head = (entry.command.items.firstOrNull() as? SExpr.Atom)?.text
+        val head = entry.command.headText
         return head !in setOf("minimize", "maximize") || containsPartialLog(entry.command.items[1])
     }
 
@@ -630,7 +630,7 @@ class SmtLibSession private constructor(
                         if (constrains(entry)) add(entry.command)
                     }
                     addAll(activeAssumptions)
-                    add(SExpr.SList(listOf(SExpr.Atom("check-sat"))))
+                    add(smtForm("check-sat"))
                 }
                 solve(snapshot).status == "unsat"
             },
@@ -654,7 +654,7 @@ class SmtLibSession private constructor(
                 val snapshot = buildList {
                     addAll(base)
                     for (index in subset) add(assertion(assumptions[index].second))
-                    add(SExpr.SList(listOf(SExpr.Atom("check-sat"))))
+                    add(smtForm("check-sat"))
                 }
                 solve(snapshot).status == "unsat"
             },
@@ -840,7 +840,7 @@ private val smtNonTermHeads = setOf(
 
 private fun shareDagIfNeeded(root: SExpr): SExpr {
     val list = root as? SExpr.SList ?: return root
-    val head = (list.items.firstOrNull() as? SExpr.Atom)?.text
+    val head = list.headText
     if (head != null && head in smtNonTermHeads) return root
     return when (head) {
         "assert", "minimize", "maximize" -> {
@@ -941,7 +941,7 @@ private fun shareTermDag(root: SExpr): SExpr {
                     if (isShareableTermList(node)) hasShared = true
                     continue
                 }
-                val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+                val head = node.headText
                 when {
                     head in setOf("let", "match", "forall", "exists", "_", "as") ||
                         (head == "!" && hasNamedAttribute(node)) -> {
@@ -998,7 +998,7 @@ private fun shareTermDag(root: SExpr): SExpr {
                 rewriteValues.addLast(it)
                 continue
             }
-            val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+            val head = node.headText
             if (head in setOf("let", "match", "forall", "exists", "_", "as")) {
                 rewriteValues.addLast(node)
                 continue
@@ -1023,7 +1023,7 @@ private fun shareTermDag(root: SExpr): SExpr {
                 rewriteStack.addLast(node.items[index] to false)
             }
         } else {
-            val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
+            val head = node.headText
             val rebuilt = if (head == "!" && node.items.size >= 2) {
                 val body = rewriteValues.removeLast()
                 if (body === node.items[1]) node else SExpr.SList(

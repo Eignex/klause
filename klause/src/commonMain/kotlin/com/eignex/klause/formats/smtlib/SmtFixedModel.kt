@@ -136,7 +136,7 @@ internal class SmtFixedModel(
         var expanded = query.terms.single()
         for (definition in query.definitions.asReversed()) {
             val binding = SExpr.SList(listOf(definition.items[1], definition.items[4]))
-            expanded = list("let", SExpr.SList(listOf(binding)), expanded)
+            expanded = smtForm("let", SExpr.SList(listOf(binding)), expanded)
         }
         expanded = copyExpression(expanded)
         val resultSorts = HashMap<SmtExpressionIdentity, SmtSort>()
@@ -158,7 +158,7 @@ internal class SmtFixedModel(
         val stack = ArrayDeque<SmtValue>()
         fun take(count: Int): List<SmtValue> = List(count) { stack.removeLast() }.reversed()
         fun apply(head: SExpr, args: List<SmtValue>, result: SmtSort?) {
-            val qualified = (head as? SExpr.SList)?.takeIf { it.syntaxHead() == "as" }
+            val qualified = (head as? SExpr.SList)?.takeIf { it.headText == "as" }
             val selected = qualified?.items?.get(1) ?: head
             val name = (selected as? SExpr.Atom)?.text?.let(::symbol)
             val definition = definitions[name]
@@ -207,9 +207,9 @@ internal class SmtFixedModel(
                             else -> stack += function(name, emptyList(), result)
                         }
                     }
-                    is SExpr.SList -> when (expression.syntaxHead().let { syntax ->
+                    is SExpr.SList -> when (expression.headText.orEmpty().let { syntax ->
                         val qualified = (expression.items.firstOrNull() as? SExpr.SList)
-                            ?.takeIf { it.syntaxHead() == "as" }
+                            ?.takeIf { it.headText == "as" }
                         val selected = qualified?.items?.get(1) ?: expression.items.firstOrNull()
                         if ((selected as? SExpr.Atom)?.text?.let(::symbol) == "ite") "ite" else syntax
                     }) {
@@ -291,8 +291,8 @@ internal class SmtFixedModel(
 
     private fun operation(head: SExpr, args: List<SmtValue>, expected: SmtSort? = null): SmtValue {
         if (head is SExpr.SList) {
-            if (head.syntaxHead() == "_") return indexed(head, args)
-            if (head.syntaxHead() == "as") {
+            if (head.headText == "_") return indexed(head, args)
+            if (head.headText == "as") {
                 val selected = head.items[1]
                 val qualification = expected ?: sourceScope.sourceSort(head.items[2])
                 if (selected is SExpr.SList) return indexed(selected, args)
@@ -465,7 +465,7 @@ internal class SmtFixedModel(
         is SmtValue.Uninterpreted -> value.sort
         is SmtValue.Application -> {
             val identifier = SExprReader(value.constructor).readAll().single()
-            if (identifier is SExpr.SList && identifier.syntaxHead() == "as")
+            if (identifier is SExpr.SList && identifier.headText == "as")
                 sourceScope.sourceSort(identifier.items[2])
             else sourceScope.datatypes.resolve(symbol((identifier as SExpr.Atom).text),
                 value.arguments.map(::valueSort))
@@ -729,9 +729,7 @@ internal class SmtFixedModel(
         ?: unavailable("expected an integer model value"))
     private fun numeric(value: SmtValue): Boolean = value is SmtValue.Integer || value is SmtValue.Real
     private fun symbol(text: String): String = smtSessionSymbol(text)
-    private fun SExpr.SList.head(): String = (items.firstOrNull() as? SExpr.Atom)?.text?.let(::symbol).orEmpty()
-    private fun SExpr.SList.syntaxHead(): String = (items.firstOrNull() as? SExpr.Atom)?.text.orEmpty()
-    private fun list(head: String, vararg args: SExpr): SExpr = SExpr.SList(listOf(SExpr.Atom(head)) + args)
+    private fun SExpr.SList.head(): String = headText?.let(::symbol).orEmpty()
     private fun unavailable(message: String): Nothing = throw UnsupportedSmtException(message)
     private fun checkpoint(units: Long = 1) {
         retained.checkpoint(units)

@@ -53,8 +53,7 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
         "declare-datatype" -> {
             command.polynomialSize(3)
             val declaration = command.items[2] as? SExpr.SList ?: smtUnsupported("invalid datatype declaration")
-            val parameters = if ((declaration.items.firstOrNull() as? SExpr.Atom)?.text
-                    ?.let(::polynomialSymbol) == "par") {
+            val parameters = if (declaration.headText?.let(::polynomialSymbol) == "par") {
                 (declaration.items.getOrNull(1) as? SExpr.SList)?.items?.size
                     ?: smtUnsupported("invalid datatype parameters")
             } else 0
@@ -89,7 +88,7 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
         for ((index, header) in headers.withIndex()) {
             step()
             val body = bodies[index] as? SExpr.SList ?: smtUnsupported("invalid datatype body")
-            val polymorphic = (body.items.firstOrNull() as? SExpr.Atom)?.text?.let(::polynomialSymbol) == "par"
+            val polymorphic = body.headText?.let(::polynomialSymbol) == "par"
             val parameters = if (polymorphic) {
                 body.polynomialSize(3)
                 val params = body.items[1] as? SExpr.SList ?: smtUnsupported("invalid datatype parameters")
@@ -113,7 +112,7 @@ internal class SmtDatatypes(private val cancellation: ExecutionControl,
             val parsed = constructors.items.map { expression ->
                 step()
                 val ctor = expression as? SExpr.SList ?: smtUnsupported("invalid datatype constructor")
-                val name = (ctor.items.firstOrNull() as? SExpr.Atom)?.text
+                val name = ctor.headText
                     ?: smtUnsupported("missing datatype constructor name")
                 if (!constructorNames.add(polynomialSymbol(name))) smtUnsupported("duplicate datatype constructor")
                 if (!operators.add(polynomialSymbol(name))) smtUnsupported("duplicate datatype function symbol")

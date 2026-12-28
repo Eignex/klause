@@ -44,9 +44,7 @@ internal data class SmtReduction(
 )
 
 internal fun captureSmtSource(commands: List<SExpr>, cancellation: ExecutionControl): SmtReduction {
-    val retainTerms = commands.any {
-        ((it as? SExpr.SList)?.items?.firstOrNull() as? SExpr.Atom)?.text == "declare-sort-parameter"
-    }
+    val retainTerms = commands.any { it.headText == "declare-sort-parameter" }
     val scope = SmtLibScope(cancellation, retainTerms = retainTerms, retainDeclarations = true)
     val normalized = normalizeSmtSourceCommands(commands, scope, cancellation)
     val declarations = scope.declarations

@@ -54,7 +54,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
             for (substitution in substitutions(basis, parameters)) {
                 step()
                 val value = expand(root, substitution)
-                if (used.add(value.expression)) obligations += command(head, value.expression)
+                if (used.add(value.expression)) obligations += smtForm(head, value.expression)
             }
         }
         for (symbol in source.symbols.filter { it.definition == null }) {
@@ -74,7 +74,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
         for (raw in source.commands) {
             val list = raw as SExpr.SList
             when (list.polynomialHead()) {
-                "check-sat", "check-sat-assuming" -> output += command("check-sat")
+                "check-sat", "check-sat-assuming" -> output += smtForm("check-sat")
                 "get-model", "get-objectives", "exit" -> output += raw
             }
         }
@@ -128,7 +128,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                             Value(SExpr.Atom("false"), sort), Value(SExpr.Atom("true"), sort))
                         else {
                             val name = freshName()
-                            declarations += command("declare-const", SExpr.Atom(name), sortExpression(sort))
+                            declarations += smtForm("declare-const", SExpr.Atom(name), sortExpression(sort))
                             listOf(Value(SExpr.Atom(name), sort))
                         }
                         val next = ArrayList<List<Value>>()
@@ -150,7 +150,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                     val previous = bodies[key]
                     if (previous == null) bodies[key] = body
                     if (previous != null && previous != body) {
-                        obligations += command("assert", command("=", previous, body))
+                        obligations += smtForm("assert", smtForm("=", previous, body))
                     }
                 }
             }
@@ -254,9 +254,9 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                         val expression = if (node.datatype != null) {
                             val datatype = node.datatype
                             val identifier = if (datatype.kind == SmtTypedDatatypeKind.TESTER)
-                                command("_", SExpr.Atom("is"), SExpr.Atom(datatype.name))
+                                smtForm("_", SExpr.Atom("is"), SExpr.Atom(datatype.name))
                             else SExpr.Atom(datatype.name)
-                            val qualified = command("as", identifier, sortExpression(result))
+                            val qualified = smtForm("as", identifier, sortExpression(result))
                             if (arguments.isEmpty()) qualified
                             else SExpr.SList(listOf(qualified) + arguments.map { it.expression })
                         } else if (node.operator.startsWith("literal:")) SExpr.Atom(head)
@@ -286,7 +286,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                             ?: smtUnsupported("polymorphic function rank cannot be instantiated")
                         val name = instance(symbol, rank.first, rank.second)
                         values.addLast(Value(if (arguments.isEmpty()) SExpr.Atom(name)
-                        else command(name, *arguments.map { it.expression }.toTypedArray()), rank.second))
+                        else smtForm(name, *arguments.map { it.expression }.toTypedArray()), rank.second))
                     }
                 }
                 is Frame.Coerce -> values.addLast(coerce(values.removeLast(), frame.sort))
@@ -297,7 +297,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
 
     private fun coerce(value: Value, sort: SmtSort): Value =
         if (value.sort == SmtSort.Int && sort == SmtSort.Real)
-            Value(command("to_real", value.expression), sort) else value.copy(sort = sort)
+            Value(smtForm("to_real", value.expression), sort) else value.copy(sort = sort)
 
     private fun instance(symbol: SmtTypedSymbol, parameters: List<SmtSort>, result: SmtSort): String {
         val key = Instance(symbol.identity, parameters, result)
@@ -308,7 +308,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                 smtSortParameters(it, source.sortParameters, cancellation).isNotEmpty()
             }
             val name = if (polymorphic) freshName() else declaration.name
-            declarations += command("declare-fun", SExpr.Atom(name),
+            declarations += smtForm("declare-fun", SExpr.Atom(name),
                 SExpr.SList(parameters.map { sortExpression(it) }), sortExpression(result))
             bindings += SmtSourceBinding(declaration, SmtReconstruction.Scalar(name, result), key = name)
             name
@@ -327,7 +327,7 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
                 }
                 "declare-datatype" -> {
                     val body = command.items[2] as SExpr.SList
-                    if ((body.items.firstOrNull() as? SExpr.Atom)?.text != "par") {
+                    if (body.headText != "par") {
                         work.addLast(SmtSort.Uninterpreted((command.items[1] as SExpr.Atom).text))
                     }
                 }
@@ -410,7 +410,5 @@ private class SmtPolymorphicReduction(private val input: SmtReduction, private v
     }.first(names::add)
 
     private fun sortExpression(sort: SmtSort): SExpr = SExprReader(sort.toSmtLib()).readAll().single()
-    private fun command(head: String, vararg arguments: SExpr): SExpr =
-        SExpr.SList(listOf(SExpr.Atom(head)) + arguments)
     private fun step() = cancellation.polynomialSourceCheckpoint(1)
 }
