@@ -68,13 +68,7 @@ internal class PolynomialArithmetic(
             1 -> return@operation operands[0]
             2 -> return@operation add(operands[0], operands[1])
         }
-        var estimatedTerms = 0
-        for (index in operands.indices) {
-            val next = operands[index].termCount
-            estimatedTerms = if (estimatedTerms > Int.MAX_VALUE - next) Int.MAX_VALUE else estimatedTerms + next
-        }
-        if (estimatedTerms == 0) return@operation Polynomial.ZERO
-        val merged = LinkedHashMap<Monomial, BigFraction>(estimatedTerms)
+        val merged = LinkedHashMap<Monomial, BigFraction>()
         var sawWideTerm = false
         for (index in operands.indices) {
             val operand = operands[index]
@@ -96,7 +90,7 @@ internal class PolynomialArithmetic(
         if (right.isZero) return@operation left
         val leftMap = left.rawCoefficients
         val rightMap = right.rawCoefficients
-        val merged = LinkedHashMap<Monomial, BigFraction>(leftMap.size + rightMap.size)
+        val merged = LinkedHashMap<Monomial, BigFraction>(maxOf(leftMap.size, rightMap.size))
         var sawWideTerm = left.wideUnivariateVariable != null || right.wideUnivariateVariable != null
         for ((monomial, coefficient) in leftMap) {
             step()
@@ -118,7 +112,7 @@ internal class PolynomialArithmetic(
         if (left.isZero) return@operation negate(right)
         val leftMap = left.rawCoefficients
         val rightMap = right.rawCoefficients
-        val merged = LinkedHashMap<Monomial, BigFraction>(leftMap.size + rightMap.size)
+        val merged = LinkedHashMap<Monomial, BigFraction>(maxOf(leftMap.size, rightMap.size))
         var sawWideTerm = left.wideUnivariateVariable != null || right.wideUnivariateVariable != null
         for ((monomial, coefficient) in leftMap) {
             step()
