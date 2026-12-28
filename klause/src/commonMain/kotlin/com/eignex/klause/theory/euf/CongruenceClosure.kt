@@ -120,6 +120,11 @@ internal class CongruenceClosure {
         currentLevel = level
     }
 
+    // Keep representative ids unboxed on the per-merge callback.
+    fun interface MergeHandler {
+        operator fun invoke(absorbedRep: Int, survivingRep: Int): Boolean
+    }
+
     /**
      * Process all pending direct and congruence merges, invoking [onMerge] for each class merge
      * `(absorbedRep, survivingRep)` and stopping early if [onMerge] returns `false` or [cancelled] fires.
@@ -127,7 +132,7 @@ internal class CongruenceClosure {
     fun propagate(
         charge: (Long) -> Unit,
         cancelled: () -> Boolean,
-        onMerge: (absorbedRep: Int, survivingRep: Int) -> Boolean,
+        onMerge: MergeHandler,
     ): Boolean {
         var steps = 0
         var pendingCharge = 0L
