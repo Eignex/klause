@@ -25,6 +25,7 @@ import com.eignex.klause.util.isPowerOfTwo
 import com.eignex.klause.util.outwardInterval
 import com.eignex.klause.util.outwardProduct
 import com.eignex.klause.util.tightSum
+import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
 import kotlin.math.truncate
@@ -49,11 +50,7 @@ internal fun checkLinearSourceRecession(
     if (quadratic != null && quadratic.linearized.variableValues.size > quadratic.originalColumnCount) {
         if (withinRounding) {
             if (direction.size != quadratic.originalColumnCount) return false
-            val numeric = DoubleArray(direction.size) { index ->
-                val value = direction[index].toDouble()
-                if (!value.isFinite() || BigFraction.ofDouble(value) != direction[index]) return false
-                value
-            }
+            val numeric = DoubleArray(direction.size) { direction[it].toDoubleExactOrNull() ?: return false }
             return checkNumericalQuadraticSourceRecession(base, quadratic, numeric, stop)
         }
         return checkQuadraticSourceRecession(base, quadratic, direction, stop, withinRounding = false)

@@ -1,6 +1,8 @@
 package com.eignex.klause.formats.flatzinc
 
+import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.collections.LongArrayList
+import com.eignex.util.numbers.BigFraction
 
 // Recursive-descent FlatZinc 1.6 parser with one-token lookahead.
 internal class FlatZincParser(private val lexer: FlatZincLexer) {
@@ -295,7 +297,7 @@ internal class FlatZincParser(private val lexer: FlatZincLexer) {
         }
 
         is FznToken.IntLit -> {
-            val converted = exactBinary64OrNull(t.value) ?: throw UnsupportedFlatZincException(
+            val converted = BigFraction.ofLong(t.value).toDoubleExactOrNull() ?: throw UnsupportedFlatZincException(
                 "Integer literal in float range is not exactly representable in binary64",
                 t.line,
                 t.col,

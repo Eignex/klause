@@ -622,7 +622,7 @@ private class PolynomialNormalizer(
         }) { node, operands ->
             when (node) {
                 is PolynomialExpression.Constant -> Polynomial.constant(
-                    BigFraction.of(node.numerator, node.denominator),
+                    node.fraction(),
                 )
                 is PolynomialExpression.Variable -> fixed[node.id.index]?.let(Polynomial::constant)
                     ?: Polynomial.variable(node.id.index)

@@ -640,7 +640,7 @@ private fun reconstructRationalEntries(
             meter.entryRejection = ReconstructionEntryRejection(row, value)
             reconstructExactVector(listOf(value), denominator, meter)?.single() ?: return null
         } else {
-            meter.fraction(BigFraction.of(part.numerator, part.denominator))
+            meter.fraction(part.fraction())
         }
     }
 }

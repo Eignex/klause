@@ -194,7 +194,7 @@ private fun function(operation: TranscendentalFunction, argument: Transcendental
     TranscendentalExpression.Function(operation, argument)
 
 private fun rational(value: TranscendentalExpression): BigFraction? = (value as? TranscendentalExpression.Constant)
-    ?.value?.let { BigFraction.of(it.numerator, it.denominator) }
+    ?.value?.fraction()
 
 private fun negate(value: TranscendentalExpression): TranscendentalExpression =
     product(listOf(functionConstant(BigFraction.MINUS_ONE), value))

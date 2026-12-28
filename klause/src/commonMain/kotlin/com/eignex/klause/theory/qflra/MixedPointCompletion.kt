@@ -63,9 +63,7 @@ internal fun completeMixedPoint(
         for (real in 0 until realColumns) {
             if (stop.stoppedAfter()) return declined("RECOVERY_STOPPED")
             val value = if (reconstruct) {
-                reconstructRational(primal[real], onStep = { stop.charge(1L) })?.let {
-                    BigFraction.of(it.numerator, it.denominator)
-                }
+                reconstructRational(primal[real], onStep = { stop.charge(1L) })?.fraction()
             } else {
                 BigFraction.ofDouble(primal[real])
             }

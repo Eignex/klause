@@ -6,7 +6,7 @@ import com.eignex.klause.ir.EffectiveSourceSemantics
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticOverrides
-import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.QuadraticSourceBuilder
 import com.eignex.klause.lowering.QuadraticSourceTerm
 import com.eignex.klause.lowering.lowerQuadraticSource
@@ -69,5 +69,5 @@ private fun quadraticInputError(reason: String): Nothing = throw MpsLoweringExce
 private fun QuadraticSourceBuilder.indexedTerm(term: MpsQuadraticTerm): QuadraticSourceTerm {
     val first = column(term.first) ?: quadraticInputError("references missing column '${term.first}'")
     val second = column(term.second) ?: quadraticInputError("references missing column '${term.second}'")
-    return QuadraticSourceTerm(first, second, SemanticRational.fromFraction(term.coefficient))
+    return QuadraticSourceTerm(first, second, term.coefficient.semantic())
 }

@@ -60,13 +60,13 @@ internal class TranscendentalObjectiveQuery(
             }
         }
         return TranscendentalFormula.Atom(expression, relation,
-            TranscendentalExpression.Constant(PolynomialExpression.Constant.of(rational.num, rational.den)))
+            TranscendentalExpression.Constant(PolynomialExpression.Constant.of(rational)))
     }
 
     // Keep an ordered function comparison in the proof even when the incumbent publishes rational zero.
     private fun TranscendentalExpression.Function.zeroCutoff(): TranscendentalExpression.Function? {
         val input = function.exactFunction.inverseCircularZeroArgument ?: return null
-        val constant = PolynomialExpression.Constant.of(input.num, input.den)
+        val constant = PolynomialExpression.Constant.of(input)
         return copy(argument = TranscendentalExpression.Constant(constant))
     }
 
@@ -109,7 +109,7 @@ private fun ExactRealExpression.closedExpression(step: () -> Unit): Transcendent
     evaluate(step) { node, operands ->
         when (node) {
             is ExactRealExpression.Algebraic -> node.value.rational?.let {
-                TranscendentalExpression.Constant(PolynomialExpression.Constant.of(it.num, it.den))
+                TranscendentalExpression.Constant(PolynomialExpression.Constant.of(it))
             } ?: TranscendentalExpression.ExactValue(ExactRealValue(node))
             is ExactRealExpression.Root -> TranscendentalExpression.ExactValue(ExactRealValue(node, certified = false))
             ExactRealExpression.Pi -> TranscendentalExpression.Pi

@@ -207,7 +207,7 @@ internal fun algebraicFixing(
     checkpoint: () -> Unit = {},
 ): PolynomialRealFormula {
     checkpoint()
-    fun constant(number: BigFraction): PolynomialExpression = PolynomialExpression.Constant.of(number.num, number.den)
+    fun constant(number: BigFraction): PolynomialExpression = PolynomialExpression.Constant.of(number)
     fun atom(relation: PolynomialRelation, number: BigFraction): PolynomialRealFormula =
         PolynomialRealFormula.Atom(variable, relation, constant(number))
     value.rational?.let { return atom(PolynomialRelation.EQ, it) }

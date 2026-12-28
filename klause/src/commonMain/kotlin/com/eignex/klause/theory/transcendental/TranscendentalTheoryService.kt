@@ -153,7 +153,7 @@ internal class TranscendentalTheoryService(
                 for (id in ids) {
                     val value = requireNotNull(values[id])
                     add(PolynomialRealFormula.Atom(PolynomialExpression.Variable(SourceRealId(id)), relation,
-                        PolynomialExpression.Constant.of(value.num, value.den)))
+                        PolynomialExpression.Constant.of(value)))
                 }
             }
             addBounds(condition.lowerStrict, pins.lower, PolynomialRelation.GT)
@@ -314,7 +314,7 @@ internal class TranscendentalTheoryService(
             if (!attempted.add(coordinate.id to endpoint)) continue
             transcendental.step()
             val previous = values[id]
-            val value = BigFraction.of(endpoint.numerator, endpoint.denominator)
+            val value = endpoint.fraction()
             if (previous.rational == value) continue
             values[id] = arithmetic.rational(value)
             val witness = try {

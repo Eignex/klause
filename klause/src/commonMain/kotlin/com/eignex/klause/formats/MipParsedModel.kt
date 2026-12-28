@@ -11,6 +11,7 @@ import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.ObjectiveSense
 import com.eignex.klause.ir.ProblemSettings
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.source.DeferredSourceOutcome
 import com.eignex.klause.solver.source.SourceAttachment
@@ -251,7 +252,7 @@ private class MipLinearCapture(
             if (stop.stoppedAfter()) return null
             val coefficient = terms.coefficients[entry].toFraction(checkpoint)
             if (keeps(column, coefficient)) {
-                kept += LinearSourceTerm(column, SemanticRational.fromFraction(coefficient))
+                kept += LinearSourceTerm(column, coefficient.semantic())
             }
         }
         return kept
@@ -277,7 +278,7 @@ private class MipLinearCapture(
 
     private fun exactly(number: SourceNumber): SemanticRational =
         number.exactBinary64OrNull()?.let(SemanticRational::fromDouble)
-            ?: SemanticRational.fromFraction(number.toFraction(checkpoint))
+            ?: number.toFraction(checkpoint).semantic()
 
     // Under a positive tolerance, a side or constant that sums several numbers rounds once.
     private fun projected(number: SourceNumber): SemanticRational {

@@ -22,7 +22,7 @@ internal fun polynomialPointFixings(
                     ?: (node.right as? PolynomialExpression.Variable) ?: continue
                 val constant = (node.right as? PolynomialExpression.Constant)
                     ?: (node.left as? PolynomialExpression.Constant) ?: continue
-                fixed.getOrPut(variable.id.index) { BigFraction.of(constant.numerator, constant.denominator) }
+                fixed.getOrPut(variable.id.index) { constant.fraction() }
             }
             else -> Unit
         }

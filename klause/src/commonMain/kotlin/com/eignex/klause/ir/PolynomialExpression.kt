@@ -3,6 +3,7 @@ package com.eignex.klause.ir
 import com.eignex.klause.util.foldGraph
 import com.eignex.klause.util.graphsEqual
 import com.eignex.util.numbers.BIG_ONE
+import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.div
 import com.eignex.util.numbers.gcd
@@ -24,6 +25,8 @@ sealed interface PolynomialExpression {
 
         override fun hashCode(): Int = 31 * numerator.hashCode() + denominator.hashCode()
 
+        internal fun fraction(): BigFraction = BigFraction.of(numerator, denominator)
+
         /** Exact coefficient construction. */
         companion object {
             /** Normalize a rational coefficient without floating conversion. */
@@ -33,6 +36,8 @@ sealed interface PolynomialExpression {
                 val sign = if (denominator.signum() < 0) -divisor else divisor
                 return Constant(numerator / sign, denominator / sign)
             }
+
+            internal fun of(value: BigFraction): Constant = Constant(value.num, value.den)
         }
     }
 

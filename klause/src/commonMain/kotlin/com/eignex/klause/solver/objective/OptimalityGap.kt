@@ -94,8 +94,8 @@ internal fun OptimalityTolerance?.closesDeclaredGap(
     val zero = arithmetic.rational(BigFraction.ZERO)
     if (arithmetic.compare(distance, zero) < 0) return false
     val magnitude = if (arithmetic.compare(incumbent, zero) < 0) arithmetic.negate(incumbent) else incumbent
-    val floor = arithmetic.rational(BigFraction.of(absolute.numerator, absolute.denominator))
-    val scaled = arithmetic.multiply(arithmetic.rational(BigFraction.of(relative.numerator, relative.denominator)),
+    val floor = arithmetic.rational(absolute.fraction())
+    val scaled = arithmetic.multiply(arithmetic.rational(relative.fraction()),
         magnitude)
     val allowance = if (arithmetic.compare(floor, scaled) >= 0) floor else scaled
     return arithmetic.compare(distance, allowance) <= 0
@@ -103,8 +103,8 @@ internal fun OptimalityTolerance?.closesDeclaredGap(
 
 // The permitted distance `max(absolute, relative * abs(incumbent))` of a proved bound below the incumbent.
 internal fun OptimalityTolerance.gapAllowance(incumbent: BigFraction): BigFraction {
-    val floor = BigFraction.of(absolute.numerator, absolute.denominator)
+    val floor = absolute.fraction()
     val magnitude = if (incumbent.signum() < 0) incumbent.negated() else incumbent
-    val scaled = BigFraction.of(relative.numerator, relative.denominator) * magnitude
+    val scaled = relative.fraction() * magnitude
     return if (scaled > floor) scaled else floor
 }

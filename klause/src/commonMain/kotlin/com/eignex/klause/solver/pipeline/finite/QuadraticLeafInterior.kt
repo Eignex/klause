@@ -7,6 +7,7 @@ import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.Term
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.lowering.lowerQuadraticSource
 import com.eignex.klause.solver.execution.FinitePipelinePreparation
 import com.eignex.klause.solver.objective.LinearObjective
@@ -14,7 +15,6 @@ import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.validation.LeafToleranceModel
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
-import com.eignex.util.numbers.BigFraction
 import kotlin.concurrent.atomics.AtomicReference
 import kotlin.concurrent.atomics.ExperimentalAtomicApi
 
@@ -61,7 +61,7 @@ private fun LinearSourceProblem.withInteriorResidual(
     stop: ExecutionControl,
 ): LinearSourceProblem? {
     val absolute = requireNotNull(semantics.effective.feasibilityTolerance).absolute
-    val slack = BigFraction.of(absolute.numerator, absolute.denominator)
+    val slack = absolute.fraction()
     val scale = original.toleranceRowScale(stop) ?: return null
     val residual = variableValues.size
     var name = "_sourceInterior"
@@ -83,7 +83,7 @@ private fun LinearSourceProblem.withInteriorResidual(
             continue
         }
         val unit = if (id < original.rowValues.size) scale.absoluteSlack(slack, scale.exponent(id)) else slack
-        rows.addToleranceResidual(row, residual, SemanticRational.fromFraction(unit))
+        rows.addToleranceResidual(row, residual, unit.semantic())
     }
     return LinearSourceProblem(
         variables + LinearSourceVariable(name, false, SemanticRational.ZERO, SemanticRational.ONE),

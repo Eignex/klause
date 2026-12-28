@@ -1,7 +1,6 @@
 package com.eignex.klause.factor.arithmetic
 
 import com.eignex.klause.ir.SourceTolerance
-import com.eignex.util.numbers.BigFraction
 
 // Every float margin with which local search grades a real residual, in one place so that each can be read
 // against the others. Real rows multiply the first two by the row's scale.
@@ -15,9 +14,7 @@ internal const val REAL_EXACT_ROUNDING_TOLERANCE: Double = 1e-14
 
 internal fun realResidualSolveTolerance(policy: SourceTolerance?): Double {
     if (policy == null || policy.isExact) return DEFAULT_REAL_SOLVE_TOLERANCE
-    val abs = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator).toDouble()
-    val rel = BigFraction.of(policy.relative.numerator, policy.relative.denominator).toDouble()
-    val raw = if (abs > 0.0) abs else rel
+    val raw = policy.leadingSlack()
     return if (raw.isFinite() && raw > 0.0) raw else DEFAULT_REAL_SOLVE_TOLERANCE
 }
 

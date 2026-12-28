@@ -12,11 +12,7 @@ import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.ir.UndeclaredIntegerBounds
 import com.eignex.klause.ir.UndeclaredRealBounds
 import com.eignex.klause.ir.numericalSourceTolerance
-import com.eignex.util.numbers.BIG_ONE
-import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.magnitudeBitLength
-import com.eignex.util.numbers.shl
-import com.eignex.util.numbers.toDouble
+import com.eignex.klause.util.toDoubleExactOrNull
 
 /** FlatZinc's declared defaults, independent of solver or resource selection. */
 val flatZincSemantics: SourceSemantics = SourceSemantics(
@@ -47,19 +43,6 @@ internal class FlatZincSemantics(
     }
 }
 
-internal fun SemanticRational.sourceRealBound(): Double = binary64("undeclared real bound")
-
-private fun SemanticRational.binary64(role: String): Double {
-    val exact = BigFraction.of(numerator, denominator)
-    val exponent = denominator.magnitudeBitLength() - 1
-    require(exponent in 0..1074 && denominator == BIG_ONE shl exponent) {
-        "$role cannot be represented exactly in binary64"
-    }
-    val scale = if (exponent <= 1022) Double.fromBits((1023L - exponent) shl 52)
-    else Double.fromBits(1L shl (1074 - exponent))
-    val value = numerator.toDouble() * scale
-    require(value.isFinite() && BigFraction.ofDouble(value) == exact) {
-        "$role cannot be represented exactly in binary64"
-    }
-    return value
+internal fun SemanticRational.sourceRealBound(): Double = requireNotNull(fraction().toDoubleExactOrNull()) {
+    "undeclared real bound cannot be represented exactly in binary64"
 }

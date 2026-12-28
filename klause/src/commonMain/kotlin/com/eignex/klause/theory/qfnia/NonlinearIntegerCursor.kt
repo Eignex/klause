@@ -635,7 +635,7 @@ internal fun sourceIntegerHints(formula: PolynomialRealFormula, arithmetic: Poly
             if (!seenExpressions.add(node)) continue
             when (node) {
                 is PolynomialExpression.Constant -> {
-                    val value = BigFraction.of(node.numerator, node.denominator).ceilInteger()
+                    val value = node.fraction().ceilInteger()
                     hints.add(value)
                     hints.add(value - BIG_ONE)
                     hints.add(value + BIG_ONE)

@@ -2,6 +2,7 @@ package com.eignex.klause.lp.engine
 
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.PollStride
+import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BigFraction
 
 internal fun nodeDualCertificate(
@@ -271,8 +272,7 @@ private fun integralObjectiveExpressionCertificate(
 ): LpDeductionCertificate? {
     if (ExactLpNumber.of(multiplier).exactLong() == null) return null
     meter.reserve(128L)
-    val proposed = multiplier.toDouble()
-    if (!proposed.isFinite() || BigFraction.ofDouble(proposed) != multiplier) return null
+    val proposed = multiplier.toDoubleExactOrNull() ?: return null
     meter.reserve(model.numVars.toLong() * 16L + model.m * 24L + 512L)
     val duals = DoubleArray(model.m)
     duals[row] = proposed

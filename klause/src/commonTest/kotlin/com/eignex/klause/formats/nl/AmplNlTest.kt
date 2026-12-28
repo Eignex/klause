@@ -10,6 +10,7 @@ import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceSemanticsOwner
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -333,7 +334,7 @@ class AmplNlTest {
 
             val source = chunks.use { AmplNl.parse(it, overrides) }.preparedSource() as LinearSourceProblem
 
-            val expected = SemanticRational.fromFraction(requireNotNull(BigFraction.ofDouble(0.1)))
+            val expected = requireNotNull(BigFraction.ofDouble(0.1)).semantic()
             assertEquals(LinearSourceVariable("x0", false, expected, expected), source.variables.single())
         }
     }

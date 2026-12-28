@@ -6,6 +6,7 @@ import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.LinearSourceVariable
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.lp.add
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
@@ -302,5 +303,3 @@ private fun BigFraction.floorOnGrid(grid: BigInt): BigInt = (this * BigFraction.
 private fun BigFraction.magnitude(): BigFraction = if (signum() < 0) negated() else this
 
 private fun larger(left: BigFraction, right: BigFraction): BigFraction = if (left >= right) left else right
-
-private fun BigFraction.semantic(): SemanticRational = SemanticRational.fromFraction(this)

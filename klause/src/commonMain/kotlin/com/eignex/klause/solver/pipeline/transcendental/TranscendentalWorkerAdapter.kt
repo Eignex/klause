@@ -394,7 +394,7 @@ internal class TranscendentalWorkerAdapter(
                     for ((target, value) in listOf(node.left to node.right, node.right to node.left)) {
                         if (target is TranscendentalExpression.Variable &&
                             value is TranscendentalExpression.Constant) {
-                            values[target.id.index] = BigFraction.of(value.value.numerator, value.value.denominator)
+                            values[target.id.index] = value.value.fraction()
                         }
                     }
                 }

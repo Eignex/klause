@@ -2,6 +2,7 @@ package com.eignex.klause.formats.flatzinc
 
 import com.eignex.klause.formats.flatzinc.FlatZincCompiler.ParamValue
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.numbers.BigFraction
 
 internal fun FlatZincCompiler.evaluateParam(e: FznExpr, declaredType: FznType): ParamValue = when (e) {
@@ -313,10 +314,6 @@ internal fun FlatZincCompiler.resolveVarRef(e: FznExpr, declaredElement: FznType
     is FznType.Array -> unsupportedHere("nested arrays not supported")
 }
 
-internal fun exactBinary64OrNull(value: Long): Double? {
-    val converted = value.toDouble()
-    return converted.takeIf { BigFraction.ofDouble(it) == BigFraction.ofLong(value) }
-}
-
-internal fun FlatZincCompiler.exactFloatInteger(value: Long): Double = exactBinary64OrNull(value)
-    ?: unsupportedHere("Integer literal in float arithmetic is not exactly representable in binary64")
+internal fun FlatZincCompiler.exactFloatInteger(value: Long): Double =
+    BigFraction.ofLong(value).toDoubleExactOrNull()
+        ?: unsupportedHere("Integer literal in float arithmetic is not exactly representable in binary64")

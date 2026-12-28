@@ -105,6 +105,9 @@ data class SourceTolerance(
 
     /** Whether no source feasibility slack is permitted: both components are zero. */
     val isExact: Boolean get() = absolute.numerator.isZero() && relative.numerator.isZero()
+
+    // The absolute component, or the relative one when there is no absolute slack.
+    internal fun leadingSlack(): Double = absolute.toDouble().takeIf { it > 0.0 } ?: relative.toDouble()
 }
 
 /**

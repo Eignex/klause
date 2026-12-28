@@ -4,10 +4,10 @@ import com.eignex.klause.ir.QuadraticObjectiveSpec
 import com.eignex.klause.ir.QuadraticObjectiveTerm
 import com.eignex.klause.ir.QuadraticVariable
 import com.eignex.klause.ir.SemanticRational
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.objective.SourceObjectivePairing
 import com.eignex.util.numbers.BigFraction
-import com.eignex.util.numbers.unaryMinus
 
 internal class CompiledObjectivePairing private constructor(
     override val owner: Any,
@@ -103,9 +103,7 @@ private fun copyWeights(
 }
 
 private fun coefficient(value: Double): SemanticRational? =
-    BigFraction.ofDouble(value)?.let(SemanticRational::fromFraction)
-
-private fun SemanticRational.negated(): SemanticRational = SemanticRational.of(-numerator, denominator)
+    BigFraction.ofDouble(value)?.semantic()
 
 private fun snapshot(objective: LinearObjective): LinearObjective = LinearObjective(
     objective.boolWeightValues, objective.intCoefficientValues, objective.constant, objective.realCoefficientValues,

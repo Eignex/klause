@@ -14,6 +14,7 @@ import com.eignex.klause.ir.SemanticOverrides
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SemanticRational.Companion.ofLong
 import com.eignex.klause.ir.SourceTolerance
+import com.eignex.klause.ir.semantic
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solver.execution.LinearSourceConclusion
 import com.eignex.klause.solver.execution.SourceExecutionRequest
@@ -675,7 +676,7 @@ class LpTest {
         val objective = assertNotNull(source.objective)
         assertEquals(listOf(0, 1), objective.terms.map { it.column })
         assertEquals(SemanticRational.ofLong(2L), objective.terms[0].coefficient)
-        assertEquals(SemanticRational.fromFraction(assertNotNull(BigFraction.ofDouble(1e308))),
+        assertEquals(assertNotNull(BigFraction.ofDouble(1e308)).semantic(),
             objective.terms[1].coefficient)
         assertEquals(listOf(0, 1), source.rows.single().terms.map { it.column })
         assertEquals(listOf(SemanticRational.ONE, SemanticRational.ofLong(20L)),

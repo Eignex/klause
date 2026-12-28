@@ -94,7 +94,7 @@ internal fun Problem.provesUnboundedWithinTolerance(
     val scope = RealToleranceScope.of(this)
     val base = scope.verify(this, located, SourceTolerance(policy.absolute), cancellation, integerRows = true)
     if (base !is Verification.Accepted) return false
-    val slack = BigFraction.of(policy.absolute.numerator, policy.absolute.denominator)
+    val slack = policy.absolute.fraction()
     return factors.all { factor ->
         when {
             !ray.moves(factor) -> true

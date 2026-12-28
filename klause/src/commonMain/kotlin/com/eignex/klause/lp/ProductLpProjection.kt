@@ -3,6 +3,7 @@ package com.eignex.klause.lp
 import com.eignex.klause.factor.arithmetic.Product
 import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.toDoubleExactOrNull
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
@@ -115,8 +116,7 @@ private fun Product.emitContinuousLpRelaxation(builder: RelaxationBuilder) {
             premiseLits = premises)
         if (resultColumn == otherColumn) {
             val exact = BigFraction.ONE - requireNotNull(BigFraction.ofDouble(value))
-            val coefficient = exact.toDouble()
-            if (BigFraction.ofDouble(coefficient) != exact) continue
+            val coefficient = exact.toDoubleExactOrNull() ?: continue
             builder.realRow(intArrayOf(resultColumn), doubleArrayOf(coefficient), LinearOp.EQ, 0.0,
                 premiseLits = premises)
         } else {
@@ -134,6 +134,6 @@ internal fun Product.hasCompleteLpCompletion(): Boolean {
     if (other != result) return true
     return (0 until choices.size).all { index ->
         val coefficient = BigFraction.ONE - requireNotNull(BigFraction.ofDouble(choices.valueAt(index)))
-        BigFraction.ofDouble(coefficient.toDouble()) == coefficient
+        coefficient.toDoubleExactOrNull() != null
     }
 }

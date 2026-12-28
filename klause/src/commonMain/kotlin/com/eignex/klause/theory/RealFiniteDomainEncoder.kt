@@ -38,7 +38,7 @@ private val finitePolynomialDomain = Encoder(EncoderSupport.EQUIVALENT) { view, 
         if (encoding.cancellation.stoppedAfter()) return@Encoder EncoderDecline.RESOURCE
         val value = requireNotNull(BigFraction.ofDouble(view.valueAt(index)))
         alternatives += PolynomialRealFormula.Atom(encoding.real(SourceRealId(view.variable)),
-            PolynomialRelation.EQ, PolynomialExpression.Constant.of(value.num, value.den))
+            PolynomialRelation.EQ, PolynomialExpression.Constant.of(value))
     }
     if (encoding.cancellation()) return@Encoder EncoderDecline.RESOURCE
     encoding.polynomial(PolynomialRealFormula.Or(alternatives))

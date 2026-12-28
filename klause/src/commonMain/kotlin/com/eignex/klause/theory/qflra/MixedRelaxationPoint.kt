@@ -29,9 +29,8 @@ internal fun recoverRelaxationPoint(
     val guess = ArrayList<BigFraction>()
     for (column in 0 until columns) {
         if (stop.stoppedAfter()) return null
-        guess += reconstructRational(primal[column], onStep = { stop.charge(1L) })?.let {
-            BigFraction.of(it.numerator, it.denominator)
-        } ?: BigFraction.ofDouble(primal[column]) ?: return null
+        guess += reconstructRational(primal[column], onStep = { stop.charge(1L) })?.fraction()
+            ?: BigFraction.ofDouble(primal[column]) ?: return null
     }
     val elimination = eliminateTight(columns, tight, rows, work, stop, onStage, onContradiction) ?: return null
     val point = MixedEqualityRepair(elimination, stop, null, null).point(guess)
