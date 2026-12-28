@@ -90,58 +90,32 @@ private fun <P : SolverParams> deletionMinimize(
     onUnconditionalUnsat: (SolveResult.Unsat) -> Unit,
 ): Assumptions {
     var current = assumptions
-    val candidateBools = assumptions.boolKeys.copyOf()
-    val candidateInts = assumptions.intKeys.copyOf()
-
-    for (id in candidateBools) {
-        if (frozen.isFrozenBool(id)) continue
-        if (current.boolValueOrNull(id) == null) continue // already dropped
-        val trial = current.dropBool(id)
-        val trialResult = solveWithTemporaryAssumptions(session, trial, params)
-        if (trialResult is SolveResult.Unsat) {
-            current = trial
-            if (trial.isEmpty) {
-                onUnconditionalUnsat(trialResult)
-                return current
-            }
-        }
+    fun refutedWithoutPins(trial: Assumptions): Boolean {
+        val result = solveWithTemporaryAssumptions(session, trial, params)
+        if (result !is SolveResult.Unsat) return false
+        current = trial
+        if (trial.isEmpty) onUnconditionalUnsat(result)
+        return trial.isEmpty
     }
-    for (id in candidateInts) {
-        if (frozen.isFrozenInt(id)) continue
-        if (current.intValueOrNull(id) == null) continue
-        val trial = current.dropInt(id)
-        val trialResult = solveWithTemporaryAssumptions(session, trial, params)
-        if (trialResult is SolveResult.Unsat) {
-            current = trial
-            if (trial.isEmpty) {
-                onUnconditionalUnsat(trialResult)
-                return current
-            }
-        }
+    for (id in assumptions.boolKeys) {
+        if (!frozen.isFrozenBool(id) && refutedWithoutPins(current.dropBool(id))) return current
+    }
+    for (id in assumptions.intKeys) {
+        if (!frozen.isFrozenInt(id) && refutedWithoutPins(current.dropInt(id))) return current
     }
     return current
 }
 
 private fun Assumptions.dropBool(id: Int): Assumptions {
-    val idx = boolKeys.toList().indexOf(id)
-    if (idx < 0) return this
-    val nk = IntArray(boolKeys.size - 1)
-    val nv = BooleanArray(boolKeys.size - 1)
-    boolKeys.copyInto(nk, 0, 0, idx)
-    boolValues.copyInto(nv, 0, 0, idx)
-    boolKeys.copyInto(nk, idx, idx + 1)
-    boolValues.copyInto(nv, idx, idx + 1)
-    return Assumptions(nk, nv, intKeys, intValues, deductions.withoutSetRestrictions())
+    val kept = boolKeys.indices.filter { boolKeys[it] != id }
+    return Assumptions(
+        boolKeys.sliceArray(kept), boolValues.sliceArray(kept), intKeys, intValues, deductions.withoutSetRestrictions(),
+    )
 }
 
 private fun Assumptions.dropInt(id: Int): Assumptions {
-    val idx = intKeys.toList().indexOf(id)
-    if (idx < 0) return this
-    val nk = IntArray(intKeys.size - 1)
-    val nv = LongArray(intKeys.size - 1)
-    intKeys.copyInto(nk, 0, 0, idx)
-    intValues.copyInto(nv, 0, 0, idx)
-    intKeys.copyInto(nk, idx, idx + 1)
-    intValues.copyInto(nv, idx, idx + 1)
-    return Assumptions(boolKeys, boolValues, nk, nv, deductions.withoutSetRestrictions())
+    val kept = intKeys.indices.filter { intKeys[it] != id }
+    return Assumptions(
+        boolKeys, boolValues, intKeys.sliceArray(kept), intValues.sliceArray(kept), deductions.withoutSetRestrictions(),
+    )
 }
