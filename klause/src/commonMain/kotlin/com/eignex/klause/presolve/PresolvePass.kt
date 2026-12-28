@@ -5,7 +5,6 @@ import com.eignex.klause.presolve.linear.AffineMatrixOptions
 import com.eignex.klause.presolve.linear.AffineSingletons
 import com.eignex.klause.presolve.linear.DependentEqualities
 import com.eignex.klause.presolve.linear.LinearSubSumAggregation
-import com.eignex.klause.presolve.linear.LinearSubSumResumeState
 import com.eignex.klause.presolve.linear.RealLinearElimination
 import com.eignex.klause.presolve.linear.SingletonInequalityProjection
 import com.eignex.klause.presolve.linear.isAffineDefinition
@@ -51,15 +50,15 @@ internal class MatrixPassState(
     val affineCursor = MatrixChangeCursor()
     val realAffineCursor = MatrixChangeCursor()
     val aggregateCursor = MatrixChangeCursor()
-    val aggregateResume = LinearSubSumResumeState()
+    val aggregateResume = SweepResume()
     val sparsifyCursor = MatrixChangeCursor()
-    val sparsifyResume = LinearSubSumResumeState()
+    val sparsifyResume = SweepResume()
     val dependentCursor = MatrixChangeCursor()
     val singletonCursor = MatrixChangeCursor()
     val realSingletonCursor = MatrixChangeCursor()
     val dupColumnsCursor = MatrixChangeCursor()
     val dualFixCursor = MatrixChangeCursor()
-    val coverResume = CoverDominanceResumeState()
+    val coverResume = PassResume()
     val structuralCursor = MatrixChangeCursor()
     val comparisonCursor = MatrixChangeCursor()
     val xorCursor = MatrixChangeCursor()
@@ -67,16 +66,16 @@ internal class MatrixPassState(
     val clauseSubsumeState = ClauseSubsumptionState()
     val amoCursor = MatrixChangeCursor()
     val implicationCursor = MatrixChangeCursor()
-    val implicationResume = ImplicationResumeState()
+    val implicationResume = ImplicationResume()
     val bveCursor = MatrixChangeCursor()
-    val bveResume = BveResumeState()
+    val bveResume = SweepResume()
     val bceCursor = MatrixChangeCursor()
-    val bceResume = BceResumeState()
+    val bceResume = SweepResume()
     val probeOpenCursor = MatrixChangeCursor()
-    val probeOpenResume = ProbeResumeState()
+    val probeOpenResume = PassResume()
     val probeCursor = MatrixChangeCursor()
-    val probeResume = ProbeResumeState()
-    val probeRealResume = ProbeResumeState()
+    val probeResume = PassResume()
+    val probeRealResume = PassResume()
     val symmetryCursor = MatrixChangeCursor()
     val objSymmetryCursor = MatrixChangeCursor()
 
