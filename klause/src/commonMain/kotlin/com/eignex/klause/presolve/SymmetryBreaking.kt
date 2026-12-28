@@ -988,10 +988,8 @@ internal object SymmetryBreaking {
 
             // Stage 2: run step-0 refinement on `r` and filter candidates before deeper discretization.
             val rBlock = blocks.compOf[r]
-            val rBlockVars = blocks.compVars[rBlock]
             val step0Profile = SplitProfile.recorder()
-            val step0Ref = refineStep0(partition, rBlockVars, rBlock, blocks.compOf, r, cancellation, step0Profile)
-                ?: continue
+            val step0Ref = refineStep0(partition, blocks, r, cancellation, step0Profile) ?: continue
 
             val candidates = IntArrayList()
             for (i in 0 until remaining.size) {
@@ -1002,15 +1000,14 @@ internal object SymmetryBreaking {
                 val vBlock = blocks.compOf[v]
                 val sameBlock = vBlock == rBlock
                 if (!sameBlock && (
-                        blocks.compVars[vBlock].size != rBlockVars.size ||
+                        blocks.compVars[vBlock].size != blocks.compVars[rBlock].size ||
                             blocks.compFactorCounts[vBlock] != blocks.compFactorCounts[rBlock]
                         )
                 ) {
                     continue
                 }
-                val vStep0 = refineStep0(
-                    partition, blocks.compVars[vBlock], vBlock, blocks.compOf, v, cancellation, step0Profile.matcher(),
-                ) ?: if (cancellation()) break else continue
+                val vStep0 = refineStep0(partition, blocks, v, cancellation, step0Profile.matcher())
+                    ?: if (cancellation()) break else continue
                 if (step0Ref.discreteLeaf != null && vStep0.discreteLeaf != null) {
                     val perm = verifier.verify(step0Ref.discreteLeaf, vStep0.discreteLeaf, sameBlock, cancellation)
                     if (perm != null) {
@@ -1027,18 +1024,15 @@ internal object SymmetryBreaking {
 
             // Stage 3: complete discretization only when candidates survive step 0 without becoming discrete.
             val refProfile = SplitProfile.recorder()
-            val refLeaf = refineBlockToDiscrete(
-                partition, rBlockVars, rBlock, blocks.compOf, baseNumCells, r, cancellation, refProfile,
-            ) ?: continue
+            val refLeaf = refineBlockToDiscrete(partition, blocks, baseNumCells, r, cancellation, refProfile)
+                ?: continue
             for (i in 0 until candidates.size) {
                 if (cancellation()) break
                 val v = candidates[i]
                 if (orbit.connected(rIdx, index.getOrDefault(v, 0))) continue
-                val vBlock = blocks.compOf[v]
-                val sameBlock = vBlock == rBlock
+                val sameBlock = blocks.compOf[v] == rBlock
                 val leaf = refineBlockToDiscrete(
-                    partition, blocks.compVars[vBlock], vBlock, blocks.compOf, baseNumCells, v, cancellation,
-                    refProfile.matcher(),
+                    partition, blocks, baseNumCells, v, cancellation, refProfile.matcher(),
                 ) ?: if (cancellation()) break else continue
                 val perm = verifier.verify(refLeaf, leaf, sameBlock, cancellation)
                 if (perm == null) {
@@ -1074,61 +1068,67 @@ internal object SymmetryBreaking {
 
     private class Step0Outcome(val discreteLeaf: IntArray?)
 
+    // Individualizes `v` and refines its block before running `body`, then restores the base equitable state from the
+    // partition's undo trail in O(moved) time. Unrelated blocks never refine.
     @Suppress("LongParameterList", "ReturnCount")
-    private fun refineStep0(
+    private inline fun <T : Any> withIndividualized(
         partition: RefinementPartition,
-        blockVars: IntArray,
-        blockId: Int,
-        blockOf: IntArray,
-        firstIndiv: Int,
+        blocks: SymmetryComponents,
+        v: Int,
         cancellation: ExecutionControl,
         profile: SplitProfile,
-    ): Step0Outcome? {
+        body: () -> T?,
+    ): T? {
         val mark = partition.checkpoint()
         try {
             if (cancellation()) return null
-            if (partition.cellLen[partition.cellOf[firstIndiv]] <= 1) return null
-            partition.individualize(firstIndiv)
-            if (partition.refine(cancellation, profile, blockId, blockOf) != RefineStatus.EQUITABLE) return null
-            if (!profile.matchesEnd()) return null
-            var allSingleton = true
-            for (g in blockVars) {
-                if (partition.cellLen[partition.cellOf[g]] > 1) {
-                    allSingleton = false
-                    break
-                }
+            if (partition.cellLen[partition.cellOf[v]] <= 1) return null
+            partition.individualize(v)
+            if (partition.refine(cancellation, profile, blocks.compOf[v], blocks.compOf) != RefineStatus.EQUITABLE) {
+                return null
             }
-            if (!allSingleton) return Step0Outcome(null)
-            val sortedLeaf = IntArrayList(blockVars.size)
-            sortedLeaf.addAll(blockVars)
-            sortedLeaf.sortByIntKey { partition.cellStart[partition.cellOf[it]] }
-            return Step0Outcome(sortedLeaf.toIntArray())
+            return body()
         } finally {
             partition.restoreTo(mark)
         }
     }
 
-    // Individualizes `firstIndiv`, then prioritizes newly-split and smallest non-singleton cells within this
-    // non-singleton block until every vertex of `blockVars` is singleton. Unrelated blocks never refine, and
-    // the partition's undo trail restores the base equitable state in O(moved) time before returning.
+    private fun canonicalLeaf(partition: RefinementPartition, blockVars: IntArray): IntArray {
+        val sortedLeaf = IntArrayList(blockVars.size)
+        sortedLeaf.addAll(blockVars)
+        sortedLeaf.sortByIntKey { partition.cellStart[partition.cellOf[it]] }
+        return sortedLeaf.toIntArray()
+    }
+
+    private fun refineStep0(
+        partition: RefinementPartition,
+        blocks: SymmetryComponents,
+        firstIndiv: Int,
+        cancellation: ExecutionControl,
+        profile: SplitProfile,
+    ): Step0Outcome? = withIndividualized(partition, blocks, firstIndiv, cancellation, profile) {
+        val blockVars = blocks.compVars[blocks.compOf[firstIndiv]]
+        when {
+            !profile.matchesEnd() -> null
+            blockVars.any { partition.cellLen[partition.cellOf[it]] > 1 } -> Step0Outcome(null)
+            else -> Step0Outcome(canonicalLeaf(partition, blockVars))
+        }
+    }
+
+    // Individualizes `firstIndiv`, then prioritizes newly-split and smallest non-singleton cells within its
+    // non-singleton block until every vertex of the block is singleton.
     @Suppress("CyclomaticComplexMethod", "LongParameterList", "ReturnCount")
     private fun refineBlockToDiscrete(
         partition: RefinementPartition,
-        blockVars: IntArray,
-        blockId: Int,
-        blockOf: IntArray,
+        blocks: SymmetryComponents,
         baseNumCells: Int,
         firstIndiv: Int,
         cancellation: ExecutionControl,
         profile: SplitProfile,
     ): IntArray? {
-        val mark = partition.checkpoint()
-        try {
-            if (cancellation()) return null
-            if (partition.cellLen[partition.cellOf[firstIndiv]] <= 1) return null
-            partition.individualize(firstIndiv)
-            if (partition.refine(cancellation, profile, blockId, blockOf) != RefineStatus.EQUITABLE) return null
-
+        val blockId = blocks.compOf[firstIndiv]
+        val blockVars = blocks.compVars[blockId]
+        return withIndividualized(partition, blocks, firstIndiv, cancellation, profile) {
             val pending = IntArrayList()
             for (g in blockVars) {
                 if (partition.cellLen[partition.cellOf[g]] > 1) pending.add(g)
@@ -1168,15 +1168,11 @@ internal object SymmetryBreaking {
                 val targetCid = partition.cellOf[chosen]
                 if (!profile.accept(targetCid)) return null
                 partition.individualize(chosen)
-                if (partition.refine(cancellation, profile, blockId, blockOf) != RefineStatus.EQUITABLE) return null
+                if (partition.refine(cancellation, profile, blockId, blocks.compOf) != RefineStatus.EQUITABLE) {
+                    return null
+                }
             }
-            if (!profile.matchesEnd()) return null
-            val sortedLeaf = IntArrayList(blockVars.size)
-            sortedLeaf.addAll(blockVars)
-            sortedLeaf.sortByIntKey { partition.cellStart[partition.cellOf[it]] }
-            return sortedLeaf.toIntArray()
-        } finally {
-            partition.restoreTo(mark)
+            if (profile.matchesEnd()) canonicalLeaf(partition, blockVars) else null
         }
     }
 
