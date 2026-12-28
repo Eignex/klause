@@ -517,7 +517,9 @@ class NonlinearIntegerTheoryRequestTest {
     fun `remainder disequality and half bounded bilinear envelopes should refute at the root node`() {
         val parityMod = integerModel(
             "(declare-const b Int) (declare-const p Int) (declare-const d Int) " +
-                "(assert (and (= (mod p 2) 0) (not (= (mod d 2) 0)) (= (* b p) d)))",
+                "(declare-const qp Int) (declare-const qd Int) (declare-const rd Int) " +
+                "(assert (and (= p (* 2 qp)) (= d (+ (* 2 qd) rd)) (>= rd 0) (<= rd 1) " +
+                "(not (= rd 0)) (= (* b p) d)))",
         )
         val halfBoundedBilinear = integerModel(
             "(declare-const c Int) (declare-const y Int) (declare-const l0 Int) (declare-const l3 Int) " +

@@ -200,8 +200,9 @@ class NonlinearIntegerRefutationTest {
         assertEquals(bigIntOf(0), square.upper[0])
 
         val unsatCases = listOf(
-            "(declare-const x Int) (assert (and (= x 3) (not (= x 3))))",
-            "(declare-const x Int) (declare-const y Int) (assert (and (= x 2) (= y 2) (not (= (- x y) 0))))",
+            "(declare-const x Int) (assert (and (>= x 3) (<= x 3) (not (= x 3))))",
+            "(declare-const x Int) (declare-const y Int) " +
+                "(assert (and (>= x 2) (<= x 2) (>= y 2) (<= y 2) (not (= (- x y) 0))))",
             "(declare-const x Int) (assert (and (>= x 0) (<= x 1) (not (= x 0)) (not (= x 1))))",
         )
         assertEquals(emptyList(), unsatCases.filterNot { refute(it).infeasible })
