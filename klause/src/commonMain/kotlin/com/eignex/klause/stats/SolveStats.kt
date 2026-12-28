@@ -300,3 +300,6 @@ data class PresolveEffortStats(
         it - invocations.sumOf { invocation -> invocation.work } - preparationStages.sumOf { stage -> stage.work }
     }
 }
+
+internal fun SolveStats.withComponents(components: IndependentComponentStats): SolveStats =
+    copy(presolve = (presolve ?: PresolveStats()).copy(components = components))

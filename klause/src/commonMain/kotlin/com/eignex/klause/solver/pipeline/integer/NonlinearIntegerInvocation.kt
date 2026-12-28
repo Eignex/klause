@@ -35,6 +35,7 @@ import com.eignex.klause.solver.open.PolynomialTheoryStats
 import com.eignex.klause.solver.open.SourceIncumbentPublication
 import com.eignex.klause.solver.open.incompleteOpenExecution
 import com.eignex.klause.solver.open.withSourceSemantics
+import com.eignex.klause.solver.open.withStats
 import com.eignex.klause.solver.pipeline.linear.OpenTheoryPipeline
 import com.eignex.klause.solver.pipeline.polynomial.theoryResource
 import com.eignex.klause.solver.plan.ExecutionStrategy
@@ -251,19 +252,11 @@ internal class NonlinearIntegerInvocation(
                 external(),
             )
         )
-        val published = when (val solved = result) {
-            is OpenTheoryResult.Sat -> if (external()) {
-                OpenTheoryResult.Unknown(incompleteReason(), stats)
-            } else {
-                solved.copy(stats = stats)
-            }
-            is OpenTheoryResult.Unsat -> if (external()) {
-                OpenTheoryResult.Unknown(incompleteReason(), stats)
-            } else {
-                solved.copy(stats = stats)
-            }
-            is OpenTheoryResult.Unknown -> solved.copy(stats = stats)
-            null -> OpenTheoryResult.Unknown(incompleteReason(), stats)
+        val solved = result
+        val published = if (solved == null || (solved !is OpenTheoryResult.Unknown && external())) {
+            OpenTheoryResult.Unknown(incompleteReason(), stats)
+        } else {
+            solved.withStats(stats)
         }
         return PolynomialTheoryExecution(
             published,
