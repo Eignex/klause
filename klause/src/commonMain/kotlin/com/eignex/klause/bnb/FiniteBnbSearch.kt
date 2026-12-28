@@ -11,6 +11,8 @@ import com.eignex.klause.engine.runWithin
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpSolveCursor
+import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.propagation.BakedProblem
 import com.eignex.klause.result.MinimizeResult
@@ -24,6 +26,12 @@ import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.MutableExecutionControl
+import com.eignex.klause.util.includingStop
+import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedMul
+import kotlin.time.Duration.Companion.milliseconds
+import kotlin.time.TimeSource
 
 // `ResumableSearch` (and `BnbSolve` for satisfaction) backed by `BnbEngine` and
 // `FiniteBnbAdapter` for finite LP workers (`bt/lp-default`, `bt/lp-aggressive`).
@@ -77,22 +85,35 @@ internal class FiniteBnbSearch(
         get() = (fallback as? GapBoundedSearch)?.exhaustionBound ?: recordedExhaustionBound
 
     override val work: Long
-        get() = fallback?.work ?: fallbackSolve?.work ?: super.work
+        get() = saturatedAdd(
+            openingWork / bnbConfig.tuning.bnbLpWorkPerNode,
+            fallback?.work ?: fallbackSolve?.work ?: super.work,
+        )
 
     override val stats: SolveStats
         get() = fallback?.stats ?: fallbackSolve?.stats ?: buildStats()
+
+    private val openingStop = MutableExecutionControl()
+    private var opening: LpSolveCursor<FiniteBnbAdapter.OpenOutcome>? = null
+    private var prepared: FiniteBnbAdapter.OpenOutcome? = null
+    private var openingWork = 0L
+    private var openingConsumed = false
+
+    override val preparationPending: Boolean get() = opening != null
 
     override fun runSlice(
         allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
         require(objective != null) { "use BnbSolve for satisfaction searches without an objective" }
-        return super.runSlice(allowance, onIncumbent)
+        val remaining = prepareSlice(allowance) ?: return null
+        return super.runSlice(remaining, onIncumbent)
     }
 
     override fun runSolveSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
         require(objective == null) { "BnbSolve requires a null objective" }
-        return super.runSolveSlice(global, sliceMillis, sliceNodes)
+        val remaining = prepareSlice(SliceAllowance(global, sliceMillis, sliceNodes)) ?: return null
+        return super.runSolveSlice(global, remaining.millis, remaining.nodes)
     }
 
     override fun delegateSlice(
@@ -103,9 +124,40 @@ internal class FiniteBnbSearch(
     override fun delegateSolveSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
         checkNotNull(fallbackSolve).runSlice(global, sliceMillis, sliceNodes)
 
-    override fun openTree(stop: ExecutionControl): BnbTerminal? {
-        if (stop()) return stopped(TerminationReason.Cancelled)
-        return when (val opened = FiniteBnbAdapter.open(
+    // Opening and searching share one slice. Only the lifetime token belongs to the retained
+    // session, so pausing assembly never turns a partial relaxation into a terminal outcome.
+    private fun prepareSlice(allowance: SliceAllowance): SliceAllowance? {
+        openingStop.delegate = lifetimeStop.includingStop(allowance.global)
+        if (openingConsumed || isDone) return allowance
+        if (openingStop() || prepared != null) return allowance
+        if (allowance.pause.isCancelled()) return null
+        val deadline = if (allowance.millis == Long.MAX_VALUE) null else {
+            TimeSource.Monotonic.markNow() + allowance.millis.milliseconds
+        }
+        val cursor = opening ?: beginOpening().also { opening = it }
+        val rate = bnbConfig.tuning.bnbLpWorkPerNode
+        val budget = saturatedMul(allowance.nodes.coerceAtLeast(0L), rate)
+        val before = openingWork
+        val step = cursor.advance(budget) {
+            deadline?.hasPassedNow() == true || allowance.pause.isCancelled()
+        }
+        openingWork = cursor.work
+        if (step is LpSolveStep.Paused) return null
+        prepared = (step as LpSolveStep.Completed<FiniteBnbAdapter.OpenOutcome>).value
+        opening = null
+        cursor.close()
+        val millis = deadline?.let { -it.elapsedNow().inWholeMilliseconds } ?: Long.MAX_VALUE
+        val nodes = if (allowance.nodes < 0L) allowance.nodes else {
+            (allowance.nodes - (openingWork - before) / rate).coerceAtLeast(0L)
+        }
+        if (millis <= 0L) return null
+        return SliceAllowance(
+            allowance.global, millis, nodes, allowance.instructions, allowance.instructionsPerWork, allowance.pause,
+        )
+    }
+
+    private fun beginOpening(): LpSolveCursor<FiniteBnbAdapter.OpenOutcome> =
+        FiniteBnbAdapter.opening(
             problem = problem,
             objective = objective,
             params = params,
@@ -122,10 +174,22 @@ internal class FiniteBnbSearch(
             onDualBound = { bound ->
                 if (objective != null) params.objectiveLowerBoundSink?.invoke(bound)
             },
-            stop = stop,
+            stop = openingStop,
             tuning = bnbConfig.tuning,
             lpTuning = bnbConfig.lpTuning,
-        )) {
+        )
+
+    override fun openTree(stop: ExecutionControl): BnbTerminal? {
+        openingConsumed = true
+        val outcome = prepared
+        prepared = null
+        if (stop()) {
+            (outcome as? FiniteBnbAdapter.OpenOutcome.Ready)?.adapter?.close()
+            opening?.close()
+            opening = null
+            return stopped(TerminationReason.Cancelled)
+        }
+        return when (val opened = checkNotNull(outcome)) {
             is FiniteBnbAdapter.OpenOutcome.Ready -> {
                 attach(opened.adapter) { createEngine(opened.adapter) }
                 null
@@ -289,6 +353,11 @@ internal class FiniteBnbSearch(
     }
 
     override fun close() {
+        openingConsumed = true
+        opening?.close()
+        opening = null
+        (prepared as? FiniteBnbAdapter.OpenOutcome.Ready)?.adapter?.close()
+        prepared = null
         cacheRootCuts()
         super.close()
         fallback?.close()

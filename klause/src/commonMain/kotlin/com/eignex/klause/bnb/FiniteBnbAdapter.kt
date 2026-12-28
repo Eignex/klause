@@ -12,6 +12,7 @@ import com.eignex.klause.ir.Lit
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.bounding.LpAutoConfig
 import com.eignex.klause.lp.bounding.LpConfig
+import com.eignex.klause.lp.bounding.LpNodeOverhead
 import com.eignex.klause.lp.bounding.LpPlan
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.cut.AggregationMirSeparator
@@ -58,6 +59,8 @@ import com.eignex.klause.lp.engine.LpPricingOptions
 import com.eignex.klause.lp.engine.LpScopedRow
 import com.eignex.klause.lp.engine.LpScopedSolver
 import com.eignex.klause.lp.engine.LpSolveContext
+import com.eignex.klause.lp.engine.LpSolveCursor
+import com.eignex.klause.lp.engine.LpSolveStep
 import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.Relation
 import com.eignex.klause.lp.engine.Sense
@@ -88,6 +91,7 @@ import com.eignex.klause.lp.relaxation.CpToLpRelaxation
 import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
+import com.eignex.klause.lp.relaxation.SessionDomains
 import com.eignex.klause.lp.relaxation.floatReals
 import com.eignex.klause.lp.relaxation.modelUnder
 import com.eignex.klause.lp.relaxation.withCompactedModel
@@ -122,6 +126,7 @@ import com.eignex.util.collections.LongHashSet
 import com.eignex.util.numbers.BigFraction
 import com.eignex.util.numbers.CheckedLongOverflowException
 import com.eignex.util.numbers.saturatedAdd
+import com.eignex.util.numbers.saturatedMul
 import kotlin.math.abs
 import kotlin.math.floor
 import kotlin.math.round
@@ -2397,116 +2402,170 @@ internal class FiniteBnbAdapter(
             tuning: BnbTuning = BnbTuning.DEFAULT,
             lpTuning: LpTuning = LpTuning.DEFAULT,
             primalTuning: LpPrimalTuning = LpPrimalTuning.DEFAULT,
-        ): OpenOutcome {
+        ): OpenOutcome = opening(
+            problem, objective, params, lpConfig, solveContext, sink, boundSupplier, onLocalIncumbent,
+            onDualBound, stop, tuning, lpTuning, primalTuning,
+        ).use { cursor ->
+            (cursor.advance() as LpSolveStep.Completed<OpenOutcome>).value
+        }
+
+        @Suppress("LongParameterList", "LongMethod", "CyclomaticComplexMethod")
+        fun opening(
+            problem: BakedProblem,
+            objective: LinearObjective?,
+            params: BacktrackParams,
+            lpConfig: LpConfig,
+            solveContext: LpSolveContext,
+            sink: SolveStatsSink,
+            boundSupplier: () -> Double,
+            onLocalIncumbent: (Sample, Double) -> Unit,
+            onDualBound: (Double) -> Unit,
+            stop: ExecutionControl,
+            tuning: BnbTuning = BnbTuning.DEFAULT,
+            lpTuning: LpTuning = LpTuning.DEFAULT,
+            primalTuning: LpPrimalTuning = LpPrimalTuning.DEFAULT,
+        ): LpSolveCursor<OpenOutcome> = LpSolveCursor {
             if (params.componentFactory != null ||
                 problem.requiresRealCompletionSearch() ||
                 problem.statesRealChoices()
             ) {
-                return OpenOutcome.Unsupported
+                return@LpSolveCursor OpenOutcome.Unsupported
             }
-            val plan = LpAutoConfig.resolve(problem, lpConfig, params.lpPlan, objective, lpTuning)
-            if (!plan.bounding) return OpenOutcome.Unsupported
-            val session = PropagationSession(problem, stop)
-            fun decline(outcome: OpenOutcome): OpenOutcome {
-                if (outcome != OpenOutcome.Unsupported) {
-                    params.variableSelector.onSessionCreated(session)
+            var resolved: LpPlan? = null
+            val planning = sequence<Unit> {
+                resolved = with(LpAutoConfig) {
+                    prepare(problem, lpConfig, params.lpPlan, objective, tuning = lpTuning)
                 }
-                session.releaseRetainedState()
-                return outcome
             }
-            if (session.isUnsatAtRoot || session.seed(params.assumptions) is PropagationResult.Unsat) {
-                return decline(OpenOutcome.Infeasible)
+            planning.forEach {
+                if (stop()) return@LpSolveCursor OpenOutcome.Unsupported
+                checkpoint(work)
             }
-            val rootCpLevel = session.decisionLevel
-            val hasAssumptions = !params.assumptions.isEmpty || !params.assumptions.deductions.isEmpty
-            val lastPublishedLo = LongArray(problem.numIntVars) { problem.rootIntDomain(it).min }
-            val lastPublishedHi = LongArray(problem.numIntVars) { problem.rootIntDomain(it).max }
-            var rootUnsat = false
-            val peerDeductions = importGlobalVarBounds(
-                problem, session, params, lastPublishedLo, lastPublishedHi,
-            ) {
-                rootUnsat = true
-            }
-            if (rootUnsat || session.fixpointCancelled || stop()) {
-                val ext = if (!stop()) boundSupplier() else Double.POSITIVE_INFINITY
-                return decline(
-                    if (rootUnsat && ext.isFinite()) OpenOutcome.ExhaustedByExternalCutoff(ext)
-                    else OpenOutcome.Infeasible,
+            val plan = checkNotNull(resolved)
+            if (!plan.bounding) return@LpSolveCursor OpenOutcome.Unsupported
+            val session = PropagationSession(problem, stop)
+            var transferred = false
+            try {
+                fun decline(outcome: OpenOutcome): OpenOutcome {
+                    params.variableSelector.onSessionCreated(session)
+                    return outcome
+                }
+                if (session.isUnsatAtRoot || session.seed(params.assumptions) is PropagationResult.Unsat) {
+                    return@LpSolveCursor decline(OpenOutcome.Infeasible)
+                }
+                checkpoint(work)
+                val rootCpLevel = session.decisionLevel
+                val hasAssumptions = !params.assumptions.isEmpty || !params.assumptions.deductions.isEmpty
+                val lastPublishedLo = LongArray(problem.numIntVars) { problem.rootIntDomain(it).min }
+                val lastPublishedHi = LongArray(problem.numIntVars) { problem.rootIntDomain(it).max }
+                var rootUnsat = false
+                val peerDeductions = importGlobalVarBounds(
+                    problem, session, params, lastPublishedLo, lastPublishedHi,
+                ) {
+                    rootUnsat = true
+                }
+                if (rootUnsat || session.fixpointCancelled || stop()) {
+                    val ext = if (!stop()) boundSupplier() else Double.POSITIVE_INFINITY
+                    return@LpSolveCursor decline(
+                        if (rootUnsat && ext.isFinite()) OpenOutcome.ExhaustedByExternalCutoff(ext)
+                        else OpenOutcome.Infeasible,
+                    )
+                }
+                if (!hasAssumptions && session.decisionLevel == 0) {
+                    publishGlobalVarBounds(problem, session, params, lastPublishedLo, lastPublishedHi)
+                }
+                checkpoint(work)
+                val relaxer = CpToLpRelaxation(
+                    problem = problem,
+                    objective = objective,
+                    elementHull = plan.element,
+                    tableHull = plan.table,
+                    cumulative = plan.cumulative,
+                    diffn = plan.diffn,
+                    cumulativeTimeIndexed = plan.cumulativeTimeIndexed,
+                    nValueHull = plan.nValue,
+                    regularHull = plan.regular,
+                    mddHull = plan.mdd,
+                    gccCountHull = plan.gccCount,
+                    circuitArcs = plan.circuit,
+                    realResidual = plan.realResidual,
+                    linMaxTightFace = plan.linMaxTightFace,
+                    productMcCormick = plan.productMcCormick,
+                    booleanRlt = plan.booleanRlt,
+                    coveredFactors = problem.factors.indices.filter { id ->
+                        (problem.factors[id] as? Linear)?.let(BnbConditionalRows::isConditional) == true
+                    }.toIntArray(),
+                    lpTuning = lpTuning,
                 )
+                checkpoint(work)
+                var built: LpRelaxation? = null
+                var charged = 0L
+                val assembly = relaxer.prepareBuild(SessionDomains(session), stop, onWork = { units ->
+                    charged = saturatedAdd(charged, saturatedMul(units, LpNodeOverhead.BUILD))
+                }) { built = it }
+                while (true) {
+                    val more = try {
+                        assembly.hasNext()
+                    } catch (_: Throwable) {
+                        return@LpSolveCursor OpenOutcome.Unsupported
+                    }
+                    checkpoint(charged)
+                    if (!more) break
+                    assembly.next()
+                }
+                val relaxation = checkNotNull(built)
+                if (relaxation.model.n == 0 || relaxation.model.m == 0) {
+                    return@LpSolveCursor OpenOutcome.Unsupported
+                }
+                val exactModel = relaxation.model.authoritativeModel()
+                    ?: return@LpSolveCursor OpenOutcome.Unsupported
+                checkpoint(work)
+                val conditionalRows = BnbConditionalRows.of(problem, relaxation, stop)
+                    ?: return@LpSolveCursor OpenOutcome.Unsupported
+                checkpoint(work)
+                val pricing = LpPricingOptions()
+                val scopedSolver = LpScopedSolver(
+                    initial = LpExactState(exactModel),
+                    cancellation = stop,
+                    context = solveContext,
+                    pricing = pricing,
+                )
+                val driver = BnbNodeLpDriver(scopedSolver, tuning)
+                val createLeafSolver: (() -> LeafRealSolver)? = if (problem.numRealVars > 0) {
+                    { LeafRealSolver(problem, objective, sink.lp, solveContext, pricing) }
+                } else null
+                val adapter = FiniteBnbAdapter(
+                    problem = problem,
+                    objective = objective,
+                    params = params,
+                    plan = plan,
+                    lpConfig = lpConfig,
+                    solveContext = solveContext,
+                    sink = sink,
+                    session = session,
+                    rootCpLevel = rootCpLevel,
+                    relaxation = relaxation,
+                    driver = driver,
+                    createLeafRealSolver = createLeafSolver,
+                    conditionalRows = conditionalRows,
+                    boundSupplier = boundSupplier,
+                    onLocalIncumbent = onLocalIncumbent,
+                    onDualBound = onDualBound,
+                    tuning = tuning,
+                    lpTuning = lpTuning,
+                    primalTuning = primalTuning,
+                    lastPublishedLo = lastPublishedLo,
+                    lastPublishedHi = lastPublishedHi,
+                    initialPeerDeductions = peerDeductions,
+                )
+                params.variableSelector.onSessionCreated(session)
+                adapter.exchangeCuts(stop)
+                adapter.pollPooledIncumbent()
+                transferred = true
+                return@LpSolveCursor OpenOutcome.Ready(adapter)
+            } finally {
+                if (!transferred) session.releaseRetainedState()
             }
-            if (!hasAssumptions && session.decisionLevel == 0) {
-                publishGlobalVarBounds(problem, session, params, lastPublishedLo, lastPublishedHi)
-            }
-            val relaxer = CpToLpRelaxation(
-                problem = problem,
-                objective = objective,
-                elementHull = plan.element,
-                tableHull = plan.table,
-                cumulative = plan.cumulative,
-                diffn = plan.diffn,
-                cumulativeTimeIndexed = plan.cumulativeTimeIndexed,
-                nValueHull = plan.nValue,
-                regularHull = plan.regular,
-                mddHull = plan.mdd,
-                gccCountHull = plan.gccCount,
-                circuitArcs = plan.circuit,
-                realResidual = plan.realResidual,
-                linMaxTightFace = plan.linMaxTightFace,
-                productMcCormick = plan.productMcCormick,
-                booleanRlt = plan.booleanRlt,
-                coveredFactors = problem.factors.indices.filter { id ->
-                    (problem.factors[id] as? Linear)?.let(BnbConditionalRows::isConditional) == true
-                }.toIntArray(),
-                lpTuning = lpTuning,
-            )
-            val relaxation = try {
-                relaxer.build(session, cancellation = stop)
-            } catch (_: Throwable) {
-                return decline(OpenOutcome.Unsupported)
-            }
-            if (relaxation.model.n == 0 || relaxation.model.m == 0) return decline(OpenOutcome.Unsupported)
-            val exactModel = relaxation.model.authoritativeModel() ?: return decline(OpenOutcome.Unsupported)
-            val conditionalRows = BnbConditionalRows.of(problem, relaxation, stop)
-                ?: return decline(OpenOutcome.Unsupported)
-            val pricing = LpPricingOptions()
-            val scopedSolver = LpScopedSolver(
-                initial = LpExactState(exactModel),
-                cancellation = stop,
-                context = solveContext,
-                pricing = pricing,
-            )
-            val driver = BnbNodeLpDriver(scopedSolver, tuning)
-            val createLeafSolver: (() -> LeafRealSolver)? = if (problem.numRealVars > 0) {
-                { LeafRealSolver(problem, objective, sink.lp, solveContext, pricing) }
-            } else null
-            val adapter = FiniteBnbAdapter(
-                problem = problem,
-                objective = objective,
-                params = params,
-                plan = plan,
-                lpConfig = lpConfig,
-                solveContext = solveContext,
-                sink = sink,
-                session = session,
-                rootCpLevel = rootCpLevel,
-                relaxation = relaxation,
-                driver = driver,
-                createLeafRealSolver = createLeafSolver,
-                conditionalRows = conditionalRows,
-                boundSupplier = boundSupplier,
-                onLocalIncumbent = onLocalIncumbent,
-                onDualBound = onDualBound,
-                tuning = tuning,
-                lpTuning = lpTuning,
-                primalTuning = primalTuning,
-                lastPublishedLo = lastPublishedLo,
-                lastPublishedHi = lastPublishedHi,
-                initialPeerDeductions = peerDeductions,
-            )
-            params.variableSelector.onSessionCreated(session)
-            adapter.exchangeCuts(stop)
-            adapter.pollPooledIncumbent()
-            return OpenOutcome.Ready(adapter)
         }
 
         private fun importGlobalVarBounds(
