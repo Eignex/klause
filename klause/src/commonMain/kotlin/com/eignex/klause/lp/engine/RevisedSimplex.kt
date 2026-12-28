@@ -1004,7 +1004,7 @@ internal class RevisedSimplex(
 
     private fun pairedDirections(q: Int, columns: IntArrayList, count: Int): DualDirections? {
         val executor = scope ?: return null
-        if (executor.parallelism < 2 || m < 4096) return null
+        if (executor.parallelism < 2 || m < PAIRED_FTRAN_MIN_ROWS) return null
         val basis = solver() as? KotlinBasisSolver ?: return null
         val rhs = flipRhs(columns, count)
         if (rhs == null || rhs.count == 0) {
