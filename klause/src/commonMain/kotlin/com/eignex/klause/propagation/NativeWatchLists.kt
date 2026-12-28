@@ -166,9 +166,11 @@ internal class NativeWatchLists(private val seed: NativeWatchSeed) {
 
     fun size(lit: Int): Int = sizeAndFlags(lit, capacity(lit)) and Int.MAX_VALUE
 
-    fun size(lit: Int, capacity: Int): Int = sizeAndFlags(lit, capacity) and Int.MAX_VALUE
-
-    fun holdsRetired(lit: Int): Boolean = sizeAndFlags(lit, capacity(lit)) < 0 || holdsLearnedRetired(lit)
+    // A negative size requires compaction before the scan can borrow the list.
+    fun sizeForScan(lit: Int, capacity: Int = capacity(lit)): Int {
+        val size = sizeAndFlags(lit, capacity)
+        return if (size < 0 || holdsLearnedRetired(lit)) -1 else size
+    }
 
     fun markRootSourceRetired(lit: Int) {
         if (size(lit) != 0) setSizeAndFlags(lit, sizeAndFlags(lit, capacity(lit)) or Int.MIN_VALUE)

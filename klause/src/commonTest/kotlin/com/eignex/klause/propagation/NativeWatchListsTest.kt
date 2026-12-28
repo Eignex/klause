@@ -53,7 +53,7 @@ class NativeWatchListsTest {
         watches.append(2, moved)
         val start = watches.sourceStart(2)
         val capacity = watches.sourceCapacity(2, start)
-        val last = watches.size(2, capacity) - 1
+        val last = watches.sizeForScan(2, capacity) - 1
 
         watches[2, 0] = watches.scanSplitPosting(2, last, start, capacity)
         watches.removeLast(2)
@@ -71,7 +71,7 @@ class NativeWatchListsTest {
         watches[0, 0] = watches[0, 1]
         watches.removeLast(0)
 
-        assertTrue(watches.holdsRetired(0))
+        assertTrue(watches.sizeForScan(0) < 0)
     }
 
     @Test
@@ -102,7 +102,7 @@ class NativeWatchListsTest {
         watches[0, 1] = watches[0, 16]
         watches.truncateTo(0, 2)
 
-        assertTrue(watches.holdsRetired(0))
+        assertTrue(watches.sizeForScan(0) < 0)
         assertContentEquals(learned.copyOfRange(14, 16), LongArray(watches.size(0)) { watches[0, it] })
         watches.truncateTo(0, 0)
         assertNull(watches.borrowContiguous(0))
