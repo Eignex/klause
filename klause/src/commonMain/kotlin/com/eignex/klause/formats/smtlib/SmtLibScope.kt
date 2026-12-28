@@ -169,7 +169,7 @@ internal class SmtLibScope(
     private fun datatypeTerm(operator: SmtDatatypeOperator, arguments: List<Int>): Int {
         val constructor = operator.instance.constructors[operator.constructor]
         val name = operator.selector?.let { constructor.fields[it].name } ?: constructor.name
-        val head = if (arguments.isEmpty()) "datatype:${polynomialSymbol(name)}" else polynomialSymbol(name)
+        val head = if (arguments.isEmpty()) "datatype:${smtSymbol(name)}" else smtSymbol(name)
         val kind = when {
             operator.tester -> SmtTypedDatatypeKind.TESTER
             operator.selector != null -> SmtTypedDatatypeKind.SELECTOR
@@ -194,7 +194,7 @@ internal class SmtLibScope(
             "declare-datatype", "declare-datatypes" -> {
                 val addedSorts = ArrayList<String>()
                 for ((spelling, arity) in datatypes.headers(command)) {
-                    val name = polynomialSymbol(spelling)
+                    val name = smtSymbol(spelling)
                     if (name in freeSorts || name in sortAliases || name in globalSortParameters ||
                         theorySort(name) || reservedName(name)) return false
                     freeSorts[name] = arity
@@ -240,7 +240,7 @@ internal class SmtLibScope(
                 if (name in freeSorts || name in sortAliases || name in globalSortParameters ||
                     theorySort(name) || reservedName(name)) return false
                 val parameters = (command.items[2] as? SExpr.SList)?.items?.map {
-                    (it as? SExpr.Atom)?.text?.let(::polynomialSymbol) ?: return false
+                    (it as? SExpr.Atom)?.text?.let(::smtSymbol) ?: return false
                 } ?: return false
                 if (parameters.toSet().size != parameters.size || parameters.any {
                         theorySort(it) || reservedName(it)
@@ -407,7 +407,7 @@ internal class SmtLibScope(
 
     internal fun modelValue(name: String, sort: SmtSort) {
         require(name.startsWith('@'))
-        recordGlobal(polynomialSymbol(name), Signature(emptyList(), sort, symbolIdentity++))
+        recordGlobal(smtSymbol(name), Signature(emptyList(), sort, symbolIdentity++))
     }
 
     internal fun <T> withModelValues(values: Map<String, SmtSort>, block: () -> T): T {
@@ -415,7 +415,7 @@ internal class SmtLibScope(
         val previous = ArrayList<Pair<String, Signature?>>(values.size)
         for ((name, sort) in values) {
             require(name.startsWith('@'))
-            val key = polynomialSymbol(name)
+            val key = smtSymbol(name)
             previous += key to globals.put(key, Signature(emptyList(), sort, symbolIdentity++))
         }
         return try {
@@ -437,12 +437,12 @@ internal class SmtLibScope(
             cancellation.polynomialSourceCheckpoint(1)
             val (node, combine) = work.removeLast()
             when (node) {
-                is SExpr.Atom -> values.addLast(when (polynomialSymbol(node.text)) {
+                is SExpr.Atom -> values.addLast(when (smtSymbol(node.text)) {
                     "Bool" -> SmtSort.Bool
                     "Int" -> SmtSort.Int
                     "Real" -> SmtSort.Real
                     else -> {
-                        val name = polynomialSymbol(node.text)
+                        val name = smtSymbol(node.text)
                         val alias = sortAliases[name]
                         when {
                             name in localBindings -> localBindings.getValue(name)
@@ -477,7 +477,7 @@ internal class SmtLibScope(
                             head == "Array" -> SmtSort.Array(args[0], args[1])
                             alias != null ->
                                 substituteSmtSort(alias.body, alias.parameters.zip(args).toMap(), cancellation)
-                            else -> SmtSort.Uninterpreted(freeSortNames.getValue(polynomialSymbol(head)), args)
+                            else -> SmtSort.Uninterpreted(freeSortNames.getValue(smtSymbol(head)), args)
                         })
                     } else {
                         if (head in localParameters || head in localBindings) {
@@ -533,7 +533,7 @@ internal class SmtLibScope(
             when (frame) {
                 is Frame.Evaluate -> when (val node = frame.expression) {
                     is SExpr.Atom -> {
-                        val name = polynomialSymbol(node.text)
+                        val name = smtSymbol(node.text)
                         val result = literalSort(node.text)?.let {
                             term("literal:${if (it == SmtSort.Bool) name else node.text}", emptyList(), it)
                         }
@@ -565,7 +565,7 @@ internal class SmtLibScope(
                             continue
                         }
                         val syntax = (selected as? SExpr.Atom)?.text ?: return null
-                        val head = polynomialSymbol(syntax)
+                        val head = smtSymbol(syntax)
                         if (syntax == "as" && qualified == null) {
                             if (node.items.size != 3) return null
                             val selectedIndex = node.items[1] as? SExpr.SList
@@ -578,7 +578,7 @@ internal class SmtLibScope(
                                 continue
                             }
                             val raw = (node.items[1] as? SExpr.Atom)?.text ?: return null
-                            val name = polynomialSymbol(raw)
+                            val name = smtSymbol(raw)
                             val targetSort = sourceSort(node.items[2])
                             if (literalSort(raw) != null && name != "true" && name != "false") return null
                             val local = localStacks[name]?.lastOrNull()
@@ -642,7 +642,7 @@ internal class SmtLibScope(
                                 work.addLast(Frame.Evaluate(argument))
                             }
                         } else {
-                            val name = polynomialSymbol(head)
+                            val name = smtSymbol(head)
                             if (name in localStacks) return null
                             val signature = globals[name]
                             work.addLast(Frame.Combine(head, node.items.size - 1, signature, qualification))
@@ -721,7 +721,7 @@ internal class SmtLibScope(
                     val args = arguments.map(::nodeSort)
                     val signature = frame.signature
                     val datatype = if (signature == null && frame.indexed == null)
-                        datatypes.resolve(polynomialSymbol(frame.head), args, frame.qualification, frame.tester)
+                        datatypes.resolve(smtSymbol(frame.head), args, frame.qualification, frame.tester)
                     else null
                     val result = if (frame.indexed != null) {
                         val indexed = frame.indexed
@@ -732,7 +732,7 @@ internal class SmtLibScope(
                                 SmtSort.Bool else null
                         } else smtIndexedBitVectorSort(indexed, args)
                     } else if (signature == null) datatype?.result
-                        ?: if (frame.tester) null else operator(polynomialSymbol(frame.head), args) else {
+                        ?: if (frame.tester) null else operator(smtSymbol(frame.head), args) else {
                         instantiateSmtRank(signature.parameters, signature.result, globalSortParameters, args,
                             frame.qualification, cancellation)?.second ?: return null
                     }
@@ -750,7 +750,7 @@ internal class SmtLibScope(
     }
 
     internal fun literalSort(text: String): SmtSort? {
-        val name = polynomialSymbol(text)
+        val name = smtSymbol(text)
         if (name == "true" || name == "false") return SmtSort.Bool
         smtBitVectorLiteralSort(text)?.let { return it }
         if (text.isNotEmpty() && text.all { it in '0'..'9' }) return SmtSort.Int
@@ -902,7 +902,7 @@ private val smtBitVectorIntTheoryFunctions = setOf(
 )
 
 internal fun factorSourceSymbol(text: String): String {
-    val name = polynomialSymbol(text)
+    val name = smtSymbol(text)
     if (name == text) return text
     val punctuation = "~!@$%^&*_+=<>.?/-"
     fun initial(character: Char): Boolean = character in 'a'..'z' || character in 'A'..'Z' || character in punctuation

@@ -299,7 +299,7 @@ class ClauseDbTest {
             Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
             lbd = 3,
         )
-        vivify(session, BacktrackParams(randomSeed = 0L, vivification = true, vivifyBatch = 8), 0)
+        VivificationPass().run(session, BacktrackParams(randomSeed = 0L, vivification = true, vivifyBatch = 8), null)
         assertEquals(1, session.learnedClauseCount)
         return session.learnedClauseLiterals(0).toSet()
     }
@@ -332,7 +332,7 @@ class ClauseDbTest {
             Clause(intArrayOf(Lit.make(0, false), Lit.make(1, false), Lit.make(2, true))),
             lbd = 1,
         )
-        vivify(session, BacktrackParams(randomSeed = 0L, vivification = true, vivifyBatch = 8), 0)
+        VivificationPass().run(session, BacktrackParams(randomSeed = 0L, vivification = true, vivifyBatch = 8), null)
         assertEquals(2, session.learnedClauseLiterals(0).size)
         assertEquals(1, session.learnedClauseLbd(0))
     }

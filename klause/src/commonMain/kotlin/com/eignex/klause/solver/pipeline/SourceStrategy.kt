@@ -51,11 +51,8 @@ import com.eignex.klause.solver.source.SourceSetup
 import com.eignex.klause.solver.source.SourceSetupRequest
 import com.eignex.klause.solver.source.preparationDecline
 import com.eignex.klause.stats.SolveStats
-import com.eignex.klause.util.ArithmeticWorkSource
+import com.eignex.klause.util.ArithmeticBudget
 import com.eignex.klause.util.ExecutionControl
-import com.eignex.klause.util.PooledWorkSource
-import com.eignex.klause.util.WorkCreditPool
-import com.eignex.klause.util.WorkMeter
 
 /**
  * Source-aware strategy selected by the `source` factories of [BacktrackSolver] and [LocalSearchSolver].
@@ -199,7 +196,7 @@ class SourceStrategy internal constructor(
                 ?: return MinimizeResult.Unknown(TerminationReason.RepresentationDeclined, stats)
         }
         val finite = (execution.evidence as NativeEvidence.Finite).result
-        val score = requireNotNull(finite.bestScore) { "a scored incumbent carries its score" }
+        val score = requireNotNull(finite.evidence.bestScore) { "a scored incumbent carries its score" }
         return if (scored.optimal) {
             val gapBound = (finite.outcome as? FiniteSolveOutcome.Completed)?.gapBound
             MinimizeResult.Optimal(sample, score, stats, gapBound = gapBound?.toDouble())
@@ -252,11 +249,7 @@ class SourceStrategy internal constructor(
         return when (val answer = execution.answer) {
             is SourceAnswer.Satisfied -> {
                 val binding = compiledSchema?.sourceBinding
-                val sample = when (val point = answer.point) {
-                    is OpenTheoryAssignment.Sampled -> point.sample
-                    is OpenTheoryAssignment.Difference -> point.sample
-                    else -> null
-                }
+                val sample = (answer.point as? OpenTheoryAssignment.Sampled)?.sample
                 if (binding == null || sample == null) return OpenTheoryResult.Sat(answer.point, stats)
                 val bound = binding.bindOriginalSample(sample, stop) ?: return interrupted()
                 OpenTheoryResult.Sat(OpenTheoryAssignment.Sampled(bound), stats)
@@ -555,28 +548,12 @@ class SourceStrategy internal constructor(
         val theory: TheoryParams,
         private val originalPolynomial: PolynomialTheoryParams,
     ) {
-        private val preparationPool = WorkCreditPool(originalPolynomial.maximumWork)
-        private val preparationPools = listOf(preparationPool)
-        private val preparationWork: Long get() = preparationPool.spent
+        private val preparation = ArithmeticBudget(stop, originalPolynomial.maximumWork)
         val polynomial: PolynomialTheoryParams get() = originalPolynomial.copy(
-            maximumWork = originalPolynomial.maximumWork?.let { (it - preparationWork).coerceAtLeast(0) },
+            maximumWork = originalPolynomial.maximumWork?.let { (it - preparation.spent).coerceAtLeast(0) },
         )
-        fun polynomialPreparation(): ExecutionControl {
-            if (originalPolynomial.maximumWork == null) return stop
-            return object : ExecutionControl() {
-                override fun isCancelled(): Boolean = stop() ||
-                    preparationPool.exhausted
-                override fun deadline() = stop.deadline()
-                override val accounting: WorkMeter = WorkMeter { units ->
-                    preparationPool.debit(units)
-                    stop.charge (units)
-                }
-                override val admission: ArithmeticWorkSource
-                    get() = object : PooledWorkSource(stop, preparationPools) {
-                        override val drained get() = preparationPool.exhausted
-                    }
-            }
-        }
+        fun polynomialPreparation(): ExecutionControl =
+            if (originalPolynomial.maximumWork == null) stop else preparation
         fun stopReason(): TerminationReason = stopReason(stop, timeout)
         fun finiteRequest(shape: FiniteSolveShape, engine: FiniteEngine): FiniteSolveRequest = FiniteSolveRequest(
             shape,

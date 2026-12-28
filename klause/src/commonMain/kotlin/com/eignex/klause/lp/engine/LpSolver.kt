@@ -124,6 +124,11 @@ internal data class LpSolveMetrics(
     val dualTerminalColumnEntries: Long = 0L,
     val dualPivotRowEntries: Long = 0L,
 ) {
+    val refactorizations: Int
+        get() = initialRefactorizations + warmStartRefactorizations + singularRecoveryRefactorizations +
+            updateLimitRefactorizations + backendRequestedRefactorizations + reconcileRecoveryRefactorizations +
+            numericalRecoveryRefactorizations + primalRefactorizations
+
     operator fun minus(previous: LpSolveMetrics) =
         combine(previous, preparationOps - previous.preparationOps, { a, b -> a - b }, { a, b -> a - b })
 
@@ -380,11 +385,7 @@ internal fun newLpSolver(
     } else {
         factory.withTuning(tuning, numericalDeductions)
     }
-    val effectivePricing = if (numericalDeductions && !pricing.numericalMode) {
-        pricing.copy(numericalMode = true)
-    } else {
-        pricing
-    }
+    val effectivePricing = pricing.forDeductions(numericalDeductions)
     if (componentSplit) {
         componentLpSolverOrNull(
             model,
@@ -421,7 +422,7 @@ internal fun newTableauCutSolver(
     numericalDeductions: Boolean = pricing.numericalMode,
 ): TableauCutSolver = factory.newTableauSolver(
     model, cancellation, iterationLimit, workLimit, trackDegeneracy,
-    if (numericalDeductions && !pricing.numericalMode) pricing.copy(numericalMode = true) else pricing,
+    pricing.forDeductions(numericalDeductions),
     feasibilityTolerance,
 )
 
@@ -437,11 +438,7 @@ internal fun newComponentTableauCutSolver(
     feasibilityTolerance: Double = SIMPLEX_FEASIBILITY_TOLERANCE,
     tuning: LpEngineTuning = LpEngineTuning.DEFAULT,
 ): TableauCutSolver {
-    val effectivePricing = if (numericalDeductions && !pricing.numericalMode) {
-        pricing.copy(numericalMode = true)
-    } else {
-        pricing
-    }
+    val effectivePricing = pricing.forDeductions(numericalDeductions)
     return componentLpSolverOrNull(
         model, cancellation, null,
         { part, token, rowOnlyRows ->
@@ -462,6 +459,9 @@ internal fun newComponentTableauCutSolver(
         feasibilityTolerance, numericalDeductions,
     )
 }
+
+private fun LpPricingOptions.forDeductions(numerical: Boolean): LpPricingOptions =
+    if (numerical && !numericalMode) copy(numericalMode = true) else this
 
 internal fun LpPricingOptions.componentShare(columns: Int, totalColumns: Int, rowOnlyRows: Int = 0): LpPricingOptions {
     val limit = basisEntryLimit
@@ -496,7 +496,7 @@ internal fun newPersistentLpSolver(
     iterationLimit,
     workLimit,
     trackDegeneracy,
-    if (numericalDeductions && !pricing.numericalMode) pricing.copy(numericalMode = true) else pricing,
+    pricing.forDeductions(numericalDeductions),
     feasibilityTolerance,
 )
 

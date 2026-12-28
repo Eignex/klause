@@ -44,7 +44,6 @@ internal class NumericalQpProblem(
 internal class NumericalQpPsdDecomposition(
     val components: List<IntArray>,
     val blocks: List<PsdBlockResult.PositiveSemidefinite>,
-    val allGershgorinCertified: Boolean,
 )
 
 internal sealed interface NumericalQpPsdCheck {
@@ -85,7 +84,6 @@ internal object NumericalConvexQpSolver {
         val blocks = ArrayList<PsdBlockResult.PositiveSemidefinite>(components.size)
         val globalToLocal = IntArray(hessian.dimension) { -1 }
         val coalesceErr = hessian.coalesceRowErrors
-        var allCertified = true
         for (comp in components) {
             if (stop()) return NumericalQpPsdCheck.Declined
             if (comp.size > maxComponentDim) return NumericalQpPsdCheck.Declined
@@ -105,12 +103,11 @@ internal object NumericalConvexQpSolver {
                 PsdBlockResult.Indefinite -> return NumericalQpPsdCheck.Indefinite
                 PsdBlockResult.Stopped -> return NumericalQpPsdCheck.Declined
                 is PsdBlockResult.PositiveSemidefinite -> {
-                    if (!psd.gershgorinCertifiedPsd || !psd.sourceErrorsAbsorbed) allCertified = false
                     blocks.add(psd)
                 }
             }
         }
-        return NumericalQpPsdCheck.Convex(NumericalQpPsdDecomposition(components, blocks, allCertified))
+        return NumericalQpPsdCheck.Convex(NumericalQpPsdDecomposition(components, blocks))
     }
 
     private class IpmRawSolution(

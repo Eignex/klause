@@ -340,7 +340,7 @@ internal class SmtFixedModel(
             else -> null
         }
         if (result != null) return result
-        if (name.startsWith("bv") || name in setOf("concat", "ubv_to_int", "sbv_to_int", "bv2nat", "bv2int")) {
+        if (isSmtBitVectorOperator(name)) {
             return bitVector(name, emptyList(), args)
         }
         return function(name, args, null)
@@ -699,7 +699,7 @@ internal class SmtFixedModel(
     private fun integer(value: SmtValue) = parseBigInt((value as? SmtValue.Integer)?.value
         ?: unavailable("expected an integer model value"))
     private fun numeric(value: SmtValue): Boolean = value is SmtValue.Integer || value is SmtValue.Real
-    private fun symbol(text: String): String = smtSessionSymbol(text)
+    private fun symbol(text: String): String = smtSymbol(text)
     private fun SExpr.SList.head(): String = headText?.let(::symbol).orEmpty()
     private fun unavailable(message: String): Nothing = throw UnsupportedSmtException(message)
     private fun checkpoint(units: Long = 1) {

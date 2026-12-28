@@ -483,19 +483,13 @@ internal class OpenTheoryMinimizer(
     private fun LinearObjective.valueOf(assignment: OpenTheoryAssignment): BigInt = when (assignment) {
         is SourceCoordinateWitness -> weighted { assignment.integer(it) }
 
-        is OpenTheoryAssignment.Difference -> weighted { bigIntOf(assignment.sample.intValue(it)) }
-
         is OpenTheoryAssignment.Sampled -> weighted { assignment.sample.exactIntValue(it) }
 
         is TranscendentalAssignment -> weighted { assignment.sample.exactIntValue(it) }
 
-        // A mixed model carries continuous columns the objective does not weight, so its value is
-        // still the integer sum; the reals are decided alongside and contribute nothing to it.
-        is OpenTheoryAssignment.ExactLira -> weighted { assignment.assignment.intValue(it) }
-
         // A real-only route has no integer column to read, which only a constant objective may ask of
         // it: every weighted term names one.
-        is OpenTheoryAssignment.ExactLra, is OpenTheoryAssignment.ExactNra -> weighted {
+        is OpenTheoryAssignment.ExactNra -> weighted {
             error("a route with no integer column cannot value an objective weighting one")
         }
 
@@ -536,23 +530,7 @@ internal fun OpenTheoryAssignment.exactWitness(realColumns: Int): ExactWitness? 
         RouteWitness(realColumns, sample::boolValue, values::get, { sample.exactIntValue(it).asFraction() })
     }
 
-    is OpenTheoryAssignment.Difference -> sample.rationalRayWitness(realColumns)
-
     is OpenTheoryAssignment.Sampled -> sample.rationalRayWitness(realColumns)
-
-    is OpenTheoryAssignment.ExactLira -> RouteWitness(
-        realColumns,
-        { assignment.boolValue(it) },
-        { assignment.reals[it] },
-        { assignment.intValue(it).asFraction() },
-    )
-
-    is OpenTheoryAssignment.ExactLra -> RouteWitness(
-        realColumns,
-        { assignment.boolValue(it) },
-        { assignment.reals[it] },
-        { error("a route with no integer column cannot value an objective weighting one") },
-    )
 
     is OpenTheoryAssignment.ExactNra -> null
 

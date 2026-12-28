@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.validation
 
 import com.eignex.klause.arithmetic.transcendental.RationalEnclosure
-import com.eignex.klause.arithmetic.transcendental.TranscendentalArithmetic
 import com.eignex.klause.ir.SourcePolynomialFunction
 import com.eignex.klause.ir.SourceTolerance
 import com.eignex.klause.util.ExecutionControl
@@ -36,15 +35,14 @@ internal fun SourcePolynomialFunction.valueBounds(
     if (stop()) return null
     if (decided == null) return evaluateBinary(argument, stop)
     return refineBounds(stop, SOURCE_ENCLOSURE_INITIAL_TERMS, decided = decided) { arithmetic, terms ->
-        val precision = 3L * terms + 20L
         evaluate(
             RationalEnclosure.point(argument),
             RationalEnclosure.point(BigFraction.ZERO),
             RationalEnclosure.point(BigFraction.ONE),
             stop,
             scalar = { RationalEnclosure.point(it) },
-            add = { a, b -> arithmetic.add(a, b).outwardRound(precision, arithmetic) },
-            multiply = { a, b -> arithmetic.multiply(a, b).outwardRound(precision, arithmetic) },
+            add = { a, b -> arithmetic.add(a, b).roundedOutward(terms, arithmetic) },
+            multiply = { a, b -> arithmetic.multiply(a, b).roundedOutward(terms, arithmetic) },
         ) ?: return binary
     } ?: binary
 }
@@ -109,23 +107,6 @@ private fun SourcePolynomialFunction.evaluateBinary(
         BigFraction::outwardInterval, FloatInterval::outwardSum, FloatInterval::outwardProduct) ?: return null
     return RationalInterval(requireNotNull(BigFraction.ofDouble(binary.lo)),
         requireNotNull(BigFraction.ofDouble(binary.hi)))
-}
-
-private fun RationalEnclosure.outwardRound(
-    precision: Long,
-    arithmetic: TranscendentalArithmetic,
-): RationalEnclosure {
-    fun round(value: BigFraction, upper: Boolean): BigFraction {
-        val numBits = value.numeratorBitLength()
-        val denBits = value.denominatorBitLength()
-        if (value.isZero || denBits <= precision) return value
-        val shift = precision + denBits - numBits
-        val grid = arithmetic.dyadicGrid(shift)
-        val scaled = arithmetic.multiply(value, grid)
-        val rounded = if (upper) scaled.ceil() else scaled.floor()
-        return arithmetic.divide(rounded, grid)
-    }
-    return RationalEnclosure(round(lower, upper = false), round(upper, upper = true))
 }
 
 private inline fun <T> SourcePolynomialFunction.evaluate(

@@ -2,16 +2,12 @@ package com.eignex.klause.solver.pipeline.transcendental
 
 import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
 import com.eignex.klause.backtrack.BacktrackParams
-import com.eignex.klause.backtrack.BacktrackTuning
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.ResumableSolve
 import com.eignex.klause.ir.PolynomialRelation
 import com.eignex.klause.ir.TranscendentalExpression
 import com.eignex.klause.ir.TranscendentalFormula
 import com.eignex.klause.ir.TranscendentalProblem
-import com.eignex.klause.localsearch.LocalSearchTuning
-import com.eignex.klause.lp.engine.LpEngineTuning
 import com.eignex.klause.portfolio.PortfolioWorker
 import com.eignex.klause.portfolio.PortfolioWorkerSlot
 import com.eignex.klause.portfolio.family
@@ -22,6 +18,7 @@ import com.eignex.klause.solution.Assumptions
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solution.finiteIntegers
 import com.eignex.klause.solver.execution.TheoryTraversal
+import com.eignex.klause.solver.execution.openResult
 import com.eignex.klause.solver.incumbent.CompletedEnginePublication
 import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceCertificate
@@ -48,6 +45,7 @@ import com.eignex.klause.solver.search.SearchNodeDisposition
 import com.eignex.klause.solver.search.SearchNodePolicy
 import com.eignex.klause.solver.search.SearchRun
 import com.eignex.klause.solver.search.SearchRunEvent
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.stats.RunStats
 import com.eignex.klause.stats.SearchStats
 import com.eignex.klause.stats.SolveStats
@@ -74,10 +72,7 @@ internal class TranscendentalWorkerAdapter(
     private val engine: FiniteEngine,
     private val binding: EngineInvocation? = null,
     private val composition: SharedTranscendentalModel? = null,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    private val backtrackTuning: BacktrackTuning = BacktrackTuning.DEFAULT,
-    private val lpEngineTuning: LpEngineTuning = LpEngineTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) : AutoCloseable, ExactNeighborhoodCompletion {
     private val started = TimeSource.Monotonic.markNow()
     private val external = params.timeout.withAccounting(params.cancellation) or params.cancellation
@@ -90,7 +85,7 @@ internal class TranscendentalWorkerAdapter(
         return nativeService ?: TranscendentalTheoryService(
             source, external, params.maximumWork, params.maximumBits,
             PolynomialLimits(params.maximumDenseCoefficients, params.maximumMatrixCells),
-            bnbTuning, lpEngineTuning,
+            tuning.bnb, tuning.lpEngine,
         ).also {
             nativeService = it
         }
@@ -104,7 +99,7 @@ internal class TranscendentalWorkerAdapter(
     private val finiteCompletion: FiniteTranscendentalWorker? by lazy {
         composition?.let {
             FiniteTranscendentalWorker(
-                it, service, params, root, stop, ::capture, localSearchTuning, backtrackTuning, lpEngineTuning,
+                it, service, params, root, stop, ::capture, tuning,
             )
         }
     }
@@ -137,11 +132,7 @@ internal class TranscendentalWorkerAdapter(
         check(!closed) { "transcendental worker is closed" }
         val result = finiteCompletion?.solve(engine)?.let {
             strategyStats = it.stats
-            when (it) {
-                is SolveResult.Sat -> OpenTheoryResult.Sat(TranscendentalAssignment(it.assignment), it.stats)
-                is SolveResult.Unsat -> OpenTheoryResult.Unsat(it.stats)
-                is SolveResult.Unknown -> OpenTheoryResult.Unknown(it.reason, it.stats)
-            }
+            it.openResult(::TranscendentalAssignment)
         } ?: when (engine) {
             FiniteEngine.BACKTRACK, FiniteEngine.FIXED -> search()
             FiniteEngine.LOCAL_SEARCH -> walk(false)
@@ -328,11 +319,8 @@ internal class TranscendentalWorkerAdapter(
     }
 
     private fun search(): OpenTheoryResult = completeHandle().use { handle ->
-        when (val result = requireNotNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1))) {
-            is SolveResult.Sat -> OpenTheoryResult.Sat(TranscendentalAssignment(result.assignment), result.stats)
-            is SolveResult.Unsat -> OpenTheoryResult.Unsat(result.stats)
-            is SolveResult.Unknown -> OpenTheoryResult.Unknown(result.reason, result.stats)
-        }
+        requireNotNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1))
+            .openResult(::TranscendentalAssignment)
     }
 
     private fun neighborhood(adaptive: Boolean): ExactNeighborhood {

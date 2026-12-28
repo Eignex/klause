@@ -15,9 +15,6 @@ internal abstract class RealScoreInvariant : Invariant {
     override fun deltaIfRealSet(state: LocalSearchState, factorId: Int, realVar: Int, newValue: Double): Int =
         score(state, realVar, newValue) - score(state)
 
-    override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double): Int =
-        score(state) - score(state, realVar, oldValue)
-
     protected fun MoveSink.propose(state: LocalSearchState, variable: Int, value: Double, maximumScore: Int) {
         if (value.isFinite() && value != state.assignment.realValue(variable) &&
             value >= state.problem.realLower[variable] && value <= state.problem.realUpper[variable] &&

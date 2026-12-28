@@ -104,7 +104,7 @@ internal fun executePolynomialRoute(
         }
         val onAccepted = forwardQuadraticIncumbent(onLinearIncumbent, onQuadraticIncumbent)
         val numerical = executeNumericalPolynomial(
-            invocation, original, prepared, params, cores, nodeBudget, onAccepted, tuning.bnb, tuning.lp,
+            invocation, original, prepared, params, cores, nodeBudget, onAccepted, tuning,
         )
         val stats = prepared.stats
         return when (numerical) {
@@ -143,11 +143,11 @@ internal fun executePolynomialRoute(
     val optimization = when {
         quadratic != null -> OpenTheoryPipeline.minimize(
             prepared, quadratic, params, engine, sense, cores, onQuadraticIncumbent,
-            tuning.bnb, tuning.backtrack, tuning.lpEngine,
+            tuning,
         )
         affine != null -> OpenTheoryPipeline.optimize(
             prepared, affine, params, engine, sense, cores, onQuadraticIncumbent,
-            tuning.bnb, tuning.backtrack, tuning.lpEngine,
+            tuning,
         )
         else -> return PolynomialRouteExecution.Satisfaction(
             executePolynomialWithBlocks(prepared, params, engine, cores, tuning),

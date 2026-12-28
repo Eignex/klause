@@ -333,14 +333,13 @@ internal class RevisedSimplex(
     internal val scaleVersion: Long get() = numerical.version
 
     private val basisRepairer = EngineBasisRepairer()
-    private var refactorPolicy = RefactorPolicy(
-        RefactorPolicyConfig(
-            hardUpdateCap = refactorUpdateLimit,
-            relativeResidualTolerance = tuning.refactorRelativeResidualTolerance,
-            maxRelativeResidualTolerance = tuning.refactorMaxRelativeResidualTolerance,
-            syntheticWorkEnabled = syntheticWorkEnabled,
-        ),
+    private val refactorPolicyConfig = RefactorPolicyConfig(
+        hardUpdateCap = refactorUpdateLimit,
+        relativeResidualTolerance = tuning.refactorRelativeResidualTolerance,
+        maxRelativeResidualTolerance = tuning.refactorMaxRelativeResidualTolerance,
+        syntheticWorkEnabled = syntheticWorkEnabled,
     )
+    private var refactorPolicy = RefactorPolicy(refactorPolicyConfig)
     private var pendingSolveQuality: BasisSolveQuality? = null
     private var qualitySampleDue = false
 
@@ -1419,14 +1418,7 @@ internal class RevisedSimplex(
         rowIdx = columns.rowIndices
         colVal = columns.values
         rebuildRowView()
-        refactorPolicy = RefactorPolicy(
-            RefactorPolicyConfig(
-                hardUpdateCap = refactorUpdateLimit,
-                relativeResidualTolerance = tuning.refactorRelativeResidualTolerance,
-                maxRelativeResidualTolerance = tuning.refactorMaxRelativeResidualTolerance,
-                syntheticWorkEnabled = syntheticWorkEnabled,
-            ),
-        )
+        refactorPolicy = RefactorPolicy(refactorPolicyConfig)
         // Artificial sides and perturbed costs are scaled values of the retired view.
         artificialBounds.clear()
         costPerturbation.clear()

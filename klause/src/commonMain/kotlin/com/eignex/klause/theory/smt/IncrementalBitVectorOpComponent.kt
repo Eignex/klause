@@ -1,16 +1,16 @@
 package com.eignex.klause.theory.smt
 
+import com.eignex.klause.ir.Lit
 import com.eignex.klause.lowering.BitVectorCircuit
-import com.eignex.klause.lowering.BitVectorGates
 import com.eignex.klause.lowering.GateClauses
 import com.eignex.klause.lowering.LiteralGates
 import com.eignex.klause.solver.search.ComponentCheck
 import com.eignex.klause.solver.search.ComponentResult
-import com.eignex.klause.solver.search.NonAssertingBrancher
+import com.eignex.klause.solver.search.LiteralSplitComponent
 import com.eignex.klause.solver.search.SearchBranchKind
 import com.eignex.klause.solver.search.SearchContext
-import com.eignex.klause.solver.search.SearchDecision
 import com.eignex.klause.solver.search.SearchExplanation
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.solver.search.toCheck
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
@@ -29,42 +29,6 @@ import com.eignex.util.numbers.times
 import com.eignex.util.numbers.toLongExact
 import com.eignex.util.numbers.unaryMinus
 
-internal enum class LazyBvOpKind(
-    val commutative: Boolean,
-    val predicate: Boolean = false,
-    val unary: Boolean = false,
-    val ternary: Boolean = false,
-) {
-    MUL(commutative = true),
-    UDIV(commutative = false),
-    UREM(commutative = false),
-    SDIV(commutative = false),
-    SREM(commutative = false),
-    SMOD(commutative = false),
-    UMULO(commutative = true, predicate = true),
-    SMULO(commutative = true, predicate = true),
-    SHL(commutative = false),
-    LSHR(commutative = false),
-    ASHR(commutative = false),
-    ADD(commutative = true),
-    SUB(commutative = false),
-    NEG(commutative = false, unary = true),
-    AND(commutative = true),
-    OR(commutative = true),
-    XOR(commutative = true),
-    ITE(commutative = false, ternary = true),
-    COMP(commutative = true, predicate = true),
-    REDOR(commutative = false, predicate = true, unary = true),
-    REDAND(commutative = false, predicate = true, unary = true),
-    ULT(commutative = false, predicate = true),
-    SLT(commutative = false, predicate = true),
-    NEGO(commutative = false, predicate = true, unary = true),
-    UADDO(commutative = true, predicate = true),
-    SADDO(commutative = true, predicate = true),
-    SSUBO(commutative = false, predicate = true),
-    SDIVO(commutative = false, predicate = true),
-}
-
 /**
  * On-demand lazy bit-blasting component for deferred bitvector word operations (wide nonlinear
  * arithmetic, wide variable shifts, and general word operations past
@@ -78,18 +42,14 @@ internal enum class LazyBvOpKind(
  */
 internal class IncrementalBitVectorOpComponent(
     private val onBoolAllocated: (Int) -> Unit,
-) : NonAssertingBrancher() {
-    override val branchKind: SearchBranchKind get() = SearchBranchKind.Finite
-
+) : LiteralSplitComponent(SearchBranchKind.Finite) {
     private var trueLit = -1
     private val entries = ArrayList<LazyOpEntry>()
     private val entryByKey = HashMap<OpKey, LazyOpEntry>()
     private val pendingClauses = PendingLemmaQueue()
     private var pendingBlast: PendingBlast? = null
-    private var pendingSplit: List<SearchDecision.Bool>? = null
     private var totalBlastedClauses = 0L
     private var totalViolations = 0L
-    private var context: SearchContext? = null
 
     val blastedClauseCount: Long get() = totalBlastedClauses
 
@@ -147,12 +107,8 @@ internal class IncrementalBitVectorOpComponent(
         return flushPendingClauses(context)
     }
 
-    override fun retract(decisionLevel: Int) {
-        pendingSplit = null
-    }
-
     override fun onRestart(context: SearchContext) {
-        pendingSplit = null
+        clearSplit()
     }
 
     override fun propagate(context: SearchContext): ComponentResult {
@@ -160,12 +116,6 @@ internal class IncrementalBitVectorOpComponent(
         if (pendingBlast == null && pendingClauses.isEmpty()) return ComponentResult.Consistent
         if (context.cancelled()) return ComponentResult.Indeterminate
         return flushPendingClauses(context)
-    }
-
-    override fun nextBranch(context: SearchContext): List<SearchDecision>? {
-        val split = pendingSplit ?: return null
-        pendingSplit = null
-        return split.takeIf { context.boolValue(it[0].literal ushr 1) == null }
     }
 
     override fun check(context: SearchContext): ComponentCheck {
@@ -449,7 +399,7 @@ internal class IncrementalBitVectorOpComponent(
 
     private fun requestSplit(context: SearchContext, lit: Int, preferTrue: Boolean): ComponentCheck {
         val preferred = if (preferTrue) lit else (lit xor 1)
-        pendingSplit = listOf(SearchDecision.Bool(preferred), SearchDecision.Bool(preferred xor 1))
+        splitOn(preferred)
         context.requestPropagation()
         return ComponentCheck.Feasible
     }
@@ -542,23 +492,34 @@ internal class IncrementalBitVectorOpComponent(
     }
 
     private fun blastEntry(context: SearchContext, entry: LazyOpEntry): BlastOutcome {
-        val lhsList = List(entry.lhs.size) { resolveRootLevel(context, entry.lhs[it]) }
+        val lhsList = List(entry.lhs.size) { context.rootLiteral(entry.lhs[it], trueLit) }
         val rhsList = if (entry.rhs.isEmpty()) {
             emptyList()
         } else {
-            List(entry.rhs.size) { resolveRootLevel(context, entry.rhs[it]) }
+            List(entry.rhs.size) { context.rootLiteral(entry.rhs[it], trueLit) }
         }
         val estimated = estimateBlastClauses(entry.kind, lhsList, rhsList)
         val available = (earnedBlastClauseBudget() - totalBlastedClauses).coerceAtLeast(0L)
         if (estimated > available) return BlastOutcome.SKIPPED
 
         val state = BlastState(context)
-        val gates = buildBlastGates(state)
-        val circuit = BitVectorCircuit(gates)
+        val circuit = BitVectorCircuit(buildBlastGates(state))
         var pairedEntry: LazyOpEntry? = null
         try {
-            val outBits = blastOperationBits(context, entry, lhsList, rhsList, gates, circuit, state) {
-                pairedEntry = it
+            val outBits = when (entry.kind) {
+                LazyBvOpKind.UDIV, LazyBvOpKind.UREM -> {
+                    val (quotient, remainder) = circuit.unsignedDivRem(lhsList, rhsList)
+                    val divides = entry.kind == LazyBvOpKind.UDIV
+                    val siblingKind = if (divides) LazyBvOpKind.UREM else LazyBvOpKind.UDIV
+                    val sibling = entryByKey[OpKey(siblingKind, -1, entry.lhs.toList(), entry.rhs.toList())]
+                    if (sibling != null && !sibling.blasted) {
+                        bindBitEquality(sibling.result, if (divides) remainder else quotient, state::emit)
+                        pairedEntry = sibling
+                    }
+                    if (divides) quotient else remainder
+                }
+                LazyBvOpKind.ITE -> circuit.ite(context.rootLiteral(entry.condLit, trueLit), lhsList, rhsList)
+                else -> circuit.bitsOf(entry.kind, lhsList, rhsList)
             }
             bindBitEquality(entry.result, outBits, state::emit)
         } catch (_: BlastAbort) {
@@ -574,55 +535,6 @@ internal class IncrementalBitVectorOpComponent(
             mappedLits = IntArray(state.tempGateCount),
         )
         return commitPendingBlast(context)
-    }
-
-    private fun blastOperationBits(
-        context: SearchContext,
-        entry: LazyOpEntry,
-        lhsList: List<Int>,
-        rhsList: List<Int>,
-        gates: BitVectorGates<Int>,
-        circuit: BitVectorCircuit<Int>,
-        state: BlastState,
-        onPaired: (LazyOpEntry) -> Unit,
-    ): List<Int> = when (entry.kind) {
-        LazyBvOpKind.MUL -> circuit.multiply(lhsList, rhsList)
-        LazyBvOpKind.UDIV, LazyBvOpKind.UREM -> {
-            val (qBits, rBits) = circuit.unsignedDivRem(lhsList, rhsList)
-            val siblingKind = if (entry.kind == LazyBvOpKind.UDIV) LazyBvOpKind.UREM else LazyBvOpKind.UDIV
-            val sibling = entryByKey[OpKey(siblingKind, -1, entry.lhs.toList(), entry.rhs.toList())]
-            if (sibling != null && !sibling.blasted) {
-                val siblingOut = if (siblingKind == LazyBvOpKind.UDIV) qBits else rBits
-                bindBitEquality(sibling.result, siblingOut, state::emit)
-                onPaired(sibling)
-            }
-            if (entry.kind == LazyBvOpKind.UDIV) qBits else rBits
-        }
-        LazyBvOpKind.SDIV -> circuit.signedDivide(lhsList, rhsList)
-        LazyBvOpKind.SREM -> circuit.signedRemainder(lhsList, rhsList)
-        LazyBvOpKind.SMOD -> circuit.signedModulo(lhsList, rhsList)
-        LazyBvOpKind.UMULO -> listOf(circuit.unsignedMultiplyOverflow(lhsList, rhsList))
-        LazyBvOpKind.SMULO -> listOf(circuit.signedMultiplyOverflow(lhsList, rhsList))
-        LazyBvOpKind.SHL -> circuit.shiftLeft(lhsList, rhsList)
-        LazyBvOpKind.LSHR -> circuit.logicalShiftRight(lhsList, rhsList)
-        LazyBvOpKind.ASHR -> circuit.arithmeticShiftRight(lhsList, rhsList)
-        LazyBvOpKind.ADD -> circuit.add(lhsList, rhsList)
-        LazyBvOpKind.SUB -> circuit.subtract(lhsList, rhsList)
-        LazyBvOpKind.NEG -> circuit.negate(lhsList)
-        LazyBvOpKind.AND -> circuit.and(lhsList, rhsList)
-        LazyBvOpKind.OR -> circuit.or(lhsList, rhsList)
-        LazyBvOpKind.XOR -> circuit.xor(lhsList, rhsList)
-        LazyBvOpKind.ITE -> circuit.ite(resolveRootLevel(context, entry.condLit), lhsList, rhsList)
-        LazyBvOpKind.COMP -> listOf(circuit.equal(lhsList, rhsList))
-        LazyBvOpKind.REDOR -> listOf(lhsList.fold(gates.zero, gates::or))
-        LazyBvOpKind.REDAND -> listOf(lhsList.fold(gates.one, gates::and))
-        LazyBvOpKind.ULT -> listOf(circuit.unsignedLess(lhsList, rhsList))
-        LazyBvOpKind.SLT -> listOf(circuit.signedLess(lhsList, rhsList))
-        LazyBvOpKind.NEGO -> listOf(circuit.negateOverflow(lhsList))
-        LazyBvOpKind.UADDO -> listOf(circuit.unsignedAddOverflow(lhsList, rhsList))
-        LazyBvOpKind.SADDO -> listOf(circuit.signedAddOverflow(lhsList, rhsList))
-        LazyBvOpKind.SSUBO -> listOf(circuit.signedSubtractOverflow(lhsList, rhsList))
-        LazyBvOpKind.SDIVO -> listOf(circuit.signedDivideOverflow(lhsList, rhsList))
     }
 
     private fun commitPendingBlast(context: SearchContext): BlastOutcome {
@@ -677,26 +589,15 @@ internal class IncrementalBitVectorOpComponent(
         var rhsNonZero = 0L
         for (lit in rhs) if (lit != falseLit) rhsNonZero++
         val width = lhs.size.toLong()
-        return when (kind) {
-            LazyBvOpKind.MUL -> lhsNonZero * rhsNonZero * FULL_ADDER_CLAUSES_ESTIMATE
-            LazyBvOpKind.UMULO, LazyBvOpKind.SMULO ->
-                lhsNonZero * rhsNonZero * OVERFLOW_BLAST_FACTOR * FULL_ADDER_CLAUSES_ESTIMATE
+        val cells = when (kind) {
+            LazyBvOpKind.MUL, LazyBvOpKind.UMULO, LazyBvOpKind.SMULO -> lhsNonZero * rhsNonZero
             LazyBvOpKind.UDIV, LazyBvOpKind.UREM,
             LazyBvOpKind.SDIV, LazyBvOpKind.SREM, LazyBvOpKind.SMOD,
-            -> width * width * FULL_ADDER_CLAUSES_ESTIMATE
-            LazyBvOpKind.SHL, LazyBvOpKind.LSHR, LazyBvOpKind.ASHR -> {
-                val stages = shiftStageCount(lhs.size).toLong()
-                width * stages * ITE_CLAUSES_ESTIMATE
-            }
-            LazyBvOpKind.ADD, LazyBvOpKind.SUB, LazyBvOpKind.UADDO, LazyBvOpKind.SADDO, LazyBvOpKind.SSUBO ->
-                width * FULL_ADDER_CLAUSES_ESTIMATE
-            LazyBvOpKind.NEG -> width * NEG_CLAUSES_ESTIMATE
-            LazyBvOpKind.AND, LazyBvOpKind.OR, LazyBvOpKind.REDOR, LazyBvOpKind.REDAND, LazyBvOpKind.NEGO ->
-                width * AND_OR_CLAUSES_ESTIMATE
-            LazyBvOpKind.XOR, LazyBvOpKind.ITE -> width * ITE_CLAUSES_ESTIMATE
-            LazyBvOpKind.COMP, LazyBvOpKind.SDIVO -> width * COMP_CLAUSES_ESTIMATE
-            LazyBvOpKind.ULT, LazyBvOpKind.SLT -> width * LESS_CLAUSES_ESTIMATE
+            -> width * width
+            LazyBvOpKind.SHL, LazyBvOpKind.LSHR, LazyBvOpKind.ASHR -> width * shiftStageCount(lhs.size)
+            else -> width
         }
+        return cells * kind.clausesPerCell
     }
 
     private fun buildBlastGates(state: BlastState): LiteralGates = object : LiteralGates(
@@ -711,17 +612,14 @@ internal class IncrementalBitVectorOpComponent(
     }
 
     private fun bindBitEquality(target: IntArray, source: List<Int>, emit: (IntArray) -> Unit) {
-        val falseLit = trueLit xor 1
         for (i in target.indices) {
             val a = target[i]
             val b = source[i]
             if (a == b) continue
+            val equal = equalityWithConstant(trueLit, a, b)
             when {
                 a == (b xor 1) -> emit(IntArray(0))
-                b == trueLit -> emit(intArrayOf(a))
-                b == falseLit -> emit(intArrayOf(a xor 1))
-                a == trueLit -> emit(intArrayOf(b))
-                a == falseLit -> emit(intArrayOf(b xor 1))
+                equal != Lit.NONE -> emit(intArrayOf(equal))
                 else -> {
                     emit(intArrayOf(a xor 1, b))
                     emit(intArrayOf(a, b xor 1))
@@ -751,19 +649,10 @@ internal class IncrementalBitVectorOpComponent(
         }
     }
 
-    private fun resolveRootLevel(context: SearchContext, lit: Int): Int {
-        if (lit == trueLit || lit == (trueLit xor 1)) return lit
-        val assigned = context.boolValue(lit ushr 1) ?: return lit
-        if (context.decisionLevel != 0) return lit
-        val truth = if ((lit and 1) == 0) assigned else !assigned
-        return if (truth) trueLit else (trueLit xor 1)
-    }
-
     private fun assignedTruth(context: SearchContext, lit: Int): Boolean? {
         if (lit == trueLit) return true
         if (lit == (trueLit xor 1)) return false
-        val assigned = context.boolValue(lit ushr 1) ?: return null
-        return if ((lit and 1) == 0) assigned else !assigned
+        return context.litTruth(lit)
     }
 
     private fun findFirstUnassigned(context: SearchContext, bits: IntArray, limit: Int): Int {
@@ -774,12 +663,8 @@ internal class IncrementalBitVectorOpComponent(
         return -1
     }
 
-    private fun literalTruth(context: SearchContext, lit: Int): Boolean {
-        if (lit == trueLit) return true
-        if (lit == (trueLit xor 1)) return false
-        val assigned = context.boolValue(lit ushr 1) ?: false
-        return if ((lit and 1) == 0) assigned else !assigned
-    }
+    private fun literalTruth(context: SearchContext, lit: Int): Boolean =
+        assignedTruth(context, lit) ?: !Lit.isPositive(lit)
 
     private fun evalUnsignedDefaultFalse(context: SearchContext, bits: IntArray): BigInt {
         var acc = BIG_ZERO
@@ -848,13 +733,6 @@ internal class IncrementalBitVectorOpComponent(
 
     companion object {
         internal val EMPTY_INT_ARRAY = IntArray(0)
-        private const val OVERFLOW_BLAST_FACTOR = 4L
-        private const val FULL_ADDER_CLAUSES_ESTIMATE = 17L
-        private const val NEG_CLAUSES_ESTIMATE = 10L
-        private const val AND_OR_CLAUSES_ESTIMATE = 3L
-        private const val ITE_CLAUSES_ESTIMATE = 4L
-        private const val COMP_CLAUSES_ESTIMATE = 7L
-        private const val LESS_CLAUSES_ESTIMATE = 8L
         private val BIG_TWO = bigIntOf(2L)
 
         fun shiftStageCount(width: Int): Int {
@@ -1005,4 +883,20 @@ internal class IncrementalBitVectorOpComponent(
 
         fun testBit(value: BigInt, index: Int): Boolean = ((value shr index) % BIG_TWO) != BIG_ZERO
     }
+}
+
+// The literal of `a = b` when one of the two is constant, [one] being the true literal, or [Lit.NONE].
+internal fun equalityWithConstant(one: Int, a: Int, b: Int): Int = when {
+    a == one -> b
+    a == (one xor 1) -> b xor 1
+    b == one -> a
+    b == (one xor 1) -> a xor 1
+    else -> Lit.NONE
+}
+
+// The constant that [literal] has become at the root, where [trueLiteral] is the true one, or [literal] itself.
+internal fun SearchContext.rootLiteral(literal: Int, trueLiteral: Int): Int {
+    if (literal == trueLiteral || literal == (trueLiteral xor 1) || decisionLevel != 0) return literal
+    val truth = litTruth(literal) ?: return literal
+    return if (truth) trueLiteral else trueLiteral xor 1
 }

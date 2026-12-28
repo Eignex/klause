@@ -4,6 +4,7 @@ import com.eignex.klause.localsearch.INITIALIZATION_BATCH
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.solution.Move
+import com.eignex.klause.util.WorkMeter
 
 /**
  * Greedy-repair restart initializer. Walks variables in randomized order; for each, commits the
@@ -23,7 +24,7 @@ class GreedyInit {
 
     internal fun pass(state: LocalSearchState): Pass = preparation(state).filterNotNull().first()
 
-    internal fun preparation(state: LocalSearchState): Sequence<Pass?> = sequence {
+    internal fun preparation(state: LocalSearchState, work: WorkMeter? = null): Sequence<Pass?> = sequence {
         val problem = state.problem
         val varCount = problem.numBoolVars + problem.numIntVars
         val eligibility = MoveSink()
@@ -32,6 +33,7 @@ class GreedyInit {
         yield(null)
         for (i in order.indices) {
             order[i] = i
+            work?.charge(1L)
             if ((i + 1) % INITIALIZATION_BATCH == 0) yield(null)
         }
         // Fisher-Yates shuffle on the state's RNG so the pass is deterministic for a given seed.
@@ -40,22 +42,27 @@ class GreedyInit {
             val tmp = order[i]
             order[i] = order[j]
             order[j] = tmp
+            work?.charge(1L)
             if (i % INITIALIZATION_BATCH == 0) yield(null)
         }
-        yield(Pass(state, order, eligibility))
+        yield(Pass(state, order, eligibility, work))
     }
 
     internal inner class Pass(
         private val state: LocalSearchState,
         private val order: IntArray,
         private val eligibility: MoveSink,
+        private val work: WorkMeter?,
     ) {
         private var next = 0
 
         fun advance(stop: () -> Boolean): Boolean {
             if (next == order.size) return true
-            state.repairInitialization {
-                while (next < order.size && !stop()) repairCoordinate(state, order[next++], eligibility)
+            state.repairInitialization(work) {
+                while (next < order.size && !stop()) {
+                    repairCoordinate(state, order[next++], eligibility)
+                    work?.charge(1L)
+                }
             }
             return next == order.size
         }

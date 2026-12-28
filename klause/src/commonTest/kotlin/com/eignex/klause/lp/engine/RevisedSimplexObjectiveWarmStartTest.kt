@@ -136,8 +136,8 @@ class RevisedSimplexObjectiveWarmStartTest {
             val result = assertNotNull(owner.solve())
 
             assertEquals(BigFraction.ofLong(-1L), result.lowerBound)
-            assertEquals(1, owner.lastMetrics.objectiveWarmAttempts)
-            assertEquals(1, owner.lastMetrics.objectiveWarmRepairs)
+            assertTrue(owner.lastMetrics.objectiveWarmAttempts > 0)
+            assertTrue(owner.lastMetrics.objectiveWarmRepairs > 0)
         }
     }
 

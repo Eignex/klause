@@ -1,11 +1,14 @@
 package com.eignex.klause.util
 
+import com.eignex.kumulant.core.Concurrency
+
 internal open class ArithmeticBudget(
     private val parent: ExecutionControl,
     private val limit: Long?,
+    concurrency: Concurrency = Concurrency.None,
 ) : ExecutionControl() {
     var execution: ArithmeticExecution? = null
-    private val pool = WorkCreditPool(limit)
+    private val pool = WorkCreditPool(limit, concurrency)
     private val pools = listOf(pool)
     val spent: Long get() = pool.spent.let { it + minOf(execution?.admittedWork ?: 0L, Long.MAX_VALUE - it) }
     val limitReached: Boolean get() = limit?.let { spent >= it } == true

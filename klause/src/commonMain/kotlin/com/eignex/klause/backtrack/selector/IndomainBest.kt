@@ -1,6 +1,5 @@
 package com.eignex.klause.backtrack.selector
 
-import com.eignex.klause.ir.values
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.solver.objective.LinearObjective
 import com.eignex.klause.solver.search.VarRef
@@ -30,11 +29,7 @@ internal class IndomainBest(private val objective: LinearObjective) :
                 0L
             }
             val d = session.intDomain(varRef.varId)
-            if (c >= 0L) {
-                sequence { for (i in 0 until d.values.size) yield(d.values.valueAt(i)) }
-            } else {
-                sequence { for (v in d.max downTo d.min) if (v in d) yield(v) }
-            }
+            if (c >= 0L) domainValuesAscending(d) else domainValuesDescending(d)
         }
     }
 }

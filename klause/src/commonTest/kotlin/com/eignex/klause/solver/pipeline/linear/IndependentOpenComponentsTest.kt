@@ -146,9 +146,9 @@ class IndependentOpenComponentsTest {
         val request = OpenTheoryRequest(source, objective, maximize = true)
         val published = ArrayList<SourceIncumbentPublication>()
 
-        val execution = OpenTheoryPipeline.execute(request, TheoryParams(), FiniteEngine.BACKTRACK, 1) {
-            published.add(it)
-        }
+        val execution = OpenTheoryPipeline.execute(
+            request, TheoryParams(), FiniteEngine.BACKTRACK, 1, onAccepted = { published.add(it) },
+        )
 
         val result = assertIs<OpenTheoryOptimum.Optimal>(assertIs<OpenTheoryExecution.Optimize>(execution).result)
         assertEquals("-23", result.value.toString())

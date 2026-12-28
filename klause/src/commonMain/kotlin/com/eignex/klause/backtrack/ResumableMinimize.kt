@@ -15,6 +15,7 @@ import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.ReseedGuard
 import com.eignex.klause.engine.SearchEvent
 import com.eignex.klause.engine.SearchInitializationCancelled
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.engine.SlicePausableSearch
 import com.eignex.klause.engine.SliceWorkAccounting
 import com.eignex.klause.engine.terminationReason
@@ -79,6 +80,7 @@ import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.bindStopControl
 import com.eignex.klause.util.lifetimeCancellation
 import com.eignex.klause.util.runAll
+import com.eignex.klause.util.toLongOrNull
 import com.eignex.klause.util.workScheduled
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
@@ -654,20 +656,19 @@ internal class ResumableMinimize(
         }
     }
 
-    override fun runSliceWithPause(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
+    override fun runSlice(
+        allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
         repaidWork = 0L
         done?.let { return it }
         check(!closed) { "search is closed" }
+        val pause = allowance.pause
         if (pause.isCancelled()) return null
-        globalToken = (baseCancellation.lifetimeCancellation() or global).bindStopControl()
+        globalToken = (baseCancellation.lifetimeCancellation() or allowance.global).bindStopControl()
         if (!rootIsExhausted) {
-            val admitted = slice.begin(sliceMillis, sliceNodes)
+            val sliceNodes = allowance.nodes
+            val admitted = slice.begin(allowance.millis, sliceNodes)
             repaidWork = slice.repaidWork
             if (!admitted) return null
             if (scopedSearch && sliceNodes >= 0L) {
@@ -1054,15 +1055,9 @@ internal class ResumableMinimize(
         if (!unresolved && !external.isNaN()) exhaustionBound = minOf(gapFloor, external, bestObj)
         val known = maxOf(exhaustionBound, minOf(provedRootBound, gapFloor))
         return when {
-            b != null && unresolved ->
-                MinimizeResult.BestFound(b.assignment, b.objective.display, reason, stats)
+            unresolved -> unproved(reason, stats)
 
-            unresolved -> MinimizeResult.Unknown(reason, stats)
-
-            externalShared && b != null ->
-                MinimizeResult.BestFound(b.assignment, b.objective.display, TerminationReason.SearchExhausted, stats)
-
-            externalShared -> MinimizeResult.Unknown(TerminationReason.SearchExhausted, stats)
+            externalShared -> unproved(TerminationReason.SearchExhausted, stats)
 
             b != null -> MinimizeResult.Optimal(b.assignment, b.objective.display, stats,
                 gapBound = if (known < b.objective.display) {
@@ -1083,14 +1078,12 @@ internal class ResumableMinimize(
         val reason = (run.componentStop?.stopCause ?: searchSession.executionControls.stopCause).terminationReason()
         observeIncomplete(SearchEvent.BacktrackIncomplete.Path.Component)
         sink.stop()
-        val stats = sink.snapshot()
-        val b = incumbents.current()
-        return if (b != null) {
-            MinimizeResult.BestFound(b.assignment, b.objective.display, reason, stats)
-        } else {
-            MinimizeResult.Unknown(reason, stats)
-        }
+        return unproved(reason, sink.snapshot())
     }
+
+    private fun unproved(reason: TerminationReason, stats: SolveStats): MinimizeResult =
+        incumbents.current()?.let { MinimizeResult.BestFound(it.assignment, it.objective.display, reason, stats) }
+            ?: MinimizeResult.Unknown(reason, stats)
 
     private fun observeIncomplete(path: SearchEvent.BacktrackIncomplete.Path) {
         params.onEvent?.let { onEvent ->
@@ -1103,13 +1096,7 @@ internal class ResumableMinimize(
         val reason = searchSession.executionControls.stopCause?.terminationReason() ?: TerminationReason.BudgetExhausted
         sink.stop()
         sink.timedOut = true
-        val stats = sink.snapshot()
-        val b = incumbents.current()
-        return if (b != null) {
-            MinimizeResult.BestFound(b.assignment, b.objective.display, reason, stats)
-        } else {
-            MinimizeResult.Unknown(reason, stats)
-        }
+        return unproved(reason, sink.snapshot())
     }
 
     // Exhausted iff the bound empties the root, proving the incumbent optimal.
@@ -1265,15 +1252,8 @@ internal class ResumableMinimize(
     // deductions made under a bound no tighter than the new one, which stay valid under it. Exhausted iff it empties
     // the root.
     private fun followCutoffAtRoot(): SearchRunDisposition {
-        singleObj?.let { selected ->
-            if (rebindable) return SearchRunDisposition.Continue
-            val shared = sharedSingleObjBest(selected) ?: return SearchRunDisposition.Continue
-            val last = lastObjBoundAsserted
-            val pending = when {
-                selected.ascending -> shared == Long.MIN_VALUE || last == null || shared - 1 < last
-                else -> shared == Long.MAX_VALUE || last == null || shared + 1 > last
-            }
-            if (!pending) return SearchRunDisposition.Continue
+        if (singleObj != null) {
+            if (!hasPendingSharedCutoff()) return SearchRunDisposition.Continue
             val asserted = assertObjectiveVarBoundAtRoot()
             if (asserted != SearchRunDisposition.Continue) return asserted
             return publishRootToPeers()
@@ -1298,12 +1278,7 @@ internal class ResumableMinimize(
             if (exact.den != BIG_ONE || !exact.num.fitsLong()) return false
             exact.num.toLongExact()
         } else {
-            if (!bestObj.isFinite() || bestObj < Long.MIN_VALUE.toDouble() || bestObj >= 9223372036854775808.0) {
-                return false
-            }
-            val candidate = bestObj.toLong()
-            if (candidate.toDouble() != bestObj) return false
-            candidate
+            bestObj.toLongOrNull()?.takeIf { it.toDouble() == bestObj } ?: return false
         }
         val last = lastOpenCutoff
         if (last != null && value >= last) return false

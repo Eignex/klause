@@ -1,22 +1,39 @@
 package com.eignex.klause.theory.euf
 
 import com.eignex.klause.solver.search.ComponentResult
+import com.eignex.klause.solver.search.LiteralSplitComponent
 import com.eignex.klause.solver.search.SearchContext
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.theory.LateEntry
 import com.eignex.klause.theory.retractLate
 import com.eignex.util.collections.MutableIntIntMap
 
 // One registered term per congruence class and term kind, so that merging two classes links a single pair of terms
 // rather than every pair. The links form a spanning tree over the registered terms of a class.
-internal class ClassTerms(private val cc: CongruenceClosureComponent, kinds: Int) {
+internal class ClassTerms(
+    private val cc: CongruenceClosureComponent,
+    kinds: Int,
+    private val owner: LiteralSplitComponent,
+) {
     private val termOfRep = Array(kinds) { MutableIntIntMap() }
     private val undoStack = ArrayList<Undo>()
     private val lateTerms = ArrayList<LateTerm>()
+    private var following = false
 
     // Pairs of registered terms that congruence made equal and whose equality literal is still to be asserted.
     val pendingLinks = ArrayList<Link>()
 
-    fun register(term: Int, kind: Int, level: Int) {
+    // Follows [cc] from the first term on, so that an unused component adds no listener.
+    fun register(term: Int, kind: Int) {
+        if (!following) {
+            following = true
+            cc.addMergeListener { absorbedRep, survivingRep -> merge(absorbedRep, survivingRep, owner.currentLevel) }
+            cc.addRetractListener { decisionLevel ->
+                owner.clearSplit()
+                retract(decisionLevel)
+            }
+        }
+        val level = owner.currentLevel
         index(term, kind, level)
         if (level > 0) lateTerms.add(LateTerm(term, kind, minSeenLevel = level))
     }
@@ -33,7 +50,7 @@ internal class ClassTerms(private val cc: CongruenceClosureComponent, kinds: Int
         }
     }
 
-    fun merge(absorbedRep: Int, survivingRep: Int, level: Int) {
+    private fun merge(absorbedRep: Int, survivingRep: Int, level: Int) {
         for (kind in termOfRep.indices) {
             val terms = termOfRep[kind]
             if (terms.size == 0) continue
@@ -47,7 +64,7 @@ internal class ClassTerms(private val cc: CongruenceClosureComponent, kinds: Int
         }
     }
 
-    fun retract(decisionLevel: Int) {
+    private fun retract(decisionLevel: Int) {
         pendingLinks.clear()
         while (undoStack.isNotEmpty() && undoStack.last().level > decisionLevel) {
             val undo = undoStack.removeAt(undoStack.lastIndex)
@@ -91,11 +108,10 @@ internal class ClassTerms(private val cc: CongruenceClosureComponent, kinds: Int
 
     // Asserts [literal], the equality of two terms that congruence made equal, or returns null without a proof of it.
     fun assertEquality(context: SearchContext, literal: Int, termA: Int, termB: Int): ComponentResult? {
-        val assigned = context.boolValue(literal ushr 1)
-        val positive = (literal and 1) == 0
-        if (assigned == positive) return ComponentResult.Consistent
+        val truth = context.litTruth(literal)
+        if (truth == true) return ComponentResult.Consistent
         val proof = cc.explainEquality(termA, termB) ?: return null
-        return context.implyProven(literal, proof, falsified = assigned != null)
+        return context.implyProven(literal, proof, falsified = truth != null)
     }
 
     class Link(val termA: Int, val termB: Int, val kind: Int)

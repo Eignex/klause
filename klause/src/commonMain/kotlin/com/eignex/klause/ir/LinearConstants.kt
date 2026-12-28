@@ -81,5 +81,14 @@ class RealConstants(
 
     internal val sourceSize: Int get() = intCoefficients.sourceSize + realCoefficients.sourceSize
 
+    // Visits the written binary64 coefficients that term [index] sums, in source order.
+    internal inline fun forEachSource(index: Int, visit: (Double) -> Unit) {
+        val coefficients = coefficientsAt(index)
+        val local = localIndex(index)
+        for (position in coefficients.sourceStart(local) until coefficients.sourceStart(local + 1)) {
+            visit(coefficients.sourceAt(position))
+        }
+    }
+
     internal fun exactCoeff(index: Int): BigFraction? = coefficientsAt(index).exactAt(localIndex(index))
 }

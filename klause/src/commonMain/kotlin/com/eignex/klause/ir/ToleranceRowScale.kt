@@ -193,13 +193,7 @@ internal fun Problem.equilibratedRowScale(control: ExecutionControl): ToleranceR
             }
             when (constants) {
                 is IntegralConstants -> entry(column, constants.exactCoeff(index).toDouble())
-                is RealConstants -> {
-                    val coefficients = constants.coefficientsAt(index)
-                    val term = constants.localIndex(index)
-                    for (position in coefficients.sourceStart(term) until coefficients.sourceStart(term + 1)) {
-                        entry(column, coefficients.sourceAt(position))
-                    }
-                }
+                is RealConstants -> constants.forEachSource(index) { entry(column, it) }
             }
         }
     }

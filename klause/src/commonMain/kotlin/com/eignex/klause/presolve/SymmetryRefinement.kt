@@ -158,12 +158,6 @@ internal class SymmetryIncidence private constructor(
         else -> realVisits[g - discreteCount]
     }
 
-    fun spaceOf(g: Int): Long = when {
-        g < nInt -> SPACE_INT
-        g < discreteCount -> SPACE_BOOL
-        else -> SPACE_REAL
-    }
-
     // Connected components over non-singleton vertices only. Singleton vertices can never split or change colour,
     // so refinement never propagates across them and every base-preserving automorphism decomposes across these blocks.
     fun nonSingletonBlocks(partition: RefinementPartition): SymmetryComponents {

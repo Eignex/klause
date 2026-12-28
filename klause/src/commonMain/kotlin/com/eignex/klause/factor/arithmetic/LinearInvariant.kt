@@ -9,7 +9,7 @@ import com.eignex.klause.ir.LinearOp
 import com.eignex.klause.ir.Lit
 import com.eignex.klause.ir.holds
 import com.eignex.klause.localsearch.ChannelingSink
-import com.eignex.klause.localsearch.DegreeUpdatingInvariant
+import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.VariableJumpInvariant
@@ -34,7 +34,7 @@ internal class LinearInvariant(
     private val bound: Long,
     private val reification: Linear.Reification = Linear.Reification.NONE,
     private val activatorLit: Int = Lit.NONE,
-) : DegreeUpdatingInvariant, VariableJumpInvariant {
+) : Invariant, VariableJumpInvariant {
 
     private val activatorVar: Int = if (activatorLit == Lit.NONE) -1 else Lit.variable(activatorLit)
     private val activeTruth: Boolean = activatorLit != Lit.NONE && Lit.isPositive(activatorLit)
@@ -58,13 +58,6 @@ internal class LinearInvariant(
         Linear.Reification.IMPLIED -> if (!active) 0 else linearDegree(sum, op, bound, softCap)
         Linear.Reification.EQUIVALENT ->
             reifiedDegree(active, op.holds(sum, bound)) { linearDegree(sum, op, bound, softCap) }
-    }
-
-    private fun updateSum(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Long {
-        val coeff = coeffIndex.coeffOf(intVar)
-        val sum = state.longPayload[factorId] + coeff * (state.assignment.intValue(intVar) - oldValue)
-        state.longPayload[factorId] = sum
-        return sum
     }
 
     override fun initialize(state: LocalSearchState, factorId: Int) = initLinearSum(state, factorId, coeffs, vars)
@@ -97,27 +90,8 @@ internal class LinearInvariant(
         return degreeFor(newSum, active, state.violationSoftCap) - state.factorDegree[factorId]
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        if (boolVar != activatorVar) return 0
-        val sum = state.longPayload[factorId]
-        val active = isActive(state)
-        return degreeFor(sum, active, state.violationSoftCap) - degreeFor(sum, !active, state.violationSoftCap)
-    }
-
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val oldSum = state.longPayload[factorId]
-        val newSum = updateSum(state, factorId, intVar, oldValue)
-        val active = isActive(state)
-        if (reification == Linear.Reification.IMPLIED && !active) return 0
-        return degreeFor(newSum, active, state.violationSoftCap) - degreeFor(oldSum, active, state.violationSoftCap)
-    }
-
-    override fun applyBoolFlipDegree(state: LocalSearchState, factorId: Int, boolVar: Int): Int =
-        violationDegree(state, factorId)
-
-    override fun applyIntSetDegree(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        updateSum(state, factorId, intVar, oldValue)
-        return violationDegree(state, factorId)
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        state.longPayload[factorId] += coeffIndex.coeffOf(intVar) * (state.assignment.intValue(intVar) - oldValue)
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {

@@ -787,7 +787,7 @@ private fun mostConfidentFractionalColumn(
     return bestCol
 }
 
-private fun allDiscreteFixed(problem: Problem, session: PropagationSession): Boolean {
+internal fun allDiscreteFixed(problem: Problem, session: PropagationSession): Boolean {
     for (b in 0 until problem.numBoolVars) {
         if (session.boolValue(b) == null) return false
     }

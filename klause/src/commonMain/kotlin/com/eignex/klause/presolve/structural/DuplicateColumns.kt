@@ -367,17 +367,8 @@ private fun splitColumnMerge(ints: LongArray, m: ColumnMerge) {
     ints[m.drop] = y
 }
 
-// One batch of duplicate-column aggregations holding the data to split each aggregate back into its two originals.
-internal class DuplicateColumnMerge(private val merges: List<ColumnMerge>) {
-    fun reconstruct(sample: Sample): Sample {
-        if (merges.isEmpty()) return sample
-        val ints = sample.ints
-        for (m in merges) splitColumnMerge(ints, m)
-        return sample.copy(ints = ints)
-    }
-}
-
-// Each batch builds on the previous batch's widened representative domain, so splits undo in reverse order.
+// Splits every aggregate back into its two originals. Each batch builds on the previous batch's widened
+// representative domain, so splits undo in reverse order.
 internal class DuplicateColumnMerges(private val batches: List<List<ColumnMerge>>) {
     fun reconstruct(sample: Sample): Sample {
         if (batches.all { it.isEmpty() }) return sample

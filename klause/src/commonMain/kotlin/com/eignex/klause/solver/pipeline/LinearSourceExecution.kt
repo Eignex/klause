@@ -233,7 +233,7 @@ private fun PreparedLinearSource.provedBound(
 ): LinearSourceBound? {
     val open = (result.evidence as? NativeEvidence.Open)?.execution as? OpenTheoryExecution.Optimize
     val finite = (result.evidence as? NativeEvidence.Finite)?.result
-    val composed = open?.evidence?.componentBound ?: finite?.componentBound
+    val composed = open?.evidence?.componentBound ?: finite?.evidence?.componentBound
     val objective = view.source.objective
     if (composed != null && unrestricted && (view.exact || acceptedModelExact) && objective != null) {
         val value = if (objective.sense == ObjectiveSense.MAXIMIZE) composed.negated() else composed
@@ -241,7 +241,7 @@ private fun PreparedLinearSource.provedBound(
             toleranceEnvelope = acceptedModelExact)
     }
     return open?.result?.linearResult?.bound?.let { qualifyBound(it, unrestricted) }
-        ?: finite?.nativeObjectiveBound?.let { qualifyBound(it.evidence, unrestricted, it) }
+        ?: finite?.evidence?.nativeObjectiveBound?.let { qualifyBound(it.evidence, unrestricted, it) }
 }
 
 // Whether `point` attains the proved optimal value, both in source units and direction. A numerical solve reads both

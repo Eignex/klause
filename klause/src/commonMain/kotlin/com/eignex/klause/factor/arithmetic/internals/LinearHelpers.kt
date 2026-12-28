@@ -519,6 +519,14 @@ internal fun propagateLinearInterval(
     if (excludesPoint) {
         if (loOverflow || hiOverflow) return true
         if (sumLo == upper && sumHi == lower) return false
+        // A value can be forbidden only if every other term is fixed. A wider sum leaves
+        // some variation after removing even the widest term.
+        if (upper !in sumLo..sumHi ||
+            (!termWidthOverflow && (subOverflows(sumHi, sumLo) || sumHi - sumLo > maxTermWidth))
+        ) {
+            state.work += n
+            return true
+        }
         return excludeNotEqualValues(state, coeffs, vars, upper, sumLo, sumHi, extraLit, includeExtraLit, rootFact)
     }
     if ((hasUpper && !loOverflow && sumLo > upper) || (hasLower && !hiOverflow && sumHi < lower)) return false

@@ -72,6 +72,7 @@ import com.eignex.klause.lp.primal.LpPrimalScope
 import com.eignex.klause.lp.primal.LpPrimalTuning
 import com.eignex.klause.lp.primal.LpRoundingMode
 import com.eignex.klause.lp.primal.PumpPinOutcome
+import com.eignex.klause.lp.primal.allDiscreteFixed
 import com.eignex.klause.lp.primal.pinGuidedCrossover
 import com.eignex.klause.lp.primal.pinTowardLp
 import com.eignex.klause.lp.primal.pumpColTarget
@@ -86,6 +87,7 @@ import com.eignex.klause.lp.relaxation.LeafRealSolver
 import com.eignex.klause.lp.relaxation.LpExplanation
 import com.eignex.klause.lp.relaxation.LpRelaxation
 import com.eignex.klause.lp.relaxation.floatReals
+import com.eignex.klause.lp.relaxation.modelUnder
 import com.eignex.klause.lp.relaxation.withCompactedModel
 import com.eignex.klause.lp.relaxation.withModel
 import com.eignex.klause.propagation.BakedProblem
@@ -93,6 +95,7 @@ import com.eignex.klause.propagation.ConflictAnalyzer
 import com.eignex.klause.propagation.PropagationResult
 import com.eignex.klause.propagation.PropagationSession
 import com.eignex.klause.propagation.SharedClause
+import com.eignex.klause.propagation.clause
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.incumbent.IncumbentSubscription
@@ -688,7 +691,7 @@ internal class FiniteBnbAdapter(
         stop: ExecutionControl,
     ): BnbNodeLpResult {
         if (rootCutsApplied || !lpConfig.resolved(LpTechnique.CUTS)) return initial
-        if (allDiscreteFixed()) {
+        if (allDiscreteFixed(problem, session)) {
             rootCutsApplied = true
             return initial
         }
@@ -970,8 +973,8 @@ internal class FiniteBnbAdapter(
 
     private fun recordCpConflict(unsat: PropagationResult.Unsat, step: BnbNode) {
         if (!canLearnFromNode(step)) return
-        val learned = extractClauseFromAnalysis(unsat.learnedClause ?: return) ?: return
-        enqueueLearnedClause(learned.first, learned.second, step)
+        val learned = unsat.learnedClause?.clause() ?: return
+        enqueueLearnedClause(learned.literals, learned.lbd, step)
     }
 
     private fun recordLpConflictClause(rawClause: IntArray, node: BnbNode) {
@@ -986,9 +989,9 @@ internal class FiniteBnbAdapter(
             ConflictAnalyzer.AnalysisResult.NotApplicable
         }
         if (session.fixpointCancelled) return
-        val learned = extractClauseFromAnalysis(analyzed)
+        val learned = analyzed.clause()
         if (learned != null) {
-            enqueueLearnedClause(learned.first, learned.second, node)
+            enqueueLearnedClause(learned.literals, learned.lbd, node)
             return
         }
         if (session.refutesRoot(rawClause)) {
@@ -997,15 +1000,6 @@ internal class FiniteBnbAdapter(
         }
         enqueueLearnedClause(rawClause, rawClause.size, node)
     }
-
-    private fun extractClauseFromAnalysis(result: ConflictAnalyzer.AnalysisResult): Pair<IntArray, Int>? =
-        when (result) {
-            is ConflictAnalyzer.AnalysisResult.Learned -> result.literals to result.lbd
-            is ConflictAnalyzer.AnalysisResult.LearnedPb -> result.fallbackClause?.let { it.literals to it.lbd }
-            is ConflictAnalyzer.AnalysisResult.LearnedIntegerRow ->
-                result.fallbackClause.literals to result.fallbackClause.lbd
-            ConflictAnalyzer.AnalysisResult.NotApplicable -> null
-        }
 
     private fun enqueueLearnedClause(literals: IntArray, lbd: Int, node: BnbNode) {
         if (literals.isEmpty()) {
@@ -1685,7 +1679,7 @@ internal class FiniteBnbAdapter(
 
         // Propagation or reduced-cost fixing may already have fixed every discrete variable in session,
         // even when the pre-fixing LP primal vector still has fractional entries.
-        if (allDiscreteFixed()) {
+        if (allDiscreteFixed(problem, session)) {
             return checkFixedLeaf(if (hasReals) stop else params.cancellation, result)
         }
 
@@ -1694,7 +1688,7 @@ internal class FiniteBnbAdapter(
             val verifyStop = if (hasReals) stop else params.cancellation
             when (val outcome = tryVerifyRoundedPoint(result, verifyStop)) {
                 is LeafOutcome.Feasible -> {
-                    val fixedLeaf = allDiscreteFixed() && outcome.optimalCompletion
+                    val fixedLeaf = allDiscreteFixed(problem, session) && outcome.optimalCompletion
                     val numLpOptimal = numericalMode && outcome.optimalCompletion && result.objective.isFinite() &&
                         outcome.check.objective <= result.objective + objectiveClosureTolerance
                     return outcome.check.copy(canCloseLeaf = isSatisfactionComplete() || fixedLeaf || numLpOptimal)
@@ -2027,7 +2021,6 @@ internal class FiniteBnbAdapter(
             baseModel.n == 0 || stop()
         ) return null
         val pumpStop = stop.shorten(primalTuning.pumpSliceFraction)
-        val cols = IntArray(baseModel.n) { it }
         return runFeasibilityPump(
             problem = problem,
             initialRelaxation = baseRelaxation,
@@ -2038,9 +2031,7 @@ internal class FiniteBnbAdapter(
             randomSeed = params.randomSeed ?: 0L,
             integralityTolerance = integralityTolerance,
             stop = pumpStop,
-            solveDistanceLp = { distance, stepStop ->
-                solvePumpDistanceLp(baseModel, cols, distance, stepStop)
-            },
+            solveDistanceLp = ::solvePumpDistanceLp,
             tryPinAndAccept = { rel, intTarget, boolTarget, stepStop ->
                 inPoppedProbe(stepStop) {
                     val leaf = pinTowardLp(
@@ -2061,25 +2052,12 @@ internal class FiniteBnbAdapter(
     }
 
     private fun solvePumpDistanceLp(
-        baseModel: LpModel,
-        cols: IntArray,
         distance: LinearObjective,
         stop: ExecutionControl,
     ): Pair<LpRelaxation, DoubleArray>? {
         if (stop()) return null
-        val coeffs = LongArray(baseModel.n) { col ->
-            val v = baseRelaxation.colVarId[col]
-            when {
-                v < 0 || baseRelaxation.colRealId[col] >= 0 -> 0L
-                baseRelaxation.colIsBool[col] && baseRelaxation.boolColOf[v] == col ->
-                    distance.boolWeightValues.getOrElse(v) { 0L }
-                !baseRelaxation.colIsBool[col] && baseRelaxation.intColOf[v] == col ->
-                    distance.intCoefficientValues.getOrElse(v) { 0L }
-                else -> 0L
-            }
-        }
         val rebound = try {
-            baseModel.withRowObjective(cols, coeffs)
+            baseRelaxation.modelUnder(distance)
         } catch (_: CheckedLongOverflowException) {
             return null
         }
@@ -2262,16 +2240,6 @@ internal class FiniteBnbAdapter(
             }
         }
         return total
-    }
-
-    private fun allDiscreteFixed(): Boolean {
-        for (b in 0 until problem.numBoolVars) {
-            if (session.boolValue(b) == null) return false
-        }
-        for (i in 0 until problem.numIntVars) {
-            if (!session.intDomain(i).isFixed) return false
-        }
-        return true
     }
 
     private fun boolBranch(id: Int, preferred: Boolean): BnbBranch {

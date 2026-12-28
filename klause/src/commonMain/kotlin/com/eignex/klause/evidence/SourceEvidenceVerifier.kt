@@ -84,7 +84,6 @@ class SourceProofContext private constructor(
     ) : this(scope, LinearData(coordinates, premises, objective, objectiveConstant), semanticsChecker, semantics)
 
     internal val coordinateCount: Int get() = data.coordinates.size
-    internal val premiseCount: Int get() = data.premises.size
     internal val affineObjectiveAvailable: Boolean get() = data.objective != null
     internal val hasBooleanCoordinates: Boolean get() = data.hasBooleanCoordinates
 

@@ -18,7 +18,7 @@ class SubsumptionTest {
         val session = PropagationSession(baked, nativeSat = nativeSat)
         assertEquals(nativeSat, session.usesNativeSat)
         for (lits in learned) session.addLearnedClause(Clause(lits), lbd = lits.size)
-        subsume(session, BacktrackParams(randomSeed = 0L, subsumption = true, subsumeBatch = 64), 0)
+        Subsumption().run(session, BacktrackParams(randomSeed = 0L, subsumption = true, subsumeBatch = 64), null)
         return session
     }
 
@@ -76,7 +76,7 @@ class SubsumptionTest {
         val session = PropagationSession(baked)
         session.addLearnedClause(Clause(lits(0 to true, 1 to false)), lbd = 2)
         session.addLearnedClause(Clause(lits(0 to true, 1 to true, 2 to true)), lbd = 1)
-        subsume(session, BacktrackParams(randomSeed = 0L, subsumption = true, subsumeBatch = 64), 0)
+        Subsumption().run(session, BacktrackParams(randomSeed = 0L, subsumption = true, subsumeBatch = 64), null)
         val resolvent = (0 until session.learnedClauseCount)
             .single { session.learnedClauseLiterals(it).toSet() == lits(0 to true, 2 to true).toSet() }
         assertEquals(1, session.learnedClauseLbd(resolvent))

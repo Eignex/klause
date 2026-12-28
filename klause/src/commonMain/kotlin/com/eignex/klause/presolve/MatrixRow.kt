@@ -12,6 +12,7 @@ import com.eignex.klause.util.floorDivOrNull
 import com.eignex.klause.util.isExactProduct
 import com.eignex.klause.util.isExactSum
 import com.eignex.klause.util.isPowerOfTwo
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BIG_ZERO
 import com.eignex.util.numbers.BigFraction
@@ -162,18 +163,8 @@ internal sealed class MatrixRow(
 
     fun indexOfRef(canonicalRef: Int): Int {
         val targetKey = canonicalOrderKey(canonicalRef)
-        var lo = 0
-        var hi = refs.size - 1
-        while (lo <= hi) {
-            val mid = (lo + hi) ushr 1
-            val key = canonicalOrderKey(refs[mid])
-            when {
-                key < targetKey -> lo = mid + 1
-                key > targetKey -> hi = mid - 1
-                else -> return mid
-            }
-        }
-        return -1
+        val index = partitionPoint(0, refs.size) { canonicalOrderKey(refs[it]) < targetKey }
+        return if (index < refs.size && canonicalOrderKey(refs[index]) == targetKey) index else -1
     }
 
     fun containsBoolTerm(v: Int): Boolean = indexOfRef(Term.ofLit(Lit.make(v, true))) >= 0

@@ -13,7 +13,7 @@ internal inline fun substituteSmtSort(root: SmtSort, substitution: Map<String, S
         when {
             sort is SmtSort.Array -> SmtSort.Array(operands[0], operands[1])
             sort !is SmtSort.Uninterpreted -> sort
-            operands.isEmpty() -> substitution[polynomialSymbol(sort.name)] ?: sort
+            operands.isEmpty() -> substitution[smtSymbol(sort.name)] ?: sort
             else -> SmtSort.Uninterpreted(sort.name, operands)
         }
     }
@@ -25,8 +25,8 @@ internal fun smtSortParameters(root: SmtSort, parameters: Set<String>, cancellat
     while (work.isNotEmpty()) {
         cancellation.polynomialSourceCheckpoint(1)
         val sort = work.removeLast()
-        if (sort is SmtSort.Uninterpreted && sort.arguments.isEmpty() && polynomialSymbol(sort.name) in parameters) {
-            found += polynomialSymbol(sort.name)
+        if (sort is SmtSort.Uninterpreted && sort.arguments.isEmpty() && smtSymbol(sort.name) in parameters) {
+            found += smtSymbol(sort.name)
         }
         work.addAll(sort.children())
     }
@@ -47,8 +47,8 @@ internal fun instantiateSmtRank(parameters: List<SmtSort>, result: SmtSort, type
         cancellation.polynomialSourceCheckpoint(1)
         val (expected, actual, coercible) = pending.removeLast()
         if (expected is SmtSort.Uninterpreted && expected.arguments.isEmpty() &&
-            polynomialSymbol(expected.name) in typeParameters) {
-            constraints.getOrPut(polynomialSymbol(expected.name)) { ArrayList() } += actual to coercible
+            smtSymbol(expected.name) in typeParameters) {
+            constraints.getOrPut(smtSymbol(expected.name)) { ArrayList() } += actual to coercible
         } else when {
             expected == actual || (coercible && expected == SmtSort.Real && actual == SmtSort.Int) -> Unit
             expected is SmtSort.Array && actual is SmtSort.Array -> {
@@ -56,7 +56,7 @@ internal fun instantiateSmtRank(parameters: List<SmtSort>, result: SmtSort, type
                 pending.addLast(Triple(expected.element, actual.element, false))
             }
             expected is SmtSort.Uninterpreted && actual is SmtSort.Uninterpreted &&
-                polynomialSymbol(expected.name) == polynomialSymbol(actual.name) &&
+                smtSymbol(expected.name) == smtSymbol(actual.name) &&
                 expected.arguments.size == actual.arguments.size -> {
                 for (index in expected.arguments.indices) {
                     pending.addLast(Triple(expected.arguments[index], actual.arguments[index], false))
@@ -89,8 +89,8 @@ internal fun smtRankSubstitution(declaration: SmtSourceDeclaration, parameters: 
         val (template, actual) = work.removeLast()
         when (template) {
             is SmtSort.Uninterpreted -> if (template.arguments.isEmpty() &&
-                polynomialSymbol(template.name) in typeParameters) {
-                found[polynomialSymbol(template.name)] = actual
+                smtSymbol(template.name) in typeParameters) {
+                found[smtSymbol(template.name)] = actual
             } else if (actual is SmtSort.Uninterpreted) {
                 for (pair in template.arguments.zip(actual.arguments)) work.addLast(pair)
             }

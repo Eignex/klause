@@ -237,6 +237,7 @@ class Xcsp3CompilerTest {
         assertFailsWith<UnsupportedXcsp3Exception> {
             Xcsp3.parse("<instance><variables></constraints></instance>")
         }
+        Xcsp3.parse("<instance><variables></variables></instance>")
     }
 
     @Test

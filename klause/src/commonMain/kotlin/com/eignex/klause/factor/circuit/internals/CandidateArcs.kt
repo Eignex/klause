@@ -2,6 +2,7 @@ package com.eignex.klause.factor.circuit.internals
 
 import com.eignex.klause.ir.forEachValue
 import com.eignex.klause.ir.values
+import com.eignex.klause.propagation.FinitePropagationInterrupted
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.util.collections.IntArrayList
 
@@ -81,10 +82,20 @@ internal class DominatorScratch(n: Int) {
     }
 }
 
-// The factor's retained arcs, or null when its gate skips the run.
-internal fun PropagationState.changedArcs(factorId: Int, succ: IntArray): CandidateArcs? {
+internal inline fun PropagationState.withChangedArcs(
+    factorId: Int,
+    succ: IntArray,
+    propagate: (CandidateArcs) -> Boolean,
+): Boolean {
     val arcs = (refPayload[factorId] as? CandidateArcs) ?: CandidateArcs(succ).also { refPayload[factorId] = it }
-    return if (cpGateShouldSkip(factorId)) null else arcs
+    if (cpGateShouldSkip(factorId)) return true
+    return try {
+        propagate(arcs)
+    } catch (interrupted: FinitePropagationInterrupted) {
+        // The gate consumed its events before the scan, which may have stopped before moving any domain.
+        arcs.started = false
+        throw interrupted
+    }
 }
 
 internal class Frontier(n: Int) {

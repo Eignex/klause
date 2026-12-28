@@ -4,6 +4,8 @@ import com.eignex.klause.lowering.BitVectorCircuit
 import com.eignex.klause.lowering.BitVectorGates
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 import com.eignex.klause.lowering.polynomialSourceCheckpoint
+import com.eignex.klause.theory.smt.LazyBvOpKind
+import com.eignex.klause.theory.smt.bitsOf
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BIG_ONE
 import com.eignex.util.numbers.BigInt
@@ -25,9 +27,9 @@ internal fun reduceSmtBitVectors(commands: List<SExpr>, cancellation: ExecutionC
 internal fun lowerSmtBitVectors(source: SmtReduction, cancellation: ExecutionControl): SmtReduction {
     val lowered = reduceSmtBitVectors(source.commands, cancellation)
     val recipes = lowered.bitNames.mapValues { SmtReconstruction.Bits(it.value) }
-        .mapKeys { polynomialSymbol(it.key) }
+        .mapKeys { smtSymbol(it.key) }
     val bindings = source.bindings.map { binding ->
-        val recipe = recipes[polynomialSymbol(binding.key)]
+        val recipe = recipes[smtSymbol(binding.key)]
         if (recipe == null) binding else binding.copy(reconstruction = recipe)
     }
     val bvChecks = if (lowered.checks.isEmpty()) emptyList() else listOf(
@@ -183,7 +185,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
         source.forEachNode({ cancellation.polynomialSourceCheckpoint(1) }) { expression ->
             when (expression) {
                 is SExpr.Atom -> {
-                    val symbol = polynomialSymbol(expression.text)
+                    val symbol = smtSymbol(expression.text)
                     if (symbol.startsWith(BV_PREFIX)) reserved.add(symbol)
                     if (symbol == "log") hasLog = true
                     if (expression.text == "let") hasLet = true
@@ -191,7 +193,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
                         expression.text.startsWith("#x")) active = true
                 }
                 is SExpr.SList -> if (head(expression) == "_" && (expression.items.getOrNull(1) as? SExpr.Atom)
-                        ?.text?.let(::polynomialSymbol)?.startsWith("bv") == true) active = true
+                        ?.text?.let(::smtSymbol)?.startsWith("bv") == true) active = true
             }
         }
         if (!active) return SmtBitVectorReduction(source, emptyMap())
@@ -210,13 +212,13 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
                 "minimize", "maximize" -> {
                     if (command.items.size != 2) smtUnsupported("malformed SMT expression command")
                     val value = evaluate(command.items[1])
-                    output.add(form(head(command)!!, scalar(value)))
+                    output.add(smtForm(head(command)!!, scalar(value)))
                 }
                 "check-sat-assuming" -> {
                     val assumptions = command.items.getOrNull(1) as? SExpr.SList
                         ?: smtUnsupported("malformed check-sat-assuming")
                     val reduced = assumptions.items.map { scalar(evaluate(it)) }
-                    output.add(form("check-sat-assuming", SExpr.SList(reduced)))
+                    output.add(smtForm("check-sat-assuming", SExpr.SList(reduced)))
                 }
                 else -> output.add(command)
             }
@@ -231,10 +233,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
                     val left = evaluate(expression.items[1])
                     val right = evaluate(expression.items[2])
                     if (left is Value.Bits || right is Value.Bits) {
-                        val leftBits = bits(left)
-                        val rightBits = bits(right)
-                        if (leftBits.size != rightBits.size) smtUnsupported("bitvector width mismatch")
-                        emitBitwiseEquality(leftBits, rightBits)
+                        emitBitwiseEquality(null, bits(left), bits(right))
                         record("=", emptyList(), listOf(left, right), bool(one))
                         return
                     }
@@ -258,21 +257,14 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
                         val left = evaluate(consequent.items[1])
                         val right = evaluate(consequent.items[2])
                         if (left is Value.Bits || right is Value.Bits) {
-                            val leftBits = bits(left)
-                            val rightBits = bits(right)
-                            if (leftBits.size != rightBits.size) smtUnsupported("bitvector width mismatch")
-                            when (guard) {
-                                zero -> return
-                                one -> emitBitwiseEquality(leftBits, rightBits)
-                                else -> emitGuardedBitwiseEquality(guard, leftBits, rightBits)
-                            }
+                            emitBitwiseEquality(guard.takeIf { it != one }, bits(left), bits(right))
                             return
                         }
                         val eq = form2(atomEq, scalar(left), scalar(right))
                         if (premiseGuards.isEmpty()) {
                             output.add(form1(atomAssert, eq))
                         } else {
-                            output.add(form1(atomAssert, form("=>", *(premiseGuards + eq).toTypedArray())))
+                            output.add(form1(atomAssert, smtForm("=>", *(premiseGuards + eq).toTypedArray())))
                         }
                         return
                     }
@@ -283,45 +275,30 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
         output.add(form1(atomAssert, scalar(value)))
     }
 
-    private fun emitBitwiseEquality(left: List<SExpr>, right: List<SExpr>) {
+    private fun emitBitwiseEquality(guard: SExpr?, left: List<SExpr>, right: List<SExpr>) {
+        if (left.size != right.size) smtUnsupported("bitvector width mismatch")
         for (index in left.indices) {
             chargeEncodingWork(1)
             val a = left[index]
             val b = right[index]
             if (a == b) continue
             if ((a == zero && b == one) || (a == one && b == zero) || isComplement(a, b)) {
-                output.add(form1(atomAssert, zero))
+                output.add(form1(atomAssert, if (guard == null) zero else form1(atomNot, guard)))
                 return
             }
         }
         for (index in left.indices) {
-            val a = left[index]
-            val b = right[index]
-            if (a != b) output.add(form1(atomAssert, form2(atomEq, a, b)))
-        }
-    }
-
-    private fun emitGuardedBitwiseEquality(guard: SExpr, left: List<SExpr>, right: List<SExpr>) {
-        for (index in left.indices) {
-            chargeEncodingWork(1)
             val a = left[index]
             val b = right[index]
             if (a == b) continue
-            if ((a == zero && b == one) || (a == one && b == zero) || isComplement(a, b)) {
-                output.add(form1(atomAssert, form1(atomNot, guard)))
-                return
-            }
-        }
-        for (index in left.indices) {
-            val a = left[index]
-            val b = right[index]
-            if (a != b) output.add(form1(atomAssert, form2(atomImplies, guard, form2(atomEq, a, b))))
+            val equality = form2(atomEq, a, b)
+            output.add(form1(atomAssert, if (guard == null) equality else form2(atomImplies, guard, equality)))
         }
     }
 
     private fun declaration(command: SExpr.SList, function: Boolean) {
         val name = symbol(command.items.getOrNull(1))
-        val key = polynomialSymbol(name)
+        val key = smtSymbol(name)
         if (key in bindings) smtUnsupported("duplicate declaration '$name'")
         val sortNode = command.items.getOrNull(if (function) 3 else 2) ?: smtUnsupported("missing declaration sort")
         if (function) {
@@ -352,14 +329,14 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
     }
 
     private fun definition(command: SExpr.SList, constant: Boolean) {
-        val name = polynomialSymbol(symbol(command.items.getOrNull(1)))
+        val name = smtSymbol(symbol(command.items.getOrNull(1)))
         if (name in bindings) smtUnsupported("duplicate definition '$name'")
         val parameters = if (constant) emptyList() else {
             val parameters = command.items.getOrNull(2) as? SExpr.SList ?: smtUnsupported("missing parameters")
             parameters.items.map { parameter ->
                 val pair = parameter as? SExpr.SList ?: smtUnsupported("malformed parameter")
                 if (pair.items.size != 2) smtUnsupported("malformed parameter")
-                polynomialSymbol(symbol(pair.items[0])) to type(pair.items[1])
+                smtSymbol(symbol(pair.items[0])) to type(pair.items[1])
             }
         }
         if (parameters.map { it.first }.toSet().size != parameters.size) smtUnsupported("duplicate parameter")
@@ -436,7 +413,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
         if (!hasLog) return result
         if (head(expression) != "ite" || result !is Value.Bits) return retainDomains(result, arguments, false)
         val branches = arguments.drop(1).map { retainDomains(bool(one), listOf(it), false) }
-        return retainDomains(result, listOf(Value.Scalar(form("ite", scalar(arguments[0]),
+        return retainDomains(result, listOf(Value.Scalar(smtForm("ite", scalar(arguments[0]),
             scalar(branches[0]), scalar(branches[1])), boolType)), true)
     }
 
@@ -444,16 +421,14 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
         val indexed = expression.items.firstOrNull() as? SExpr.SList
         if (indexed != null) return indexedOperation(indexed, arguments)
         val operator = head(expression) ?: smtUnsupported("missing operator")
-        if (operator.startsWith("bv") || operator in setOf("concat", "ubv_to_int", "sbv_to_int", "bv2nat", "bv2int")) {
+        if (isSmtBitVectorOperator(operator)) {
             return bitVectorOperation(operator, arguments)
         }
         if (operator in setOf("=", "distinct") && arguments.any { it is Value.Bits }) {
             if (arguments.size < 2) smtUnsupported("bitvector equality requires at least two arguments")
             val bits = arguments.map(::bits)
             if (bits.any { it.size != bits[0].size }) smtUnsupported("bitvector width mismatch")
-            val cacheKey = if (bits.size == 2) {
-                WordOpKey(operator, canonicalOperands(operator, bits))
-            } else null
+            val cacheKey = if (bits.size == 2) WordOpKey(operator, canonicalWords(true, bits, ::compareBits)) else null
             if (cacheKey != null) {
                 wordOpCache[cacheKey]?.let { cached ->
                     chargeEncodingWork(1)
@@ -503,11 +478,11 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
             else arguments.getOrNull(1)?.type as? Type.Scalar ?: smtUnsupported("malformed ite")
             else -> if (arguments.any { it.type == realType }) realType else intType
         }
-        return Value.Scalar(form(operator, *args.toTypedArray()), resultType)
+        return Value.Scalar(smtForm(operator, *args.toTypedArray()), resultType)
     }
 
     private fun bitVectorOperation(operator: String, arguments: List<Value>): Value {
-        if (operator in setOf("ubv_to_int", "sbv_to_int", "bv2nat", "bv2int")) {
+        if (operator in SMT_WORD_TO_INT_OPERATORS) {
             arity(arguments, 1)
             val result = observeScalar(
                 Value.Scalar(integerValue(bits(arguments[0]), operator == "sbv_to_int"), intType),
@@ -516,76 +491,33 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
             record(operator, emptyList(), arguments, result)
             return result
         }
+        val word = SMT_WORD_OPERATORS[operator]
+        if (word == null && operator != "concat") smtUnsupported("unknown bitvector operator '$operator'")
         val operands = arguments.map(::bits)
-        val unary = operator in setOf("bvnot", "bvneg", "bvnego", "bvredor", "bvredand")
-        val associative = operator in setOf("bvand", "bvor", "bvxor", "bvadd", "bvmul")
-        if (unary) arity(arguments, 1) else if (associative) {
-            if (arguments.size < 2) smtUnsupported("'$operator' requires at least two operands")
-        } else arity(arguments, 2)
-        val left = operands[0]
-        val right = operands.getOrNull(1) ?: left
-        if (operator != "concat" && operands.any { it.size != left.size }) smtUnsupported("bitvector width mismatch")
-        val cacheKey = WordOpKey(operator, canonicalOperands(operator, operands))
-        wordOpCache[cacheKey]?.let { cached ->
+        if (!(word?.admits(arguments.size) ?: (arguments.size == 2))) smtUnsupported("wrong bitvector operator arity")
+        if (word != null && operands.any { it.size != operands[0].size }) smtUnsupported("bitvector width mismatch")
+        val key = WordOpKey(operator, canonicalWords(word?.commutative == true, operands, ::compareBits))
+        wordOpCache[key]?.let { cached ->
             chargeEncodingWork(1)
             return cached
         }
-        val result = when (operator) {
-            "concat" -> {
-                checkWidth(left.size.toLong() + right.size)
-                circuit.concat(left, right)
+        val result = if (word == null) {
+            checkWidth(operands[0].size.toLong() + operands[1].size)
+            Value.Bits(circuit.concat(operands[0], operands[1]))
+        } else {
+            val bits = word.build(operands, circuit::not) { kind, left, right ->
+                when (kind) {
+                    LazyBvOpKind.UDIV -> unsignedDivRemCached(left, right).first
+                    LazyBvOpKind.UREM -> unsignedDivRemCached(left, right).second
+                    else -> circuit.bitsOf(kind, left, right)
+                }
             }
-            "bvnot" -> circuit.not(left)
-            "bvneg" -> circuit.negate(left)
-            "bvand" -> operands.reduce(circuit::and)
-            "bvor" -> operands.reduce(circuit::or)
-            "bvxor" -> operands.reduce(circuit::xor)
-            "bvnand" -> circuit.not(circuit.and(left, right))
-            "bvnor" -> circuit.not(circuit.or(left, right))
-            "bvxnor" -> circuit.not(circuit.xor(left, right))
-            "bvadd" -> operands.reduce(circuit::add)
-            "bvsub" -> circuit.subtract(left, right)
-            "bvmul" -> operands.reduce(circuit::multiply)
-            "bvudiv" -> unsignedDivRemCached(left, right).first
-            "bvurem" -> unsignedDivRemCached(left, right).second
-            "bvsdiv" -> circuit.signedDivide(left, right)
-            "bvsrem" -> circuit.signedRemainder(left, right)
-            "bvsmod" -> circuit.signedModulo(left, right)
-            "bvshl" -> circuit.shiftLeft(left, right)
-            "bvlshr" -> circuit.logicalShiftRight(left, right)
-            "bvashr" -> circuit.arithmeticShiftRight(left, right)
-            "bvcomp" -> listOf(circuit.equal(left, right))
-            "bvredor" -> listOf(left.fold(zero, gates::or))
-            "bvredand" -> listOf(left.fold(one, gates::and))
-            else -> {
-                val result = bool(when (operator) {
-                    "bvult" -> circuit.unsignedLess(left, right)
-                    "bvule" -> gates.not(circuit.unsignedLess(right, left))
-                    "bvugt" -> circuit.unsignedLess(right, left)
-                    "bvuge" -> gates.not(circuit.unsignedLess(left, right))
-                    "bvslt" -> circuit.signedLess(left, right)
-                    "bvsle" -> gates.not(circuit.signedLess(right, left))
-                    "bvsgt" -> circuit.signedLess(right, left)
-                    "bvsge" -> gates.not(circuit.signedLess(left, right))
-                    "bvnego" -> circuit.negateOverflow(left)
-                    "bvuaddo" -> circuit.unsignedAddOverflow(left, right)
-                    "bvsaddo" -> circuit.signedAddOverflow(left, right)
-                    "bvusubo" -> circuit.unsignedSubtractOverflow(left, right)
-                    "bvssubo" -> circuit.signedSubtractOverflow(left, right)
-                    "bvsdivo" -> circuit.signedDivideOverflow(left, right)
-                    "bvumulo" -> circuit.unsignedMultiplyOverflow(left, right)
-                    "bvsmulo" -> circuit.signedMultiplyOverflow(left, right)
-                    else -> smtUnsupported("unknown bitvector operator '$operator'")
-                })
-                record(operator, emptyList(), arguments, result)
-                wordOpCache[cacheKey] = result
-                return result
-            }
+            val value = if (word.predicate) bool(bits.single()) else Value.Bits(bits)
+            record(operator, emptyList(), arguments, value)
+            value
         }
-        return Value.Bits(result).also {
-            if (operator != "concat") record(operator, emptyList(), arguments, it)
-            wordOpCache[cacheKey] = it
-        }
+        wordOpCache[key] = result
+        return result
     }
 
     private fun unsignedDivRemCached(left: List<SExpr>, right: List<SExpr>): Pair<List<SExpr>, List<SExpr>> =
@@ -593,7 +525,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
 
     private fun indexedOperation(indexed: SExpr.SList, arguments: List<Value>): Value {
         if (head(indexed) != "_") smtUnsupported("malformed indexed operator")
-        val operator = polynomialSymbol(symbol(indexed.items.getOrNull(1)))
+        val operator = smtSymbol(symbol(indexed.items.getOrNull(1)))
         val rawIndices = indexed.items.drop(2)
         arity(arguments, 1)
         if (operator == "divisible") {
@@ -616,8 +548,8 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
             repeat(indices[0]) { bits.add(fresh("Bool")) }
             val modulus = atom((BIG_ONE shl indices[0]).toString())
             val quotient = fresh("Int")
-            output.add(form("assert", form("=", scalar(argument),
-                form("+", integerValue(bits, false), form("*", modulus, quotient)))))
+            output.add(smtForm("assert", smtForm("=", scalar(argument),
+                smtForm("+", integerValue(bits, false), smtForm("*", modulus, quotient)))))
             return Value.Bits(bits).also { record(operator, indices, listOf(argument), it) }
         }
         val value = bits(arguments[0])
@@ -697,7 +629,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
 
     private fun indexedLiteral(expression: SExpr.SList): Value {
         if (expression.items.size != 3) smtUnsupported("invalid indexed bitvector literal")
-        val numeral = polynomialSymbol(symbol(expression.items[1]))
+        val numeral = smtSymbol(symbol(expression.items[1]))
         if (!numeral.startsWith("bv")) smtUnsupported("unknown indexed constant")
         val digits = numeral.drop(2)
         if (digits.isEmpty() || digits.any { it !in '0'..'9' }) smtUnsupported("invalid bitvector numeral")
@@ -714,10 +646,10 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
     }
 
     private fun type(expression: SExpr): Type = when (expression) {
-        is SExpr.Atom -> Type.Scalar(polynomialSymbol(expression.text))
+        is SExpr.Atom -> Type.Scalar(smtSymbol(expression.text))
         is SExpr.SList -> {
             if (expression.items.size != 3 || head(expression) != "_" ||
-                polynomialSymbol(symbol(expression.items[1])) != "BitVec") {
+                smtSymbol(symbol(expression.items[1])) != "BitVec") {
                 smtUnsupported("non-scalar sort must be reduced before bitvectors")
             }
             val width = index(expression.items[2])
@@ -741,50 +673,28 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
     private fun isComplement(left: SExpr, right: SExpr): Boolean =
         negated.isNotEmpty() && (negated[left] == right || negated[right] == left)
 
-    private fun canonicalOperands(operator: String, operands: List<List<SExpr>>): List<List<SExpr>> {
-        if (operands.size != 2 || operator !in COMMUTATIVE_BINARY_OPS) return operands
-        return if (compareWords(operands[0], operands[1]) > 0) listOf(operands[1], operands[0]) else operands
-    }
-
-    private fun compareWords(left: List<SExpr>, right: List<SExpr>): Int {
-        val sizeCompare = left.size.compareTo(right.size)
-        if (sizeCompare != 0) return sizeCompare
-        for (i in left.indices) {
-            val a = left[i]
-            val b = right[i]
-            if (a == b) continue
-            if (a is SExpr.Atom && b is SExpr.Atom) return a.text.compareTo(b.text)
-            return a.hashCode().compareTo(b.hashCode())
-        }
-        return 0
+    private fun compareBits(left: SExpr, right: SExpr): Int = when {
+        left == right -> 0
+        left is SExpr.Atom && right is SExpr.Atom -> left.text.compareTo(right.text)
+        else -> left.hashCode().compareTo(right.hashCode())
     }
 
     private fun exprKey(expression: SExpr): Any =
         if (expression is SExpr.Atom) expression.text else SmtExpressionIdentity(expression)
 
-    private fun gate1(operator: SExpr.Atom, arg0: SExpr): SExpr {
-        val key = GateKey(operator.text, exprKey(arg0))
-        gateCache[key]?.let { return it }
-        val result = freshBool()
-        output.add(form1(atomAssert, form2(atomEq, result, form1(operator, arg0))))
-        if (gateCache.size < MAX_BV_GATE_CACHE_ENTRIES) gateCache[key] = result
-        return result
-    }
+    private fun gate1(operator: SExpr.Atom, arg0: SExpr): SExpr =
+        gate(GateKey(operator.text, exprKey(arg0))) { form1(operator, arg0) }
 
-    private fun gate2(operator: SExpr.Atom, arg0: SExpr, arg1: SExpr): SExpr {
-        val key = GateKey(operator.text, exprKey(arg0), exprKey(arg1))
-        gateCache[key]?.let { return it }
-        val result = freshBool()
-        output.add(form1(atomAssert, form2(atomEq, result, form2(operator, arg0, arg1))))
-        if (gateCache.size < MAX_BV_GATE_CACHE_ENTRIES) gateCache[key] = result
-        return result
-    }
+    private fun gate2(operator: SExpr.Atom, arg0: SExpr, arg1: SExpr): SExpr =
+        gate(GateKey(operator.text, exprKey(arg0), exprKey(arg1))) { form2(operator, arg0, arg1) }
 
-    private fun gate3(operator: SExpr.Atom, arg0: SExpr, arg1: SExpr, arg2: SExpr): SExpr {
-        val key = GateKey(operator.text, exprKey(arg0), exprKey(arg1), exprKey(arg2))
+    private fun gate3(operator: SExpr.Atom, arg0: SExpr, arg1: SExpr, arg2: SExpr): SExpr =
+        gate(GateKey(operator.text, exprKey(arg0), exprKey(arg1), exprKey(arg2))) { form3(operator, arg0, arg1, arg2) }
+
+    private inline fun gate(key: GateKey, definition: () -> SExpr.SList): SExpr {
         gateCache[key]?.let { return it }
         val result = freshBool()
-        output.add(form1(atomAssert, form2(atomEq, result, form3(operator, arg0, arg1, arg2))))
+        output.add(form1(atomAssert, form2(atomEq, result, definition())))
         if (gateCache.size < MAX_BV_GATE_CACHE_ENTRIES) gateCache[key] = result
         return result
     }
@@ -832,7 +742,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
             val first = node.items.firstOrNull()
             if (head(node) == "log" ||
                 (first is SExpr.SList && head(first) == "as" &&
-                    (first.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::polynomialSymbol) == "log")
+                    (first.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::smtSymbol) == "log")
             ) return true
         }
         return false
@@ -940,7 +850,7 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
         (expression as? SExpr.Atom)?.text ?: smtUnsupported("expected symbol")
 
     private fun head(expression: SExpr): String? =
-        ((expression as? SExpr.SList)?.items?.firstOrNull() as? SExpr.Atom)?.text?.let(::polynomialSymbol)
+        ((expression as? SExpr.SList)?.items?.firstOrNull() as? SExpr.Atom)?.text?.let(::smtSymbol)
 
     private fun atom(text: String): SExpr.Atom = SExpr.Atom(text)
 
@@ -951,16 +861,8 @@ private class SmtBitVectorReducer(private val source: List<SExpr>, cancellation:
     private fun form3(operator: SExpr, a: SExpr, b: SExpr, c: SExpr): SExpr.SList =
         SExpr.SList(Form4(operator, a, b, c))
 
-    private fun form(operator: String, vararg arguments: SExpr): SExpr.SList =
-        SExpr.SList(listOf(atom(operator)) + arguments)
-
     private companion object {
         const val BV_PREFIX = "@klause.bv."
-        val COMMUTATIVE_BINARY_OPS = setOf(
-            "=", "distinct",
-            "bvand", "bvor", "bvxor", "bvnand", "bvnor", "bvxnor",
-            "bvadd", "bvmul", "bvcomp", "bvuaddo", "bvsaddo", "bvumulo", "bvsmulo",
-        )
     }
 }
 

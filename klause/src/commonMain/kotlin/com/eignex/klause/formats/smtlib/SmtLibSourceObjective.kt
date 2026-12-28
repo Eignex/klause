@@ -16,7 +16,7 @@ internal fun SmtLibPolynomialProblem.bindObjective(
     cancellation: ExecutionControl,
 ): SmtLibProblem {
     fun mapping(names: Map<String, Int>, retained: Map<String, Int>): IntArray {
-        val canonical = retained.mapKeys { polynomialSymbol(it.key) }
+        val canonical = retained.mapKeys { smtSymbol(it.key) }
         return names.keys.map {
             cancellation.polynomialSourceCheckpoint()
             canonical.getValue(it)

@@ -8,6 +8,7 @@ import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.RevInt
 import com.eignex.klause.propagation.RevIntArray
 import com.eignex.klause.propagation.RevRef
+import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.util.arrays.emptyIntArray
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongArrayList
@@ -134,8 +135,8 @@ private fun reginFallbackFilter(
             }
         }
     }
-    if (!reginHopcroftKarp(n, valuesPerVar, matchVar, matchVal, IntArray(n), IntArray(n))) {
-        return reginHallViolator(valuesPerVar, matchVar, matchVal, filteredVars)
+    if (!reginHopcroftKarp(n, valuesPerVar, matchVar, matchVal, IntArray(n), IntArray(n), state)) {
+        return reginHallViolator(valuesPerVar, matchVar, matchVal, filteredVars, state)
     }
 
     val total = n + numValues
@@ -327,10 +328,48 @@ internal class ReginIncrementalState(state: PropagationState, val vars: IntArray
     val domRef = Array(n) { RevRef<IntDomain?>(state, null) }
 }
 
+// Reusable DFS stacks and O(1)-reset visit stamps for `reginTryAugment`.
+internal class ReginAugmentScratch(numVars: Int, numVals: Int) {
+    // At most numVars + 1 frames sit on the stack simultaneously (start plus at most one frame per variable).
+    var varStack = IntArray(numVars + 1)
+        private set
+    var iterStack = IntArray(numVars + 1)
+        private set
+    var visitedStamp = IntArray(numVals)
+        private set
+    var stamp: Int = 0
+        private set
+
+    fun ensureCapacity(numVars: Int, numVals: Int) {
+        val needStack = numVars + 1
+        if (varStack.size < needStack) {
+            varStack = IntArray(needStack)
+            iterStack = IntArray(needStack)
+        }
+        if (visitedStamp.size < numVals) {
+            visitedStamp = IntArray(numVals)
+            stamp = 0
+        }
+    }
+
+    fun nextStamp(): Int {
+        var next = stamp + 1
+        if (next == Int.MAX_VALUE) {
+            visitedStamp.fill(0)
+            next = 1
+        }
+        stamp = next
+        return next
+    }
+
+    fun isVisited(vid: Int): Boolean = visitedStamp[vid] == stamp
+}
+
 // Completes a partial seed to a maximum matching in place, O(|E|·√n). True iff every variable is matched;
 // on false the caller runs reginTryAugment from a free variable to recover the Hall violator.
 // Hopcroft, Karp, "An n^5/2 algorithm for maximum matchings in bipartite graphs", SIAM J. Comput. 2(4),
 // 1973, https://doi.org/10.1137/0202019
+@Suppress("LongParameterList")
 internal fun reginHopcroftKarp(
     n: Int,
     valuesPerVar: Array<IntArray>,
@@ -338,8 +377,10 @@ internal fun reginHopcroftKarp(
     matchVal: IntArray,
     distScratch: IntArray,
     queueScratch: IntArray,
+    state: PropagationState? = null,
 ): Boolean {
     val unmatchedLayer = Int.MAX_VALUE
+    var iterStack: IntArray? = null
     while (true) {
         // Layer variables by BFS distance from the free variables over alternating edges; a free
         // value reached in the sweep means an augmenting path of the current shortest length exists.
@@ -358,6 +399,7 @@ internal fun reginHopcroftKarp(
             val u = queueScratch[qHead++]
             val vids = valuesPerVar[u]
             for (k in vids.indices) {
+                state?.checkFiniteWork()
                 val holder = matchVal[vids[k]]
                 if (holder == -1) {
                     augmentingPathExists = true
@@ -368,8 +410,11 @@ internal fun reginHopcroftKarp(
             }
         }
         if (!augmentingPathExists) break
+        val iter = iterStack ?: IntArray(n).also { iterStack = it }
         for (i in 0 until n) {
-            if (matchVar[i] == -1) reginHkAugment(i, valuesPerVar, matchVar, matchVal, distScratch)
+            if (matchVar[i] == -1) {
+                reginHkAugment(i, valuesPerVar, matchVar, matchVal, distScratch, queueScratch, iter, state)
+            }
         }
     }
     for (i in 0 until n) if (matchVar[i] == -1) return false
@@ -383,15 +428,17 @@ internal fun reginHallViolator(
     matchVar: IntArray,
     matchVal: IntArray,
     vars: IntArray? = null,
+    state: PropagationState? = null,
 ): IntArray {
     val first = matchVar.indexOf(-1)
-    val visited = BooleanArray(matchVal.size)
-    reginTryAugment(first, valuesPerVar, matchVar, matchVal, visited)
+    val scratch = ReginAugmentScratch(valuesPerVar.size, matchVal.size)
+    val stamp = scratch.nextStamp()
+    reginTryAugment(first, valuesPerVar, matchVar, matchVal, scratch, stamp, state)
     val hall = IntArrayList()
     hall.add(vars?.get(first) ?: first)
-    for (vid in visited.indices) {
+    for (vid in matchVal.indices) {
         val holder = matchVal[vid]
-        if (visited[vid] && holder >= 0) hall.add(vars?.get(holder) ?: holder)
+        if (scratch.isVisited(vid) && holder >= 0) hall.add(vars?.get(holder) ?: holder)
     }
     return hall.toIntArray()
 }
@@ -412,53 +459,116 @@ internal inline fun forEachMatchedArc(
     }
 }
 
-// Marks a dead-ended variable so a later free variable in the same phase skips it.
+@Suppress("LongParameterList")
+private fun commitAugmentingPath(
+    leafVar: Int,
+    leafVal: Int,
+    leafDepth: Int,
+    varStack: IntArray,
+    iterStack: IntArray,
+    valuesPerVar: Array<IntArray>,
+    matchVar: IntArray,
+    matchVal: IntArray,
+) {
+    matchVar[leafVar] = leafVal
+    matchVal[leafVal] = leafVar
+    var depth = leafDepth
+    while (depth > 0) {
+        depth--
+        val parent = varStack[depth]
+        val chosen = valuesPerVar[parent][iterStack[depth] - 1]
+        matchVar[parent] = chosen
+        matchVal[chosen] = parent
+    }
+}
+
+// Iterative layered DFS so long augmenting paths stay in O(1) call stack; marks a dead-ended variable so
+// a later free variable in the same phase skips it.
+@Suppress("LongParameterList")
 private fun reginHkAugment(
-    u: Int,
+    start: Int,
     valuesPerVar: Array<IntArray>,
     matchVar: IntArray,
     matchVal: IntArray,
     dist: IntArray,
+    varStack: IntArray,
+    iterStack: IntArray,
+    state: PropagationState?,
 ): Boolean {
-    val vids = valuesPerVar[u]
-    for (k in vids.indices) {
-        val vid = vids[k]
-        val holder = matchVal[vid]
-        if (holder == -1 || (
-                dist[holder] == dist[u] + 1 && reginHkAugment(
-                    holder,
-                    valuesPerVar,
-                    matchVar,
-                    matchVal,
-                    dist,
-                )
-                )
-        ) {
-            matchVar[u] = vid
-            matchVal[vid] = u
-            return true
+    var depth = 0
+    varStack[0] = start
+    iterStack[0] = 0
+    while (depth >= 0) {
+        val u = varStack[depth]
+        val vids = valuesPerVar[u]
+        val nextDist = dist[u] + 1
+        var k = iterStack[depth]
+        var descended = false
+        while (k < vids.size) {
+            state?.checkFiniteWork()
+            val vid = vids[k++]
+            val holder = matchVal[vid]
+            if (holder == -1) {
+                commitAugmentingPath(u, vid, depth, varStack, iterStack, valuesPerVar, matchVar, matchVal)
+                return true
+            }
+            if (dist[holder] == nextDist) {
+                iterStack[depth] = k
+                depth++
+                varStack[depth] = holder
+                iterStack[depth] = 0
+                descended = true
+                break
+            }
+        }
+        if (!descended) {
+            dist[u] = Int.MAX_VALUE
+            depth--
         }
     }
-    dist[u] = Int.MAX_VALUE
     return false
 }
 
+// Iterative alternating-path DFS using explicit stacks and visit stamps so long chains stay stack-safe.
+@Suppress("LongParameterList")
 internal fun reginTryAugment(
-    i: Int,
+    start: Int,
     valuesPerVar: Array<IntArray>,
     matchVar: IntArray,
     matchVal: IntArray,
-    visited: BooleanArray,
+    scratch: ReginAugmentScratch,
+    stamp: Int,
+    state: PropagationState? = null,
 ): Boolean {
-    for (vid in valuesPerVar[i]) {
-        if (visited[vid]) continue
-        visited[vid] = true
-        val holder = matchVal[vid]
-        if (holder == -1 || reginTryAugment(holder, valuesPerVar, matchVar, matchVal, visited)) {
-            matchVar[i] = vid
-            matchVal[vid] = i
-            return true
+    val varStack = scratch.varStack
+    val iterStack = scratch.iterStack
+    val visited = scratch.visitedStamp
+    var depth = 0
+    varStack[0] = start
+    iterStack[0] = 0
+    while (depth >= 0) {
+        val u = varStack[depth]
+        val vids = valuesPerVar[u]
+        var k = iterStack[depth]
+        var descended = false
+        while (k < vids.size) {
+            state?.checkFiniteWork()
+            val vid = vids[k++]
+            if (visited[vid] == stamp) continue
+            visited[vid] = stamp
+            val holder = matchVal[vid]
+            if (holder == -1) {
+                commitAugmentingPath(u, vid, depth, varStack, iterStack, valuesPerVar, matchVar, matchVal)
+                return true
+            }
+            iterStack[depth] = k
+            depth++
+            varStack[depth] = holder
+            iterStack[depth] = 0
+            descended = true
+            break
         }
+        if (!descended) depth--
     }
     return false
 }

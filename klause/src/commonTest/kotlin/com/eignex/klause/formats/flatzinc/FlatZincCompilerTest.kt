@@ -246,12 +246,14 @@ class FlatZincCompilerTest {
             solve satisfy;
         """.trimIndent()
         assertFailsWith<FlatZincParseException> { parseFlatZinc(src) }
+        parseFlatZinc(src.replace("a[5]", "a[3]"))
     }
 
     @Test
     fun `an out-of-range array length should report a FlatZinc error`() {
         val src = "array[1..3000000000] of var int: a;\nsolve satisfy;"
         assertFailsWith<FlatZincParseException> { parseFlatZinc(src) }
+        parseFlatZinc(src.replace("3000000000", "3"))
     }
 
     @Test

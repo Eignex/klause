@@ -69,6 +69,7 @@ import com.eignex.klause.solver.search.SourceBoundTerm
 import com.eignex.klause.solver.search.SourceCoordinateAgreement
 import com.eignex.klause.solver.search.allowanceSharesDeadline
 import com.eignex.klause.solver.search.explainAtoms
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.klause.stats.SmtStatsSink
 import com.eignex.klause.theory.EncodingTarget
 import com.eignex.klause.theory.encodingSourceRealCount
@@ -601,7 +602,7 @@ class ExactLiraSearchComponent internal constructor(
                 val terms = row.columns.indices.map { sourceBoundTerm(row.columns[it], row.coefficients[it]) }
                 val atom = SourceBoundAtom.rationalSplit(context, terms, row.rhs, row.strict)
                     ?: return agreementDeclined(context)
-                if (context.boolValue(atom.positive.literal ushr 1) != (atom.positive.literal and 1 == 0)) {
+                if (context.litTruth(atom.positive.literal) != true) {
                     val result = context.publish(SearchDecision.Theory(atom.positive))
                     if (result != ComponentResult.Consistent) return result
                 }
@@ -1719,12 +1720,36 @@ class ExactLiraSearchComponent internal constructor(
         } else {
             null
         }
-        var visited = 0L
         var asserted = 0L
-        val count = selected?.size ?: preparedRows.size
-        for (position in 0 until count) {
+        val accepted = activeRowsAccept(selected) { index, prepared ->
+            if (rowIndex.sourceAssertionLevels[index] >= 0) {
+                asserted++
+                return@activeRowsAccept true
+            }
+            val truth = node.rowTruth(prepared, bools) ?: return@activeRowsAccept true
+            val comparison = prepared.form.comparison(truth, isTrue)
+            val direction = node.disequalityDirections[prepared.address]
+            (comparison.op != LinearOp.NE || direction != null) &&
+                system.checkedPointSatisfies(comparison, direction, lpStop)
+        }
+        if (!accepted) return false
+        operationAccounting?.charge(1L)
+        if (operationStop()) return false
+        sourceCheckedPoint = point
+        sourceCheckedTrailPrefix = boolTrail.size
+        observeCompleteStage("LP_SOURCE_POINT_ROWS", (selected?.size ?: preparedRows.size).toLong())
+        observeCompleteStage("LP_SOURCE_POINT_ASSERTED_REUSE", asserted)
+        return true
+    }
+
+    // Whether [accepts] holds for every row that the node activates, among the [selected] indices or, without them,
+    // among all rows. A stop counts as a rejection.
+    private inline fun activeRowsAccept(
+        selected: IntArrayList?,
+        accepts: (index: Int, prepared: PreparedSourceRow) -> Boolean,
+    ): Boolean {
+        for (position in 0 until (selected?.size ?: preparedRows.size)) {
             val index = selected?.get(position) ?: position
-            visited++
             val prepared = preparedRows[index]
             operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
             if (lpStop.poll()) return false
@@ -1734,24 +1759,8 @@ class ExactLiraSearchComponent internal constructor(
             } else if (prepared.disjunction && prepared.address !in node.rowAssertions) {
                 continue
             }
-            if (rowIndex.sourceAssertionLevels[index] >= 0) {
-                asserted++
-                continue
-            }
-            val truth = node.rowTruth(prepared, bools) ?: continue
-            val comparison = prepared.form.comparison(truth, isTrue)
-            val direction = node.disequalityDirections[prepared.address]
-            if (comparison.op == LinearOp.NE && direction == null) return false
-            if (!system.checkedPointSatisfies(comparison, direction, lpStop)) {
-                return false
-            }
+            if (!accepts(index, prepared)) return false
         }
-        operationAccounting?.charge(1L)
-        if (operationStop()) return false
-        sourceCheckedPoint = point
-        sourceCheckedTrailPrefix = boolTrail.size
-        observeCompleteStage("LP_SOURCE_POINT_ROWS", visited)
-        observeCompleteStage("LP_SOURCE_POINT_ASSERTED_REUSE", asserted)
         return true
     }
 
@@ -1783,7 +1792,7 @@ class ExactLiraSearchComponent internal constructor(
     }
 
     private fun validatesPartialFloatPoint(point: DoubleArray, context: SearchContext): Boolean =
-        floatPointMatchesIntegers(point, context) && floatPointSatisfiesSourceRows(point)
+        floatPointMatchesIntegers(point, context) && floatPointSatisfiesSourceRows(point) && !operationStop()
 
     private fun floatPointMatchesIntegers(point: DoubleArray, context: SearchContext): Boolean {
         for (v in 0 until model.numIntVars) {
@@ -1804,30 +1813,12 @@ class ExactLiraSearchComponent internal constructor(
         }
     }
 
-    private fun floatPointSatisfiesSourceRows(point: DoubleArray): Boolean {
-        var accepted = true
-        for (index in preparedRows.indices) {
-            val prepared = preparedRows[index]
-            operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
-            if (lpStop.poll()) {
-                accepted = false
-                break
-            }
-            val boolGuard = rowIndex.boolGuardedByFactor[prepared.address.factor]
-            if (boolGuard != null) {
-                if (index != boolGuard.payloadPreparedIndex || !boolGuard.isActive(bools)) continue
-            } else if (prepared.disjunction && prepared.address !in node.rowAssertions) {
-                continue
-            }
-            val truth = node.rowTruth(prepared, bools) ?: continue
+    private fun floatPointSatisfiesSourceRows(point: DoubleArray, selected: IntArrayList? = null): Boolean =
+        activeRowsAccept(selected) { _, prepared ->
+            val truth = node.rowTruth(prepared, bools) ?: return@activeRowsAccept true
             val direction = node.disequalityDirections[prepared.address]
-            if (!prepared.form.floatAccepts(truth, point, isTrue, direction)) {
-                accepted = false
-                break
-            }
+            prepared.form.floatAccepts(truth, point, isTrue, direction)
         }
-        return accepted && !operationStop()
-    }
 
     // Partial-node fast path only: skips optional simplex queries when the last float primal still
     // satisfies every asserted row within tolerance; complete leaves always certify exactly.
@@ -1848,31 +1839,12 @@ class ExactLiraSearchComponent internal constructor(
         } else {
             null
         }
-        var visited = 0L
-        val count = selected?.size ?: preparedRows.size
-        for (position in 0 until count) {
-            val index = selected?.get(position) ?: position
-            visited++
-            val prepared = preparedRows[index]
-            operationAccounting?.charge(prepared.booleans.size.toLong() + 1L)
-            if (lpStop.poll()) return false
-            val boolGuard = rowIndex.boolGuardedByFactor[prepared.address.factor]
-            if (boolGuard != null) {
-                if (index != boolGuard.payloadPreparedIndex || !boolGuard.isActive(bools)) continue
-            } else if (prepared.disjunction && prepared.address !in node.rowAssertions) {
-                continue
-            }
-            val truth = node.rowTruth(prepared, bools) ?: continue
-            val direction = node.disequalityDirections[prepared.address]
-            if (!prepared.form.floatAccepts(truth, point, isTrue, direction)) {
-                return false
-            }
-        }
+        if (!floatPointSatisfiesSourceRows(point, selected)) return false
         operationAccounting?.charge(1L)
         if (operationStop()) return false
         floatSourceCheckedPoint = point
         floatSourceCheckedTrailPrefix = boolTrail.size
-        observeCompleteStage("LP_SOURCE_POINT_ROWS", visited)
+        observeCompleteStage("LP_SOURCE_POINT_ROWS", (selected?.size ?: preparedRows.size).toLong())
         return true
     }
 
@@ -1915,53 +1887,31 @@ class ExactLiraSearchComponent internal constructor(
             val row = model.factors[address.factor].linearRows[address.row]
             val truth = checkNotNull(node.rowTruth(address, row, bools))
             val comparison = exactForms[address.factor][address.row].comparison(truth, isTrue)
-            if (comparison.ordered.columns.any { it in sourceRealCount until model.numRealVars }) {
-                observeCompleteStage("DISEQUALITY_PRIVATE_BRANCH")
-                val split = context.registerAtom(
+            val isPrivate = comparison.ordered.columns.any { it in sourceRealCount until model.numRealVars }
+            observeCompleteStage(if (isPrivate) "DISEQUALITY_PRIVATE_BRANCH" else "DISEQUALITY_SOURCE_BRANCH")
+            val split = if (isPrivate) {
+                context.registerAtom(
                     NamedPrivateDisequality(disjunctOwner, address, LinearOp.LE),
                     NamedPrivateDisequality(disjunctOwner, address, LinearOp.GE),
                 )
-                if (split == null) {
-                    observeCompleteStage("DISEQUALITY_REGISTER_DECLINED")
-                    outcome = ComponentCheck.Indeterminate
-                }
-                return split?.let {
-                    pointHints.disequalityBranches(
-                        comparison = comparison,
-                        first = it.positive,
-                        second = it.negative,
-                        mixedPointCompletion = mixedPointCompletion,
-                        exact = candidate,
-                        numerical = system.core.currentFloatCandidate,
-                        core = system.core,
-                    ) {
-                        outcome = ComponentCheck.Indeterminate
-                    }
-                }
+            } else {
+                system.core.disequalitySplitAtom(comparison.ordered, comparison.bound, comparison.hasReals, context)
             }
-            observeCompleteStage("DISEQUALITY_SOURCE_BRANCH")
-            val split = system.core.disequalitySplitAtom(
-                comparison.ordered,
-                comparison.bound,
-                comparison.hasReals,
-                context,
-            )
             if (split == null) {
                 observeCompleteStage("DISEQUALITY_REGISTER_DECLINED")
                 outcome = ComponentCheck.Indeterminate
+                return null
             }
-            return split?.let {
-                pointHints.disequalityBranches(
-                    comparison = comparison,
-                    first = it.negative,
-                    second = it.positive,
-                    mixedPointCompletion = mixedPointCompletion,
-                    exact = candidate,
-                    numerical = system.core.currentFloatCandidate,
-                    core = system.core,
-                ) {
-                    outcome = ComponentCheck.Indeterminate
-                }
+            return pointHints.disequalityBranches(
+                comparison = comparison,
+                first = if (isPrivate) split.positive else split.negative,
+                second = if (isPrivate) split.negative else split.positive,
+                mixedPointCompletion = mixedPointCompletion,
+                exact = candidate,
+                numerical = system.core.currentFloatCandidate,
+                core = system.core,
+            ) {
+                outcome = ComponentCheck.Indeterminate
             }
         }
         observeCompleteStage("SOURCE_BRANCHERS_DONE")
@@ -2312,16 +2262,10 @@ class ExactLiraSearchComponent internal constructor(
     /** Owned exact mixed assignment contributed by this component. */
     val assignmentKey = SearchModelKey(ExactLiraAssignment::class)
 
-    /** Owned rational assignment for a source without integer coordinates. */
-    val realAssignmentKey = SearchModelKey(ExactLraAssignment::class)
-
     override fun contributeModel(model: SearchModel, context: SearchContext) {
         if (outcome != ComponentCheck.Feasible || context.cancelled()) return
         assignment?.let { value ->
             model.contribute(assignmentKey, value)
-            if (this.model.numIntVars == 0) {
-                model.contribute(realAssignmentKey, ExactLraAssignment(value.bools, value.reals))
-            }
             modelContribution?.invoke(value, model)
         }
     }

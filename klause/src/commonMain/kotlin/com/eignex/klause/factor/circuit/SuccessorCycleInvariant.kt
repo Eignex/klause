@@ -268,10 +268,9 @@ internal open class SuccessorCycleInvariant(
         return scoring.deltaIfIntSet(state, factorId, intVar, pos, newValue)
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
         val pos = positionOfVar[intVar]
-        if (pos < 0) return 0
-        return scoring.applyIntSet(state, factorId, pos)
+        if (pos >= 0) scoring.applyIntSet(state, factorId, pos)
     }
 
     // A successor value as a node index, or -1 when it names no node; a wide value must not truncate into one.

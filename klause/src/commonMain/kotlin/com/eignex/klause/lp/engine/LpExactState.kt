@@ -308,7 +308,13 @@ internal class LpExactState private constructor(
                     deriveVectors(source, touched)
                 }
             } else {
-                val touched = collectTouchedColumns(source.activeAssertions, activeAssertions, shared)
+                val touched = distinctAscending(removedCount + addedCount) {
+                    if (it < removedCount) {
+                        source.activeAssertions[shared + it].column
+                    } else {
+                        activeAssertions[shared + it - removedCount].column
+                    }
+                }
                 val count = touched.size
                 val nextLower = arrayOfNulls<LpBoundNode?>(count)
                 val nextUpper = arrayOfNulls<LpBoundNode?>(count)
@@ -448,14 +454,7 @@ internal class LpExactState private constructor(
         upperBuf: Array<LpBoundNode?>,
     ) {
         if (j >= baseModel.n && !rows.row(j - baseModel.n).active) return
-        val declared = baseModel.column(j).bounds
-        val bounds = if (j >= baseModel.n && baseModel.row(j - baseModel.n).strict &&
-            declared.lower?.number?.value?.isZero == true
-        ) {
-            declared.copy(lower = declared.lower.copy(strict = true))
-        } else {
-            declared
-        }
+        val bounds = baseModel.effectiveBounds(j)
         val prior = previous?.takeIf { j < it.lower.size }
         lowerBuf[j] = bounds.lower?.let { declaredNode(j, upper = false, it, prior?.lower?.get(j)) }
         upperBuf[j] = bounds.upper?.let { declaredNode(j, upper = true, it, prior?.upper?.get(j)) }
@@ -919,29 +918,6 @@ internal class LpExactState private constructor(
 }
 
 private fun LpBoundAssertion.storageUnits(): Long = 5L + (side.premises?.size ?: 0L)
-
-private fun collectTouchedColumns(
-    before: LpAssertionTrail,
-    after: LpAssertionTrail,
-    shared: Int,
-): IntArray {
-    val totalDelta = (before.size - shared) + (after.size - shared)
-    if (totalDelta == 1) {
-        val col = if (before.size > shared) before[shared].column else after[shared].column
-        return intArrayOf(col)
-    }
-    val seen = IntHashSet(totalDelta)
-    val columns = IntArrayList(totalDelta)
-    for (index in shared until before.size) {
-        val col = before[index].column
-        if (seen.add(col)) columns.add(col)
-    }
-    for (index in shared until after.size) {
-        val col = after[index].column
-        if (seen.add(col)) columns.add(col)
-    }
-    return columns.toIntArray().also { it.sort() }
-}
 
 private fun updateSingleInconsistent(previous: IntArray, column: Int, invalid: Boolean): IntArray {
     if (previous.isEmpty()) return if (invalid) intArrayOf(column) else EMPTY_INT_ARRAY

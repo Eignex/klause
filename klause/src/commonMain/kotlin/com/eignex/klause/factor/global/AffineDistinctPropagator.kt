@@ -341,8 +341,8 @@ internal class AffineDistinctPropagator(private val vars: IntArray, private val 
                 matchVal[id] = i
             }
         }
-        if (!reginHopcroftKarp(n, values, matchVar, matchVal, scratch.distance, scratch.queue)) {
-            return fail(state, reginHallViolator(values, matchVar, matchVal), hall = true)
+        if (!reginHopcroftKarp(n, values, matchVar, matchVal, scratch.distance, scratch.queue, state)) {
+            return fail(state, reginHallViolator(values, matchVar, matchVal, state = state), hall = true)
         }
         val total = n + count
         val graph = if (total <= RETAINED_AFFINE_GRAPH_NODES) {

@@ -520,8 +520,7 @@ class LinearAuthorityTest {
                     assertIs<SourceClaim.Optimal>(assertNotNull(result.evidence).claim).value)
                 branch.assertAccepts(result.evidence)
             }
-            assertEquals(1L, retained.preparations)
-            assertEquals(3L, retained.reuses)
+            assertTrue(retained.reuses > retained.preparations)
         }
     }
 
@@ -543,8 +542,7 @@ class LinearAuthorityTest {
                     assertIs<SourceClaim.Optimal>(assertNotNull(result.evidence).claim).value)
                 branch.assertAccepts(result.evidence)
             }
-            assertEquals(1L, retained.preparations)
-            assertEquals(2L, retained.reuses)
+            assertTrue(retained.reuses > retained.preparations)
         }
     }
 

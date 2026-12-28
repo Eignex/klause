@@ -138,7 +138,7 @@ class QfLiraSolverHintsTest {
 
                     assertEquals(expected, hints.preferredBool(0))
                     val result = assertIs<SearchResult.Satisfied>(session.solve(1, candidateHints = hints))
-                    val witness = assertNotNull(result.model.valueOf(component.realAssignmentKey))
+                    val witness = assertNotNull(result.model.valueOf(component.assignmentKey))
                     assertEquals(expected, witness.boolValue(0))
                     assertEquals(BigFraction.ZERO, witness.reals.single())
                 }
@@ -213,7 +213,7 @@ class QfLiraSolverHintsTest {
 
             assertEquals(false, hints.preferredBool(0))
             val result = assertIs<SearchResult.Satisfied>(session.solve(1, candidateHints = hints))
-            val witness = assertNotNull(result.model.valueOf(component.realAssignmentKey))
+            val witness = assertNotNull(result.model.valueOf(component.assignmentKey))
             assertEquals(listOf(BigFraction.ONE, BigFraction.ofLong(2)), witness.reals)
         }
     }
@@ -279,7 +279,7 @@ class QfLiraSolverHintsTest {
 
                 assertTrue(charged > registrationWork)
                 assertNull(hints.preferredBool(0))
-                assertNull(session.model().valueOf(component.realAssignmentKey))
+                assertNull(session.model().valueOf(component.assignmentKey))
             }
         }
     }

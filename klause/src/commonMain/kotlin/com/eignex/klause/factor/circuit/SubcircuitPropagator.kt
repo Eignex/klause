@@ -2,11 +2,11 @@ package com.eignex.klause.factor.circuit
 
 import com.eignex.klause.factor.circuit.internals.CandidateArcs
 import com.eignex.klause.factor.circuit.internals.SuccessorReason
-import com.eignex.klause.factor.circuit.internals.changedArcs
 import com.eignex.klause.factor.circuit.internals.excludeClaimedSuccessors
 import com.eignex.klause.factor.circuit.internals.shortFixedCycle
 import com.eignex.klause.factor.circuit.internals.tightenSuccToRange
 import com.eignex.klause.factor.circuit.internals.walkPredChain
+import com.eignex.klause.factor.circuit.internals.withChangedArcs
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
@@ -23,7 +23,10 @@ internal class SubcircuitPropagator(private val succ: IntArray, private val n: I
     // Each pass is its own method so an on-stack replacement compile covers one loop, not the whole body.
     override fun propagate(state: PropagationState, factorId: Int): Boolean {
         state.propagatorFailures.remove(this)
-        val arcs = state.changedArcs(factorId, succ) ?: return true
+        return state.withChangedArcs(factorId, succ) { arcs -> propagate(state, arcs) }
+    }
+
+    private fun propagate(state: PropagationState, arcs: CandidateArcs): Boolean {
         if (!tightenSuccToRange(state, succ, n)) return false
         if (n == 1) return true
         val claimed = IntArray(n) { -1 }
@@ -68,13 +71,13 @@ internal class SubcircuitPropagator(private val succ: IntArray, private val n: I
     // Fail on a cycle of fixed successors shorter than the nodes that must be on it.
     private fun noShortFixedCycle(state: PropagationState, mandatory: BooleanArray, includedCount: Int): Boolean {
         val cycle = shortFixedCycle(state, succ, limit = includedCount, selfLoops = false) ?: return true
-        val onCycle = BooleanArray(n)
+        val outsiders = MandatoryOutsiders(state, mandatory, includedCount)
         val reason = explain(state)
         for (node in cycle) {
-            onCycle[node] = true
+            outsiders.chain[node] = cycle[0]
             reason.fixed(node)
         }
-        return fail(reason.mandatoryOutside(mandatory, onCycle))
+        return fail(outsiders.explain(reason, cycle[0]))
     }
 
     // Exclude closing a fixed chain into a cycle too short for the nodes that must be on it.
@@ -84,7 +87,9 @@ internal class SubcircuitPropagator(private val succ: IntArray, private val n: I
         mandatory: BooleanArray,
         includedCount: Int,
     ): Boolean {
+        var outsiders: MandatoryOutsiders? = null
         for (i in succ.indices) {
+            state.finiteWork.check()
             val v = succ[i]
             val d = state.intDomains[v]
             if (d.min == d.max) continue
@@ -93,17 +98,17 @@ internal class SubcircuitPropagator(private val succ: IntArray, private val n: I
             if (start == i || includedCount <= c.length) continue
             val atMin = start.toLong() == d.min
             if (start.toLong() !in d) continue
-            // Closing the chain start → … → i now would leave a node that must be on the cycle off it.
-            val onChain = BooleanArray(n)
+            val index = outsiders ?: MandatoryOutsiders(state, mandatory, includedCount).also { outsiders = it }
             val reason = explain(state)
             var node = i
-            onChain[node] = true
+            index.chain[node] = i
             while (node != start) {
+                state.finiteWork.check()
                 node = pred[node]
-                onChain[node] = true
+                index.chain[node] = i
                 reason.fixed(node)
             }
-            reason.mandatoryOutside(mandatory, onChain)
+            index.explain(reason, i)
             if (atMin) {
                 val ant = reason.lower(v).build()
                 if (!state.tightenIntMin(v, d.min + 1, ant)) return fail(explain(state).addAll(ant).upper(v))
@@ -134,16 +139,31 @@ internal class SubcircuitPropagator(private val succ: IntArray, private val n: I
 
     private fun SuccessorReason.build(): IntArray? = literalsOrNull()
 
-    // One node outside excluded cannot opt out, so the cycle must visit it.
-    private fun SuccessorReason.mandatoryOutside(mandatory: BooleanArray, excluded: BooleanArray): SuccessorReason {
-        // A node opted in by its root domain costs no literal.
-        fun cost(k: Int) = if (k.toLong() in state.rootDomains[succ[k]]) 1 else 0
-        var chosen = -1
-        for (k in 0 until n) {
-            if (mandatory[k] && !excluded[k] && (chosen == -1 || cost(k) < cost(chosen))) chosen = k
+    // The tail identifies a chain, so a new chain needs no clearing. Only its own members can be skipped
+    // before the first outsider, and disjoint chains therefore cost linear work in total.
+    private inner class MandatoryOutsiders(state: PropagationState, mandatory: BooleanArray, count: Int) {
+        val chain = IntArray(n) { -1 }
+        private val candidates = IntArray(count)
+
+        init {
+            // Root exclusions cost no literal. Preserve node order within each cost for stable reasons.
+            var front = 0
+            var back = count
+            for (k in mandatory.indices) {
+                state.finiteWork.check()
+                if (!mandatory[k]) continue
+                if (k.toLong() !in state.rootDomains[succ[k]]) candidates[front++] = k else candidates[--back] = k
+            }
+            candidates.reverse(front, count)
         }
-        check(chosen >= 0) { "no mandatory node outside the cycle" }
-        return lacks(chosen, chosen)
+
+        fun explain(reason: SuccessorReason, tail: Int): SuccessorReason {
+            for (node in candidates) {
+                reason.state.finiteWork.check()
+                if (chain[node] != tail) return reason.lacks(node, node)
+            }
+            error("no mandatory node outside the cycle")
+        }
     }
 
     // Every mandatory node must reach, and be reached by, every other over non-self candidate arcs, with

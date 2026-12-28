@@ -3,19 +3,26 @@ package com.eignex.klause.bnb
 import com.eignex.klause.arithmetic.nonlinear.NonlinearOperator
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.backtrack.PROPAGATION_WORK_PER_NODE
+import com.eignex.klause.backtrack.stopReason
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ReseedGuard
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.result.MinimizeResult
 import com.eignex.klause.result.SolveResult
 import com.eignex.klause.result.TerminationReason
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.resources.LS_INSTRUCTIONS_PER_WORK
+import com.eignex.klause.solver.resources.instructionAllowance
+import com.eignex.klause.solver.resources.instructionsFor
+import com.eignex.klause.solver.resources.pricedInstructions
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.stats.SolveStatsSink
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.counting
+import com.eignex.klause.util.heapInsert
+import com.eignex.klause.util.heapRemoveLeast
 import com.eignex.klause.util.includingStop
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.concurrent.Mutex
@@ -69,18 +76,13 @@ internal class NumericalLsBudgetGate(
     private var movesSpent: Long = 0L
     private var auxWorkSpent: Long = 0L
 
-    private fun pricedMoves(m: Long): Long = (m / 4L) * 5L + (m % 4L) * 5L / 4L
-
     private fun workLeftUnlocked(): Long {
-        val poolLeft = (cap - (auxWorkSpent + pricedMoves(movesSpent))).coerceAtLeast(0L)
+        val poolLeft = (cap - (auxWorkSpent + pricedInstructions(movesSpent))).coerceAtLeast(0L)
         return minOf(poolLeft, parent.decisionsLeft())
     }
 
-    private fun movesLeftUnlocked(): Long {
-        val w = workLeftUnlocked()
-        val poolMoves = w / 5L * 4L + (w % 5L * 4L + 3L) / 5L
-        return minOf(poolMoves, parent.allowance.movesLeft())
-    }
+    private fun movesLeftUnlocked(): Long =
+        minOf(instructionsFor(workLeftUnlocked()), parent.allowance.movesLeft())
 
     fun exhausted(): Boolean = lock.withLock { workLeftUnlocked() <= 0L }
 
@@ -506,57 +508,30 @@ internal class NumericalSpatialLocalSearch(
         }
     }
 
-    // --- InstructionSlicedSearch ---
-
-    override fun runScheduledSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceWork: Long,
-        instructionsPerWork: Double,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = executeOptimizeSlice(global, sliceMillis, sliceInstructions, sliceWork, onIncumbent)
-
-    override fun runInstructionSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? = executeOptimizeSlice(global, sliceMillis, sliceInstructions, -1L, onIncumbent)
-
     override fun runSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
+        allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
-        val instructions = if (sliceNodes < 0L) Long.MAX_VALUE else ceil(sliceNodes * LS_INSTRUCTIONS_PER_WORK).toLong()
-        return executeOptimizeSlice(global, sliceMillis, instructions, sliceNodes, onIncumbent)
+        terminalResult?.let { return it }
+        check(!closed) { "numerical spatial local search is closed" }
+        val stop = lifetimeStop.includingStop(allowance.global)
+        endReason(stop)?.let { return finishOptimize(it) }
+        runSteps(stop, allowance, onIncumbent)
+        return endReason(stop)?.let(::finishOptimize)
     }
 
-    // --- InstructionSlicedSolve ---
-
-    override fun runScheduledSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceWork: Long,
-        instructionsPerWork: Double,
-    ): SolveResult? = executeSolveSlice(global, sliceMillis, sliceInstructions, sliceWork)
-
-    override fun runInstructionSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-    ): SolveResult? = executeSolveSlice(global, sliceMillis, sliceInstructions, -1L)
-
-    override fun runSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-    ): SolveResult? {
-        val instructions = if (sliceNodes < 0L) Long.MAX_VALUE else ceil(sliceNodes * LS_INSTRUCTIONS_PER_WORK).toLong()
-        return executeSolveSlice(global, sliceMillis, instructions, sliceNodes)
+    override fun runSlice(allowance: SliceAllowance): SolveResult? {
+        terminalSolveResult?.let { return it }
+        check(!closed) { "numerical spatial local search is closed" }
+        val stop = lifetimeStop.includingStop(allowance.global)
+        endReason(stop)?.let { return finishSolve(it) }
+        runSteps(stop, allowance, onIncumbent = null)
+        solvedSat?.let {
+            terminalSolveResult = it
+            sink.stop()
+            return it
+        }
+        return endReason(stop)?.let(::finishSolve)
     }
 
     private fun budgetExhausted(): Boolean {
@@ -570,50 +545,17 @@ internal class NumericalSpatialLocalSearch(
         return nodeBudget?.allowance?.movesLeft() == 0L || nodeBudget?.exhausted() == true
     }
 
-    private fun executeOptimizeSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceWork: Long,
-        onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? {
-        terminalResult?.let { return it }
-        check(!closed) { "numerical spatial local search is closed" }
-        val stop = lifetimeStop.includingStop(global)
-        endReason(stop)?.let { return finishOptimize(it) }
-        runSteps(stop, sliceMillis, sliceInstructions, sliceWork, onIncumbent)
-        return endReason(stop)?.let(::finishOptimize)
-    }
-
     private fun endReason(stop: ExecutionControl): TerminationReason? =
-        if (stop()) stopReason(stop) else if (budgetExhausted()) TerminationReason.BudgetExhausted else null
-
-    private fun executeSolveSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceWork: Long,
-    ): SolveResult? {
-        terminalSolveResult?.let { return it }
-        check(!closed) { "numerical spatial local search is closed" }
-        val stop = lifetimeStop.includingStop(global)
-        endReason(stop)?.let { return finishSolve(it) }
-        runSteps(stop, sliceMillis, sliceInstructions, sliceWork, onIncumbent = null)
-        solvedSat?.let {
-            terminalSolveResult = it
-            sink.stop()
-            return it
-        }
-        return endReason(stop)?.let(::finishSolve)
-    }
+        if (stop()) nodeBudget.stopReason(stop) else if (budgetExhausted()) TerminationReason.BudgetExhausted else null
 
     private fun runSteps(
         stop: ExecutionControl,
-        sliceMillis: Long,
-        sliceInstructions: Long,
-        sliceWork: Long,
+        allowance: SliceAllowance,
         onIncumbent: ((MinimizeResult.WithSample) -> Unit)?,
     ) {
+        val sliceMillis = allowance.millis
+        val sliceWork = allowance.nodes
+        val sliceInstructions = allowance.instructions ?: instructionAllowance(sliceWork)
         val sliceDeadline = if (sliceMillis == Long.MAX_VALUE) null else clock.markNow() + sliceMillis.milliseconds
         val sliceStop = if (sliceDeadline == null) {
             stop
@@ -854,7 +796,6 @@ internal class NumericalSpatialLocalSearch(
             val ev = evaluateSingle(col, clamped)
             if (!ev.valid) return
             val newRaw = max(0.0, rawViol + ev.rawViolDelta)
-            val newWeighted = max(0.0, weightedViol + ev.weightedViolDelta)
             val aspiration = newRaw <= violTol ||
                 newRaw < bestWalkViol * (1.0 - SPATIAL_LS_ASPIRATION_REL_MARGIN)
             if (isTabu(col) && !aspiration) return
@@ -1652,43 +1593,14 @@ internal class NumericalSpatialLocalSearch(
                 }
             } else {
                 var heapSize = 0
-                fun heapPush(opIdx: Int) {
+                fun queue(opIdx: Int) {
                     if (opStamp[opIdx] == stamp) return
                     opStamp[opIdx] = stamp
-                    var idx = ++heapSize
-                    val rank = topoRank[opIdx]
-                    while (idx > 1) {
-                        val parent = idx ushr 1
-                        if (topoRank[opHeap[parent]] <= rank) break
-                        opHeap[idx] = opHeap[parent]
-                        idx = parent
-                    }
-                    opHeap[idx] = opIdx
+                    heapInsert(opHeap, heapSize++, opIdx) { topoRank[it] }
                 }
-                fun heapPop(): Int {
-                    val top = opHeap[1]
-                    val last = opHeap[heapSize--]
-                    if (heapSize > 0) {
-                        var idx = 1
-                        val rank = topoRank[last]
-                        while (true) {
-                            val left = idx shl 1
-                            if (left > heapSize) break
-                            val right = left + 1
-                            val best = if (right <= heapSize && topoRank[opHeap[right]] < topoRank[opHeap[left]]) {
-                                right
-                            } else left
-                            if (topoRank[opHeap[best]] >= rank) break
-                            opHeap[idx] = opHeap[best]
-                            idx = best
-                        }
-                        opHeap[idx] = last
-                    }
-                    return top
-                }
-                for (opIdx in direct) heapPush(opIdx)
+                for (opIdx in direct) queue(opIdx)
                 while (heapSize > 0) {
-                    val opIdx = heapPop()
+                    val opIdx = heapRemoveLeast(opHeap, heapSize--) { topoRank[it] }
                     val op = graph.ops[opIdx]
                     val nextV = evalOperator(op, useTrial = true)
                     if (!nextV.isFinite()) {
@@ -1705,7 +1617,7 @@ internal class NumericalSpatialLocalSearch(
                             weightedDelta += boundWeights[bIdx] * dB
                         }
                         applyColChange(res, nextV)
-                        for (child in directDefinedOps[res]) heapPush(child)
+                        for (child in directDefinedOps[res]) queue(child)
                     }
                 }
             }
@@ -2033,13 +1945,6 @@ internal class NumericalSpatialLocalSearch(
             val allowedWork = minOf(da, nb.decisionsLeft())
             if (allowedWork > 0L) nb.allowance.spendWork(allowedWork)
         }
-    }
-
-    private fun stopReason(stop: ExecutionControl): TerminationReason = when {
-        stop.deadline()?.hasPassedNow() == true -> TerminationReason.Timeout
-        nodeBudget?.exhausted() == true -> TerminationReason.BudgetExhausted
-        stop() -> TerminationReason.Cancelled
-        else -> TerminationReason.BudgetExhausted
     }
 
     private fun settleStats() {

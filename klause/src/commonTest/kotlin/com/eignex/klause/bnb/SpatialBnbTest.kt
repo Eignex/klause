@@ -171,7 +171,11 @@ class SpatialBnbTest {
                     abs(z - x * y) <= tol
             }
         }
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = tol, absoluteGap = 1e-4)
+        val config = SpatialBnbConfig(
+            numericalMode = true,
+            feasibilityTolerance = tol,
+            optimalityTolerance = OptimalityTolerance(SemanticRational.fromDouble(1e-4)),
+        )
         openAdapter(graph, config, checker).use {
             val opt = assertIs<BnbTerminal.Optimal>(BnbEngine(it, tightPruning).run(ExecutionControl.Never))
             assertTrue(abs(opt.objective - (-4.0)) <= 1e-3, "expected -4.0, got ${opt.objective}")
@@ -193,7 +197,11 @@ class SpatialBnbTest {
         val checker = accepting { (x, y) ->
             y.takeIf { x in (-tol)..(4.0 + tol) && abs(y - cos(x)) <= tol }
         }
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = tol, absoluteGap = 1e-3)
+        val config = SpatialBnbConfig(
+            numericalMode = true,
+            feasibilityTolerance = tol,
+            optimalityTolerance = OptimalityTolerance(SemanticRational.fromDouble(1e-3)),
+        )
         openAdapter(graph, config, checker).use {
             val opt = assertIs<BnbTerminal.Optimal>(BnbEngine(it, tightPruning).run(ExecutionControl.Never))
             assertTrue(abs(opt.objective - (-1.0)) <= 2e-3, "expected -1.0, got ${opt.objective}")
@@ -271,7 +279,11 @@ class SpatialBnbTest {
         val checker = accepting(exact = false) { (x, y, w) ->
             (w - 2.0 * x).takeIf { x in (-tol)..(2.0 + tol) && w >= y + 1.0 - tol && abs(y - x * x) <= tol }
         }
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = tol, absoluteGap = 1e-4)
+        val config = SpatialBnbConfig(
+            numericalMode = true,
+            feasibilityTolerance = tol,
+            optimalityTolerance = OptimalityTolerance(SemanticRational.fromDouble(1e-4)),
+        )
         openAdapter(graph, config, checker).use {
             val opt = assertIs<BnbTerminal.Optimal>(BnbEngine(it).run(ExecutionControl.Never))
             assertTrue(abs(opt.objective - 0.0) <= 1e-3, "expected 0.0, got ${opt.objective}")
@@ -447,7 +459,11 @@ class SpatialBnbTest {
             val expected = 1.0 / (1.0 + exp(-x))
             (y - 0.1 * x).takeIf { x in (-5.0 - tol)..(5.0 + tol) && abs(y - expected) <= tol }
         }
-        val config = SpatialBnbConfig(numericalMode = true, feasibilityTolerance = tol, absoluteGap = 1e-3)
+        val config = SpatialBnbConfig(
+            numericalMode = true,
+            feasibilityTolerance = tol,
+            optimalityTolerance = OptimalityTolerance(SemanticRational.fromDouble(1e-3)),
+        )
         openAdapter(graph, config, checker).use {
             val opt = assertIs<BnbTerminal.Optimal>(BnbEngine(it).run(ExecutionControl.Never))
             // Global min of logistic(x) - 0.1*x on [-5, 5] is the interior stationary point where
@@ -504,8 +520,9 @@ class SpatialBnbTest {
         val config = SpatialBnbConfig(
             numericalMode = true,
             feasibilityTolerance = 1e-7,
-            absoluteGap = 1e-7,
-            relativeGap = 1e-4,
+            optimalityTolerance = OptimalityTolerance(
+                SemanticRational.fromDouble(1e-7), SemanticRational.fromDouble(1e-4),
+            ),
         )
         val adapter = requireNotNull(
             SpatialBnbAdapter.open(
@@ -556,7 +573,7 @@ class SpatialBnbTest {
             ops = emptyList(),
             objective = SpatialObjective(doubleArrayOf(1.0)),
         )
-        val config = SpatialBnbConfig(numericalMode = false, absoluteGap = 0.0, relativeGap = 0.0)
+        val config = SpatialBnbConfig(numericalMode = false)
         openAdapter(graph, config, rejecting, exactArithmetic = TranscendentalArithmetic()).use {
             val scale = BigFraction.ofLong(1L shl 54)
             val inc = BigFraction.ONE + scale.reciprocal()
@@ -899,7 +916,7 @@ class SpatialBnbTest {
         val config = SpatialBnbConfig(
             numericalMode = true,
             feasibilityTolerance = 1e-6,
-            absoluteGap = 1e-4,
+            optimalityTolerance = OptimalityTolerance(SemanticRational.fromDouble(1e-4)),
             tuning = BnbTuning.DEFAULT.copy(
                 spatialNodeLpPivotFactor = 0,
                 spatialNodeLpPivotBase = 1,
@@ -937,8 +954,6 @@ class SpatialBnbTest {
         val config = SpatialBnbConfig(
             numericalMode = true,
             feasibilityTolerance = 1e-5,
-            absoluteGap = 1e-5,
-            relativeGap = 1e-4,
             optimalityTolerance = tol,
         )
         openAdapter(graph, config, rejecting).use { adapter ->

@@ -3,7 +3,7 @@ package com.eignex.klause.formats.smtlib
 import com.eignex.klause.lowering.PolynomialSourceRepresentationDeclined
 
 internal fun smtBitVectorBuiltinSort(head: SExpr, arguments: List<SmtSort>): SmtSort? = when (head) {
-    is SExpr.Atom -> smtBitVectorOperatorSort(polynomialSymbol(head.text), arguments)
+    is SExpr.Atom -> smtBitVectorOperatorSort(smtSymbol(head.text), arguments)
     is SExpr.SList -> smtIndexedBitVectorSort(head, arguments)
 }
 
@@ -32,25 +32,19 @@ internal fun smtBitVectorOperatorSort(operator: String, arguments: List<SmtSort>
         return bitVectorSort(first.width.toLong() + second.width)
     }
     if (arguments.any { it != first }) return null
-    return when (operator) {
-        "bvnot", "bvneg" -> if (arguments.size == 1) first else null
-        "bvand", "bvor", "bvxor", "bvadd", "bvmul" -> if (arguments.size >= 2) first else null
-        "bvnand", "bvnor", "bvxnor", "bvsub", "bvudiv", "bvurem", "bvsdiv", "bvsrem", "bvsmod",
-        "bvshl", "bvlshr", "bvashr" -> if (arguments.size == 2) first else null
-        "bvult", "bvule", "bvugt", "bvuge", "bvslt", "bvsle", "bvsgt", "bvsge",
-        "bvuaddo", "bvsaddo", "bvumulo", "bvsmulo", "bvusubo", "bvssubo", "bvsdivo" ->
-            if (arguments.size == 2) SmtSort.Bool else null
-        "bvnego" -> if (arguments.size == 1) SmtSort.Bool else null
-        "bvcomp" -> if (arguments.size == 2) SmtSort.BitVector(1) else null
-        "bvredor", "bvredand" -> if (arguments.size == 1) SmtSort.BitVector(1) else null
-        "ubv_to_int", "sbv_to_int", "bv2nat", "bv2int" -> if (arguments.size == 1) SmtSort.Int else null
-        else -> null
+    if (operator in SMT_WORD_TO_INT_OPERATORS) return if (arguments.size == 1) SmtSort.Int else null
+    val word = SMT_WORD_OPERATORS[operator] ?: return null
+    return when {
+        !word.admits(arguments.size) -> null
+        word.predicate -> SmtSort.Bool
+        word.singleBit -> SmtSort.BitVector(1)
+        else -> first
     }
 }
 
 internal fun smtIndexedBitVectorSort(indexed: SExpr.SList, arguments: List<SmtSort>): SmtSort? {
     if (indexed.headText != "_") return null
-    val operator = (indexed.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::polynomialSymbol) ?: return null
+    val operator = (indexed.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::smtSymbol) ?: return null
     val indices = indexed.items.drop(2).map {
         val text = (it as? SExpr.Atom)?.text ?: return null
         if (text.isEmpty() || text.any { digit -> digit !in '0'..'9' }) return null

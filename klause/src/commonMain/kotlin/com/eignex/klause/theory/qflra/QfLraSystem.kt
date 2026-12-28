@@ -55,7 +55,6 @@ internal class LiveQfLraSystem(
     ).also { it.registerStaticProblemColumns(source) }
 
     val marginColumnIndex: Int get() = core.marginColumnIndex
-    val pointColumns: Int get() = core.structuralCount
     val usesStrictMargin: Boolean get() = core.usesStrictMargin
     val hasDeclaredFixed: Boolean get() = core.hasDeclaredFixed
 

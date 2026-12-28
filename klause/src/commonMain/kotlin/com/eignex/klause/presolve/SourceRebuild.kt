@@ -114,12 +114,6 @@ internal val RebuildStep.writtenInt: Int get() = when (this) {
     is RebuildStep.RepairClause, is RebuildStep.RealAffineValue, -> -1
 }
 
-// The real column this step writes, or -1.
-internal val RebuildStep.writtenReal: Int get() = when (this) {
-    is RebuildStep.RealAffineValue -> variable
-    else -> -1
-}
-
 // Every other column this step reads.
 internal inline fun RebuildStep.forEachRead(bool: (Int) -> Unit, int: (Int) -> Unit) {
     forEachRead(bool, int) {}
@@ -257,26 +251,11 @@ internal class SourceRebuilds(
                     if (step.variable in reals.indices) reals[step.variable] = MatrixColumns.normalizeZero(lifted)
                 }
                 is RebuildStep.AffineValue -> {
-                    val divisor = BigFraction.ofLong(step.divisor)
-                    if (divisor.isZero) return null
-                    var numerator = BigFraction.ZERO
-                    for (k in step.termVars.indices) {
-                        val v = step.termVars[k]
-                        val dirVal = if (v < ints.size) ints[v] else BigFraction.ZERO
-                        numerator += BigFraction.ofLong(step.termCoeffs[k]) * dirVal
-                    }
-                    if (step.variable in ints.indices) ints[step.variable] = numerator * divisor.reciprocal()
+                    val raw = quotientDirection(step.termVars, step.termCoeffs, step.divisor, ints) ?: return null
+                    if (step.variable in ints.indices) ints[step.variable] = raw
                 }
                 is RebuildStep.QuotientValue -> {
-                    val divisor = BigFraction.ofLong(step.divisor)
-                    if (divisor.isZero) return null
-                    var numerator = BigFraction.ZERO
-                    for (k in step.termVars.indices) {
-                        val v = step.termVars[k]
-                        val dirVal = if (v < ints.size) ints[v] else BigFraction.ZERO
-                        numerator += BigFraction.ofLong(step.termCoeffs[k]) * dirVal
-                    }
-                    val raw = numerator * divisor.reciprocal()
+                    val raw = quotientDirection(step.termVars, step.termCoeffs, step.divisor, ints) ?: return null
                     val lifted = when {
                         step.clamp == null -> raw
                         step.roundDown -> if (raw.signum() > 0) BigFraction.ZERO else raw
@@ -297,77 +276,72 @@ internal class SourceRebuilds(
         return liftedReals to List(numSourceInts) { ints[it] }
     }
 
-    fun liftRealDirection(
-        realDirection: List<BigFraction>,
-        intDirection: List<BigFraction> = emptyList(),
-        numSourceReals: Int = sourceRealVars ?: realDirection.size,
-    ): List<BigFraction>? = liftDirection(
-        realDirection = realDirection,
-        intDirection = intDirection,
-        numSourceReals = numSourceReals,
-    )?.first
+    private fun quotientDirection(
+        vars: IntArray,
+        coeffs: LongArray,
+        divisor: Long,
+        ints: Array<BigFraction>,
+    ): BigFraction? {
+        if (divisor == 0L) return null
+        var numerator = BigFraction.ZERO
+        for (k in vars.indices) {
+            val direction = if (vars[k] < ints.size) ints[vars[k]] else BigFraction.ZERO
+            numerator += BigFraction.ofLong(coeffs[k]) * direction
+        }
+        return numerator * BigFraction.ofLong(divisor).reciprocal()
+    }
 
     fun rebuildInto(bools: BooleanArray, ints: LongArray, reals: DoubleArray? = null) =
         rebuildInto(bools, ints, reals, skipReals = false)
 
-    internal fun rebuildInto(bools: BooleanArray, ints: LongArray, reals: DoubleArray?, skipReals: Boolean) {
-        for (step in steps) {
-            if (step is RebuildStep.IntegerFromLiteral) {
-                ints[step.variable] = if (Lit.evaluate(step.literal, bools[Lit.variable(step.literal)])) 1L else 0L
-                continue
-            }
-            if (step is RebuildStep.ComparisonValue) {
-                bools[step.variable] = step.op.holds(ints[step.intVar].compareTo(step.bound))
-                continue
-            }
-            if (step is RebuildStep.AffineValue) {
-                ints[step.variable] = affineValue(step) { bigIntOf(ints[it]) }.toRebuiltLong()
-                continue
-            }
-            if (step is RebuildStep.QuotientValue) {
-                ints[step.variable] = quotientValue(step, ints)
-                continue
-            }
-            if (step is RebuildStep.RealAffineValue) {
-                if (skipReals) continue
-                val target = requireNotNull(reals) { "real reconstruction requires real coordinates" }
-                target[step.variable] = realAffineValue(step, bools, target) { ints[it].toDouble() }
-                continue
-            }
-            rebuildBool(step, bools)
-        }
-    }
+    internal fun rebuildInto(bools: BooleanArray, ints: LongArray, reals: DoubleArray?, skipReals: Boolean) =
+        rebuildSteps(
+            bools, reals, skipReals,
+            store = { v, value -> ints[v] = value },
+            compare = { v, bound -> ints[v].compareTo(bound) },
+            affine = { step -> ints[step.variable] = affineValue(step) { bigIntOf(ints[it]) }.toRebuiltLong() },
+            quotient = { step -> ints[step.variable] = quotientValue(step, ints) },
+            intAsDouble = { ints[it].toDouble() },
+        )
 
     fun rebuildInto(bools: BooleanArray, ints: Array<BigInt>, reals: DoubleArray? = null) =
         rebuildInto(bools, ints, reals, skipReals = false)
 
-    internal fun rebuildInto(bools: BooleanArray, ints: Array<BigInt>, reals: DoubleArray?, skipReals: Boolean) {
+    internal fun rebuildInto(bools: BooleanArray, ints: Array<BigInt>, reals: DoubleArray?, skipReals: Boolean) =
+        rebuildSteps(
+            bools, reals, skipReals,
+            store = { v, value -> ints[v] = bigIntOf(value) },
+            compare = { v, bound -> ints[v].compareTo(bigIntOf(bound)) },
+            affine = { step -> ints[step.variable] = affineValue(step) { ints[it] } },
+            quotient = { step -> ints[step.variable] = exactQuotientValue(step) { ints[it] } },
+            intAsDouble = { ints[it].toDouble() },
+        )
+
+    @Suppress("LongParameterList")
+    private inline fun rebuildSteps(
+        bools: BooleanArray,
+        reals: DoubleArray?,
+        skipReals: Boolean,
+        store: (v: Int, value: Long) -> Unit,
+        compare: (v: Int, bound: Long) -> Int,
+        affine: (RebuildStep.AffineValue) -> Unit,
+        quotient: (RebuildStep.QuotientValue) -> Unit,
+        intAsDouble: (Int) -> Double,
+    ) {
         for (step in steps) {
-            if (step is RebuildStep.IntegerFromLiteral) {
-                ints[step.variable] = bigIntOf(
-                    if (Lit.evaluate(step.literal, bools[Lit.variable(step.literal)])) 1L else 0L,
-                )
-                continue
+            when (step) {
+                is RebuildStep.IntegerFromLiteral ->
+                    store(step.variable, if (Lit.evaluate(step.literal, bools[Lit.variable(step.literal)])) 1L else 0L)
+                is RebuildStep.ComparisonValue ->
+                    bools[step.variable] = step.op.holds(compare(step.intVar, step.bound))
+                is RebuildStep.AffineValue -> affine(step)
+                is RebuildStep.QuotientValue -> quotient(step)
+                is RebuildStep.RealAffineValue -> if (!skipReals) {
+                    val target = requireNotNull(reals) { "real reconstruction requires real coordinates" }
+                    target[step.variable] = realAffineValue(step, bools, target, intAsDouble)
+                }
+                else -> rebuildBool(step, bools)
             }
-            if (step is RebuildStep.ComparisonValue) {
-                bools[step.variable] = step.op.holds(ints[step.intVar].compareTo(bigIntOf(step.bound)))
-                continue
-            }
-            if (step is RebuildStep.AffineValue) {
-                ints[step.variable] = affineValue(step) { ints[it] }
-                continue
-            }
-            if (step is RebuildStep.QuotientValue) {
-                ints[step.variable] = exactQuotientValue(step) { ints[it] }
-                continue
-            }
-            if (step is RebuildStep.RealAffineValue) {
-                if (skipReals) continue
-                val target = requireNotNull(reals) { "real reconstruction requires real coordinates" }
-                target[step.variable] = realAffineValue(step, bools, target) { ints[it].toDouble() }
-                continue
-            }
-            rebuildBool(step, bools)
         }
     }
 

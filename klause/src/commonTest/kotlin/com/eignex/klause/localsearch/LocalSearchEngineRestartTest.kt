@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.InstructionSlicedSolve
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.bool.Clause
 import com.eignex.klause.factor.global.AllDifferent
@@ -145,7 +146,9 @@ class LocalSearchEngineRestartTest {
             if (sliced) {
                 search.resumableSolve(params).use { handle ->
                     val counted = assertIs<InstructionSlicedSolve>(handle)
-                    while (!handle.isDone) counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
+                    while (!handle.isDone) {
+                        counted.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 1L))
+                    }
                 }
             } else {
                 assertTrue(search.samples(params, warm = null).toList().isEmpty())
@@ -246,7 +249,9 @@ class LocalSearchEngineRestartTest {
 
                 search.resumableSolve(LocalSearchParams(maxFlips = 12L, randomSeed = 7L)).use { handle ->
                     val counted = assertIs<InstructionSlicedSolve>(handle)
-                    while (!handle.isDone) counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L)
+                    while (!handle.isDone) {
+                        counted.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 1L))
+                    }
                 }
                 trace
             }

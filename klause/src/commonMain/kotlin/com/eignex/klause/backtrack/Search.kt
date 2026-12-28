@@ -443,23 +443,38 @@ internal class CpSatisfactionTraversal(
         }
     }
 
+    // Returns false when a local slice paused assumption binding with the outer scope still active.
     fun rebind(
         assumptions: Assumptions,
         queryParams: BacktrackParams? = null,
         querySink: SolveStatsSink? = activeSink,
         runClauseExchange: Boolean = true,
-    ) {
+    ): Boolean {
         check(rebindable && !closed)
         validateAssumptions(assumptions)
         applyQueryBindings(queryParams, querySink)
-        if (!completePendingRootPreparation()) return
+        if (!completePendingRootPreparation()) {
+            if (rootOutcome is SearchOutcome.BudgetCapped && slice?.pauses() == true) {
+                rootInitializationInterrupted = false
+                rootOutcome = null
+                return false
+            }
+            return true
+        }
         val session = checkNotNull(learningSession)
         currentAssumptions = assumptions
-        rootOutcome = when {
+        val outcome = when {
             baseRootOutcome != null || cp.session.isUnsatAtRoot -> rootUnsatOutcome()
             params.cancellation() -> SearchOutcome.BudgetCapped(executionControls.stopCause)
             else -> bindAssumptions(session, assumptions, runClauseExchange)
         }
+        if (outcome is SearchOutcome.BudgetCapped && slice?.pauses() == true) {
+            rootOutcome = null
+            boundNativeLevel = cp.session.decisionLevel
+            run?.resetAtCurrentLevel()
+            return false
+        }
+        rootOutcome = outcome
         boundNativeLevel = cp.session.decisionLevel
         run?.resetAtCurrentLevel()
         if (run == null && rootOutcome == null) {
@@ -467,6 +482,7 @@ internal class CpSatisfactionTraversal(
                 it.fixedCancellationCadence = fixedCancellationCadence
             }
         }
+        return true
     }
 
     private fun applyQueryBindings(queryParams: BacktrackParams?, querySink: SolveStatsSink?) {

@@ -3,11 +3,11 @@
 package com.eignex.klause.solver.pipeline.linear
 
 import com.eignex.klause.backtrack.NodeBudget
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.engine.InstructionSlicedSearch
 import com.eignex.klause.engine.InstructionSlicedSolve
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.evidence.SourceProofContext
 import com.eignex.klause.evidence.SourceValue
 import com.eignex.klause.factor.arithmetic.ExactSearchRow
@@ -16,12 +16,10 @@ import com.eignex.klause.ir.Problem
 import com.eignex.klause.localsearch.LocalSearchEngine
 import com.eignex.klause.localsearch.LocalSearchModel
 import com.eignex.klause.localsearch.LocalSearchParams
-import com.eignex.klause.localsearch.LocalSearchTuning
 import com.eignex.klause.localsearch.localSearchSupports
 import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.lp.relaxation.lpSeed
 import com.eignex.klause.lp.relaxation.simplexFeasibilityTolerance
-import com.eignex.klause.portfolio.AcceptedPortfolioIncumbent
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.LocalSearchCatalog
 import com.eignex.klause.portfolio.PortfolioArmFactory
@@ -55,6 +53,7 @@ import com.eignex.klause.solver.incumbent.EngineInvocation
 import com.eignex.klause.solver.incumbent.EvidenceKind
 import com.eignex.klause.solver.incumbent.ModelIdentity
 import com.eignex.klause.solver.incumbent.Verification
+import com.eignex.klause.solver.incumbent.VerifiedIncumbent
 import com.eignex.klause.solver.incumbent.refusal
 import com.eignex.klause.solver.incumbent.witnessCertificate
 import com.eignex.klause.solver.objective.LinearObjective
@@ -72,6 +71,7 @@ import com.eignex.klause.solver.plan.FiniteEngine
 import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.ProblemPipeline
 import com.eignex.klause.solver.plan.prepareExecutionPlan
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.validation.verifyOpenWitness
 import com.eignex.klause.stats.SolveStats
 import com.eignex.klause.util.ExecutionControl
@@ -111,9 +111,7 @@ internal class OpenPortfolio(
     private val publication: SourcePublicationObserver? = null,
     preparedSource: PreparedSourcePlan? = null,
     private val completeOnly: Boolean = false,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val localSearchTuning: LocalSearchTuning = LocalSearchTuning.DEFAULT,
-    private val lpTuning: LpTuning = LpTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
     private val descentVerdict = AtomicReference<OpenTheoryOptimum.Unbounded?>(null)
     private val rationalLimit = AtomicReference<BigFraction?>(null)
@@ -169,7 +167,7 @@ internal class OpenPortfolio(
                 nodeBudget = theoryParams.nodeBudget,
             ),
             PortfolioEvidence(identity, openWitnessVerifier(sourceModel, null, null, stop,
-                preparedPlan, theoryParams.nodeBudget, lpTuning) { witnessProjection })
+                preparedPlan, theoryParams.nodeBudget, tuning.lp) { witnessProjection })
                 .bindInvocation(binding, lifetime.includingStop( cancellation),
                 ),
         ) { workers ->
@@ -255,8 +253,7 @@ internal class OpenPortfolio(
                                 context,
                                 publicationInvocation = binding,
                                 gapTolerance = request.gapTolerance,
-                                bnbTuning = bnbTuning,
-                                lpTuning = lpTuning,
+                                tuning = tuning,
                             ) {
                                 incumbents.exchange.current()?.let { it.assignment to it.objective.execution }
                             }
@@ -289,7 +286,7 @@ internal class OpenPortfolio(
         }
         val boundFactories = factories.boundTo(binding)
         val verifier = openWitnessVerifier(sourceModel, objective, context, stop,
-            preparedPlan, theoryParams.nodeBudget, lpTuning) { witnessProjection }
+            preparedPlan, theoryParams.nodeBudget, tuning.lp) { witnessProjection }
         val evidence = PortfolioEvidence(identity, verifier).bindInvocation(binding, stop)
         val profile = problemProfileOf(model, optimizing = true)
         val share = if (integral != null || rational) OPEN_DESCENT_SHARE else 0.0
@@ -303,7 +300,7 @@ internal class OpenPortfolio(
         val portfolio = PortfolioInvocation(preparedPlan, boundFactories, controls, evidence) { arms ->
             PortfolioInvocationPolicy(profile, completeShares(arms, share))
         }
-        val accepted: (AcceptedPortfolioIncumbent<OpenIncumbentValue>) -> Unit = { point ->
+        val accepted: (VerifiedIncumbent<Sample, OpenIncumbentValue>) -> Unit = { point ->
             val value = SourceValue.Rational(point.objective.source)
             publication?.accepted(point.assignment, value, point.version)
         }
@@ -382,9 +379,7 @@ internal class OpenPortfolio(
 
     // The theory exactly as the default open route decides it.
     private fun decide(request: OpenTheoryRequest, params: TheoryParams): OpenTheoryResult =
-        (OpenTheoryPipeline.execute(
-            request, params, FiniteEngine.FIXED, 1, null, bnbTuning, lpTuning = lpTuning,
-        )
+        (OpenTheoryPipeline.execute(request, params, FiniteEngine.FIXED, 1, null, tuning)
             as OpenTheoryExecution.Satisfy).result
 
     private fun List<PortfolioArmFactory>.boundTo(binding: EngineInvocation): List<PortfolioArmFactory> =
@@ -442,7 +437,7 @@ internal class OpenPortfolio(
             )
         }
         private val search = ResumableOpenTheory(
-            OpenTheoryPipeline.engineFor(request, lpTuning), params,
+            OpenTheoryPipeline.engineFor(request, tuning.lp), params,
             automaticRealLinearScheduling = request.route == ProblemPipeline.EXACT_LRA &&
                 params.openBranching == OpenBranching.Automatic &&
                 params.sharedRestart == null,
@@ -556,7 +551,7 @@ internal class OpenPortfolio(
         val lazySeed = lazy {
             val seedStop = if (cancellation.workScheduled()) cancellation else cancellation or
                 ExecutionControl.after(OPEN_SEED_BUDGET)
-            model.lpSeed(searchModel.domains, seedStop, lpTuning)
+            model.lpSeed(searchModel.domains, seedStop, tuning.lp)
         }
         val profile = problemProfileOf(model, optimizing = objective != null)
         val recipes = LocalSearchCatalog.diverse(profile.kind, localSearchArms, profile.problemClass)
@@ -576,7 +571,7 @@ internal class OpenPortfolio(
                 val start = lazySeed.value
                 val local = workerParams(slot)
                 val theory = if (model.numRealVars > 0) {
-                    slot.own(TheoryCompletion(sourceModel, local, preparedPlan, lpTuning))
+                    slot.own(TheoryCompletion(sourceModel, local, preparedPlan, tuning.lp))
                 } else null
                 val completion = if (theory != null) {
                     if (objective != null && objective.realCoefficientValues.any { it != 0.0 }) {
@@ -593,7 +588,7 @@ internal class OpenPortfolio(
                     optimizeStrategy = recipe.optimizeStrategy,
                     seedImplicitOnRestart = recipe.seedImplicitOnRestart,
                     completion = completion,
-                    tuning = localSearchTuning,
+                    tuning = tuning.localSearch,
                 )
                 val declined: () -> Boolean = { theory?.declined == true }
                 val baseStop = local.cancellation or local.timeout
@@ -683,16 +678,7 @@ internal class OpenPortfolio(
         override fun runSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
             latch.advance { delegate.runSlice(global, sliceMillis, sliceNodes) }
 
-        override fun runInstructionSlice(
-            global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
-        ): SolveResult? = latch.advance { delegate.runInstructionSlice(global, sliceMillis, sliceInstructions) }
-
-        override fun runScheduledSlice(
-            global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
-            instructionsPerWork: Double,
-        ): SolveResult? = latch.advance {
-            delegate.runScheduledSlice(global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork)
-        }
+        override fun runSlice(allowance: SliceAllowance): SolveResult? = latch.advance { delegate.runSlice(allowance) }
     }
 
     private class DeclineAwareSearch(
@@ -705,31 +691,14 @@ internal class OpenPortfolio(
         }
         override val isDone: Boolean get() = latch.verdict != null || delegate.isDone
 
-        // Delegation alone would send this overload past the latch.
-        override fun runSlice(
-            global: ExecutionControl, sliceMillis: Long, onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        ): MinimizeResult? = runSlice(global, sliceMillis, sliceNodes = -1L, onIncumbent)
-
         override fun runSlice(
             global: ExecutionControl, sliceMillis: Long, sliceNodes: Long,
             onIncumbent: (MinimizeResult.WithSample) -> Unit,
         ): MinimizeResult? = latch.advance { delegate.runSlice(global, sliceMillis, sliceNodes, onIncumbent) }
 
-        override fun runInstructionSlice(
-            global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long,
-            onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        ): MinimizeResult? = latch.advance {
-            delegate.runInstructionSlice(global, sliceMillis, sliceInstructions, onIncumbent)
-        }
-
-        override fun runScheduledSlice(
-            global: ExecutionControl, sliceMillis: Long, sliceInstructions: Long, sliceWork: Long,
-            instructionsPerWork: Double, onIncumbent: (MinimizeResult.WithSample) -> Unit,
-        ): MinimizeResult? = latch.advance {
-            delegate.runScheduledSlice(
-                global, sliceMillis, sliceInstructions, sliceWork, instructionsPerWork, onIncumbent,
-            )
-        }
+        override fun runSlice(
+            allowance: SliceAllowance, onIncumbent: (MinimizeResult.WithSample) -> Unit,
+        ): MinimizeResult? = latch.advance { delegate.runSlice(allowance, onIncumbent) }
     }
 }
 

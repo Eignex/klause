@@ -2,10 +2,12 @@ package com.eignex.klause.bnb
 
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackTuning
+import com.eignex.klause.backtrack.stopReason
 import com.eignex.klause.engine.GapBoundedSearch
 import com.eignex.klause.engine.ResumableSearch
 import com.eignex.klause.engine.ResumableSolve
-import com.eignex.klause.engine.SlicePausableSearch
+import com.eignex.klause.engine.SliceAllowance
+import com.eignex.klause.engine.runWithin
 import com.eignex.klause.lp.bounding.LpConfig
 import com.eignex.klause.lp.bounding.LpTechnique
 import com.eignex.klause.lp.engine.LpSolveContext
@@ -80,15 +82,12 @@ internal class FiniteBnbSearch(
     override val stats: SolveStats
         get() = fallback?.stats ?: fallbackSolve?.stats ?: buildStats()
 
-    override fun runSliceWithPause(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
+    override fun runSlice(
+        allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
     ): MinimizeResult? {
         require(objective != null) { "use BnbSolve for satisfaction searches without an objective" }
-        return super.runSliceWithPause(global, sliceMillis, sliceNodes, pause, onIncumbent)
+        return super.runSlice(allowance, onIncumbent)
     }
 
     override fun runSolveSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? {
@@ -97,19 +96,9 @@ internal class FiniteBnbSearch(
     }
 
     override fun delegateSlice(
-        global: ExecutionControl,
-        sliceMillis: Long,
-        sliceNodes: Long,
-        pause: Cancellation,
+        allowance: SliceAllowance,
         onIncumbent: (MinimizeResult.WithSample) -> Unit,
-    ): MinimizeResult? {
-        val cp = checkNotNull(fallback)
-        return if (cp is SlicePausableSearch) {
-            cp.runSliceWithPause(global, sliceMillis, sliceNodes, pause, onIncumbent)
-        } else {
-            cp.runSlice(global, sliceMillis, sliceNodes, onIncumbent)
-        }
-    }
+    ): MinimizeResult? = checkNotNull(fallback).runWithin(allowance, onIncumbent)
 
     override fun delegateSolveSlice(global: ExecutionControl, sliceMillis: Long, sliceNodes: Long): SolveResult? =
         checkNotNull(fallbackSolve).runSlice(global, sliceMillis, sliceNodes)
@@ -202,7 +191,7 @@ internal class FiniteBnbSearch(
     override fun budgetTerminal(engine: BnbEngine): BnbTerminal.Stopped = stopped(TerminationReason.BudgetExhausted)
 
     override fun stoppedReason(terminal: BnbTerminal.Stopped, stop: ExecutionControl): TerminationReason =
-        if (terminal.reason == TerminationReason.Cancelled) stopReason(stop) else terminal.reason
+        if (terminal.reason == TerminationReason.Cancelled) nodeBudget.stopReason(stop) else terminal.reason
 
     private fun externalBound(): Double = if (objective == null) {
         Double.POSITIVE_INFINITY

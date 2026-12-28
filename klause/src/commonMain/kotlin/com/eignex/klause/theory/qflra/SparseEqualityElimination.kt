@@ -3,6 +3,8 @@ package com.eignex.klause.theory.qflra
 import com.eignex.klause.lp.exactRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.heapInsert
+import com.eignex.klause.util.heapRemoveLeast
 import com.eignex.klause.util.stoppedAfter
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.numbers.BigFraction
@@ -241,39 +243,10 @@ internal class IntMinHeap {
 
     fun push(value: Int) {
         if (size == data.size) data = data.copyOf(data.size * 2)
-        var index = size++
-        while (index > 0) {
-            val parent = (index - 1) ushr 1
-            val parentValue = data[parent]
-            if (parentValue <= value) break
-            data[index] = parentValue
-            index = parent
-        }
-        data[index] = value
+        heapInsert(data, size++, value) { it }
     }
 
-    fun popMin(): Int {
-        val min = data[0]
-        val last = data[--size]
-        if (size > 0) {
-            var index = 0
-            val half = size ushr 1
-            while (index < half) {
-                var child = (index shl 1) + 1
-                var childValue = data[child]
-                val right = child + 1
-                if (right < size && data[right] < childValue) {
-                    child = right
-                    childValue = data[right]
-                }
-                if (last <= childValue) break
-                data[index] = childValue
-                index = child
-            }
-            data[index] = last
-        }
-        return min
-    }
+    fun popMin(): Int = heapRemoveLeast(data, size--) { it }
 }
 
 internal fun sortLogWeight(count: Int): Long = (1 + Int.SIZE_BITS - count.countLeadingZeroBits()).toLong()

@@ -18,12 +18,12 @@ import com.eignex.klause.arithmetic.quadratic.SparseSymmetricMatrix
 import com.eignex.klause.arithmetic.quadratic.pivotedLdltPsd
 import com.eignex.klause.arithmetic.quadratic.symmetricEigen
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.LocalCoordinates
 import com.eignex.klause.util.toOutwardLowerDouble
 import com.eignex.klause.util.toOutwardUpperDouble
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.MutableIntDoubleMap
-import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.collections.MutableIntObjectMap
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -1002,16 +1002,7 @@ internal fun reformulateNumericalQuadratics(
     // --- Part 2: One-sided convex quadratic constraint reformulation ---
     val origRowCount = graph.linearRows.size
     val rowSourceErr = MutableIntDoubleMap()
-    val localMap = MutableIntIntMap()
-    val localToGlobal = IntArrayList()
-    fun localId(globalCol: Int): Int {
-        val existing = localMap.getOrDefault(globalCol, -1)
-        if (existing >= 0) return existing
-        val id = localToGlobal.size
-        localToGlobal.add(globalCol)
-        localMap.put(globalCol, id)
-        return id
-    }
+    val locals = LocalCoordinates()
     for (rowIdx in 0 until origRowCount) {
         if (stop()) break
         if (binding != null && rowIdx == binding.objRowIdx) continue
@@ -1027,8 +1018,7 @@ internal fun reformulateNumericalQuadratics(
         val quadOpsInRow = IntArrayList()
         val terms = HessianTerms()
         rowSourceErr.clear()
-        localMap.clear()
-        localToGlobal.clear()
+        locals.clear()
         for (k in row.columns.indices) {
             val col = row.columns[k]
             if (!isExclusiveQuadResult(col, rowIdx, checkObjectiveUnused = true)) continue
@@ -1040,7 +1030,7 @@ internal fun reformulateNumericalQuadratics(
             if (coeff != 0.0 && coeff.isFinite()) {
                 val op = graph.ops[opIdx]
                 quadOpsInRow.add(opIdx)
-                terms.add(localId(op.arguments[0]), localId(op.rightFactor), coeff)
+                terms.add(locals.local(op.arguments[0]), locals.local(op.rightFactor), coeff)
                 forEachRowError(op.arguments[0], op.rightFactor, boxHalfWidth(cBox, cMid)) { source, err ->
                     rowSourceErr.put(source, addErrorUpper(rowSourceErr.getOrDefault(source, 0.0), err))
                 }
@@ -1048,7 +1038,7 @@ internal fun reformulateNumericalQuadratics(
         }
         if (quadOpsInRow.size < 2) continue
         val rewrite = rewriteBlocks(
-            quadOpsInRow, terms, localToGlobal.toIntArray(), rowSourceErr, rowSign, splitIndefinite = false,
+            quadOpsInRow, terms, locals.coordinates.toIntArray(), rowSourceErr, rowSign, splitIndefinite = false,
         )
         if (!rewrite.changed) continue
         val newLo = if (hasLo && rewrite.delta > 0.0) (row.lower - rewrite.delta).nextDown() else row.lower

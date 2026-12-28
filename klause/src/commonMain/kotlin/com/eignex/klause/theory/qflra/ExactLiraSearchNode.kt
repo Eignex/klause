@@ -22,6 +22,7 @@ import com.eignex.klause.solver.search.SearchRealValue
 import com.eignex.klause.solver.search.SearchTheoryDecision
 import com.eignex.klause.solver.search.SourceBoundAtom
 import com.eignex.klause.solver.search.SourceBoundPredicate
+import com.eignex.klause.solver.search.litTruth
 import com.eignex.util.collections.MutableIntIntMap
 import com.eignex.util.numbers.BigInt
 import com.eignex.util.numbers.addExactOrNull
@@ -270,8 +271,7 @@ internal class DisjunctAtom(
     val row = (holds.payload as? SourceBoundPredicate)?.sourceBound
 }
 
-internal fun SearchContext.truth(decision: RegisteredTheoryDecision): Boolean? =
-    boolValue(decision.literal ushr 1)?.let { it == (decision.literal and 1 == 0) }
+internal fun SearchContext.truth(decision: RegisteredTheoryDecision): Boolean? = litTruth(decision.literal)
 
 // The owner fixes the entire source predicate, including its Boolean terms and activator, for this session.
 internal data class NamedPrivateDisequality(val owner: Any, val address: RowAddress, val direction: LinearOp) :

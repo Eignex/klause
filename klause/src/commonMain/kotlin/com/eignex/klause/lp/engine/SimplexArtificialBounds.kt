@@ -42,6 +42,12 @@ internal class SimplexArtificialBounds(
 
     private fun isSeated(bounds: DoubleArray?, column: Int): Boolean = bounds != null && !bounds[column].isNaN()
 
+    private fun sitsAtArtificial(column: Int): Boolean = when (status[column]) {
+        VarStatus.AT_LOWER -> isSeated(artificialLower, column)
+        VarStatus.AT_UPPER -> isSeated(artificialUpper, column)
+        else -> false
+    }
+
     inline fun install(
         model: LpModel,
         numerical: LpScalingView,
@@ -110,17 +116,9 @@ internal class SimplexArtificialBounds(
     }
 
     fun seats(): Int {
-        val numVars = status.size
-        val lower = artificialLower ?: return 0
-        val upper = artificialUpper ?: return 0
+        if (!active) return 0
         var seated = 0
-        for (j in 0 until numVars) {
-            when (status[j]) {
-                VarStatus.AT_LOWER -> if (!lower[j].isNaN()) seated++
-                VarStatus.AT_UPPER -> if (!upper[j].isNaN()) seated++
-                else -> Unit
-            }
-        }
+        for (j in status.indices) if (sitsAtArtificial(j)) seated++
         return seated
     }
 
@@ -160,18 +158,11 @@ internal class SimplexArtificialBounds(
         pricing: SimplexPhasePricing,
         tolerance: Double,
     ): Int {
-        val numVars = status.size
-        val lower = artificialLower ?: return 0
-        val upper = artificialUpper ?: return 0
+        if (!active) return 0
         val products = pricing.columnProducts(pricing.objectiveDuals())
         var released = 0
-        for (j in 0 until numVars) {
-            val seated = when (status[j]) {
-                VarStatus.AT_LOWER -> !lower[j].isNaN()
-                VarStatus.AT_UPPER -> !upper[j].isNaN()
-                else -> false
-            }
-            if (!seated) continue
+        for (j in status.indices) {
+            if (!sitsAtArtificial(j)) continue
             pricing.chargeColumn(j)
             if (abs(costPerturbation.costAt(numerical, j) - products[j]) > tolerance) continue
             status[j] = when {

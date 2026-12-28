@@ -1,5 +1,6 @@
 package com.eignex.klause.solver.search
 
+import com.eignex.klause.ir.Lit
 import kotlin.reflect.KClass
 
 /**
@@ -160,11 +161,6 @@ interface SearchBrancher : SearchComponent {
 // These components observe changes through shared state and peer callbacks. Their assertion callback
 // is a no-op, but they still participate in initialization, propagation and leaf checks.
 internal interface NonAssertingComponent
-
-internal abstract class NonAssertingBrancher : SearchBrancher, SearchBranchProposal, NonAssertingComponent {
-    final override fun assert(decision: SearchDecision, context: SearchContext): ComponentResult =
-        ComponentResult.Consistent
-}
 
 /** A component that can exclude the model it contributed after the caller consumes it. */
 interface SearchModelBlocker : SearchComponent {
@@ -555,6 +551,10 @@ interface SearchContext {
      */
     fun requestCancellationPoll()
 }
+
+// The value of [literal], or null while its variable is unassigned.
+internal fun SearchContext.litTruth(literal: Int): Boolean? =
+    boolValue(literal ushr 1)?.let { it == Lit.isPositive(literal) }
 
 /** Mutable model assembly owned by [SearchSession], not by any individual component. */
 interface SearchModel {

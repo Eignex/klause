@@ -9,7 +9,6 @@ import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.bnb.BnbColumnKind
 import com.eignex.klause.bnb.BnbSolve
 import com.eignex.klause.bnb.BnbTerminal
-import com.eignex.klause.bnb.BnbTuning
 import com.eignex.klause.bnb.ExternalBnbIncumbent
 import com.eignex.klause.bnb.NumericalLsBudgetGate
 import com.eignex.klause.bnb.NumericalLsProfile
@@ -38,7 +37,6 @@ import com.eignex.klause.ir.SourceLogarithmFunction
 import com.eignex.klause.ir.SourceLogisticFunction
 import com.eignex.klause.ir.SourceRationalPower
 import com.eignex.klause.ir.Term
-import com.eignex.klause.lp.LpTuning
 import com.eignex.klause.portfolio.ArmFamily
 import com.eignex.klause.portfolio.PortfolioArmFactory
 import com.eignex.klause.portfolio.PortfolioEvidence
@@ -87,6 +85,7 @@ import com.eignex.klause.solver.plan.PreparedSourcePlan
 import com.eignex.klause.solver.plan.SharedPolynomialModel
 import com.eignex.klause.solver.plan.finiteFactorPeer
 import com.eignex.klause.solver.plan.hasFinitePeer
+import com.eignex.klause.solver.source.EngineTuning
 import com.eignex.klause.solver.source.PreparedFactorQuadratic
 import com.eignex.klause.solver.source.PreparedLinearSource
 import com.eignex.klause.solver.source.PreparedSourceInvocation
@@ -125,8 +124,7 @@ internal fun executeNumericalPolynomial(
     cores: Int,
     nodeBudget: NodeBudget?,
     onAccepted: ((SourceIncumbentPublication) -> Unit)?,
-    bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    lpTuning: LpTuning = LpTuning.DEFAULT,
+    tuning: EngineTuning = EngineTuning.DEFAULT,
 ): NumericalPolynomialResult {
     val objective = invocation.workingLinearObjective
     val engine = invocation.request.engine
@@ -153,7 +151,7 @@ internal fun executeNumericalPolynomial(
     val publication = SourcePublicationObserver(onAccepted)
     val numerical = NumericalPolynomialExecution(
         invocation, polynomial.preparedPlan, objective, polynomial.gapTolerance, engine, effectiveCores, concurrent,
-        budget, stop, model, prepared, sink, params, native, publication, bnbTuning, lpTuning,
+        budget, stop, model, prepared, sink, params, native, publication, tuning,
     )
     return publication.execute {
         val spent = try {
@@ -189,16 +187,13 @@ private class NumericalPolynomialExecution(
     private val params: PolynomialTheoryParams,
     private val native: QuadraticNativeScope,
     private val publication: SourcePublicationObserver,
-    private val bnbTuning: BnbTuning = BnbTuning.DEFAULT,
-    private val lpTuning: LpTuning = LpTuning.DEFAULT,
+    private val tuning: EngineTuning = EngineTuning.DEFAULT,
 ) {
     private val reducedSource = prepared.problem
     private val sign = if (invocation.maximizeSourceObjective) -1.0 else 1.0
     private val costs = objective?.realCoefficientValues?.let { values ->
         DoubleArray(values.size) { sign * values[it] }
     } ?: DoubleArray(0)
-    private val absoluteGap = tolerance?.absolute?.toDouble() ?: 0.0
-    private val relativeGap = tolerance?.relative?.toDouble() ?: 0.0
     private val quadraticSource = invocation.linearSource?.takeIf { it.quadratic != null }
     private val factorQuadratic = invocation.factorQuadratic
     private val logisticRecession = quadraticSource?.quadratic?.takeIf { objective != null }?.let {
@@ -306,14 +301,12 @@ private class NumericalPolynomialExecution(
                     feasibilityTolerance = absoluteFeasibility,
                     operatorResidualAbsTol = if (quadraticSource == null) absoluteFeasibility else 0.0,
                     operatorResidualRelTol = if (quadraticSource == null) relativeFeasibility else 0.0,
-                    absoluteGap = absoluteGap,
-                    relativeGap = relativeGap,
                     optimalityTolerance = tolerance,
                     satisfactionOnly = objective == null,
                     discreteSource = discreteSource,
-                    tuning = bnbTuning,
-                    lpEngineTuning = lpTuning.engine,
-                    cutTuning = lpTuning.cut,
+                    tuning = tuning.bnb,
+                    lpEngineTuning = tuning.lp.engine,
+                    cutTuning = tuning.lp.cut,
                 )
                 fun makeChecker(
                     targetBuild: SpatialBnbGraphBuild,
@@ -386,7 +379,7 @@ private class NumericalPolynomialExecution(
                         operatorAbsTol = config.operatorResidualAbsTol,
                         operatorRelTol = config.operatorResidualRelTol,
                         stop = stop,
-                        tuning = bnbTuning,
+                        tuning = tuning.bnb,
                     )
                 ) {
                     SpatialNumericalPresolveResult.Infeasible -> return engine != FiniteEngine.LOCAL_SEARCH
@@ -418,7 +411,7 @@ private class NumericalPolynomialExecution(
                 }
 
                 val build = presolvedBuild.withNumericalQuadraticReformulation(
-                    stop, bnbTuning.spatialQuadraticReformulationMaxEigenDim, hasOperatorSlack = hasOpSlack,
+                    stop, tuning.bnb.spatialQuadraticReformulationMaxEigenDim, hasOperatorSlack = hasOpSlack,
                 )
                 val checker = makeChecker(build, presolvedCols)
                 val quadraticRays = if (quadraticSource != null && objective != null) {
@@ -428,7 +421,7 @@ private class NumericalPolynomialExecution(
                         quadratic = quad,
                         build = build,
                         policy = feasibility,
-                        lpTuning = lpTuning,
+                        lpTuning = tuning.lp,
                         integralityTolerance = config.integralityTolerance,
                         canMapDirectRay = !prepared.changed,
                         assumptions = backtrack.assumptions,
@@ -446,7 +439,7 @@ private class NumericalPolynomialExecution(
                 } else null
                 val factorRays = if (quadraticSource == null && objective != null) {
                     val minimized = if (invocation.maximizeSourceObjective) objective.negated() else objective
-                    NumericalSourceRays(model.source, minimized, feasibility, lpTuning) { id ->
+                    NumericalSourceRays(model.source, minimized, feasibility, tuning.lp) { id ->
                         backtrack.assumptions.intValueOrNull(id) != null
                     }.takeIf { it.mayDescend }
                 } else null
@@ -643,16 +636,16 @@ private class NumericalPolynomialExecution(
         }
 
         val lsGate = if (bnbBuild != null && budget != null) {
-            val maxCap = budget.limit / bnbTuning.spatialLsMaxBudgetDivisor
+            val maxCap = budget.limit / tuning.bnb.spatialLsMaxBudgetDivisor
             val initialCap = minOf(
-                bnbTuning.spatialLsInitialProbeWork,
-                maxOf(bnbTuning.spatialLsMinProbeWork, budget.limit / bnbTuning.spatialLsInitialProbeDivisor),
+                tuning.bnb.spatialLsInitialProbeWork,
+                maxOf(tuning.bnb.spatialLsMinProbeWork, budget.limit / tuning.bnb.spatialLsInitialProbeDivisor),
             ).coerceAtMost(maxCap)
             NumericalLsBudgetGate(
                 parent = budget,
                 initialCap = initialCap,
                 maxCap = maxCap,
-                improvementGrant = bnbTuning.spatialLsImprovementGrantWork,
+                improvementGrant = tuning.bnb.spatialLsImprovementGrantWork,
                 concurrent = cores > 1,
             )
         } else {
@@ -742,10 +735,10 @@ private class NumericalPolynomialExecution(
             seed = baseSeed,
             cancellation = stop,
             nodeBudget = budget,
-            baseSliceWork = bnbTuning.spatialPortfolioBaseSliceWork,
-            maxSliceWork = bnbTuning.spatialPortfolioMaxSliceWork,
-            probeSliceWork = bnbTuning.spatialPortfolioBaseSliceWork,
-            probeSliceMillis = bnbTuning.spatialPortfolioProbeSliceMillis,
+            baseSliceWork = tuning.bnb.spatialPortfolioBaseSliceWork,
+            maxSliceWork = tuning.bnb.spatialPortfolioMaxSliceWork,
+            probeSliceWork = tuning.bnb.spatialPortfolioBaseSliceWork,
+            probeSliceMillis = tuning.bnb.spatialPortfolioProbeSliceMillis,
             reseedStaleThreshold = 0,
         )
         val evidence = PortfolioEvidence(identity, CandidateVerifier.trusting()).also { ev ->
@@ -795,16 +788,7 @@ private class NumericalPolynomialExecution(
     ): Boolean {
         val inc = exactIncumbent ?: BigFraction.ofDouble(incumbentObj) ?: return false
         val bnd = BigFraction.ofDouble(dualBound) ?: return false
-        val tol = tolerance
-        if (tol != null) return tol.closesGap(inc, bnd)
-        if (bnd >= inc) return true
-        val absGap = BigFraction.ofDouble(absoluteGap) ?: BigFraction.ZERO
-        val relGap = BigFraction.ofDouble(relativeGap) ?: BigFraction.ZERO
-        if (absGap.isZero && relGap.isZero) return false
-        val incMag = if (inc.signum() < 0) inc.negated() else inc
-        val relTerm = relGap * incMag
-        val gap = if (absGap >= relTerm) absGap else relTerm
-        return bnd >= inc - gap
+        return tolerance.closesGap(inc, bnd)
     }
 
     private fun considerRay(

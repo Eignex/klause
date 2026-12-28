@@ -1,5 +1,7 @@
 package com.eignex.klause.bnb
 
+import com.eignex.klause.util.siftHeapDown
+import com.eignex.klause.util.siftHeapUp
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.nextUp
 
@@ -47,8 +49,6 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
     val isEmpty: Boolean get() = count == 0
 
     fun allocateId(): Long = nextId++
-
-    fun peekBestBound(): BnbNode? = if (count == 0) null else heap[0]
 
     fun stealBestBound(): BnbNode? = popBestBound()
 
@@ -127,24 +127,8 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
         return improved
     }
 
-    // Eagerly prune open nodes whose dual bound is already at or above `cutoff` (within `tolerance`).
-    // Returns the number of pruned nodes and invokes `onPruned` for each removed node.
-    fun pruneByCutoff(
-        cutoff: Double,
-        tolerance: Double,
-        exactCutoff: BigFraction? = null,
-        onPruned: (BnbNode) -> Unit = {},
-    ): Int {
-        if ((!cutoff.isFinite() && exactCutoff == null) || count == 0) return 0
-        return pruneWhere(
-            predicate = { node ->
-                isBoundPruned(node.dualBound, node.exactDualBound, cutoff, exactCutoff, tolerance)
-            },
-            onPruned = onPruned,
-        )
-    }
-
     // Eagerly prune every open node matching `predicate`, restoring the min-heap invariant in linear time.
+    // Returns the number of pruned nodes and invokes `onPruned` for each of them.
     fun pruneWhere(
         predicate: (BnbNode) -> Boolean,
         onPruned: (BnbNode) -> Unit = {},
@@ -212,61 +196,31 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
     }
 
     private fun siftUp(start: Int): Int {
-        var idx = start
-        val item = checkNotNull(heap[idx])
-        val trackExact = exactNodesCount > 0
-        val itemExact = if (trackExact) primaryToExact[idx] else -1
-        while (idx > 0) {
-            val parentIdx = (idx - 1) ushr 1
-            val parent = checkNotNull(heap[parentIdx])
-            if (compare(item, parent) >= 0) break
-            heap[idx] = parent
-            if (trackExact) {
-                val parentExact = primaryToExact[parentIdx]
-                primaryToExact[idx] = parentExact
-                if (parentExact >= 0) exactToPrimary[parentExact] = idx
-            }
-            idx = parentIdx
-        }
-        heap[idx] = item
-        if (trackExact) {
-            primaryToExact[idx] = itemExact
-            if (itemExact >= 0) exactToPrimary[itemExact] = idx
-        }
-        return idx
+        var settled = start
+        siftHeapUp(start, ::precedes, { a, b ->
+            swap(a, b)
+            settled = b
+        })
+        return settled
     }
 
-    private fun siftDown(start: Int) {
-        var idx = start
-        val item = checkNotNull(heap[idx])
-        val trackExact = exactNodesCount > 0
-        val itemExact = if (trackExact) primaryToExact[idx] else -1
-        val half = count ushr 1
-        while (idx < half) {
-            var childIdx = (idx shl 1) + 1
-            var child = checkNotNull(heap[childIdx])
-            val rightIdx = childIdx + 1
-            if (rightIdx < count) {
-                val right = checkNotNull(heap[rightIdx])
-                if (compare(right, child) < 0) {
-                    childIdx = rightIdx
-                    child = right
-                }
-            }
-            if (compare(item, child) <= 0) break
-            heap[idx] = child
-            if (trackExact) {
-                val childExact = primaryToExact[childIdx]
-                primaryToExact[idx] = childExact
-                if (childExact >= 0) exactToPrimary[childExact] = idx
-            }
-            idx = childIdx
-        }
-        heap[idx] = item
-        if (trackExact) {
-            primaryToExact[idx] = itemExact
-            if (itemExact >= 0) exactToPrimary[itemExact] = idx
-        }
+    private fun siftDown(start: Int) = siftHeapDown(start, count, ::precedes, ::swap)
+
+    private fun precedes(a: Int, b: Int): Boolean = compare(checkNotNull(heap[a]), checkNotNull(heap[b])) < 0
+
+    private fun swap(a: Int, b: Int) {
+        val node = heap[a]
+        heap[a] = heap[b]
+        heap[b] = node
+        if (exactNodesCount == 0) return
+        val exact = primaryToExact[a]
+        placeExact(primaryToExact[b], a)
+        placeExact(exact, b)
+    }
+
+    private fun placeExact(exactIdx: Int, primaryIdx: Int) {
+        primaryToExact[primaryIdx] = exactIdx
+        if (exactIdx >= 0) exactToPrimary[exactIdx] = primaryIdx
     }
 
     private fun exactBoundAt(primaryIdx: Int): BigFraction = checkNotNull(heap[primaryIdx]?.exactDualBound)
@@ -337,47 +291,16 @@ internal class BnbTree(private val dfsTieBreak: Boolean = false) {
         }
     }
 
-    private fun exactSiftUp(start: Int) {
-        var idx = start
-        val itemPrimary = exactToPrimary[idx]
-        val itemBound = exactBoundAt(itemPrimary)
-        while (idx > 0) {
-            val parentIdx = (idx - 1) ushr 1
-            val parentPrimary = exactToPrimary[parentIdx]
-            if (itemBound >= exactBoundAt(parentPrimary)) break
-            exactToPrimary[idx] = parentPrimary
-            primaryToExact[parentPrimary] = idx
-            idx = parentIdx
-        }
-        exactToPrimary[idx] = itemPrimary
-        primaryToExact[itemPrimary] = idx
-    }
+    private fun exactSiftUp(start: Int) = siftHeapUp(start, ::exactPrecedes, ::exactSwap)
 
-    private fun exactSiftDown(start: Int) {
-        var idx = start
-        val itemPrimary = exactToPrimary[idx]
-        val itemBound = exactBoundAt(itemPrimary)
-        val half = exactNodesCount ushr 1
-        while (idx < half) {
-            var childIdx = (idx shl 1) + 1
-            var childPrimary = exactToPrimary[childIdx]
-            var childBound = exactBoundAt(childPrimary)
-            val rightIdx = childIdx + 1
-            if (rightIdx < exactNodesCount) {
-                val rightPrimary = exactToPrimary[rightIdx]
-                val rightBound = exactBoundAt(rightPrimary)
-                if (rightBound < childBound) {
-                    childIdx = rightIdx
-                    childPrimary = rightPrimary
-                    childBound = rightBound
-                }
-            }
-            if (itemBound <= childBound) break
-            exactToPrimary[idx] = childPrimary
-            primaryToExact[childPrimary] = idx
-            idx = childIdx
-        }
-        exactToPrimary[idx] = itemPrimary
-        primaryToExact[itemPrimary] = idx
+    private fun exactSiftDown(start: Int) = siftHeapDown(start, exactNodesCount, ::exactPrecedes, ::exactSwap)
+
+    private fun exactPrecedes(a: Int, b: Int): Boolean =
+        exactBoundAt(exactToPrimary[a]) < exactBoundAt(exactToPrimary[b])
+
+    private fun exactSwap(a: Int, b: Int) {
+        val primary = exactToPrimary[a]
+        placeExact(a, exactToPrimary[b])
+        placeExact(b, primary)
     }
 }

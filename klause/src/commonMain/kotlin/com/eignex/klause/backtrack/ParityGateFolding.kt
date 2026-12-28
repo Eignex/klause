@@ -1,9 +1,11 @@
 package com.eignex.klause.backtrack
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.util.siftHeapDown
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.LongHashSet
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.collections.MutableLongIntMap
 
 // Compact buffer of active unassigned wide-touching clauses (width 2..maxWidth) using local variable ids
 // 0 until activeVarCount; insertion is funded directly from InprocessingBudget so no fixed byte cap drops gates.
@@ -837,7 +839,7 @@ internal class ParityGateFolder(
             if (hasNeg) emitNegativeFold(localGateCol, globalGateCol, remStart, remLen, state, ctx)
             if (ctx.budget.stopped()) return
         }
-        emitGateUnionRemainders(localGateCol, posBits, posEmitted, state, ctx)
+        emitGateUnionRemainders(localGateCol, gate.polarity, posEmitted, state, ctx)
     }
 
     // Recovers irredundant partially-subsumed multi-gate covers such as (a|c|~z) and (b|d|~z):
@@ -845,42 +847,58 @@ internal class ParityGateFolder(
     // verified gates, (R1 | A1) && (R2 | A2) soundly implies (R1 | R2 | +g).
     private fun emitGateUnionRemainders(
         localGateCol: Int,
-        posBits: Int,
+        polarity: Int,
         posEmitted: BooleanArray,
         state: FoldLoopState,
         ctx: FoldingContext,
     ): Boolean {
-        val partial = state.partialIds
-        partial.clear()
-        for (id in 0 until remTable.entryCount) {
-            if (posEmitted[id]) continue
-            val m = remTable.masks[id].toInt() and posBits
-            if (m != 0 && m != posBits) partial.add(id)
-        }
-        if (partial.size < 2) return false
         var anyFolded = false
         var checked = 0
         val maxRemLen = maxWidth - 1
         val posGateLit = Lit.make(localGateCol, true)
-        for (a in 0 until partial.size) {
-            val i = partial[a]
-            val m1 = remTable.masks[i].toInt() and posBits
-            for (b in a + 1 until partial.size) {
-                if ((++checked and 15) == 0 && !ctx.budget.visit(1)) return false
-                val j = partial[b]
-                val m2 = remTable.masks[j].toInt() and posBits
-                if ((m1 or m2) != posBits) continue
-                val unionLen = tryMergeGateRemainders(
-                    remTable.offsets[i], remTable.lengths[i],
-                    remTable.offsets[j], remTable.lengths[j],
-                    state.varToGates, state.unionBuf, maxRemLen,
-                )
-                if (unionLen <= 0) continue
-                if (tryEmitFoldedClause(state.unionBuf, 0, unionLen, posGateLit, state, ctx)) anyFolded = true
-                if (ctx.budget.stopped()) return false
-            }
+        val prefixes = MutableLongIntMap()
+        state.partialCoverIndex.forEachCompatiblePair(
+            remTable.masks,
+            remTable.entryCount,
+            polarity,
+            posEmitted,
+            groupOf = { id ->
+                if (!chargeSubsetWork(PARITY_SUBSET_PROBE_WORK_STEPS, ctx.budget)) return false
+                nonGateGroup(id, state.varToGates, prefixes)
+            },
+        ) { i, j ->
+            if ((++checked and 15) == 0 && !ctx.budget.visit(1)) return false
+            val unionLen = tryMergeGateRemainders(
+                remTable.offsets[i], remTable.lengths[i],
+                remTable.offsets[j], remTable.lengths[j],
+                state.varToGates, state.unionBuf, maxRemLen,
+            )
+            if (unionLen <= 0) return@forEachCompatiblePair
+            if (tryEmitFoldedClause(state.unionBuf, 0, unionLen, posGateLit, state, ctx)) anyFolded = true
+            if (ctx.budget.stopped()) return false
         }
         return anyFolded
+    }
+
+    // Only original variables belonging to verified gates can differ. Intern the remaining
+    // sorted literal sequence exactly, including polarity and any already folded gate columns.
+    private fun nonGateGroup(id: Int, varToGates: Array<IntArrayList?>, prefixes: MutableLongIntMap): Int {
+        var prefix = 0
+        val start = remTable.offsets[id]
+        for (i in start until start + remTable.lengths[id]) {
+            val lit = remTable.pool[i]
+            val v = Lit.variable(lit)
+            if (v < activeVars && varToGates[v] != null) continue
+            val key = (prefix.toLong() shl 32) or lit.toLong()
+            val found = prefixes.getOrDefault(key, 0)
+            if (found != 0) {
+                prefix = found
+            } else {
+                prefix = prefixes.size + 1
+                prefixes.put(key, prefix)
+            }
+        }
+        return prefix
     }
 
     @Suppress("LongParameterList")
@@ -1105,7 +1123,7 @@ internal class ParityGateFolder(
     ) {
         val touched = IntArrayList()
         val touchedEntries = IntArrayList()
-        val partialIds = IntArrayList()
+        val partialCoverIndex = PartialCoverIndex()
         val remBuf = IntArray(maxWidth)
         val unionBuf = IntArray(maxWidth)
         val emitLocal = IntArray(maxWidth)
@@ -1175,20 +1193,11 @@ internal class ParityGateFolder(
             capacity = next
         }
 
-        private fun siftDown(start: Int) {
-            var idx = start
-            while (true) {
-                val left = (idx shl 1) + 1
-                if (left >= heapSize) break
-                val right = left + 1
-                val bestChild = if (right < heapSize && higherPriority(heap[right], heap[left])) right else left
-                if (!higherPriority(heap[bestChild], heap[idx])) break
-                val tmp = heap[idx]
-                heap[idx] = heap[bestChild]
-                heap[bestChild] = tmp
-                idx = bestChild
-            }
-        }
+        private fun siftDown(start: Int) = siftHeapDown(
+            start, heapSize,
+            precedes = { a, b -> higherPriority(heap[a], heap[b]) },
+            swap = { a, b -> heap[a] = heap[b].also { heap[b] = heap[a] } },
+        )
 
         private fun higherPriority(a: Int, b: Int): Boolean {
             val wa = pairWide[a]
@@ -1352,6 +1361,86 @@ internal class ParityGateFolder(
             var h = len * -1640531527
             for (i in 0 until len) h = (h * 31) xor (rem[i] * -2048144777)
             return h xor (h ushr 16)
+        }
+    }
+}
+
+// Drops the polarity's negative truth-table bit so a 4-bit mask projects onto the 3 positive bits (0..7).
+internal fun compactPosMask(rawMask: Int, lowMask: Int, highMask: Int): Int =
+    (rawMask and lowMask) or ((rawMask ushr 1) and highMask)
+
+// Build each mask bucket backwards so its head at i lists exactly the compatible j > i.
+// Following those saved heads forwards preserves lexicographic emission across interleaved groups.
+internal class PartialCoverIndex {
+    private val partialIds = IntArrayList()
+    private val first = IntArrayList()
+    private val partner = IntArrayList()
+    private val next = IntArrayList()
+
+    private fun collectPartials(
+        masks: ByteArray,
+        entryCount: Int,
+        posEmitted: BooleanArray,
+        lowMask: Int,
+        highMask: Int,
+    ): Int {
+        partialIds.clear()
+        var covered = 0
+        var hasTwoBits = false
+        var needed = 0
+        for (id in 0 until entryCount) {
+            if (posEmitted[id]) continue
+            val compact = compactPosMask(masks[id].toInt(), lowMask, highMask)
+            if (compact == 0 || compact == 7) continue
+            partialIds.add(id)
+            covered = covered or compact
+            if (compact.countOneBits() == 2) hasTwoBits = true
+            needed = needed or (1 shl (7 xor compact))
+        }
+        // Two proper subsets can cover three bits only if one supplies two of them.
+        return if (covered == 7 && hasTwoBits) needed else 0
+    }
+
+    inline fun forEachCompatiblePair(
+        masks: ByteArray,
+        entryCount: Int,
+        polarity: Int,
+        posEmitted: BooleanArray,
+        groupOf: (Int) -> Int,
+        onPair: (Int, Int) -> Unit,
+    ) {
+        val lowMask = (1 shl polarity) - 1
+        val highMask = 7 xor lowMask
+        val needed = collectPartials(masks, entryCount, posEmitted, lowMask, highMask)
+        if (needed == 0) return
+
+        val heads = MutableLongIntMap()
+        first.clear()
+        partner.clear()
+        next.clear()
+        for (a in partialIds.size - 1 downTo 0) {
+            val id = partialIds[a]
+            val compact = compactPosMask(masks[id].toInt(), lowMask, highMask)
+            val group = groupOf(id).toLong() shl 3
+            first.add(heads.getOrDefault(group or (7 xor compact).toLong(), -1))
+            var subset = compact
+            while (subset != 0) {
+                if (needed and (1 shl subset) != 0) {
+                    val key = group or subset.toLong()
+                    next.add(heads.getOrDefault(key, -1))
+                    heads.put(key, partner.size)
+                    partner.add(id)
+                }
+                subset = (subset - 1) and compact
+            }
+        }
+        for (a in 0 until partialIds.size) {
+            val i = partialIds[a]
+            var link = first[partialIds.size - 1 - a]
+            while (link >= 0) {
+                onPair(i, partner[link])
+                link = next[link]
+            }
         }
     }
 }

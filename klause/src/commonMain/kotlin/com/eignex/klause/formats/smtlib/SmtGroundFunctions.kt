@@ -65,7 +65,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
         (it as? SExpr.SList)?.polynomialHead() in setOf("push", "pop")
     }
     private val functions = LinkedHashMap<String, Function>()
-    private val sourceBindings = input.bindings.associateByTo(LinkedHashMap()) { polynomialSymbol(it.key) }
+    private val sourceBindings = input.bindings.associateByTo(LinkedHashMap()) { smtSymbol(it.key) }
     private val privateBindings = input.privateBindings.toMutableMap()
     private val output = ArrayList<SExpr>()
     private val atoms = HashMap<String, Term>()
@@ -217,7 +217,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
 
     private fun qualifiedConstant(selected: SExpr) {
         if (selected !is SExpr.Atom) return schedule(selected)
-        val name = polynomialSymbol(selected.text)
+        val name = smtSymbol(selected.text)
         val bound = lookup(name)
         if (bound != null) return push(bound)
         val macro = visible(name)?.macro
@@ -307,14 +307,14 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
     }
 
     private fun recordCaptureEquality(freshName: String, rhs: SExpr) {
-        val freshKey = polynomialSymbol(freshName)
+        val freshKey = smtSymbol(freshName)
         val literal = smtLiteralKey(rhs)
         if (literal != null) {
             assignLiteral(freshKey, literal)
             return
         }
         val rhsAtom = (rhs as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral) ?: return
-        unionSymbols(freshKey, polynomialSymbol(rhsAtom))
+        unionSymbols(freshKey, smtSymbol(rhsAtom))
     }
 
     private fun ufFind(key: String): String {
@@ -418,7 +418,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
                         val item = list.items[index]
                         if (literal == null) literal = smtLiteralKey(item)
                         val name = (item as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral) ?: continue
-                        val key = polynomialSymbol(name)
+                        val key = smtSymbol(name)
                         if (firstSym == null) firstSym = key else unionSymbols(firstSym, key)
                     }
                     if (literal != null && firstSym != null) assignLiteral(firstSym, literal)
@@ -436,7 +436,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
                             continue
                         }
                         val name = (item as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral) ?: continue
-                        symbols.add(polynomialSymbol(name))
+                        symbols.add(smtSymbol(name))
                     }
                     if (symbols.size >= 2) {
                         val groupId = nextDistinctGroup++
@@ -474,8 +474,8 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
     private fun recordInequality(leftExpr: SExpr, rightExpr: SExpr) {
         val leftLit = smtLiteralKey(leftExpr)
         val rightLit = smtLiteralKey(rightExpr)
-        val leftSym = (leftExpr as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral)?.let(::polynomialSymbol)
-        val rightSym = (rightExpr as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral)?.let(::polynomialSymbol)
+        val leftSym = (leftExpr as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral)?.let(::smtSymbol)
+        val rightSym = (rightExpr as? SExpr.Atom)?.text?.takeUnless(::lexicalLiteral)?.let(::smtSymbol)
         when {
             leftSym != null && rightSym != null -> {
                 step()
@@ -497,7 +497,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
     private fun literalOf(symbolKey: String): String? = ufLiteral[ufFind(symbolKey)]
 
     private fun canonicalArgKey(name: String): String {
-        val root = ufFind(polynomialSymbol(name))
+        val root = ufFind(smtSymbol(name))
         return ufLiteral[root] ?: "s:$root"
     }
 
@@ -517,8 +517,8 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
     }
 
     private fun provablyDistinct(left: String, right: String): Boolean {
-        val leftRoot = ufFind(polynomialSymbol(left))
-        val rightRoot = ufFind(polynomialSymbol(right))
+        val leftRoot = ufFind(smtSymbol(left))
+        val rightRoot = ufFind(smtSymbol(right))
         if (leftRoot == rightRoot) return false
         val leftLit = ufLiteral[leftRoot]
         val rightLit = ufLiteral[rightRoot]
@@ -529,8 +529,8 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
     }
 
     private fun provablyEqual(left: String, right: String): Boolean {
-        val leftRoot = ufFind(polynomialSymbol(left))
-        val rightRoot = ufFind(polynomialSymbol(right))
+        val leftRoot = ufFind(smtSymbol(left))
+        val rightRoot = ufFind(smtSymbol(right))
         if (leftRoot == rightRoot) return true
         val leftLit = ufLiteral[leftRoot]
         return leftLit != null && leftLit == ufLiteral[rightRoot]
@@ -549,7 +549,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
             if (!provablyEqual(existing.result, application.result)) {
                 output += groundCommand("assert", expression("=", SExpr.Atom(existing.result), result))
                 if (!hasScopes) {
-                    unionSymbols(polynomialSymbol(existing.result), polynomialSymbol(application.result))
+                    unionSymbols(smtSymbol(existing.result), smtSymbol(application.result))
                 }
             }
             return
@@ -560,7 +560,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
         var bestLit: String? = null
         for (pos in argumentNames.indices) {
             step()
-            val lit = literalOf(polynomialSymbol(argumentNames[pos])) ?: continue
+            val lit = literalOf(smtSymbol(argumentNames[pos])) ?: continue
             val bucketSize = function.literalBuckets[pos][lit]?.size ?: 0
             val count = bucketSize + function.symbolicByPos[pos].size
             if (count < bestCount) {
@@ -601,7 +601,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
         function.activeApplications += application
         for (pos in argumentNames.indices) {
             step()
-            val lit = literalOf(polynomialSymbol(argumentNames[pos]))
+            val lit = literalOf(smtSymbol(argumentNames[pos]))
             if (lit != null) {
                 function.literalBuckets[pos].getOrPut(lit) { ArrayList() }.add(application)
             } else {
@@ -702,7 +702,7 @@ private class SmtGroundFunctionReducer(private val input: SmtReduction, cancella
 
     private fun atom(text: String, sort: SmtSort? = null): Term {
         val literal = lexicalLiteral(text)
-        val key = if (literal) "literal:$text" else "symbol:${polynomialSymbol(text)}"
+        val key = if (literal) "literal:$text" else "symbol:${smtSymbol(text)}"
         return atoms.getOrPut(key) {
             Term(nextTerm++, SExpr.Atom(text), sort ?: sortScope.literalSort(text)
                 ?: smtBuiltinResultSort(SExpr.Atom(text), emptyList()))
@@ -794,14 +794,14 @@ private fun freeSortBound(coordinate: SExpr.Atom, upper: SExpr): SExpr.SList = g
 private fun sortExpression(sort: SmtSort): SExpr = SExprReader(sort.toSmtLib()).readAll().single()
 
 private fun identifierName(identifier: SExpr): String? = when (identifier) {
-    is SExpr.Atom -> polynomialSymbol(identifier.text)
+    is SExpr.Atom -> smtSymbol(identifier.text)
     is SExpr.SList -> if ((identifier.items.firstOrNull() as? SExpr.Atom)?.text == "as") {
-        (identifier.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::polynomialSymbol)
+        (identifier.items.getOrNull(1) as? SExpr.Atom)?.text?.let(::smtSymbol)
     } else null
 }
 
 private fun unqualifiedIdentifier(identifier: SExpr): SExpr = when (identifier) {
-    is SExpr.Atom -> SExpr.Atom(polynomialSymbol(identifier.text))
+    is SExpr.Atom -> SExpr.Atom(smtSymbol(identifier.text))
     is SExpr.SList -> if ((identifier.items.firstOrNull() as? SExpr.Atom)?.text == "as") {
         unqualifiedIdentifier(identifier.items[1])
     } else identifier

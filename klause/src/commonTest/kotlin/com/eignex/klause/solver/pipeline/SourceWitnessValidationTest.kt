@@ -101,8 +101,8 @@ class SourceWitnessValidationTest {
                 val outcome = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
                 assertEquals(FiniteSolveVerdict.UNKNOWN, outcome.verdict)
                 assertNull(outcome.bestSample)
-                assertNull(finite.nativeSourceResult)
-                assertNull(finite.nativeSourceMinimum)
+                assertNull(finite.evidence.nativeSourceResult)
+                assertNull(finite.evidence.nativeSourceMinimum)
             } else {
                 assertIsNot<RouteWork.Transcendental>(result.work)
                 assertIs<OpenTheoryResult.Unknown>(assertSatisfaction(result))
@@ -222,7 +222,7 @@ class SourceWitnessValidationTest {
                 val finite = assertFinite(result)
                 val outcome = assertIs<FiniteSolveOutcome.Completed>(finite.outcome)
                 assertEquals(FiniteSolveVerdict.UNKNOWN, outcome.verdict)
-                assertNull(finite.nativeSourceMinimum)
+                assertNull(finite.evidence.nativeSourceMinimum)
             } else when (val evidence = result.evidence) {
                 is NativeEvidence.Open -> {
                     assertIsNot<RouteWork.Transcendental>(result.work)

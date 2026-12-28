@@ -20,14 +20,6 @@ internal class ReifiedInvariant(
         for (v in bodyBools) set.add(v)
     }
 
-    internal fun bodyHoldsNow(state: LocalSearchState, factorId: Int): Boolean =
-        !bodyInvariant.isViolated(state, factorId)
-
-    internal fun bodyResidualNow(state: LocalSearchState, factorId: Int, softCap: Int): Int {
-        val deg = bodyInvariant.violationDegree(state, factorId)
-        return minOf(deg, softCap)
-    }
-
     override fun initialize(state: LocalSearchState, factorId: Int) {
         bodyInvariant.initialize(state, factorId)
     }
@@ -49,11 +41,8 @@ internal class ReifiedInvariant(
         }
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val aux = state.assignment.boolValue(auxBoolVar)
-        return degreeChange(state, factorId, auxBefore = aux, auxAfter = aux) {
-            bodyInvariant.applyIntSet(state, factorId, intVar, oldValue)
-        }
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        bodyInvariant.applyIntSet(state, factorId, intVar, oldValue)
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
@@ -63,11 +52,8 @@ internal class ReifiedInvariant(
         }
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        val aux = state.assignment.boolValue(auxBoolVar)
-        return degreeChange(state, factorId, auxBefore = aux xor (boolVar == auxBoolVar), auxAfter = aux) {
-            if (boolVar in bodyBoolSet) bodyInvariant.applyBoolFlip(state, factorId, boolVar) else 0
-        }
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        if (boolVar in bodyBoolSet) bodyInvariant.applyBoolFlip(state, factorId, boolVar)
     }
 
     private inline fun degreeChange(

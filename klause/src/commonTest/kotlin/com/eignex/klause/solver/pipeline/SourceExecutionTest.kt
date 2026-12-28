@@ -300,13 +300,13 @@ class SourceExecutionTest {
             SourceExecutionRequest(completed, finiteRequest = { backtrackRequest(it) }),
         )
 
-        val retained = assertIs<MinimizeResult.BestFound>(assertFinite(first).nativeSourceMinimum)
+        val retained = assertIs<MinimizeResult.BestFound>(assertFinite(first).evidence.nativeSourceMinimum)
         assertEquals(TerminationReason.BudgetExhausted, retained.reason)
         val outcome = assertIs<FiniteSolveOutcome.Completed>(assertFinite(first).outcome)
         assertEquals(FiniteSolveVerdict.BEST_FOUND, outcome.verdict)
         assertEquals(retained.sample, outcome.bestSample)
         val finished = assertFinite(second)
-        assertIs<MinimizeResult.Optimal>(finished.nativeSourceMinimum)
+        assertIs<MinimizeResult.Optimal>(finished.evidence.nativeSourceMinimum)
         assertEquals(FiniteSolveVerdict.OPTIMAL, assertIs<FiniteSolveOutcome.Completed>(finished.outcome).verdict)
         assertSame(stopped, first.invocation)
         assertSame(completed, second.invocation)

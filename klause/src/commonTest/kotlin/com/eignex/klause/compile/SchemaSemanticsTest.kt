@@ -74,6 +74,7 @@ class SchemaSemanticsTest {
                 undeclaredIntegers = BoundsOverride(upper = BoundOverride.Value(7)),
             ))
         }
+        source.compile()
     }
 
     @Test

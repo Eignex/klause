@@ -1,6 +1,7 @@
 package com.eignex.klause.factor.global.internals
 
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.propagation.FinitePropagationWork
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.boundLiteral
@@ -32,9 +33,11 @@ internal fun boundsAllDifferentFilter(
     val newLo = lo.copyOf()
     val newHi = hi.copyOf()
 
-    if (!computeBoundsAllDifferent(lo, hi, newLo, newHi)) return overfullInterval(lo, hi, vars) ?: vars
+    val conflict = runBoundsSweeps(lo, hi, newLo, newHi, vars, state.finiteWork)
+    if (conflict != null) return conflict
 
     for (i in 0 until n) {
+        state.finiteWork.check()
         if (newLo[i] > lo[i]) {
             val ant = boundsReason(state, tag, vars[i], true, newLo[i], premises)
             if (!state.tightenIntMin(vars[i], newLo[i], ant)) return vars
@@ -120,55 +123,122 @@ internal fun explainBoundsHall(
     val x = payload[2]
     val lower = payload[3] == 1
     val bound = (payload[4].toLong() shl 32) or (payload[5].toLong() and 0xFFFFFFFFL)
-    val premises = payload.copyOfRange(6, payload.size)
-    val others = vars.indices.filter { vars[it] != x && present(it) }.map { vars[it] }
-    val lo = others.map { state.domainAt(it, atTrail).min }
-    val hi = others.map { state.domainAt(it, atTrail).max }
-    val own = state.domainAt(x, atTrail)
-    // A lower bound moved to `bound` crossed an interval ending at bound - 1 that began at or below the old one;
-    // an upper bound mirrors it. Take the narrowest interval whose confined variables fill it.
-    val ends = if (lower) lo.filter { it <= own.min } else hi.filter { it >= own.max }
-    val candidates = ends.distinct().sortedBy { if (lower) -it else it }
-    for (edge in candidates) {
-        val a = if (lower) edge else bound + 1
-        val b = if (lower) bound - 1 else edge
-        if (a > b) continue
-        val inside = others.indices.filter { lo[it] >= a && hi[it] <= b }
-        if (inside.size.toLong() < b - a + 1) continue
-        val reason = ReasonLiterals()
-        for (k in inside) {
-            reason.add(state.boundLiteral(others[k], true, a, atTrail, atLevel))
-            reason.add(state.boundLiteral(others[k], false, b, atTrail, atLevel))
-        }
-        reason.add(state.boundLiteral(x, lower, if (lower) a else b, atTrail, atLevel))
-        reason.addAll(premises)
-        return reason.literals()
+    if (if (lower) bound == Long.MIN_VALUE else bound == Long.MAX_VALUE) {
+        return fallbackBoundsReason(state, vars, payload, atTrail, atLevel)
     }
-    // The bound came from a Hall interval when it was moved, so one is always found above; every variable's
-    // bounds then still imply it.
+    val fixedEdge = if (lower) bound - 1 else bound + 1
+    val own = state.domainAt(x, atTrail)
+    val ownEdge = if (lower) own.min else own.max
+    val n = vars.size
+    val eligibleVars = IntArray(n)
+    val eligibleEdge = LongArray(n)
+    var eligibleCount = 0
+    for (i in 0 until n) {
+        state.finiteWork.check()
+        val v = vars[i]
+        if (v == x || !present(i)) continue
+        val d = state.domainAt(v, atTrail)
+        if (if (lower) d.max <= fixedEdge else d.min >= fixedEdge) {
+            eligibleVars[eligibleCount] = v
+            eligibleEdge[eligibleCount] = if (lower) d.min else d.max
+            eligibleCount++
+        }
+    }
+    val chosenEdge = findHallEdge(eligibleEdge, eligibleCount, lower, fixedEdge, ownEdge, state.finiteWork)
+        ?: return fallbackBoundsReason(state, vars, payload, atTrail, atLevel)
+    val a = if (lower) chosenEdge else fixedEdge
+    val b = if (lower) fixedEdge else chosenEdge
+    val reason = ReasonLiterals()
+    for (k in 0 until eligibleCount) {
+        state.finiteWork.check()
+        if (if (lower) eligibleEdge[k] >= a else eligibleEdge[k] <= b) {
+            val v = eligibleVars[k]
+            reason.add(state.boundLiteral(v, true, a, atTrail, atLevel))
+            reason.add(state.boundLiteral(v, false, b, atTrail, atLevel))
+        }
+    }
+    reason.add(state.boundLiteral(x, lower, if (lower) a else b, atTrail, atLevel))
+    for (i in 6 until payload.size) reason.add(payload[i])
+    return reason.literals()
+}
+
+// The bound came from a Hall interval when it was moved, so one is normally found above; if not, every
+// variable's bounds still imply it.
+private fun fallbackBoundsReason(
+    state: PropagationState,
+    vars: IntArray,
+    payload: IntArray,
+    atTrail: Int,
+    atLevel: Int,
+): IntArray {
     val out = IntArrayList()
     for (v in vars) {
+        state.finiteWork.check()
         val d = state.domainAt(v, atTrail)
         val bl = state.boundLiteral(v, true, d.min, atTrail, atLevel)
         if (bl != Lit.NONE) out.add(bl)
         val bu = state.boundLiteral(v, false, d.max, atTrail, atLevel)
         if (bu != Lit.NONE) out.add(bu)
     }
-    premises.forEach { out.add(it) }
+    for (i in 6 until payload.size) out.add(payload[i])
     return out.toIntArray()
 }
 
-// An interval with more variables confined to it than values: the bounds conflict's Hall violators.
-private fun overfullInterval(lo: LongArray, hi: LongArray, vars: IntArray): IntArray? {
-    val n = vars.size
-    for (a in lo.distinct()) {
-        for (b in hi.distinct()) {
-            if (b < a) continue
-            val inside = (0 until n).filter { lo[it] >= a && hi[it] <= b }
-            if (inside.size.toLong() > b - a + 1) return IntArray(inside.size) { vars[inside[it]] }
+// A lower bound moved to `bound` crossed an interval ending at `fixedEdge = bound - 1` that began at or below
+// `ownEdge`; an upper bound mirrors it. Sweep eligible endpoints in one pass to find the narrowest interval
+// whose confined variables fill it.
+private fun findHallEdge(
+    eligibleEdge: LongArray,
+    eligibleCount: Int,
+    lower: Boolean,
+    fixedEdge: Long,
+    ownEdge: Long,
+    finiteWork: FinitePropagationWork,
+): Long? {
+    if (eligibleCount == 0) return null
+    val order = argsortBy(eligibleCount) { l, r ->
+        if (lower) eligibleEdge[r].compareTo(eligibleEdge[l]) else eligibleEdge[l].compareTo(eligibleEdge[r])
+    }
+    var idx = 0
+    var checkedOwn = false
+    while (idx < eligibleCount) {
+        finiteWork.check()
+        val edge = eligibleEdge[order[idx]]
+        if (!checkedOwn && (if (lower) edge < ownEdge else edge > ownEdge)) {
+            checkedOwn = true
+            val ownFills = if (lower) fillsSpan(idx, ownEdge, fixedEdge) else fillsSpan(idx, fixedEdge, ownEdge)
+            if (ownFills) return ownEdge
         }
+        if (edge == ownEdge) checkedOwn = true
+        while (idx < eligibleCount && eligibleEdge[order[idx]] == edge) {
+            finiteWork.check()
+            idx++
+        }
+        val a = if (lower) edge else fixedEdge
+        val b = if (lower) fixedEdge else edge
+        if ((if (lower) edge <= ownEdge else edge >= ownEdge) && fillsSpan(idx, a, b)) return edge
+    }
+    if (!checkedOwn) {
+        val ownFills = if (lower) {
+            fillsSpan(eligibleCount, ownEdge, fixedEdge)
+        } else {
+            fillsSpan(eligibleCount, fixedEdge, ownEdge)
+        }
+        if (ownFills) return ownEdge
     }
     return null
+}
+
+private fun fillsSpan(count: Int, lo: Long, hi: Long): Boolean {
+    if (count <= 0 || lo > hi) return false
+    if (lo < 0L && hi > Long.MAX_VALUE + lo) return false
+    return count.toLong() - 1L >= hi - lo
+}
+
+private fun exceedsSpan(count: Int, lo: Long, hi: Long): Boolean {
+    if (count <= 1 || lo > hi) return false
+    if (lo < 0L && hi > Long.MAX_VALUE + lo) return false
+    return count.toLong() - 1L > hi - lo
 }
 
 // Endpoint sentinels and interval capacities must fit signed words in both sweep orientations.
@@ -182,31 +252,69 @@ internal fun computeBoundsAllDifferent(lo: LongArray, hi: LongArray, newLo: Long
         val fixed = LongHashSet()
         return lo.indices.none { lo[it] == hi[it] && !fixed.add(lo[it]) }
     }
+    return runBoundsSweeps(lo, hi, newLo, newHi, vars = null, finiteWork = null) == null
+}
 
-    if (!raiseMins(lo, hi, newLo)) return false
+private fun runBoundsSweeps(
+    lo: LongArray,
+    hi: LongArray,
+    newLo: LongArray,
+    newHi: LongArray,
+    vars: IntArray?,
+    finiteWork: FinitePropagationWork?,
+): IntArray? {
+    val sweep = BoundsSweep(lo.size, vars, finiteWork)
+    val byMin = argsortBy(lo.size) { a, b -> lo[a].compareTo(lo[b]) }
+    val byMax = argsortBy(hi.size) { a, b -> hi[a].compareTo(hi[b]) }
+    val firstConflict = sweep.raiseMins(lo, hi, newLo, byMin, byMax)
+    if (firstConflict != null) return firstConflict
+    val n = lo.size
     val negLo = LongArray(n) { -hi[it] }
     val negHi = LongArray(n) { -lo[it] }
     val negNewLo = negLo.copyOf()
-    if (!raiseMins(negLo, negHi, negNewLo)) return false
+    reverseBoundsOrder(byMax, hi)
+    reverseBoundsOrder(byMin, lo)
+    val secondConflict = sweep.raiseMins(negLo, negHi, negNewLo, byMax, byMin)
+    if (secondConflict != null) return secondConflict
     for (i in 0 until n) newHi[i] = -negNewLo[i]
-    return true
+    return null
 }
 
-private fun raiseMins(lo: LongArray, hi: LongArray, outLo: LongArray): Boolean {
-    val n = lo.size
-    val minsorted = argsortBy(n) { a, b -> lo[a].compareTo(lo[b]) }
-    val maxsorted = argsortBy(n) { a, b -> hi[a].compareTo(hi[b]) }
+// Negation reverses the bound order, but ties must keep their input order for conflict recovery.
+private fun reverseBoundsOrder(order: IntArray, values: LongArray) {
+    order.reverse()
+    var start = 0
+    while (start < order.size) {
+        var end = start + 1
+        while (end < order.size && values[order[end]] == values[order[start]]) end++
+        if (end > start + 1) order.reverse(start, end)
+        start = end
+    }
+}
 
-    // `bounds` holds the distinct interval endpoints (values, Long); `minrank`/`maxrank` index into
-    // it, and `t`/`h` are union-find pointer chains over those indices — all small Ints.
+private class BoundsSweep(n: Int, val vars: IntArray?, val finiteWork: FinitePropagationWork?) {
     val bounds = LongArray(2 * n + 2)
     val minrank = IntArray(n)
     val maxrank = IntArray(n)
+}
+
+private fun BoundsSweep.raiseMins(
+    lo: LongArray,
+    hi: LongArray,
+    outLo: LongArray,
+    minsorted: IntArray,
+    maxsorted: IntArray,
+): IntArray? {
+    val n = lo.size
+
+    // `bounds` holds the distinct interval endpoints (values, Long); `minrank`/`maxrank` index into
+    // it, and `t`/`h` are union-find pointer chains over those indices — all small Ints.
     var nb = 0
     var last = Long.MIN_VALUE
     var i = 0
     var j = 0
     while (i < n || j < n) {
+        finiteWork?.check()
         val nextMin = if (i < n) lo[minsorted[i]] else Long.MAX_VALUE
         val nextMax = if (j < n) hi[maxsorted[j]] + 1 else Long.MAX_VALUE
         val takeMin = nextMin <= nextMax
@@ -233,11 +341,13 @@ private fun raiseMins(lo: LongArray, hi: LongArray, outLo: LongArray): Boolean {
     val d = LongArray(nb + 2)
     val h = IntArray(nb + 2)
     for (k in 1..nb + 1) {
+        finiteWork?.check()
         t[k] = k - 1
         h[k] = k - 1
         d[k] = bounds[k] - bounds[k - 1]
     }
     for (idx in 0 until n) {
+        finiteWork?.check()
         val v = maxsorted[idx]
         val x = minrank[v]
         val y = maxrank[v]
@@ -249,7 +359,13 @@ private fun raiseMins(lo: LongArray, hi: LongArray, outLo: LongArray): Boolean {
             t[z] = jj
         }
         pathset(t, x + 1, z, z)
-        if (d[z] < bounds[z] - bounds[y]) return false
+        if (d[z] < bounds[z] - bounds[y]) {
+            return if (vars == null) {
+                emptyIntArray()
+            } else {
+                recoverOverfullConflict(lo, hi, vars, minsorted, hi[v], finiteWork)
+            }
+        }
         if (h[x] > x) {
             val w = pathmax(h, h[x])
             if (bounds[w] > outLo[v]) outLo[v] = bounds[w]
@@ -260,7 +376,29 @@ private fun raiseMins(lo: LongArray, hi: LongArray, outLo: LongArray): Boolean {
             h[y] = jj - 1
         }
     }
-    return true
+    return null
+}
+
+// Reverse-scans variables sorted by lower bound to recover the narrowest overfull Hall interval ending at `upper`.
+private fun recoverOverfullConflict(
+    lo: LongArray,
+    hi: LongArray,
+    vars: IntArray,
+    minsorted: IntArray,
+    upper: Long,
+    finiteWork: FinitePropagationWork?,
+): IntArray {
+    val n = vars.size
+    val collected = IntArray(n)
+    var count = 0
+    for (k in n - 1 downTo 0) {
+        finiteWork?.check()
+        val u = minsorted[k]
+        if (hi[u] > upper) continue
+        collected[count++] = vars[u]
+        if (exceedsSpan(count, lo[u], upper)) return collected.copyOf(count)
+    }
+    return vars
 }
 
 private fun pathmax(t: IntArray, start: Int): Int {

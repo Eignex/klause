@@ -20,12 +20,14 @@ import com.eignex.klause.util.MIN_NORMAL
 import com.eignex.klause.util.NO_SCALING_MAX_MAGNITUDE
 import com.eignex.klause.util.NO_SCALING_MIN_MAGNITUDE
 import com.eignex.klause.util.UNIT_ROUNDOFF
+import com.eignex.klause.util.isExactDouble
 import com.eignex.klause.util.isPowerOfTwo
 import com.eignex.klause.util.powerOfTwo
 import com.eignex.klause.util.productTail
 import com.eignex.klause.util.roundedBinaryLog
 import com.eignex.klause.util.sumTail
 import com.eignex.util.arrays.argsortBy
+import com.eignex.util.arrays.binarySearchInt
 import com.eignex.util.collections.Bits
 import com.eignex.util.collections.IntArrayDeque
 import com.eignex.util.collections.IntArrayList
@@ -324,9 +326,6 @@ internal object FloatDependentEqualities {
         val extraRhsErr: Double = 0.0,
     )
 
-    private fun isExactLongDouble(value: Long): Boolean =
-        value != Long.MAX_VALUE && value.toDouble().toLong() == value
-
     private fun extractMatrixRow(
         row: MatrixRow,
         origin: Factor?,
@@ -368,10 +367,10 @@ internal object FloatDependentEqualities {
                 val bound = if (unitDiv) row.lower.toDouble() else row.lower.toDouble() / div
                 if (!bound.isFinite()) return null
                 var roundedCoeffs = !unitDiv
-                val roundedBound = !unitDiv || !isExactLongDouble(row.lower)
+                val roundedBound = !unitDiv || !row.lower.isExactDouble()
                 val vals = DoubleArray(n) { k ->
                     val raw = row.coeffs[k]
-                    if (unitDiv && !isExactLongDouble(raw)) roundedCoeffs = true
+                    if (unitDiv && !raw.isExactDouble()) roundedCoeffs = true
                     val v = if (unitDiv) raw.toDouble() else raw.toDouble() / div
                     if (!v.isFinite()) return null
                     v
@@ -466,13 +465,9 @@ internal object FloatDependentEqualities {
                     if (!addContribution(rawRef, constants.exactCoeff(k).toDouble())) return null
                 }
                 is RealConstants -> {
-                    val coeffs = constants.coefficientsAt(k)
-                    val local = constants.localIndex(k)
-                    val start = coeffs.sourceStart(local)
-                    val end = coeffs.sourceStart(local + 1)
-                    for (pos in start until end) {
+                    constants.forEachSource(k) { coefficient ->
                         if ((polls++ and 63) == 0 && scan.poll()) return null
-                        if (!addContribution(rawRef, coeffs.sourceAt(pos))) return null
+                        if (!addContribution(rawRef, coefficient)) return null
                     }
                 }
             }
@@ -691,7 +686,7 @@ internal object FloatDependentEqualities {
                 val pivot = selectMarkowitzPivot() ?: break
                 val p = pivot.first
                 val c = pivot.second
-                val pivIdx = findColumn(rowCols[p], c)
+                val pivIdx = rowCols[p].binarySearchInt(c)
                 val outcome = eliminatePivot(p, c, rowVals[p][pivIdx])
                 if (outcome != 0) return finishOutcome(outcome)
             }
@@ -739,7 +734,7 @@ internal object FloatDependentEqualities {
             val list = colRows[c]
             for (k in 0 until list.size) {
                 val r = list[k]
-                if (rowActive[r] && findColumn(rowCols[r], c) >= 0) return r
+                if (rowActive[r] && rowCols[r].binarySearchInt(c) >= 0) return r
             }
             return -1
         }
@@ -874,7 +869,7 @@ internal object FloatDependentEqualities {
                 if (!rowActive[q] || rowVisited[q] == stamp) continue
                 rowVisited[q] = stamp
                 val qCols = rowCols[q]
-                val posC = findColumn(qCols, c)
+                val posC = qCols.binarySearchInt(c)
                 if (posC < 0) continue
 
                 val qVals = rowVals[q]
@@ -1110,21 +1105,6 @@ internal object FloatDependentEqualities {
                 }
             }
             return 0
-        }
-
-        private fun findColumn(cols: IntArray, target: Int): Int {
-            var lo = 0
-            var hi = cols.size - 1
-            while (lo <= hi) {
-                val mid = (lo + hi) ushr 1
-                val v = cols[mid]
-                when {
-                    v < target -> lo = mid + 1
-                    v > target -> hi = mid - 1
-                    else -> return mid
-                }
-            }
-            return -1
         }
 
         private fun bucketInsert(r: Int, deg: Int) {

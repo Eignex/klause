@@ -72,6 +72,15 @@ internal class LpExactSupport(
     val sides: List<LpExactCitedSide>,
 )
 
+internal fun LpBoundConflict.support(state: LpExactState): LpExactSupport {
+    val row = column - state.model.n
+    return LpExactSupport(
+        state,
+        if (row >= 0) listOf(row to state.model.row(row)) else emptyList(),
+        listOf(lower, upper).map { LpExactCitedSide(it.column, it.upper, it.side, it.witness) },
+    )
+}
+
 // Exact evidence uses original coordinates and minimized objective units.
 internal class CertifiedLpResult(
     val float: FloatLpResult?,
@@ -180,16 +189,7 @@ internal fun certifyBoundConflict(
             if (it == null && !stopped()) observation?.refuse("POLICY_REFUSED")
         }
     }
-    val support = accepted?.let {
-        val row = it.column - state.model.n
-        LpExactSupport(
-            state,
-            if (row >= 0) listOf(row to state.model.row(row)) else emptyList(),
-            listOf(it.lower, it.upper).map { side ->
-                LpExactCitedSide(side.column, side.upper, side.side, side.witness)
-            },
-        )
-    }
+    val support = accepted?.support(state)
     return CertifiedLpResult(
         null, null, null, null, null, false, { null },
         boundConflict = accepted,

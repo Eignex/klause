@@ -5,18 +5,23 @@ import com.eignex.klause.factor.arithmetic.internals.collectHoleAndBoundAntecede
 import com.eignex.klause.factor.table.internals.ElementCache
 import com.eignex.klause.factor.table.internals.ElementConstState
 import com.eignex.klause.ir.IntDomain
+import com.eignex.klause.ir.IntSpan
 import com.eignex.klause.ir.Lit
+import com.eignex.klause.ir.ceilingOrNull
 import com.eignex.klause.ir.forEachValue
+import com.eignex.klause.ir.overlapsRange
 import com.eignex.klause.propagation.IntEvent
 import com.eignex.klause.propagation.PropagationState
 import com.eignex.klause.propagation.Propagator
 import com.eignex.klause.propagation.ReasonLiterals
 import com.eignex.klause.propagation.absenceLiteral
 import com.eignex.klause.propagation.boundLiteral
+import com.eignex.klause.propagation.checkFiniteWork
 import com.eignex.klause.propagation.domainAt
 import com.eignex.klause.propagation.excludeIntValues
 import com.eignex.klause.propagation.inDomainAt
 import com.eignex.klause.propagation.lazyReason
+import com.eignex.klause.util.partitionPoint
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntHashSet
 import com.eignex.util.collections.LongArrayList
@@ -203,38 +208,23 @@ internal class ElementPropagator(
                 ?: ElementConstState(state, idx, result, arr, indexOffset).also { state.refPayload[factorId] = it }
             return st.propagate(state)
         }
-        val cache = (state.refPayload[factorId] as? ElementCache)
-            ?: ElementCache(arr).also { state.refPayload[factorId] = it }
-        val changed = if (cache.indexDomain == null) {
+        // Draining a wake consumes its delta even on interruption. Only publish a completed scan.
+        val previous = state.refPayload.set(factorId, null) as? ElementCache
+        val idxDom = state.intDomains[idx]
+        val cache = previous?.takeIf { it.indexDomain === idxDom } ?: ElementCache(idxDom)
+        if (cache.resultDomain !== state.intDomains[result]) {
             state.clearIntEventDirtyVars(factorId)
-            true
-        } else {
-            val idxDom = state.intDomains[idx]
-            state.anyIntEventDirtyVar(factorId) { vid -> isDirtyVarLive(state, cache, idxDom, vid) }
+        } else if (!cache.hasChangedCell(state, factorId)) {
+            state.refPayload[factorId] = cache
+            return true
         }
-        if (!changed) return true
         if (!elementPropagateVarArray(state, cache)) return false
-        cache.indexDomain = state.intDomains[idx]
-        cache.resultDomain = state.intDomains[result]
-        for (pos in arr.indices) cache.cellDomains[pos] = state.intDomains[arr[pos].toInt()]
-        return true
-    }
-
-    private fun isDirtyVarLive(
-        state: PropagationState,
-        cache: ElementCache,
-        idxDom: IntDomain,
-        vid: Int,
-    ): Boolean {
-        if (vid == idx) return cache.indexDomain !== idxDom
-        if (vid == result) return cache.resultDomain !== state.intDomains[vid]
-        var pos = cache.firstPosition(vid)
-        if (pos < 0 || cache.cellDomains[pos] === state.intDomains[vid]) return false
-        while (pos >= 0) {
-            if (indexOffset + pos.toLong() in idxDom) return true
-            pos = cache.cellNextPos[pos]
+        // An index deduction can also change an aliased cell. Rebuild on the resulting wake.
+        if (state.intDomains[idx] === idxDom) {
+            cache.resultDomain = state.intDomains[result]
+            state.refPayload[factorId] = cache
         }
-        return false
+        return true
     }
 
     // A tag, then `count` values as two words each, high first.
@@ -311,10 +301,13 @@ internal class ElementPropagator(
         var minCellMin = Long.MAX_VALUE
         var maxCellMax = Long.MIN_VALUE
         forEachLivePosition(idxDom) { pos ->
-            val cellDom = state.intDomains[arr[pos].toInt()]
-            if (!elementDomainsIntersect(cellDom, resultDom)) {
+            state.checkFiniteWork()
+            val cell = arr[pos].toInt()
+            val cellDom = state.intDomains[cell]
+            if (!elementDomainsIntersect(cellDom, resultDom, state)) {
                 toExclude.add(pos)
             } else {
+                cache.cellDomains.put(cell, cellDom)
                 positions.add(pos)
                 if (cellDom.min < minCellMin) minCellMin = cellDom.min
                 if (cellDom.max > maxCellMax) maxCellMax = cellDom.max
@@ -322,6 +315,7 @@ internal class ElementPropagator(
         }
         if (toExclude.size > 0) {
             for (i in 0 until toExclude.size) {
+                state.checkFiniteWork()
                 val cell = arr[toExclude[i]].toInt()
                 val excluded = deduce(
                     state,
@@ -330,10 +324,11 @@ internal class ElementPropagator(
                 ) { ant -> state.excludeIntValue(idx, indexOffset + toExclude[i].toLong(), ant) }
                 if (!excluded) return false
             }
-            if (cache.firstPosition(idx) >= 0 || idx == result) {
+            if (cache.cellDomains.containsKey(idx) || idx == result) {
                 minCellMin = Long.MAX_VALUE
                 maxCellMax = Long.MIN_VALUE
                 for (k in 0 until positions.size) {
+                    state.checkFiniteWork()
                     val cellDom = state.intDomains[arr[positions[k]].toInt()]
                     if (cellDom.min < minCellMin) minCellMin = cellDom.min
                     if (cellDom.max > maxCellMax) maxCellMax = cellDom.max
@@ -356,35 +351,106 @@ internal class ElementPropagator(
         val d = state.intDomains[idx]
         if (d.min == d.max) {
             val pos = d.min - indexOffset
-            if (pos in 0 until len && !filterSelectedCell(state, d.min, arr[pos.toInt()].toInt())) {
-                return false
-            }
+            val cell = arr[pos.toInt()].toInt()
+            if (!filterSelectedCell(state, d.min, cell)) return false
+            cache.cellDomains.put(cell, state.intDomains[cell])
         }
         return true
     }
 
     private fun filterResultHoles(state: PropagationState, positions: IntArrayList): Boolean {
         val tightenedRes = state.intDomains[result]
+        // A wide result gets bounds filtering until it narrows enough to enumerate.
+        val span = tightenedRes.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) ?: return true
         for (k in 0 until positions.size) {
+            state.checkFiniteWork()
             val cellDom = state.intDomains[arr[positions[k]].toInt()]
             if (cellDom.holeCount == 0L && cellDom.min <= tightenedRes.min && cellDom.max >= tightenedRes.max) {
                 return true
             }
         }
-        var resExclude: LongArrayList? = null
-        // Skipping a domain past the walk cap is sound: the scan resumes once it narrows, and leaves are singletons.
-        tightenedRes.spanOrNull(DEFAULT_DOMAIN_WALK_CAP)?.forEachValue { rv ->
-            for (k in 0 until positions.size) {
-                if (rv in state.intDomains[arr[positions[k]].toInt()]) return@forEachValue
-            }
-            (resExclude ?: state.elementExclusions().also { resExclude = it }).add(rv)
+        // Index by result ordinal: two adjacent candidates can be a whole signed word apart.
+        val pending = PendingResults(state, span, tightenedRes.holeCount == 0L)
+        for (k in 0 until positions.size) {
+            state.checkFiniteWork()
+            pending.cover(state.intDomains[arr[positions[k]].toInt()])
+            if (pending.empty) return true
         }
-        val ex = resExclude ?: return true
+        val ex = state.elementExclusions()
+        pending.collect(ex)
         return deduce(
             state,
             payload = { packed(REASON_RESULT_HOLES, ex.size) { ex[it] } },
             own = { addAll(ownDomain(state, result)) },
         ) { ant -> state.excludeIntValues(result, ex.toLongArray(), ant) }
+    }
+
+    // Each covered ordinal points forward to the next candidate. Compress jumps across overlapping
+    // cells, and skip gaps in a sparse cell by seeking directly to its next present value.
+    private class PendingResults(
+        private val state: PropagationState,
+        span: IntSpan,
+        private val contiguous: Boolean,
+    ) {
+        private val values = LongArray(span.size)
+        private val next = IntArray(span.size + 1)
+        private var remaining = span.size
+        val empty: Boolean get() = remaining == 0
+
+        init {
+            var i = 0
+            span.forEachValue {
+                state.checkFiniteWork()
+                values[i] = it
+                next[i] = i
+                i++
+            }
+            next[i] = i
+        }
+
+        private fun pendingFrom(start: Int): Int {
+            var i = start
+            while (next[i] != i) {
+                state.checkFiniteWork()
+                next[i] = next[next[i]]
+                i = next[i]
+            }
+            return i
+        }
+
+        private fun atLeast(value: Long): Int = when {
+            value <= values.first() -> 0
+            value > values.last() -> values.size
+            contiguous -> (value - values.first()).toInt()
+            else -> partitionPoint(0, values.size) {
+                state.checkFiniteWork()
+                values[it] < value
+            }
+        }
+
+        fun cover(cell: IntDomain) {
+            var i = pendingFrom(atLeast(cell.min))
+            while (i < values.size && values[i] <= cell.max) {
+                state.checkFiniteWork()
+                val support = cell.ceilingOrNull(values[i]) ?: return
+                if (support == values[i]) {
+                    remaining--
+                    next[i] = pendingFrom(i + 1)
+                    i = next[i]
+                } else {
+                    i = pendingFrom(atLeast(support))
+                }
+            }
+        }
+
+        fun collect(out: LongArrayList) {
+            var i = pendingFrom(0)
+            while (i < values.size) {
+                state.checkFiniteWork()
+                out.add(values[i])
+                i = pendingFrom(i + 1)
+            }
+        }
     }
 
     private fun filterSelectedCell(state: PropagationState, idxVal: Long, sel: Int): Boolean {
@@ -399,6 +465,7 @@ internal class ElementPropagator(
         if (resD.holeCount == 0L) return true
         var selExclude: LongArrayList? = null
         state.intDomains[sel].spanOrNull(DEFAULT_DOMAIN_WALK_CAP)?.forEachValue { v ->
+            state.checkFiniteWork()
             if (v !in resD) (selExclude ?: state.elementExclusions().also { selExclude = it }).add(v)
         }
         val ex = selExclude ?: return true
@@ -420,13 +487,21 @@ internal class ElementPropagator(
     }
 }
 
-internal fun elementDomainsIntersect(a: IntDomain, b: IntDomain): Boolean {
+internal fun elementDomainsIntersect(a: IntDomain, b: IntDomain, state: PropagationState? = null): Boolean {
     if (a.max < b.min || b.max < a.min) return false
+    if (a.min == b.min || a.max == b.max) return true
+    val earlier = if (a.min < b.min) a else b
+    val later = if (a.min < b.min) b else a
+    if (earlier.holeCount == 0L) return true
     // Past the walk cap, overlapping bounds count as an intersection: it can only leave an index unpruned.
     val left = a.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) ?: return true
     val right = b.spanOrNull(DEFAULT_DOMAIN_WALK_CAP) ?: return true
+    if (later.holeCount == 0L) return earlier.overlapsRange(later.min, later.max)
     val smaller = if (left.size <= right.size) left else right
     val larger = if (left.size <= right.size) b else a
-    smaller.forEachValue { if (it in larger) return true }
+    smaller.forEachValue {
+        state?.checkFiniteWork()
+        if (it in larger) return true
+    }
     return false
 }

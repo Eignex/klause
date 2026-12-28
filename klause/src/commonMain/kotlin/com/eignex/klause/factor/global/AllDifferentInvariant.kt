@@ -1,12 +1,12 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.CountedInvariant
+import com.eignex.klause.factor.global.internals.ReginAugmentScratch
 import com.eignex.klause.factor.global.internals.countPresentOccurrences
 import com.eignex.klause.factor.global.internals.proposeRandomSwaps
 import com.eignex.klause.factor.global.internals.reginTryAugment
 import com.eignex.klause.factor.violationChange
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.klause.localsearch.ValueSample
@@ -24,7 +24,7 @@ internal class AllDifferentInvariant(
     private val exceptValues: LongHashSet,
     private val occurrencesByVar: IntIntMap,
     private val presentInvFn: (LocalSearchState, Int) -> Boolean,
-) : Invariant {
+) : CountedInvariant() {
     // The swap limit makes the first occurrence order significant.
     private val swapHolders = if (occurrencesByVar.size == vars.size) vars else vars.distinct().toIntArray()
 
@@ -37,50 +37,44 @@ internal class AllDifferentInvariant(
             if (value in exceptValues) continue
             if (counts.addTo(value, 1) >= 2) excess++
         }
-        state.refPayload[factorId] = AllDifferentState(counts, excess)
+        state.intPayload[factorId] = excess
+        state.refPayload[factorId] = counts
     }
 
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean {
-        val s = state.refPayload[factorId] as AllDifferentState
-        return s.excess > 0
-    }
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        compressViolation((state.refPayload[factorId] as AllDifferentState).excess.toLong(), state.violationSoftCap)
+    private fun countsOf(state: LocalSearchState, factorId: Int) = state.refPayload[factorId] as MutableLongIntMap
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
-        val s = state.refPayload[factorId] as AllDifferentState
+        val counts = countsOf(state, factorId)
         val old = state.assignment.intValue(intVar)
         if (old == newValue) return 0
         val n = presentOccurrences(state, intVar)
         if (n == 0) return 0
         var rawDelta = 0
         if (old !in exceptValues) {
-            val oldCount = s.counts.getOrDefault(old, 0)
+            val oldCount = counts.getOrDefault(old, 0)
             rawDelta += excessOf(oldCount - n) - excessOf(oldCount)
         }
         if (newValue !in exceptValues) {
-            val newCount = s.counts.getOrDefault(newValue, 0)
+            val newCount = counts.getOrDefault(newValue, 0)
             rawDelta += excessOf(newCount + n) - excessOf(newCount)
         }
-        return state.violationChange(before = s.excess.toLong(), after = (s.excess + rawDelta).toLong())
+        val excess = state.intPayload[factorId]
+        return state.violationChange(before = excess.toLong(), after = (excess + rawDelta).toLong())
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val s = state.refPayload[factorId] as AllDifferentState
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        val counts = countsOf(state, factorId)
         val cur = state.assignment.intValue(intVar)
-        if (cur == oldValue) return 0
+        if (cur == oldValue) return
         val n = presentOccurrences(state, intVar)
-        if (n == 0) return 0
-        val before = s.excess
-        if (oldValue !in exceptValues) s.excess += adjustExcess(s.counts, oldValue, -n)
-        if (cur !in exceptValues) s.excess += adjustExcess(s.counts, cur, n)
-        return state.violationChange(before = before.toLong(), after = s.excess.toLong())
+        if (n == 0) return
+        if (oldValue !in exceptValues) state.intPayload[factorId] += adjustExcess(counts, oldValue, -n)
+        if (cur !in exceptValues) state.intPayload[factorId] += adjustExcess(counts, cur, n)
     }
 
     override fun deltaIfBoolFlipped(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
         if (presents.isEmpty()) return 0
-        val s = state.refPayload[factorId] as AllDifferentState
+        val counts = countsOf(state, factorId)
         val touchedVal = LongArrayList()
         val touchedDelta = IntArrayList()
         for (i in presents.indices) {
@@ -93,25 +87,21 @@ internal class AllDifferentInvariant(
             touchedDelta.add(delta)
         }
         var excessDelta = 0
-        val snapshot = s.counts
-        for (k in 0 until touchedVal.size) excessDelta += adjustExcess(snapshot, touchedVal[k], touchedDelta[k])
-        for (k in touchedVal.size - 1 downTo 0) adjustExcess(snapshot, touchedVal[k], -touchedDelta[k])
-        return state.violationChange(before = s.excess.toLong(), after = (s.excess + excessDelta).toLong())
+        for (k in 0 until touchedVal.size) excessDelta += adjustExcess(counts, touchedVal[k], touchedDelta[k])
+        for (k in touchedVal.size - 1 downTo 0) adjustExcess(counts, touchedVal[k], -touchedDelta[k])
+        val excess = state.intPayload[factorId]
+        return state.violationChange(before = excess.toLong(), after = (excess + excessDelta).toLong())
     }
 
-    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
-        if (presents.isEmpty()) return 0
-        val s = state.refPayload[factorId] as AllDifferentState
-        val before = s.excess
+    override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
+        if (presents.isEmpty()) return
+        val counts = countsOf(state, factorId)
         for (i in presents.indices) {
             if (Lit.variable(presents[i]) != boolVar) continue
             val value = state.assignment.intValue(vars[i])
             if (value in exceptValues) continue
-            val nowP = presentInvFn(state, i)
-            val delta = if (nowP) +1 else -1
-            s.excess += adjustExcess(s.counts, value, delta)
+            state.intPayload[factorId] += adjustExcess(counts, value, if (presentInvFn(state, i)) +1 else -1)
         }
-        return state.violationChange(before = before.toLong(), after = s.excess.toLong())
     }
 
     override val providesImplicitNeighbourhood: Boolean get() = true
@@ -190,10 +180,9 @@ internal class AllDifferentInvariant(
         }
         val matchVar = IntArray(m) { -1 }
         val matchVal = IntArray(values.size) { -1 }
-        val visited = BooleanArray(values.size)
+        val scratch = ReginAugmentScratch(m, values.size)
         for (k in 0 until m) {
-            visited.fill(false)
-            reginTryAugment(k, valuesPerVar, matchVar, matchVal, visited)
+            reginTryAugment(k, valuesPerVar, matchVar, matchVal, scratch, scratch.nextStamp())
         }
         for (k in 0 until m) {
             val v = freeVars[k]
@@ -219,12 +208,12 @@ internal class AllDifferentInvariant(
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
-        val s = state.refPayload[factorId] as AllDifferentState
-        if (s.excess == 0) return
+        if (!isViolated(state, factorId)) return
+        val counts = countsOf(state, factorId)
         // Collect the duplicated values and scan them value-ascending, so the reservoir pick draws
         // from the rng in a stable order (the count map's iteration order is unspecified).
         val dupValues = LongArrayList()
-        s.counts.forEach { v, count -> if (count > 1) dupValues.add(v) }
+        counts.forEach { v, count -> if (count > 1) dupValues.add(v) }
         if (dupValues.isEmpty()) return
         dupValues.sort()
         var value = 0L
@@ -246,14 +235,14 @@ internal class AllDifferentInvariant(
         val d = state.rootDomains[occupant]
         val targets = ValueSample(ALL_DIFFERENT_REPAIR_TARGETS, state.rng)
         d.forEachCandidate(state) { target ->
-            if (target != value && s.counts.getOrDefault(target, 0) == 0) targets.offer(target)
+            if (target != value && counts.getOrDefault(target, 0) == 0) targets.offer(target)
         }
         if (targets.propose(state, occupant, sink)) return
         var swapsAdded = 0
         for (holder in swapHolders) {
             if (swapsAdded >= ALL_DIFFERENT_MAX_REPAIR_SWAPS) break
             val wLong = state.assignment.intValue(holder)
-            if (wLong == value || wLong !in d || s.counts.getOrDefault(wLong, 0) != 1) continue
+            if (wLong == value || wLong !in d || counts.getOrDefault(wLong, 0) != 1) continue
             if (holder == occupant) continue
             val hd = state.rootDomains[holder]
             if (value !in hd) continue
@@ -326,5 +315,3 @@ internal class AllDifferentInvariant(
         val NO_EXCEPT = LongHashSet()
     }
 }
-
-internal class AllDifferentState(val counts: MutableLongIntMap, var excess: Int)

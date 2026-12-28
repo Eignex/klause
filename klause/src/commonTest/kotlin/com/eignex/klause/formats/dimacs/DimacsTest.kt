@@ -72,6 +72,7 @@ class DimacsTest {
     @Test
     fun `a header whose clause count differs from the body should be rejected`() {
         assertFailsWith<DimacsFormatException> { Dimacs.parse("p cnf 2 2\n1 0\n") }
+        Dimacs.parse("p cnf 2 1\n1 0\n")
     }
 
     @Test
@@ -216,6 +217,7 @@ class DimacsTest {
     @Test
     fun `wcnf should validate the declared clause count`() {
         assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 1 2 10\n1 1 0\n") }
+        Dimacs.parseWcnf("p wcnf 1 1 10\n1 1 0\n")
     }
 
     @Test
@@ -256,11 +258,13 @@ class DimacsTest {
         assertFailsWith<DimacsFormatException> {
             Dimacs.parseWcnf("4611686018427387904 0\n4611686018427387904 0\n")
         }
+        Dimacs.parseWcnf("4611686018427387904 0\n4611686018427387903 0\n")
     }
 
     @Test
     fun `headerless wcnf should reject a literal whose magnitude exceeds the index range`() {
         assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("1 -2147483648 0\n") }
+        Dimacs.parseWcnf("1 -1 0\n")
     }
 
     @Test
@@ -274,16 +278,19 @@ class DimacsTest {
     @Test
     fun `old wcnf should reject a literal beyond the declared variable count`() {
         assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 2 1 10\n10 1 3 0\n") }
+        Dimacs.parseWcnf("p wcnf 2 1 10\n10 1 2 0\n")
     }
 
     @Test
     fun `a negative wcnf weight should be rejected`() {
         assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 1 1 10\n-1 1 0\n") }
+        Dimacs.parseWcnf("p wcnf 1 1 10\n1 1 0\n")
     }
 
     @Test
     fun `a non-positive wcnf top should be rejected`() {
         assertFailsWith<DimacsFormatException> { Dimacs.parseWcnf("p wcnf 1 0 0\n") }
+        Dimacs.parseWcnf("p wcnf 1 0 1\n")
     }
 
     @Test

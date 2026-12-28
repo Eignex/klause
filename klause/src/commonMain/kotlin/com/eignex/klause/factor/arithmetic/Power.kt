@@ -7,6 +7,7 @@ import com.eignex.klause.ir.RealVars
 import com.eignex.klause.ir.SourceIntId
 import com.eignex.klause.ir.SourceRealId
 import com.eignex.klause.ir.StructuralKey
+import com.eignex.klause.ir.Term
 import com.eignex.klause.ir.VarList
 import com.eignex.klause.ir.VarRemap
 
@@ -69,4 +70,10 @@ class Power(
         is Coordinate.Integer -> Coordinate.Integer(SourceIntId(mapping.int(id.index)))
         is Coordinate.Real -> Coordinate.Real(SourceRealId(mapping.real(id.index)))
     }
+}
+
+// The term reference that names this coordinate in a mixed row.
+internal fun Power.Coordinate.reference(): Int = when (this) {
+    is Power.Coordinate.Integer -> Term.ofIntVar(id.index)
+    is Power.Coordinate.Real -> Term.ofRealVar(id.index)
 }

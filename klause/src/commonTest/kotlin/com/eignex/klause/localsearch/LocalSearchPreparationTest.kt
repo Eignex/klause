@@ -97,19 +97,16 @@ class LocalSearchPreparationTest {
                 override val boolVars: IntArray get() = variables.boolVars
                 override val intVars: IntArray get() = variables.ints
 
-                override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int): Int {
+                override fun applyBoolFlip(state: LocalSearchState, factorId: Int, boolVar: Int) {
                     updates++
-                    return 0
                 }
 
-                override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
+                override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
                     updates++
-                    return 0
                 }
 
-                override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double): Int {
+                override fun applyRealSet(state: LocalSearchState, factorId: Int, realVar: Int, oldValue: Double) {
                     updates++
-                    return 0
                 }
             }
             val problem = realProblem(

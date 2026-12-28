@@ -87,8 +87,8 @@ private fun rebuildReginMatching(
     }
     // One Hopcroft-Karp pass (O(|E|·√n)) instead of per-variable augmenting searches, which dominate a cold
     // build at the root bake.
-    if (!reginHopcroftKarp(n, valuesPerVar, matchVar, matchVal, IntArray(n), IntArray(n))) {
-        return reginHallViolator(valuesPerVar, matchVar, matchVal, vars)
+    if (!reginHopcroftKarp(n, valuesPerVar, matchVar, matchVal, IntArray(n), IntArray(n), state)) {
+        return reginHallViolator(valuesPerVar, matchVar, matchVal, vars, state)
     }
     for (i in 0 until n) inc.matchVar[i] = matchVar[i]
     for (j in 0 until cap) inc.matchVal[j] = matchVal[j]

@@ -35,7 +35,7 @@ class XorHashFamily(
         require(m >= 0) { "m must be non-negative, was $m" }
         if (m == 0 || samplingSet.isEmpty()) return emptyList()
         val hashes = ArrayList<Xor>(m)
-        repeat(m) { hashes.add(drawOne()) }
+        repeat(m) { hashes.add(checkNotNull(drawNext(ExecutionControl.Never))) }
         return hashes
     }
 
@@ -51,15 +51,6 @@ class XorHashFamily(
             val parity = if (rng.nextBoolean()) 1 else 0
             Xor(chosen.toIntArray(), parity)
         }
-    }
-
-    private fun drawOne(): Xor {
-        val chosen = IntArrayList(samplingSet.size / 2 + 1)
-        for (v in samplingSet) {
-            if (rng.nextBoolean()) chosen.add(Lit.make(v, positive = true))
-        }
-        val parity = if (rng.nextBoolean()) 1 else 0
-        return Xor(chosen.toIntArray(), parity)
     }
 }
 

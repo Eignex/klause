@@ -1,13 +1,12 @@
 package com.eignex.klause.factor.global
 
-import com.eignex.klause.factor.compressViolation
+import com.eignex.klause.factor.CountedInvariant
 import com.eignex.klause.factor.violationChange
-import com.eignex.klause.localsearch.Invariant
 import com.eignex.klause.localsearch.LocalSearchState
 import com.eignex.klause.localsearch.MoveSink
 import com.eignex.util.collections.IntArrayList
 
-internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) : Invariant {
+internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) : CountedInvariant() {
     // Repeated coordinates within one tuple must update that row only once.
     private val rowsByVariable: Map<Int, IntArray> = run {
         val rows = HashMap<Int, IntArrayList>()
@@ -23,16 +22,9 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
     override fun initialize(state: LocalSearchState, factorId: Int) {
         val counts = HashMap<TupleValues, Int>()
         val keys = Array(tuples.size) { key(state, it) }
-        val payload = TupleState(keys, counts)
-        for (tuple in keys) payload.excess += adjust(counts, tuple, 1)
-        state.refPayload[factorId] = payload
+        state.intPayload[factorId] = keys.sumOf { adjust(counts, it, 1) }
+        state.refPayload[factorId] = TupleState(keys, counts)
     }
-
-    override fun isViolated(state: LocalSearchState, factorId: Int): Boolean =
-        (state.refPayload[factorId] as TupleState).excess != 0
-
-    override fun violationDegree(state: LocalSearchState, factorId: Int): Int =
-        compressViolation((state.refPayload[factorId] as TupleState).excess.toLong(), state.violationSoftCap)
 
     override fun deltaIfIntSet(state: LocalSearchState, factorId: Int, intVar: Int, newValue: Long): Int {
         val rows = rowsByVariable[intVar] ?: return 0
@@ -44,24 +36,24 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
         for (replacement in replacements) delta += adjust(payload.counts, replacement, 1)
         for (replacement in replacements) adjust(payload.counts, replacement, -1)
         for (row in rows) adjust(payload.counts, payload.keys[row], 1)
-        return state.violationChange(before = payload.excess.toLong(), after = (payload.excess + delta).toLong())
+        val excess = state.intPayload[factorId]
+        return state.violationChange(before = excess.toLong(), after = (excess + delta).toLong())
     }
 
-    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long): Int {
-        val rows = rowsByVariable[intVar] ?: return 0
+    override fun applyIntSet(state: LocalSearchState, factorId: Int, intVar: Int, oldValue: Long) {
+        val rows = rowsByVariable[intVar] ?: return
         val payload = state.refPayload[factorId] as TupleState
-        for (row in rows) payload.excess += adjust(payload.counts, payload.keys[row], -1)
+        for (row in rows) state.intPayload[factorId] += adjust(payload.counts, payload.keys[row], -1)
         for (row in rows) {
             val replacement = key(state, row)
             payload.keys[row] = replacement
-            payload.excess += adjust(payload.counts, replacement, 1)
+            state.intPayload[factorId] += adjust(payload.counts, replacement, 1)
         }
-        return 0
     }
 
     override fun proposeRepairMoves(state: LocalSearchState, factorId: Int, sink: MoveSink) {
+        if (!isViolated(state, factorId)) return
         val payload = state.refPayload[factorId] as TupleState
-        if (payload.excess == 0) return
         val start = state.rng.nextInt(tuples.size)
         for (offset in tuples.indices) {
             val row = (start + offset) % tuples.size
@@ -98,9 +90,5 @@ internal class AllDifferentTuplesInvariant(private val tuples: List<IntArray>) :
         return maxOf(0, after - 1) - maxOf(0, before - 1)
     }
 
-    private class TupleState(
-        val keys: Array<TupleValues>,
-        val counts: MutableMap<TupleValues, Int>,
-        var excess: Int = 0,
-    )
+    private class TupleState(val keys: Array<TupleValues>, val counts: MutableMap<TupleValues, Int>)
 }

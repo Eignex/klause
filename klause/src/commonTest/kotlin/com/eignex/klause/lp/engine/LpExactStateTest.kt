@@ -607,27 +607,27 @@ class LpExactStateTest {
         assertEquals(listOf(0), visitedObj)
     }
 
-    @Test
-    fun `checkChangedBounds tracks pure row appends and declines incompatible layout edits`() {
+    // The state before any edit, and the trail after one bound, one unscoped row and one bound on its logical.
+    private fun trailWithAppendedRow(): Pair<LpExactState, LpBoundTrail> {
         val one = ExactLpNumber.of(1L)
-        val source = exactModel(List(10) { exactColumn(0L, 10L) })
-        val trail = LpBoundTrail(source)
+        val trail = LpBoundTrail(exactModel(List(10) { exactColumn(0L, 10L) }))
         val root = trail.state
 
         assertTrue(trail.push())
         assertTrue(trail.assertBound(1, false, ExactLpSide(one), 1L))
         assertTrue(trail.append(LpScopedRow(10L, listOf(0 to one), one, exactColumn()), scoped = false))
         assertTrue(trail.assertBound(10, true, ExactLpSide(ExactLpNumber.of(5L)), 2L))
+        return root to trail
+    }
+
+    @Test
+    fun `checkChangedBounds tracks pure row appends`() {
+        val one = ExactLpNumber.of(1L)
+        val (root, trail) = trailWithAppendedRow()
         val afterAppend = trail.state
 
         val visited = ArrayList<Int>()
-        assertEquals(
-            true,
-            afterAppend.checkChangedBounds(root) {
-                visited.add(it)
-                true
-            },
-        )
+        assertEquals(true, afterAppend.checkChangedBounds(root) { visited.add(it) })
         assertEquals(setOf(1, 10), visited.toSet())
         assertEquals(visited.size, visited.toSet().size)
 
@@ -636,48 +636,47 @@ class LpExactStateTest {
         assertTrue(trail.append(LpScopedRow(11L, listOf(1 to one), one, exactColumn()), scoped = false))
         val afterTwoAppends = trail.state
         val visitedMany = ArrayList<Int>()
-        assertEquals(
-            true,
-            afterTwoAppends.checkChangedBounds(root) {
-                visitedMany.add(it)
-                true
-            },
-        )
+        assertEquals(true, afterTwoAppends.checkChangedBounds(root) { visitedMany.add(it) })
         assertEquals(setOf(1, 2, 10, 11), visitedMany.toSet())
         assertEquals(visitedMany.size, visitedMany.toSet().size)
+    }
 
-        // Reverse order (more columns -> fewer columns) must fall back.
-        assertNull(root.checkChangedBounds(afterAppend) { true })
-
-        // Sibling trail forked from root with a different appended row must fall back.
+    @Test
+    fun `checkChangedBounds declines incompatible layout edits`() {
+        val one = ExactLpNumber.of(1L)
+        val (root, appendedTrail) = trailWithAppendedRow()
+        val afterAppend = appendedTrail.state
         val fork = LpBoundTrail(root)
         assertTrue(fork.append(LpScopedRow(10L, listOf(2 to one), one, exactColumn(0L, 2L)), scoped = false))
-        assertNull(afterAppend.checkChangedBounds(fork.state) { true })
-        assertNull(fork.state.checkChangedBounds(afterAppend) { true })
-
-        // Column append, scoped row deactivation on pop, recenter, and compact must fall back.
         val withCol = LpBoundTrail(afterAppend)
         assertTrue(withCol.append(listOf(LpStructuralColumn(exactColumn())), emptyList(), scoped = false))
-        assertNull(withCol.state.checkChangedBounds(afterAppend) { true })
-
         val scopedRowTrail = LpBoundTrail(root)
         assertTrue(scopedRowTrail.push())
         assertTrue(scopedRowTrail.append(LpScopedRow(11L, listOf(0 to one), one, exactColumn()), scoped = true))
         val withScoped = scopedRowTrail.state
         assertTrue(scopedRowTrail.pop(0))
-        assertNull(scopedRowTrail.state.checkChangedBounds(root) { true })
-        assertNull(scopedRowTrail.state.checkChangedBounds(withScoped) { true })
-
         val recentered = LpBoundTrail(root)
         assertTrue(recentered.recenter(List(10) { if (it == 0) one else ExactLpNumber.of(0L) }))
-        assertNull(recentered.state.checkChangedBounds(root) { true })
+        val deactivatedTrail = LpBoundTrail(afterAppend)
+        assertTrue(deactivatedTrail.pop(0))
+        assertTrue(deactivatedTrail.deactivate(10L))
+        val deactivated = deactivatedTrail.state
+        assertTrue(deactivatedTrail.compact())
+        val edits = listOf(
+            Triple("fewer columns than its base", root, afterAppend),
+            Triple("base with another appended row", afterAppend, fork.state),
+            Triple("another appended row than its base", fork.state, afterAppend),
+            Triple("appended column", withCol.state, afterAppend),
+            Triple("popped scoped row against the root", scopedRowTrail.state, root),
+            Triple("popped scoped row against its scope", scopedRowTrail.state, withScoped),
+            Triple("recentered columns", recentered.state, root),
+            Triple("deactivated row", deactivated, afterAppend),
+            Triple("compacted rows", deactivatedTrail.state, afterAppend),
+        )
 
-        val deactivated = LpBoundTrail(afterAppend)
-        assertTrue(deactivated.pop(0))
-        assertTrue(deactivated.deactivate(10L))
-        assertNull(deactivated.state.checkChangedBounds(afterAppend) { true })
-        assertTrue(deactivated.compact())
-        assertNull(deactivated.state.checkChangedBounds(afterAppend) { true })
+        for ((edit, state, base) in edits) {
+            assertNull(state.checkChangedBounds(base) { true }, edit)
+        }
     }
 
     @Test

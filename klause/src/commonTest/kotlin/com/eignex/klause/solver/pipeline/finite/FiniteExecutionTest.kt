@@ -79,7 +79,7 @@ class FiniteExecutionTest {
                     else executor.solve().finitePortfolioVerdict()
                 }
 
-            assertEquals(FiniteExecutionVerdict.UNSAT, verdict, "optimize=$optimize")
+            assertEquals(FiniteSolveVerdict.UNSAT, verdict, "optimize=$optimize")
         }
     }
 

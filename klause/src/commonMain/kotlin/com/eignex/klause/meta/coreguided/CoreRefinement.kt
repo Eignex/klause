@@ -268,15 +268,16 @@ internal object CoreRefinement {
         for (i in 0 until remLen) out[confirmed.size + i] = remaining[i]
         return out
     }
+}
 
-    private fun softAssumptionsOf(softLiterals: IntArray): Assumptions {
-        val keys = softLiterals.sortedArray()
-        val values = BooleanArray(keys.size)
-        for (index in keys.indices) {
-            val literal = keys[index]
-            keys[index] = Lit.variable(literal)
-            values[index] = !Lit.isPositive(literal)
-        }
-        return Assumptions(keys, values, emptyIntArray(), emptyLongArray())
+// Pins every soft literal to false.
+internal fun softAssumptionsOf(softLiterals: IntArray): Assumptions {
+    val keys = softLiterals.sortedArray()
+    val values = BooleanArray(keys.size)
+    for (index in keys.indices) {
+        val literal = keys[index]
+        keys[index] = Lit.variable(literal)
+        values[index] = !Lit.isPositive(literal)
     }
+    return Assumptions(keys, values, emptyIntArray(), emptyLongArray())
 }

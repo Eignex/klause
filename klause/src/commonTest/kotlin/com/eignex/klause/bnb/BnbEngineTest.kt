@@ -3,6 +3,7 @@ package com.eignex.klause.bnb
 import com.eignex.klause.backtrack.BacktrackParams
 import com.eignex.klause.backtrack.BacktrackSolver
 import com.eignex.klause.backtrack.ResumableMinimize
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.evidence.premise
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.formats.mps.Mps
@@ -61,7 +62,6 @@ import com.eignex.klause.solver.source.prepareSource
 import com.eignex.klause.solver.validation.FiniteSourceAcceptance
 import com.eignex.klause.stats.LpRoute
 import com.eignex.klause.stats.SolveStatsSink
-import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
 import kotlin.math.abs
@@ -648,8 +648,8 @@ class BnbEngineTest {
     }
 
     @Test
-    fun `model cut separator preserves negative tiny mir terms and rejects non integer zero half pairs`() {
-        // 1. Row 2 x0 - 1e-12 x1 <= 1 with x0 in [0, 1] int, x1 in [0, 1e12] real.
+    fun `model cut separator keeps valid points when a mir row has a tiny negative coefficient`() {
+        // Row 2 x0 - 1e-12 x1 <= 1 with x0 in [0, 1] int, x1 in [0, 1e12] real.
         // Feasible integer point: x0 = 1, x1 = 1e12 (2*1 - 1e-12*1e12 = 1 <= 1).
         // Any valid cut must be satisfied by (1.0, 1e12).
         val mirModel = exactModel(
@@ -675,8 +675,11 @@ class BnbEngineTest {
             }
             assertTrue(lhs <= cut.rhs + 1e-6, "MIR cut violated by valid point (1, 1e12): $lhs > ${cut.rhs}")
         }
+    }
 
-        // 1b. Row 4 x0 + x1 + 4 x2 <= 5 with x0,x1,x2 in {0,1} and primal (0.75, 0, 0.5).
+    @Test
+    fun `model cut separator emits no subnormal coefficient for a term that rounds to zero`() {
+        // Row 4 x0 + x1 + 4 x2 <= 5 with x0,x1,x2 in {0,1} and primal (0.75, 0, 0.5).
         // With d=4, scaled(x1)=0.25 <= f0=0.25 -> fl=0, extra=0: must NOT emit -4.9E-324 on x1.
         val zeroCoeffModel = exactModel(
             listOf(exactColumn(0L, 1L), exactColumn(0L, 1L), exactColumn(0L, 1L), exactColumn(0L, integral = false)),
@@ -691,8 +694,11 @@ class BnbEngineTest {
                 assertTrue(abs(c) >= 1e-9, "MIR cut emitted subnormal/tiny coeff $c")
             }
         }
+    }
 
-        // 2. Two near-integer rows: 0.99999996 x0 + x1 <= 100_000_000 and 0.99999996 x0 + x1 <= 100_000_001.
+    @Test
+    fun `model cut separator does not round near integer zero half pairs`() {
+        // Two near-integer rows: 0.99999996 x0 + x1 <= 100_000_000 and 0.99999996 x0 + x1 <= 100_000_001.
         // Sum has coeff 1.99999992 on x0 (strictly < 2!). Valid integer point: x0 = 100_000_001, x1 = 0.
         // {0,1/2}-CG must NOT round 1.99999992 up to 2 and cut off (100_000_001, 0).
         val zhModel = exactModel(
@@ -723,8 +729,10 @@ class BnbEngineTest {
         }
     }
 
-    @Test
-    fun `maximize open linear authority solves exact optimum with consistent minimized probe sign`() {
+    private fun maximizedAffineTraversal(
+        onIncumbent: (Sample) -> Unit,
+        incumbent: () -> Pair<Sample, BigFraction>?,
+    ): com.eignex.klause.bnb.linear.LinearAuthorityTraversal {
         val x = com.eignex.klause.evidence.SourceCoordinate(
             com.eignex.klause.evidence.SourceCoordinate.Kind.Integer,
             0,
@@ -751,12 +759,48 @@ class BnbEngineTest {
             ),
             mapOf(x to BigFraction.ofLong(3L), y to BigFraction.ofLong(4L)),
         )
-        var standing: Pair<com.eignex.klause.solution.Sample, BigFraction>? = null
-        lateinit var engine: BnbEngine
-        com.eignex.klause.bnb.linear.LinearAuthorityTraversal(
+        return com.eignex.klause.bnb.linear.LinearAuthorityTraversal(
             source = source,
             budget = com.eignex.klause.lp.SourceLpBudget(),
             cancellation = ExecutionControl.Never,
+            onIncumbent = onIncumbent,
+            incumbent = incumbent,
+            useGuidance = true,
+            inheritBounds = true,
+            useCuts = false,
+        )
+    }
+
+    @Test
+    fun `maximize open linear authority solves its node lp in minimized coordinates`() {
+        maximizedAffineTraversal(onIncumbent = {}, incumbent = { null }).use { adapter ->
+            val root = rootNode()
+            // The minimized LP objective is negative: -28/3.
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
+            val lpRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
+            assertTrue(lpRes.objective < 0.0, "Minimized MAXIMIZE LP must be negative, got ${lpRes.objective}")
+        }
+    }
+
+    @Test
+    fun `maximize open linear authority probes both branches in minimized coordinates`() {
+        maximizedAffineTraversal(onIncumbent = {}, incumbent = { null }).use { adapter ->
+            val root = rootNode()
+            val stop = ExecutionControl.Never
+            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, stop))
+            val result = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, stop))
+            val probe = requireNotNull(adapter.probeColumn(root, result, 0, 1L, 50, stop))
+
+            assertEquals(-9.0, requireNotNull(probe.down.objective), 1e-6)
+            assertEquals(-6.0, requireNotNull(probe.up.objective), 1e-6)
+        }
+    }
+
+    @Test
+    fun `maximize open linear authority solves exact optimum`() {
+        var standing: Pair<Sample, BigFraction>? = null
+        lateinit var engine: BnbEngine
+        maximizedAffineTraversal(
             onIncumbent = { s ->
                 val v = BigFraction.ofLong(3L * s.ints[0] + 4L * s.ints[1])
                 if (standing == null || v > standing!!.second) {
@@ -766,31 +810,7 @@ class BnbEngineTest {
                 }
             },
             incumbent = { standing },
-            useGuidance = true,
-            inheritBounds = true,
-            useCuts = false,
         ).use { adapter ->
-            val root = rootNode()
-            // First check root LP & probe sign directly on MAXIMIZE (minimized LP objective is negative: -28/3).
-            assertIs<BnbPropagationOutcome.Consistent>(adapter.syncToNode(root, ExecutionControl.Never))
-            val lpRes = assertIs<BnbNodeLpResult.Optimal>(adapter.solveNodeLp(root, null, ExecutionControl.Never))
-            assertTrue(lpRes.objective < 0.0, "Minimized MAXIMIZE LP must be negative, got ${lpRes.objective}")
-            val probe = adapter.probeColumn(
-                root,
-                lpRes,
-                column = 0,
-                floorValue = 1L,
-                iterationLimit = 50,
-                ExecutionControl.Never,
-            )
-            if (probe != null) {
-                probe.down.objective?.let {
-                    assertTrue(it <= 0.0, "MAXIMIZE down probe must stay in minimized coordinates, got $it")
-                }
-                probe.up.objective?.let {
-                    assertTrue(it <= 0.0, "MAXIMIZE up probe must stay in minimized coordinates, got $it")
-                }
-            }
             engine = BnbEngine(
                 adapter,
                 BnbConfig(branchingMode = BnbBranchingMode.RELIABILITY_PSEUDOCOST, boundPruningTolerance = 0.0),
@@ -1247,9 +1267,7 @@ class BnbEngineTest {
 
         val expected = finiteSearch(problem, objective, LpConfig.AUTO, params).use { search ->
             assertIs<MinimizeResult.Optimal>(
-                search.runSliceWithPause(
-                    ExecutionControl.Never, Long.MAX_VALUE, -1L, Cancellation.Never,
-                ) {},
+                search.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, -1L)) {},
             )
         }
 
@@ -1267,9 +1285,7 @@ class BnbEngineTest {
             repeat(200) {
                 if (done == null) {
                     // Work-bounded slice of 1 node unit forces multiple mid-LP preemptions at the root.
-                    done = search.runSliceWithPause(
-                        ExecutionControl.Never, Long.MAX_VALUE, 1L, Cancellation.Never,
-                    ) {}
+                    done = search.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, 1L)) {}
                     if (done == null) pausedSlices++
                 }
             }

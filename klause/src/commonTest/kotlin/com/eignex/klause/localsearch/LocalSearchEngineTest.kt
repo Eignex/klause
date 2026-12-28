@@ -3,6 +3,7 @@ package com.eignex.klause.localsearch
 import com.eignex.klause.backtrack.NodeBudget
 import com.eignex.klause.boolProblem
 import com.eignex.klause.engine.InstructionSlicedSearch
+import com.eignex.klause.engine.SliceAllowance
 import com.eignex.klause.factor.arithmetic.ArrayMinMax
 import com.eignex.klause.factor.arithmetic.Linear
 import com.eignex.klause.factor.arithmetic.Product
@@ -44,6 +45,47 @@ import kotlin.test.assertNull
 import kotlin.test.assertTrue
 
 class LocalSearchEngineTest {
+    @Test
+    fun `a work slice can end during clause indexing before publishing the seed`() {
+        val clause = Clause(IntArray(8) { Lit.make(it, true) })
+        val problem = boolProblem(8, *Array<Factor>(1024) { clause })
+        val search = LocalSearchEngine(LocalSearchModel.open(problem))
+        val seed = Sample(BooleanArray(8) { true }, longArrayOf())
+        val budget = NodeBudget(100L)
+        val params = LocalSearchParams(randomSeed = 7L, maxFlips = 1L, initialAssignment = seed, nodeBudget = budget)
+        val found = mutableListOf<Sample>()
+
+        search.resumable(LinearObjective(), params).use { handle ->
+            assertNull(handle.runSlice(ExecutionControl.workScheduled(), Long.MAX_VALUE, 1L) { found += it.sample })
+            assertTrue(found.isEmpty())
+            assertTrue(budget.spent > 0L)
+
+            handle.runSlice(ExecutionControl.workScheduled(), Long.MAX_VALUE, -1L) { found += it.sample }
+            assertEquals(seed, found.single())
+        }
+    }
+
+    @Test
+    fun `interrupted initial scoring charges work even with a shared projection`() {
+        var expired = false
+        val clause = Clause(IntArray(16) { Lit.make(it, true) })
+        val factor = object : Factor by clause, Invariant {
+            override fun initialize(state: LocalSearchState, factorId: Int) {
+                if (factorId == 255) expired = true
+            }
+        }
+        val problem = boolProblem(16, *Array<Factor>(512) { factor })
+        val search = LocalSearchEngine(LocalSearchModel.open(problem))
+        search.projection.get(ExecutionControl.Never)
+
+        search.resumableSolve(LocalSearchParams(randomSeed = 7L, maxFlips = 1L)).use { handle ->
+            assertNull(handle.runSlice(ExecutionControl { expired }, Long.MAX_VALUE, -1L))
+
+            assertTrue(handle.auxiliaryWork > 0L)
+            assertIs<SolveResult.Sat>(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L))
+        }
+    }
+
     @Test
     fun `satisfaction should resume an interrupted pick without a restart instruction`() {
         val problem = Problem(1, 0, emptyArray(), arrayOf<Factor>(Clause(intArrayOf(Lit.make(0, true)))))
@@ -511,7 +553,7 @@ class LocalSearchEngineTest {
 
         search.resumable(LinearObjective(intCoefficients = longArrayOf(1)), params).use { handle ->
             val counted = assertIs<InstructionSlicedSearch>(handle)
-            assertNull(counted.runInstructionSlice(ExecutionControl.Never, Long.MAX_VALUE, 1L) {})
+            assertNull(counted.runSlice(SliceAllowance(ExecutionControl.Never, Long.MAX_VALUE, instructions = 1L)) {})
             cancelled = true
 
             assertNull(handle.runSlice(ExecutionControl.Never, Long.MAX_VALUE, -1L) {})

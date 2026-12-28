@@ -315,13 +315,13 @@ internal fun <T> withSmtModelValues(
     }
     fun canonicalNames(names: Map<String, Int>) = names.mapKeys {
         checkpoint()
-        polynomialSymbol(it.key)
+        smtSymbol(it.key)
     }
     val booleans = canonicalNames(problem.encodingBoolVarNames)
     val integers = canonicalNames(problem.encodingIntVarNames)
     val reals = canonicalNames(problem.encodingRealVarNames)
-    val recipes = problem.privateBindings.mapKeys { polynomialSymbol(it.key) }.toMutableMap()
-    for (binding in problem.sourceBindings) recipes[polynomialSymbol(binding.key)] = binding.reconstruction
+    val recipes = problem.privateBindings.mapKeys { smtSymbol(it.key) }.toMutableMap()
+    for (binding in problem.sourceBindings) recipes[smtSymbol(binding.key)] = binding.reconstruction
     val cache = HashMap<String, SmtValue>()
     val realAuthorities = HashMap<String, ExactRealValue>()
     val active = HashSet<String>()
@@ -337,22 +337,22 @@ internal fun <T> withSmtModelValues(
         }
         override fun boolean(name: String): Boolean {
             checkpoint()
-            return boolean(booleans.getValue(polynomialSymbol(name)))
+            return boolean(booleans.getValue(smtSymbol(name)))
         }
         override fun integer(name: String): String {
             checkpoint()
-            return integer(integers.getValue(polynomialSymbol(name)))
+            return integer(integers.getValue(smtSymbol(name)))
         }
         override fun real(name: String): String {
             checkpoint()
-            val id = reals.getValue(polynomialSymbol(name))
+            val id = reals.getValue(smtSymbol(name))
             val term = real(id)
             nativeReal?.invoke(id)?.let { realAuthorities[term] = it }
             return term
         }
         override fun exactReal(name: String): ExactRealValue? {
             checkpoint()
-            val id = reals[polynomialSymbol(name)]
+            val id = reals[smtSymbol(name)]
             if (id != null) nativeReal?.invoke(id)?.let { return it }
             return (value(name) as? SmtValue.Real)?.let { exactReal(it) }
         }
@@ -360,7 +360,7 @@ internal fun <T> withSmtModelValues(
             realAuthorities[value.term] ?: smtRationalValue(value.term, cancellation)
         override fun value(name: String): SmtValue {
             checkpoint()
-            val canonical = polynomialSymbol(name)
+            val canonical = smtSymbol(name)
             cache[canonical]?.let { return it }
             check(active.add(canonical)) { "cyclic SMT reconstruction for '$name'" }
             val result = try {
@@ -506,7 +506,7 @@ fun SmtValue.toSmtLib(): String {
 
 /** Render original declarations without exposing private encoding names. */
 fun SmtSourceModel.toSmtLib(): String = buildString {
-    val usedNames = values.mapTo(HashSet()) { polynomialSymbol(it.first.name) }
+    val usedNames = values.mapTo(HashSet()) { smtSymbol(it.first.name) }
     val pending = ArrayDeque<SmtValue>()
     for ((_, value) in values) pending.addLast(value)
     while (pending.isNotEmpty()) {
@@ -518,7 +518,7 @@ fun SmtSourceModel.toSmtLib(): String = buildString {
                 for (argument in arguments) pending.addLast(argument)
             }
         } else {
-            SExprReader(value.toSmtLib()).readAll().forEachAtom({}) { usedNames += polynomialSymbol(it.text) }
+            SExprReader(value.toSmtLib()).readAll().forEachAtom({}) { usedNames += smtSymbol(it.text) }
         }
     }
     var nextFormal = 0

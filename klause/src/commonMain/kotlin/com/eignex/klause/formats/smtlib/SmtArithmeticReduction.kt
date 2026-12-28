@@ -45,18 +45,18 @@ private class SmtArithmeticReducer(private val input: SmtReduction, cancellation
         collectFixings()
         for (declaration in input.declarations) {
             step()
-            used += polynomialSymbol(declaration.name)
+            used += smtSymbol(declaration.name)
         }
         for (name in input.privateBindings.keys) {
             step()
-            used += polynomialSymbol(name)
+            used += smtSymbol(name)
         }
         input.commands.forEachNode(::step) { node ->
             when (node) {
-                is SExpr.Atom -> used += polynomialSymbol(node.text)
+                is SExpr.Atom -> used += smtSymbol(node.text)
                 is SExpr.SList -> {
                     val head = (node.items.firstOrNull() as? SExpr.Atom)?.text
-                    if (head?.let(::polynomialSymbol) == "log") guardPartials = true
+                    if (head?.let(::smtSymbol) == "log") guardPartials = true
                 }
             }
         }
@@ -133,9 +133,9 @@ private class SmtArithmeticReducer(private val input: SmtReduction, cancellation
     private fun combine(node: SExpr.SList, operands: List<Term>): Term {
         val args = operands.map { it.expression }
         val identifier = unqualified(node.items.first())
-        val head = if (identifier is SExpr.Atom) SExpr.Atom(polynomialSymbol(identifier.text))
+        val head = if (identifier is SExpr.Atom) SExpr.Atom(smtSymbol(identifier.text))
         else identifier
-        val name = (head as? SExpr.Atom)?.text?.let(::polynomialSymbol)
+        val name = (head as? SExpr.Atom)?.text?.let(::smtSymbol)
         val key = Key(name ?: head.toString(), operands.map { it.id }, active)
         val value = cache.getOrPut(key) {
             constants.fold(name ?: "", args) ?: when (name) {
@@ -148,7 +148,7 @@ private class SmtArithmeticReducer(private val input: SmtReduction, cancellation
                 "**" -> power(args[0], args[1])
                 else -> if (head is SExpr.SList && head.items.size == 3 &&
                     (head.items[0] as? SExpr.Atom)?.text == "_" &&
-                    (head.items[1] as? SExpr.Atom)?.text?.let(::polynomialSymbol) == "divisible") {
+                    (head.items[1] as? SExpr.Atom)?.text?.let(::smtSymbol) == "divisible") {
                     form("=", divide(args.single(), head.items[2], remainder = true), zero)
                 } else SExpr.SList(listOf(head) + args)
             }
@@ -165,7 +165,7 @@ private class SmtArithmeticReducer(private val input: SmtReduction, cancellation
                 "declare-const", "declare-fun" -> {
                     val sort = (command.items.lastOrNull() as? SExpr.Atom)?.text ?: continue
                     val spelling = (command.items[1] as SExpr.Atom).text
-                    if (sort in setOf("Int", "Real", "Bool")) scalarNames[polynomialSymbol(spelling)] = spelling to sort
+                    if (sort in setOf("Int", "Real", "Bool")) scalarNames[smtSymbol(spelling)] = spelling to sort
                 }
                 "assert" -> work.addLast(command.items[1])
             }
@@ -236,11 +236,11 @@ private class SmtArithmeticReducer(private val input: SmtReduction, cancellation
 
     private fun fixingSymbol(expression: SExpr): String? {
         val spelling = (expression as? SExpr.Atom)?.text ?: return null
-        if (spelling.startsWith('|')) return polynomialSymbol(spelling)
+        if (spelling.startsWith('|')) return smtSymbol(spelling)
         if (spelling in setOf("true", "false") || spelling.startsWith('#')) return null
         val parts = spelling.split('.')
         if (parts.size in 1..2 && parts.all { it.isNotEmpty() && it.all { digit -> digit in '0'..'9' } }) return null
-        return polynomialSymbol(spelling)
+        return smtSymbol(spelling)
     }
 
     private fun activation(condition: SExpr): SExpr? {

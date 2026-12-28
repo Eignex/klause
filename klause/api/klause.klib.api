@@ -1448,8 +1448,7 @@ abstract interface com.eignex.klause.engine/ResumableHandle : kotlin/AutoCloseab
 }
 
 abstract interface com.eignex.klause.engine/ResumableSearch : com.eignex.klause.engine/ResumableHandle { // com.eignex.klause.engine/ResumableSearch|null[0]
-    abstract fun runSlice(com.eignex.klause.util/ExecutionControl, kotlin/Long, kotlin/Long, kotlin/Function1<com.eignex.klause.result/MinimizeResult.WithSample, kotlin/Unit>): com.eignex.klause.result/MinimizeResult? // com.eignex.klause.engine/ResumableSearch.runSlice|runSlice(com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Long;kotlin.Function1<com.eignex.klause.result.MinimizeResult.WithSample,kotlin.Unit>){}[0]
-    open fun runSlice(com.eignex.klause.util/ExecutionControl, kotlin/Long, kotlin/Function1<com.eignex.klause.result/MinimizeResult.WithSample, kotlin/Unit>): com.eignex.klause.result/MinimizeResult? // com.eignex.klause.engine/ResumableSearch.runSlice|runSlice(com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Function1<com.eignex.klause.result.MinimizeResult.WithSample,kotlin.Unit>){}[0]
+    abstract fun runSlice(com.eignex.klause.util/ExecutionControl, kotlin/Long, kotlin/Long = ..., kotlin/Function1<com.eignex.klause.result/MinimizeResult.WithSample, kotlin/Unit>): com.eignex.klause.result/MinimizeResult? // com.eignex.klause.engine/ResumableSearch.runSlice|runSlice(com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Long;kotlin.Function1<com.eignex.klause.result.MinimizeResult.WithSample,kotlin.Unit>){}[0]
 }
 
 abstract interface com.eignex.klause.engine/ResumableSolve : com.eignex.klause.engine/ResumableHandle { // com.eignex.klause.engine/ResumableSolve|null[0]
@@ -1477,9 +1476,6 @@ abstract interface com.eignex.klause.evidence/SourceSemanticsChecker { // com.ei
 abstract interface com.eignex.klause.factor/ReifiedFactor : com.eignex.klause.ir/Factor { // com.eignex.klause.factor/ReifiedFactor|null[0]
     abstract val auxBoolVar // com.eignex.klause.factor/ReifiedFactor.auxBoolVar|{}auxBoolVar[0]
         abstract fun <get-auxBoolVar>(): kotlin/Int // com.eignex.klause.factor/ReifiedFactor.auxBoolVar.<get-auxBoolVar>|<get-auxBoolVar>(){}[0]
-
-    abstract fun holdsNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Boolean // com.eignex.klause.factor/ReifiedFactor.holdsNow|holdsNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
-    abstract fun residualNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.factor/ReifiedFactor.residualNow|residualNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
 }
 
 abstract interface com.eignex.klause.formats.smtlib/SmtCheckObserver { // com.eignex.klause.formats.smtlib/SmtCheckObserver|null[0]
@@ -1639,9 +1635,9 @@ abstract interface com.eignex.klause.localsearch/Invariant { // com.eignex.klaus
     open val providesImplicitNeighbourhood // com.eignex.klause.localsearch/Invariant.providesImplicitNeighbourhood|{}providesImplicitNeighbourhood[0]
         open fun <get-providesImplicitNeighbourhood>(): kotlin/Boolean // com.eignex.klause.localsearch/Invariant.providesImplicitNeighbourhood.<get-providesImplicitNeighbourhood>|<get-providesImplicitNeighbourhood>(){}[0]
 
-    open fun applyBoolFlip(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.localsearch/Invariant.applyBoolFlip|applyBoolFlip(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
-    open fun applyIntSet(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int, kotlin/Long): kotlin/Int // com.eignex.klause.localsearch/Invariant.applyIntSet|applyIntSet(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int;kotlin.Long){}[0]
-    open fun applyRealSet(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int, kotlin/Double): kotlin/Int // com.eignex.klause.localsearch/Invariant.applyRealSet|applyRealSet(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int;kotlin.Double){}[0]
+    open fun applyBoolFlip(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int) // com.eignex.klause.localsearch/Invariant.applyBoolFlip|applyBoolFlip(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
+    open fun applyIntSet(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int, kotlin/Long) // com.eignex.klause.localsearch/Invariant.applyIntSet|applyIntSet(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int;kotlin.Long){}[0]
+    open fun applyRealSet(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int, kotlin/Double) // com.eignex.klause.localsearch/Invariant.applyRealSet|applyRealSet(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int;kotlin.Double){}[0]
     open fun contributeChanneling(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int, kotlin/Long, kotlin/Long, com.eignex.klause.localsearch/ChannelingSink) // com.eignex.klause.localsearch/Invariant.contributeChanneling|contributeChanneling(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int;kotlin.Long;kotlin.Long;com.eignex.klause.localsearch.ChannelingSink){}[0]
     open fun deltaIfBoolFlipped(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.localsearch/Invariant.deltaIfBoolFlipped|deltaIfBoolFlipped(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
     open fun deltaIfIntSet(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int, kotlin/Long): kotlin/Int // com.eignex.klause.localsearch/Invariant.deltaIfIntSet|deltaIfIntSet(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int;kotlin.Long){}[0]
@@ -4271,40 +4267,15 @@ sealed interface com.eignex.klause.presolve/OpenPresolveResult { // com.eignex.k
 }
 
 sealed interface com.eignex.klause.propagation/PropagationResult { // com.eignex.klause.propagation/PropagationResult|null[0]
-    final class Implied : com.eignex.klause.propagation/PropagationResult { // com.eignex.klause.propagation/PropagationResult.Implied|null[0]
-        final val boolKeys // com.eignex.klause.propagation/PropagationResult.Implied.boolKeys|{}boolKeys[0]
-            final fun <get-boolKeys>(): kotlin/IntArray // com.eignex.klause.propagation/PropagationResult.Implied.boolKeys.<get-boolKeys>|<get-boolKeys>(){}[0]
-        final val boolValues // com.eignex.klause.propagation/PropagationResult.Implied.boolValues|{}boolValues[0]
-            final fun <get-boolValues>(): kotlin/BooleanArray // com.eignex.klause.propagation/PropagationResult.Implied.boolValues.<get-boolValues>|<get-boolValues>(){}[0]
-        final val bools // com.eignex.klause.propagation/PropagationResult.Implied.bools|{}bools[0]
-            final fun <get-bools>(): kotlin.collections/Map<kotlin/Int, kotlin/Boolean> // com.eignex.klause.propagation/PropagationResult.Implied.bools.<get-bools>|<get-bools>(){}[0]
-        final val deductions // com.eignex.klause.propagation/PropagationResult.Implied.deductions|{}deductions[0]
-            final fun <get-deductions>(): com.eignex.klause.solution/DeducedRestrictions // com.eignex.klause.propagation/PropagationResult.Implied.deductions.<get-deductions>|<get-deductions>(){}[0]
-        final val intKeys // com.eignex.klause.propagation/PropagationResult.Implied.intKeys|{}intKeys[0]
-            final fun <get-intKeys>(): kotlin/IntArray // com.eignex.klause.propagation/PropagationResult.Implied.intKeys.<get-intKeys>|<get-intKeys>(){}[0]
-        final val intValues // com.eignex.klause.propagation/PropagationResult.Implied.intValues|{}intValues[0]
-            final fun <get-intValues>(): kotlin/LongArray // com.eignex.klause.propagation/PropagationResult.Implied.intValues.<get-intValues>|<get-intValues>(){}[0]
-        final val ints // com.eignex.klause.propagation/PropagationResult.Implied.ints|{}ints[0]
-            final fun <get-ints>(): kotlin.collections/Map<kotlin/Int, kotlin/Long> // com.eignex.klause.propagation/PropagationResult.Implied.ints.<get-ints>|<get-ints>(){}[0]
-        final val isEmpty // com.eignex.klause.propagation/PropagationResult.Implied.isEmpty|{}isEmpty[0]
-            final fun <get-isEmpty>(): kotlin/Boolean // com.eignex.klause.propagation/PropagationResult.Implied.isEmpty.<get-isEmpty>|<get-isEmpty>(){}[0]
-        final val numBools // com.eignex.klause.propagation/PropagationResult.Implied.numBools|{}numBools[0]
-            final fun <get-numBools>(): kotlin/Int // com.eignex.klause.propagation/PropagationResult.Implied.numBools.<get-numBools>|<get-numBools>(){}[0]
-        final val numInts // com.eignex.klause.propagation/PropagationResult.Implied.numInts|{}numInts[0]
-            final fun <get-numInts>(): kotlin/Int // com.eignex.klause.propagation/PropagationResult.Implied.numInts.<get-numInts>|<get-numInts>(){}[0]
-
-        final fun boolValueOrNull(kotlin/Int): kotlin/Boolean? // com.eignex.klause.propagation/PropagationResult.Implied.boolValueOrNull|boolValueOrNull(kotlin.Int){}[0]
+    final class Implied : com.eignex.klause.propagation/PropagationResult, com.eignex.klause.solution/VariablePins { // com.eignex.klause.propagation/PropagationResult.Implied|null[0]
         final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.propagation/PropagationResult.Implied.equals|equals(kotlin.Any?){}[0]
         final fun hashCode(): kotlin/Int // com.eignex.klause.propagation/PropagationResult.Implied.hashCode|hashCode(){}[0]
-        final fun intValueOrNull(kotlin/Int): kotlin/Long? // com.eignex.klause.propagation/PropagationResult.Implied.intValueOrNull|intValueOrNull(kotlin.Int){}[0]
         final fun merge(com.eignex.klause.propagation/PropagationResult.Implied): com.eignex.klause.propagation/PropagationResult // com.eignex.klause.propagation/PropagationResult.Implied.merge|merge(com.eignex.klause.propagation.PropagationResult.Implied){}[0]
         final fun toAssumptions(): com.eignex.klause.solution/Assumptions // com.eignex.klause.propagation/PropagationResult.Implied.toAssumptions|toAssumptions(){}[0]
         final fun toString(): kotlin/String // com.eignex.klause.propagation/PropagationResult.Implied.toString|toString(){}[0]
         final fun withHole(kotlin/Int, kotlin/Long): com.eignex.klause.propagation/PropagationResult.Implied // com.eignex.klause.propagation/PropagationResult.Implied.withHole|withHole(kotlin.Int;kotlin.Long){}[0]
         final fun withMax(kotlin/Int, kotlin/Long): com.eignex.klause.propagation/PropagationResult.Implied // com.eignex.klause.propagation/PropagationResult.Implied.withMax|withMax(kotlin.Int;kotlin.Long){}[0]
         final fun withMin(kotlin/Int, kotlin/Long): com.eignex.klause.propagation/PropagationResult.Implied // com.eignex.klause.propagation/PropagationResult.Implied.withMin|withMin(kotlin.Int;kotlin.Long){}[0]
-        final inline fun forEachBool(kotlin/Function2<kotlin/Int, kotlin/Boolean, kotlin/Unit>) // com.eignex.klause.propagation/PropagationResult.Implied.forEachBool|forEachBool(kotlin.Function2<kotlin.Int,kotlin.Boolean,kotlin.Unit>){}[0]
-        final inline fun forEachInt(kotlin/Function2<kotlin/Int, kotlin/Long, kotlin/Unit>) // com.eignex.klause.propagation/PropagationResult.Implied.forEachInt|forEachInt(kotlin.Function2<kotlin.Int,kotlin.Long,kotlin.Unit>){}[0]
 
         final object Companion { // com.eignex.klause.propagation/PropagationResult.Implied.Companion|null[0]
             final val EMPTY // com.eignex.klause.propagation/PropagationResult.Implied.Companion.EMPTY|{}EMPTY[0]
@@ -4916,54 +4887,6 @@ sealed interface com.eignex.klause.solver.open/OpenTheoryAssignment { // com.eig
     abstract fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.open/OpenTheoryAssignment.boolValue|boolValue(kotlin.Int){}[0]
     abstract fun intValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.intValue|intValue(kotlin.Int){}[0]
     abstract fun realValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.realValue|realValue(kotlin.Int){}[0]
-
-    final class Difference : com.eignex.klause.solver.open/OpenTheoryAssignment { // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference|null[0]
-        constructor <init>(com.eignex.klause.solution/Sample) // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.<init>|<init>(com.eignex.klause.solution.Sample){}[0]
-
-        final val sample // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.sample|{}sample[0]
-            final fun <get-sample>(): com.eignex.klause.solution/Sample // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.sample.<get-sample>|<get-sample>(){}[0]
-
-        final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.boolValue|boolValue(kotlin.Int){}[0]
-        final fun component1(): com.eignex.klause.solution/Sample // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.component1|component1(){}[0]
-        final fun copy(com.eignex.klause.solution/Sample = ...): com.eignex.klause.solver.open/OpenTheoryAssignment.Difference // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.copy|copy(com.eignex.klause.solution.Sample){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.hashCode|hashCode(){}[0]
-        final fun intValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.intValue|intValue(kotlin.Int){}[0]
-        final fun realValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.realValue|realValue(kotlin.Int){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.Difference.toString|toString(){}[0]
-    }
-
-    final class ExactLira : com.eignex.klause.solver.open/OpenTheoryAssignment { // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira|null[0]
-        constructor <init>(com.eignex.klause.theory.qflra/ExactLiraAssignment) // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.<init>|<init>(com.eignex.klause.theory.qflra.ExactLiraAssignment){}[0]
-
-        final val assignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.assignment|{}assignment[0]
-            final fun <get-assignment>(): com.eignex.klause.theory.qflra/ExactLiraAssignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.assignment.<get-assignment>|<get-assignment>(){}[0]
-
-        final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.boolValue|boolValue(kotlin.Int){}[0]
-        final fun component1(): com.eignex.klause.theory.qflra/ExactLiraAssignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.component1|component1(){}[0]
-        final fun copy(com.eignex.klause.theory.qflra/ExactLiraAssignment = ...): com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.copy|copy(com.eignex.klause.theory.qflra.ExactLiraAssignment){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.hashCode|hashCode(){}[0]
-        final fun intValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.intValue|intValue(kotlin.Int){}[0]
-        final fun realValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.realValue|realValue(kotlin.Int){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLira.toString|toString(){}[0]
-    }
-
-    final class ExactLra : com.eignex.klause.solver.open/OpenTheoryAssignment { // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra|null[0]
-        constructor <init>(com.eignex.klause.theory.qflra/ExactLraAssignment) // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.<init>|<init>(com.eignex.klause.theory.qflra.ExactLraAssignment){}[0]
-
-        final val assignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.assignment|{}assignment[0]
-            final fun <get-assignment>(): com.eignex.klause.theory.qflra/ExactLraAssignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.assignment.<get-assignment>|<get-assignment>(){}[0]
-
-        final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.boolValue|boolValue(kotlin.Int){}[0]
-        final fun component1(): com.eignex.klause.theory.qflra/ExactLraAssignment // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.component1|component1(){}[0]
-        final fun copy(com.eignex.klause.theory.qflra/ExactLraAssignment = ...): com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.copy|copy(com.eignex.klause.theory.qflra.ExactLraAssignment){}[0]
-        final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.equals|equals(kotlin.Any?){}[0]
-        final fun hashCode(): kotlin/Int // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.hashCode|hashCode(){}[0]
-        final fun intValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.intValue|intValue(kotlin.Int){}[0]
-        final fun realValue(kotlin/Int): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.realValue|realValue(kotlin.Int){}[0]
-        final fun toString(): kotlin/String // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactLra.toString|toString(){}[0]
-    }
 
     final class ExactNra : com.eignex.klause.solver.open/OpenTheoryAssignment { // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra|null[0]
         constructor <init>(com.eignex.klause.theory.qfnra/ExactNraAssignment) // com.eignex.klause.solver.open/OpenTheoryAssignment.ExactNra.<init>|<init>(com.eignex.klause.theory.qfnra.ExactNraAssignment){}[0]
@@ -6302,6 +6225,43 @@ abstract class com.eignex.klause.localsearch.schedule/AbstractSchedule : com.eig
         final fun <set-temperature>(kotlin/Double) // com.eignex.klause.localsearch.schedule/AbstractSchedule.temperature.<set-temperature>|<set-temperature>(kotlin.Double){}[0]
 
     final fun updateTemperature(kotlin/Double) // com.eignex.klause.localsearch.schedule/AbstractSchedule.updateTemperature|updateTemperature(kotlin.Double){}[0]
+}
+
+abstract class com.eignex.klause.solution/VariablePins { // com.eignex.klause.solution/VariablePins|null[0]
+    final val boolKeys // com.eignex.klause.solution/VariablePins.boolKeys|{}boolKeys[0]
+        final fun <get-boolKeys>(): kotlin/IntArray // com.eignex.klause.solution/VariablePins.boolKeys.<get-boolKeys>|<get-boolKeys>(){}[0]
+    final val boolValues // com.eignex.klause.solution/VariablePins.boolValues|{}boolValues[0]
+        final fun <get-boolValues>(): kotlin/BooleanArray // com.eignex.klause.solution/VariablePins.boolValues.<get-boolValues>|<get-boolValues>(){}[0]
+    final val bools // com.eignex.klause.solution/VariablePins.bools|{}bools[0]
+        final fun <get-bools>(): kotlin.collections/Map<kotlin/Int, kotlin/Boolean> // com.eignex.klause.solution/VariablePins.bools.<get-bools>|<get-bools>(){}[0]
+    final val deductions // com.eignex.klause.solution/VariablePins.deductions|{}deductions[0]
+        final fun <get-deductions>(): com.eignex.klause.solution/DeducedRestrictions // com.eignex.klause.solution/VariablePins.deductions.<get-deductions>|<get-deductions>(){}[0]
+    final val intKeys // com.eignex.klause.solution/VariablePins.intKeys|{}intKeys[0]
+        final fun <get-intKeys>(): kotlin/IntArray // com.eignex.klause.solution/VariablePins.intKeys.<get-intKeys>|<get-intKeys>(){}[0]
+    final val intValues // com.eignex.klause.solution/VariablePins.intValues|{}intValues[0]
+        final fun <get-intValues>(): kotlin/LongArray // com.eignex.klause.solution/VariablePins.intValues.<get-intValues>|<get-intValues>(){}[0]
+    final val ints // com.eignex.klause.solution/VariablePins.ints|{}ints[0]
+        final fun <get-ints>(): kotlin.collections/Map<kotlin/Int, kotlin/Long> // com.eignex.klause.solution/VariablePins.ints.<get-ints>|<get-ints>(){}[0]
+    final val isEmpty // com.eignex.klause.solution/VariablePins.isEmpty|{}isEmpty[0]
+        final fun <get-isEmpty>(): kotlin/Boolean // com.eignex.klause.solution/VariablePins.isEmpty.<get-isEmpty>|<get-isEmpty>(){}[0]
+    final val numBools // com.eignex.klause.solution/VariablePins.numBools|{}numBools[0]
+        final fun <get-numBools>(): kotlin/Int // com.eignex.klause.solution/VariablePins.numBools.<get-numBools>|<get-numBools>(){}[0]
+    final val numInts // com.eignex.klause.solution/VariablePins.numInts|{}numInts[0]
+        final fun <get-numInts>(): kotlin/Int // com.eignex.klause.solution/VariablePins.numInts.<get-numInts>|<get-numInts>(){}[0]
+
+    final fun boolValueOrNull(kotlin/Int): kotlin/Boolean? // com.eignex.klause.solution/VariablePins.boolValueOrNull|boolValueOrNull(kotlin.Int){}[0]
+    final fun intValueOrNull(kotlin/Int): kotlin/Long? // com.eignex.klause.solution/VariablePins.intValueOrNull|intValueOrNull(kotlin.Int){}[0]
+    final inline fun forEachBool(kotlin/Function2<kotlin/Int, kotlin/Boolean, kotlin/Unit>) // com.eignex.klause.solution/VariablePins.forEachBool|forEachBool(kotlin.Function2<kotlin.Int,kotlin.Boolean,kotlin.Unit>){}[0]
+    final inline fun forEachInt(kotlin/Function2<kotlin/Int, kotlin/Long, kotlin/Unit>) // com.eignex.klause.solution/VariablePins.forEachInt|forEachInt(kotlin.Function2<kotlin.Int,kotlin.Long,kotlin.Unit>){}[0]
+}
+
+abstract class com.eignex.klause.solver.search/LiteralSplitComponent : com.eignex.klause.solver.search/NonAssertingComponent, com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher { // com.eignex.klause.solver.search/LiteralSplitComponent|null[0]
+    final val branchKind // com.eignex.klause.solver.search/LiteralSplitComponent.branchKind|{}branchKind[0]
+        final fun <get-branchKind>(): com.eignex.klause.solver.search/SearchBranchKind // com.eignex.klause.solver.search/LiteralSplitComponent.branchKind.<get-branchKind>|<get-branchKind>(){}[0]
+
+    final fun assert(com.eignex.klause.solver.search/SearchDecision, com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.solver.search/LiteralSplitComponent.assert|assert(com.eignex.klause.solver.search.SearchDecision;com.eignex.klause.solver.search.SearchContext){}[0]
+    open fun nextBranch(com.eignex.klause.solver.search/SearchContext): kotlin.collections/List<com.eignex.klause.solver.search/SearchDecision>? // com.eignex.klause.solver.search/LiteralSplitComponent.nextBranch|nextBranch(com.eignex.klause.solver.search.SearchContext){}[0]
+    open fun retract(kotlin/Int) // com.eignex.klause.solver.search/LiteralSplitComponent.retract|retract(kotlin.Int){}[0]
 }
 
 final class <#A: com.eignex.klause.ir/Factor, #B: kotlin/Any> com.eignex.klause.factor.codec/FactorCodec { // com.eignex.klause.factor.codec/FactorCodec|null[0]
@@ -7931,10 +7891,8 @@ final class com.eignex.klause.factor.arithmetic/ReifiedCardinality : com.eignex.
     final val variables // com.eignex.klause.factor.arithmetic/ReifiedCardinality.variables|{}variables[0]
         final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.arithmetic/ReifiedCardinality.variables.<get-variables>|<get-variables>(){}[0]
 
-    final fun holdsNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Boolean // com.eignex.klause.factor.arithmetic/ReifiedCardinality.holdsNow|holdsNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.arithmetic/ReifiedCardinality.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.arithmetic/ReifiedCardinality.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun residualNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.factor.arithmetic/ReifiedCardinality.residualNow|residualNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/ReifiedCardinality.structuralKey|structuralKey(){}[0]
 }
 
@@ -7969,11 +7927,9 @@ final class com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean : com.eigne
     final val weights // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.weights|{}weights[0]
         final fun <get-weights>(): kotlin/LongArray // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.weights.<get-weights>|<get-weights>(){}[0]
 
-    final fun holdsNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Boolean // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.holdsNow|holdsNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
     final fun ref(kotlin/Int): kotlin/Int // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.ref|ref(kotlin.Int){}[0]
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
-    final fun residualNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.residualNow|residualNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.arithmetic/ReifiedPseudoBoolean.structuralKey|structuralKey(){}[0]
 }
 
@@ -8479,27 +8435,12 @@ final class com.eignex.klause.factor.symmetry/SymmetryHandling : com.eignex.klau
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.symmetry/SymmetryHandling.structuralKey|structuralKey(){}[0]
 }
 
-final class com.eignex.klause.factor.table/ConflictTable : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.table/ConflictTable|null[0]
+final class com.eignex.klause.factor.table/ConflictTable : com.eignex.klause.factor.table/TupleTable { // com.eignex.klause.factor.table/ConflictTable|null[0]
     constructor <init>(kotlin/IntArray, kotlin/LongArray) // com.eignex.klause.factor.table/ConflictTable.<init>|<init>(kotlin.IntArray;kotlin.LongArray){}[0]
     constructor <init>(kotlin/IntArray, kotlin/LongArray, kotlin/LongArray?) // com.eignex.klause.factor.table/ConflictTable.<init>|<init>(kotlin.IntArray;kotlin.LongArray;kotlin.LongArray?){}[0]
 
-    final val arity // com.eignex.klause.factor.table/ConflictTable.arity|{}arity[0]
-        final fun <get-arity>(): kotlin/Int // com.eignex.klause.factor.table/ConflictTable.arity.<get-arity>|<get-arity>(){}[0]
-    final val hi // com.eignex.klause.factor.table/ConflictTable.hi|{}hi[0]
-        final fun <get-hi>(): kotlin/LongArray? // com.eignex.klause.factor.table/ConflictTable.hi.<get-hi>|<get-hi>(){}[0]
-    final val numTuples // com.eignex.klause.factor.table/ConflictTable.numTuples|{}numTuples[0]
-        final fun <get-numTuples>(): kotlin/Int // com.eignex.klause.factor.table/ConflictTable.numTuples.<get-numTuples>|<get-numTuples>(){}[0]
-    final val tuples // com.eignex.klause.factor.table/ConflictTable.tuples|{}tuples[0]
-        final fun <get-tuples>(): kotlin/LongArray // com.eignex.klause.factor.table/ConflictTable.tuples.<get-tuples>|<get-tuples>(){}[0]
-    final val variables // com.eignex.klause.factor.table/ConflictTable.variables|{}variables[0]
-        final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.table/ConflictTable.variables.<get-variables>|<get-variables>(){}[0]
-    final val xs // com.eignex.klause.factor.table/ConflictTable.xs|{}xs[0]
-        final fun <get-xs>(): kotlin/IntArray // com.eignex.klause.factor.table/ConflictTable.xs.<get-xs>|<get-xs>(){}[0]
-
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.table/ConflictTable.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.table/ConflictTable.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor? // com.eignex.klause.factor.table/ConflictTable.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.table/ConflictTable.structuralKey|structuralKey(){}[0]
 }
 
 final class com.eignex.klause.factor.table/Element : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.table/Element|null[0]
@@ -8618,30 +8559,13 @@ final class com.eignex.klause.factor.table/SparseRegular : com.eignex.klause.ir/
     final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor? // com.eignex.klause.factor.table/SparseRegular.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
 }
 
-final class com.eignex.klause.factor.table/Table : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.table/Table|null[0]
+final class com.eignex.klause.factor.table/Table : com.eignex.klause.factor.table/TupleTable { // com.eignex.klause.factor.table/Table|null[0]
     constructor <init>(kotlin/IntArray, kotlin/LongArray) // com.eignex.klause.factor.table/Table.<init>|<init>(kotlin.IntArray;kotlin.LongArray){}[0]
     constructor <init>(kotlin/IntArray, kotlin/LongArray, kotlin/LongArray?) // com.eignex.klause.factor.table/Table.<init>|<init>(kotlin.IntArray;kotlin.LongArray;kotlin.LongArray?){}[0]
 
-    final val arity // com.eignex.klause.factor.table/Table.arity|{}arity[0]
-        final fun <get-arity>(): kotlin/Int // com.eignex.klause.factor.table/Table.arity.<get-arity>|<get-arity>(){}[0]
-    final val hi // com.eignex.klause.factor.table/Table.hi|{}hi[0]
-        final fun <get-hi>(): kotlin/LongArray? // com.eignex.klause.factor.table/Table.hi.<get-hi>|<get-hi>(){}[0]
-    final val numTuples // com.eignex.klause.factor.table/Table.numTuples|{}numTuples[0]
-        final fun <get-numTuples>(): kotlin/Int // com.eignex.klause.factor.table/Table.numTuples.<get-numTuples>|<get-numTuples>(){}[0]
-    final val structuralKeyWeight // com.eignex.klause.factor.table/Table.structuralKeyWeight|{}structuralKeyWeight[0]
-        final fun <get-structuralKeyWeight>(): kotlin/Int // com.eignex.klause.factor.table/Table.structuralKeyWeight.<get-structuralKeyWeight>|<get-structuralKeyWeight>(){}[0]
-    final val tuples // com.eignex.klause.factor.table/Table.tuples|{}tuples[0]
-        final fun <get-tuples>(): kotlin/LongArray // com.eignex.klause.factor.table/Table.tuples.<get-tuples>|<get-tuples>(){}[0]
-    final val variables // com.eignex.klause.factor.table/Table.variables|{}variables[0]
-        final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.table/Table.variables.<get-variables>|<get-variables>(){}[0]
-    final val xs // com.eignex.klause.factor.table/Table.xs|{}xs[0]
-        final fun <get-xs>(): kotlin/IntArray // com.eignex.klause.factor.table/Table.xs.<get-xs>|<get-xs>(){}[0]
-
     final fun canSubstituteAffine(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int): kotlin/Boolean // com.eignex.klause.factor.table/Table.canSubstituteAffine|canSubstituteAffine(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor.table/Table.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
-    final fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.table/Table.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor? // com.eignex.klause.factor.table/Table.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
-    final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.table/Table.structuralKey|structuralKey(){}[0]
     final fun structuralReduce(kotlin/Array<com.eignex.klause.ir/IntDomain>): com.eignex.klause.ir/FactorReduction // com.eignex.klause.factor.table/Table.structuralReduce|structuralReduce(kotlin.Array<com.eignex.klause.ir.IntDomain>){}[0]
     final fun substituteAffine(kotlin/Int, kotlin/Int, kotlin/Int, kotlin/Int): com.eignex.klause.ir/Factor? // com.eignex.klause.factor.table/Table.substituteAffine|substituteAffine(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
 }
@@ -8656,10 +8580,8 @@ final class com.eignex.klause.factor/Reified : com.eignex.klause.factor/ReifiedF
     final val variables // com.eignex.klause.factor/Reified.variables|{}variables[0]
         final fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor/Reified.variables.<get-variables>|<get-variables>(){}[0]
 
-    final fun holdsNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int): kotlin/Boolean // com.eignex.klause.factor/Reified.holdsNow|holdsNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int){}[0]
     final fun remap(com.eignex.klause.ir/VarRemap): com.eignex.klause.ir/Factor // com.eignex.klause.factor/Reified.remap|remap(com.eignex.klause.ir.VarRemap){}[0]
     final fun remapValues(kotlin/Function1<kotlin/Long, kotlin/Long>): com.eignex.klause.ir/Factor? // com.eignex.klause.factor/Reified.remapValues|remapValues(kotlin.Function1<kotlin.Long,kotlin.Long>){}[0]
-    final fun residualNow(com.eignex.klause.localsearch/LocalSearchState, kotlin/Int, kotlin/Int): kotlin/Int // com.eignex.klause.factor/Reified.residualNow|residualNow(com.eignex.klause.localsearch.LocalSearchState;kotlin.Int;kotlin.Int){}[0]
     final fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor/Reified.structuralKey|structuralKey(){}[0]
 }
 
@@ -13726,17 +13648,6 @@ final class com.eignex.klause.presolve/BakeConfig { // com.eignex.klause.presolv
     }
 }
 
-final class com.eignex.klause.presolve/LpHarvestResult { // com.eignex.klause.presolve/LpHarvestResult|null[0]
-    constructor <init>(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.stats/LpHarvestReport, com.eignex.klause.stats/LpStats = ...) // com.eignex.klause.presolve/LpHarvestResult.<init>|<init>(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.stats.LpHarvestReport;com.eignex.klause.stats.LpStats){}[0]
-
-    final val problem // com.eignex.klause.presolve/LpHarvestResult.problem|{}problem[0]
-        final fun <get-problem>(): com.eignex.klause.propagation/BakedProblem // com.eignex.klause.presolve/LpHarvestResult.problem.<get-problem>|<get-problem>(){}[0]
-    final val report // com.eignex.klause.presolve/LpHarvestResult.report|{}report[0]
-        final fun <get-report>(): com.eignex.klause.stats/LpHarvestReport // com.eignex.klause.presolve/LpHarvestResult.report.<get-report>|<get-report>(){}[0]
-    final val stats // com.eignex.klause.presolve/LpHarvestResult.stats|{}stats[0]
-        final fun <get-stats>(): com.eignex.klause.stats/LpStats // com.eignex.klause.presolve/LpHarvestResult.stats.<get-stats>|<get-stats>(){}[0]
-}
-
 final class com.eignex.klause.presolve/PresolveBudget : com.eignex.klause.util/WorkMeter { // com.eignex.klause.presolve/PresolveBudget|null[0]
     constructor <init>(kotlin/Long) // com.eignex.klause.presolve/PresolveBudget.<init>|<init>(kotlin.Long){}[0]
 
@@ -13828,21 +13739,7 @@ final class com.eignex.klause.presolve/PresolveContext { // com.eignex.klause.pr
     final val solutionSetSensitive // com.eignex.klause.presolve/PresolveContext.solutionSetSensitive|{}solutionSetSensitive[0]
         final fun <get-solutionSetSensitive>(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.solutionSetSensitive.<get-solutionSetSensitive>|<get-solutionSetSensitive>(){}[0]
 
-    final fun component1(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.component1|component1(){}[0]
-    final fun component10(): com.eignex.klause.solver.objective/LinearObjective? // com.eignex.klause.presolve/PresolveContext.component10|component10(){}[0]
-    final fun component11(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.component11|component11(){}[0]
-    final fun component2(): kotlin.collections/Map<kotlin/Int, kotlin/Long> // com.eignex.klause.presolve/PresolveContext.component2|component2(){}[0]
-    final fun component3(): kotlin.collections/Map<kotlin/Int, kotlin/Long> // com.eignex.klause.presolve/PresolveContext.component3|component3(){}[0]
-    final fun component4(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.component4|component4(){}[0]
-    final fun component5(): com.eignex.klause.util/ExecutionControl // com.eignex.klause.presolve/PresolveContext.component5|component5(){}[0]
-    final fun component6(): com.eignex.klause.presolve/BakeConfig // com.eignex.klause.presolve/PresolveContext.component6|component6(){}[0]
-    final fun component7(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.component7|component7(){}[0]
-    final fun component8(): com.eignex.klause.presolve/PresolveBudget? // com.eignex.klause.presolve/PresolveContext.component8|component8(){}[0]
-    final fun component9(): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.component9|component9(){}[0]
     final fun copy(kotlin/Boolean = ..., kotlin.collections/Map<kotlin/Int, kotlin/Long> = ..., kotlin.collections/Map<kotlin/Int, kotlin/Long> = ..., kotlin/Boolean = ..., com.eignex.klause.util/ExecutionControl = ..., com.eignex.klause.presolve/BakeConfig = ..., kotlin/Boolean = ..., com.eignex.klause.presolve/PresolveBudget? = ..., kotlin/Boolean = ..., com.eignex.klause.solver.objective/LinearObjective? = ..., kotlin/Boolean = ...): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.copy|copy(kotlin.Boolean;kotlin.collections.Map<kotlin.Int,kotlin.Long>;kotlin.collections.Map<kotlin.Int,kotlin.Long>;kotlin.Boolean;com.eignex.klause.util.ExecutionControl;com.eignex.klause.presolve.BakeConfig;kotlin.Boolean;com.eignex.klause.presolve.PresolveBudget?;kotlin.Boolean;com.eignex.klause.solver.objective.LinearObjective?;kotlin.Boolean){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.presolve/PresolveContext.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.presolve/PresolveContext.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.presolve/PresolveContext.toString|toString(){}[0]
     final fun withAffineUnderdetermined(kotlin/Boolean): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.withAffineUnderdetermined|withAffineUnderdetermined(kotlin.Boolean){}[0]
     final fun withBakeConfig(com.eignex.klause.presolve/BakeConfig): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.withBakeConfig|withBakeConfig(com.eignex.klause.presolve.BakeConfig){}[0]
     final fun withCancellation(com.eignex.klause.util/ExecutionControl): com.eignex.klause.presolve/PresolveContext // com.eignex.klause.presolve/PresolveContext.withCancellation|withCancellation(com.eignex.klause.util.ExecutionControl){}[0]
@@ -14479,32 +14376,9 @@ final class com.eignex.klause.solution/Assignment { // com.eignex.klause.solutio
     final fun snapshot(): com.eignex.klause.solution/Sample // com.eignex.klause.solution/Assignment.snapshot|snapshot(){}[0]
 }
 
-final class com.eignex.klause.solution/Assumptions { // com.eignex.klause.solution/Assumptions|null[0]
-    final val boolKeys // com.eignex.klause.solution/Assumptions.boolKeys|{}boolKeys[0]
-        final fun <get-boolKeys>(): kotlin/IntArray // com.eignex.klause.solution/Assumptions.boolKeys.<get-boolKeys>|<get-boolKeys>(){}[0]
-    final val boolValues // com.eignex.klause.solution/Assumptions.boolValues|{}boolValues[0]
-        final fun <get-boolValues>(): kotlin/BooleanArray // com.eignex.klause.solution/Assumptions.boolValues.<get-boolValues>|<get-boolValues>(){}[0]
-    final val bools // com.eignex.klause.solution/Assumptions.bools|{}bools[0]
-        final fun <get-bools>(): kotlin.collections/Map<kotlin/Int, kotlin/Boolean> // com.eignex.klause.solution/Assumptions.bools.<get-bools>|<get-bools>(){}[0]
-    final val deductions // com.eignex.klause.solution/Assumptions.deductions|{}deductions[0]
-        final fun <get-deductions>(): com.eignex.klause.solution/DeducedRestrictions // com.eignex.klause.solution/Assumptions.deductions.<get-deductions>|<get-deductions>(){}[0]
-    final val intKeys // com.eignex.klause.solution/Assumptions.intKeys|{}intKeys[0]
-        final fun <get-intKeys>(): kotlin/IntArray // com.eignex.klause.solution/Assumptions.intKeys.<get-intKeys>|<get-intKeys>(){}[0]
-    final val intValues // com.eignex.klause.solution/Assumptions.intValues|{}intValues[0]
-        final fun <get-intValues>(): kotlin/LongArray // com.eignex.klause.solution/Assumptions.intValues.<get-intValues>|<get-intValues>(){}[0]
-    final val ints // com.eignex.klause.solution/Assumptions.ints|{}ints[0]
-        final fun <get-ints>(): kotlin.collections/Map<kotlin/Int, kotlin/Long> // com.eignex.klause.solution/Assumptions.ints.<get-ints>|<get-ints>(){}[0]
-    final val isEmpty // com.eignex.klause.solution/Assumptions.isEmpty|{}isEmpty[0]
-        final fun <get-isEmpty>(): kotlin/Boolean // com.eignex.klause.solution/Assumptions.isEmpty.<get-isEmpty>|<get-isEmpty>(){}[0]
-    final val numBools // com.eignex.klause.solution/Assumptions.numBools|{}numBools[0]
-        final fun <get-numBools>(): kotlin/Int // com.eignex.klause.solution/Assumptions.numBools.<get-numBools>|<get-numBools>(){}[0]
-    final val numInts // com.eignex.klause.solution/Assumptions.numInts|{}numInts[0]
-        final fun <get-numInts>(): kotlin/Int // com.eignex.klause.solution/Assumptions.numInts.<get-numInts>|<get-numInts>(){}[0]
-
-    final fun boolValueOrNull(kotlin/Int): kotlin/Boolean? // com.eignex.klause.solution/Assumptions.boolValueOrNull|boolValueOrNull(kotlin.Int){}[0]
+final class com.eignex.klause.solution/Assumptions : com.eignex.klause.solution/VariablePins { // com.eignex.klause.solution/Assumptions|null[0]
     final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.solution/Assumptions.equals|equals(kotlin.Any?){}[0]
     final fun hashCode(): kotlin/Int // com.eignex.klause.solution/Assumptions.hashCode|hashCode(){}[0]
-    final fun intValueOrNull(kotlin/Int): kotlin/Long? // com.eignex.klause.solution/Assumptions.intValueOrNull|intValueOrNull(kotlin.Int){}[0]
     final fun isFrozenBool(kotlin/Int): kotlin/Boolean // com.eignex.klause.solution/Assumptions.isFrozenBool|isFrozenBool(kotlin.Int){}[0]
     final fun isFrozenInt(kotlin/Int): kotlin/Boolean // com.eignex.klause.solution/Assumptions.isFrozenInt|isFrozenInt(kotlin.Int){}[0]
     final fun mergedWith(com.eignex.klause.solution/Assumptions): com.eignex.klause.solution/Assumptions // com.eignex.klause.solution/Assumptions.mergedWith|mergedWith(com.eignex.klause.solution.Assumptions){}[0]
@@ -14514,8 +14388,6 @@ final class com.eignex.klause.solution/Assumptions { // com.eignex.klause.soluti
     final fun withIntHole(kotlin/Int, kotlin/Long): com.eignex.klause.solution/Assumptions // com.eignex.klause.solution/Assumptions.withIntHole|withIntHole(kotlin.Int;kotlin.Long){}[0]
     final fun withTightenedMax(kotlin/Int, kotlin/Long): com.eignex.klause.solution/Assumptions // com.eignex.klause.solution/Assumptions.withTightenedMax|withTightenedMax(kotlin.Int;kotlin.Long){}[0]
     final fun withTightenedMin(kotlin/Int, kotlin/Long): com.eignex.klause.solution/Assumptions // com.eignex.klause.solution/Assumptions.withTightenedMin|withTightenedMin(kotlin.Int;kotlin.Long){}[0]
-    final inline fun forEachBool(kotlin/Function2<kotlin/Int, kotlin/Boolean, kotlin/Unit>) // com.eignex.klause.solution/Assumptions.forEachBool|forEachBool(kotlin.Function2<kotlin.Int,kotlin.Boolean,kotlin.Unit>){}[0]
-    final inline fun forEachInt(kotlin/Function2<kotlin/Int, kotlin/Long, kotlin/Unit>) // com.eignex.klause.solution/Assumptions.forEachInt|forEachInt(kotlin.Function2<kotlin.Int,kotlin.Long,kotlin.Unit>){}[0]
 
     final object Companion { // com.eignex.klause.solution/Assumptions.Companion|null[0]
         final val None // com.eignex.klause.solution/Assumptions.Companion.None|{}None[0]
@@ -17759,16 +17631,12 @@ final class com.eignex.klause.theory.euf/DatatypeTheoryComponent : com.eignex.kl
     final fun snapshotModel(): com.eignex.klause.theory.euf/DatatypeModelSnapshot // com.eignex.klause.theory.euf/DatatypeTheoryComponent.snapshotModel|snapshotModel(){}[0]
 }
 
-final class com.eignex.klause.theory.euf/EqualitySharingComponent : com.eignex.klause.solver.search/NonAssertingComponent, com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher, com.eignex.klause.solver.search/SearchComponent { // com.eignex.klause.theory.euf/EqualitySharingComponent|null[0]
+final class com.eignex.klause.theory.euf/EqualitySharingComponent : com.eignex.klause.solver.search/LiteralSplitComponent { // com.eignex.klause.theory.euf/EqualitySharingComponent|null[0]
     constructor <init>(com.eignex.klause.theory.euf/CongruenceClosureComponent, com.eignex.klause.theory.qflra/IncrementalLiraComponent) // com.eignex.klause.theory.euf/EqualitySharingComponent.<init>|<init>(com.eignex.klause.theory.euf.CongruenceClosureComponent;com.eignex.klause.theory.qflra.IncrementalLiraComponent){}[0]
-
-    final val branchKind // com.eignex.klause.theory.euf/EqualitySharingComponent.branchKind|{}branchKind[0]
-        final fun <get-branchKind>(): com.eignex.klause.solver.search/SearchBranchKind // com.eignex.klause.theory.euf/EqualitySharingComponent.branchKind.<get-branchKind>|<get-branchKind>(){}[0]
 
     final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.theory.euf/EqualitySharingComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun equalityLiteral(com.eignex.klause.solver.search/SearchContext, kotlin/Int, kotlin/Int): kotlin/Int? // com.eignex.klause.theory.euf/EqualitySharingComponent.equalityLiteral|equalityLiteral(com.eignex.klause.solver.search.SearchContext;kotlin.Int;kotlin.Int){}[0]
     final fun initialize(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.euf/EqualitySharingComponent.initialize|initialize(com.eignex.klause.solver.search.SearchContext){}[0]
-    final fun nextBranch(com.eignex.klause.solver.search/SearchContext): kotlin.collections/List<com.eignex.klause.solver.search/SearchDecision>? // com.eignex.klause.theory.euf/EqualitySharingComponent.nextBranch|nextBranch(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun onRestart(com.eignex.klause.solver.search/SearchContext) // com.eignex.klause.theory.euf/EqualitySharingComponent.onRestart|onRestart(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun propagate(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.euf/EqualitySharingComponent.propagate|propagate(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun retract(kotlin/Int) // com.eignex.klause.theory.euf/EqualitySharingComponent.retract|retract(kotlin.Int){}[0]
@@ -17805,8 +17673,6 @@ final class com.eignex.klause.theory.qflra/ExactLiraSearchComponent : com.eignex
         final fun <get-assignmentKey>(): com.eignex.klause.solver.search/SearchModelKey<com.eignex.klause.theory.qflra/ExactLiraAssignment> // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.assignmentKey.<get-assignmentKey>|<get-assignmentKey>(){}[0]
     final val branchKind // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.branchKind|{}branchKind[0]
         final fun <get-branchKind>(): com.eignex.klause.solver.search/SearchBranchKind // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.branchKind.<get-branchKind>|<get-branchKind>(){}[0]
-    final val realAssignmentKey // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.realAssignmentKey|{}realAssignmentKey[0]
-        final fun <get-realAssignmentKey>(): com.eignex.klause.solver.search/SearchModelKey<com.eignex.klause.theory.qflra/ExactLraAssignment> // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.realAssignmentKey.<get-realAssignmentKey>|<get-realAssignmentKey>(){}[0]
 
     final fun assert(com.eignex.klause.solver.search/SearchDecision, com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.assert|assert(com.eignex.klause.solver.search.SearchDecision;com.eignex.klause.solver.search.SearchContext){}[0]
     final fun check(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentCheck // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.check|check(com.eignex.klause.solver.search.SearchContext){}[0]
@@ -17819,23 +17685,6 @@ final class com.eignex.klause.theory.qflra/ExactLiraSearchComponent : com.eignex
     final fun propagate(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.propagate|propagate(com.eignex.klause.solver.search.SearchContext){}[0]
     final fun retract(kotlin/Int) // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.retract|retract(kotlin.Int){}[0]
     final fun shareSourcePredicates(com.eignex.klause.solver.search/SearchContext): com.eignex.klause.solver.search/ComponentResult // com.eignex.klause.theory.qflra/ExactLiraSearchComponent.shareSourcePredicates|shareSourcePredicates(com.eignex.klause.solver.search.SearchContext){}[0]
-}
-
-final class com.eignex.klause.theory.qflra/ExactLraAssignment { // com.eignex.klause.theory.qflra/ExactLraAssignment|null[0]
-    constructor <init>(kotlin/BooleanArray, kotlin.collections/List<com.eignex.util.numbers/BigFraction>) // com.eignex.klause.theory.qflra/ExactLraAssignment.<init>|<init>(kotlin.BooleanArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>){}[0]
-
-    final val bools // com.eignex.klause.theory.qflra/ExactLraAssignment.bools|{}bools[0]
-        final fun <get-bools>(): kotlin/BooleanArray // com.eignex.klause.theory.qflra/ExactLraAssignment.bools.<get-bools>|<get-bools>(){}[0]
-    final val reals // com.eignex.klause.theory.qflra/ExactLraAssignment.reals|{}reals[0]
-        final fun <get-reals>(): kotlin.collections/List<com.eignex.util.numbers/BigFraction> // com.eignex.klause.theory.qflra/ExactLraAssignment.reals.<get-reals>|<get-reals>(){}[0]
-
-    final fun boolValue(kotlin/Int): kotlin/Boolean // com.eignex.klause.theory.qflra/ExactLraAssignment.boolValue|boolValue(kotlin.Int){}[0]
-    final fun component1(): kotlin/BooleanArray // com.eignex.klause.theory.qflra/ExactLraAssignment.component1|component1(){}[0]
-    final fun component2(): kotlin.collections/List<com.eignex.util.numbers/BigFraction> // com.eignex.klause.theory.qflra/ExactLraAssignment.component2|component2(){}[0]
-    final fun copy(kotlin/BooleanArray = ..., kotlin.collections/List<com.eignex.util.numbers/BigFraction> = ...): com.eignex.klause.theory.qflra/ExactLraAssignment // com.eignex.klause.theory.qflra/ExactLraAssignment.copy|copy(kotlin.BooleanArray;kotlin.collections.List<com.eignex.util.numbers.BigFraction>){}[0]
-    final fun equals(kotlin/Any?): kotlin/Boolean // com.eignex.klause.theory.qflra/ExactLraAssignment.equals|equals(kotlin.Any?){}[0]
-    final fun hashCode(): kotlin/Int // com.eignex.klause.theory.qflra/ExactLraAssignment.hashCode|hashCode(){}[0]
-    final fun toString(): kotlin/String // com.eignex.klause.theory.qflra/ExactLraAssignment.toString|toString(){}[0]
 }
 
 final class com.eignex.klause.theory.qflra/IncrementalLiraComponent : com.eignex.klause.solver.search/SearchBranchProposal, com.eignex.klause.solver.search/SearchBrancher, com.eignex.klause.solver.search/SearchComponent, kotlin/AutoCloseable { // com.eignex.klause.theory.qflra/IncrementalLiraComponent|null[0]
@@ -18081,7 +17930,6 @@ final class com.eignex.klause.theory.smt/SmtTermSession : kotlin/AutoCloseable {
     final fun boolConst(kotlin/Boolean): com.eignex.klause.theory.smt/SmtTerm // com.eignex.klause.theory.smt/SmtTermSession.boolConst|boolConst(kotlin.Boolean){}[0]
     final fun bvBits(com.eignex.klause.theory.smt/SmtTerm): kotlin.collections/List<com.eignex.klause.theory.smt/SmtTerm> // com.eignex.klause.theory.smt/SmtTermSession.bvBits|bvBits(com.eignex.klause.theory.smt.SmtTerm){}[0]
     final fun bvConst(kotlin/String): com.eignex.klause.theory.smt/SmtTerm // com.eignex.klause.theory.smt/SmtTermSession.bvConst|bvConst(kotlin.String){}[0]
-    final fun bvFromBits(kotlin.collections/List<com.eignex.klause.theory.smt/SmtTerm>): com.eignex.klause.theory.smt/SmtTerm // com.eignex.klause.theory.smt/SmtTermSession.bvFromBits|bvFromBits(kotlin.collections.List<com.eignex.klause.theory.smt.SmtTerm>){}[0]
     final fun checkSat(kotlin.collections/List<com.eignex.klause.theory.smt/SmtTerm> = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Long = ..., kotlin/Long = ..., kotlin/Boolean = ..., com.eignex.klause.backtrack/NodeBudget? = ...): com.eignex.klause.theory.smt/SmtTermCheckResult // com.eignex.klause.theory.smt/SmtTermSession.checkSat|checkSat(kotlin.collections.List<com.eignex.klause.theory.smt.SmtTerm>;com.eignex.klause.util.ExecutionControl;kotlin.Long;kotlin.Long;kotlin.Boolean;com.eignex.klause.backtrack.NodeBudget?){}[0]
     final fun close() // com.eignex.klause.theory.smt/SmtTermSession.close|close(){}[0]
     final fun construct(com.eignex.klause.theory.smt/SmtTermSort.Datatype, kotlin/Int, kotlin.collections/List<com.eignex.klause.theory.smt/SmtTerm> = ...): com.eignex.klause.theory.smt/SmtTerm // com.eignex.klause.theory.smt/SmtTermSession.construct|construct(com.eignex.klause.theory.smt.SmtTermSort.Datatype;kotlin.Int;kotlin.collections.List<com.eignex.klause.theory.smt.SmtTerm>){}[0]
@@ -18506,6 +18354,26 @@ open class com.eignex.klause.util/ExecutionControl { // com.eignex.klause.util/E
         final fun until(kotlin.time/ComparableTimeMark): com.eignex.klause.util/ExecutionControl // com.eignex.klause.util/ExecutionControl.Companion.until|until(kotlin.time.ComparableTimeMark){}[0]
         final fun workScheduled(com.eignex.klause.util/ExecutionControl = ...): com.eignex.klause.util/ExecutionControl // com.eignex.klause.util/ExecutionControl.Companion.workScheduled|workScheduled(com.eignex.klause.util.ExecutionControl){}[0]
     }
+}
+
+sealed class com.eignex.klause.factor.table/TupleTable : com.eignex.klause.ir/Factor { // com.eignex.klause.factor.table/TupleTable|null[0]
+    final val arity // com.eignex.klause.factor.table/TupleTable.arity|{}arity[0]
+        final fun <get-arity>(): kotlin/Int // com.eignex.klause.factor.table/TupleTable.arity.<get-arity>|<get-arity>(){}[0]
+    final val hi // com.eignex.klause.factor.table/TupleTable.hi|{}hi[0]
+        final fun <get-hi>(): kotlin/LongArray? // com.eignex.klause.factor.table/TupleTable.hi.<get-hi>|<get-hi>(){}[0]
+    final val numTuples // com.eignex.klause.factor.table/TupleTable.numTuples|{}numTuples[0]
+        final fun <get-numTuples>(): kotlin/Int // com.eignex.klause.factor.table/TupleTable.numTuples.<get-numTuples>|<get-numTuples>(){}[0]
+    final val tuples // com.eignex.klause.factor.table/TupleTable.tuples|{}tuples[0]
+        final fun <get-tuples>(): kotlin/LongArray // com.eignex.klause.factor.table/TupleTable.tuples.<get-tuples>|<get-tuples>(){}[0]
+    final val xs // com.eignex.klause.factor.table/TupleTable.xs|{}xs[0]
+        final fun <get-xs>(): kotlin/IntArray // com.eignex.klause.factor.table/TupleTable.xs.<get-xs>|<get-xs>(){}[0]
+    open val structuralKeyWeight // com.eignex.klause.factor.table/TupleTable.structuralKeyWeight|{}structuralKeyWeight[0]
+        open fun <get-structuralKeyWeight>(): kotlin/Int // com.eignex.klause.factor.table/TupleTable.structuralKeyWeight.<get-structuralKeyWeight>|<get-structuralKeyWeight>(){}[0]
+    open val variables // com.eignex.klause.factor.table/TupleTable.variables|{}variables[0]
+        open fun <get-variables>(): com.eignex.klause.ir/VarList // com.eignex.klause.factor.table/TupleTable.variables.<get-variables>|<get-variables>(){}[0]
+
+    open fun remapStructuralHash(com.eignex.klause.ir/VarRemap): kotlin/Int // com.eignex.klause.factor.table/TupleTable.remapStructuralHash|remapStructuralHash(com.eignex.klause.ir.VarRemap){}[0]
+    open fun structuralKey(): com.eignex.klause.ir/StructuralKey // com.eignex.klause.factor.table/TupleTable.structuralKey|structuralKey(){}[0]
 }
 
 sealed class com.eignex.klause.ir/LinearForm { // com.eignex.klause.ir/LinearForm|null[0]
@@ -18948,8 +18816,6 @@ final object com.eignex.klause.theory/BuiltInEncoderProvider : com.eignex.klause
 }
 
 final object com.eignex.klause.util/PermutationGroup { // com.eignex.klause.util/PermutationGroup|null[0]
-    final fun orbit(kotlin.collections/List<kotlin/IntArray>, kotlin/Int): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.util/PermutationGroup.orbit|orbit(kotlin.collections.List<kotlin.IntArray>;kotlin.Int){}[0]
-    final fun orbitUnderStabilizer(kotlin.collections/List<kotlin/IntArray>, kotlin/IntArray, kotlin/Int, kotlin/Int, kotlin/Int = ...): kotlin.collections/Set<kotlin/Int> // com.eignex.klause.util/PermutationGroup.orbitUnderStabilizer|orbitUnderStabilizer(kotlin.collections.List<kotlin.IntArray>;kotlin.IntArray;kotlin.Int;kotlin.Int;kotlin.Int){}[0]
     final fun strongGenerators(kotlin.collections/List<kotlin/IntArray>, kotlin/Int, kotlin/Int, kotlin/IntArray = ...): kotlin.collections/List<kotlin/IntArray> // com.eignex.klause.util/PermutationGroup.strongGenerators|strongGenerators(kotlin.collections.List<kotlin.IntArray>;kotlin.Int;kotlin.Int;kotlin.IntArray){}[0]
 }
 
@@ -19208,7 +19074,6 @@ final fun com.eignex.klause.localsearch.strategy/Cbls(kotlin/Double = ..., kotli
 final fun com.eignex.klause.localsearch.strategy/FeasibilityJump(kotlin/Int = ..., kotlin/Int = ..., kotlin/Int = ..., kotlin/Double = ..., kotlin/Double = ..., kotlin/Int = ...): com.eignex.klause.localsearch.strategy/SourceDrivenStrategy // com.eignex.klause.localsearch.strategy/FeasibilityJump|FeasibilityJump(kotlin.Int;kotlin.Int;kotlin.Int;kotlin.Double;kotlin.Double;kotlin.Int){}[0]
 final fun com.eignex.klause.portfolio/problemClassOf(com.eignex.klause.ir/Problem): com.eignex.klause.stats/ProblemClass // com.eignex.klause.portfolio/problemClassOf|problemClassOf(com.eignex.klause.ir.Problem){}[0]
 final fun com.eignex.klause.portfolio/problemProfileOf(com.eignex.klause.ir/Problem, kotlin/Boolean): com.eignex.klause.stats/ProblemProfile // com.eignex.klause.portfolio/problemProfileOf|problemProfileOf(com.eignex.klause.ir.Problem;kotlin.Boolean){}[0]
-final fun com.eignex.klause.presolve/lpHarvestReporting(com.eignex.klause.propagation/BakedProblem, com.eignex.klause.solver.objective/LinearObjective, com.eignex.klause.lp.bounding/LpPlan, com.eignex.klause.presolve/BakeConfig = ..., com.eignex.klause.util/ExecutionControl = ..., kotlin/Long? = ..., kotlin/Boolean = ...): com.eignex.klause.presolve/LpHarvestResult // com.eignex.klause.presolve/lpHarvestReporting|lpHarvestReporting(com.eignex.klause.propagation.BakedProblem;com.eignex.klause.solver.objective.LinearObjective;com.eignex.klause.lp.bounding.LpPlan;com.eignex.klause.presolve.BakeConfig;com.eignex.klause.util.ExecutionControl;kotlin.Long?;kotlin.Boolean){}[0]
 final fun com.eignex.klause.schema/allDifferent(kotlin/Array<out com.eignex.klause.model/IntTerm>...): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/allDifferent|allDifferent(kotlin.Array<out|com.eignex.klause.model.IntTerm>...){}[0]
 final fun com.eignex.klause.schema/allDifferentExcept(kotlin.collections/List<com.eignex.klause.model/IntTerm>, kotlin.collections/Collection<kotlin/Long>, kotlin/Boolean = ...): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/allDifferentExcept|allDifferentExcept(kotlin.collections.List<com.eignex.klause.model.IntTerm>;kotlin.collections.Collection<kotlin.Long>;kotlin.Boolean){}[0]
 final fun com.eignex.klause.schema/allDifferentOpt(kotlin.collections/List<com.eignex.klause.model/IntTerm>, kotlin.collections/List<com.eignex.klause.model/BoolTerm>): com.eignex.klause.model/BoolExpr // com.eignex.klause.schema/allDifferentOpt|allDifferentOpt(kotlin.collections.List<com.eignex.klause.model.IntTerm>;kotlin.collections.List<com.eignex.klause.model.BoolTerm>){}[0]

@@ -1,0 +1,423 @@
+package com.eignex.klause.theory.qfnra
+
+import com.eignex.klause.arithmetic.polynomial.AlgebraicArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialArithmetic
+import com.eignex.klause.arithmetic.polynomial.PolynomialLimits
+import com.eignex.klause.formats.smtlib.SmtLibPolynomial
+import com.eignex.klause.util.ExecutionControl
+import com.eignex.util.numbers.BigFraction
+import kotlin.test.Test
+import kotlin.test.assertEquals
+import kotlin.test.assertIs
+import kotlin.test.assertNull
+import kotlin.test.assertTrue
+
+class QfNraSolverReductionTest {
+    private val algebraic = AlgebraicArithmetic()
+
+    @Test
+    fun `a reduced witness should resume through original formula checking`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) (declare-const y Real) (assert (= x (+ y 1)))",
+        )
+
+        val checked = QfNraQuery(source.formula, 0, 2, QfNraParams(), PolynomialCondition()).use { query ->
+            while (!query.probeCompleted) assertNull(query.next())
+            var result = query.next()
+            while (result == null) result = query.next()
+            assertIs<QfNraResult.Satisfiable>(result)
+        }
+
+        val point = checked.assignment
+        assertEquals(BigFraction.ONE, point.realValue(0).rational!! - point.realValue(1).rational!!)
+    }
+
+    @Test
+    fun `cancellation before original formula checking should withhold a reduced witness`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const x Real) (declare-const y Real) (assert (= x (+ y 1)))",
+        )
+        var cancelled = false
+        val params = QfNraParams(cancellation = ExecutionControl { cancelled })
+
+        val stopped = QfNraQuery(source.formula, 0, 2, params, PolynomialCondition()).use { query ->
+            while (!query.probeCompleted) assertNull(query.next())
+            cancelled = true
+            assertIs<QfNraResult.Unknown>(query.next())
+        }
+
+        assertEquals(QfNraReason.Interrupted, stopped.reason)
+    }
+
+    @Test
+    fun `retained equalities reduce projection predicates without removing coordinates`() {
+        val expression = "(+ (* x0 x0) (* x1 x1) x0)"
+        for ((lower, upper) in listOf(
+            "(> (* 4 $expression) 5)" to "(< (* 3 $expression) 4)",
+            "(not (<= (* 4 $expression) 5))" to "(not (>= (* 3 $expression) 4))",
+        )) {
+            val source = unprobedSource("(assert (= (+ (* x0 x0) (* x1 x1)) 1)) (assert $lower) (assert $upper)")
+
+            val witness = source.satisfyingAssignment(
+                QfNraParams(maximumWork = 500_000, polynomialLimits = PolynomialLimits(maxMatrixCells = 9)),
+            )
+
+            assertTrue(algebraic.compare(witness.realValue(0),
+                algebraic.rational(BigFraction.ofLong(4).reciprocal())) > 0)
+            assertTrue(algebraic.compare(witness.realValue(0),
+                algebraic.rational(BigFraction.ofLong(3).reciprocal())) < 0)
+            val norm = algebraic.add(algebraic.power(witness.realValue(0), 2),
+                algebraic.power(witness.realValue(1), 2))
+            assertEquals(0, algebraic.compare(norm, algebraic.rational(BigFraction.ONE)))
+            assertEquals(33, witness.realCount)
+        }
+    }
+
+    @Test
+    fun `partial even powers retain zero boundary completions`() {
+        for (predicate in listOf(
+            "(= (+ (* x1 x1) (* x2 x2)) 0)",
+            "(not (> (+ (* x1 x1) (* x2 x2)) 0))",
+            "(>= (- (+ (* x1 x1) (* x2 x2))) 0)",
+        )) {
+            val source = unprobedSource("(assert (= (* x0 x0) 1)) (assert $predicate)")
+
+            val point = source.satisfyingAssignment()
+
+            assertEquals(0, algebraic.sign(point.realValue(1)))
+            assertEquals(0, algebraic.sign(point.realValue(2)))
+        }
+    }
+
+    @Test
+    fun `partial odd powers retain sign changing completions`() {
+        val source = unprobedSource("(assert (= (* x0 x0) 1)) (assert (= (+ (* x1 x1 x1) (* x0 x0)) 0))")
+
+        val point = source.satisfyingAssignment()
+
+        assertEquals(0, algebraic.compare(point.realValue(1), algebraic.rational(BigFraction.MINUS_ONE)))
+    }
+
+    @Test
+    fun `independent missing boundaries avoid Cartesian sample products`() {
+        val constraints = (0 until 8).joinToString(" ") {
+            "(assert (= (+ (* x${2 * it} x${2 * it}) (* x${2 * it + 1} x${2 * it + 1})) 1))"
+        }
+        val source = unprobedSource(constraints)
+
+        val point = source.satisfyingAssignment(QfNraParams(maximumWork = 2_000_000))
+
+        for (index in 0 until 8) {
+            val norm = algebraic.add(algebraic.power(point.realValue(2 * index), 2),
+                algebraic.power(point.realValue(2 * index + 1), 2))
+            assertEquals(0, algebraic.compare(norm, algebraic.rational(BigFraction.ONE)))
+        }
+    }
+
+    @Test
+    fun `a rejected mixed boundary retains later partial samples`() {
+        val source = unprobedSource("(assert (= (* x0 x0) 1)) (assert (> (+ (* x1 x1) x0) 0))")
+        val params = QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 4))
+
+        val point = source.satisfyingAssignment(params)
+
+        assertEquals(0, algebraic.compare(algebraic.power(point.realValue(0), 2), algebraic.rational(BigFraction.ONE)))
+        assertTrue(algebraic.sign(algebraic.add(algebraic.power(point.realValue(1), 2), point.realValue(0))) > 0)
+    }
+
+    @Test
+    fun `an independent disequality retains its nonzero samples`() {
+        val source = unprobedSource("(assert (= (* x0 x0) 1)) (assert (not (= (* x1 x1) 0)))")
+
+        val point = source.satisfyingAssignment()
+
+        assertEquals(0, algebraic.compare(algebraic.power(point.realValue(0), 2),
+            algebraic.rational(BigFraction.ONE)))
+        assertTrue(algebraic.sign(algebraic.power(point.realValue(1), 2)) > 0)
+    }
+
+    @Test
+    fun `exhausted partial samples leave unprojected root boundaries searchable`() {
+        val source = unprobedSource("(assert (= (* x0 x0) 2)) (assert (= (* x0 x1) 1))")
+
+        val point = source.satisfyingAssignment()
+
+        assertEquals(0, algebraic.compare(algebraic.power(point.realValue(0), 2),
+            algebraic.rational(BigFraction.ofLong(2))))
+        assertEquals(0, algebraic.compare(algebraic.multiply(point.realValue(0), point.realValue(1)),
+            algebraic.rational(BigFraction.ONE)))
+    }
+
+    @Test
+    fun `incompatible equality fibres remain refutable after partial sampling`() {
+        val source = unprobedSource("(assert (= (* x0 x0) 2)) (assert (= (* x0 x1) 1)) (assert (= (* x1 x1) 1))")
+
+        val result = source.solve()
+
+        assertIs<QfNraResult.Unsatisfiable>(result)
+    }
+
+    @Test
+    fun `a partial projection refusal retains the complete required family`() {
+        val source = unprobedSource(
+            "(assert (> (+ (* x0 x0 x0 x0) (* x1 x1 x1 x1)) 0)) (assert (= (+ (* x0 x0) (* x1 x1)) 1))",
+        )
+        val params = QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 36))
+
+        val point = source.satisfyingAssignment(params)
+
+        val norm = algebraic.add(algebraic.power(point.realValue(0), 2), algebraic.power(point.realValue(1), 2))
+        assertEquals(0, algebraic.compare(norm, algebraic.rational(BigFraction.ONE)))
+        assertTrue(algebraic.sign(algebraic.add(algebraic.power(point.realValue(0), 4),
+            algebraic.power(point.realValue(1), 4))) > 0)
+    }
+
+    @Test
+    fun `containing cancellation withholds exhaustion of a partial projection`() {
+        val source = unprobedSource("(assert (= (* x0 x0) 2)) (assert (= (* x0 x1) 1))")
+        lateinit var query: QfNraQuery
+        query = source.query(QfNraParams(cancellation = ExecutionControl { query.stats.liftedCells > 0L }))
+        var result: QfNraResult? = null
+        while (result == null) result = query.next()
+
+        val unknown = assertIs<QfNraResult.Unknown>(result)
+        assertEquals(QfNraReason.Interrupted, unknown.reason)
+    }
+
+    @Test
+    fun `graph reductions and affine fibers reconstruct every original coordinate in reverse order`() {
+        val source = unprobedSource(
+            "(assert (and (= x0 (+ (* x1 x1) 1)) (= x2 (+ x0 x3)) (>= x3 x1) (<= x3 (+ x1 1))))",
+        )
+
+        val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+
+        val square = algebraic.power(witness.realValue(1), 2)
+        assertEquals(0, algebraic.compare(witness.realValue(0),
+            algebraic.add(square, algebraic.rational(BigFraction.ONE))))
+        assertEquals(0, algebraic.compare(witness.realValue(2),
+            algebraic.add(witness.realValue(0), witness.realValue(3))))
+        assertTrue(algebraic.compare(witness.realValue(3), witness.realValue(1)) >= 0)
+        assertTrue(algebraic.compare(witness.realValue(3),
+            algebraic.add(witness.realValue(1), algebraic.rational(BigFraction.ONE))) <= 0)
+        assertEquals(33, witness.realCount)
+    }
+
+    @Test
+    fun `affine elimination preserves strictness at coincident endpoints`() {
+        for ((relation, feasible) in listOf(">=" to true, ">" to false)) {
+            val source = unprobedSource("(assert ($relation x0 1)) (assert (<= x0 1))")
+
+            val result = source.solve()
+
+            if (feasible) {
+                val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
+                assertEquals(0, algebraic.compare(witness.realValue(0), algebraic.rational(BigFraction.ONE)))
+                assertEquals(33, witness.realCount)
+            } else
+                assertIs<QfNraResult.Unsatisfiable>(result)
+        }
+    }
+
+    @Test
+    fun `affine elimination reconstructs one sided polynomial fibers in reverse order`() {
+        for ((relation, direction) in listOf(">" to 1, "<" to -1)) {
+            val boundary = if (direction > 0) "(* x1 x1)" else "(- (* x1 x1))"
+            val source = unprobedSource("(assert ($relation x0 $boundary)) (assert (> x1 0))")
+
+            val witness = source.satisfyingAssignment()
+
+            val square = algebraic.power(witness.realValue(1), 2)
+            val bound = if (direction > 0) square else algebraic.negate(square)
+            assertTrue(algebraic.compare(witness.realValue(0), bound) * direction > 0)
+            assertTrue(algebraic.sign(witness.realValue(1)) > 0)
+            assertEquals(33, witness.realCount)
+        }
+    }
+
+    @Test
+    fun `affine elimination refutes a strict inequality cycle without matrices`() {
+        val source = unprobedSource("(assert (and (> x0 x1) (> x1 x2) (>= x2 x0)))")
+
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+
+        assertIs<QfNraResult.Unsatisfiable>(result)
+    }
+
+    @Test
+    fun `affine elimination retains variable coefficient zero fibers and required equations`() {
+        val source = unprobedSource("(assert (and (= x0 0) (= x1 1) (>= (* x0 x1) 0) (> x2 x1)))")
+
+        val witness = source.satisfyingAssignment()
+
+        assertEquals(0, algebraic.sign(witness.realValue(0)))
+        assertEquals(0, algebraic.compare(witness.realValue(1), algebraic.rational(BigFraction.ONE)))
+        assertTrue(algebraic.compare(witness.realValue(2), witness.realValue(1)) > 0)
+        assertEquals(33, witness.realCount)
+    }
+
+    @Test
+    fun `affine elimination preserves a disequality on a remaining coordinate`() {
+        val source = unprobedSource("(assert (and (not (= x0 0)) (> x1 x0)))")
+
+        val witness = source.satisfyingAssignment()
+
+        assertTrue(algebraic.sign(witness.realValue(0)) != 0)
+        assertTrue(algebraic.compare(witness.realValue(1), witness.realValue(0)) > 0)
+        assertEquals(33, witness.realCount)
+    }
+
+    @Test
+    fun `affine elimination reconstructs a strict interval between irrational endpoints`() {
+        val source = unprobedSource(
+            "(assert (and (= (* x1 x1) 2) (> x1 0) (= (* x2 x2) 3) (> x2 0) (> x0 x1) (< x0 x2)))",
+        )
+
+        val witness = source.satisfyingAssignment()
+
+        assertTrue(algebraic.compare(witness.realValue(0), witness.realValue(1)) > 0)
+        assertTrue(algebraic.compare(witness.realValue(0), witness.realValue(2)) < 0)
+        assertEquals(33, witness.realCount)
+    }
+
+    @Test
+    fun `affine elimination retains Boolean pins and negated numeric requirements`() {
+        val source = unprobedSource(
+            "(declare-const b Bool) (assert (= x1 0)) (assert (or (and b (not (<= x0 x1))) (and (not b) (<= x0 x1))))",
+        )
+        for (truth in listOf(true, false, true)) {
+            val witness = source.satisfyingAssignment(condition = PolynomialCondition(bools = mapOf(0 to truth)))
+
+            assertEquals(truth, witness.boolValue(0))
+            assertEquals(truth, algebraic.compare(witness.realValue(0), witness.realValue(1)) > 0)
+            assertEquals(33, witness.realCount)
+        }
+    }
+
+    @Test
+    fun `factored weak boundaries retain either zero coordinate fiber`() {
+        for (fixed in 0..1) {
+            val source = unprobedSource(
+                "(assert (and (> x${1 - fixed} 0) (>= x$fixed 0) (<= x$fixed 0) " +
+                    "(>= (* x0 x0 x1 x1 (+ x0 x1)) 0) (<= (* x0 x0 x1 x1 (- x0 x1)) 0)))",
+            )
+
+            val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+
+            val witness = assertIs<QfNraResult.Satisfiable>(result).assignment
+            assertEquals(0, algebraic.sign(witness.realValue(fixed)))
+            assertTrue(algebraic.sign(witness.realValue(1 - fixed)) > 0)
+            assertEquals(33, witness.realCount)
+        }
+    }
+
+    @Test
+    fun `factored boundaries retain odd monomial signs in original predicates`() {
+        val source = unprobedSource(
+            "(assert (and (>= x0 (- 1)) (<= x0 (- 1)) (>= x1 2) (>= (* x0 x0 x0 x1 (+ x0 x1)) 0)))",
+        )
+
+        val result = source.solve(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+
+        assertIs<QfNraResult.Unsatisfiable>(result)
+    }
+
+    @Test
+    fun `affine boundary intersections solve without dense matrix allocation`() {
+        val source = unprobedSource("(assert (and (> x0 0) (>= (* x0 x1) 1) (<= (* x0 x1) 2)))")
+
+        val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+
+        val product = algebraic.multiply(witness.realValue(0), witness.realValue(1))
+        assertTrue(algebraic.sign(witness.realValue(0)) > 0)
+        assertTrue(algebraic.compare(product, algebraic.rational(BigFraction.ONE)) >= 0)
+        assertTrue(algebraic.compare(product, algebraic.rational(BigFraction.ofLong(2))) <= 0)
+        assertEquals(33, witness.realCount)
+    }
+
+    @Test
+    fun `affine projection retains zero leading coefficient fibers`() {
+        val source = unprobedSource("(assert (and (>= x0 0) (<= x0 0) (>= (* x0 x1) 0) (>= (+ (* x0 x1) 1) 0)))")
+
+        val witness = source.satisfyingAssignment(QfNraParams(polynomialLimits = PolynomialLimits(maxMatrixCells = 0)))
+
+        assertEquals(0, algebraic.sign(witness.realValue(0)))
+        assertEquals(33, witness.realCount)
+    }
+
+    @Test
+    fun `equality remainder refutes complementary reduced predicates`() {
+        val source = unprobedSource(
+            "(assert (and (= (* x2 x2 x2) (+ (* x0 x1) (* x0 x0) 1)) " +
+                "(> (* x2 x2 x2) 2) (<= (+ (* x0 x1) (* x0 x0) 1) 2)))",
+        )
+
+        val result = source.solve()
+
+        assertIs<QfNraResult.Unsatisfiable>(result)
+    }
+
+    @Test
+    fun `conditioned query over boolean reduced prepared root refutes conflicting boolean pin`() {
+        val source = SmtLibPolynomial.parse(
+            "(declare-const b Bool) (declare-const x Real) (declare-const y Real) " +
+                "(assert (= b (>= x 0))) (assert (= x (+ y 1))) (assert (<= y 2))",
+        )
+        val preparedRoot = PreparedPolynomialRoot(PolynomialFormula.normalize(source.formula, PolynomialArithmetic()))
+        QfNraQuery(source.formula, 1, 2, QfNraParams(), PolynomialCondition(), preparedRoot = preparedRoot).use { q ->
+            var res = q.next()
+            while (res == null) res = q.next()
+            assertIs<QfNraResult.Satisfiable>(res)
+        }
+        val condition = PolynomialCondition(
+            bools = mapOf(0 to true),
+            upper = mapOf(1 to BigFraction.ofLong(-2)),
+        )
+
+        val result = QfNraQuery(source.formula, 1, 2, QfNraParams(), condition, preparedRoot = preparedRoot).use { q ->
+            var res = q.next()
+            while (res == null) res = q.next()
+            res
+        }
+
+        assertIs<QfNraResult.Unsatisfiable>(result)
+    }
+
+    @Test
+    fun `conditioned query over boolean reduced prepared root satisfies matching boolean pin`() {
+        for (pin in listOf(true, false)) {
+            val source = SmtLibPolynomial.parse(
+                "(declare-const b Bool) (declare-const x Real) (declare-const y Real) " +
+                    "(assert (= b (>= x 0))) (assert (= x (+ y 1))) (assert (<= y 2))",
+            )
+            val preparedRoot = PreparedPolynomialRoot(
+                PolynomialFormula.normalize(source.formula, PolynomialArithmetic()),
+            )
+            QfNraQuery(source.formula, 1, 2, QfNraParams(), PolynomialCondition(), preparedRoot = preparedRoot).use {
+                var res = it.next()
+                while (res == null) res = it.next()
+                assertIs<QfNraResult.Satisfiable>(res)
+            }
+            val condition = PolynomialCondition(
+                bools = mapOf(0 to pin),
+                lower = mapOf(1 to BigFraction.ofLong(-2)),
+            )
+
+            val sat = QfNraQuery(source.formula, 1, 2, QfNraParams(), condition, preparedRoot = preparedRoot).use { q ->
+                var res = q.next()
+                while (res == null) res = q.next()
+                assertIs<QfNraResult.Satisfiable>(res).assignment
+            }
+
+            assertEquals(pin, sat.boolValue(0))
+            assertTrue(if (pin) algebraic.sign(sat.realValue(0)) >= 0 else algebraic.sign(sat.realValue(0)) < 0)
+            assertEquals(
+                0,
+                algebraic.compare(
+                    sat.realValue(0),
+                    algebraic.add(sat.realValue(1), algebraic.rational(BigFraction.ONE)),
+                ),
+            )
+        }
+    }
+}

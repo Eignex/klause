@@ -10,6 +10,7 @@ import com.eignex.klause.solver.validation.DiscreteFloatRows
 import com.eignex.klause.stats.CompletionRefutationStage
 import com.eignex.klause.stats.LocalSearchStatsSink
 import com.eignex.klause.util.ExecutionControl
+import com.eignex.klause.util.WorkMeter
 import com.eignex.klause.util.counting
 
 // An exact rational completion need not have a zero-violation floating representation.
@@ -130,22 +131,44 @@ private fun LocalSearchEngine.setReals(state: LocalSearchState, solution: Sample
 // Every invariant scores any domain exactly: linear rows keep their sum in the narrowest exact form and the rest use
 // saturating arithmetic, which is zero exactly when the factor holds. Built-in Cumulative scoring needs enumerable
 // 32-bit domains. Continuous columns are scored in floating point, so they also need a CandidateCompletion.
-internal fun localSearchSupports(model: LocalSearchModel, completes: Boolean = false): Boolean {
+internal fun localSearchSupports(model: LocalSearchModel, completes: Boolean = false): Boolean =
+    localSearchSupportSteps(model, completes, null).filterNotNull().first()
+
+internal fun localSearchSupportSteps(
+    model: LocalSearchModel,
+    completes: Boolean,
+    work: WorkMeter?,
+): Sequence<Boolean?> = sequence {
     val problem = model.problem
-    if (problem.numRealVars != 0 && !completes) return false
-    val selection = model.selection
-    if (problem.factors.indices.any { id ->
-            val capabilities = selection?.capabilities(id) ?: problem.factors[id].executionCapabilities()
-            capabilities.scoring == ScoringCapability.UNSUPPORTED ||
-                (capabilities.assignmentCheck == AssignmentCheckCapability.UNSUPPORTED &&
-                    problem.factors[id].variables.reals.isNotEmpty())
-        }
-    ) return false
-    val domains = model.domains
-    if (domains.all(::isNarrow)) return true
-    return problem.factors.indices.none { id ->
-        val factor = problem.factors[id]
-        factor is Cumulative && selection?.usesBuiltInScoring(id) != false &&
-            factor.intVars.any { !isNarrow(domains[it]) }
+    if (problem.numRealVars != 0 && !completes) {
+        yield(false)
+        return@sequence
     }
+    val selection = model.selection
+    val domains = model.domains
+    var wide = false
+    for (v in domains.indices) {
+        work?.charge(1L)
+        if (!isNarrow(domains[v])) {
+            wide = true
+            break
+        }
+        if ((v + 1) % INITIALIZATION_BATCH == 0) yield(null)
+    }
+    for (id in problem.factors.indices) {
+        val factor = problem.factors[id]
+        val capabilities = selection?.capabilities(id) ?: factor.executionCapabilities()
+        work?.charge(1L)
+        if (capabilities.scoring == ScoringCapability.UNSUPPORTED ||
+            (capabilities.assignmentCheck == AssignmentCheckCapability.UNSUPPORTED &&
+                factor.variables.reals.isNotEmpty()) ||
+            (wide && factor is Cumulative && selection?.usesBuiltInScoring(id) != false &&
+                factor.intVars.any { !isNarrow(domains[it]) })
+        ) {
+            yield(false)
+            return@sequence
+        }
+        if ((id + 1) % INITIALIZATION_BATCH == 0) yield(null)
+    }
+    yield(true)
 }
