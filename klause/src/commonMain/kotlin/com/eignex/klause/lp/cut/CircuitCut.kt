@@ -147,22 +147,8 @@ internal class CircuitSeparator : CutSeparator {
             }
             flow += bottleneck
         }
-        reach.fill(false)
-        reach[s] = true
-        queue.clear()
-        queue.addLast(s)
-        while (queue.isNotEmpty()) {
-            val u = queue.removeFirst()
-            var e = eHead[u]
-            while (e != -1) {
-                val v = eTo[e]
-                if (!reach[v] && cap[e] > flowTolerance) {
-                    reach[v] = true
-                    queue.addLast(v)
-                }
-                e = eNext[e]
-            }
-        }
+        // The search that missed the sink reached exactly the source side.
+        for (v in reach.indices) reach[v] = parentEdge[v] != -1
         return flow
     }
 
