@@ -12,6 +12,7 @@ import com.eignex.klause.util.LocalCoordinates
 import com.eignex.util.collections.IntArrayList
 import com.eignex.util.collections.IntDisjointSet
 import com.eignex.util.collections.MutableIntIntMap
+import com.eignex.util.numbers.saturatedAdd
 
 // Recovers plain 2..6-literal XOR cubes and 2-literal conjunction-camouflaged XOR equations from
 // clauses at a safe root, eliminates each connected component over GF(2) (pivoting virtual gate
@@ -24,6 +25,7 @@ internal class ParityInprocessingPass(
     override val spending = InprocessingSpending(InprocessingKind.Parity, tuning)
 
     private var initialAttempted = false
+    private var mixedScanWork = 0L
     private var completedOnce = false
     private var lastScannedPins = -1
 
@@ -33,6 +35,7 @@ internal class ParityInprocessingPass(
 
     override fun reset() {
         initialAttempted = false
+        mixedScanWork = 0L
         completedOnce = false
         lastScannedPins = -1
     }
@@ -49,9 +52,15 @@ internal class ParityInprocessingPass(
         }
         val currentPins = session.explanationState.boolPinOrder.size
         if (completedOnce && currentPins == lastScannedPins) return
+        // In a mixed model the clauses may just channel integer constraints. Give plain equations
+        // the first root and let each scheduled retry pay for a replay plus as much new work.
+        val staged = session.problem.numIntVars > 0 && params.inprocessingRootWork == Long.MAX_VALUE
+        val plainOnly = staged && !initialAttempted
+        val allowance = if (staged && mixedScanWork > 0L) minOf(containingWork, mixedScanWork) else containingWork
         initialAttempted = true
-        spending.run(session, params, stats, containingWork = containingWork) { budget ->
-            runParity(session, params, budget)
+        spending.run(session, params, stats, containingWork = allowance) { budget ->
+            runParity(session, params, budget, plainOnly)
+            if (staged) mixedScanWork = maxOf(mixedScanWork, saturatedAdd(budget.spent, budget.spent))
         }
     }
 
@@ -59,6 +68,7 @@ internal class ParityInprocessingPass(
         session: PropagationSession,
         params: BacktrackParams,
         budget: InprocessingBudget,
+        plainOnly: Boolean,
     ) {
         val scratchLimit = minOf(params.learnedMemoryScratchBytes, tuning.parityMaxBytes)
         val maxSlots = parityHighestPowerOfTwo(
@@ -71,7 +81,7 @@ internal class ParityInprocessingPass(
 
         val beforePins = session.explanationState.boolPinOrder.size
         val table = ParityCubeTable(PARITY_INITIAL_TABLE_CAPACITY, maxSlots)
-        val buffer = if (maxWidth >= 4) ParityClauseBuffer() else null
+        val buffer = if (!plainOnly && maxWidth >= 4) ParityClauseBuffer() else null
         val widePosCount = if (maxWidth >= 4) MutableIntIntMap() else null
         val wideNegCount = if (maxWidth >= 4) MutableIntIntMap() else null
         val wideSpan = collectClauses(
@@ -107,7 +117,7 @@ internal class ParityInprocessingPass(
             ranElimination = true
         }
 
-        if (wideSpan.hasWide && widePosCount != null && wideNegCount != null) {
+        if (!plainOnly && wideSpan.hasWide && widePosCount != null && wideNegCount != null) {
             val gateBuffer = if (ranElimination && session.explanationState.boolPinOrder.size > beforePins) {
                 ParityClauseBuffer().also { fresh ->
                     if (!fillGateBuffer(session, maxWidth, widePosCount, wideNegCount, fresh, budget)) return
@@ -135,6 +145,7 @@ internal class ParityInprocessingPass(
             ranElimination = true
         }
 
+        if (plainOnly && wideSpan.hasWide) return
         completedOnce = true
         lastScannedPins = if (ranElimination) session.explanationState.boolPinOrder.size else beforePins
     }
