@@ -4,12 +4,15 @@ import com.eignex.klause.arithmetic.real.RealCertificationUnavailable
 import com.eignex.klause.arithmetic.real.certifiedOr
 import com.eignex.klause.arithmetic.transcendental.TranscendentalResourceLimit
 import com.eignex.klause.ir.LinearSourceExtension
+import com.eignex.klause.ir.LinearSourcePredicate
+import com.eignex.klause.ir.LinearSourceRow
 import com.eignex.klause.ir.LinearSourceTerm
 import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.QuadraticSourceProblem
 import com.eignex.klause.ir.SemanticRational
 import com.eignex.klause.ir.SourceElementaryFunction
-import com.eignex.klause.ir.holds
+import com.eignex.klause.ir.absoluteRowSlack
+import com.eignex.klause.util.Cancellation
 import com.eignex.klause.util.ExactRealValue
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.util.numbers.BigFraction
@@ -36,160 +39,134 @@ internal fun checkNonlinearSourceWitness(
     originals: List<BigFraction>,
     stop: ExecutionControl,
 ): LinearSourceCheck = certifiedOr(LinearSourceCheck.Declined, invalid = LinearSourceCheck.Rejected) {
-    NonlinearSourcePoint(source, originals, stop).check()
+    NonlinearSourcePoint(source, originals, stop, GraphSourceArithmetic(stop)).check()
 }
 
 // Numerical search supplies the original coordinates. This evaluator only checks that point against its source.
 private class NonlinearSourcePoint(
-    private val quadratic: QuadraticSourceProblem,
+    private val lifted: QuadraticSourceProblem,
     private val originals: List<BigFraction>,
-    private val stop: ExecutionControl,
+    stop: ExecutionControl,
+    private val arithmetic: GraphSourceArithmetic,
+) : SourcePointCheck<ExactRealValue>(
+    lifted.linearized, originals.mapTo(ArrayList(originals.size), arithmetic::rational), stop, lifted,
 ) {
-    private val source = quadratic.linearized
-    private val arithmetic = GraphSourceArithmetic(stop)
-    private val coordinates = originals.mapTo(ArrayList(originals.size), arithmetic::rational)
-    private val zero = arithmetic.rational(BigFraction.ZERO)
+    override val zero = arithmetic.rational(BigFraction.ZERO)
     private val one = arithmetic.rational(BigFraction.ONE)
-    private val tolerance = checkNotNull(source.semantics.effective.feasibilityTolerance)
+    private val tolerance = checkNotNull(lifted.linearized.semantics.effective.feasibilityTolerance)
     private val absoluteFraction = tolerance.absolute.fraction()
     private val relativeFraction = tolerance.relative.fraction()
-    private val absolute = arithmetic.rational(absoluteFraction)
+    override val absolute = arithmetic.rational(absoluteFraction)
     private val relative = arithmetic.rational(relativeFraction)
     private var violation = BigFraction.ZERO
 
-    fun check(): LinearSourceCheck {
-        buildGraph()?.let { return it }
-        val scale = source.toleranceRowScale(stop) ?: return LinearSourceCheck.Declined
-        for ((id, variable) in quadratic.affine.variableValues.withIndex()) {
-            if (stop()) return LinearSourceCheck.Declined
-            val base = originals[id]
-            if (variable.integer && !base.isInteger) return LinearSourceCheck.Rejected
-            if (id in source.binaryColumns && base != BigFraction.ZERO && base != BigFraction.ONE) {
-                return LinearSourceCheck.Rejected
-            }
-            if (checkBand(coordinates[id], variable.lower, variable.upper, zero, absolute) == null) {
-                return LinearSourceCheck.Rejected
-            }
-        }
-        val scaledRows = LinkedHashMap<Int, Int>()
-        for ((id, row) in source.rowValues.withIndex()) {
-            if (stop()) return LinearSourceCheck.Declined
-            val guard = row.indicator
-            if (guard != null && arithmetic.compare(coordinates[guard.column], if (guard.whenOne) one else zero) != 0) {
-                continue
-            }
-            var value = zero
-            var magnitude = zero
-            for (term in row.termValues) {
-                val part = termValue(term)
-                value = arithmetic.add(value, part)
-                magnitude = arithmetic.add(magnitude, magnitudeLower(part))
-            }
-            val exponent = scale.exponent(id)
-            val slack = arithmetic.rational(scale.absoluteSlack(absoluteFraction, exponent))
-            val missed = checkBand(value, row.lower, row.upper, magnitude, slack) ?: return LinearSourceCheck.Rejected
-            if (missed > absoluteFraction) scaledRows[id] = exponent
-        }
-        for (extension in source.extensions) {
-            if (stop()) return LinearSourceCheck.Declined
-            when (extension) {
-                is LinearSourceExtension.Logical -> when (predicate(extension)) {
-                    true -> Unit
-                    false -> return LinearSourceCheck.Rejected
-                    null -> return LinearSourceCheck.Declined
-                }
-                is LinearSourceExtension.Complementarity -> if (!complementarity(extension)) {
-                    return LinearSourceCheck.Rejected
-                }
-                else -> {
-                    if (extension !in quadratic.affine.extensions) return LinearSourceCheck.Declined
-                    val missed = extension.pointViolation(originals, absoluteFraction, relativeFraction, stop::invoke)
-                        ?: return if (stop()) LinearSourceCheck.Declined else LinearSourceCheck.Rejected
-                    violation = maximum(violation, missed)
-                }
-            }
-        }
-        checkSourceFunctionWitnesses(quadratic.functions, originals, absoluteFraction, relativeFraction,
+    // Reads the extensions over original coordinates, whose steps this check leaves uncharged.
+    private val rational by lazy(LazyThreadSafetyMode.NONE) {
+        RationalSourcePoint(source, originals, ExecutionControl(Cancellation { stop() }))
+    }
+
+    override fun decide(): LinearSourceCheck {
+        evaluateGraph()
+        val scale = source.toleranceRowScale(stop) ?: decline()
+        checkDeclarations(lifted.affine.variableValues)
+        val scaledRows = checkRows(scale)
+        checkExtensions()
+        checkSourceFunctionWitnesses(lifted.functions, originals, absoluteFraction, relativeFraction,
             stop, {
                 stop.charge(1L)
                 stop()
             }) { missed ->
             violation = maximum(violation, missed)
         }?.let { return it }
-        val cost = source.objective?.let { affine(it.termValues, it.constant.fraction()) }
+        val cost = source.objective?.let { affine(it.termValues, it.constant) }
         val algebraic = cost?.let(arithmetic::narrow)
         val symbolic = cost?.takeIf { it.algebraic == null }?.let {
             CheckedSymbolicObjective(it, arithmetic.bounds(it))
         }
-        if (stop()) return LinearSourceCheck.Declined
+        if (stop()) decline()
         return LinearSourceCheck.Accepted(LinearSourceWitness(
-            quadratic.affine, originals, algebraic?.rational, violation.isZero, violation,
-            scaledRows, quadratic, algebraic?.takeIf { it.rational == null }, symbolic,
+            lifted.affine, originals, algebraic?.rational, violation.isZero, violation,
+            scaledRows, lifted, algebraic?.takeIf { it.rational == null }, symbolic,
         ))
     }
 
-    private fun buildGraph(): LinearSourceCheck? {
-        for (definition in quadratic.definitions) {
-            if (definition.result >= source.variableValues.size) break
-            if (stop()) return LinearSourceCheck.Declined
-            check(definition.result == coordinates.size)
-            coordinates += when (definition) {
-                is QuadraticSourceDefinition.Product ->
-                    arithmetic.multiply(coordinates[definition.left], coordinates[definition.right])
-                is QuadraticSourceDefinition.Affine -> affine(definition.terms, definition.constant.fraction())
-                is QuadraticSourceDefinition.PrincipalRoot ->
-                    arithmetic.principalRoot(coordinates[definition.radicand]) ?: return LinearSourceCheck.Rejected
-                is QuadraticSourceDefinition.Exponential ->
-                    arithmetic.exponential(coordinates[definition.argument])
-                is QuadraticSourceDefinition.Logarithm ->
-                    arithmetic.logarithm(coordinates[definition.argument])
-                is QuadraticSourceDefinition.Circular ->
-                    arithmetic.circular(definition.function, coordinates[definition.argument])
-                is QuadraticSourceDefinition.Elementary ->
-                    evaluateElementary(definition.function, coordinates[definition.argument])
-                        ?: return LinearSourceCheck.Rejected
-                is QuadraticSourceDefinition.Atan2 -> {
-                    fun negativeZero(column: Int?): Boolean = column != null && arithmetic.sign(coordinates[column]) > 0
-                    arithmetic.atan2(coordinates[definition.ordinate], coordinates[definition.abscissa],
-                        { negativeZero(definition.negativeZeroOrdinate) },
-                        { negativeZero(definition.negativeZeroAbscissa) })
-                }
-                is QuadraticSourceDefinition.Reciprocal -> {
-                    val argument = coordinates[definition.argument]
-                    if (arithmetic.sign(argument) == 0) return LinearSourceCheck.Rejected
-                    arithmetic.reciprocal(argument)
-                }
-                is QuadraticSourceDefinition.Selection -> {
-                    val selected = predicate(definition.condition) ?: return LinearSourceCheck.Declined
-                    coordinates[if (selected) definition.whenTrue else definition.whenFalse]
-                }
-                is QuadraticSourceDefinition.Extremum -> {
-                    val operands = definition.operands.map(coordinates::get)
-                    val comparison = Comparator(arithmetic::compare)
-                    checkNotNull(if (definition.maximum) operands.maxWithOrNull(comparison)
-                    else operands.minWithOrNull(comparison))
-                }
-            }
-        }
-        return null
+    override fun visit() {
+        if (stop()) decline()
     }
 
-    private fun predicate(extension: LinearSourceExtension.Logical): Boolean? = extension.predicateValue(
-        stop::invoke,
-        comparison = { node, _ ->
-            val difference = affine(node.difference.terms, node.difference.constant)
-            arithmetic.compareOrNull(difference, zero)?.let(node.relation::holds)
-        },
-        distinct = { node, _ ->
-            try {
-                val ordered = node.operands.map { affine(it.terms, it.constant) }
-                    .sortedWith(Comparator(arithmetic::compare))
-                ordered.indices.drop(1).all { arithmetic.compare(ordered[it - 1], ordered[it]) != 0 }
-            } catch (_: RealCertificationUnavailable) {
-                null
+    override fun reject(): Nothing = throw SourceCheckEnded(LinearSourceCheck.Rejected)
+
+    override fun product(left: ExactRealValue, right: ExactRealValue): ExactRealValue =
+        arithmetic.multiply(left, right)
+
+    override fun affine(terms: List<LinearSourceTerm>, constant: SemanticRational): ExactRealValue =
+        affine(terms, constant.fraction())
+
+    override fun reciprocal(value: ExactRealValue): ExactRealValue =
+        if (arithmetic.sign(value) == 0) reject() else arithmetic.reciprocal(value)
+
+    override fun irrational(definition: QuadraticSourceDefinition.Irrational): ExactRealValue = when (definition) {
+        is QuadraticSourceDefinition.PrincipalRoot ->
+            arithmetic.principalRoot(coordinates[definition.radicand]) ?: reject()
+        is QuadraticSourceDefinition.Exponential -> arithmetic.exponential(coordinates[definition.argument])
+        is QuadraticSourceDefinition.Logarithm -> arithmetic.logarithm(coordinates[definition.argument])
+        is QuadraticSourceDefinition.Circular ->
+            arithmetic.circular(definition.function, coordinates[definition.argument])
+        is QuadraticSourceDefinition.Elementary ->
+            evaluateElementary(definition.function, coordinates[definition.argument]) ?: reject()
+        is QuadraticSourceDefinition.Atan2 -> {
+            fun negativeZero(column: Int?): Boolean = column != null && arithmetic.sign(coordinates[column]) > 0
+            arithmetic.atan2(coordinates[definition.ordinate], coordinates[definition.abscissa],
+                { negativeZero(definition.negativeZeroOrdinate) },
+                { negativeZero(definition.negativeZeroAbscissa) })
+        }
+    }
+
+    override fun extremum(values: List<ExactRealValue>, maximum: Boolean): ExactRealValue {
+        val comparison = Comparator(arithmetic::compare)
+        return checkNotNull(if (maximum) values.maxWithOrNull(comparison) else values.minWithOrNull(comparison))
+    }
+
+    override fun sign(value: ExactRealValue): Int? = arithmetic.compareOrNull(value, zero)
+
+    override fun comparand(value: LinearSourcePredicate.Affine): ExactRealValue = affine(value.terms, value.constant)
+
+    override fun distinct(node: LinearSourcePredicate.Distinct): Boolean? = try {
+        val ordered = node.operands.map { comparand(it) }.sortedWith(Comparator(arithmetic::compare))
+        ordered.indices.drop(1).all { arithmetic.compare(ordered[it - 1], ordered[it]) != 0 }
+    } catch (_: RealCertificationUnavailable) {
+        null
+    }
+
+    override fun matches(value: ExactRealValue, one: Boolean): Boolean =
+        arithmetic.compare(value, if (one) this.one else zero) == 0
+
+    override fun isDeclaredInteger(id: Int, binary: Boolean): Boolean = originals[id].isDeclaredInteger(binary)
+
+    override fun measure(row: LinearSourceRow): Pair<ExactRealValue, ExactRealValue> {
+        var activity = zero
+        var magnitude = zero
+        for (term in row.termValues) {
+            val part = termValue(term)
+            activity = arithmetic.add(activity, part)
+            magnitude = arithmetic.add(magnitude, magnitudeLower(part))
+        }
+        return activity to magnitude
+    }
+
+    override fun rowSlack(exponent: Int): ExactRealValue =
+        arithmetic.rational(absoluteRowSlack(absoluteFraction, exponent))
+
+    override fun checkExtension(extension: LinearSourceExtension) {
+        when (extension) {
+            is LinearSourceExtension.Logical -> if (!holds(extension)) reject()
+            is LinearSourceExtension.Complementarity -> complementarity(extension)
+            else -> {
+                if (extension !in lifted.affine.extensions) decline()
+                violation = maximum(violation, rational.extensionMiss(extension))
             }
-        },
-    )
+        }
+    }
 
     private fun termValue(term: LinearSourceTerm): ExactRealValue =
         arithmetic.multiply(arithmetic.rational(term.coefficient.fraction()), coordinates[term.column])
@@ -254,24 +231,24 @@ private class NonlinearSourcePoint(
     private fun affine(terms: List<LinearSourceTerm>, constant: BigFraction): ExactRealValue =
         terms.fold(arithmetic.rational(constant)) { value, term -> arithmetic.add(value, termValue(term)) }
 
-    private fun checkBand(
+    override fun checkBand(
         value: ExactRealValue,
         lower: SemanticRational?,
         upper: SemanticRational?,
         magnitude: ExactRealValue,
         floor: ExactRealValue,
-    ): BigFraction? {
+    ): Boolean {
         val lowerBound = lower?.let { arithmetic.rational(it.fraction()) }
         val upperBound = upper?.let { arithmetic.rational(it.fraction()) }
         val lowMiss = lowerBound?.let {
-            checkedMiss(arithmetic.subtract(it, value), slack(it, magnitude, floor)) ?: return null
+            checkedMiss(arithmetic.subtract(it, value), slack(it, magnitude, floor)) ?: reject()
         } ?: BigFraction.ZERO
         val highMiss = upperBound?.let {
-            checkedMiss(arithmetic.subtract(value, it), slack(it, magnitude, floor)) ?: return null
+            checkedMiss(arithmetic.subtract(value, it), slack(it, magnitude, floor)) ?: reject()
         } ?: BigFraction.ZERO
         val missed = maximum(lowMiss, highMiss)
         violation = maximum(violation, missed)
-        return missed
+        return missed > absoluteFraction
     }
 
     private fun checkedMiss(value: ExactRealValue, allowance: ExactRealValue): BigFraction? {
@@ -288,7 +265,7 @@ private class NonlinearSourcePoint(
         floor
     }
 
-    private fun complementarity(extension: LinearSourceExtension.Complementarity): Boolean {
+    private fun complementarity(extension: LinearSourceExtension.Complementarity) {
         val activity = coordinates[extension.body]
         val point = coordinates[extension.column]
         val belowUnitRelative = arithmetic.compare(relative, one) < 0
@@ -311,8 +288,7 @@ private class NonlinearSourcePoint(
             val bound = arithmetic.rational(it.fraction())
             admit(bound, arithmetic.subtract(bound, point), activity)
         }
-        violation = maximum(violation, best ?: return false)
-        return true
+        violation = maximum(violation, best ?: reject())
     }
 
     private fun maximum(left: BigFraction, right: BigFraction): BigFraction = if (left >= right) left else right

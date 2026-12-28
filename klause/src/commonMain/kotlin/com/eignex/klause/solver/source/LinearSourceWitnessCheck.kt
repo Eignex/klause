@@ -1,7 +1,6 @@
 package com.eignex.klause.solver.source
 
 import com.eignex.klause.ir.Lit
-import com.eignex.klause.ir.QuadraticSourceDefinition
 import com.eignex.klause.ir.Term
 import com.eignex.klause.solution.Sample
 import com.eignex.klause.solver.open.OpenTheoryAssignment
@@ -10,7 +9,6 @@ import com.eignex.klause.solver.validation.LinearSourceCheck
 import com.eignex.klause.solver.validation.checkLinearSourceWitness
 import com.eignex.klause.solver.validation.checkNonlinearSourceWitness
 import com.eignex.klause.solver.validation.checkNumericalSourceWitness
-import com.eignex.klause.solver.validation.predicateValue
 import com.eignex.klause.util.AlgebraicReal
 import com.eignex.klause.util.ExecutionControl
 import com.eignex.klause.util.stoppedAfter
@@ -111,65 +109,7 @@ private fun PreparedLinearSource.checkCoordinates(
     if (quadratic != null && (quadratic.hasSourceRoot || quadratic.hasSourceAnalyticFunction)) {
         return checkNonlinearSourceWitness(quadratic, values, stop)
     }
-    for (definition in quadratic?.definitions.orEmpty()) {
-        if (definition.result >= view.source.variableValues.size) break
-        if (stop.stoppedAfter()) return LinearSourceCheck.Declined
-        check(definition.result == values.size)
-        values += when (definition) {
-            is QuadraticSourceDefinition.Product ->
-                witnessProduct(values[definition.left], values[definition.right], stop)
-                    ?: return LinearSourceCheck.Declined
-
-            is QuadraticSourceDefinition.Affine -> {
-                var result = BigFraction.of(definition.constant.numerator, definition.constant.denominator)
-                for (term in definition.terms) {
-                    val coefficient = BigFraction.of(term.coefficient.numerator, term.coefficient.denominator)
-                    val contribution = witnessProduct(coefficient, values[term.column], stop)
-                        ?: return LinearSourceCheck.Declined
-                    result += contribution
-                }
-                result
-            }
-
-            is QuadraticSourceDefinition.PrincipalRoot -> error("a source witness requires a rational graph")
-            is QuadraticSourceDefinition.Exponential, is QuadraticSourceDefinition.Logarithm,
-            is QuadraticSourceDefinition.Circular, is QuadraticSourceDefinition.Atan2,
-            is QuadraticSourceDefinition.Elementary ->
-                return LinearSourceCheck.Declined
-            is QuadraticSourceDefinition.Reciprocal -> {
-                val value = values[definition.argument]
-                if (value.isZero) return LinearSourceCheck.Rejected
-                value.reciprocal()
-            }
-
-            is QuadraticSourceDefinition.Selection -> {
-                val selected = definition.condition.predicateValue(values) {
-                    stop.charge(1L)
-                    stop()
-                } ?: return LinearSourceCheck.Declined
-                values[if (selected) definition.whenTrue else definition.whenFalse]
-            }
-
-            is QuadraticSourceDefinition.Extremum -> {
-                var result = values[definition.operands.first()]
-                for (index in 1 until definition.operands.size) {
-                    if (stop.stoppedAfter()) return LinearSourceCheck.Declined
-                    val operand = values[definition.operands[index]]
-                    if (if (definition.maximum) operand > result else operand < result) result = operand
-                }
-                result
-            }
-        }
-    }
     return checkLinearSourceWitness(view.source, values, stop, quadratic)
-}
-
-private fun witnessProduct(left: BigFraction, right: BigFraction, stop: ExecutionControl): BigFraction? {
-    if (left.isZero || right.isZero) return BigFraction.ZERO
-    val width = left.numeratorBitLength().toLong() + left.denominatorBitLength() +
-        right.numeratorBitLength() + right.denominatorBitLength()
-    if (stop.stoppedAfter(width) || width > Int.MAX_VALUE) return null
-    return left * right
 }
 
 private fun Sample.linearSourceReal(id: Int): BigFraction? = when {
