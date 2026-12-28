@@ -28,7 +28,6 @@ import com.eignex.klause.lp.engine.FloatLpResult
 import com.eignex.klause.lp.engine.LpBoundAssertion
 import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpClaim
-import com.eignex.klause.lp.engine.LpExactCitedSide
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpExactSupport
 import com.eignex.klause.lp.engine.LpFloatTermination
@@ -39,6 +38,7 @@ import com.eignex.klause.lp.engine.LpVerdict
 import com.eignex.klause.lp.engine.ProductionLpCertificationPolicy
 import com.eignex.klause.lp.engine.lpIntegralityTolerance
 import com.eignex.klause.lp.engine.strongerThan
+import com.eignex.klause.lp.engine.support
 import com.eignex.klause.lp.exactRow
 import com.eignex.klause.simplex.exact.ExactRationalInequality
 import com.eignex.klause.solver.search.ComponentCheck
@@ -920,17 +920,7 @@ internal class IncrementalLiraCore(
         if (context.cancelled()) return null
         val current = lp.state
         val directConflict = current?.conflict
-        if (directConflict != null) {
-            val row = directConflict.column - current.model.n
-            val directSupport = LpExactSupport(
-                current,
-                if (row >= 0) listOf(row to current.model.row(row)) else emptyList(),
-                listOf(directConflict.lower, directConflict.upper).map {
-                    LpExactCitedSide(it.column, it.upper, it.side, it.witness)
-                },
-            )
-            return lp.explainConflict(directSupport, context)
-        }
+        if (directConflict != null) return lp.explainConflict(directConflict.support(current), context)
         return fallbackPremises?.invoke()?.let(context::explainAtoms)
     }
 

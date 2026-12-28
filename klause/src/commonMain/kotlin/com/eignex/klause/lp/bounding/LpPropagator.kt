@@ -11,7 +11,6 @@ import com.eignex.klause.lp.engine.LpBoundBatchResult
 import com.eignex.klause.lp.engine.LpCertificationObserver
 import com.eignex.klause.lp.engine.LpClaim
 import com.eignex.klause.lp.engine.LpComponentAdmission
-import com.eignex.klause.lp.engine.LpExactCitedSide
 import com.eignex.klause.lp.engine.LpExactState
 import com.eignex.klause.lp.engine.LpExactSupport
 import com.eignex.klause.lp.engine.LpFloatAllowance
@@ -30,6 +29,7 @@ import com.eignex.klause.lp.engine.LpSolveMetrics
 import com.eignex.klause.lp.engine.LpSolver
 import com.eignex.klause.lp.engine.LpStructuralColumn
 import com.eignex.klause.lp.engine.strongerThan
+import com.eignex.klause.lp.engine.support
 import com.eignex.klause.lp.relaxation.LpCutEdit
 import com.eignex.klause.lp.relaxation.LpSourceCompaction
 import com.eignex.klause.lp.relaxation.LpSourceEdit
@@ -657,15 +657,7 @@ internal class LpPropagator(
         val result = policy.propagate(context)
         if (result !is ComponentResult.Consistent) return result
         val current = state ?: return result
-        val conflict = current.conflict ?: return result
-        val row = conflict.column - current.model.n
-        val support = LpExactSupport(
-            current,
-            if (row >= 0) listOf(row to current.model.row(row)) else emptyList(),
-            listOf(conflict.lower, conflict.upper).map {
-                LpExactCitedSide(it.column, it.upper, it.side, it.witness)
-            },
-        )
+        val support = current.conflict?.support(current) ?: return result
         return ComponentResult.Conflict(explainConflict(support, context))
     }
 
